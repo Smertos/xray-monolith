@@ -1,0 +1,153 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/_build/cmake/${presetName}"
+    },
+    {
+      "name": "mingw-base",
+      "hidden": true,
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-w64-x86_64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "XRAY_BUILD_WINDOWS_DX11": "ON",
+        "XRAY_BUILD_MINGW": "ON",
+        "XRAY_BUILD_MSVC": "OFF",
+        "XRAY_BUILD_NATIVE_LINUX": "OFF"
+      }
+    },
+    {
+      "name": "mingw-dx11",
+      "displayName": "MinGW DX11",
+      "description": "Linux-hosted MinGW configure preset for AnomalyDX11.exe.",
+      "inherits": "mingw-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "dx11",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
+      "name": "mingw-dx11-avx",
+      "displayName": "MinGW DX11 AVX",
+      "description": "Linux-hosted MinGW configure preset for AnomalyDX11AVX.exe.",
+      "inherits": "mingw-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "dx11-avx",
+        "XRAY_ENABLE_AVX": "ON",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
+      "name": "mingw-profiled-dx11",
+      "displayName": "MinGW Profiled DX11",
+      "description": "Linux-hosted MinGW configure preset for profiled AnomalyDX11.exe.",
+      "inherits": "mingw-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "profiled-dx11",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "ON"
+      }
+    },
+    {
+      "name": "msvc-base",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "XRAY_BUILD_WINDOWS_DX11": "ON",
+        "XRAY_BUILD_MINGW": "OFF",
+        "XRAY_BUILD_MSVC": "ON",
+        "XRAY_BUILD_NATIVE_LINUX": "OFF"
+      }
+    },
+    {
+      "name": "msvc-dx11",
+      "displayName": "MSVC DX11",
+      "description": "Windows MSVC preset shape for AnomalyDX11.exe; not validated from Linux.",
+      "inherits": "msvc-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "dx11",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
+      "name": "msvc-dx11-avx",
+      "displayName": "MSVC DX11 AVX",
+      "description": "Windows MSVC preset shape for AnomalyDX11AVX.exe; not validated from Linux.",
+      "inherits": "msvc-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "dx11-avx",
+        "XRAY_ENABLE_AVX": "ON",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
+      "name": "msvc-profiled-dx11",
+      "displayName": "MSVC Profiled DX11",
+      "description": "Windows MSVC preset shape for profiled AnomalyDX11.exe; not validated from Linux.",
+      "inherits": "msvc-base",
+      "cacheVariables": {
+        "XRAY_BUILD_VARIANT": "profiled-dx11",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "ON"
+      }
+    },
+    {
+      "name": "linux-gcc",
+      "displayName": "Linux GCC Design Path",
+      "description": "Native Linux scaffold configure path; full gameplay/render validation is out of scope.",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "XRAY_BUILD_VARIANT": "linux-gcc",
+        "XRAY_BUILD_WINDOWS_DX11": "OFF",
+        "XRAY_BUILD_MINGW": "OFF",
+        "XRAY_BUILD_MSVC": "OFF",
+        "XRAY_BUILD_NATIVE_LINUX": "ON",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "mingw-dx11",
+      "configurePreset": "mingw-dx11"
+    },
+    {
+      "name": "mingw-dx11-avx",
+      "configurePreset": "mingw-dx11-avx"
+    },
+    {
+      "name": "mingw-profiled-dx11",
+      "configurePreset": "mingw-profiled-dx11"
+    },
+    {
+      "name": "msvc-dx11",
+      "configurePreset": "msvc-dx11"
+    },
+    {
+      "name": "msvc-dx11-avx",
+      "configurePreset": "msvc-dx11-avx"
+    },
+    {
+      "name": "msvc-profiled-dx11",
+      "configurePreset": "msvc-profiled-dx11"
+    },
+    {
+      "name": "linux-gcc",
+      "configurePreset": "linux-gcc"
+    }
+  ]
+}
