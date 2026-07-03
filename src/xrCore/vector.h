@@ -24,7 +24,7 @@
 #endif
 
 // Constants
-#ifdef M_VISUAL
+#if defined(M_VISUAL) || defined(__MINGW32__)
 const float EPS_S = 0.0000001f;
 const float EPS = 0.0000100f;
 const float EPS_L = 0.0010000f;

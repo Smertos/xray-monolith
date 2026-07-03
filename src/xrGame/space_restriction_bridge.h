@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "level_graph.h"
 #include "restriction_space.h"
 
 class CSpaceRestrictionBase;

@@ -9,6 +9,7 @@ include(XRayCompiler)
 include(XRayTargets)
 include(XRayResources)
 include(XRayImports)
+include(XRayVcxproj)
 
 xray_configure_options()
 xray_configure_output_directories()

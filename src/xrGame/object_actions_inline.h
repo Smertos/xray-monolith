@@ -9,6 +9,8 @@
 #pragma once
 
 #include "object_handler.h"
+#include "object_handler_space.h"
+#include "HudItem.h"
 
 //////////////////////////////////////////////////////////////////////////
 // CObjectActionBase
@@ -34,8 +36,8 @@ template <typename _item_type>
 void CObjectActionBase<_item_type>::initialize()
 {
 	inherited::initialize();
-	set_property(ObjectHandlerSpace::eWorldPropertyAimed1, false);
-	set_property(ObjectHandlerSpace::eWorldPropertyAimed2, false);
+	this->set_property(ObjectHandlerSpace::eWorldPropertyAimed1, false);
+	this->set_property(ObjectHandlerSpace::eWorldPropertyAimed2, false);
 }
 
 template <typename _item_type>
@@ -56,7 +58,7 @@ void CObjectActionBase<_item_type>::prevent_weapon_state_switch_ugly()
 template <typename _item_type>
 void CObjectActionBase<_item_type>::stop_hiding_operation_if_any() const
 {
-	CHudItem* const hud_item = smart_cast<CHudItem*>(object().inventory().ActiveItem());
+	CHudItem* const hud_item = smart_cast<CHudItem*>(this->object().inventory().ActiveItem());
 	VERIFY(hud_item);
 	if (!hud_item->IsHidden())
 	{
@@ -84,6 +86,6 @@ template <typename _item_type>
 void CObjectActionMember<_item_type>::execute()
 {
 	inherited::execute();
-	if (completed())
-		set_property(m_condition_id, m_value);
+	if (this->completed())
+		this->set_property(m_condition_id, m_value);
 }

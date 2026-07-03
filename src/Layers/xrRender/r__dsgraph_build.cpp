@@ -3,7 +3,7 @@
 #include "fhierrarhyvisual.h"
 #include "SkeletonCustom.h"
 #include "../../xrEngine/fmesh.h"
-#include "../../xrEngine/irenderable.h"
+#include "../../xrEngine/IRenderable.h"
 
 #include "flod.h"
 #include "particlegroup.h"

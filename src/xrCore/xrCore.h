@@ -80,6 +80,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <math.h>
+#include <float.h>
 #include <string.h>
 #include <typeinfo>
 #include <thread>
@@ -160,8 +161,17 @@
 #define _MCW_EM MCW_EM
 #else
 #define ALIGN(a) __declspec(align(a))
-#include <sys\utime.h>
+#include <sys/utime.h>
 #define MODULE_NAME "xrCore.dll"
+#endif
+
+#if defined(__MINGW32__)
+#ifndef MCW_RC
+#define MCW_RC _MCW_RC
+#endif
+#ifndef MCW_EM
+#define MCW_EM _MCW_EM
+#endif
 #endif
 
 
@@ -288,7 +298,11 @@ DEFINE_VECTOR(shared_str, RStringVec, RStringVecIt);
 DEFINE_SET(shared_str, RStringSet, RStringSetIt);
 DEFINE_VECTOR(xr_rtoken, RTokenVec, RTokenVecIt);
 
+#ifdef _MSC_VER
 #define xr_pure_interface __interface
+#else
+#define xr_pure_interface struct
+#endif
 
 #include "FS.h"
 #include "log.h"

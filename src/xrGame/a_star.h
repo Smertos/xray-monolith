@@ -13,17 +13,17 @@
 #include "dijkstra.h"
 
 namespace AStar
-{
-	template <
-		typename _dist_type,
-		template <typename _T> class T1
-	>
-	struct _Vertex
 	{
-		template <typename T2>
-		struct _vertex : public T1<T2>
-		{
-			typedef _dist_type _dist_type;
+		template <
+			typename dist_type_,
+			template <typename _T> class T1
+		>
+		struct _Vertex
+	{
+			template <typename T2>
+			struct _vertex : public T1<T2>
+			{
+				typedef dist_type_ _dist_type;
 
 			_dist_type _g;
 			_dist_type _h;
@@ -42,7 +42,7 @@ namespace AStar
 }
 
 template <
-	typename _dist_type,
+		typename dist_type_arg_,
 	typename _priority_queue,
 	typename _vertex_manager,
 	typename _vertex_allocator,
@@ -56,49 +56,49 @@ template <
 	class _builder_allocator_constructor = CBuilderAllocatorConstructor,
 	template <
 		typename _1,
-		typename _2,
-		typename _3,
-		template <
-			typename _1,
-			typename _2
-		>
-		class _4
-	>
-	class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor,
-	template <
-		typename _algorithm,
-		typename _manager,
-		typename _builder,
-		typename _allocator,
-		template <typename _T> class _vertex,
-		template <
-			typename _1,
-			typename _2
-		>
-		class _builder_allocator_constructor = CBuilderAllocatorConstructor,
-		template <
-			typename _1,
 			typename _2,
 			typename _3,
 			template <
-				typename _1,
-				typename _2
+				typename manager_constructor_arg1_,
+				typename manager_constructor_arg2_
 			>
-			class _4
+			class manager_constructor_arg4_
 		>
-		class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor
-	>
+		class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor,
+		template <
+			typename _algorithm,
+			typename _manager,
+			typename _builder,
+			typename _allocator,
+			template <typename data_vertex_arg_> class data_vertex_,
+			template <
+				typename data_builder_arg1_,
+				typename data_builder_arg2_
+			>
+			class data_builder_allocator_constructor_ = CBuilderAllocatorConstructor,
+			template <
+				typename data_manager_arg1_,
+				typename data_manager_arg2_,
+				typename data_manager_arg3_,
+				template <
+					typename data_manager_inner_arg1_,
+					typename data_manager_inner_arg2_
+				>
+				class data_manager_arg4_
+			>
+			class data_manager_builder_allocator_constructor_ = CManagerBuilderAllocatorConstructor
+		>
 	class _data_storage_constructor = CDataStorageConstructor,
 	typename _iteration_type = u32
 >
 class CAStar : public CDijkstra<
-		_dist_type,
+			dist_type_arg_,
 		_priority_queue,
 		_vertex_manager,
 		_vertex_allocator,
 		euclidian_heuristics,
 		_data_storage_base,
-		AStar::_Vertex<_dist_type, _vertex>::_vertex,
+			AStar::_Vertex<dist_type_arg_, _vertex>::template _vertex,
 		_builder_allocator_constructor,
 		_manager_builder_allocator_constructor,
 		_data_storage_constructor,
@@ -107,13 +107,13 @@ class CAStar : public CDijkstra<
 {
 protected:
 	typedef CDijkstra<
-		_dist_type,
+			dist_type_arg_,
 		_priority_queue,
 		_vertex_manager,
 		_vertex_allocator,
 		euclidian_heuristics,
 		_data_storage_base,
-		AStar::_Vertex<_dist_type, _vertex>::_vertex,
+			AStar::_Vertex<dist_type_arg_, _vertex>::template _vertex,
 		_builder_allocator_constructor,
 		_manager_builder_allocator_constructor,
 		_data_storage_constructor,

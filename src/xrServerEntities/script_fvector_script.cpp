@@ -8,10 +8,32 @@
 
 #include "pch_script.h"
 #include "script_fvector.h"
+#include "../xrEngine/device.h"
 
 using namespace luabind;
 
+Fvector& vector_hud_to_world(Fvector* self)
+{
+	return Device.hud_to_world(*self);
+}
+
+Fvector& vector_world_to_hud(Fvector* self)
+{
+	return Device.world_to_hud(*self);
+}
+
+Fvector& vector_hud_to_world_dir(Fvector* self)
+{
+	return Device.hud_to_world_dir(*self);
+}
+
+Fvector& vector_world_to_hud_dir(Fvector* self)
+{
+	return Device.world_to_hud_dir(*self);
+}
+
 #pragma optimize("s",on)
+template <>
 void CScriptFvector::script_register(lua_State* L)
 {
 	module(L)
@@ -107,10 +129,10 @@ void CScriptFvector::script_register(lua_State* L)
 		// demonized: new exports
 		.def("project", (Fvector & (Fvector::*)(const Fvector&, const Fvector&))(&Fvector::project), return_reference_to<1>())
 		.def("project", (Fvector & (Fvector::*)(const Fvector&))(&Fvector::project), return_reference_to<1>())
-		.def("hud_to_world", &Fvector::hud_to_world, return_reference_to<1>())
-		.def("world_to_hud", &Fvector::world_to_hud, return_reference_to<1>())
-		.def("hud_to_world_dir", &Fvector::hud_to_world_dir, return_reference_to<1>())
-		.def("world_to_hud_dir", &Fvector::world_to_hud_dir, return_reference_to<1>()),
+			.def("hud_to_world", &vector_hud_to_world, return_reference_to<1>())
+			.def("world_to_hud", &vector_world_to_hud, return_reference_to<1>())
+			.def("hud_to_world_dir", &vector_hud_to_world_dir, return_reference_to<1>())
+			.def("world_to_hud_dir", &vector_world_to_hud_dir, return_reference_to<1>()),
 
 		class_<Fvector2>("vector2")
 		.def_readwrite("x", &Fvector2::x)

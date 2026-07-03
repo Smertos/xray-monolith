@@ -48,6 +48,14 @@ IC u64 GetCLK(void)
 #endif
 #endif
 
+#if defined(__GNUC__) && !defined(_MSC_VER)
+#include <x86intrin.h>
+IC u64 GetCLK(void)
+{
+	return __rdtsc();
+}
+#endif
+
 #ifdef M_BORLAND
 XRCORE_API u64 __fastcall GetCLK (void);
 #endif

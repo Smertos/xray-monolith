@@ -11,14 +11,16 @@
 #include "object_broker.h"
 
 template <
-	typename _data_type,
-	typename _vertex_id_type,
-	typename _graph_type
+	typename _data_type_,
+	typename _vertex_id_type_,
+	typename _graph_type_
 >
 class CVertex
 {
 public:
-	typedef _vertex_id_type _vertex_id_type;
+	typedef _data_type_ _data_type;
+	typedef _vertex_id_type_ _vertex_id_type;
+	typedef _graph_type_ _graph_type;
 	typedef typename _graph_type::CEdge _edge_type;
 	typedef typename _edge_type::_edge_weight_type _edge_weight_type;
 	typedef xr_vector<_edge_type> EDGES;

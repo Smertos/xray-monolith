@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "xrdebug.h"
+#include "xrDebug.h"
 #include "os_clipboard.h"
 
 #include <sal.h>
@@ -82,8 +82,9 @@ namespace crash_saving
 }
 
 // demonized: print stack trace
-#include <Windows.h>
+#include <windows.h>
 #include "mezz_stringbuffer.h"
+#if defined(_MSC_VER)
 #include "../3rd party/stackwalker/include/StackWalker.h"
 class xr_StackWalker : public StackWalker {
 public:
@@ -107,6 +108,7 @@ protected:
         Msg("%s", s.c_str());
     }
 };
+#endif
 extern void printLuaStack();
 void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
 {
@@ -119,8 +121,10 @@ void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
     if (printStack) {
         printLuaStack();
         Msg("\n");
+#if defined(_MSC_VER)
         auto s = xr_StackWalker();
         s.ShowCallstack();
+#endif
     }
 }
 
@@ -702,18 +706,8 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
             xr_strcat ( szDumpPath, t_stemp );
             xr_strcat ( szDumpPath, ".mdmp" );
 
-            __try
-            {
-                if (FS.path_exist("$logs$"))
-                    FS.update_path (szDumpPath,"$logs$",szDumpPath);
-            }
-            __except( EXCEPTION_EXECUTE_HANDLER )
-            {
-                string_path temp;
-                xr_strcpy (temp,szDumpPath);
-                xr_strcpy (szDumpPath,"logs/");
-                xr_strcat (szDumpPath,temp);
-            }
+            if (FS.path_exist("$logs$"))
+                FS.update_path (szDumpPath,"$logs$",szDumpPath);
 
             // create the file
             HANDLE hFile = ::CreateFile( szDumpPath, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );

@@ -1,0 +1,92 @@
+xray_collect_vcxproj_sources(xrEngine_sources
+    "${CMAKE_CURRENT_SOURCE_DIR}/xrEngine.vcxproj"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+add_executable(xrEngine WIN32 ${xrEngine_sources})
+
+xray_apply_target_defaults(xrEngine)
+xray_set_output_name_for_variant(xrEngine)
+xray_target_pch(xrEngine "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.cpp")
+xray_target_resources(xrEngine "${CMAKE_CURRENT_SOURCE_DIR}/resource.rc")
+
+target_compile_definitions(xrEngine
+    PRIVATE
+        STATIC_RENDERER_R4
+        ENGINE_BUILD
+        AL_LIBTYPE_STATIC
+)
+
+target_include_directories(xrEngine
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${XRAY_SOURCE_DIR}"
+        "${XRAY_SOURCE_DIR}/Include"
+        "${XRAY_SOURCE_DIR}/xrCore"
+        "${XRAY_SOURCE_DIR}/xrCDB"
+        "${XRAY_SOURCE_DIR}/xrCPU_Pipe"
+        "${XRAY_SOURCE_DIR}/xrNetServer"
+        "${XRAY_SOURCE_DIR}/xrParticles"
+        "${XRAY_SOURCE_DIR}/xrPhysics"
+        "${XRAY_SOURCE_DIR}/xrSound"
+        "${XRAY_SOURCE_DIR}/xrXMLParser"
+        "${XRAY_SOURCE_DIR}/xrGame"
+        "${XRAY_SOURCE_DIR}/Layers/xrAPI"
+        "${XRAY_SOURCE_DIR}/Layers/xrRender"
+        "${XRAY_SOURCE_DIR}/Layers/xrRenderDX10"
+        "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4"
+        "${XRAY_SOURCE_DIR}/3rd party/imgui"
+        "${XRAY_SOURCE_DIR}/3rd party/luajit-2/src"
+        "${XRAY_SOURCE_DIR}/3rd party/luabind"
+        "${XRAY_SOURCE_DIR}/3rd party/giflib"
+        "${XRAY_SOURCE_DIR}/3rd party/OpenAL-new/include"
+        "${XRAY_SDK_DIR}/include"
+        "${XRAY_SDK_DIR}/include/OpenAutomate"
+        "${XRAY_SDK_DIR}/include/ogg"
+        "${XRAY_SDK_DIR}/include/theora"
+        "${XRAY_SDK_DIR}/include/vorbis"
+        "${XRAY_SDK_DIR}/include/dxsdk"
+)
+
+target_link_libraries(xrEngine
+    PRIVATE
+        xrRender_R4
+        xrGame
+        xrPhysics
+        xrSound
+        xrParticles
+        xrNetServer
+        xrXMLParser
+        xrCPU_Pipe
+        xrCDB
+        xrAPI
+        xrCore
+        ${XRAY_DEFAULT_IMPORT_TARGETS}
+        xray_import_d3d10
+        d3dx11
+        d3dcompiler
+        "${XRAY_SDK_DIR}/libraries/x64/DxErr.lib"
+        "${XRAY_SDK_DIR}/libraries/x64/discord_game_sdk.lib"
+        "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
+        ReShadeCompat
+        lua_extensions
+        crypto
+        CxImage
+        luabind
+        lua51
+        imgui
+        ode
+        OpenAL32
+        libogg_static
+        libvorbis_static
+        libvorbisfile_static
+        libtheora_static
+        giflib
+        stdc++fs
+        cfgmgr32
+        dinput8
+)
+
+if(XRAY_ENABLE_PROFILER)
+    target_link_libraries(xrEngine PRIVATE OptickCore)
+endif()

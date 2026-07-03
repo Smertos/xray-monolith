@@ -17,8 +17,8 @@ template <
 	typename _condition_evaluator,
 	typename _operator_id_type,
 	bool _reverse_search = false,
-	typename _operator_ptr = _operator*,
-	typename _condition_evaluator_ptr = _condition_evaluator*>
+		typename operator_ptr_ = _operator*,
+		typename condition_evaluator_ptr_ = _condition_evaluator*>
 class CProblemSolver
 {
 public:
@@ -35,17 +35,17 @@ private:
 		_condition_evaluator,
 		_operator_id_type,
 		_reverse_search,
-		_operator_ptr,
-		_condition_evaluator_ptr
-	> self_type;
+			operator_ptr_,
+			condition_evaluator_ptr_
+		> self_type;
 
 public:
 	typedef _operator_condition COperatorCondition;
 	typedef _operator COperator;
 	typedef _condition_state CState;
 	typedef _condition_evaluator CConditionEvaluator;
-	typedef _operator_ptr _operator_ptr;
-	typedef _condition_evaluator_ptr _condition_evaluator_ptr;
+	typedef operator_ptr_ _operator_ptr;
+	typedef condition_evaluator_ptr_ _condition_evaluator_ptr;
 	typedef typename _operator_condition::_condition_type _condition_type;
 	typedef typename _operator_condition::_value_type _value_type;
 	typedef typename _operator::_edge_value_type _edge_value_type;
@@ -57,9 +57,9 @@ public:
 		_operator_id_type m_operator_id;
 		_operator_ptr m_operator;
 
-		IC SOperator(const _operator_id_type& operator_id, _operator_ptr _operator) :
+		IC SOperator(const _operator_id_type& operator_id, _operator_ptr operator_value) :
 			m_operator_id(operator_id),
-			m_operator(_operator)
+			m_operator(operator_value)
 		{
 		}
 
@@ -91,11 +91,17 @@ protected:
 	bool m_failed;
 
 private:
-	template <bool>
-	IC bool is_goal_reached_impl(const _index_type& vertex_index) const { return is_goal_reached_impl(vertex_index); }
+	template <bool value>
+	struct bool_to_type
+	{
+	};
 
-	template <>
-	IC bool is_goal_reached_impl<true>(const _index_type& vertex_index) const
+	IC bool is_goal_reached_impl_dispatch(const _index_type& vertex_index, bool_to_type<false>) const
+	{
+		return is_goal_reached_impl(vertex_index);
+	}
+
+	IC bool is_goal_reached_impl_dispatch(const _index_type& vertex_index, bool_to_type<true>) const
 	{
 		return is_goal_reached_impl(vertex_index, true);
 	}
@@ -106,24 +112,15 @@ private:
 	IC _edge_value_type estimate_edge_weight_impl(const _index_type& vertex_index) const;
 	IC _edge_value_type estimate_edge_weight_impl(const _index_type& vertex_index, bool) const;
 
-private:
-	template <bool>
-	struct helper
+	IC _edge_value_type estimate_edge_weight_impl_dispatch(const _index_type& vertex_index, bool_to_type<false>) const
 	{
-		static IC _edge_value_type estimate_edge_weight_impl(self_type const& self, const _index_type& vertex_index)
-		{
-			return self.estimate_edge_weight_impl(vertex_index);
-		}
-	}; // struct helper
+		return estimate_edge_weight_impl(vertex_index);
+	}
 
-	template <>
-	struct helper<true>
+	IC _edge_value_type estimate_edge_weight_impl_dispatch(const _index_type& vertex_index, bool_to_type<true>) const
 	{
-		static IC _edge_value_type estimate_edge_weight_impl(self_type const& self, const _index_type& vertex_index)
-		{
-			return self.estimate_edge_weight_impl(vertex_index, true);
-		}
-	}; // struct helper
+		return estimate_edge_weight_impl(vertex_index, true);
+	}
 
 protected:
 #ifdef DEBUG
@@ -149,7 +146,7 @@ public:
 	IC _edge_value_type estimate_edge_weight(const _index_type& vertex_index) const;
 
 	// operator interface
-	IC virtual void add_operator(const _edge_type& operator_id, _operator_ptr _operator);
+		IC virtual void add_operator(const _edge_type& operator_id, _operator_ptr operator_value);
 	IC virtual void remove_operator(const _edge_type& operator_id);
 	IC _operator_ptr get_operator(const _operator_id_type& operator_id);
 	IC const OPERATOR_VECTOR& operators() const;

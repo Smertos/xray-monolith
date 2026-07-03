@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 #include "UIOptionsItem.h"
 #include "UIOptionsManager.h"
-#include "../../xrEngine/xr_ioconsole.h"
+#include "../../xrEngine/XR_IOConsole.h"
 
 CUIOptionsManager CUIOptionsItem::m_optionsManager;
 
@@ -29,6 +29,19 @@ void CUIOptionsItem::SendMessage2Group(LPCSTR group, LPCSTR message)
 void CUIOptionsItem::OnMessage(LPCSTR message)
 {
 	// do nothing
+}
+
+void CUIOptionsItem::SetCurrentOptValue()
+{
+}
+
+void CUIOptionsItem::SaveBackUpOptValue()
+{
+}
+
+bool CUIOptionsItem::IsChangedOptValue() const
+{
+	return false;
 }
 
 LPCSTR CUIOptionsItem::GetOptStringValue()

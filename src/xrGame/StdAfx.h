@@ -11,7 +11,11 @@
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include "../xrEngine/stdafx.h"
+#if defined(__MINGW32__)
+#include <dplay8.h>
+#else
 #include "DPlay/dplay8.h"
+#endif
 #pragma warning(pop)
 //#pragma warning(default:4995)
 #pragma warning( 4 : 4018 )
@@ -39,10 +43,10 @@
 #	define	THROW3					VERIFY3
 #endif
 
-#include "../xrEngine/gamefont.h"
+#include "../xrEngine/GameFont.h"
 #include "../xrEngine/xr_object.h"
-#include "../xrEngine/igame_level.h"
-#include "../xrphysics/xrphysics.h"
+#include "../xrEngine/IGame_Level.h"
+#include "../xrPhysics/xrPhysics.h"
 #include "smart_cast.h"
 
 #include "../xrCore/profiler.h"

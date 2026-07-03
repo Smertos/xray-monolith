@@ -17,6 +17,10 @@
 #include <initguid.h>
 #include <devpkey.h>
 
+#ifndef QDC_ONLY_ACTIVE_PATHS
+#define QDC_ONLY_ACTIVE_PATHS 0x00000002
+#endif
+
 
 ENGINE_API xr_token* vid_monitor_token = nullptr;
 ENGINE_API xr_string  vid_monitor_name  = "Auto";

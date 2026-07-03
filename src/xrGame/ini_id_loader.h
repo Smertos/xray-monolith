@@ -31,14 +31,22 @@ protected:
 	static T_VECTOR* m_pItemDataVector;
 
 	template <u32 NUM>
-	static void LoadItemData(u32, LPCSTR)
+	struct item_record_count {};
+
+	template <u32 NUM>
+	static void LoadItemData(u32 count, LPCSTR cfgRecord)
+	{
+		LoadItemData(count, cfgRecord, item_record_count<NUM>());
+	}
+
+	template <u32 NUM>
+	static void LoadItemData(u32, LPCSTR, item_record_count<NUM>)
 	{
 		STATIC_CHECK(false, Specialization_for_LoadItemData_in_CIni_IdToIndex_not_found);
 		NODEFAULT;
 	}
 
-	template <>
-	static void LoadItemData<0>(u32 count, LPCSTR cfgRecord)
+	static void LoadItemData(u32 count, LPCSTR cfgRecord, item_record_count<0>)
 	{
 		for (u32 k = 0; k < count; k += 1)
 		{
@@ -52,8 +60,7 @@ protected:
 		}
 	}
 
-	template <>
-	static void LoadItemData<1>(u32 count, LPCSTR cfgRecord)
+	static void LoadItemData(u32 count, LPCSTR cfgRecord, item_record_count<1>)
 	{
 		for (u32 k = 0; k < count; k += 2)
 		{
@@ -121,9 +128,9 @@ CSINI_IdToIndex::~CIni_IdToIndex()
 
 
 TEMPLATE_SPECIALIZATION
-const typename ITEM_DATA* CSINI_IdToIndex::GetById(const T_ID& str_id, bool no_assert)
+const ITEM_DATA* CSINI_IdToIndex::GetById(const T_ID& str_id, bool no_assert)
 {
-	T_VECTOR::iterator it = m_pItemDataVector->begin();
+	typename CSINI_IdToIndex::T_VECTOR::iterator it = m_pItemDataVector->begin();
 	for (; m_pItemDataVector->end() != it; ++it)
 	{
 		if (!xr_strcmp((*it).id, str_id))
@@ -140,7 +147,7 @@ const typename ITEM_DATA* CSINI_IdToIndex::GetById(const T_ID& str_id, bool no_a
 }
 
 TEMPLATE_SPECIALIZATION
-const typename ITEM_DATA* CSINI_IdToIndex::GetByIndex(T_INDEX index, bool no_assert)
+const ITEM_DATA* CSINI_IdToIndex::GetByIndex(T_INDEX index, bool no_assert)
 {
 	if ((size_t)index >= m_pItemDataVector->size())
 	{
@@ -158,7 +165,7 @@ void CSINI_IdToIndex::DeleteIdToIndexData()
 }
 
 TEMPLATE_SPECIALIZATION
-typename void CSINI_IdToIndex::InitInternal()
+void CSINI_IdToIndex::InitInternal()
 {
 	VERIFY(!m_pItemDataVector);
 	T_INIT::InitIdToIndex();

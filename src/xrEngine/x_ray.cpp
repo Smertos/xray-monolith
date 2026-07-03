@@ -6,31 +6,29 @@
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
-#include "igame_level.h"
-#include "igame_persistent.h"
+#include "IGame_Level.h"
+#include "IGame_Persistent.h"
 
 #include "dedicated_server_only.h"
 #include "no_single.h"
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "xr_input.h"
-#include "xr_ioconsole.h"
+#include "XR_IOConsole.h"
 #include "x_ray.h"
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
 #include "LightAnimLibrary.h"
-#include "../xrcdb/ispatial.h"
+#include "../xrCDB/ISpatial.h"
 #include "Text_Console.h"
 #include <process.h>
 #include <locale.h>
 
-#include <unicode\unistr.h>
-#include <unicode\ucnv.h>
-#include <discord\discord.h>
+#include <discord/discord.h>
 #include "../xrCore/profiler.h"
 
-#include "xrSash.h"
+#include "xrSASH.h"
 #include "MonitorList.h"
 
 extern "C" void XR_EARLY_INIT();
@@ -346,37 +344,40 @@ void CheckPrivilegySlowdown()
 
 LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 {
-	UErrorCode errorCode = U_ZERO_ERROR;
-	UConverter *conv_from = ucnv_open("cp1251", &errorCode);
-	R_ASSERT3(conv_from, "[Discord RPC] Error creating UConverter!\n", std::to_string(errorCode).c_str());
-
-	std::vector<UChar> converted(strlen(input) * 2);
-	int32_t conv_len = ucnv_toUChars(conv_from, &converted[0], converted.size(), input, strlen(input), &errorCode);
-	if (errorCode != U_ZERO_ERROR)
-	{
-		Msg("[Discord RPC] Failed to convert string! (%s)", std::to_string(errorCode).c_str());
-		return input;
-	}
-
-	converted.resize(conv_len);
-	ucnv_close(conv_from);
-
-	// needs to be static so the data buffer is still valid after this function returns
 	static std::string g;
 	g.clear();
 
-	g.resize(converted.size() * 4);
-
-	UConverter *conv_u8 = ucnv_open("UTF-8", &errorCode);
-	int32_t u8_len = ucnv_fromUChars(conv_u8, &g[0], g.size(), &converted[0], converted.size(), &errorCode);
-	if (errorCode != U_ZERO_ERROR)
+	const int input_length = static_cast<int>(strlen(input));
+	const int wide_length = MultiByteToWideChar(1251, 0, input, input_length, nullptr, 0);
+	if (wide_length <= 0)
 	{
-		Msg("[Discord RPC] Failed to convert string! (%s)", std::to_string(errorCode).c_str());
+		Msg("[Discord RPC] Failed to convert cp1251 string! (%lu)", GetLastError());
 		return input;
 	}
 
-	g.resize(_min(u8_len, max_length));
-	ucnv_close(conv_u8);
+	std::vector<wchar_t> converted(wide_length);
+	if (!MultiByteToWideChar(1251, 0, input, input_length, converted.data(), wide_length))
+	{
+		Msg("[Discord RPC] Failed to convert cp1251 string! (%lu)", GetLastError());
+		return input;
+	}
+
+	const int utf8_length = WideCharToMultiByte(CP_UTF8, 0, converted.data(), wide_length, nullptr, 0, nullptr, nullptr);
+	if (utf8_length <= 0)
+	{
+		Msg("[Discord RPC] Failed to convert string to UTF-8! (%lu)", GetLastError());
+		return input;
+	}
+
+	g.resize(utf8_length);
+	if (!WideCharToMultiByte(CP_UTF8, 0, converted.data(), wide_length, g.data(), utf8_length, nullptr, nullptr))
+	{
+		Msg("[Discord RPC] Failed to convert string to UTF-8! (%lu)", GetLastError());
+		return input;
+	}
+
+	if (static_cast<int>(g.size()) > max_length)
+		g.resize(max_length);
 
 	return g.data();
 }
@@ -724,10 +725,10 @@ static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 extern "C"
 {
 	// https://docs.nvidia.com/gameworks/content/technologies/desktop/optimus.htm
-	_declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001; // NVIDIA Optimus
+	__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001; // NVIDIA Optimus
 
 	// https://gpuopen.com/amdpowerxpressrequesthighperformance/
-	_declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x00000001; // PowerXpress or Hybrid Graphics
+	__declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x00000001; // PowerXpress or Hybrid Graphics
 }
 
 /*
@@ -1284,6 +1285,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	DllMainXrCore(NULL, DLL_THREAD_ATTACH, NULL);
 
+#if defined(_MSC_VER)
 	__try
 	{
 		WinMain_impl(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
@@ -1293,6 +1295,9 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		_resetstkoflw();
 		FATAL("stack overflow");
 	}
+#else
+	WinMain_impl(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
+#endif
 
 	DllMainXrPhysics(NULL, DLL_PROCESS_DETACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_DETACH, NULL);

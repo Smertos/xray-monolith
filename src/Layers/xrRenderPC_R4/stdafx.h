@@ -43,8 +43,8 @@
 #include "../../xrEngine/render.h"
 #include "../../xrEngine/_d3d_extensions.h"
 #include "../../xrEngine/igame_level.h"
-#include "../xrRender/blenders\blender.h"
-#include "../xrRender/blenders\blender_clsid.h"
+#include "../xrRender/blenders/blender.h"
+#include "../xrRender/blenders/blender_clsid.h"
 #include "../xrRender/xrRender_console.h"
 #include "r4.h"
 

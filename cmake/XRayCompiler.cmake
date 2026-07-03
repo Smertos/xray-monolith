@@ -11,8 +11,16 @@ function(xray_target_compiler_defaults target)
         )
     elseif(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
         target_compile_options(${target} INTERFACE
-            -fpermissive
+            $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>
+            $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>
         )
+
+        if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
+            target_compile_options(${target} INTERFACE
+                $<$<COMPILE_LANGUAGE:CXX>:-fms-extensions>
+                $<$<COMPILE_LANGUAGE:CXX>:-fno-operator-names>
+            )
+        endif()
     endif()
 
     if(XRAY_ENABLE_AVX)
@@ -26,11 +34,29 @@ endfunction()
 
 function(xray_target_windows_defaults target)
     if(XRAY_BUILD_WINDOWS_DX11)
+        target_include_directories(${target} INTERFACE
+            "${XRAY_SOURCE_DIR}/3rd party"
+            "${XRAY_SOURCE_DIR}/3rd party/icu/include"
+            "${XRAY_SDK_DIR}/include"
+            "${XRAY_SDK_DIR}/include/OpenAutomate"
+            "${XRAY_SDK_DIR}/include/nvapi"
+            "${XRAY_SDK_DIR}/include/dxsdk"
+            "${XRAY_SOURCE_DIR}/Include"
+        )
+
         target_compile_definitions(${target} INTERFACE
             WIN32
             _WINDOWS
             NDEBUG
             _SECURE_SCL=0
+            _VC80_UPGRADE=0x0710
+            _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS
+            WINVER=0x0600
+            _WIN32_WINNT=0x0600
         )
+
+        if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
+            target_compile_definitions(${target} INTERFACE _MT)
+        endif()
     endif()
 endfunction()

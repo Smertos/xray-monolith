@@ -4,6 +4,24 @@
 #include "cpuid.h"
 #include <intrin.h>
 
+#if defined(__GNUC__) && !defined(_MSC_VER)
+static inline void __cpuidex(int cpu_info[4], int function_id, int subfunction_id)
+{
+	unsigned int eax = 0;
+	unsigned int ebx = 0;
+	unsigned int ecx = 0;
+	unsigned int edx = 0;
+	__asm__ __volatile__(
+		"cpuid"
+		: "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+		: "a"(static_cast<unsigned int>(function_id)), "c"(static_cast<unsigned int>(subfunction_id)));
+	cpu_info[0] = static_cast<int>(eax);
+	cpu_info[1] = static_cast<int>(ebx);
+	cpu_info[2] = static_cast<int>(ecx);
+	cpu_info[3] = static_cast<int>(edx);
+}
+#endif
+
 #include <array>
 #include <bitset>
 #include <memory>

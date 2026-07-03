@@ -1,13 +1,9 @@
 #pragma once
 
+#include "../../ai_monster_space.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 
 class CAI_Trader;
-
-namespace MonsterSpace
-{
-	enum EMonsterHeadAnimType;
-};
 
 class CTraderAnimation
 {

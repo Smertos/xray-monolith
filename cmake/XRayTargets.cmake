@@ -18,6 +18,24 @@ function(xray_apply_target_defaults target)
     target_link_libraries(${target} PRIVATE xray_build_settings)
 endfunction()
 
+function(xray_target_windows_library_definitions target export_define)
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "xray_target_windows_library_definitions target does not exist: ${target}")
+    endif()
+
+    if(XRAY_BUILD_WINDOWS_DX11)
+        target_compile_definitions(${target} PRIVATE ${export_define})
+
+        if(ARGC GREATER 2 AND ARGV2)
+            target_compile_definitions(${target} PRIVATE _USRDLL)
+        endif()
+
+        if(XRAY_ENABLE_PROFILER)
+            target_compile_definitions(${target} PRIVATE XRCORE_PROFILER)
+        endif()
+    endif()
+endfunction()
+
 function(xray_output_name_for_variant out_var)
     if(XRAY_BUILD_VARIANT STREQUAL "dx11")
         set(_name AnomalyDX11)
@@ -54,7 +72,7 @@ function(xray_target_pch target header create_source)
         message(FATAL_ERROR "xray_target_pch requires CMake 3.16 or newer.")
     endif()
 
-    target_precompile_headers(${target} PRIVATE "${header}")
+    target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${header}>")
     if(create_source)
         set_source_files_properties("${create_source}" PROPERTIES SKIP_PRECOMPILE_HEADERS OFF)
     endif()

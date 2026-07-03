@@ -7,8 +7,8 @@
 #pragma warning(pop)
 
 #include "ResourceManager.h"
-#include "blenders\Blender_Recorder.h"
-#include "blenders\Blender.h"
+#include "blenders/Blender_Recorder.h"
+#include "blenders/Blender.h"
 
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
@@ -212,7 +212,7 @@ class cl_fog_color : public R_constant_setup
 
 static cl_fog_color binder_fog_color;
 
-static class cl_wind_params : public R_constant_setup
+class cl_wind_params : public R_constant_setup
 {
 	u32 marker;
 	Fvector4 result;
@@ -367,7 +367,7 @@ extern int ps_markswitch_current;
 extern int ps_markswitch_count;
 extern Fvector4 ps_markswitch_color;
 
-static class markswitch_current : public R_constant_setup
+class markswitch_current : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -375,7 +375,7 @@ static class markswitch_current : public R_constant_setup
 	}
 }    markswitch_current;
 
-static class markswitch_count : public R_constant_setup
+class markswitch_count : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -383,7 +383,7 @@ static class markswitch_count : public R_constant_setup
 	}
 }    markswitch_count;
 
-static class markswitch_color : public R_constant_setup
+class markswitch_color : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -397,7 +397,7 @@ extern Fvector4 ps_s3ds_param_2;
 extern Fvector4 ps_s3ds_param_3;
 extern Fvector4 ps_s3ds_param_4;
 
-static class s3ds_param_1 : public R_constant_setup
+class s3ds_param_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -405,7 +405,7 @@ static class s3ds_param_1 : public R_constant_setup
 	}
 }    s3ds_param_1;
 
-static class s3ds_param_2 : public R_constant_setup
+class s3ds_param_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -413,7 +413,7 @@ static class s3ds_param_2 : public R_constant_setup
 	}
 }    s3ds_param_2;
 
-static class s3ds_param_3 : public R_constant_setup
+class s3ds_param_3 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -421,7 +421,7 @@ static class s3ds_param_3 : public R_constant_setup
 	}
 }    s3ds_param_3;
 
-static class s3ds_param_4 : public R_constant_setup
+class s3ds_param_4 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -430,7 +430,7 @@ static class s3ds_param_4 : public R_constant_setup
 }    s3ds_param_4;
 
 //--DSR-- SilencerOverheat_start
-static class cl_silencer_glowing : public R_constant_setup
+class cl_silencer_glowing : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -446,7 +446,7 @@ extern Fvector4 heat_vision_blurring;
 extern Fvector4 heat_vision_args_1;
 extern Fvector4 heat_vision_args_2;
 
-static class cl_heatvision_hotness : public R_constant_setup
+class cl_heatvision_hotness : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -454,7 +454,7 @@ static class cl_heatvision_hotness : public R_constant_setup
 	}
 } binder_heatvision_hotness;
 
-static class cl_heatvision_steps : public R_constant_setup
+class cl_heatvision_steps : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -462,7 +462,7 @@ static class cl_heatvision_steps : public R_constant_setup
 	}
 } binder_heatvision_params1;
 
-static class cl_heatvision_blurring : public R_constant_setup
+class cl_heatvision_blurring : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -470,7 +470,7 @@ static class cl_heatvision_blurring : public R_constant_setup
 	}
 } binder_heatvision_params2;
 
-static class cl_heatvision_args1 : public R_constant_setup
+class cl_heatvision_args1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -478,7 +478,7 @@ static class cl_heatvision_args1 : public R_constant_setup
 	}
 } binder_heatvision_args1;
 
-static class cl_heatvision_args2 : public R_constant_setup
+class cl_heatvision_args2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -607,7 +607,7 @@ class cl_sky_color : public R_constant_setup
 static cl_sky_color binder_sky_color;
 #endif
 
-static class cl_screen_res : public R_constant_setup
+class cl_screen_res : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -616,7 +616,7 @@ static class cl_screen_res : public R_constant_setup
 	}
 } binder_screen_res;
 
-static class cl_screen_params : public R_constant_setup
+class cl_screen_params : public R_constant_setup
 {
 	Fvector4 result;
 
@@ -631,7 +631,7 @@ static class cl_screen_params : public R_constant_setup
 
 static cl_screen_params binder_screen_params;
 
-static class cl_hud_params : public R_constant_setup //--#SM+#--
+class cl_hud_params : public R_constant_setup //--#SM+#--
 {
 	virtual void setup(R_constant* C)
 	{
@@ -639,7 +639,7 @@ static class cl_hud_params : public R_constant_setup //--#SM+#--
 	}
 }	binder_hud_params;
 
-static class cl_hud_fov_params : public R_constant_setup
+class cl_hud_fov_params : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -647,7 +647,7 @@ static class cl_hud_fov_params : public R_constant_setup
 	}
 }	binder_hud_fov_params;
 
-static class cl_script_params : public R_constant_setup //--#SM+#--
+class cl_script_params : public R_constant_setup //--#SM+#--
 {
 	virtual void setup(R_constant* C)
 	{
@@ -655,7 +655,7 @@ static class cl_script_params : public R_constant_setup //--#SM+#--
 	}
 }	binder_script_params;
 
-static class cl_blend_mode : public R_constant_setup //--#SM+#--
+class cl_blend_mode : public R_constant_setup //--#SM+#--
 {
 	virtual void setup(R_constant* C)
 	{
@@ -663,7 +663,7 @@ static class cl_blend_mode : public R_constant_setup //--#SM+#--
 	}
 }	binder_blend_mode;
 
-static class cl_rain_params : public R_constant_setup
+class cl_rain_params : public R_constant_setup
 {
 	u32 marker;
 	Fvector4 result;
@@ -677,7 +677,7 @@ static class cl_rain_params : public R_constant_setup
 	}
 } binder_rain_params;
 
-static class cl_actor_params : public R_constant_setup
+class cl_actor_params : public R_constant_setup
 {
 	u32 marker;
 	Fvector4 result;
@@ -693,7 +693,7 @@ static class cl_actor_params : public R_constant_setup
 	}
 } binder_actor_data;
 
-static class cl_inv_v : public R_constant_setup
+class cl_inv_v : public R_constant_setup
 {
 	u32	marker;
 
@@ -703,7 +703,7 @@ static class cl_inv_v : public R_constant_setup
 	}
 } binder_inv_v;
 
-static class pp_image_corrections : public R_constant_setup
+class pp_image_corrections : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -711,7 +711,7 @@ static class pp_image_corrections : public R_constant_setup
 	}
 } pp_image_corrections;
 
-static class pp_color_grading : public R_constant_setup
+class pp_color_grading : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -719,7 +719,7 @@ static class pp_color_grading : public R_constant_setup
 	}
 } pp_color_grading;
 
-static class cl_pda_params : public R_constant_setup
+class cl_pda_params : public R_constant_setup
 {
 	u32 marker;
 	Fvector4 result;
@@ -734,7 +734,7 @@ static class cl_pda_params : public R_constant_setup
 
 } binder_pda_params;
 
-static class cl_near_far_plane : public R_constant_setup
+class cl_near_far_plane : public R_constant_setup
 {
 	Fvector4 result;
 
@@ -804,7 +804,7 @@ extern Fvector4 ps_dev_param_6;
 extern Fvector4 ps_dev_param_7;
 extern Fvector4 ps_dev_param_8;
 
-static class dev_param_1 : public R_constant_setup
+class dev_param_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -812,7 +812,7 @@ static class dev_param_1 : public R_constant_setup
 	}
 }    dev_param_1;
 
-static class dev_param_2 : public R_constant_setup
+class dev_param_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -820,7 +820,7 @@ static class dev_param_2 : public R_constant_setup
 	}
 }    dev_param_2;
 
-static class dev_param_3 : public R_constant_setup
+class dev_param_3 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -828,7 +828,7 @@ static class dev_param_3 : public R_constant_setup
 	}
 }    dev_param_3;
 
-static class dev_param_4 : public R_constant_setup
+class dev_param_4 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -836,7 +836,7 @@ static class dev_param_4 : public R_constant_setup
 	}
 }    dev_param_4;
 
-static class dev_param_5 : public R_constant_setup
+class dev_param_5 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -844,7 +844,7 @@ static class dev_param_5 : public R_constant_setup
 	}
 }    dev_param_5;
 
-static class dev_param_6 : public R_constant_setup
+class dev_param_6 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -852,7 +852,7 @@ static class dev_param_6 : public R_constant_setup
 	}
 }    dev_param_6;
 
-static class dev_param_7 : public R_constant_setup
+class dev_param_7 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -860,7 +860,7 @@ static class dev_param_7 : public R_constant_setup
 	}
 }    dev_param_7;
 
-static class dev_param_8 : public R_constant_setup
+class dev_param_8 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -868,7 +868,7 @@ static class dev_param_8 : public R_constant_setup
 	}
 }    dev_param_8;
 
-static class ssfx_wpn_dof_1 : public R_constant_setup
+class ssfx_wpn_dof_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -876,7 +876,7 @@ static class ssfx_wpn_dof_1 : public R_constant_setup
 	}
 }    ssfx_wpn_dof_1;
 
-static class ssfx_wpn_dof_2 : public R_constant_setup
+class ssfx_wpn_dof_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -884,7 +884,7 @@ static class ssfx_wpn_dof_2 : public R_constant_setup
 	}
 }    ssfx_wpn_dof_2;
 
-static class ssfx_blood_decals : public R_constant_setup
+class ssfx_blood_decals : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -892,7 +892,7 @@ static class ssfx_blood_decals : public R_constant_setup
 	}
 }    ssfx_blood_decals;
 
-static class ssfx_hud_drops_1 : public R_constant_setup
+class ssfx_hud_drops_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -900,7 +900,7 @@ static class ssfx_hud_drops_1 : public R_constant_setup
 	}
 }    ssfx_hud_drops_1;
 
-static class ssfx_hud_drops_2 : public R_constant_setup
+class ssfx_hud_drops_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -908,7 +908,7 @@ static class ssfx_hud_drops_2 : public R_constant_setup
 	}
 }    ssfx_hud_drops_2;
 
-static class ssfx_lightsetup_1 : public R_constant_setup
+class ssfx_lightsetup_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -916,7 +916,7 @@ static class ssfx_lightsetup_1 : public R_constant_setup
 	}
 }    ssfx_lightsetup_1;
 
-static class ssfx_is_underground : public R_constant_setup
+class ssfx_is_underground : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -924,7 +924,7 @@ static class ssfx_is_underground : public R_constant_setup
 	}
 }    ssfx_is_underground;
 
-static class ssfx_wetsurfaces_1 : public R_constant_setup
+class ssfx_wetsurfaces_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -932,7 +932,7 @@ static class ssfx_wetsurfaces_1 : public R_constant_setup
 	}
 }    ssfx_wetsurfaces_1;
 
-static class ssfx_wetsurfaces_2 : public R_constant_setup
+class ssfx_wetsurfaces_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -940,7 +940,7 @@ static class ssfx_wetsurfaces_2 : public R_constant_setup
 	}
 }    ssfx_wetsurfaces_2;
 
-static class ssfx_gloss : public R_constant_setup
+class ssfx_gloss : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -948,7 +948,7 @@ static class ssfx_gloss : public R_constant_setup
 	}
 }    ssfx_gloss;
 
-static class ssfx_florafixes_1 : public R_constant_setup
+class ssfx_florafixes_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -956,7 +956,7 @@ static class ssfx_florafixes_1 : public R_constant_setup
 	}
 }    ssfx_florafixes_1;
 
-static class ssfx_florafixes_2 : public R_constant_setup
+class ssfx_florafixes_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -964,7 +964,7 @@ static class ssfx_florafixes_2 : public R_constant_setup
 	}
 }    ssfx_florafixes_2;
 
-static class ssfx_wind_grass : public R_constant_setup
+class ssfx_wind_grass : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -972,7 +972,7 @@ static class ssfx_wind_grass : public R_constant_setup
 	}
 }    ssfx_wind_grass;
 
-static class ssfx_wind_trees : public R_constant_setup
+class ssfx_wind_trees : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -980,7 +980,7 @@ static class ssfx_wind_trees : public R_constant_setup
 	}
 }    ssfx_wind_trees;
 
-static class ssfx_wind_anim : public R_constant_setup
+class ssfx_wind_anim : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -988,7 +988,7 @@ static class ssfx_wind_anim : public R_constant_setup
 	}
 }    ssfx_wind_anim;
 
-static class ssfx_wind_anim_prev : public R_constant_setup
+class ssfx_wind_anim_prev : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -996,7 +996,7 @@ static class ssfx_wind_anim_prev : public R_constant_setup
 	}
 }    ssfx_wind_anim_prev;
 
-static class ssfx_lut : public R_constant_setup
+class ssfx_lut : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1004,7 +1004,7 @@ static class ssfx_lut : public R_constant_setup
 	}
 }    ssfx_lut;
 
-static class ssfx_shadow_bias : public R_constant_setup
+class ssfx_shadow_bias : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1012,7 +1012,7 @@ static class ssfx_shadow_bias : public R_constant_setup
 	}
 }    ssfx_shadow_bias;
 
-static class ssfx_terrain_offset : public R_constant_setup
+class ssfx_terrain_offset : public R_constant_setup
 {
 	virtual void setup(R_constant * C)
 	{
@@ -1020,7 +1020,7 @@ static class ssfx_terrain_offset : public R_constant_setup
 	}
 }    ssfx_terrain_offset;
 
-static class ssfx_ssr_2 : public R_constant_setup
+class ssfx_ssr_2 : public R_constant_setup
 {
 	virtual void setup(R_constant * C)
 	{
@@ -1028,7 +1028,7 @@ static class ssfx_ssr_2 : public R_constant_setup
 	}
 }    ssfx_ssr_2;
 
-static class ssfx_volumetric : public R_constant_setup
+class ssfx_volumetric : public R_constant_setup
 {
 	virtual void setup(R_constant * C)
 	{
@@ -1036,7 +1036,7 @@ static class ssfx_volumetric : public R_constant_setup
 	}
 }    ssfx_volumetric;
 
-static class ssfx_water : public R_constant_setup
+class ssfx_water : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1044,7 +1044,7 @@ static class ssfx_water : public R_constant_setup
 	}
 }    ssfx_water;
 
-static class ssfx_water_setup1 : public R_constant_setup
+class ssfx_water_setup1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1052,7 +1052,7 @@ static class ssfx_water_setup1 : public R_constant_setup
 	}
 }    ssfx_water_setup1;
 
-static class ssfx_water_setup2 : public R_constant_setup
+class ssfx_water_setup2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1060,7 +1060,7 @@ static class ssfx_water_setup2 : public R_constant_setup
 	}
 }    ssfx_water_setup2;
 
-static class ssfx_ao : public R_constant_setup
+class ssfx_ao : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1068,7 +1068,7 @@ static class ssfx_ao : public R_constant_setup
 	}
 }    ssfx_ao;
 
-static class ssfx_ao_setup1 : public R_constant_setup
+class ssfx_ao_setup1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1076,7 +1076,7 @@ static class ssfx_ao_setup1 : public R_constant_setup
 	}
 }    ssfx_ao_setup1;
 
-static class ssfx_il : public R_constant_setup
+class ssfx_il : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1084,7 +1084,7 @@ static class ssfx_il : public R_constant_setup
 	}
 }    ssfx_il;
 
-static class ssfx_il_setup1 : public R_constant_setup
+class ssfx_il_setup1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1092,7 +1092,7 @@ static class ssfx_il_setup1 : public R_constant_setup
 	}
 }    ssfx_il_setup1;
 
-static class ssfx_hud_hemi : public R_constant_setup
+class ssfx_hud_hemi : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1100,7 +1100,7 @@ static class ssfx_hud_hemi : public R_constant_setup
 	}
 }    ssfx_hud_hemi;
 
-static class ssfx_issvp : public R_constant_setup
+class ssfx_issvp : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1108,7 +1108,7 @@ static class ssfx_issvp : public R_constant_setup
 	}
 }    ssfx_issvp;
 
-static class ssfx_bloom_1 : public R_constant_setup
+class ssfx_bloom_1 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1130,7 +1130,7 @@ static class ssfx_bloom_1 : public R_constant_setup
 	}
 }    ssfx_bloom_1;
 
-static class ssfx_bloom_2 : public R_constant_setup
+class ssfx_bloom_2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1138,7 +1138,7 @@ static class ssfx_bloom_2 : public R_constant_setup
 	}
 }    ssfx_bloom_2;
 
-static class ssfx_terrain_pom : public R_constant_setup
+class ssfx_terrain_pom : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1146,7 +1146,7 @@ static class ssfx_terrain_pom : public R_constant_setup
 	}
 }    ssfx_terrain_pom;
 
-static class ssfx_pom : public R_constant_setup
+class ssfx_pom : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1154,7 +1154,7 @@ static class ssfx_pom : public R_constant_setup
 	}
 }    ssfx_pom;
 
-static class ssfx_jitter : public R_constant_setup
+class ssfx_jitter : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1182,7 +1182,7 @@ static class ssfx_jitter : public R_constant_setup
 	}
 }    ssfx_jitter;
 
-static class ssfx_fTimeDelta : public R_constant_setup
+class ssfx_fTimeDelta : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1190,7 +1190,7 @@ static class ssfx_fTimeDelta : public R_constant_setup
 	}
 }    ssfx_fTimeDelta;
 
-static class ssfx_motionblur : public R_constant_setup
+class ssfx_motionblur : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1198,7 +1198,7 @@ static class ssfx_motionblur : public R_constant_setup
 	}
 }    ssfx_motionblur;
 
-static class ssfx_fog : public R_constant_setup
+class ssfx_fog : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1206,7 +1206,7 @@ static class ssfx_fog : public R_constant_setup
 	}
 }    ssfx_fog;
 
-static class ssfx_floravariation : public R_constant_setup
+class ssfx_floravariation : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -1259,7 +1259,7 @@ extern float ps_r4_hdr10_sun_dusk_begin;
 extern float ps_r4_hdr10_sun_dusk_end;
 
 #define DECL_BINDER4F(name, x, y, z, w) \
-	static class cl_##name : public R_constant_setup \
+	class cl_##name : public R_constant_setup \
 	{ \
 		virtual void setup(R_constant* C) \
 		{ \
@@ -1348,7 +1348,7 @@ DECL_BINDER4F( binder_hdr10_parameters10,
 /* --- HDR10 Parameters --- */
 
 extern Fvector4 ps_vignette_control;
-static class vignette_control : public R_constant_setup
+class vignette_control : public R_constant_setup
 {
 	virtual void setup(R_constant *C)
 	{

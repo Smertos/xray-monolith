@@ -90,6 +90,7 @@ typedef struct tagTHREADNAME_INFO
 
 void SetThreadName(DWORD dwThreadID, LPCSTR szThreadName)
 {
+#ifdef _MSC_VER
 	THREADNAME_INFO info;
 	{
 		info.dwType = 0x1000;
@@ -104,6 +105,10 @@ void SetThreadName(DWORD dwThreadID, LPCSTR szThreadName)
 	__except (EXCEPTION_CONTINUE_EXECUTION)
 	{
 	}
+#else
+	(void)dwThreadID;
+	(void)szThreadName;
+#endif
 }
 
 DWORD ttapi_Init(_processor_info* ID)

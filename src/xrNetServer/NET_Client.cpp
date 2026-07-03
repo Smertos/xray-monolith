@@ -1,8 +1,8 @@
 #include "stdafx.h"
 #include "NET_Common.h"
-#include "net_client.h"
-#include "net_server.h"
-#include "net_messages.h"
+#include "NET_Client.h"
+#include "NET_Server.h"
+#include "NET_Messages.h"
 #include "NET_Log.h"
 
 #pragma warning(push)
@@ -1118,24 +1118,30 @@ void IPureClient::Sync_Thread()
 		clPing.dwTime_ClientSend = TimerAsync(device_timer);
 
 		// Send it
-		__try
 		{
-			DPN_BUFFER_DESC desc;
-			DPNHANDLE hAsync = 0;
-			desc.dwBufferSize = sizeof(clPing);
-			desc.pBufferData = LPBYTE(&clPing);
-			if (0 == NET || net_Disconnected) break;
+#ifdef _MSC_VER
+			__try
+#endif
+			{
+				DPN_BUFFER_DESC desc;
+				DPNHANDLE hAsync = 0;
+				desc.dwBufferSize = sizeof(clPing);
+				desc.pBufferData = LPBYTE(&clPing);
+				if (0 == NET || net_Disconnected) break;
 
-			if (FAILED(NET->Send(&desc,1,0,0,&hAsync,net_flags(FALSE,FALSE,TRUE))))
+				if (FAILED(NET->Send(&desc,1,0,0,&hAsync,net_flags(FALSE,FALSE,TRUE))))
+				{
+					Msg("* CLIENT: SyncThread: EXIT. (failed to send - disconnected?)");
+					break;
+				}
+			}
+#ifdef _MSC_VER
+			__except (EXCEPTION_EXECUTE_HANDLER)
 			{
 				Msg("* CLIENT: SyncThread: EXIT. (failed to send - disconnected?)");
 				break;
 			}
-		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
-		{
-			Msg("* CLIENT: SyncThread: EXIT. (failed to send - disconnected?)");
-			break;
+#endif
 		}
 
 		// Waiting for reply-packet to arrive
@@ -1198,8 +1204,8 @@ BOOL IPureClient::net_IsSyncronised()
 	return net_Syncronised;
 }
 
-#include <WINSOCK2.H>
-#include <Ws2tcpip.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
 bool IPureClient::GetServerAddress(ip_address& pAddress, DWORD* pPort)
 {

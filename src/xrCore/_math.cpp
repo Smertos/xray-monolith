@@ -139,7 +139,7 @@ void initialize()
 
 #endif //XRCORE_STATIC
 
-    ::Random.seed(u32(CPU::GetCLK() % (1i64 << 32i64)));
+    ::Random.seed(u32(CPU::GetCLK() % (u64(1) << u64(32))));
 }
 };
 #endif
@@ -324,6 +324,9 @@ void _initialize_cpu_thread()
 		_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
 		if (_denormals_are_zero_supported)
 		{
+#if defined(__GNUC__) && !defined(_MSC_VER)
+			_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+#else
 			__try
 			{
 				_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
@@ -332,6 +335,7 @@ void _initialize_cpu_thread()
 			{
 				_denormals_are_zero_supported = FALSE;
 			}
+#endif
 		}
 	}
 }
@@ -348,6 +352,9 @@ struct THREAD_NAME
 
 void thread_name(const char* name)
 {
+#if defined(__GNUC__) && !defined(_MSC_VER)
+	(void)name;
+#else
 	THREAD_NAME tn;
 	tn.dwType = 0x1000;
 	tn.szName = name;
@@ -360,6 +367,7 @@ void thread_name(const char* name)
 	__except (EXCEPTION_CONTINUE_EXECUTION)
 	{
 	}
+#endif
 }
 #pragma pack(pop)
 

@@ -12,7 +12,7 @@
 #include "../xrRender/dxUIShader.h"
 #include "../../xrCore/ShaderSourceCRC.h"
 
-#include "..\xrRenderDX10\3DFluid\dx103DFluidManager.h"
+#include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 
 #include "D3DX10Core.h"
 

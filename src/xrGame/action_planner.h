@@ -20,32 +20,32 @@ class CScriptGameObject;
 template <
 	typename _object_type,
 	bool _reverse_search = false,
-	typename _world_operator = CActionBase<_object_type>,
-	typename _condition_evaluator = CPropertyEvaluator<_object_type>,
-	typename _world_operator_ptr = _world_operator*,
-	typename _condition_evaluator_ptr = _condition_evaluator*>
+	typename world_operator_ = CActionBase<_object_type>,
+	typename condition_evaluator_ = CPropertyEvaluator<_object_type>,
+	typename world_operator_ptr_ = world_operator_*,
+	typename condition_evaluator_ptr_ = condition_evaluator_*>
 class CActionPlanner :
 	public CProblemSolver<
 		GraphEngineSpace::CWorldProperty,
 		GraphEngineSpace::CWorldState,
-		_world_operator,
-		_condition_evaluator,
+		world_operator_,
+		condition_evaluator_,
 		u32,
 		_reverse_search,
-		_world_operator_ptr,
-		_condition_evaluator_ptr
+		world_operator_ptr_,
+		condition_evaluator_ptr_
 	>
 {
 public:
 	using CProblemSolver = CProblemSolver<
 		GraphEngineSpace::CWorldProperty,
 		GraphEngineSpace::CWorldState,
-		_world_operator,
-		_condition_evaluator,
+		world_operator_,
+		condition_evaluator_,
 		u32,
 		_reverse_search,
-		_world_operator_ptr,
-		_condition_evaluator_ptr
+		world_operator_ptr_,
+		condition_evaluator_ptr_
 	>;
 	using inherited = CProblemSolver;
 	using _action_id_type = typename inherited::_edge_type;
@@ -55,10 +55,13 @@ public:
 	using _value_type = typename inherited::_value_type;
 	using _edge_type = typename inherited::_edge_type;
 	using _operator_ptr = typename inherited::_operator_ptr;
+	using _condition_evaluator_ptr = typename inherited::_condition_evaluator_ptr;
+	using EVALUATORS = typename inherited::EVALUATORS;
+	using OPERATOR_VECTOR = typename inherited::OPERATOR_VECTOR;
 
 	typedef GraphEngineSpace::CWorldProperty CWorldProperty;
 	typedef GraphEngineSpace::CWorldState CWorldState;
-	typedef _world_operator _world_operator;
+	typedef world_operator_ _world_operator;
 
 protected:
 	bool m_initialized;
@@ -102,7 +105,7 @@ public:
 	IC bool initialized() const;
 	IC void add_condition(_world_operator* action, _condition_type condition_id, _value_type condition_value);
 	IC void add_effect(_world_operator* action, _condition_type condition_id, _value_type condition_value);
-	IC virtual void add_operator(const _edge_type& operator_id, _operator_ptr _operator);
+	IC virtual void add_operator(const _edge_type& operator_id, _operator_ptr operator_value);
 	IC virtual void remove_operator(const _edge_type& operator_id);
 	IC virtual void add_evaluator(const _condition_type& condition_id, _condition_evaluator_ptr evaluator);
 	IC virtual void remove_evaluator(const _condition_type& condition_id);

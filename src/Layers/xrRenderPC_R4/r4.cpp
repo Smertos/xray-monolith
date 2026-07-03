@@ -101,7 +101,7 @@ ShaderElement* CRender::rimp_select_sh_static(dxRender_Visual* pVisual, float cd
 	return pVisual->shader->E[id]._get();
 }
 
-static class cl_parallax : public R_constant_setup
+class cl_parallax : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -110,7 +110,7 @@ static class cl_parallax : public R_constant_setup
 	}
 } binder_parallax;
 
-static class cl_LOD : public R_constant_setup
+class cl_LOD : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -118,7 +118,7 @@ static class cl_LOD : public R_constant_setup
 	}
 } binder_LOD;
 
-static class cl_pos_decompress_params : public R_constant_setup
+class cl_pos_decompress_params : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -130,7 +130,7 @@ static class cl_pos_decompress_params : public R_constant_setup
 	}
 } binder_pos_decompress_params;
 
-static class cl_pos_decompress_params2 : public R_constant_setup
+class cl_pos_decompress_params2 : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -139,7 +139,7 @@ static class cl_pos_decompress_params2 : public R_constant_setup
 	}
 } binder_pos_decompress_params2;
 
-static class cl_water_intensity : public R_constant_setup
+class cl_water_intensity : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -150,7 +150,7 @@ static class cl_water_intensity : public R_constant_setup
 } binder_water_intensity;
 
 #ifdef TREE_WIND_EFFECT
-static class cl_tree_amplitude_intensity : public R_constant_setup
+class cl_tree_amplitude_intensity : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -161,7 +161,7 @@ static class cl_tree_amplitude_intensity : public R_constant_setup
 } binder_tree_amplitude_intensity;
 #endif
 
-static class cl_sun_shafts_intensity : public R_constant_setup
+class cl_sun_shafts_intensity : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -171,7 +171,7 @@ static class cl_sun_shafts_intensity : public R_constant_setup
 	}
 } binder_sun_shafts_intensity;
 
-static class cl_alpha_ref : public R_constant_setup
+class cl_alpha_ref : public R_constant_setup
 {
 	virtual void setup(R_constant* C)
 	{
@@ -179,7 +179,7 @@ static class cl_alpha_ref : public R_constant_setup
 	}
 } binder_alpha_ref;
 
-static class cl_meatchunks_stuff : public R_constant_setup
+class cl_meatchunks_stuff : public R_constant_setup
 {
     virtual void setup(R_constant* C)
     {
@@ -1014,7 +1014,7 @@ static HRESULT create_shader(
 
 	ID3DShaderReflection* pReflection = 0;
 
-	HRESULT const _hr = D3DReflect(buffer, buffer_size, IID_PPV_ARGS(&pReflection));
+	HRESULT const _hr = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(&pReflection));
 	if (SUCCEEDED(_hr) && pReflection)
 	{
 		// Parse constant table data
@@ -1058,7 +1058,7 @@ static HRESULT create_shader(
 		ID3DShaderReflection* pReflection = 0;
 
 #ifdef USE_DX11
-        _result = D3DReflect(buffer, buffer_size, IID_PPV_ARGS(&pReflection));
+        _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(&pReflection));
 #else
 		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
 #endif
@@ -1096,7 +1096,7 @@ static HRESULT create_shader(
 
 		ID3DShaderReflection* pReflection = 0;
 #ifdef USE_DX11
-        _result = D3DReflect(buffer, buffer_size, IID_PPV_ARGS(&pReflection));
+        _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(&pReflection));
 #else
 		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
 #endif
@@ -1146,7 +1146,7 @@ static HRESULT create_shader(
 		ID3DShaderReflection* pReflection = 0;
 
 #ifdef USE_DX11
-        _result = D3DReflect(buffer, buffer_size, IID_PPV_ARGS(&pReflection));
+        _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, reinterpret_cast<void**>(&pReflection));
 #else
 		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
 #endif

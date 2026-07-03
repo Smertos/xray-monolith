@@ -6,7 +6,7 @@
 //	Description : Sight manager
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "sight_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_movement_manager_smart_cover.h"
@@ -14,7 +14,7 @@
 #include "aimers_weapon.h"
 #include "aimers_bone.h"
 #include "stalker_animation_manager.h"
-#include "weapon.h"
+#include "Weapon.h"
 
 using MonsterSpace::SBoneRotation;
 
@@ -292,8 +292,8 @@ void CSightManager::update()
 
 void CSightManager::remove_links(CObject* object)
 {
-	setup_actions::iterator I = actions().begin();
-	setup_actions::iterator E = actions().end();
+	auto I = actions().begin();
+	auto E = actions().end();
 	for (; I != E; ++I)
 		(*I).second->remove_links(object);
 }
@@ -614,7 +614,7 @@ Fvector CSightManager::aiming_position() const
 	return (result);
 }
 
-static inline float lerp(float low, float high, float value)
+static inline float sight_lerp(float low, float high, float value)
 {
 	float result;
 	if (low > high)
@@ -658,15 +658,15 @@ void CSightManager::process_action(float const time_delta)
 	//	}
 
 	VERIFY(_valid(m_current.m_head.m_factor));
-	m_current.m_head.m_factor = lerp(m_current.m_head.m_factor, factors.x, s_factor_lerp_speed * time_delta);
+	m_current.m_head.m_factor = sight_lerp(m_current.m_head.m_factor, factors.x, s_factor_lerp_speed * time_delta);
 	VERIFY(_valid(m_current.m_head.m_factor));
 
 	VERIFY(_valid(m_current.m_shoulder.m_factor));
-	m_current.m_shoulder.m_factor = lerp(m_current.m_shoulder.m_factor, factors.y, s_factor_lerp_speed * time_delta);
+	m_current.m_shoulder.m_factor = sight_lerp(m_current.m_shoulder.m_factor, factors.y, s_factor_lerp_speed * time_delta);
 	VERIFY(_valid(m_current.m_shoulder.m_factor));
 
 	VERIFY(_valid(m_current.m_spine.m_factor));
-	m_current.m_spine.m_factor = lerp(m_current.m_spine.m_factor, factors.z, s_factor_lerp_speed * time_delta);
+	m_current.m_spine.m_factor = sight_lerp(m_current.m_spine.m_factor, factors.z, s_factor_lerp_speed * time_delta);
 	VERIFY(_valid(m_current.m_spine.m_factor));
 
 	Fvector const angles =

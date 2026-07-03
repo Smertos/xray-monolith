@@ -156,6 +156,9 @@ private:
 
 public:
 	typedef allocator allocator_type;
+	typedef typename inherited::size_type size_type;
+	typedef typename inherited::reference reference;
+	typedef typename inherited::const_reference const_reference;
 
 public:
 	xr_vector() : inherited()
@@ -173,16 +176,16 @@ public:
 	u32 size() const { return (u32)inherited::size(); }
 
 	void clear_and_free() { inherited::clear(); }
-	void clear_not_free() { erase(begin(), end()); }
+	void clear_not_free() { this->erase(this->begin(), this->end()); }
 
 	void clear_and_reserve()
 	{
-		if (capacity() <= (size() + size() / 4)) clear_not_free();
+		if (this->capacity() <= (size() + size() / 4)) clear_not_free();
 		else
 		{
 			u32 old = size();
 			clear_and_free();
-			reserve(old);
+			this->reserve(old);
 		}
 	}
 
@@ -199,7 +202,7 @@ public:
 			        make_string("index is out of range: index requested[%d], size of container[%d]", _Pos, size()).c_str
 			        ());
 		}
-		return (*(begin() + _Pos));
+		return (*(this->begin() + _Pos));
 	}
 
 	reference operator[](size_type _Pos)
@@ -209,7 +212,7 @@ public:
 			        make_string("index is out of range: index requested[%d], size of container[%d]", _Pos, size()).c_str
 			        ());
 		}
-		return (*(begin() + _Pos));
+		return (*(this->begin() + _Pos));
 	}
 };
 
@@ -222,7 +225,7 @@ private:
 
 public:
 	u32 size() const { return (u32)inherited::size(); }
-	void clear() { erase(begin(), end()); }
+	void clear() { this->erase(this->begin(), this->end()); }
 };
 
 template <typename allocator>
@@ -233,18 +236,21 @@ private:
 
 public:
 	u32 size() const { return (u32)inherited::size(); }
-	void clear() { erase(begin(), end()); }
+	void clear() { this->erase(this->begin(), this->end()); }
 };
 
 // deque
 template <typename T, typename allocator = xalloc<T>>
 class xr_deque : public std::deque<T, allocator>
 {
+private:
+	typedef std::deque<T, allocator> inherited;
+
 public:
-	typedef typename allocator allocator_type;
+	typedef allocator allocator_type;
 	typedef typename allocator_type::value_type value_type;
 	typedef typename allocator_type::size_type size_type;
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 // stack
@@ -325,36 +331,51 @@ using xr_unordered_flat_set = std::unordered_set<T, Hasher, Traits, allocator>;
 template <typename T, typename allocator = xalloc<T>>
 class xr_list : public std::list<T, allocator>
 {
+private:
+	typedef std::list<T, allocator> inherited;
+
 public:
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 template <typename K, class P = std::less<K>, typename allocator = xalloc<K>>
 class xr_set : public std::set<K, P, allocator>
 {
+private:
+	typedef std::set<K, P, allocator> inherited;
+
 public:
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 template <typename K, class P = std::less<K>, typename allocator = xalloc<K>>
 class xr_multiset : public std::multiset<K, P, allocator>
 {
+private:
+	typedef std::multiset<K, P, allocator> inherited;
+
 public:
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 template <typename K, class V, class P = std::less<K>, typename allocator = xalloc<std::pair<const K, V>>>
 class xr_map : public std::map<K, V, P, allocator>
 {
+private:
+	typedef std::map<K, V, P, allocator> inherited;
+
 public:
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 template <typename K, class V, class P = std::less<K>, typename allocator = xalloc<std::pair<const K, V>>>
 class xr_multimap : public std::multimap<K, V, P, allocator>
 {
+private:
+	typedef std::multimap<K, V, P, allocator> inherited;
+
 public:
-	u32 size() const { return (u32)__super::size(); }
+	u32 size() const { return (u32)inherited::size(); }
 };
 
 #ifdef STLPORT
@@ -363,13 +384,23 @@ template <typename V, class _HashFcn = std::hash<V>, class _EqualKey = std::equa
 
 template <typename K, class V, class _HashFcn = std::hash<K>, class _EqualKey = std::equal_to<K>, typename allocator = xalloc<std::pair<K, V> > > class xr_hash_map : public std::hash_map < K, V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
 template <typename K, class V, class _HashFcn = std::hash<K>, class _EqualKey = std::equal_to<K>, typename allocator = xalloc<std::pair<K, V> > > class xr_hash_multimap : public std::hash_multimap < K, V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
-#else
+#elif defined(_MSC_VER)
 template <typename K, class V, class _Traits = stdext::hash_compare<K, std::less<K>>, typename allocator = xalloc<std::
 	          pair<const K, V>>>
 class xr_hash_map : public stdext::hash_map<K, V, _Traits, allocator>
 {
 public:
 	u32 size() const { return (u32)__super::size(); }
+};
+#else
+template <typename K, class V, class _Traits = std::hash<K>, typename allocator = xalloc<std::pair<const K, V>>>
+class xr_hash_map : public std::unordered_map<K, V, _Traits, std::equal_to<K>, allocator>
+{
+private:
+	typedef std::unordered_map<K, V, _Traits, std::equal_to<K>, allocator> inherited;
+
+public:
+	u32 size() const { return (u32)inherited::size(); }
 };
 #endif // #ifdef STLPORT
 

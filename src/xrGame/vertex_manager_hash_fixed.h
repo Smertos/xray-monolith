@@ -8,9 +8,24 @@
 
 #pragma once
 
+namespace hash_fixed_vertex_manager
+{
+	template <typename T>
+	IC u32 to_u32(T const& value)
+	{
+		return value.hash_value();
+	}
+
+	IC u32 to_u32(shared_str const& string)
+	{
+		const str_value* value = string._get();
+		return (*(u32 const*)&value);
+	}
+} // namespace hash_fixed_vertex_manager
+
 template <
-	typename _path_id_type,
-	typename _index_type,
+	typename path_id_type_,
+	typename index_type_,
 	u32 hash_size,
 	u32 fix_size
 >
@@ -19,10 +34,10 @@ struct CVertexManagerHashFixed
 	template <template <typename _T> class T1>
 	struct VertexManager
 	{
-		template <typename T2>
-		struct _vertex : public T1<T2>
-		{
-			typedef _index_type _index_type;
+			template <typename T2>
+			struct _vertex : public T1<T2>
+			{
+				typedef index_type_ _index_type;
 			_index_type _index;
 			bool _opened;
 
@@ -48,35 +63,35 @@ struct CVertexManagerHashFixed
 		};
 	};
 
-	template <
-		template <typename _T> class _vertex = CEmptyClassTemplate,
-		template <typename _T1, typename _T2> class _index_vertex = CEmptyClassTemplate2,
-		typename _data_storage = CBuilderAllocatorConstructor
-	>
-	class CDataStorage : public _data_storage::template CDataStorage<VertexManager<_vertex>::_vertex>
+		template <
+			template <typename _T> class _vertex = CEmptyClassTemplate,
+			template <typename _T1, typename _T2> class _index_vertex = CEmptyClassTemplate2,
+			typename _data_storage = void
+		>
+	class CDataStorage : public _data_storage::template CDataStorage<VertexManager<_vertex>::template _vertex>
 	{
 	public:
 		typedef typename _data_storage::template CDataStorage<
 			VertexManager<
 				_vertex
-			>::_vertex
+			>::template _vertex
 		> inherited;
 		typedef typename inherited::CGraphVertex CGraphVertex;
 		typedef typename CGraphVertex::_index_type _index_type;
 
 #pragma pack(push,1)
-		template <typename _path_id_type>
-		struct SGraphIndexVertex : public _index_vertex<CGraphVertex, SGraphIndexVertex<_path_id_type>>
+		template <typename graph_path_id_type_>
+		struct SGraphIndexVertex : public _index_vertex<CGraphVertex, SGraphIndexVertex<graph_path_id_type_>>
 		{
 			CGraphVertex* m_vertex;
 			SGraphIndexVertex* m_next;
 			SGraphIndexVertex* m_prev;
 			u32 m_hash;
-			_path_id_type m_path_id;
+			graph_path_id_type_ m_path_id;
 		};
 #pragma pack(pop)
 
-		typedef _path_id_type _path_id_type;
+		typedef path_id_type_ _path_id_type;
 		typedef SGraphIndexVertex<_path_id_type> CGraphIndexVertex;
 
 	protected:

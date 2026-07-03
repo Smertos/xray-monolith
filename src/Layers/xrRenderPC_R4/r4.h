@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef XR_RENDER_PC_R4_R4_H
+#define XR_RENDER_PC_R4_R4_H
+#pragma once
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRender/r__occlusion.h"
@@ -19,7 +21,7 @@
 #include "../xrRender/LightTrack.h"
 #include "../xrRender/r_sun_cascades.h"
 
-#include "../../xrEngine/irenderable.h"
+#include "../../xrEngine/IRenderable.h"
 #include "../../xrEngine/fmesh.h"
 
 class dxRender_Visual;
@@ -451,3 +453,5 @@ private:
 };
 
 extern CRender RImplementation;
+
+#endif

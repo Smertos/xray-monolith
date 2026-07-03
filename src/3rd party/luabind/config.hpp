@@ -74,6 +74,9 @@
 #	define LUABIND_TYPE_INFO_EQUAL(i1, i2) *i1 == *i2
 #	define LUABIND_INVALID_TYPE_INFO &typeid(std::in_place_t)
 #	include <typeinfo>
+#	if !defined(_MSC_VER)
+using std::type_info;
+#	endif
 #endif
 
 // LUABIND_NO_EXCEPTIONS

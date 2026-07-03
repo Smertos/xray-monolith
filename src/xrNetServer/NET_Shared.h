@@ -12,11 +12,18 @@
 #endif
 
 #include "../xrCore/net_utils.h"
-#include <dplay/dplay8.h>
-#include "net_messages.h"
+#if defined(__MINGW32__)
+#include <dplay8.h>
+#else
+#include <DPlay/dplay8.h>
+#endif
+#ifndef DPNA_TRAVERSALMODE_NONE
+#define DPNA_TRAVERSALMODE_NONE 0
+#endif
+#include "NET_Messages.h"
 
 
-#include "net_compressor.h"
+#include "NET_Compressor.h"
 
 XRNETSERVER_API extern ClientID BroadcastCID;
 

@@ -3,7 +3,7 @@
 #define PropertiesListTypesH
 
 
-#include "WaveForm.H"
+#include "WaveForm.h"
 #include "gametype_chooser.h"
 
 #ifdef __BORLANDC__
@@ -48,10 +48,11 @@ enum EPropType
 struct xr_token;
 class PropValue;
 class PropItem;
+class TProperties;
 DEFINE_VECTOR(PropItem*, PropItemVec, PropItemIt);
 
 //------------------------------------------------------------------------------
-#include "../xrcore/ChooseTypes.H"
+#include "../xrCore/ChooseTypes.H"
 //------------------------------------------------------------------------------
 typedef fastdelegate::FastDelegate2<PropValue*, xr_string&> TOnDrawTextEvent;
 typedef fastdelegate::FastDelegate1<PropItem*> TOnClick;
@@ -560,6 +561,10 @@ IC bool operator ==(const Fcolor& A, const Fcolor& B)
 typedef CustomValue<Fcolor> ColorValue;
 
 //------------------------------------------------------------------------------
+template <class T>
+IC xr_string draw_sprintf(xr_string& s, const T& V, int tag);
+IC xr_string draw_sprintf(xr_string& s, const float& V, int dec);
+IC xr_string draw_sprintf(xr_string& s, const Fvector& V, int dec);
 
 template <class T>
 class NumericValue : public CustomValue<T>
@@ -572,8 +577,8 @@ public:
 public:
 	NumericValue(T* val): CustomValue<T>(val)
 	{
-		value = val;
-		init_value = *value;
+		this->value = val;
+		this->init_value = *this->value;
 		dec = 0;
 	};
 
@@ -581,8 +586,8 @@ public:
 	                                                       dec(decim)
 	{
 		clamp(*val, lim_mn, lim_mx);
-		value = val;
-		init_value = *value;
+		this->value = val;
+		this->init_value = *this->value;
 	};
 
 	bool ApplyValue(const T& _val)
@@ -596,7 +601,7 @@ public:
 	{
 		xr_string draw_val;
 		if (!OnDrawText.empty()) OnDrawText(this, draw_val);
-		else draw_sprintf(draw_val, *value, dec);
+		else draw_sprintf(draw_val, *this->value, dec);
 		return draw_val;
 	}
 };
@@ -659,10 +664,10 @@ class VectorValue : public NumericValue<Fvector>
 public:
 	VectorValue(Fvector* val, float mn, float mx, float increment, int decimal): NumericValue<Fvector>(val)
 	{
-		lim_mn.set(mn, mn, mn);
-		lim_mx.set(mx, mx, mx);
-		inc.set(increment, increment, increment);
-		dec = decimal;
+		this->lim_mn.set(mn, mn, mn);
+		this->lim_mx.set(mx, mx, mx);
+		this->inc.set(increment, increment, increment);
+		this->dec = decimal;
 	};
 };
 
@@ -713,16 +718,16 @@ public:
 		return draw_val;
 	}
 
-	virtual bool Equal(PropValue* val) { return !!value->equal(*((FlagValue<T>*)val)->value, mask); }
-	virtual const T& GetValue() { return *value; }
-	virtual void ResetValue() { value->set(mask, init_value.is(mask)); }
-	virtual bool GetValueEx() { return !!value->is(mask); }
+	virtual bool Equal(PropValue* val) { return !!this->value->equal(*((FlagValue<T>*)val)->value, mask); }
+	virtual const T& GetValue() { return *this->value; }
+	virtual void ResetValue() { this->value->set(mask, this->init_value.is(mask)); }
+	virtual bool GetValueEx() { return !!this->value->is(mask); }
 
 	bool ApplyValue(const T& val)
 	{
-		if (!val.equal(*value, mask))
+		if (!val.equal(*this->value, mask))
 		{
-			value->set(mask, val.is(mask));
+			this->value->set(mask, val.is(mask));
 			return true;
 		}
 		return false;

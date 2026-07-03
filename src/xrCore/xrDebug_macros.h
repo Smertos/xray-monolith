@@ -58,6 +58,8 @@
 # else // DEBUG
 # ifdef __BORLANDC__
 # define NODEFAULT
+# elif defined(__GNUC__)
+# define NODEFAULT __builtin_unreachable()
 # else
 # define NODEFAULT __assume(0)
 # endif

@@ -13,6 +13,9 @@
 #include "../../AI_PhraseDialogManager.h"
 #include "../../step_manager.h"
 #include "../../../xrServerEntities/script_export_space.h"
+#include "../../ai_monster_space.h"
+#include "ai_stalker_space.h"
+#include "../../stalker_animation_names.h"
 
 #ifdef DEBUG
 	template <typename _object_type>
@@ -41,16 +44,6 @@
 	>								script_planner;
 #endif
 
-namespace MonsterSpace
-{
-	enum EMovementDirection;
-};
-
-namespace StalkerSpace
-{
-	enum EBodyAction;
-};
-
 namespace smart_cover
 {
 	class cover;
@@ -61,8 +54,6 @@ namespace smart_cover
 		class action;
 	};
 };
-
-enum ECriticalWoundType;
 
 class CALifeSimulator;
 class CCharacterPhysicsSupport;
@@ -297,7 +288,7 @@ public:
 	virtual float GetWeaponAccuracy() const;
 	virtual bool unlimited_ammo();
 	virtual void spawn_supplies();
-	IC CAgentManager& agent_manager() const;
+	CAgentManager& agent_manager() const;
 
 	virtual bool human_being() const
 	{

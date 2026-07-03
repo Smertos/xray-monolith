@@ -38,6 +38,12 @@
 #include "BottleItem.h"
 #include "Missile.h"
 #include "WeaponKnife.h"
+#include "GameTaskDefs.h"
+#include "movement_manager_space.h"
+#include "detail_path_manager_space.h"
+#include "sight_manager_space.h"
+#include "patrol_path_manager_space.h"
+#include "ai_monster_space.h"
 
 #ifdef PROJECTOR_NEW
 #include "searchlight.h"
@@ -45,23 +51,14 @@
 
 enum EPdaMsg;
 enum ESoundTypes;
-enum ETaskState;
 
 namespace ALife { enum ERelationType; }
 namespace ScriptEntity { enum EActionType; }
-namespace MovementManager { enum EPathType; }
-namespace DetailPathManager { enum EDetailPathType; }
-namespace SightManager { enum ESightType; }
 namespace smart_cover { class object; }
 namespace doors { class door; }
 
 class NET_Packet;
 class CGameTask;
-
-namespace PatrolPathManager {
-	enum EPatrolStartType;
-	enum EPatrolRouteType;
-};
 
 namespace MemorySpace {
 	struct CMemoryInfo;
@@ -69,24 +66,6 @@ namespace MemorySpace {
 	struct CSoundObject;
 	struct CHitObject;
 	struct CNotYetVisibleObject;
-};
-
-namespace MonsterSpace {
-	enum EBodyState;
-	enum EMovementType;
-	enum EMovementDirection;
-	enum EDirectionType;
-	enum EPathState;
-	enum EObjectAction;
-	enum EMentalState;
-	enum EScriptMonsterMoveAction;
-	enum EScriptMonsterSpeedParam;
-	enum EScriptMonsterAnimAction;
-	enum EScriptMonsterGlobalAction;
-	enum EScriptSoundAnim;
-	enum EMonsterSounds;
-	enum EMonsterHeadAnimType;
-	struct SBoneRotation;
 };
 
 namespace GameObject {
@@ -152,10 +131,7 @@ class CProjector;
 
 class CScriptGameObject;
 
-namespace SightManager
-{
-	enum ESightType;
-}
+#include "sight_manager_space.h"
 
 struct CSightParams
 {

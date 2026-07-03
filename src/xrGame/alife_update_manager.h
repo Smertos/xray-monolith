@@ -11,11 +11,7 @@
 #include "alife_switch_manager.h"
 #include "alife_surge_manager.h"
 #include "alife_storage_manager.h"
-
-namespace RestrictionSpace
-{
-	enum ERestrictorTypes;
-}
+#include "../xrServerEntities/restriction_space.h"
 
 class CALifeUpdateManager :
 	public CALifeSwitchManager,

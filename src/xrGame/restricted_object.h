@@ -9,15 +9,11 @@
 #pragma once
 
 #include "alife_space.h"
+#include "../xrServerEntities/restriction_space.h"
 
 class CSE_Abstract;
 class CCustomMonster;
 class CGameObject;
-
-namespace RestrictionSpace
-{
-	enum ERestrictorTypes;
-};
 
 template <bool add>
 struct CRestrictionPredicate;

@@ -730,31 +730,17 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 		LPSTR script = 0;
 		bool dynamic_allocation = false;
 
-		__try
-		{
 			if (total_size < 768 * 1024)
 				script = (LPSTR)_alloca(total_size);
 			else
 			{
 #ifdef DEBUG
-                script = (LPSTR)Memory.mem_alloc(total_size, "lua script file");
+				script = (LPSTR)Memory.mem_alloc(total_size, "lua script file");
 #else //!DEBUG
 				script = (LPSTR)Memory.mem_alloc(total_size);
 #endif //-DEBUG
 				dynamic_allocation = true;
 			}
-		}
-		__except (GetExceptionCode() == STATUS_STACK_OVERFLOW)
-		{
-			int errcode = _resetstkoflw();
-			R_ASSERT2(errcode, "Could not reset the stack after \"Stack overflow\" exception!");
-#ifdef DEBUG
-            script					= (LPSTR)Memory.mem_alloc(total_size, "lua script file (after exception)");
-#else //#ifdef DEBUG
-			script = (LPSTR)Memory.mem_alloc(total_size);
-#endif //#ifdef DEBUG
-			dynamic_allocation = true;
-		};
 
 		xr_strcpy(script, total_size, insert);
 		CopyMemory(script + str_len, caBuffer, u32(tSize));

@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#include "../xrphysics/PhysicsShell.h"
-#include "weaponammo.h"
+#include "../xrPhysics/PhysicsShell.h"
+#include "WeaponAmmo.h"
 #include "PHShellCreator.h"
 
 #include "ShootingObject.h"
@@ -213,6 +213,7 @@ public:
 
 	bool IsMisfire() const;
 	void SetMisfireScript(bool b);
+	void SetPendingScript(bool b) { SetPending(b); }
 	BOOL CheckForMisfire();
 
 	BOOL AutoSpawnAmmo() const

@@ -36,10 +36,10 @@ template <
 		typename _2,
 		typename _3,
 		template <
-			typename _1,
-			typename _2
+			typename manager_constructor_arg1_,
+			typename manager_constructor_arg2_
 		>
-		class _4
+		class manager_constructor_arg4_
 	>
 	class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor
 >

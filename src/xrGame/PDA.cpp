@@ -1,12 +1,12 @@
 ﻿#include "pch_script.h"
-#include "pda.h"
-#include "../xrphysics/PhysicsShell.h"
+#include "PDA.h"
+#include "../xrPhysics/PhysicsShell.h"
 #include "Entity.h"
-#include "actor.h"
+#include "Actor.h"
 
-#include "xrserver.h"
+#include "xrServer.h"
 #include "xrServer_Objects_ALife_Items.h"
-#include "level.h"
+#include "Level.h"
 
 #include "specific_character.h"
 #include "alife_registry_wrappers.h"
@@ -14,7 +14,7 @@
 
 #include "player_hud.h"
 #include "UIGameCustom.h"
-#include "ui\UIPdaWnd.h"
+#include "ui/UIPdaWnd.h"
 #include "ai_sounds.h"
 #include "Inventory.h"
 
@@ -89,7 +89,7 @@ Fmatrix CPda::RayTransform()
 	return matrix;
 }
 
-static float lerp(float a, float b, float t)
+static float pda_lerp(float a, float b, float t)
 {
 	return a * (1 - t) + b * t;
 }
@@ -99,7 +99,7 @@ float CPda::GetNearWallOffset()
 	float ofs = CHudItem::GetNearWallOffset();
 	float ofs_ads = ofs;
 	clamp(ofs_ads, ofs_ads, m_nearwall_zoomed_range);
-	return lerp(ofs, ofs_ads, m_fZoomfactor);
+	return pda_lerp(ofs, ofs_ads, m_fZoomfactor);
 }
 
 void CPda::OnStateSwitch(u32 S, u32 oldState)

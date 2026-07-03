@@ -24,38 +24,38 @@
 		class	 _builder_allocator_constructor,\
 		template <\
 			typename _1,\
-			typename _2,\
-			typename _3,\
-			template <\
-				typename _1,\
-				typename _2\
-			>\
-			class	 _4\
-		>\
-		class	 _manager_builder_allocator_constructor,\
-		template <\
-			typename _algorithm,\
-			typename _manager,\
-			typename _builder,\
-			typename _allocator,\
-			template <typename _T> class _vertex,\
-			template <\
-				typename _1,\
-				typename _2\
-			>\
-			class	 _builder_allocator_constructor,\
-			template <\
-				typename _1,\
 				typename _2,\
 				typename _3,\
 				template <\
-					typename _1,\
-					typename _2\
+					typename manager_constructor_arg1_,\
+					typename manager_constructor_arg2_\
 				>\
-				class	 _4\
+				class	 manager_constructor_arg4_\
 			>\
-			class	 _manager_builder_allocator_constructor\
-		>\
+			class	 _manager_builder_allocator_constructor,\
+			template <\
+				typename _algorithm,\
+				typename _manager,\
+				typename _builder,\
+				typename _allocator,\
+				template <typename data_vertex_arg_> class data_vertex_,\
+				template <\
+					typename data_builder_arg1_,\
+					typename data_builder_arg2_\
+				>\
+				class	 data_builder_allocator_constructor_,\
+				template <\
+					typename data_manager_arg1_,\
+					typename data_manager_arg2_,\
+					typename data_manager_arg3_,\
+					template <\
+						typename data_manager_inner_arg1_,\
+						typename data_manager_inner_arg2_\
+					>\
+					class	 data_manager_arg4_\
+				>\
+				class	 data_manager_builder_allocator_constructor_\
+			>\
 		class _data_storage_constructor,\
 		typename _iteration_type\
 	>

@@ -13,14 +13,19 @@
 #include "object_broker.h"
 
 template <
-	typename _data_type = xr_empty,
-	typename _edge_weight_type = float,
-	typename _vertex_id_type = u32,
-	typename _edge_data_type = xr_empty
+	typename _data_type_ = xr_empty,
+	typename _edge_weight_type_ = float,
+	typename _vertex_id_type_ = u32,
+	typename _edge_data_type_ = xr_empty
 >
 class CGraphAbstract
 {
 public:
+	typedef _data_type_ _data_type;
+	typedef _edge_weight_type_ _edge_weight_type;
+	typedef _vertex_id_type_ _vertex_id_type;
+	typedef _edge_data_type_ _edge_data_type;
+
 	typedef CVertex<
 		_data_type,
 		_vertex_id_type,
@@ -42,7 +47,6 @@ public:
 	typedef typename VERTICES::iterator vertex_iterator;
 	typedef typename EDGES::const_iterator const_iterator;
 	typedef typename EDGES::iterator iterator;
-	typedef _vertex_id_type _vertex_id_type;
 
 private:
 	VERTICES m_vertices;

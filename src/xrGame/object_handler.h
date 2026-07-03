@@ -8,13 +8,9 @@
 
 #pragma once
 
-#include "inventoryowner.h"
+#include "InventoryOwner.h"
+#include "ai_monster_space.h"
 #include "graph_engine_space.h"
-
-namespace MonsterSpace
-{
-	enum EObjectAction;
-}
 
 class CAI_Stalker;
 class CWeapon;

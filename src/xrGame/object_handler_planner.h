@@ -9,22 +9,14 @@
 #pragma once
 
 #include "action_planner.h"
+#include "object_handler_space.h"
+#include "ai_monster_space.h"
 
 class CAI_Stalker;
 class CInventoryItem;
 class CWeapon;
 class CMissile;
 class CFoodItem;
-
-namespace ObjectHandlerSpace
-{
-	enum EWorldProperties;
-};
-
-namespace MonsterSpace
-{
-	enum EObjectAction;
-};
 
 class CObjectHandlerPlanner : public CActionPlanner<CAI_Stalker, true>
 {

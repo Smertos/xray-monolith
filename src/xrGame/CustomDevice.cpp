@@ -1,9 +1,9 @@
 ﻿#include "stdafx.h"
-#include "customdevice.h"
-#include "inventory.h"
-#include "actor.h"
+#include "CustomDevice.h"
+#include "Inventory.h"
+#include "Actor.h"
 #include "player_hud.h"
-#include "weapon.h"
+#include "Weapon.h"
 #include "Missile.h"
 
 CCustomDevice::CCustomDevice()
@@ -189,18 +189,20 @@ void CCustomDevice::OnStateSwitch(u32 S, u32 oldState)
 	{
 		m_bZoomed = true;
 
-		HudAnimationExist(m_bOldZoom ? "anm_zoom_in" : "anm_zoom")
-			? PlayHUDMotion(m_bOldZoom ? "anm_zoom_in" : "anm_zoom", TRUE, this, GetState())
-			: SwitchState(eIdleZoom);
+		if (HudAnimationExist(m_bOldZoom ? "anm_zoom_in" : "anm_zoom"))
+			PlayHUDMotion(m_bOldZoom ? "anm_zoom_in" : "anm_zoom", TRUE, this, GetState());
+		else
+			SwitchState(eIdleZoom);
 		SetPending(FALSE);
 	}
 	break;
 	case eIdleZoomOut:
 	{
 		m_bZoomed = false;
-		HudAnimationExist(m_bOldZoom ? "anm_zoom_out" : "anm_zoom")
-			? PlayHUDMotion(m_bOldZoom ? "anm_zoom_out" : "anm_zoom", TRUE, this, GetState())
-			: SwitchState(eIdle);
+		if (HudAnimationExist(m_bOldZoom ? "anm_zoom_out" : "anm_zoom"))
+			PlayHUDMotion(m_bOldZoom ? "anm_zoom_out" : "anm_zoom", TRUE, this, GetState());
+		else
+			SwitchState(eIdle);
 		SetPending(FALSE);
 	}
 	break;
@@ -382,7 +384,7 @@ void CCustomDevice::UpdateVisibility()
 					}
 					else if (wpn->IsZoomed())
 					{
-						if ((GetState() == eIdle || GetState() == eIdleZoomOut || GetState() == eShowing) && !m_current_motion.equal("anm_zoom_show"))
+						if ((GetState() == eIdle || GetState() == eIdleZoomOut || GetState() == eShowing) && !m_hud_motion_state.m_current_motion.equal("anm_zoom_show"))
 							SwitchState(eIdleZoomIn);
 					}
 					else if (GetState() == eIdleZoom || GetState() == eIdleZoomIn)

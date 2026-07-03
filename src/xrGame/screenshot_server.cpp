@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "screenshot_server.h"
 #include "xrMessages.h"
 #include "Level.h"
@@ -222,11 +222,12 @@ void clientdata_proxy::download_screenshot_callback(file_transfer::receiving_sta
 		break;
 	case file_transfer::receiving_aborted_by_peer:
 		{
-			Msg("* download screenshot aborted by peer [%u]", m_chearer_id);
-			LPCSTR error_msg;
-			char bufforint[16];
-			STRCONCAT(error_msg, "download screenshot terminated by peer [",
-			          ultoa(m_chearer_id.value(), bufforint, 10), "]");
+				Msg("* download screenshot aborted by peer [%u]", m_chearer_id);
+				LPCSTR error_msg;
+				char bufforint[16];
+				xr_sprintf(bufforint, sizeof(bufforint), "%u", m_chearer_id.value());
+				STRCONCAT(error_msg, "download screenshot terminated by peer [",
+				          bufforint, "]");
 			notify_admin(e_screenshot_error_notif, error_msg);
 		}
 		break;
@@ -298,11 +299,12 @@ void clientdata_proxy::download_config_callback(file_transfer::receiving_status_
 		break;
 	case file_transfer::receiving_aborted_by_peer:
 		{
-			Msg("* download config aborted by peer [%u]", m_chearer_id);
-			LPCSTR error_msg;
-			char bufforint[16];
-			STRCONCAT(error_msg, "download config terminated by peer [",
-			          ultoa(m_chearer_id.value(), bufforint, 10), "]");
+				Msg("* download config aborted by peer [%u]", m_chearer_id);
+				LPCSTR error_msg;
+				char bufforint[16];
+				xr_sprintf(bufforint, sizeof(bufforint), "%u", m_chearer_id.value());
+				STRCONCAT(error_msg, "download config terminated by peer [",
+				          bufforint, "]");
 			notify_admin(e_configs_error_notif, error_msg);
 		}
 		break;

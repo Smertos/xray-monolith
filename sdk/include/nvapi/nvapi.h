@@ -32,6 +32,9 @@
 |*                                                                                                                                    *|
  \************************************************************************************************************************************/
 
+#ifndef __NVAPI_EMPTY_SAL
+#define __NVAPI_EMPTY_SAL
+#endif
 #include"nvapi_lite_salstart.h"
 #include"nvapi_lite_common.h"
 #include"nvapi_lite_sli.h"

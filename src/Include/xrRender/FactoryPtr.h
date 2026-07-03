@@ -7,16 +7,18 @@
 #include "../../Layers/xrRender/dxRenderFactory.h"
 
 #define FACTORY_PTR_INSTANCIATE(Class) \
+	template <> \
 	inline void FactoryPtr<I##Class>::CreateObject(void) \
-{ \
-	if (!RenderFactory) RenderFactory = &RenderFactoryImpl; \
-	m_pObject = RenderFactory->Create##Class(); \
-} \
+	{ \
+		if (!RenderFactory) RenderFactory = &RenderFactoryImpl; \
+		m_pObject = RenderFactory->Create##Class(); \
+	} \
+	template <> \
 	inline void FactoryPtr<I##Class>::DestroyObject(void) \
-{ \
-	RenderFactory->Destroy##Class(m_pObject); \
-	m_pObject = NULL; \
-}
+	{ \
+		RenderFactory->Destroy##Class(m_pObject); \
+		m_pObject = NULL; \
+	}
 
 
 template <class T>

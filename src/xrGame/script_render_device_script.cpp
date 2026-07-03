@@ -48,32 +48,37 @@ u32 time_continual(const CRenderDevice* self)
 	return (self->dwTimeContinual);
 }
 
+#define DEVICE_FIELD(member) static_cast<decltype(CRenderDeviceData::member) CRenderDevice::*>(&CRenderDeviceData::member)
+
 #pragma optimize("s",on)
+template <>
 void CScriptRenderDevice::script_register(lua_State* L)
 {
 	module(L)
 	[
 		class_<CRenderDevice>("render_device")
-		.def_readonly("width", &CRenderDevice::dwWidth)
-		.def_readonly("height", &CRenderDevice::dwHeight)
-		.def_readonly("time_delta", &CRenderDevice::dwTimeDelta)
-		.def_readonly("f_time_delta", &CRenderDevice::fTimeDelta)
-		.def_readonly("cam_pos", &CRenderDevice::vCameraPosition)
-		.def_readonly("cam_dir", &CRenderDevice::vCameraDirection)
-		.def_readonly("cam_top", &CRenderDevice::vCameraTop)
-		.def_readonly("cam_right", &CRenderDevice::vCameraRight)
+		.def_readonly("width", DEVICE_FIELD(dwWidth))
+		.def_readonly("height", DEVICE_FIELD(dwHeight))
+		.def_readonly("time_delta", DEVICE_FIELD(dwTimeDelta))
+		.def_readonly("f_time_delta", DEVICE_FIELD(fTimeDelta))
+		.def_readonly("cam_pos", DEVICE_FIELD(vCameraPosition))
+		.def_readonly("cam_dir", DEVICE_FIELD(vCameraDirection))
+		.def_readonly("cam_top", DEVICE_FIELD(vCameraTop))
+		.def_readonly("cam_right", DEVICE_FIELD(vCameraRight))
 		//			.def_readonly("view",					&CRenderDevice::mView)
 		//			.def_readonly("projection",				&CRenderDevice::mProject)
 		//			.def_readonly("full_transform",			&CRenderDevice::mFullTransform)
-		.def_readonly("fov", &CRenderDevice::fFOV)
-		.def_readonly("aspect_ratio", &CRenderDevice::fASPECT)
+		.def_readonly("fov", DEVICE_FIELD(fFOV))
+		.def_readonly("aspect_ratio", DEVICE_FIELD(fASPECT))
 		.def("time_global", &time_global)
 		.def("time_continual", &time_continual)
-		.def_readonly("precache_frame", &CRenderDevice::dwPrecacheFrame)
-		.def_readonly("frame", &CRenderDevice::dwFrame)
+		.def_readonly("precache_frame", DEVICE_FIELD(dwPrecacheFrame))
+		.def_readonly("frame", DEVICE_FIELD(dwFrame))
 		.def("is_paused", &is_device_paused)
 		.def("pause", &set_device_paused)
 		.def("pause_ex", &set_device_paused_ex),
 		def("app_ready", &is_app_ready)
 	];
 }
+
+#undef DEVICE_FIELD

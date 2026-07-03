@@ -10,7 +10,7 @@
 
 #include "xrMessages.h"
 #include "xrServer_Object_Base.h"
-#include "phnetstate.h"
+#include "PHNetState.h"
 
 #pragma warning(push)
 #pragma warning(disable:4005)
@@ -214,9 +214,6 @@ public:
 SERVER_ENTITY_DECLARE_END
 
 SERVER_ENTITY_DECLARE_BEGIN2(CSE_AbstractVisual, CSE_Abstract, CSE_Visual)
-	typedef CSE_Abstract inherited1;
-	typedef CSE_Visual inherited2;
-
 	CSE_AbstractVisual(LPCSTR caSection);
 	virtual ~CSE_AbstractVisual();
 	virtual CSE_Visual* __stdcall visual();

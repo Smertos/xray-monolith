@@ -4,10 +4,11 @@
 #endif
 #include "PHObject.h"
 #include "PHInterpolation.h"
-#include "../xrserverentities/PHSynchronize.h"
+#include "../xrServerEntities/PHSynchronize.h"
 #include "PHDisabling.h"
 
-#include "../xrEngine/iphysicsshell.h"
+#include "../xrEngine/IPhysicsShell.h"
+#include "../xrServerEntities/alife_space.h"
 
 
 class IPhysicsShellHolder;
@@ -18,12 +19,7 @@ class CElevatorState;
 class CPHActorCharacter;
 class CPHAICharacter;
 
-namespace ALife
-{
-	enum EHitType;
-};
-
-static enum EEnvironment
+enum EEnvironment
 {
 	peOnGround,
 	peAtWall,

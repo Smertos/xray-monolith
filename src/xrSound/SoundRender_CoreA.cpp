@@ -41,16 +41,16 @@ namespace soundSmoothingParams {
 	float power = 1.8;
 	int steps = 15;
 	float alpha = getAlpha();
-	IC float getAlpha() {
-		return 2.0f / (steps + 1);
-	}
-	IC float getTimeDeltaSmoothing() {
-		return alpha;
-		//return min(1.0f, alpha * (Device.fTimeDelta / steps));
-	}
-	IC float getSmoothedValue(float target, float current, float smoothing = getTimeDeltaSmoothing()) {
-		return current + smoothing * (target - current);
-	}
+		float getAlpha() {
+			return 2.0f / (steps + 1);
+		}
+		float getTimeDeltaSmoothing() {
+			return alpha;
+			//return min(1.0f, alpha * (Device.fTimeDelta / steps));
+		}
+		float getSmoothedValue(float target, float current, float smoothing) {
+			return current + smoothing * (target - current);
+		}
 };
 
 extern CConsole* Console;

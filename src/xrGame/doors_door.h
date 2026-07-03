@@ -7,16 +7,15 @@
 #ifndef DOORS_DOOR_H_INCLUDED
 #define DOORS_DOOR_H_INCLUDED
 
-
+#include "doors.h"
 
 class CPhysicObject;
 
 namespace doors
-{
-	class actor;
-	enum door_state;
+	{
+		class actor;
 
-	class door : private xray::noncopyable
+		class door : private xray::noncopyable
 	{
 	public:
 		door(CPhysicObject* object);

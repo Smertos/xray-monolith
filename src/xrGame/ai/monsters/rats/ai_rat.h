@@ -14,11 +14,11 @@
 #include "../../../team_hierarchy_holder.h"
 #include "../../../squad_hierarchy_holder.h"
 #include "../../../group_hierarchy_holder.h"
+#include "../../../../xrServerEntities/ai_sounds.h"
 #include "../../../../xrServerEntities/game_graph_space.h"
 
 class CBlend;
 class CPatrolPath;
-enum ESoundTypes;
 class rat_state_manager;
 
 namespace steering_behaviour
@@ -327,7 +327,7 @@ public:
 	IC bool bfCheckIfGoalChanged(bool bForceChangeGoal = true);
 	IC void vfChooseNewSpeed();
 	IC void vfUpdateTime(float fTimeDelta);
-	IC void add_active_member(bool bForceActive = false);
+	void add_active_member(bool bForceActive = false);
 	IC void vfRemoveActiveMember();
 	IC void vfAddStandingMember();
 	IC void vfRemoveStandingMember();

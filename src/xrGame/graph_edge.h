@@ -8,12 +8,12 @@
 
 #pragma once
 
-template <typename _edge_weight_type, typename _vertex_type>
+template <typename _edge_weight_type_, typename _vertex_type_>
 class CEdgeBase
 {
 public:
-	typedef _edge_weight_type _edge_weight_type;
-	typedef _vertex_type _vertex_type;
+	typedef _edge_weight_type_ _edge_weight_type;
+	typedef _vertex_type_ _vertex_type;
 	typedef typename _vertex_type::_vertex_id_type _vertex_id_type;
 
 private:
@@ -27,12 +27,18 @@ public:
 	IC const _vertex_id_type& vertex_id() const;
 };
 
-template <typename _edge_weight_type, typename _vertex_type, typename _edge_data_type>
+template <typename _edge_weight_type_, typename _vertex_type_, typename _edge_data_type_>
 class CEdge : 
-	public CEdgeBase<_edge_weight_type,_vertex_type> 
+	public CEdgeBase<_edge_weight_type_,_vertex_type_> 
 {
 private:
-	typedef CEdgeBase<_edge_weight_type, _vertex_type> inherited;
+	typedef CEdgeBase<_edge_weight_type_, _vertex_type_> inherited;
+
+public:
+	typedef typename inherited::_edge_weight_type _edge_weight_type;
+	typedef typename inherited::_vertex_type _vertex_type;
+	typedef typename inherited::_vertex_id_type _vertex_id_type;
+	typedef _edge_data_type_ _edge_data_type;
 
 private:
 	_edge_data_type m_data;
@@ -45,12 +51,16 @@ public:
 	IC _edge_data_type& data();
 };
 
-template <typename _edge_weight_type, typename _vertex_type>
-class CEdge<_edge_weight_type, _vertex_type, xr_empty> : 
-	public CEdgeBase<_edge_weight_type,_vertex_type> {
+template <typename _edge_weight_type_, typename _vertex_type_>
+class CEdge<_edge_weight_type_, _vertex_type_, xr_empty> : 
+	public CEdgeBase<_edge_weight_type_,_vertex_type_> {
 private:
-	typedef CEdgeBase<_edge_weight_type, _vertex_type> inherited;
-	using _vertex_id_type = inherited::_vertex_id_type;
+	typedef CEdgeBase<_edge_weight_type_, _vertex_type_> inherited;
+
+public:
+	typedef typename inherited::_edge_weight_type _edge_weight_type;
+	typedef typename inherited::_vertex_type _vertex_type;
+	typedef typename inherited::_vertex_id_type _vertex_id_type;
 
 public:
 	IC CEdge(const _edge_weight_type& weight, _vertex_type* vertex);

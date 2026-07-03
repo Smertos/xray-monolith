@@ -6,13 +6,13 @@
 //	Description : AI Behaviour for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ai_rat.h"
 #include "../../ai_monsters_misc.h"
-#include "../../../../xrphysics/PhysicsShell.h"
+#include "../../../../xrPhysics/PhysicsShell.h"
 #include "../../../game_graph.h"
 #include "../../../game_level_cross_table.h"
-#include "../../../../xrServerEntities/xrserver_objects_alife_monsters.h"
+#include "../../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 
 #include "ai_rat_space.h"
 #include "../../../../Include/xrRender/KinematicsAnimated.h"
@@ -44,6 +44,21 @@ using namespace RatSpace;
 // #include "../../../steering_behaviour_cohesion.h"
 // #include "../../../steering_behaviour_alignment.h"
 // #include "../../../steering_behaviour_separation.h"
+
+void CAI_Rat::add_active_member(bool bForceActive)
+{
+	CGroupHierarchyHolder& Group = Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group());
+	if (!m_bActive && (bForceActive || (Group.m_dwAliveCount * m_dwActiveCountPercent / 100 >= Group.m_dwActiveCount)))
+	{
+		m_bActive = true;
+		m_eCurrentState = aiRatFreeActive;
+		++Group.m_dwActiveCount;
+		shedule.t_min = m_dwActiveScheduleMin;
+		shedule.t_max = m_dwActiveScheduleMax;
+		vfRemoveStandingMember();
+	}
+	//Msg("* Group : alive[%2d], active[%2d]",Group.m_dwAliveCount,Group.m_dwActiveCount);
+}
 
 CAI_Rat::CAI_Rat() :
 	m_behaviour_manager(0)

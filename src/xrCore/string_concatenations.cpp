@@ -74,6 +74,10 @@ namespace xray
 
 			void check_stack_overflow(u32 stack_increment)
 			{
+#if defined(__GNUC__) && !defined(_MSC_VER)
+				void* p = _alloca(stack_increment);
+				(void)p;
+#else
 				__try
 				{
 					void* p = _alloca(stack_increment);
@@ -83,6 +87,7 @@ namespace xray
 				{
 					_resetstkoflw();
 				}
+#endif
 			}
 
 			void string_tupples::error_process() const

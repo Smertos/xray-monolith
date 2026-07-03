@@ -55,11 +55,29 @@
  #define CXIMAGE_SUPPORT_WINDOWS 0
 #endif
 
+#if defined(__cplusplus)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+template <typename Left, typename Right>
+static inline auto min(Left left, Right right) -> decltype((left < right) ? left : right)
+{
+	return (left < right) ? left : right;
+}
+
+template <typename Left, typename Right>
+static inline auto max(Left left, Right right) -> decltype((left > right) ? left : right)
+{
+	return (left > right) ? left : right;
+}
+#else
 #ifndef min
 #define min(a,b) (((a)<(b))?(a):(b))
 #endif
 #ifndef max
 #define max(a,b) (((a)>(b))?(a):(b))
+#endif
 #endif
 
 #ifndef PI

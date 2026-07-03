@@ -12,11 +12,11 @@
 	template<\
 		typename _manager,\
 		typename _builder,\
-		typename _allocator,\
-		template <\
-			typename _builder,\
-			typename _allocator\
-		>\
+			typename _allocator,\
+			template <\
+				typename builder_param_,\
+				typename allocator_param_\
+			>\
 		class	 _builder_allocator_constructor\
 	>\
 	template <\
