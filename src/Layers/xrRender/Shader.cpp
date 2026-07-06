@@ -151,18 +151,32 @@ BOOL ShaderElement::equal(ShaderElement* S)
 }
 
 //
+static BOOL shader_element_equal(ref_selement const& left, ref_selement const& right)
+{
+	ShaderElement* const left_element = left._get();
+	ShaderElement* const right_element = right._get();
+
+	if (!left_element || !right_element)
+		return left_element == right_element;
+
+	return left_element->equal(right_element);
+}
+
 BOOL Shader::equal(Shader& S)
 {
 	return
-		E[0]->equal(&*S.E[0]) &&
-		E[1]->equal(&*S.E[1]) &&
-		E[2]->equal(&*S.E[2]) &&
-		E[3]->equal(&*S.E[3]) &&
-		E[4]->equal(&*S.E[4]);
+		shader_element_equal(E[0], S.E[0]) &&
+		shader_element_equal(E[1], S.E[1]) &&
+		shader_element_equal(E[2], S.E[2]) &&
+		shader_element_equal(E[3], S.E[3]) &&
+		shader_element_equal(E[4], S.E[4]);
 }
 
 BOOL Shader::equal(Shader* S)
 {
+	if (!S)
+		return FALSE;
+
 	return equal(*S);
 }
 

@@ -34,12 +34,8 @@ add_library(xrCore STATIC
     ppmd_compressor.cpp
     rt_compressor.cpp
     rt_compressor9.cpp
-    rt_lzo1x_1.cpp
     rt_lzo1x_9x.cpp
-    rt_lzo1x_d1.cpp
-    rt_lzo1x_d2.cpp
     rt_lzo1x_d3.cpp
-    rt_lzo_init.cpp
     ScopeLock.cpp
     stdafx.cpp
     stream_reader.cpp
@@ -65,6 +61,7 @@ add_library(xrCore STATIC
     _math.cpp
     _sphere.cpp
     _std_extensions.cpp
+    third_party/minilzo/minilzo.c
 )
 
 xray_apply_target_defaults(xrCore)
@@ -82,6 +79,12 @@ endif()
 
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     set_source_files_properties(crc32.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
+    set_source_files_properties(
+        rt_lzo1x_9x.cpp
+        rt_lzo1x_d3.cpp
+        third_party/minilzo/minilzo.c
+        PROPERTIES COMPILE_OPTIONS "-fno-strict-aliasing"
+    )
 endif()
 
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw")

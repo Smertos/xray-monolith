@@ -164,6 +164,65 @@ string512 g_sBenchmarkName;
 ENGINE_API string512 g_sLaunchOnExit_params;
 ENGINE_API string512 g_sLaunchOnExit_app;
 ENGINE_API string_path g_sLaunchWorkingFolder;
+
+static bool is_command_line_separator(char value)
+{
+	return value == ' ' || value == '\t';
+}
+
+static bool read_command_line_value(LPCSTR command_line, LPCSTR option, LPSTR out, size_t out_size)
+{
+	if (!command_line || !option || !out || !out_size)
+		return false;
+
+	out[0] = 0;
+
+	const size_t option_size = xr_strlen(option);
+
+	for (LPCSTR option_position = strstr(command_line, option); option_position; option_position = strstr(option_position + 1, option))
+	{
+		if (option_position != command_line && !is_command_line_separator(option_position[-1]))
+			continue;
+
+		LPCSTR value = option_position + option_size;
+		if (!is_command_line_separator(*value))
+			continue;
+
+		while (is_command_line_separator(*value))
+			++value;
+
+		if (!*value)
+			return false;
+
+		LPCSTR end = nullptr;
+		if (*value == '"')
+		{
+			++value;
+			end = strchr(value, '"');
+		}
+		else
+		{
+			end = value;
+			while (*end && !is_command_line_separator(*end))
+				++end;
+		}
+
+		const size_t value_size = end ? size_t(end - value) : xr_strlen(value);
+		if (value_size >= out_size)
+		{
+			MessageBox(0, "Command line -fsltx value is too long.", "X-Ray startup error", MB_OK | MB_ICONERROR);
+			return false;
+		}
+
+		memcpy(out, value, value_size);
+		out[value_size] = 0;
+
+		return out[0] != 0;
+	}
+
+	return false;
+}
+
 // -------------------------------------------
 // startup point
 void InitEngine()
@@ -1071,13 +1130,11 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	g_sLaunchOnExit_app[0] = NULL;
 	g_sLaunchOnExit_params[0] = NULL;
 
-	LPCSTR fsgame_ltx_name = "-fsltx ";
+	LPCSTR fsgame_ltx_name = "-fsltx";
 	string_path fsgame = "";
 	//MessageBox(0, lpCmdLine, "my cmd string", MB_OK);
-	if (strstr(lpCmdLine, fsgame_ltx_name))
+	if (read_command_line_value(lpCmdLine, fsgame_ltx_name, fsgame, sizeof(fsgame)))
 	{
-		int sz = xr_strlen(fsgame_ltx_name);
-		sscanf(strstr(lpCmdLine, fsgame_ltx_name) + sz, "%[^ ] ", fsgame);
 		//MessageBox(0, fsgame, "using fsltx", MB_OK);
 	}
 

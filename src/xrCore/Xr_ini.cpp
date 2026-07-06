@@ -728,7 +728,14 @@ void CInifile::LTXLoad (
 			);
 
 			u32 SectionNameStartPos = 3;
-			xr_string SecName = xr_string(str).substr(SectionNameStartPos, strchr(str, ']') - str - SectionNameStartPos).c_str();
+			LPCSTR SectionNameEnd = strchr(str, ']');
+			R_ASSERT3(SectionNameEnd, "Bad ini section delete found: ", str);
+			if (!SectionNameEnd)
+			{
+				continue;
+			}
+
+			xr_string SecName = xr_string(str).substr(SectionNameStartPos, SectionNameEnd - str - SectionNameStartPos).c_str();
 			for (auto i = SecName.begin(); i != SecName.end(); ++i)
 			{
 				*i = tolower(*i);
@@ -748,7 +755,14 @@ void CInifile::LTXLoad (
 			);
 
 			u32 SectionNameStartPos = (isModSection(str) ? 2 : 1);
-			xr_string SecName = xr_string(str).substr(SectionNameStartPos, strchr(str, ']') - str - SectionNameStartPos).c_str();
+			LPCSTR SectionNameEnd = strchr(str, ']');
+			R_ASSERT3(SectionNameEnd, "Bad ini section found: ", str);
+			if (!SectionNameEnd)
+			{
+				continue;
+			}
+
+			xr_string SecName = xr_string(str).substr(SectionNameStartPos, SectionNameEnd - str - SectionNameStartPos).c_str();
 			for (auto i = SecName.begin(); i != SecName.end(); ++i)
 			{
 				*i = tolower(*i);
@@ -780,8 +794,6 @@ void CInifile::LTXLoad (
 				CurrentBase = xr_new<Sect>();
 				CurrentBase->Name = SecName.c_str();
 			}
-
-			R_ASSERT3(strchr(str, ']'), "Bad ini section found: ", str);
 
 			// Handle section inheritance
 			LPCSTR inherited_names = strstr(str, "]:");

@@ -45,7 +45,7 @@ For each CMake target, compare the CMake definition against the matching `.vcxpr
 - Static-library link dependencies that MSBuild stores on a library target are propagated to the final executable when needed.
 - `Library`, `Image`, and `CustomBuild` items are either represented in CMake or tracked as intentional follow-up work.
 - Resource files are either compiled through `windres`/MSVC resource handling or intentionally gated with a tracked reason.
-- Output names match `TargetName` for the selected configuration.
+- Output names match `TargetName` for the selected configuration unless a tracked packaging decision intentionally names a co-distributed executable differently, such as `ProfiledDX11.exe`.
 
 ## First Targets
 

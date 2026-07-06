@@ -81,6 +81,21 @@ namespace crash_saving
     }
 }
 
+namespace
+{
+using MessageBoxTimeoutAType = int(WINAPI*)(HWND, LPCSTR, LPCSTR, UINT, WORD, DWORD);
+
+int MessageBoxWithTimeout(HWND owner, LPCSTR text, LPCSTR caption, UINT type, DWORD timeoutMs)
+{
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    auto messageBoxTimeout = user32 ? reinterpret_cast<MessageBoxTimeoutAType>(GetProcAddress(user32, "MessageBoxTimeoutA")) : nullptr;
+    if (messageBoxTimeout)
+        return messageBoxTimeout(owner, text, caption, type, 0, timeoutMs);
+
+    return MessageBoxA(owner, text, caption, type);
+}
+}
+
 // demonized: print stack trace
 #include <windows.h>
 #include "mezz_stringbuffer.h"
@@ -856,11 +871,12 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 
 	ShowCursor(true);
 	ShowWindow(GetActiveWindow(), SW_FORCEMINIMIZE);
-	MessageBox(
+	MessageBoxWithTimeout(
 		GetTopWindow(NULL),
 		"Unhandled exception occured. See log for details",
 		"Fatal Error",
-		MB_OK | MB_ICONERROR | MB_SYSTEMMODAL
+		MB_OK | MB_ICONERROR | MB_SYSTEMMODAL,
+		10000
 	);
 	//    TerminateProcess(GetCurrentProcess(), 1);
 

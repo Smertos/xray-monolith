@@ -42,7 +42,7 @@ function(xray_output_name_for_variant out_var)
     elseif(XRAY_BUILD_VARIANT STREQUAL "dx11-avx")
         set(_name AnomalyDX11AVX)
     elseif(XRAY_BUILD_VARIANT STREQUAL "profiled-dx11")
-        set(_name AnomalyDX11)
+        set(_name ProfiledDX11)
     else()
         set(_name "${PROJECT_NAME}")
     endif()
@@ -57,6 +57,59 @@ function(xray_set_output_name_for_variant target)
 
     xray_output_name_for_variant(_xray_output_name)
     set_target_properties(${target} PROPERTIES OUTPUT_NAME "${_xray_output_name}")
+endfunction()
+
+function(xray_stage_runtime_dlls target)
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "xray_stage_runtime_dlls target does not exist: ${target}")
+    endif()
+
+    if(NOT XRAY_BUILD_WINDOWS_DX11 OR NOT XRAY_STAGE_RUNTIME_DLLS)
+        return()
+    endif()
+
+    set(_runtime_dlls)
+
+    if(XRAY_BUILD_MINGW)
+        foreach(_dll IN LISTS XRAY_MINGW_RUNTIME_DLLS)
+            if(XRAY_MINGW_RUNTIME_DIR AND EXISTS "${XRAY_MINGW_RUNTIME_DIR}/${_dll}")
+                list(APPEND _runtime_dlls "${XRAY_MINGW_RUNTIME_DIR}/${_dll}")
+            else()
+                message(WARNING "MinGW runtime DLL will not be staged; configure XRAY_MINGW_RUNTIME_DIR if needed: ${_dll}")
+            endif()
+        endforeach()
+    endif()
+
+    foreach(_dll IN LISTS XRAY_SDK_RUNTIME_DLLS)
+        if(EXISTS "${XRAY_SDK_DIR}/binaries/${_dll}")
+            list(APPEND _runtime_dlls "${XRAY_SDK_DIR}/binaries/${_dll}")
+            if(_dll STREQUAL "discord_game_sdk.dll")
+                message(STATUS "Staging discord_game_sdk.dll; checked-in Discord SDK is an import library plus DLL, not a static linkable SDK.")
+            endif()
+        else()
+            message(WARNING "SDK runtime DLL will not be staged because it was not found: ${XRAY_SDK_DIR}/binaries/${_dll}")
+        endif()
+    endforeach()
+
+    if(_runtime_dlls)
+        add_custom_command(
+            TARGET ${target}
+            POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:${target}>"
+            COMMENT "Staging runtime DLLs beside $<TARGET_FILE_NAME:${target}>"
+            VERBATIM
+        )
+
+        if(NOT TARGET xray_stage_runtime_dlls)
+            add_custom_target(
+                xray_stage_runtime_dlls
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:${target}>"
+                COMMENT "Staging runtime DLLs beside $<TARGET_FILE_NAME:${target}>"
+                VERBATIM
+            )
+            add_dependencies(xray_stage_runtime_dlls ${target})
+        endif()
+    endif()
 endfunction()
 
 function(xray_target_pch target header create_source)

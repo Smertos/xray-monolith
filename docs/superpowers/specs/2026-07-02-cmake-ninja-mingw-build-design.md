@@ -10,7 +10,7 @@ Add first-party CMake/Ninja build tooling that can produce the prioritized Windo
 
 - `AnomalyDX11.exe`
 - `AnomalyDX11AVX.exe`
-- `AnomalyDX11.exe` with ProfiledDX11 parity when the profiled target set is selected
+- `ProfiledDX11.exe` with ProfiledDX11 parity when the profiled target set is selected
 
 The design keeps the existing Visual Studio/MSBuild files as the audit baseline until CMake parity is proven. CMake is allowed to become the implementation path, but it is not allowed to redefine the target graph silently.
 
@@ -33,11 +33,11 @@ The authoritative build inputs are:
 - `src/batch_build.bat`
 - the `.vcxproj` files for `xrEngine`, `xrRender_R4`, engine libraries, runtime libraries, and required third-party projects
 
-Current repository state has no root `CMakeLists.txt`, no `CMakePresets.json`, no `src/CMakeLists.txt`, and no top-level/toolchain `.cmake` file. The first implementation phase therefore creates a new CMake graph instead of adapting an existing one.
+The initial repository state had no root `CMakeLists.txt`, no `CMakePresets.json`, no `src/CMakeLists.txt`, and no top-level/toolchain `.cmake` file. The first implementation phase therefore created a new CMake graph instead of adapting an existing one.
 
 The Visual Studio matrix defines the prioritized solution configurations at `src/engine-vs2022.sln:269`. `DX11|x64` maps `xrEngine` to `ReleaseR4|x64` at `src/engine-vs2022.sln:293`, `DX11-AVX|x64` maps it to `ReleaseR4-AVX|x64` at `src/engine-vs2022.sln:296`, and `ProfiledDX11|x64` maps it to `ProfiledDX11|x64` at `src/engine-vs2022.sln:311`.
 
-`xrEngine` output names are the executable names CMake must preserve: `ReleaseR4` and `ProfiledDX11` emit `AnomalyDX11` at `src/xrEngine/xrEngine.vcxproj:225` and `src/xrEngine/xrEngine.vcxproj:231`; `ReleaseR4-AVX` emits `AnomalyDX11AVX` at `src/xrEngine/xrEngine.vcxproj:255`. `Common.props` defines the VS game output root as `_build/_game/` through `xrGameDir` at `src/Common.props:13`.
+`xrEngine` output names start from the Visual Studio audit baseline: `ReleaseR4` and `ProfiledDX11` both emit `AnomalyDX11` at `src/xrEngine/xrEngine.vcxproj:225` and `src/xrEngine/xrEngine.vcxproj:231`; `ReleaseR4-AVX` emits `AnomalyDX11AVX` at `src/xrEngine/xrEngine.vcxproj:255`. CMake intentionally names the profiled package executable `ProfiledDX11.exe` so all selected executable targets can coexist in one distribution `bin/` directory. `Common.props` defines the VS game output root as `_build/_game/` through `xrGameDir` at `src/Common.props:13`.
 
 ## Target Scope
 
@@ -107,11 +107,11 @@ Expected commands:
 ```sh
 cmake --list-presets
 cmake --preset mingw-dx11
-cmake --build --preset mingw-dx11 --target AnomalyDX11 -j$(nproc)
+cmake --build --preset mingw-dx11 --target xrEngine -j$(nproc)
 cmake --preset mingw-dx11-avx
-cmake --build --preset mingw-dx11-avx --target AnomalyDX11AVX -j$(nproc)
+cmake --build --preset mingw-dx11-avx --target xrEngine -j$(nproc)
 cmake --preset mingw-profiled-dx11
-cmake --build --preset mingw-profiled-dx11 --target AnomalyDX11 -j$(nproc)
+cmake --build --preset mingw-profiled-dx11 --target xrEngine -j$(nproc)
 ```
 
 Artifact checks:
@@ -119,8 +119,10 @@ Artifact checks:
 ```sh
 file _build/_game/bin_dbg/AnomalyDX11.exe
 file _build/_game/bin_dbg/AnomalyDX11AVX.exe
+file _build/_game/bin_dbg/ProfiledDX11.exe
 x86_64-w64-mingw32-objdump -p _build/_game/bin_dbg/AnomalyDX11.exe
 x86_64-w64-mingw32-objdump -p _build/_game/bin_dbg/AnomalyDX11AVX.exe
+x86_64-w64-mingw32-objdump -p _build/_game/bin_dbg/ProfiledDX11.exe
 ```
 
 Wine smoke comes after PE production:
@@ -128,6 +130,7 @@ Wine smoke comes after PE production:
 ```sh
 wine _build/_game/bin_dbg/AnomalyDX11.exe -help
 wine _build/_game/bin_dbg/AnomalyDX11AVX.exe -help
+wine _build/_game/bin_dbg/ProfiledDX11.exe -help
 ```
 
 If game data is required for a deeper smoke, copy `/extra/SteamLibrary/steamapps/common/Stalker Call of Pripyat/` to a test directory and run against the copy. Do not modify the Steam install in place.
@@ -154,7 +157,7 @@ If game data is required for a deeper smoke, copy `/extra/SteamLibrary/steamapps
 
 - `xrEngine`: `ProfiledDX11|x64`
 - `xrRender_R4`: `ProfiledDX11|x64`
-- executable output: `AnomalyDX11.exe`
+- executable output: `ProfiledDX11.exe`
 - adds `XRCORE_PROFILER` where the VS projects add it
 - preserves project-specific profiler exceptions, including `xrPhysics` mapping to `ProfiledNew|x64` and `luabind` mapping to `Profiled|x64`
 - disables whole-program/LTO behavior unless a target has evidence that it should remain enabled
@@ -172,7 +175,7 @@ The final executable target name can stay `xrEngine` internally, but the output 
 
 - `AnomalyDX11` for `mingw-dx11`
 - `AnomalyDX11AVX` for `mingw-dx11-avx`
-- `AnomalyDX11` for `mingw-profiled-dx11`
+- `ProfiledDX11` for `mingw-profiled-dx11`
 
 Build aliases may be added for ergonomics only after the canonical executable target and output names are correct.
 
@@ -213,7 +216,7 @@ Each implementation phase must leave concrete validation evidence:
 1. Preset discovery: `cmake --list-presets`
 2. Toolchain configure: `cmake --preset mingw-dx11`
 3. Variant configure: all three MinGW presets configure or fail with a tracked blocker
-4. Target existence: Ninja lists `xrCore`, `xrRender_R4`, `xrEngine`, `AnomalyDX11`, and `AnomalyDX11AVX` as appropriate
+4. Target existence: Ninja lists `xrCore`, `xrRender_R4`, `xrEngine`, and produces `AnomalyDX11`, `AnomalyDX11AVX`, and `ProfiledDX11` output artifacts as appropriate
 5. Incremental compile: core/static targets compile far enough to expose source blockers
 6. Link: final executables link or missing imports are tracked precisely
 7. Artifact identity: `file` reports PE32+ x86-64 for produced executables

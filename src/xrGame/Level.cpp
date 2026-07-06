@@ -116,7 +116,7 @@ struct spawn_and_prefetch_events
     xrSRWLock* prefetch_lock = nullptr;
 };
 
-u16	GetSpawnInfo(NET_Packet& P, u16& parent_id, shared_str& section)
+u16 GetSpawnInfo(NET_Packet& P, u16& parent_id, shared_str& section)
 {
     u16 dummy16, id;
     P.r_begin(dummy16);
@@ -139,8 +139,64 @@ u16	GetSpawnInfo(NET_Packet& P, u16& parent_id, shared_str& section)
     P.r_u16(id);
     P.r_u16(parent_id);
 
-    P.r_pos = 0;
-    return id;
+	P.r_pos = 0;
+	return id;
+}
+
+static bool IsActorSpawn(LPCSTR section, u16 obj_id)
+{
+	return obj_id == 0 || (section && xr_strcmp(section, "actor") == 0);
+}
+
+static bool IsLevelChangerSpawn(LPCSTR section)
+{
+	return section && xr_strcmp(section, "level_changer") == 0;
+}
+
+static bool GetEventSpawnInfo(const NET_Event& event, u16& parent_id, shared_str& section, u16& obj_id)
+{
+	if (event.ID != M_SPAWN)
+		return false;
+
+	NET_Packet packet;
+	event.implication(packet);
+	obj_id = GetSpawnInfo(packet, parent_id, section);
+	return true;
+}
+
+static void PrioritizeActorStartupSpawn(xr_vector<NET_Event>& events)
+{
+	auto actor_it = events.end();
+	for (auto it = events.begin(); it != events.end(); ++it)
+	{
+		u16 parent_id = 0;
+		u16 obj_id = 0;
+		shared_str section;
+		if (GetEventSpawnInfo(*it, parent_id, section, obj_id) && IsActorSpawn(section.c_str(), obj_id))
+		{
+			actor_it = it;
+			break;
+		}
+	}
+
+	if (actor_it == events.end() || actor_it == events.begin())
+		return;
+
+	auto insert_it = actor_it;
+	for (auto it = events.begin(); it != actor_it; ++it)
+	{
+		u16 parent_id = 0;
+		u16 obj_id = 0;
+		shared_str section;
+		if (GetEventSpawnInfo(*it, parent_id, section, obj_id) && !IsLevelChangerSpawn(section.c_str()))
+		{
+			insert_it = it;
+			break;
+		}
+	}
+
+	if (insert_it != actor_it)
+		std::rotate(insert_it, actor_it, actor_it + 1);
 }
 #endif
 //-AVO
@@ -529,11 +585,14 @@ int CLevel::GetSpawnEventPriority(const NET_Event& e) const
         NET_Packet& P = data->P;
         e.implication(P);
 
-        u16 parent_id = 0;
-        shared_str section;
-        GetSpawnInfo(P, parent_id, section);
-        if (parent_id < 0xFFFF)
-            return 1;
+	        u16 parent_id = 0;
+	        shared_str section;
+	        u16 const obj_id = GetSpawnInfo(P, parent_id, section);
+	        if (IsActorSpawn(section.c_str(), obj_id))
+	            return 3;
+
+	        if (parent_id < 0xFFFF)
+	            return 1;
 
         return 2;
     }
@@ -667,9 +726,10 @@ void CLevel::ProcessSpawnEvents()
 
 		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] spawning section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
 
-		const bool force_spawn =
-			pSettings->line_exist(section.c_str(), "class") &&
-			strstr(pSettings->r_string(section.c_str(), "class"), "II_BOLT") != nullptr;
+			const bool force_spawn =
+				IsActorSpawn(section.c_str(), obj_id) ||
+				(pSettings->line_exist(section.c_str(), "class") &&
+				strstr(pSettings->r_string(section.c_str(), "class"), "II_BOLT") != nullptr);
 
 		if (!force_spawn)
 		{
@@ -720,6 +780,11 @@ void CLevel::ProcessGameEvents()
 			events_to_process.swap(game_events->queue);
 		}
 	}
+
+#ifdef SPAWN_ANTIFREEZE
+	if (spawn_antifreeze && !g_bootComplete)
+		PrioritizeActorStartupSpawn(events_to_process);
+#endif
 
 	// Game events
 	{

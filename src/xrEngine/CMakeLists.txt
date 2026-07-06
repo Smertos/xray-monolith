@@ -90,3 +90,5 @@ target_link_libraries(xrEngine
 if(XRAY_ENABLE_PROFILER)
     target_link_libraries(xrEngine PRIVATE OptickCore)
 endif()
+
+xray_stage_runtime_dlls(xrEngine)

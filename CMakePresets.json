@@ -50,7 +50,7 @@
     {
       "name": "mingw-profiled-dx11",
       "displayName": "MinGW Profiled DX11",
-      "description": "Linux-hosted MinGW configure preset for profiled AnomalyDX11.exe.",
+      "description": "Linux-hosted MinGW configure preset for ProfiledDX11.exe.",
       "inherits": "mingw-base",
       "cacheVariables": {
         "XRAY_BUILD_VARIANT": "profiled-dx11",
@@ -95,7 +95,7 @@
     {
       "name": "msvc-profiled-dx11",
       "displayName": "MSVC Profiled DX11",
-      "description": "Windows MSVC preset shape for profiled AnomalyDX11.exe; not validated from Linux.",
+      "description": "Windows MSVC preset shape for ProfiledDX11.exe; not validated from Linux.",
       "inherits": "msvc-base",
       "cacheVariables": {
         "XRAY_BUILD_VARIANT": "profiled-dx11",

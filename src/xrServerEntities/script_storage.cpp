@@ -725,30 +725,38 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 			return (false);
 
 		xr_sprintf(insert, header, caNameSpaceName, a, b);
-		u32 str_len = xr_strlen(insert);
-		u32 const total_size = str_len + tSize;
-		LPSTR script = 0;
-		bool dynamic_allocation = false;
+		const size_t str_len = xr_strlen(insert);
+		if (tSize > size_t(-1) - str_len)
+			return false;
 
-			if (total_size < 768 * 1024)
-				script = (LPSTR)_alloca(total_size);
-			else
+		const size_t total_size = str_len + tSize;
+		struct script_buffer_holder
+		{
+			LPSTR data;
+
+			explicit script_buffer_holder(size_t size)
 			{
 #ifdef DEBUG
-				script = (LPSTR)Memory.mem_alloc(total_size, "lua script file");
+				data = (LPSTR)Memory.mem_alloc(size, "lua script file");
 #else //!DEBUG
-				script = (LPSTR)Memory.mem_alloc(total_size);
+				data = (LPSTR)Memory.mem_alloc(size);
 #endif //-DEBUG
-				dynamic_allocation = true;
 			}
 
-		xr_strcpy(script, total_size, insert);
-		CopyMemory(script + str_len, caBuffer, u32(tSize));
+			~script_buffer_holder()
+			{
+				xr_free(data);
+			}
 
-		l_iErrorCode = luaL_loadbuffer(L, script, tSize + str_len, caScriptName);
+			script_buffer_holder(const script_buffer_holder&) = delete;
+			script_buffer_holder& operator=(const script_buffer_holder&) = delete;
+		};
 
-		if (dynamic_allocation)
-			xr_free(script);
+		script_buffer_holder script(total_size);
+		CopyMemory(script.data, insert, str_len);
+		CopyMemory(script.data + str_len, caBuffer, tSize);
+
+		l_iErrorCode = luaL_loadbuffer(L, script.data, total_size, caScriptName);
 	}
 	else
 	{

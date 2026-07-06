@@ -10,9 +10,11 @@ include(XRayTargets)
 include(XRayResources)
 include(XRayImports)
 include(XRayVcxproj)
+include(XRaySmokeRoot)
 
 xray_configure_options()
 xray_configure_output_directories()
+xray_configure_smoke_root_options()
 xray_configure_default_import_targets()
 xray_create_build_settings_target()
 xray_validate_resource_toolchain()
@@ -25,3 +27,5 @@ add_custom_target(
 )
 
 add_subdirectory(src)
+add_subdirectory(tools/archive_probe)
+xray_add_cop_smoke_root_target()

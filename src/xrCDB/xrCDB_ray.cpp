@@ -137,7 +137,7 @@ ICF BOOL isect_fpu(const Fvector& min, const Fvector& max, const ray_t& ray, Fve
 }
 
 // turn those verbose intrinsics into something readable.
-#define loadps(mem)			_mm_load_ps((const float * const)(mem))
+#define loadps(mem)			_mm_loadu_ps((const float * const)(mem))
 #define storess(ss,mem)		_mm_store_ss((float * const)(mem),(ss))
 #define minss				_mm_min_ss
 #define maxss				_mm_max_ss
@@ -266,8 +266,8 @@ public:
 		__m128 EX = _mm_unpacklo_ps(_mm_load_ss((float*)&bExtents.x), _mm_load_ss((float*)&bExtents.y));
 		EX = _mm_movelh_ps(EX, _mm_load_ss((float*)&bExtents.z));
 
-		_mm_store_ps((float*)&box.min, _mm_sub_ps(CN, EX));
-		_mm_store_ps((float*)&box.max, _mm_add_ps(CN, EX));
+		_mm_storeu_ps((float*)&box.min, _mm_sub_ps(CN, EX));
+		_mm_storeu_ps((float*)&box.max, _mm_add_ps(CN, EX));
 
 		return isect_sse(box, ray, dist);
 	}
