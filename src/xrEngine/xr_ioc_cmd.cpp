@@ -10,6 +10,7 @@
 #include "Environment.h"
 #include "xr_input.h"
 #include "CustomHUD.h"
+#include "Device_cursor.h"
 
 #include "../Include/xrRender/RenderDeviceRender.h"
 
@@ -594,12 +595,7 @@ public:
 			}
 		}
 
-		RECT winRect;
-		GetClientRect(Device.m_hWnd, &winRect);
-		Device.clientWidth = winRect.right;
-		Device.clientHeight = winRect.bottom;
-		MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+		xr_cursor::ClipCursorToClient(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
 	}
 };
 //-----------------------------------------------------------------------

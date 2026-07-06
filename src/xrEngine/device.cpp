@@ -32,6 +32,7 @@
 
 #include "xrSASH.h"
 #include "IGame_Persistent.h"
+#include "Device_cursor.h"
 
 #pragma comment( lib, "d3dx9.lib" )
 
@@ -842,13 +843,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 			if (Device.b_hide_cursor)
 			{
 				ShowCursor(FALSE);
-				if (m_hWnd)
-				{
-					RECT winRect;
-					GetClientRect(m_hWnd, &winRect);
-					MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-					ClipCursor(&winRect);
-				}
+				xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
 				pInput->OnAppActivate();
 			}
 			else
@@ -876,13 +871,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
             if (!editor())
 # endif // #ifdef INGAME_EDITOR
 			ShowCursor(FALSE);
-			if (m_hWnd)
-			{
-				RECT winRect;
-				GetClientRect(m_hWnd, &winRect);
-				MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-				ClipCursor(&winRect);
-			}
+			xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
 #endif // #ifndef DEDICATED_SERVER
 		}
 		else

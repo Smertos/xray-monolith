@@ -5,6 +5,7 @@
 //#include "xr_effgamma.h"
 #include "Render.h"
 #include "dedicated_server_only.h"
+#include "Device_cursor.h"
 #include "../xrCDB/xrXRC.h"
 
 //#include "securom_api.h"
@@ -230,12 +231,7 @@ PROTECT_API void CRenderDevice::Create()
 
 	DisableProcessWindowsGhosting();
 
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
 	SetActiveWindow(m_hWnd);
 
 	string_path fname;

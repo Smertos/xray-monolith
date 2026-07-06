@@ -4,6 +4,7 @@
 #include "Render.h"
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
+#include "Device_cursor.h"
 #include "MonitorList.h"
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
@@ -113,12 +114,7 @@ void CRenderDevice::Reset(bool precache)
 
 #ifndef DEDICATED_SERVER
 	ShowCursor(FALSE);
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
 #endif
 
 	m_imgui.OnDeviceResetEnd();
@@ -188,12 +184,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 
 #ifndef DEDICATED_SERVER
 	ShowCursor(FALSE);
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth  = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
 #endif
 
 	m_imgui.OnDeviceResetEnd();

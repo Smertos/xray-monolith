@@ -146,6 +146,66 @@ void TW_Save(ID3DTexture2D* T, LPCSTR name, LPCSTR prefix, LPCSTR postfix)
 #endif
 }
 
+#ifdef USE_DX11
+using TW_ImageInfo = D3DX11_IMAGE_INFO;
+#else
+using TW_ImageInfo = D3DX10_IMAGE_INFO;
+#endif
+
+bool TW_IsTransparentDxt1Placeholder(IReader* S, const TW_ImageInfo& IMG)
+{
+	const bool is_bc1 = IMG.Format == DXGI_FORMAT_BC1_UNORM || IMG.Format == DXGI_FORMAT_BC1_UNORM_SRGB;
+	if (IMG.ResourceDimension != D3D_RESOURCE_DIMENSION_TEXTURE2D || !is_bc1 || IMG.Width != 2 || IMG.Height != 2)
+		return false;
+
+	if (!S || S->length() != 144)
+		return false;
+
+	const u8* data = static_cast<const u8*>(S->pointer());
+	if (data[0] != 'D' || data[1] != 'D' || data[2] != 'S' || data[3] != ' ')
+		return false;
+
+	const u16 color0 = u16(data[128]) | (u16(data[129]) << 8);
+	const u16 color1 = u16(data[130]) | (u16(data[131]) << 8);
+	u32 indices = 0;
+	Memory.mem_copy(&indices, data + 132, sizeof(indices));
+
+	return color0 == 0 && color1 == 0 && indices == 0xffffffff;
+}
+
+ID3DBaseTexture* TW_CreateTransparentPlaceholderTexture(u32& ret_msize, bool bStaging)
+{
+	// Some Anomaly flora materials use a fully transparent 2x2 BC1 placeholder.
+	// Create an explicit RGBA texture so D3D/DXVK cannot sample it as opaque black.
+	const u32 pixels[4] = {};
+
+	D3D_TEXTURE2D_DESC desc;
+	ZeroMemory(&desc, sizeof(desc));
+	desc.Width = 2;
+	desc.Height = 2;
+	desc.MipLevels = 1;
+	desc.ArraySize = 1;
+	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	desc.SampleDesc.Count = 1;
+	desc.SampleDesc.Quality = 0;
+	desc.Usage = bStaging ? D3D_USAGE_STAGING : D3D_USAGE_IMMUTABLE;
+	desc.BindFlags = bStaging ? 0 : D3D_BIND_SHADER_RESOURCE;
+	desc.CPUAccessFlags = bStaging ? D3D_CPU_ACCESS_WRITE : 0;
+	desc.MiscFlags = 0;
+
+	D3D_SUBRESOURCE_DATA initial_data;
+	ZeroMemory(&initial_data, sizeof(initial_data));
+	initial_data.pSysMem = pixels;
+	initial_data.SysMemPitch = 2 * sizeof(u32);
+	initial_data.SysMemSlicePitch = sizeof(pixels);
+
+	ID3DTexture2D* texture = nullptr;
+	R_CHK(HW.pDevice->CreateTexture2D(&desc, &initial_data, &texture));
+
+	ret_msize = sizeof(pixels);
+	return texture;
+}
+
 /*
 ID3DTexture2D*	TW_LoadTextureFromTexture
 (
@@ -405,6 +465,12 @@ _DDS:
 #else
 		R_CHK2(D3DX10GetImageInfoFromMemory(S->pointer(),S->length(), 0, &IMG, 0), fn);
 #endif
+		if (TW_IsTransparentDxt1Placeholder(S, IMG))
+		{
+			FS.r_close(S);
+			return TW_CreateTransparentPlaceholderTexture(ret_msize, bStaging);
+		}
+
 		//if (IMG.ResourceType	== D3DRTYPE_CUBETEXTURE)			goto _DDS_CUBE;
 		if (IMG.MiscFlags & D3D_RESOURCE_MISC_TEXTURECUBE) goto _DDS_CUBE;
 		else goto _DDS_2D;

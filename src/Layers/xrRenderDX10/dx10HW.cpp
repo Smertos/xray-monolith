@@ -13,6 +13,7 @@
 #pragma warning(default:4995)
 #include "../xrRender/HW.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#include "../../xrEngine/Device_cursor.h"
 #include "../../Include/xrAPI/xrAPI.h"
 #include "../xrRender/xrRender_console.h"
 
@@ -1251,10 +1252,7 @@ void CHW::updateWindowProps(HWND m_hWnd)
 
     ShowCursor(FALSE);
     SetForegroundWindow(m_hWnd);
-    RECT winRect;
-    GetClientRect(m_hWnd, &winRect);
-    MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-    ClipCursor(&winRect);
+    xr_cursor::ClipCursorToClient(m_hWnd, Device.clientWidth, Device.clientHeight);
 }
 
 

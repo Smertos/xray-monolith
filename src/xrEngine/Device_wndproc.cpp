@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Device_cursor.h"
 #include "MonitorList.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
@@ -77,6 +78,14 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 
 	case WM_DISPLAYCHANGE:
 		InterlockedExchange(&g_monitor_list_dirty, 1);
+		return false;
+
+	case WM_MOVE:
+	case WM_SIZE:
+	case WM_WINDOWPOSCHANGED:
+		xr_cursor::UpdateClientBounds(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
+		if (Device.b_is_Active)
+			xr_cursor::ClipCursorToClient(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
 		return false;
 	}
 

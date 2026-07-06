@@ -9,6 +9,7 @@
 #pragma warning(default:4995)
 #include "HW.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#include "../../xrEngine/Device_cursor.h"
 
 #ifndef _EDITOR
 void fill_vid_mode_list(CHW* _hw);
@@ -675,10 +676,7 @@ void CHW::updateWindowProps(HWND m_hWnd)
 	{
 		ShowCursor(FALSE);
 		SetForegroundWindow(m_hWnd);
-		RECT winRect;
-		GetClientRect(m_hWnd, &winRect);
-		MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+		xr_cursor::ClipCursorToClient(m_hWnd, Device.clientWidth, Device.clientHeight);
 	}
 #endif
 }
