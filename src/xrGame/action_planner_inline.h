@@ -108,7 +108,8 @@ void CPlanner::update()
 
 	if (this->initialized())
 	{
-		if (current_action_id() != this->solution().front())
+		if (current_action_id() != this->solution().front() &&
+			allow_action_switch(current_action_id(), this->solution().front()))
 		{
 			current_action().finalize();
 			m_current_action_id = this->solution().front();
