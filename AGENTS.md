@@ -20,6 +20,10 @@ but the effort keep on going.
 * Figure out workflows for iteration.
   Every piece of work needs some sort of validation, like unit tests,
     automated game testing with screenshots, etc.
+* For crash or bug diagnosis, use debugger evidence when practical. If Wine or
+    debugger limitations make that insufficient, add temporary instrumentation
+    to engine source, build a new exe, test with that instrumentation, and remove
+    the temporary instrumentation after the issue is fixed.
 
 ## Info
 
@@ -36,3 +40,11 @@ but the effort keep on going.
     unless the task requires another disposable path. The Steam install is a
     read-only source for this workflow and must not be used as the smoke output.
     If working on fixing errors, do not moify gamedir, besides copying built exes to it.
+* Do not modify game scripts, including loose `gamedata` files or script
+    archives, unless the user explicitly asks for script changes.
+* For Anomaly smoke tests, keep Anomaly's original loose `gamedata` as-is.
+    When repo `gamedata/` changes must be tested, rebuild
+    `00_modded_exes_gamedata.db0` from repo `gamedata/` and copy it to
+    `db/mods/00_modded_exes_gamedata.db0` in the smoke game directory. That
+    file is the only archive that may be replaced for this workflow; no other
+    archive or loose game-data override in the smoke root should be changed.

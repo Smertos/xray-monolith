@@ -43,7 +43,7 @@ target_link_libraries(xrRender_R4
         xray_import_dxgi
         xray_import_d3d10
         xray_import_dxguid
+        xray_import_d3dcompiler
         "${XRAY_SDK_DIR}/libraries/x64/d3dx10.lib"
         "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
-        d3dcompiler
 )

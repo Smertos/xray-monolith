@@ -59,6 +59,11 @@ Known issues with MT version
 * Unpack all directories directly into your Anomaly game folder, overwrite files if requested.
 * Delete shader cache in launcher before first launch of the game with new exes. You only have to do it once.
 
+# Packaged gamedata
+The `gamedata/` directory in this repository is part of the Modded Exes release, not just loose development data. The GitHub release workflow packages it into `00_modded_exes_gamedata.db0` and places that archive under `db/mods/` inside the same `STALKER-Anomaly-modded-exes_<version>.zip` archive as the built executables.
+
+In an installed Anomaly game this archive should appear as `db/mods/00_modded_exes_gamedata.db0`. It contains the Modded Exes Lua/XML/config/shader assets, including the Modded Exes options menu scripts and related support files. When testing a local engine build against a copied Anomaly game directory, changes under this repo's `gamedata/` do not affect the game unless those files are overlaid into the test game directory or rebuilt/reinstalled as the `.db0` package.
+
 # TROUBLESHOOTING
 * **If you are updating from version older than 2025.04.21 and use Reshade, you need to update Reshade as well**
 
@@ -218,6 +223,8 @@ How to compile exes:
 4. Compile the engine-vs2022.sln solution with VS2022
 5. For batch builds of all configurations use `batch_build.bat`
 6. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
+
+If your change touches files under `gamedata/`, package or overlay those files as well as rebuilding the exes. GitHub Actions builds `00_modded_exes_gamedata.db0` from repo `gamedata/` and ships it in `db/mods/` beside the `bin/` executables.
 
 ### Working with Hot Reload feature using VS2022 for quick feedback flow (by lulnope):
 1. Follow the "How to compile exes" guide above

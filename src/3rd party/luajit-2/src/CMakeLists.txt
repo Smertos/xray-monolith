@@ -26,6 +26,10 @@ set(lua51_lib_sources_for_buildvm
     "${CMAKE_CURRENT_SOURCE_DIR}/lib_jit.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lib_ffi.c"
 )
+set(lua51_target_defines
+    -DLUAJIT_TARGET=LUAJIT_ARCH_X64
+    -DLUAJIT_OS=LUAJIT_OS_WINDOWS
+)
 
 add_custom_command(
     OUTPUT "${lua51_minilua}"
@@ -54,6 +58,7 @@ add_custom_command(
     OUTPUT "${lua51_buildvm}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${lua51_generated_host_dir}"
     COMMAND "${XRAY_HOST_CC}" -O2
+            ${lua51_target_defines}
             -I "${lua51_generated_host_dir}"
             -I "${CMAKE_CURRENT_SOURCE_DIR}"
             -I "${CMAKE_CURRENT_SOURCE_DIR}/../dynasm"

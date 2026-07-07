@@ -64,7 +64,6 @@ target_link_libraries(xrEngine
         ${XRAY_DEFAULT_IMPORT_TARGETS}
         xray_import_d3d10
         d3dx11
-        d3dcompiler
         "${XRAY_SDK_DIR}/libraries/x64/DxErr.lib"
         "${XRAY_SDK_DIR}/libraries/x64/discord_game_sdk.lib"
         "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"

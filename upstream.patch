@@ -1,0 +1,1419 @@
+diff --git a/README.md b/README.md
+index 0690d166..ef792bbb 100644
+--- a/README.md
++++ b/README.md
+@@ -235,6 +235,23 @@ How to compile exes:
+ 13. A short video demonstration of the entire process: https://youtu.be/MmZwyM2QO38
+ 
+ ## Changelog
++**2026.07.06**
++* Main and MT:
++  * Fix `CPatrolPoint::load_from_config` not working properly
++  * erepb:
++    * feat: PDA context menu from multiple spots (https://github.com/themrdemonized/xray-monolith/pull/585)
++    * feat: add submenu support to PDA context menu (https://github.com/themrdemonized/xray-monolith/pull/591)
++  * damiansirbu:
++    * feat(ai): per-NPC aim params and vision speed setters (https://github.com/themrdemonized/xray-monolith/pull/594)
++    * feat(ai): combat action-switch veto callback (npc_on_combat_action_switch) (https://github.com/themrdemonized/xray-monolith/pull/595)
++    * feat(ai): bind can_kill_enemy/member and fire_make_sense fire gates (https://github.com/themrdemonized/xray-monolith/pull/596)
++
++MT:
++  * address crash `burer_state_attack_inline.h (89): CStateBurerAttack<CBurer>::execute`
++  * Don't clear ui and `$user` textures on `r__clear_resources_on_unload`
++  * Leyths: alife: guard against `_SPAWN_ID(-1)` in spawn graph traversal (https://github.com/themrdemonized/xray-monolith/pull/590)
++  * noisethanks: feat(renderer): mid-session texture eviction system (https://github.com/themrdemonized/xray-monolith/pull/592)
++
+ **2026.06.28**
+ * Main and MT:
+   * Less verbose logging on mismatched shader cache
+@@ -2268,4 +2285,3 @@ override = true
+ 
+ * Exported distance_to_xz_sqr() function of Fvector
+ * Redesigned duplicate section error, it will additionally print what file adds the section in the first place in addition to the file that has the duplicate
+-
+diff --git a/gamedata/configs/text/eng/ui_mm_modded_exes.xml b/gamedata/configs/text/eng/ui_mm_modded_exes.xml
+index d0c53d29..3db5b5e9 100644
+--- a/gamedata/configs/text/eng/ui_mm_modded_exes.xml
++++ b/gamedata/configs/text/eng/ui_mm_modded_exes.xml
+@@ -1361,6 +1361,15 @@
+ 	<string id="ui_mm_modded_exes_optimizations_r__clear_resources_on_unload_desc">
+ 		<text>Reduces RAM and VRAM usage but increases loading times</text>
+ 	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_enabled">
++		<text>Periodically clear unused textures (r__tex_evict_enabled)</text>
++	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_age_frames">
++		<text>Wait n frames to clear (r__tex_evict_age_frames)</text>
++	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_batch_size">
++		<text>Batch size to clear (r__tex_evict_batch_size)</text>
++	</string>
+ 
+ 	<string id="ui_mm_modded_exes_optimizations_dltx_use_cache">
+ 		<text>DLTX Cache (dltx_use_cache)</text>
+diff --git a/gamedata/configs/text/rus/ui_mm_modded_exes.xml b/gamedata/configs/text/rus/ui_mm_modded_exes.xml
+index 40a5ed61..5b1d7c9b 100644
+--- a/gamedata/configs/text/rus/ui_mm_modded_exes.xml
++++ b/gamedata/configs/text/rus/ui_mm_modded_exes.xml
+@@ -1357,6 +1357,15 @@
+ 	<string id="ui_mm_modded_exes_optimizations_r__clear_resources_on_unload_desc">
+ 		<text>Уменьшает потребление RAM и VRAM но увеличивает время загрузки уровней</text>
+ 	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_enabled">
++		<text>Периодически очищать память от неиспользованных текстур (r__tex_evict_enabled)</text>
++	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_age_frames">
++		<text>Через сколько фреймов очищать (r__tex_evict_age_frames)</text>
++	</string>
++	<string id="ui_mm_modded_exes_optimizations_r__tex_evict_batch_size">
++		<text>Кол-во текстур на очистку (r__tex_evict_batch_size)</text>
++	</string>
+ 
+ 	<string id="ui_mm_modded_exes_optimizations_dltx_use_cache">
+ 		<text>DLTX Кэш (dltx_use_cache)</text>
+diff --git a/gamedata/scripts/axr_main.script b/gamedata/scripts/axr_main.script
+index 51ab2cbb..59e4b760 100644
+--- a/gamedata/scripts/axr_main.script
++++ b/gamedata/scripts/axr_main.script
+@@ -194,7 +194,7 @@ local intercepts = {
+ 	GUI_on_hide                             = {}, -- Params: (<string>,<string>)
+ 	
+ 	map_spot_menu_add_property		        = {}, -- Params: (<CUIWindow>,<number>,<string>,<string>)
+-	map_spot_menu_property_clicked 	        = {}, -- Params: (<CUIWindow>,<number>,<string>,<string>)
++	map_spot_menu_property_clicked 	        = {}, -- Params: (<CUIWindow>,<number>,<string>,<string>,<number>)
+ 
+ 	main_menu_on_keyboard		            = {}, -- Params: (<number>,<number>,<CUIScriptWnd>,<boolean>)
+ 	main_menu_on_init			            = {}, -- Params: (<CUIScriptWnd>)
+diff --git a/gamedata/scripts/callbacks_gameobject.script b/gamedata/scripts/callbacks_gameobject.script
+index ae271288..4fec6a5e 100644
+--- a/gamedata/scripts/callbacks_gameobject.script
++++ b/gamedata/scripts/callbacks_gameobject.script
+@@ -265,6 +265,18 @@ map_table contains:
+ 
+ --]]
+ 
++-- Replace base pda.property_box_clicked so the clicked item's u32 TAG is forwarded
++-- as a trailing prop_id arg, letting menus carry duplicate labels.
++function pda.property_box_clicked(property_ui)
++	local list_item = property_ui:GetSelectedItem()
++	if not (list_item) then
++		return
++	end
++	local prop = list_item:GetTextItem():GetText()
++	SendScriptCallback("map_spot_menu_property_clicked", property_ui,
++		pda.map_spot_property.id, pda.map_spot_property.level_name, prop, list_item:GetTAG())
++end
++
+ AddScriptCallback("on_map_right_click")
+ _G.COnRightClickMap = function(property_ui, map_table)
+ 	pda.map_spot_property.id = map_table.object_id
+@@ -272,6 +284,13 @@ _G.COnRightClickMap = function(property_ui, map_table)
+ 	SendScriptCallback("on_map_right_click", property_ui, map_table)
+ end
+ 
++-- Engine sets the clicked menu item's owning spot before pda.property_box_clicked,
++-- so a merged multi-object context menu dispatches the correct object id per item.
++function pda.set_map_spot_context(id, level_name)
++	pda.map_spot_property.id = id
++	pda.map_spot_property.level_name = level_name
++end
++
+ --[[
+ 
+ On left click on PDA map spot callback
+@@ -414,6 +433,19 @@ _G.CAI_Stalker__OnCombatActionChanged = function(npc, old_op, new_op)
+ 	SendScriptCallback("npc_on_combat_action_changed", npc, old_op, new_op)
+ end
+ 
++-- NPC combat GOAP action switch veto. Fires BEFORE the combat planner swaps actions
++-- (npc_on_combat_action_changed fires after an allowed swap). from_op and to_op match
++-- stalker_ids.action_* values. Set flags.allow = false to keep the current action
++-- (e.g. suppress the take_cover <-> look_out oscillation); real switches (grenade,
++-- hit, target dead) should be left through. Re-fires each AI update while the
++-- proposed switch stays denied, so keep subscribers cheap.
++AddScriptCallback("npc_on_combat_action_switch")
++_G.CAI_Stalker__AllowCombatActionSwitch = function(npc, from_op, to_op)
++	local flags = { allow = true }
++	SendScriptCallback("npc_on_combat_action_switch", npc, from_op, to_op, flags)
++	return flags.allow ~= false
++end
++
+ -- NPC TakeCover destination callback. Only fires when a real cover point is found, not on fallback paths
+ AddScriptCallback("npc_on_take_cover_destination")
+ _G.CAI_Stalker__OnTakeCoverDestination = function(npc, cover_pos, enemy)
+diff --git a/gamedata/scripts/lua_help_ex.script b/gamedata/scripts/lua_help_ex.script
+index db837a86..b6a904d8 100644
+--- a/gamedata/scripts/lua_help_ex.script
++++ b/gamedata/scripts/lua_help_ex.script
+@@ -234,6 +234,17 @@
+         // no extra exports yet
+     }
+ 
++    class CUIPropertiesBox : CUIFrameWindow {
++        void AddHeader(string str) // Adds a non-selectable, colored title row (used to group items in a merged context menu)
++        CUIPropertiesBox AddSubmenu(string label) // Adds a "label >" row whose submenu expands on hover; returns the child box to populate (AddItem/AddHeader/nested AddSubmenu)
++        bool AddItem(string str, u32 id) // Adds a selectable item row carrying a u32 id (read back via GetSelectedItem():GetTAG() / map_spot_menu_property_clicked prop_id); lets a menu carry duplicate labels
++    }
++
++    class CUIListBoxItem : CUIFrameLineWnd {
++        u32 GetTAG() // Per-item u32 id set via CUIPropertiesBox:AddItem(str, id)
++        void SetTAG(u32 value)
++    }
++
+     class CUIMainIngameWnd : CUIWindow {
+         property m_QuickSlotText1
+         property m_QuickSlotText2
+@@ -615,6 +626,7 @@
+ 
+         // Stalker and Monster
+         function invalidate_restrictions()
++        void set_vision_speed(float factor) // Per-object vision-speed factor multiplied into get_visible_value on top of the ai_vision_speed_boost cvar. 1.0 = vanilla, higher spots faster, negative clamps to 0. Persists while online; re-set on spawn (memory manager is rebuilt when the NPC comes back online).
+ 
+         // Stalker NPCs
+         function get_enable_anomalies_pathfinding()
+@@ -629,6 +641,10 @@
+         function memory_remove_links(game_object)
+         function get_object_visible_distance(game_object)
+         function get_object_luminocity(game_object)
++        void set_aim_params(float max_angle, float min_angle, float min_speed, float predict_time) // Per-NPC sight-manager aim params (swing speed, firing cone, target lead). Unset or negative components follow the live ai_aim_max_angle / ai_aim_min_angle / ai_aim_min_speed / ai_aim_predict_time cvars, so pass negatives to revert to vanilla. Set once per NPC (e.g. on spawn by rank); read per frame in C++, no per-frame Lua.
++        bool can_kill_enemy() // Engine posture-aware shot clearance: fire-point ray (with safety-angle probes) reaches the NPC's current selected enemy. False when no weapon is out. At most one recompute per frame (shared cache with the engine friendly-fire gate).
++        bool can_kill_member() // As can_kill_enemy but true when the ray would hit a squad member (friendly fire). False when no weapon is out.
++        bool fire_make_sense() // Engine fire-discipline gate for the current selected enemy: occlusion before target (pick_distance + ai_fire_range_extension), floor gap (ai_fire_max_height_diff), point-blank (ai_fire_min_dist), unseen enemy only within ai_fire_make_sense_interval and with an automatic weapon.
+         bool affect_cover() // Returns true when the NPC considers itself in a tactically covered position (physically arrived at cover). Set by combat actions, reset on action transition. Use in BeforeHitCallback to detect hits in the open.
+         void best_cover_invalidate() // Forces the NPC to re-evaluate its best cover point on the next tick. Call after affect_cover() returns false on a hit to make the NPC seek new cover.
+         string rank_name() // Returns rank id string from CharacterInfo: "novice", "experienced", "veteran", "master", "expert". More reliable than rank() since raw integer thresholds vary per modpack.
+diff --git a/gamedata/scripts/options_modded_exes_optimizations.script b/gamedata/scripts/options_modded_exes_optimizations.script
+index 42f0a3b2..d77a5378 100644
+--- a/gamedata/scripts/options_modded_exes_optimizations.script
++++ b/gamedata/scripts/options_modded_exes_optimizations.script
+@@ -52,6 +52,17 @@ PAGE = filter_false(page {
+ 	line{},
+ 
+ 	get_item_if_exists(list_bool { id = "r__clear_resources_on_unload" }),
++	get_item_if_exists(list_bool { id = "r__tex_evict_enabled" }),
++	get_item_if_exists(track {
++		id = "r__tex_evict_age_frames",
++		def = 1024,
++		step = 32,
++	}),
++	get_item_if_exists(track {
++		id = "r__tex_evict_batch_size",
++		def = 1024,
++		step = 32,
++	}),
+ 	list_bool { id = "dltx_use_cache" },
+ 	track {
+ 		id = "mouse_buffer_size",
+diff --git a/src/xrGame/action_planner.h b/src/xrGame/action_planner.h
+index 8a62ae3d..2edd7d45 100644
+--- a/src/xrGame/action_planner.h
++++ b/src/xrGame/action_planner.h
+@@ -94,6 +94,10 @@ public:
+ 	virtual ~CActionPlanner();
+ 	virtual void setup(_object_type* object);
+ 	virtual void update();
++	// Called at the action-switch decision point in update() (action_planner_inline.h), only when a
++	// switch is proposed (current != solution front). Default allows every switch; a derived planner
++	// may veto to keep the current action executing. Base behavior = vanilla for every planner.
++	virtual bool allow_action_switch(const _action_id_type& /*from_action_id*/, const _action_id_type& /*to_action_id*/) { return (true); }
+ 	virtual void finalize();
+ 	IC COperator& action(const _action_id_type& action_id);
+ 	IC CConditionEvaluator& evaluator(const _condition_type& evaluator_id);
+diff --git a/src/xrGame/action_planner_inline.h b/src/xrGame/action_planner_inline.h
+index 8eec41f4..480a820d 100644
+--- a/src/xrGame/action_planner_inline.h
++++ b/src/xrGame/action_planner_inline.h
+@@ -108,7 +108,7 @@ void CPlanner::update()
+ 
+ 	if (initialized())
+ 	{
+-		if (current_action_id() != solution().front())
++		if (current_action_id() != solution().front() && allow_action_switch(current_action_id(), solution().front()))
+ 		{
+ 			current_action().finalize();
+ 			m_current_action_id = solution().front();
+diff --git a/src/xrGame/ai/stalker/ai_stalker.cpp b/src/xrGame/ai/stalker/ai_stalker.cpp
+index 16fc1794..47700b12 100644
+--- a/src/xrGame/ai/stalker/ai_stalker.cpp
++++ b/src/xrGame/ai/stalker/ai_stalker.cpp
+@@ -80,6 +80,10 @@ int g_ai_unlimited_ammo = 1;
+ CAI_Stalker::CAI_Stalker() :
+ 	m_sniper_update_rate(false),
+ 	m_sniper_fire_mode(false),
++	m_aim_min_speed(-1.f),
++	m_aim_min_angle(-1.f),
++	m_aim_max_angle(-1.f),
++	m_aim_predict_time(-1.f),
+ 	m_take_items_enabled(true),
+ 	m_death_sound_enabled(true)
+ {
+diff --git a/src/xrGame/ai/stalker/ai_stalker.h b/src/xrGame/ai/stalker/ai_stalker.h
+index aaa1ea2f..d172a98a 100644
+--- a/src/xrGame/ai/stalker/ai_stalker.h
++++ b/src/xrGame/ai/stalker/ai_stalker.h
+@@ -817,12 +817,28 @@ private:
+ 	bool m_sniper_update_rate;
+ 	bool m_sniper_fire_mode;
+ 
++	// Per-NPC aim params, read per frame in CSightManager::Exec_Look (swing speed + firing cone)
++	// and CSightAction (target lead). Negative = unset: the getters fall back to the live console
++	// vars (ai_aim_min_speed / ai_aim_min_angle / ai_aim_max_angle / ai_aim_predict_time), so an
++	// unset NPC and existing cvar consumers keep exact vanilla behavior. set_aim_params with a
++	// negative component reverts that component to the global.
++	float m_aim_min_speed;
++	float m_aim_min_angle;
++	float m_aim_max_angle;
++	float m_aim_predict_time;
++
+ public:
+ 	IC void sniper_update_rate(bool value);
+ 	IC bool sniper_update_rate() const;
+ 	IC void sniper_fire_mode(bool value);
+ 	IC bool sniper_fire_mode() const;
+ 
++	IC void  set_aim_params(float max_angle, float min_angle, float min_speed, float predict_time);
++	IC float aim_min_speed() const;
++	IC float aim_min_angle() const;
++	IC float aim_max_angle() const;
++	IC float aim_predict_time() const;
++
+ private:
+ 	shared_str m_aim_bone_id;
+ 
+diff --git a/src/xrGame/ai/stalker/ai_stalker_inline.h b/src/xrGame/ai/stalker/ai_stalker_inline.h
+index bfc5ffed..40049230 100644
+--- a/src/xrGame/ai/stalker/ai_stalker_inline.h
++++ b/src/xrGame/ai/stalker/ai_stalker_inline.h
+@@ -141,6 +141,40 @@ IC bool CAI_Stalker::sniper_fire_mode() const
+ 	return (m_sniper_fire_mode);
+ }
+ 
++IC void CAI_Stalker::set_aim_params(float max_angle, float min_angle, float min_speed, float predict_time)
++{
++	m_aim_max_angle    = max_angle;
++	m_aim_min_angle    = min_angle;
++	m_aim_min_speed    = min_speed;
++	m_aim_predict_time = predict_time;
++}
++
++// Negative = unset: follow the live console vars, so an unset NPC and existing
++// cvar consumers (e.g. per-rank aim tuning mods) keep exact vanilla behavior.
++IC float CAI_Stalker::aim_min_speed() const
++{
++	extern float g_ai_aim_min_speed;
++	return (m_aim_min_speed < 0.f ? g_ai_aim_min_speed : m_aim_min_speed);
++}
++
++IC float CAI_Stalker::aim_min_angle() const
++{
++	extern float g_ai_aim_min_angle;
++	return (m_aim_min_angle < 0.f ? g_ai_aim_min_angle : m_aim_min_angle);
++}
++
++IC float CAI_Stalker::aim_max_angle() const
++{
++	extern float g_ai_aim_max_angle;
++	return (m_aim_max_angle < 0.f ? g_ai_aim_max_angle : m_aim_max_angle);
++}
++
++IC float CAI_Stalker::aim_predict_time() const
++{
++	extern float g_aim_predict_time;
++	return (m_aim_predict_time < 0.f ? g_aim_predict_time : m_aim_predict_time);
++}
++
+ IC void CAI_Stalker::take_items_enabled(bool value)
+ {
+ 	m_take_items_enabled = value;
+diff --git a/src/xrGame/patrol_point.cpp b/src/xrGame/patrol_point.cpp
+index 2f69c307..0119a70f 100644
+--- a/src/xrGame/patrol_point.cpp
++++ b/src/xrGame/patrol_point.cpp
+@@ -104,26 +104,26 @@ CPatrolPoint& CPatrolPoint::load_raw(const CLevelGraph* level_graph, const CGame
+ 
+ CPatrolPoint& CPatrolPoint::load_from_config(CInifile* ini_paths, LPCSTR patrol_name, LPCSTR point_name)
+ {
+-	LPCSTR point_name_key = FormatString("%s:%s", point_name, "name").c_str();
+-	R_ASSERT4(ini_paths->line_exist(patrol_name, point_name_key), "Missing key 'name' in patrol point", patrol_name, point_name);
+-	m_name = ini_paths->r_string(patrol_name, point_name_key);
++	xr_string point_name_key = FormatString("%s:%s", point_name, "name");
++	R_ASSERT4(ini_paths->line_exist(patrol_name, point_name_key.c_str()), "Missing key 'name' in patrol point", patrol_name, point_name);
++	m_name = ini_paths->r_string(patrol_name, point_name_key.c_str());
+ 
+-	LPCSTR point_position_key = FormatString("%s:%s", point_name, "position").c_str();
+-	R_ASSERT4(ini_paths->line_exist(patrol_name, point_position_key), "Missing key 'position' in patrol point", patrol_name, point_name);
+-	m_position = ini_paths->r_fvector3(patrol_name, point_position_key);
++	xr_string point_position_key = FormatString("%s:%s", point_name, "position");
++	R_ASSERT4(ini_paths->line_exist(patrol_name, point_position_key.c_str()), "Missing key 'position' in patrol point", patrol_name, point_name);
++	m_position = ini_paths->r_fvector3(patrol_name, point_position_key.c_str());
+ 
+-	LPCSTR point_lvid_key = FormatString("%s:%s", point_name, "level_vertex_id").c_str();
+-	R_ASSERT4(ini_paths->line_exist(patrol_name, point_lvid_key), "Missing key 'level_vertex_id' in patrol point", patrol_name, point_name);
+-	m_level_vertex_id = ini_paths->r_u32(patrol_name, point_lvid_key);
++	xr_string point_lvid_key = FormatString("%s:%s", point_name, "level_vertex_id");
++	R_ASSERT4(ini_paths->line_exist(patrol_name, point_lvid_key.c_str()), "Missing key 'level_vertex_id' in patrol point", patrol_name, point_name);
++	m_level_vertex_id = ini_paths->r_u32(patrol_name, point_lvid_key.c_str());
+ 
+-	LPCSTR point_gvid_key = FormatString("%s:%s", point_name, "game_vertex_id").c_str();
+-	R_ASSERT4(ini_paths->line_exist(patrol_name, point_gvid_key), "Missing key 'game_vertex_id' in patrol point", patrol_name, point_name);
+-	m_game_vertex_id = ini_paths->r_u16(patrol_name, point_gvid_key);
++	xr_string point_gvid_key = FormatString("%s:%s", point_name, "game_vertex_id");
++	R_ASSERT4(ini_paths->line_exist(patrol_name, point_gvid_key.c_str()), "Missing key 'game_vertex_id' in patrol point", patrol_name, point_name);
++	m_game_vertex_id = ini_paths->r_u16(patrol_name, point_gvid_key.c_str());
+ 
+-	LPCSTR point_flags_key = FormatString("%s:%s", point_name, "flags").c_str();
+-	if (ini_paths->line_exist(patrol_name, point_flags_key))
++	xr_string point_flags_key = FormatString("%s:%s", point_name, "flags");
++	if (ini_paths->line_exist(patrol_name, point_flags_key.c_str()))
+ 	{
+-		m_flags = ini_paths->r_u32(patrol_name, point_flags_key);
++		m_flags = ini_paths->r_u32(patrol_name, point_flags_key.c_str());
+ 	}
+ 
+ #ifdef DEBUG
+diff --git a/src/xrGame/script_game_object.h b/src/xrGame/script_game_object.h
+index 021aaa93..8193fe56 100644
+--- a/src/xrGame/script_game_object.h
++++ b/src/xrGame/script_game_object.h
+@@ -837,6 +837,12 @@ public:
+ 	void sniper_fire_mode(bool value);
+ 	bool sniper_fire_mode() const;
+ 
++	void set_aim_params(float max_angle, float min_angle, float min_speed, float predict_time);
++	void set_vision_speed(float value);
++	bool can_kill_enemy();
++	bool can_kill_member();
++	bool fire_make_sense();
++
+ 	void aim_bone_id(LPCSTR value);
+ 	LPCSTR aim_bone_id() const;
+ 
+diff --git a/src/xrGame/script_game_object3.cpp b/src/xrGame/script_game_object3.cpp
+index 93c31695..eb94fcc7 100644
+--- a/src/xrGame/script_game_object3.cpp
++++ b/src/xrGame/script_game_object3.cpp
+@@ -150,6 +150,16 @@ void CScriptGameObject::SetVisualMemoryEnabled(bool enabled)
+ 		custom_monster->memory().visual().enable(enabled);
+ }
+ 
++void CScriptGameObject::set_vision_speed(float value)
++{
++	CCustomMonster* custom_monster = smart_cast<CCustomMonster*>(&object());
++	if (!custom_monster)
++		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
++		                                "CCustomMonster : cannot access class member set_vision_speed!");
++	else
++		custom_monster->memory().visual().set_vision_speed(value);
++}
++
+ float CScriptGameObject::GetObjectVisibleDistance(const CScriptGameObject* obj)
+ {
+     if (obj == nullptr)
+diff --git a/src/xrGame/script_game_object_inventory_owner.cpp b/src/xrGame/script_game_object_inventory_owner.cpp
+index b2134a38..fa149f90 100644
+--- a/src/xrGame/script_game_object_inventory_owner.cpp
++++ b/src/xrGame/script_game_object_inventory_owner.cpp
+@@ -1916,6 +1916,66 @@ bool CScriptGameObject::sniper_fire_mode() const
+ 	return (stalker->sniper_fire_mode());
+ }
+ 
++void CScriptGameObject::set_aim_params(float max_angle, float min_angle, float min_speed, float predict_time)
++{
++	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
++	if (!stalker)
++	{
++		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
++		                                "CAI_Stalker : cannot access class member set_aim_params!");
++		return;
++	}
++
++	stalker->set_aim_params(max_angle, min_angle, min_speed, predict_time);
++}
++
++bool CScriptGameObject::can_kill_enemy()
++{
++	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
++	if (!stalker)
++	{
++		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
++		                                "CAI_Stalker : cannot access class member can_kill_enemy!");
++		return (false);
++	}
++
++	// Callable from script at any time; the engine's own readers (CObjectActionFire) only run
++	// with a weapon out. No active item = no fire point, so no shot clearance to compute.
++	if (!stalker->inventory().ActiveItem())
++		return (false);
++
++	return (stalker->can_kill_enemy());
++}
++
++bool CScriptGameObject::can_kill_member()
++{
++	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
++	if (!stalker)
++	{
++		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
++		                                "CAI_Stalker : cannot access class member can_kill_member!");
++		return (false);
++	}
++
++	if (!stalker->inventory().ActiveItem())
++		return (false);
++
++	return (stalker->can_kill_member());
++}
++
++bool CScriptGameObject::fire_make_sense()
++{
++	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
++	if (!stalker)
++	{
++		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
++		                                "CAI_Stalker : cannot access class member fire_make_sense!");
++		return (false);
++	}
++
++	return (stalker->fire_make_sense());
++}
++
+ void CScriptGameObject::aim_bone_id(LPCSTR bone_id)
+ {
+ 	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
+diff --git a/src/xrGame/script_game_object_script3.cpp b/src/xrGame/script_game_object_script3.cpp
+index 0373c253..e47d4ff4 100644
+--- a/src/xrGame/script_game_object_script3.cpp
++++ b/src/xrGame/script_game_object_script3.cpp
+@@ -63,6 +63,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
+ 		.def("path_completed", SAFE_WRAP(&CScriptGameObject::path_completed))
+ 		.def("patrol_path_make_inactual", SAFE_WRAP(&CScriptGameObject::patrol_path_make_inactual))
+ 		.def("enable_memory_object", SAFE_WRAP(&CScriptGameObject::enable_memory_object))
++		.def("set_vision_speed", SAFE_WRAP(&CScriptGameObject::set_vision_speed))
+ 		.def("active_sound_count", SAFE_WRAP((int (CScriptGameObject::*)())(&CScriptGameObject::active_sound_count)))
+ 		.def("active_sound_count", SAFE_WRAP((int (CScriptGameObject::*)(bool))(&CScriptGameObject::active_sound_count)))
+ 		.def("best_cover", SAFE_WRAP(&CScriptGameObject::best_cover))
+@@ -455,6 +456,11 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
+ 		.def("sniper_fire_mode", SAFE_WRAP((void (CScriptGameObject::*)(bool))&CScriptGameObject::sniper_fire_mode))
+ 		.def("sniper_fire_mode", SAFE_WRAP((bool (CScriptGameObject::*)() const)&CScriptGameObject::sniper_fire_mode))
+ 
++		.def("set_aim_params", SAFE_WRAP(&CScriptGameObject::set_aim_params))
++		.def("can_kill_enemy", SAFE_WRAP(&CScriptGameObject::can_kill_enemy))
++		.def("can_kill_member", SAFE_WRAP(&CScriptGameObject::can_kill_member))
++		.def("fire_make_sense", SAFE_WRAP(&CScriptGameObject::fire_make_sense))
++
+ 		.def("aim_bone_id", SAFE_WRAP((void (CScriptGameObject::*)(LPCSTR))&CScriptGameObject::aim_bone_id))
+ 		.def("aim_bone_id", SAFE_WRAP((LPCSTR (CScriptGameObject::*)() const)&CScriptGameObject::aim_bone_id))
+ 
+diff --git a/src/xrGame/sight_action.cpp b/src/xrGame/sight_action.cpp
+index 581a0319..abded4c1 100644
+--- a/src/xrGame/sight_action.cpp
++++ b/src/xrGame/sight_action.cpp
+@@ -380,8 +380,7 @@ void CSightAction::predict_object_position(bool use_exact_position)
+ 				offset.y = 0.f;
+ 				Fvector const velocity = Fvector(offset).div(
+ 					float(current_position.dwTime - previous_position.dwTime) / 1000.f);
+-				extern float g_aim_predict_time;
+-				float const predict_time = g_aim_predict_time; //*Device.fTimeDelta;
++				float const predict_time = m_object->aim_predict_time(); //*Device.fTimeDelta;
+ 				m_vector3d.mad(velocity, predict_time);
+ 			}
+ 		}
+diff --git a/src/xrGame/sight_manager.cpp b/src/xrGame/sight_manager.cpp
+index 3bf9c9ea..96ca3044 100644
+--- a/src/xrGame/sight_manager.cpp
++++ b/src/xrGame/sight_manager.cpp
+@@ -161,20 +161,20 @@ void CSightManager::Exec_Look(float time_delta)
+ 
+ 		m_object->angle_lerp_bounds(body.current.yaw, body.target.yaw,
+ 		                            select_speed(angle_difference(body.current.yaw, body.target.yaw), body_speed,
+-		                                         g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle),
++		                                         m_object->aim_min_speed(), m_object->aim_min_angle(), m_object->aim_max_angle()),
+ 		                            time_delta);
+ 		m_object->angle_lerp_bounds(body.current.pitch, body.target.pitch,
+ 		                            select_speed(angle_difference(body.current.pitch, body.target.pitch), body_speed,
+-		                                         g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle),
++		                                         m_object->aim_min_speed(), m_object->aim_min_angle(), m_object->aim_max_angle()),
+ 		                            time_delta);
+ 
+ 		m_object->angle_lerp_bounds(head.current.yaw, head.target.yaw,
+ 		                            select_speed(angle_difference(head.current.yaw, head.target.yaw), head_speed,
+-		                                         g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle),
++		                                         m_object->aim_min_speed(), m_object->aim_min_angle(), m_object->aim_max_angle()),
+ 		                            time_delta);
+ 		m_object->angle_lerp_bounds(head.current.pitch, head.target.pitch,
+ 		                            select_speed(angle_difference(head.current.pitch, head.target.pitch), head_speed,
+-		                                         g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle),
++		                                         m_object->aim_min_speed(), m_object->aim_min_angle(), m_object->aim_max_angle()),
+ 		                            time_delta);
+ 
+ #ifdef DEBUG
+diff --git a/src/xrGame/stalker_combat_planner.cpp b/src/xrGame/stalker_combat_planner.cpp
+index 98696e5d..2a0d055a 100644
+--- a/src/xrGame/stalker_combat_planner.cpp
++++ b/src/xrGame/stalker_combat_planner.cpp
+@@ -120,6 +120,20 @@ void CStalkerCombatPlanner::update()
+ 	//	m_last_wounded					= stalker && stalker->wounded();
+ }
+ 
++bool CStalkerCombatPlanner::allow_action_switch(const _action_id_type& from_action_id, const _action_id_type& to_action_id)
++{
++	// Veto gate, fired BEFORE the planner swaps actions (npc_on_combat_action_changed fires after an
++	// allowed swap). A Lua subscriber may return false to keep the current action (e.g. suppress the
++	// take_cover <-> look_out oscillation); no subscriber = vanilla. Re-asked each brain update while
++	// the proposed switch stays denied. A denied swap produces no transition, so the changed-callback
++	// stays silent for it.
++	luabind::functor<bool> funct;
++	if (ai().script_engine().functor("_G.CAI_Stalker__AllowCombatActionSwitch", funct))
++		return (funct(object().lua_game_object(), (u32)from_action_id, (u32)to_action_id));
++
++	return (true);
++}
++
+ void CStalkerCombatPlanner::initialize()
+ {
+ 	inherited::initialize();
+diff --git a/src/xrGame/stalker_combat_planner.h b/src/xrGame/stalker_combat_planner.h
+index ca318135..5b530fd9 100644
+--- a/src/xrGame/stalker_combat_planner.h
++++ b/src/xrGame/stalker_combat_planner.h
+@@ -40,6 +40,7 @@ public:
+ 	virtual ~CStalkerCombatPlanner();
+ 	virtual void setup(CAI_Stalker* object, CPropertyStorage* storage);
+ 	virtual void update();
++	virtual bool allow_action_switch(const _action_id_type& from_action_id, const _action_id_type& to_action_id);
+ 	virtual void initialize();
+ 	virtual void execute();
+ 	virtual void finalize();
+diff --git a/src/xrGame/ui/UIDemoPlayControl.cpp b/src/xrGame/ui/UIDemoPlayControl.cpp
+index 7a61d36c..d5be668b 100644
+--- a/src/xrGame/ui/UIDemoPlayControl.cpp
++++ b/src/xrGame/ui/UIDemoPlayControl.cpp
+@@ -39,7 +39,7 @@ CUIDemoPlayControl::CUIDemoPlayControl()
+ 	AttachChild(m_all_players);
+ 	m_all_players->SetWindowName("all_players_pbox");
+ 
+-	m_rewind_type = xr_new<CUIPropertiesBox>(m_all_players);
++	m_rewind_type = xr_new<CUIPropertiesBox>();
+ 	AttachChild(m_rewind_type);
+ 	m_rewind_type->SetWindowName("rewind_types_pbox");
+ 
+@@ -245,7 +245,20 @@ void CUIDemoPlayControl::OnRewindTypeSelected(CUIWindow* w, void* d)
+ 		return;
+ 	}
+ 
+-	m_rewind_type->ShowSubMenu();
++	Frect rect = m_pbox_rect;
++	Fvector2 pos = m_rewind_type->GetWndPos();
++	pos.y += tmp_item->GetWndPos().y + tmp_item->GetHeight() / 2.0f;
++	float right_limit = pos.x + m_rewind_type->GetWidth() + m_all_players->GetWidth();
++	if (right_limit < rect.x2)
++	{
++		rect.x1 = pos.x;
++		pos.x += m_rewind_type->GetWidth();
++	}
++	else
++	{
++		rect.x2 = pos.x;
++	}
++	m_all_players->Show(rect, pos);
+ }
+ 
+ void CUIDemoPlayControl::OnRewindPlayerSelected(CUIWindow* w, void* d)
+@@ -254,6 +267,8 @@ void CUIDemoPlayControl::OnRewindPlayerSelected(CUIWindow* w, void* d)
+ 	CUIListBoxItem* tmp_item = m_all_players->GetClickedItem();
+ 	VERIFY(tmp_item);
+ 
++	m_rewind_type->Hide(); // old mechanism auto-closed the type box; do it explicitly now
++
+ 	u32 tmp_item_tag = tmp_item->GetTAG();
+ 	if (tmp_item_tag == 0)
+ 	{
+diff --git a/src/xrGame/ui/UIListBox_script.cpp b/src/xrGame/ui/UIListBox_script.cpp
+index ee583edc..8939917c 100644
+--- a/src/xrGame/ui/UIListBox_script.cpp
++++ b/src/xrGame/ui/UIListBox_script.cpp
+@@ -53,7 +53,9 @@ void CUIListBox::script_register(lua_State* L)
+ 		.def("GetTextItem", &CUIListBoxItem::GetTextItem)
+ 		.def("AddTextField", &CUIListBoxItem::AddTextField)
+ 		.def("AddIconField", &CUIListBoxItem::AddIconField)
+-		.def("SetTextColor", &CUIListBoxItem::SetTextColor),
++		.def("SetTextColor", &CUIListBoxItem::SetTextColor)
++		.def("GetTAG", &CUIListBoxItem::GetTAG)
++		.def("SetTAG", &CUIListBoxItem::SetTAG),
+ 
+ 		class_<CUIListBoxItemMsgChain, CUIListBoxItem, CUIListBoxItemMsgChainWrapper>("CUIListBoxItemMsgChain")
+ 		.def(constructor<float>()),
+diff --git a/src/xrGame/ui/UIMapWnd.cpp b/src/xrGame/ui/UIMapWnd.cpp
+index 2008df0e..eb2e8cf4 100644
+--- a/src/xrGame/ui/UIMapWnd.cpp
++++ b/src/xrGame/ui/UIMapWnd.cpp
+@@ -366,6 +366,9 @@ void CUIMapWnd::MapLocationRelcase(CMapLocation* ml)
+ 
+ void CUIMapWnd::DrawHint()
+ {
++	if (m_UIPropertiesBox && m_UIPropertiesBox->IsShown())
++		return;
++
+ 	CUIWindow* owner = m_map_location_hint->GetOwner();
+ 	if (owner)
+ 	{
+@@ -547,6 +550,17 @@ void CUIMapWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
+ 	CUIWndCallback::OnEvent(pWnd, msg, pData);
+ 	if (pWnd == m_UIPropertiesBox && msg == PROPERTY_CLICKED && m_UIPropertiesBox->GetClickedItem())
+ 	{
++		CUIListBoxItem* clicked = m_UIPropertiesBox->GetClickedItem();
++		for (const SPropertyOwner& o : m_property_owners)
++		{
++			if (o.item == clicked)
++			{
++				::luabind::functor<void> setctx;
++				if (ai().script_engine().functor("pda.set_map_spot_context", setctx))
++					setctx(o.id, o.level.c_str());
++				break;
++			}
++		}
+ 		::luabind::functor<void> funct;
+ 		if (ai().script_engine().functor("pda.property_box_clicked", funct))
+ 			funct(m_UIPropertiesBox);
+@@ -580,19 +594,173 @@ Fvector2 CUIMapWnd::GetGlobalMapCoordsForMouse()
+ 	return pos_abs;
+ }
+ 
+-void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
++// First readable line of a map hint, stripped of %c[...] color codes.
++static void clean_hint_title(LPCSTR hint, string256& out)
+ {
+-	m_UIPropertiesBox->RemoveAll();
++	out[0] = 0;
++	if (!hint)
++		return;
++
++	xr_string s = hint;
++	for (size_t b; (b = s.find("%c[")) != xr_string::npos;)
++	{
++		size_t e = s.find(']', b);
++		if (e == xr_string::npos)
++			break;
++		s.erase(b, e - b + 1);
++	}
++	for (size_t p; (p = s.find("\\n")) != xr_string::npos;)
++		s.replace(p, 2, "\n");
++
++	size_t start = s.find_first_not_of(" \t\r\n");
++	if (start == xr_string::npos)
++		return;
++	size_t end = s.find('\n', start);
++	s = s.substr(start, end == xr_string::npos ? xr_string::npos : end - start);
++	s.erase(s.find_last_not_of(" \t\r") + 1);
++
++	const size_t max_len = 50;
++	if (s.length() > max_len)
++		s = s.substr(0, max_len - 3) + "...";
++
++	xr_strcpy(out, s.c_str());
++}
++
++void CUIMapWnd::GatherSpotsUnderCursor(CMapSpot* clicked, xr_vector<CMapSpot*>& out)
++{
++	CUIWindow* parent = clicked ? clicked->GetParent() : NULL;
++	if (!parent)
++	{
++		if (clicked)
++			out.push_back(clicked);
++		return;
++	}
++
++	Fvector2 cur = GetUICursor().GetCursorPosition();
++	auto& children = parent->GetChildWndList();
++	for (auto it = children.rbegin(); it != children.rend(); ++it)
++	{
++		CMapSpot* sp = smart_cast<CMapSpot*>(*it);
++		if (!sp || !sp->MapLocation())
++			continue;
++		Frect r;
++		sp->GetAbsoluteRect(r);
++		if (!r.in(cur))
++			continue;
++		u16 id = sp->MapLocation()->ObjectID();
++		if (std::none_of(out.begin(), out.end(),
++		                 [id](CMapSpot* o) { return o->MapLocation()->ObjectID() == id; }))
++			out.push_back(sp);
++	}
++	if (out.empty())
++		out.push_back(clicked);
++}
++
++void CUIMapWnd::AddSpotProperties(CMapSpot* sp)
++{
++	if (!sp || !sp->MapLocation())
++		return;
+ 	::luabind::functor<void> funct;
+-	CMapSpot* sp = nullptr;
+ 	if (ai().script_engine().functor("pda.property_box_add_properties", funct))
++		funct(m_UIPropertiesBox, sp->MapLocation()->ObjectID(),
++		      (LPCSTR)sp->MapLocation()->GetLevelName().c_str(),
++		      (LPCSTR)sp->MapLocation()->GetHint());
++}
++
++void CUIMapWnd::TagSubmenuOwners(CUIPropertiesBox* box, CUIListBoxItem* owner_item, u16 id, const shared_str& level)
++{
++	auto& subs = box->GetItemSubmenus();
++	auto it = subs.find(owner_item);
++	if (it == subs.end())
++		return;
++	CUIPropertiesBox* sub = it->second;
++	for (u32 i = 0, n = sub->GetItemsCount(); i < n; ++i)
++	{
++		CUIListBoxItem* leaf = sub->GetItemByIDX(i);
++		m_property_owners.push_back({leaf, id, level});
++		TagSubmenuOwners(sub, leaf, id, level);
++	}
++}
++
++void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
++{
++	xr_vector<CMapSpot*> spots;
++	CMapSpot* clicked = smart_cast<CMapSpot*>(w);
++	if (clicked)
++		GatherSpotsUnderCursor(clicked, spots);
++	ActivatePropertiesBox(spots);
++}
++
++void CUIMapWnd::ActivatePropertiesBox(const xr_vector<CMapSpot*>& spots)
++{
++	m_UIPropertiesBox->RemoveAll();
++	m_property_owners.clear();
++
++	for (CMapSpot* sp : spots)
+ 	{
+-		sp = smart_cast<CMapSpot*>(w);
+-		if (sp)
+-			funct(m_UIPropertiesBox, sp->MapLocation()->ObjectID(), (LPCSTR)sp->MapLocation()->GetLevelName().c_str(),
+-			      (LPCSTR)sp->MapLocation()->GetHint());
++		if (!sp || !sp->MapLocation())
++			continue;
++		u16 id = sp->MapLocation()->ObjectID();
++		shared_str level = sp->MapLocation()->GetLevelName();
++		LPCSTR hint = sp->MapLocation()->GetHint();
++
++		string256 title;
++		clean_hint_title(hint, title);
++		u32 before = m_UIPropertiesBox->GetItemsCount();
++		CUIListBoxItem* header = m_UIPropertiesBox->AddHeader(title[0] ? title : level.c_str());
++		AddSpotProperties(sp);
++		u32 after = m_UIPropertiesBox->GetItemsCount();
++
++		if (after == before + 1)
++		{
++			m_UIPropertiesBox->RemoveItem(header);
++			continue;
++		}
++		for (u32 i = before + 1; i < after; ++i)
++		{
++			CUIListBoxItem* root_item = m_UIPropertiesBox->GetItemByIDX(i);
++			m_property_owners.push_back({root_item, id, level});
++			TagSubmenuOwners(m_UIPropertiesBox, root_item, id, level);
++		}
+ 	}
+ 
++	{
++		shared_str pos_level;
++		u32 before = m_UIPropertiesBox->GetItemsCount();
++		u16 pos_id = AddRightClickMapProperties(spots.empty() ? NULL : spots.front(), pos_level);
++		u32 after = m_UIPropertiesBox->GetItemsCount();
++		for (u32 i = before; i < after; ++i)
++		{
++			CUIListBoxItem* root_item = m_UIPropertiesBox->GetItemByIDX(i);
++			m_property_owners.push_back({root_item, pos_id, pos_level});
++			TagSubmenuOwners(m_UIPropertiesBox, root_item, pos_id, pos_level);
++		}
++	}
++
++	if (m_UIPropertiesBox->GetItemsCount() > 0)
++	{
++		m_UIPropertiesBox->AutoUpdateSize();
++
++		Fvector2 cursor_pos;
++		Frect vis_rect;
++
++		GetAbsoluteRect(vis_rect);
++		Frect bound = ActiveMapRect();
++		bound.x1 -= vis_rect.lt.x;
++		bound.x2 -= vis_rect.lt.x;
++		bound.y1 -= vis_rect.lt.y;
++		bound.y2 -= vis_rect.lt.y;
++		cursor_pos = GetUICursor().GetCursorPosition();
++		cursor_pos.sub(vis_rect.lt);
++		m_UIPropertiesBox->Show(bound, cursor_pos);
++	}
++}
++
++u16 CUIMapWnd::AddRightClickMapProperties(CMapSpot* top, shared_str& out_level)
++{
++	u16 obj_id = (top && top->MapLocation()) ? top->MapLocation()->ObjectID() : u16(65535);
++	out_level = (top && top->MapLocation()) ? top->MapLocation()->GetLevelName() : shared_str("");
++
+ 	// demonized: possibility to click trigger properties box anywhere on the map with right click
+ 	::luabind::functor<void> rcFunct;
+ 	if (ai().script_engine().functor("_G.COnRightClickMap", rcFunct))
+@@ -755,8 +923,8 @@ void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
+ 			table["global_map_pos"] = pos_abs;
+ 			table["pos"] = lm_real_pos;
+ 			table["level_name"] = lm_name;
+-			table["object_id"] = sp ? sp->MapLocation()->ObjectID() : 65535;
+-			table["hint"] = sp ? sp->MapLocation()->GetHint() : NULL;
++			table["object_id"] = obj_id;
++			table["hint"] = (top && top->MapLocation()) ? top->MapLocation()->GetHint() : NULL;
+ 			table["lvid"] = lm_lvid;
+ 			table["gvid"] = lm_gvid;
+ 
+@@ -765,19 +933,7 @@ void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
+ 		}
+ 	}
+ 
+-
+-	if (m_UIPropertiesBox->GetItemsCount() > 0)
+-	{
+-		m_UIPropertiesBox->AutoUpdateSize();
+-
+-		Fvector2 cursor_pos;
+-		Frect vis_rect;
+-
+-		GetAbsoluteRect(vis_rect);
+-		cursor_pos = GetUICursor().GetCursorPosition();
+-		cursor_pos.sub(vis_rect.lt);
+-		m_UIPropertiesBox->Show(vis_rect, cursor_pos);
+-	}
++	return obj_id;
+ }
+ 
+ CUICustomMap* CUIMapWnd::GetMapByIdx(u16 idx)
+diff --git a/src/xrGame/ui/UIMapWnd.h b/src/xrGame/ui/UIMapWnd.h
+index 44e80e45..3dbfbbfb 100644
+--- a/src/xrGame/ui/UIMapWnd.h
++++ b/src/xrGame/ui/UIMapWnd.h
+@@ -21,6 +21,7 @@ class CGameTask;
+ class CUIXml;
+ class UIHint;
+ class CUIPropertiesBox;
++class CUIListBoxItem;
+ 
+ DEFINE_MAP(shared_str, CUICustomMap*, GameMaps, GameMapsPairIt);
+ 
+@@ -103,6 +104,16 @@ public:
+ 	void MoveScrollV(float dy);
+ 	void MoveScrollH(float dx);
+ 	void ActivatePropertiesBox(CUIWindow* w);
++	void ActivatePropertiesBox(const xr_vector<CMapSpot*>& spots);
++
++private:
++	void GatherSpotsUnderCursor(CMapSpot* clicked, xr_vector<CMapSpot*>& out);
++	void AddSpotProperties(CMapSpot* sp);
++	u16  AddRightClickMapProperties(CMapSpot* top, shared_str& out_level);
++
++	struct SPropertyOwner { CUIListBoxItem* item; u16 id; shared_str level; };
++	xr_vector<SPropertyOwner> m_property_owners;
++	void TagSubmenuOwners(CUIPropertiesBox* box, CUIListBoxItem* owner_item, u16 id, const shared_str& level);
+ 
+ public:
+ 	CUICustomMap* m_tgtMap;
+diff --git a/src/xrGame/ui/UIPropertiesBox.cpp b/src/xrGame/ui/UIPropertiesBox.cpp
+index 376ac010..f694e694 100644
+--- a/src/xrGame/ui/UIPropertiesBox.cpp
++++ b/src/xrGame/ui/UIPropertiesBox.cpp
+@@ -3,27 +3,26 @@
+ #include "../level.h"
+ #include "UIListBoxItem.h"
+ #include "UIXmlInit.h"
++#include "uicursor.h"
+ 
+ #define OFFSET_X (5.0f)
+ #define OFFSET_Y (5.0f)
+ #define ITEM_HEIGHT (GetFont()->CurrentHeight()+2.0f)
+ 
+-CUIPropertiesBox::CUIPropertiesBox(CUIPropertiesBox* sub_property_box)
++CUIPropertiesBox::CUIPropertiesBox()
+ {
+ 	m_UIListWnd.SetFont(UI().Font().pFontArial14);
+ 	m_UIListWnd.SetImmediateSelection(true);
+ 
+-	m_sub_property_box = sub_property_box;
+-	m_parent_sub_menu = NULL;
+-	m_item_sub_menu_initiator = NULL;
+-	if (m_sub_property_box)
+-		m_sub_property_box->SetParentSubMenu(this);
++	m_active_submenu = NULL;
++	m_active_sub_item = NULL;
++	m_parent_menu = NULL;
++	m_submenu_close_at = 0;
+ }
+ 
+ CUIPropertiesBox::~CUIPropertiesBox()
+ {
+-	R_ASSERT2(!m_sub_property_box || (!m_sub_property_box->IsShown()),
+-	          "child sub menu is in shown mode - he'll tries to hide this menu");
++	m_item_submenus.clear();
+ }
+ 
+ 
+@@ -53,12 +52,22 @@ void CUIPropertiesBox::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
+ 	{
+ 		if (msg == LIST_ITEM_CLICKED)
+ 		{
++			CUIListBoxItem* sel = m_UIListWnd.GetSelectedItem();
++			if (sel && m_item_submenus.count(sel))
++				return;
+ 			GetMessageTarget()->SendMessage(this, PROPERTY_CLICKED);
+-			if (!m_sub_property_box) //i'm the last sub menu 
++			Hide();
++		}
++	}
++	else if (msg == PROPERTY_CLICKED)
++	{
++		for (auto& kv : m_item_submenus)
++		{
++			if (kv.second == pWnd)
+ 			{
++				GetMessageTarget()->SendMessage(this, PROPERTY_CLICKED);
+ 				Hide();
+-				if (m_parent_sub_menu) //if i have a parent sub menu, close it 
+-					m_parent_sub_menu->Hide();
++				break;
+ 			}
+ 		}
+ 	}
+@@ -66,44 +75,94 @@ void CUIPropertiesBox::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
+ 	inherited::SendMessage(pWnd, msg, pData);
+ }
+ 
+-void CUIPropertiesBox::ShowSubMenu()
++CUIPropertiesBox* CUIPropertiesBox::AddSubmenu(LPCSTR label)
+ {
+-	R_ASSERT(m_sub_property_box);
+-	R_ASSERT(!m_sub_property_box->IsShown());
+-	m_item_sub_menu_initiator = GetClickedItem();
++	R_ASSERT2(GetParent(), "AddSubmenu: menu must be attached before adding submenus");
+ 
+-	Frect tmp_pbox_rect = m_last_show_rect;
++	string512 buff;
++	xr_sprintf(buff, "%s  >", label);
++	CUIListBoxItem* itm = m_UIListWnd.AddTextItem(buff);
+ 
+-	Fvector2 tmp_pbox_pos = GetWndPos();
+-	tmp_pbox_pos.y +=
+-		m_item_sub_menu_initiator->GetWndPos().y +
+-		(m_item_sub_menu_initiator->GetHeight() / 2);
++	CUIPropertiesBox* sub = xr_new<CUIPropertiesBox>();
++	sub->SetAutoDelete(true);
++	sub->InitPropertiesBox(Fvector2().set(0, 0), Fvector2().set(GetWidth(), 300.0f));
++	sub->m_parent_menu = this;
++	sub->SetMessageTarget(this);
++	GetParent()->AttachChild(sub);
++	sub->Hide();
+ 
+-	float right_limit = tmp_pbox_pos.x +
+-		GetWidth() +
+-		m_sub_property_box->GetWidth();
+-	//show sub menu on left or right site 
+-	if (right_limit < tmp_pbox_rect.x2)
+-	{
+-		//on right
+-		tmp_pbox_rect.x1 = tmp_pbox_pos.x;
+-		tmp_pbox_pos.x += GetWidth();
+-	}
+-	else
++	m_item_submenus[itm] = sub;
++
++	return sub;
++}
++
++void CUIPropertiesBox::ShowSubMenuForItem(CUIListBoxItem* item)
++{
++	auto it = m_item_submenus.find(item);
++	if (it == m_item_submenus.end())
++		return;
++	CUIPropertiesBox* sub = it->second;
++
++	Frect item_rect, parent_rect;
++	item->GetAbsoluteRect(item_rect);
++	GetParent()->GetAbsoluteRect(parent_rect);
++
++	float my_left = GetWndPos().x;
++	float my_right = my_left + GetWidth();
++	float top = item_rect.y1 - parent_rect.y1;
++
++	float anchor_x = (my_right + sub->GetWidth() <= m_last_show_rect.x2)
++		                 ? my_right
++		                 : my_left - sub->GetWidth();
++
++	Fvector2 point;
++	point.set(anchor_x, top);
++
++	Frect clip = m_last_show_rect;
++	clip.x1 = anchor_x;
++	clip.y1 = top;
++
++	sub->Show(clip, point);
++
++	m_active_submenu = sub;
++	m_active_sub_item = item;
++	m_submenu_close_at = 0;
++}
++
++void CUIPropertiesBox::HideActiveSubmenu()
++{
++	if (m_active_submenu)
+ 	{
+-		//on left
+-		tmp_pbox_rect.x2 = tmp_pbox_pos.x;
++		if (m_active_submenu->IsShown())
++			m_active_submenu->Hide();
++		m_active_submenu = NULL;
++		m_active_sub_item = NULL;
+ 	}
+-	m_sub_property_box->Show(tmp_pbox_rect, tmp_pbox_pos);
++	m_submenu_close_at = 0;
++}
++
++bool CUIPropertiesBox::CursorOverTree()
++{
++	Frect r;
++	GetAbsoluteRect(r);
++	if (r.in(GetUICursor().GetCursorPosition()))
++		return true;
++	if (m_active_submenu && m_active_submenu->IsShown())
++		return m_active_submenu->CursorOverTree();
++	return false;
+ }
+ 
+-void CUIPropertiesBox::OnItemReceivedFocus(CUIWindow* w, void* d)
++void CUIPropertiesBox::ClearSubmenus()
+ {
+-	VERIFY(m_sub_property_box);
+-	if (m_sub_property_box->IsShown() && (w != m_item_sub_menu_initiator))
++	HideActiveSubmenu();
++	for (auto& kv : m_item_submenus)
+ 	{
+-		m_sub_property_box->Hide();
++		CUIPropertiesBox* sub = kv.second;
++		sub->ClearSubmenus();
++		if (sub->GetParent())
++			sub->GetParent()->DetachChild(sub);
+ 	}
++	m_item_submenus.clear();
+ }
+ 
+ bool CUIPropertiesBox::AddItem(LPCSTR str, void* pData, u32 tag_value)
+@@ -111,16 +170,31 @@ bool CUIPropertiesBox::AddItem(LPCSTR str, void* pData, u32 tag_value)
+ 	CUIListBoxItem* itm = m_UIListWnd.AddTextItem(str);
+ 	itm->SetTAG(tag_value);
+ 	itm->SetData(pData);
+-	if (m_sub_property_box)
++	return true;
++}
++
++CUIListBoxItem* CUIPropertiesBox::AddHeader(LPCSTR str)
++{
++	CUIListBoxItem* itm = m_UIListWnd.AddTextItem(str);
++	itm->SetTextColor(0xffffd27f);
++	itm->Enable(false);
++	return itm;
++}
++
++void CUIPropertiesBox::RemoveItem(CUIListBoxItem* itm)
++{
++	auto it = m_item_submenus.find(itm);
++	if (it != m_item_submenus.end())
+ 	{
+-		AddCallback(
+-			itm,
+-			WINDOW_FOCUS_RECEIVED,
+-			CUIWndCallback::void_function(this, &CUIPropertiesBox::OnItemReceivedFocus)
+-		);
+-		Register(itm);
++		CUIPropertiesBox* sub = it->second;
++		if (m_active_submenu == sub)
++			HideActiveSubmenu();
++		sub->ClearSubmenus();
++		if (sub->GetParent())
++			sub->GetParent()->DetachChild(sub);
++		m_item_submenus.erase(it);
+ 	}
+-	return true;
++	m_UIListWnd.RemoveWindow(itm);
+ }
+ 
+ void CUIPropertiesBox::RemoveItemByTAG(u32 tag)
+@@ -130,11 +204,27 @@ void CUIPropertiesBox::RemoveItemByTAG(u32 tag)
+ 
+ void CUIPropertiesBox::RemoveAll()
+ {
++	ClearSubmenus();
+ 	m_UIListWnd.Clear();
+ }
+ 
+ void CUIPropertiesBox::Show(const Frect& parent_rect, const Fvector2& point)
+ {
++	float room_below = parent_rect.y2 - point.y;
++	float room_above = point.y - parent_rect.y1;
++	float max_h = _max(room_above, room_below) - OFFSET_Y * 2.0f;
++	if (GetHeight() > max_h)
++	{
++		Fvector2 sz = GetWndSize();
++		sz.y = max_h;
++		sz.x += m_UIListWnd.ScrollBar()->GetWidth();
++		SetWndSize(sz);
++		m_UIListWnd.SetWndSize(sz);
++		m_UIListWnd.InitScrollView();
++		m_UIListWnd.UpdateChildrenLenght();
++		m_UIListWnd.ForceUpdate();
++	}
++
+ 	Fvector2 prop_pos;
+ 	Fvector2 prop_size = GetWndSize();
+ 	m_last_show_rect = parent_rect;
+@@ -163,6 +253,10 @@ void CUIPropertiesBox::Show(const Frect& parent_rect, const Fvector2& point)
+ 
+ 	GetParent()->SetCapture(this, true);
+ 	m_UIListWnd.Reset();
++
++	float pad_h = m_UIListWnd.GetPadSize().y;
++	if (pad_h > m_UIListWnd.GetHeight())
++		m_UIListWnd.ScrollBar()->SetRange(0, iFloor(pad_h));
+ }
+ 
+ void CUIPropertiesBox::Hide()
+@@ -173,10 +267,14 @@ void CUIPropertiesBox::Hide()
+ 	m_pMouseCapturer = NULL;
+ 
+ 	if (GetParent()->GetMouseCapturer() == this)
+-		GetParent()->SetCapture(this, false);
++	{
++		if (m_parent_menu && m_parent_menu->IsShown())
++			GetParent()->SetCapture(m_parent_menu, true);
++		else
++			GetParent()->SetCapture(this, false);
++	}
+ 
+-	if (m_sub_property_box)
+-		m_sub_property_box->Hide();
++	HideActiveSubmenu();
+ }
+ 
+ bool CUIPropertiesBox::OnMouseAction(float x, float y, EUIMessages mouse_action)
+@@ -190,19 +288,42 @@ bool CUIPropertiesBox::OnMouseAction(float x, float y, EUIMessages mouse_action)
+ 		cursor_on_box = false;
+ 
+ 
++	CUIPropertiesBox* root = this;
++	while (root->m_parent_menu)
++		root = root->m_parent_menu;
++
+ 	if (mouse_action == WINDOW_LBUTTON_DOWN && !cursor_on_box)
+ 	{
+-		Hide();
++		root->Hide();
+ 		return true;
+ 	}
+ 	if (mouse_action == WINDOW_RBUTTON_DOWN && !cursor_on_box)
+ 	{
+-		Hide();
++		root->Hide();
+ 	}
+ 	if (mouse_action == WINDOW_MOUSE_WHEEL_DOWN || mouse_action == WINDOW_MOUSE_WHEEL_UP)
++	{
++		Fvector2 cur = GetUICursor().GetCursorPosition();
++		CUIPropertiesBox* target = this;
++		for (CUIPropertiesBox* b = root; b;
++		     b = (b->m_active_submenu && b->m_active_submenu->IsShown()) ? b->m_active_submenu : NULL)
++		{
++			Frect r;
++			b->GetAbsoluteRect(r);
++			if (r.in(cur))
++				target = b;
++		}
++		if (target->m_UIListWnd.GetPadSize().y > target->m_UIListWnd.GetHeight())
++			target->m_UIListWnd.OnMouseAction(x, y, mouse_action);
+ 		return true;
++	}
++
++	bool res = inherited::OnMouseAction(x, y, mouse_action);
+ 
+-	return inherited::OnMouseAction(x, y, mouse_action);
++	if (IsShown() && GetParent() && GetParent()->GetMouseCapturer() != this)
++		GetParent()->SetCapture(this, true);
++
++	return res;
+ }
+ 
+ void CUIPropertiesBox::AutoUpdateSize()
+@@ -217,12 +338,52 @@ void CUIPropertiesBox::AutoUpdateSize()
+ 
+ CUIListBoxItem* CUIPropertiesBox::GetClickedItem()
+ {
++	if (m_active_submenu && m_active_submenu->IsShown())
++		return m_active_submenu->GetClickedItem();
+ 	return m_UIListWnd.GetSelectedItem();
+ }
+ 
+ void CUIPropertiesBox::Update()
+ {
+ 	inherited::Update();
++
++	if (!m_item_submenus.empty())
++	{
++		Fvector2 cur = GetUICursor().GetCursorPosition();
++		for (auto& kv : m_item_submenus)
++		{
++			Frect r;
++			kv.first->GetAbsoluteRect(r);
++			if (r.in(cur))
++			{
++				if (m_active_submenu != kv.second)
++				{
++					HideActiveSubmenu();
++					ShowSubMenuForItem(kv.first);
++				}
++				break;
++			}
++		}
++	}
++
++	if (m_active_submenu && m_active_submenu->IsShown() && m_active_sub_item)
++	{
++		Frect ir;
++		m_active_sub_item->GetAbsoluteRect(ir);
++		bool inside = ir.in(GetUICursor().GetCursorPosition()) || m_active_submenu->CursorOverTree();
++		if (inside)
++		{
++			m_submenu_close_at = 0;
++		}
++		else if (m_submenu_close_at == 0)
++		{
++			m_submenu_close_at = Device.dwTimeGlobal + 300;
++		}
++		else if (Device.dwTimeGlobal >= m_submenu_close_at)
++		{
++			HideActiveSubmenu();
++		}
++	}
+ }
+ 
+ void CUIPropertiesBox::Draw()
+diff --git a/src/xrGame/ui/UIPropertiesBox.h b/src/xrGame/ui/UIPropertiesBox.h
+index 4ada5f4d..90f3739f 100644
+--- a/src/xrGame/ui/UIPropertiesBox.h
++++ b/src/xrGame/ui/UIPropertiesBox.h
+@@ -13,7 +13,7 @@ class CUIPropertiesBox :
+ private:
+ 	typedef CUIFrameWindow inherited;
+ public:
+-	CUIPropertiesBox(CUIPropertiesBox* sub_property_box = NULL);
++	CUIPropertiesBox();
+ 	virtual ~CUIPropertiesBox();
+ 
+ 	void InitPropertiesBox(Fvector2 pos, Fvector2 size);
+@@ -24,7 +24,13 @@ public:
+ 
+ 	bool AddItem(LPCSTR str, void* pData = NULL, u32 tag_value = 0);
+ 	bool AddItem_script(LPCSTR str) { return AddItem(str); };
++	bool AddItem_script_tag(LPCSTR str, u32 tag_value) { return AddItem(str, NULL, tag_value); };
++	void AddHeader_script(LPCSTR str) { AddHeader(str); };
+ 	u32 GetItemsCount() { return m_UIListWnd.GetSize(); };
++	CUIListBoxItem* GetItemByIDX(int idx) { return m_UIListWnd.GetItemByIDX(idx); }
++	const xr_map<CUIListBoxItem*, CUIPropertiesBox*>& GetItemSubmenus() const { return m_item_submenus; }
++	CUIListBoxItem* AddHeader(LPCSTR str);
++	void RemoveItem(CUIListBoxItem* itm);
+ 	void RemoveItemByTAG(u32 tag_value);
+ 	void RemoveAll();
+ 
+@@ -38,17 +44,25 @@ public:
+ 
+ 	void AutoUpdateSize();
+ 
+-	void ShowSubMenu();
+-	void xr_stdcall OnItemReceivedFocus(CUIWindow* w, void* d);
++	// Hover-expanding submenus, Lua-fed. Creates and owns a child box under `label`,
++	// returns a borrowed pointer for Lua to populate (see AddSubmenu in the .cpp).
++	CUIPropertiesBox* AddSubmenu(LPCSTR label);
+ protected:
+ 	CUIListBox m_UIListWnd;
+ private:
+-	//I must not hide this menu, and my child sub menu must hide me...
+-	CUIPropertiesBox* m_sub_property_box;
+-	void SetParentSubMenu(CUIPropertiesBox* parent_menu) { m_parent_sub_menu = parent_menu; };
+ 	Frect m_last_show_rect;
+-	CUIPropertiesBox* m_parent_sub_menu; //warning !!! dubling pointers to the same object !!!
+-	CUIWindow* m_item_sub_menu_initiator; //fills in ShowSubMenu
++
++	// per-item hover submenus
++	xr_map<CUIListBoxItem*, CUIPropertiesBox*> m_item_submenus;
++	CUIPropertiesBox* m_active_submenu;
++	CUIListBoxItem* m_active_sub_item;
++	CUIPropertiesBox* m_parent_menu;
++	u32 m_submenu_close_at;
++
++	void ShowSubMenuForItem(CUIListBoxItem* item);
++	void HideActiveSubmenu();
++	void ClearSubmenus();
++	bool CursorOverTree();
+ 
+ DECLARE_SCRIPT_REGISTER_FUNCTION
+ };
+diff --git a/src/xrGame/ui/UIPropertiesBox_script.cpp b/src/xrGame/ui/UIPropertiesBox_script.cpp
+index 77d181b4..2ae44db2 100644
+--- a/src/xrGame/ui/UIPropertiesBox_script.cpp
++++ b/src/xrGame/ui/UIPropertiesBox_script.cpp
+@@ -19,6 +19,9 @@ void CUIPropertiesBox::script_register(lua_State* L)
+ 		.def("GetSelectedItem", &CUIPropertiesBox::GetClickedItem)
+ 		.def("AutoUpdateSize", &CUIPropertiesBox::AutoUpdateSize)
+ 		.def("AddItem", &CUIPropertiesBox::AddItem_script)
++		.def("AddItem", &CUIPropertiesBox::AddItem_script_tag)
++		.def("AddHeader", &CUIPropertiesBox::AddHeader_script)
++		.def("AddSubmenu", &CUIPropertiesBox::AddSubmenu)
+ 		.def("InitPropertiesBox", &CUIPropertiesBox::InitPropertiesBox)
+ 		//		.def("",					&CUIPropertiesBox::)
+ 	];
+diff --git a/src/xrGame/visual_memory_manager.cpp b/src/xrGame/visual_memory_manager.cpp
+index 189d6953..a65e1ad1 100644
+--- a/src/xrGame/visual_memory_manager.cpp
++++ b/src/xrGame/visual_memory_manager.cpp
+@@ -365,7 +365,7 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
+ 	if (ai().script_engine().functor("visual_memory_manager.get_visible_value", funct))
+ 		return (funct(m_object ? m_object->lua_game_object() : 0, game_object ? game_object->lua_game_object() : 0,
+ 		              time_delta, current_state().m_time_quant, luminocity, current_state().m_velocity_factor,
+-		              object_velocity, distance, object_distance, always_visible_distance)) * g_ai_vision_speed_boost;
++		              object_velocity, distance, object_distance, always_visible_distance)) * g_ai_vision_speed_boost * m_vision_speed;
+ 	//-Alundaio
+ 
+ 	return (
+@@ -375,7 +375,7 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
+ 		(1.f + current_state().m_velocity_factor * object_velocity) *
+ 		(distance - object_distance) /
+ 		(distance - always_visible_distance)
+-	) * g_ai_vision_speed_boost;
++	) * g_ai_vision_speed_boost * m_vision_speed;
+ }
+ 
+ CNotYetVisibleObject* CVisualMemoryManager::not_yet_visible_object(const CGameObject* game_object)
+diff --git a/src/xrGame/visual_memory_manager.h b/src/xrGame/visual_memory_manager.h
+index 28d05596..9a642d6d 100644
+--- a/src/xrGame/visual_memory_manager.h
++++ b/src/xrGame/visual_memory_manager.h
+@@ -58,6 +58,7 @@ private:
+ 	u32 m_max_object_count;
+ 	bool m_enabled;
+ 	u32 m_last_update_time;
++	float m_vision_speed = 1.0f; // per-NPC vision-speed factor; scales get_visible_value (1.0 = vanilla). Deliberately not reset in reinit()/reload(): persists while online, re-set from script on spawn.
+ 
+ public:
+ 	void add_visible_object(const CObject* object, float time_delta, bool fictitious = false);
+@@ -127,6 +128,8 @@ public:
+ public:
+ 	IC bool enabled() const;
+ 	IC void enable(bool value);
++	void set_vision_speed(float value) { m_vision_speed = (value < 0.f) ? 0.f : value; }
++	float vision_speed() const { return (m_vision_speed); }
+ 
+ public:
+ 	IC const VISIBLES& objects() const;

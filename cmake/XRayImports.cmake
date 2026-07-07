@@ -30,6 +30,12 @@ function(xray_configure_default_import_targets)
     xray_add_system_import_target(xray_import_dxgi LIBRARIES dxgi)
     xray_add_system_import_target(xray_import_d3d10 LIBRARIES d3d10)
     xray_add_system_import_target(xray_import_dxguid LIBRARIES dxguid)
+    if(MINGW)
+        set(xray_d3dcompiler_library d3dcompiler_46)
+    else()
+        set(xray_d3dcompiler_library d3dcompiler)
+    endif()
+    xray_add_system_import_target(xray_import_d3dcompiler LIBRARIES ${xray_d3dcompiler_library})
 
     set(XRAY_DEFAULT_IMPORT_TARGETS
         xray_import_winmm
@@ -39,6 +45,7 @@ function(xray_configure_default_import_targets)
         xray_import_dxgi
         xray_import_d3d10
         xray_import_dxguid
+        xray_import_d3dcompiler
         CACHE INTERNAL "Default imported system libraries for Windows DX11 targets."
     )
 endfunction()
