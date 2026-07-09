@@ -34,6 +34,51 @@ XRCORE_API xrDebug Debug;
 static const char* dlgExpr = NULL;
 static const char* dlgFile = NULL;
 static char dlgLine[16];
+static string512 g_last_win32_resource_context = {};
+
+namespace
+{
+void format_win32_resource_context(
+	LPSTR buffer,
+	u32 const buffer_size,
+	LPCSTR api,
+	LPCSTR module,
+	LPCSTR resource_type,
+	LPCSTR resource_name)
+{
+	xr_sprintf(
+		buffer,
+		buffer_size,
+		"api=%s module=%s type=%s name=%s",
+		api ? api : "<unknown>",
+		module ? module : "<unknown>",
+		resource_type ? resource_type : "<unknown>",
+		resource_name ? resource_name : "<unknown>");
+}
+} // namespace
+
+void xrDebug::record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, LPCSTR resource_name)
+{
+	format_win32_resource_context(
+		g_last_win32_resource_context,
+		sizeof(g_last_win32_resource_context),
+		api,
+		module,
+		resource_type,
+		resource_name);
+}
+
+void xrDebug::record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, int resource_id)
+{
+	string32 resource_name;
+	xr_sprintf(resource_name, sizeof(resource_name), "#%d", resource_id);
+	record_win32_resource_context(api, module, resource_type, resource_name);
+}
+
+LPCSTR xrDebug::win32_resource_context() const
+{
+	return g_last_win32_resource_context;
+}
 
 static INT_PTR CALLBACK DialogProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 {

@@ -37,6 +37,9 @@ public:
 	}
 
 	LPCSTR error2string(long code);
+	void record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, LPCSTR resource_name);
+	void record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, int resource_id);
+	LPCSTR win32_resource_context() const;
 
 	void gather_info(const char* expression, const char* description, const char* argument0, const char* argument1,
 	                 const char* file, int line, const char* function, LPSTR assertion_info,

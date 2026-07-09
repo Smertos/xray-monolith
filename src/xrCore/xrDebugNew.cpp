@@ -125,6 +125,53 @@ protected:
 };
 #endif
 extern void printLuaStack();
+
+namespace
+{
+string512 g_last_win32_resource_context = {};
+
+void format_win32_resource_context(
+	LPSTR buffer,
+	u32 const buffer_size,
+	LPCSTR api,
+	LPCSTR module,
+	LPCSTR resource_type,
+	LPCSTR resource_name)
+{
+	xr_sprintf(
+		buffer,
+		buffer_size,
+		"api=%s module=%s type=%s name=%s",
+		api ? api : "<unknown>",
+		module ? module : "<unknown>",
+		resource_type ? resource_type : "<unknown>",
+		resource_name ? resource_name : "<unknown>");
+}
+} // namespace
+
+void xrDebug::record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, LPCSTR resource_name)
+{
+	format_win32_resource_context(
+		g_last_win32_resource_context,
+		sizeof(g_last_win32_resource_context),
+		api,
+		module,
+		resource_type,
+		resource_name);
+}
+
+void xrDebug::record_win32_resource_context(LPCSTR api, LPCSTR module, LPCSTR resource_type, int resource_id)
+{
+	string32 resource_name;
+	xr_sprintf(resource_name, sizeof(resource_name), "#%d", resource_id);
+	record_win32_resource_context(api, module, resource_type, resource_name);
+}
+
+LPCSTR xrDebug::win32_resource_context() const
+{
+	return g_last_win32_resource_context;
+}
+
 void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
 {
 	if (!shared_str_initialized)
@@ -798,6 +845,11 @@ void format_message(LPSTR buffer, const u32& buffer_size)
 	);
 
 	xr_sprintf(buffer, buffer_size, "[error][%8d] : %s", error_code, message);
+	if (error_code == ERROR_RESOURCE_DATA_NOT_FOUND && g_last_win32_resource_context[0])
+	{
+		xr_strcat(buffer, buffer_size, "\n[last engine win32 resource request] ");
+		xr_strcat(buffer, buffer_size, g_last_win32_resource_context);
+	}
 	LocalFree(message);
 }
 

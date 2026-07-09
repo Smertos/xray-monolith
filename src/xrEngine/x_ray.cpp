@@ -1093,9 +1093,23 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif // DEDICATED_SERVER
 
 	// Title window
-	logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
+	HINSTANCE const applicationModule = GetModuleHandle(NULL);
+	Debug.record_win32_resource_context("CreateDialog", "xrEngine", "DIALOG", IDD_STARTUP);
+	logoWindow = CreateDialog(applicationModule, MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
+	if (!logoWindow)
+	{
+		DWORD const error = GetLastError();
+		Msg("! Win32 resource load failed: %s error=%lu message=%s", Debug.win32_resource_context(), error,
+		    Debug.error2string(error));
+	}
 
 	HWND logoPicture = GetDlgItem(logoWindow, IDC_STATIC_LOGO);
+	if (!logoPicture)
+	{
+		DWORD const error = GetLastError();
+		Msg("! Win32 resource child lookup failed: dialog=IDD_STARTUP control=IDC_STATIC_LOGO error=%lu message=%s",
+		    error, Debug.error2string(error));
+	}
 	RECT logoRect;
 	GetWindowRect(logoPicture, &logoRect);
 	int splashW = logoRect.right - logoRect.left;

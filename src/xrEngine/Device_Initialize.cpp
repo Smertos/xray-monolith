@@ -52,9 +52,17 @@ PROTECT_API void CRenderDevice::Initialize()
 
 		// Register the windows class
 		HINSTANCE hInstance = (HINSTANCE)GetModuleHandle(0);
+		Debug.record_win32_resource_context("LoadIcon", "xrEngine", "ICON", IDI_ICON1);
+		HICON const windowIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1));
+		if (!windowIcon)
+		{
+			DWORD const error = GetLastError();
+			Msg("! Win32 resource load failed: %s error=%lu message=%s", Debug.win32_resource_context(), error,
+			    Debug.error2string(error));
+		}
 		WNDCLASS wndClass = {
 			0, WndProc, 0, 0, hInstance,
-			LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1)),
+			windowIcon,
 			LoadCursor(NULL, IDC_ARROW),
 			(HBRUSH)GetStockObject(BLACK_BRUSH),
 			NULL, wndclass
