@@ -28,7 +28,7 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
-#include "Platform/Win32PlatformRuntime.h"
+#include "Platform/SdlPlatformRuntime.h"
 #include "imgui_base.h"
 
 #ifdef INGAME_EDITOR
@@ -182,6 +182,8 @@ public:
 	// BOOL b_is_Ready;
 	// BOOL b_is_Active;
 	void OnWM_Activate(WPARAM wParam, LPARAM lParam);
+	void OnPlatformActivate(bool active);
+	void ShowPlatformCursor(bool visible);
 	void SetCursorMode(xray::platform::CursorMode mode);
 	bool UpdateWindowClientBounds();
 public:
@@ -266,6 +268,7 @@ public:
 	CRenderDevice()
 		:
 		m_pRender(0)
+        , m_platform_quit_requested(false)
 #ifdef INGAME_EDITOR
         , m_editor_module(0),
         m_editor_initialize(0),
@@ -477,6 +480,8 @@ public:
 	bool xr_stdcall on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
 
 private:
+	void process_platform_events();
+	void process_platform_event(const xray::platform::PlatformEvent& event);
 	void message_loop();
 	virtual void _BCL AddSeqFrame(pureFrame* f, bool mt);
 	virtual void _BCL RemoveSeqFrame(pureFrame* f);
@@ -484,7 +489,8 @@ private:
 
 private:
 	xr_imgui::ide m_imgui;
-	xray::platform::Win32PlatformRuntime m_platform;
+	xray::platform::SdlPlatformRuntime m_platform;
+	bool m_platform_quit_requested;
 
 public:
 	xr_imgui::ide& imgui() { return m_imgui; }

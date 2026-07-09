@@ -610,17 +610,67 @@ void CRenderDevice::message_loop()
         return;
     }
 #endif
-	MSG msg;
-	PeekMessage(&msg, NULL, 0U, 0U, PM_NOREMOVE);
-	while (msg.message != WM_QUIT)
+	m_platform_quit_requested = false;
+	while (!m_platform_quit_requested)
 	{
-		if (PeekMessage(&msg, NULL, 0U, 0U, PM_REMOVE))
-		{
-			TranslateMessage(&msg);
-			DispatchMessage(&msg);
-			continue;
-		}
+		process_platform_events();
 		on_idle();
+	}
+}
+
+void CRenderDevice::process_platform_events()
+{
+	xray::platform::PlatformEvent event = {};
+	while (m_platform.poll_event(event))
+		process_platform_event(event);
+}
+
+void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& event)
+{
+	switch (event.type)
+	{
+	case xray::platform::PlatformEventType::QuitRequested:
+		Engine.Event.Defer("KERNEL:disconnect");
+		Engine.Event.Defer("KERNEL:quit");
+		m_platform_quit_requested = true;
+		break;
+	case xray::platform::PlatformEventType::FocusGained:
+#ifdef INGAME_EDITOR
+        if (editor())
+        {
+            Device.b_is_Active = TRUE;
+            break;
+        }
+#endif // #ifdef INGAME_EDITOR
+		OnPlatformActivate(true);
+		break;
+	case xray::platform::PlatformEventType::FocusLost:
+#ifdef INGAME_EDITOR
+        if (editor())
+        {
+            Device.b_is_Active = TRUE;
+            break;
+        }
+#endif // #ifdef INGAME_EDITOR
+		OnPlatformActivate(false);
+		break;
+	case xray::platform::PlatformEventType::Minimized:
+		OnPlatformActivate(false);
+		break;
+	case xray::platform::PlatformEventType::Restored:
+		OnPlatformActivate(true);
+		break;
+	case xray::platform::PlatformEventType::WindowChanged:
+		UpdateWindowClientBounds();
+		if (b_is_Active)
+			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
+		break;
+	case xray::platform::PlatformEventType::DisplayChanged:
+		InterlockedExchange(&g_monitor_list_dirty, 1);
+		break;
+	case xray::platform::PlatformEventType::TextInput:
+		Device.imgui().InputText(event.text);
+		break;
 	}
 }
 
@@ -677,7 +727,7 @@ void CRenderDevice::Run()
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
-	SetForegroundWindow(m_hWnd);
+	m_platform.activate_window();
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread
@@ -832,6 +882,12 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;
 
+	OnPlatformActivate(bActive != FALSE);
+}
+
+void CRenderDevice::OnPlatformActivate(bool active)
+{
+	BOOL bActive = active ? TRUE : FALSE;
 	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
 	{
 		Device.b_is_Active = TRUE;
@@ -842,13 +898,13 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 
 			if (Device.b_hide_cursor)
 			{
-				ShowCursor(FALSE);
+				ShowPlatformCursor(false);
 				SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 				pInput->OnAppActivate();
 			}
 			else
 			{
-				ShowCursor(TRUE);
+				ShowPlatformCursor(true);
 				SetCursorMode(xray::platform::CursorMode::Normal);
 				pInput->OnAppDeactivate();
 			}
@@ -870,7 +926,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 # ifdef INGAME_EDITOR
             if (!editor())
 # endif // #ifdef INGAME_EDITOR
-			ShowCursor(FALSE);
+			ShowPlatformCursor(false);
 			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif // #ifndef DEDICATED_SERVER
 		}
@@ -878,7 +934,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 		{
 			app_inactive_time_start = TimerMM.GetElapsed_ms();
 			Device.seqAppDeactivate.Process(rp_AppDeactivate);
-			ShowCursor(TRUE);
+			ShowPlatformCursor(true);
 			SetCursorMode(xray::platform::CursorMode::Normal);
 		}
 	}

@@ -501,7 +501,7 @@
     <ClInclude Include="Platform\PlatformRuntime.h">
       <Filter>Platform</Filter>
     </ClInclude>
-    <ClInclude Include="Platform\Win32PlatformRuntime.h">
+    <ClInclude Include="Platform\SdlPlatformRuntime.h">
       <Filter>Platform</Filter>
     </ClInclude>
   </ItemGroup>
@@ -524,7 +524,7 @@
     <ClCompile Include="xr_input_xinput.cpp">
       <Filter>Interfaces\Input</Filter>
     </ClCompile>
-    <ClCompile Include="Platform\Win32PlatformRuntime.cpp">
+    <ClCompile Include="Platform\SdlPlatformRuntime.cpp">
       <Filter>Platform</Filter>
     </ClCompile>
     <ClCompile Include="ISheduled.cpp">

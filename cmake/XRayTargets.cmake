@@ -91,6 +91,10 @@ function(xray_stage_runtime_dlls target)
         endif()
     endforeach()
 
+    if(XRAY_SDL3_DLL AND EXISTS "${XRAY_SDL3_DLL}")
+        list(APPEND _runtime_dlls "${XRAY_SDL3_DLL}")
+    endif()
+
     if(_runtime_dlls)
         add_custom_command(
             TARGET ${target}

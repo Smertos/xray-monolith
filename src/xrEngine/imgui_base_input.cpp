@@ -237,6 +237,14 @@ namespace xr_imgui
         io.AddInputCharacter(wch);
     }
 
+    void ide::InputText(const char* text)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        if (!io.WantTextInput || !text) return;
+
+        io.AddInputCharactersUTF8(text);
+    }
+
     void ide::EnableInput(bool bInput)
     {
         if (m_input == bInput) return;

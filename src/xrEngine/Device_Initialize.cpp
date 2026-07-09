@@ -36,6 +36,11 @@ void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
 	m_platform.set_cursor_mode(mode, clientWidth, clientHeight);
 }
 
+void CRenderDevice::ShowPlatformCursor(bool visible)
+{
+	m_platform.set_cursor_visible(visible);
+}
+
 bool CRenderDevice::UpdateWindowClientBounds()
 {
 	return m_platform.update_client_bounds(clientWidth, clientHeight);
@@ -62,11 +67,11 @@ PROTECT_API void CRenderDevice::Initialize()
 			true
 		};
 		R_ASSERT(m_platform.create_main_window(window_desc));
-		m_hWnd = static_cast<HWND>(m_platform.native_handle(xray::platform::NativeHandleKind::Win32Hwnd).value);
+		m_hWnd = static_cast<HWND>(m_platform.native_window_handle().value);
 	}
 	else
 	{
-		m_platform.attach_existing_window(m_hWnd);
+		R_ASSERT2(false, "External editor windows are not supported by the SDL platform runtime yet.");
 	}
 
 	// Save window properties

@@ -84,6 +84,7 @@ target_link_libraries(xrEngine
         stdc++fs
         cfgmgr32
         dinput8
+        ${XRAY_SDL3_TARGET}
 )
 
 if(XRAY_ENABLE_PROFILER)

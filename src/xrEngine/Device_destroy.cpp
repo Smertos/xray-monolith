@@ -28,7 +28,7 @@ void CRenderDevice::Destroy(void)
 
 	Log("Destroying Direct3D...");
 
-	ShowCursor(TRUE);
+	ShowPlatformCursor(true);
 	SetCursorMode(xray::platform::CursorMode::Normal);
 	m_pRender->ValidateHW();
 
@@ -77,7 +77,7 @@ void CRenderDevice::Reset(bool precache)
 	u32 dwWidth_before = dwWidth;
 	u32 dwHeight_before = dwHeight;
 
-	ShowCursor(TRUE);
+	ShowPlatformCursor(true);
 	u32 tm_start = TimerAsync();
 
 	m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
@@ -107,11 +107,11 @@ void CRenderDevice::Reset(bool precache)
 		int monX, monY;
 		GetMonitorResolution(w, h);
 		GetMonitorPosition(monX, monY);
-		m_platform.set_window_bounds(WS_VISIBLE | WS_POPUP, monX, monY, w, h);
+		m_platform.set_window_bounds(xray::platform::WindowMode::Borderless, monX, monY, w, h);
 	}
 
 #ifndef DEDICATED_SERVER
-	ShowCursor(FALSE);
+	ShowPlatformCursor(false);
 	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 
@@ -126,7 +126,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 		return false;
 	if (s_swap_in_progress)
 		return false;
-	if (IsIconic(m_hWnd))
+	if (m_platform.is_minimized())
 	{
 		Msg("* vid_monitor: window is minimised, deferring monitor switch to restart");
 		return false;
@@ -150,7 +150,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 	use_reshade = false;
 
 	m_imgui.OnDeviceResetBegin();
-	ShowCursor(TRUE);
+	ShowPlatformCursor(true);
 
 	u32 dwWidth_before  = dwWidth;
 	u32 dwHeight_before = dwHeight;
@@ -162,7 +162,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 	if (!switched)
 	{
 		m_imgui.OnDeviceResetEnd();
-		ShowCursor(FALSE);
+		ShowPlatformCursor(false);
 		use_reshade = init_reshade();
 		return false;
 	}
@@ -181,7 +181,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 
 #ifndef DEDICATED_SERVER
-	ShowCursor(FALSE);
+	ShowPlatformCursor(false);
 	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 

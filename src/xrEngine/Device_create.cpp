@@ -181,19 +181,19 @@ PROTECT_API void CRenderDevice::Create()
 		psCurrentVidMode[1] = h;
 	}
 
-	DWORD style;
+	xray::platform::WindowMode window_mode;
 	if (g_screenmode == 0)
 	{
-		style = WS_OVERLAPPEDWINDOW;
+		window_mode = xray::platform::WindowMode::Windowed;
 		w = psCurrentVidMode[0];
 		h = psCurrentVidMode[1];
 	}
 	else
 	{
-		style = WS_POPUP;
+		window_mode = xray::platform::WindowMode::Borderless;
 	}
 
-	m_platform.set_window_bounds(style, monX, monY, w, h);
+	m_platform.set_window_bounds(window_mode, monX, monY, w, h);
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG

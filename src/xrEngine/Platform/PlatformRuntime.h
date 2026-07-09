@@ -10,25 +10,41 @@ enum class CursorMode
     ConfinedToWindow,
 };
 
-enum class NativeHandleKind
+enum class WindowMode
 {
-    Win32Hwnd,
-    Win32Hdc,
-    Win32Hinstance,
+    Windowed,
+    Borderless,
 };
 
-struct NativeHandle
+struct NativeWindowHandle
 {
-    NativeHandleKind kind;
-    void* value;
+    void* value = nullptr;
 };
 
 struct WindowCreateDesc
 {
-    LPCSTR title;
+    const char* title;
     u32 width;
     u32 height;
     bool topmost;
+};
+
+enum class PlatformEventType
+{
+    QuitRequested,
+    FocusGained,
+    FocusLost,
+    Minimized,
+    Restored,
+    WindowChanged,
+    DisplayChanged,
+    TextInput,
+};
+
+struct PlatformEvent
+{
+    PlatformEventType type;
+    char text[64] = {};
 };
 } // namespace platform
 } // namespace xray

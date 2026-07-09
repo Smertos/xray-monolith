@@ -66,6 +66,7 @@ namespace xr_imgui
         void IR_OnKeyboardHold(int key) final {};
 
         void InputChar(WPARAM param);
+        void InputText(const char* text);
         void UpdateInputLang();
 
         ImFont* GetFont(LPCSTR name);

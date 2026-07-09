@@ -1,0 +1,318 @@
+# Testing
+
+This file documents the local smoke-test workflows used for this branch. Keep
+source game installations read-only and do runtime experiments only in disposable
+copies under `_build/runtime`.
+
+## Anomaly Smoke Test
+
+Use this workflow when validating locally built Anomaly executables against a
+real Anomaly game directory.
+
+### Inputs
+
+- Repo: `/extra/Projects/C++/xray-monolith`
+- Read-only Anomaly source: `/extra/Games/Anomaly`
+- Disposable Anomaly smoke root: `_build/runtime/anomaly-smoke`
+- Dedicated Wine prefix: `_build/wine/xray-smoke-dxvk2071`
+
+Do not use the host user Wine prefix or a Bottles prefix for this workflow.
+
+### Prepare a Fresh Smoke Root
+
+Copy Anomaly into a disposable directory. This is the only game directory that
+should receive locally built executables or rebuilt Modded Exes archives.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export XRAY_REPO="$PWD"
+export ANOMALY_SRC="/extra/Games/Anomaly"
+export ANOMALY_SMOKE="$XRAY_REPO/_build/runtime/anomaly-smoke"
+
+mkdir -p "$XRAY_REPO/_build/runtime"
+rsync -a --delete "$ANOMALY_SRC/" "$ANOMALY_SMOKE/"
+```
+
+Before running `rsync --delete`, verify that `ANOMALY_SMOKE` points at
+`_build/runtime/anomaly-smoke`, not at `/extra/Games/Anomaly`.
+
+### Prepare the Wine Prefix
+
+Create a repo-local Wine prefix and install the baseline runtime verbs. Run
+`nocrashdialog` at least once so crashes go to logs/dumps instead of a blocking
+Wine dialog.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+mkdir -p "$WINEPREFIX"
+
+wineboot -u
+winetricks -q dxvk2071 vcrun2022 d3dcompiler_46 nocrashdialog
+```
+
+If the executable fails with a missing `D3DCOMPILER_47.dll`, install
+`d3dcompiler_47` into the same prefix or stage that DLL beside the executable.
+
+### Build an Executable
+
+For crash diagnosis, prefer the profiled DX11 executable because it keeps the
+smoke binary distinct from the normal release names.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+cmake --preset mingw-profiled-dx11
+cmake --build --preset mingw-profiled-dx11 --target xrEngine -j4
+```
+
+Other useful presets are:
+
+- `mingw-dx11` for `AnomalyDX11.exe`
+- `mingw-dx11-avx` for `AnomalyDX11AVX.exe`
+- `mingw-profiled-dx11` for `ProfiledDX11.exe`
+
+### Stage Built Files
+
+Copy only the built executable, its matching debug symbols if present, and
+runtime DLLs from the build output into the smoke root.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+export EXE="ProfiledDX11.exe"
+
+cp -v "_build/_game/bin_dbg/$EXE" "$ANOMALY_SMOKE/bin/"
+cp -v _build/_game/bin_dbg/*.dll "$ANOMALY_SMOKE/bin/"
+find _build/_game/bin_dbg -maxdepth 1 -name '*.pdb' \
+    -exec cp -v {} "$ANOMALY_SMOKE/bin/" \;
+```
+
+Do not replace loose `gamedata`, unpack archives into `gamedata`, or edit game
+scripts as part of staging.
+
+### Rebuild Modded Exes Gamedata
+
+The repo `gamedata/` is distributed as
+`db/mods/00_modded_exes_gamedata.db0`. If a change under repo `gamedata/` must
+be tested, rebuild that archive and replace only that archive in the smoke root.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+export PACK_ROOT="$PWD/_build/pack-gamedata/compressor"
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+
+rm -rf "$PACK_ROOT"
+mkdir -p "$PACK_ROOT/gamedata"
+cp -a compressor/. "$PACK_ROOT/"
+cp -a gamedata/. "$PACK_ROOT/gamedata/"
+
+(
+    cd "$PACK_ROOT"
+    wine cmd /c 'call "! compress_gamedata.cmd"'
+    mv -f gamedata.db0 00_modded_exes_gamedata.db0
+)
+
+cp -v \
+    "$PACK_ROOT/00_modded_exes_gamedata.db0" \
+    "$ANOMALY_SMOKE/db/mods/00_modded_exes_gamedata.db0"
+```
+
+This archive is the only Anomaly archive that may be replaced during this
+workflow. Keep Anomaly's original loose `gamedata` as-is.
+
+### Clear Generated Runtime State
+
+Clear shader cache before comparing renderer behavior or after changing shader
+code. Keep saves/logs when they are needed for reproducing a crash.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+
+rm -rf "$ANOMALY_SMOKE/appdata/shaders_cache"
+mkdir -p \
+    "$ANOMALY_SMOKE/appdata/logs" \
+    "$ANOMALY_SMOKE/appdata/savedgames" \
+    "$ANOMALY_SMOKE/appdata/screenshots"
+```
+
+### Launch
+
+Run from the smoke root so `fsgame.ltx` resolves paths against the copied game
+directory. Keep sound enabled; sound is part of the smoke test.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+export EXE="ProfiledDX11.exe"
+
+cd "$ANOMALY_SMOKE"
+WINEDEBUG=-all \
+DXVK_LOG_LEVEL=info \
+DXVK_LOG_PATH="$ANOMALY_SMOKE/appdata/logs" \
+wine "bin/$EXE"
+```
+
+For debugger-first crash runs, use `winedbg --auto` with the same prefix and
+working directory:
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+export EXE="ProfiledDX11.exe"
+
+cd "$ANOMALY_SMOKE"
+WINEDEBUG=-all \
+DXVK_LOG_LEVEL=info \
+DXVK_LOG_PATH="$ANOMALY_SMOKE/appdata/logs" \
+winedbg --auto "bin/$EXE"
+```
+
+When testing windowed-mode behavior, set windowed mode through the game options
+or the smoke root's generated `appdata/user.ltx`. Do not change repo or source
+Anomaly game-data files just to force a window mode.
+
+### Manual Smoke Checklist
+
+At minimum, validate:
+
+- Main menu opens.
+- New game starts and reaches playable state.
+- Sound works.
+- NPCs spawn in the starting area.
+- Inventory, trade, dialogue, and task UI open.
+- Travel between areas works.
+- Weather, particles, trees, and common shaders render without obvious
+  corruption.
+- The game can run long enough for a short play session without a crash.
+
+If the title card or "press any key" prompt is visible, wait for the prompt and
+press a key once manually. Avoid sending early automated input while startup is
+still transitioning.
+
+### Debugging Under Wine
+
+Keep the first debug run close to the normal smoke run. Start with engine logs,
+DXVK logs, and minidumps before enabling noisy Wine tracing.
+
+For a crash repro, use `winedbg --auto` from the smoke root:
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+export EXE="ProfiledDX11.exe"
+
+cd "$ANOMALY_SMOKE"
+WINEDEBUG=-all \
+DXVK_LOG_LEVEL=info \
+DXVK_LOG_PATH="$ANOMALY_SMOKE/appdata/logs" \
+winedbg --auto "bin/$EXE"
+```
+
+If the normal crash evidence is not enough, enable narrow Wine channels and
+redirect output to a file. Avoid `WINEDEBUG=+all`; it is too noisy and can pin
+the CPU during game startup.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+export EXE="ProfiledDX11.exe"
+
+cd "$ANOMALY_SMOKE"
+WINEDEBUG=+seh,+tid,+loaddll \
+DXVK_LOG_LEVEL=info \
+DXVK_LOG_PATH="$ANOMALY_SMOKE/appdata/logs" \
+winedbg --auto "bin/$EXE" > "$ANOMALY_SMOKE/appdata/logs/winedbg.log" 2>&1
+```
+
+For suspected D3D11/DXVK issues, increase only DXVK logging first:
+
+```sh
+cd "$ANOMALY_SMOKE"
+WINEDEBUG=-all \
+DXVK_LOG_LEVEL=debug \
+DXVK_LOG_PATH="$ANOMALY_SMOKE/appdata/logs" \
+winedbg --auto "bin/$EXE"
+```
+
+Keep these debug runs short and reproduce the smallest path to the crash. The
+debug signal to capture is:
+
+- The latest `xray_*.log`.
+- Any `.mdmp` files under the smoke root.
+- `winedbg.log` if narrow Wine channels were enabled.
+- DXVK logs written to `appdata/logs`.
+
+When a dump has a fault address, first map it to a loaded module before blaming
+the last engine log line. Use `winedump dump -j module` to find the module base
+and size. If the address falls in `ProfiledDX11.exe`, `AnomalyDX11.exe`, or
+`AnomalyDX11AVX.exe`, resolve it against the exact matching binary from the
+smoke run:
+
+```sh
+llvm-addr2line -f -C -e "$ANOMALY_SMOKE/bin/$EXE" <address-or-rva>
+x86_64-w64-mingw32-objdump -d -M intel "$ANOMALY_SMOKE/bin/$EXE" | less
+```
+
+If Wine debugger output and minidumps do not provide enough context, add
+temporary instrumentation to engine source, rebuild, retest, and then remove
+that instrumentation after the issue is fixed. Do not disable sound, LuaJIT, or
+game scripts just to make a crash disappear unless the task is explicitly to
+test that variable.
+
+### Crash and Log Triage
+
+After a crash, collect the log and dumps from the smoke root before changing
+anything else.
+
+```sh
+cd /extra/Projects/C++/xray-monolith
+
+export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
+
+ls -lt "$ANOMALY_SMOKE/appdata/logs" | head -20
+tail -250 "$ANOMALY_SMOKE/appdata/logs"/xray_*.log
+find "$ANOMALY_SMOKE/appdata/logs" -maxdepth 1 -name '*.mdmp' -print
+find "$ANOMALY_SMOKE" -maxdepth 3 -name '*.mdmp' -print
+```
+
+Use `winedump` as the first structured minidump pass:
+
+```sh
+winedump dump -j exception "$ANOMALY_SMOKE/appdata/logs/<dump>.mdmp"
+winedump dump -j module "$ANOMALY_SMOKE/appdata/logs/<dump>.mdmp"
+winedump dump -j thread "$ANOMALY_SMOKE/appdata/logs/<dump>.mdmp"
+```
+
+If logs and dumps do not identify the problem, add temporary instrumentation to
+engine source, rebuild the executable, and retest. Remove temporary
+instrumentation after the issue is fixed unless the instrumentation itself is an
+intentional logging improvement.
+
+### Guardrails
+
+- Do not modify `/extra/Games/Anomaly`.
+- Do not use the host user Wine prefix.
+- Do not disable sound to make a smoke pass.
+- Do not edit loose `gamedata` or scripts unless explicitly asked.
+- Do not unpack `.db*` archives into loose `gamedata` to work around archive
+  reads; diagnose archive loading or add temporary engine instrumentation.
+- Do not replace archives except
+  `db/mods/00_modded_exes_gamedata.db0` when rebuilding it from repo
+  `gamedata/`.
+- Keep cache/log/saves changes inside the disposable smoke root's `appdata`.
