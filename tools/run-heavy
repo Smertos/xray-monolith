@@ -1,0 +1,1076 @@
+#!/usr/bin/env python3
+"""Run one resource-intensive command in a verified cgroup-v2 user scope."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import ctypes
+from datetime import datetime, timezone
+import errno
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from typing import Any, cast
+import uuid
+
+SCHEMA_VERSION = 1
+SUPERVISOR_ARGUMENT = "--_xray-heavy-supervisor"
+CONFIGURATION_ERROR = 70
+PRODUCTION_CPU_QUOTA_PERCENT = 400
+CPU_QUOTA_PERIOD_USEC = 100_000
+PRODUCTION_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
+PRODUCTION_TASKS_MAX = 512
+MEMORY_SWAP_MAX_BYTES = 0
+ACCOUNTING_PROPERTIES = {
+    "CPUAccounting": "yes",
+    "MemoryAccounting": "yes",
+    "IOAccounting": "yes",
+    "TasksAccounting": "yes",
+}
+MANAGED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+
+
+class ConfigurationError(RuntimeError):
+    pass
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _json_bytes(value: object) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode(
+        "utf-8"
+    )
+
+
+def _append_jsonl(path: Path, value: object) -> None:
+    data = _json_bytes(value)
+    descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+    try:
+        written = os.write(descriptor, data)
+        if written != len(data):
+            raise OSError(errno.EIO, "short JSONL append")
+    finally:
+        os.close(descriptor)
+
+
+def _write_json_atomic(path: Path, value: object) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+            if os.write(descriptor, data) != len(data):
+                raise OSError(errno.EIO, "short JSON write")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _read_json(path: Path) -> dict[str, object] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _git_output(git: str, root: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        [git, "-C", str(root), *arguments],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _repository_context(script: Path) -> dict[str, object]:
+    root = script.resolve().parent.parent
+    git = shutil.which("git")
+    if git is None:
+        raise ConfigurationError("git is required to establish repository identity")
+    try:
+        reported_root = Path(_git_output(git, root, "rev-parse", "--show-toplevel"))
+        if reported_root.resolve() != root.resolve():
+            raise ConfigurationError(
+                f"launcher is not rooted in its repository: {reported_root}"
+            )
+        common_text = _git_output(
+            git, root, "rev-parse", "--path-format=absolute", "--git-common-dir"
+        )
+        common_dir = Path(common_text)
+        if not common_dir.is_absolute():
+            common_dir = (root / common_dir).resolve()
+        revision = _git_output(git, root, "rev-parse", "HEAD")
+        dirty = bool(
+            _git_output(
+                git,
+                root,
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=normal",
+            )
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ConfigurationError(f"cannot establish repository identity: {error}")
+    return {
+        "root": str(root),
+        "git_common_dir": str(common_dir),
+        "revision": revision,
+        "dirty": dirty,
+    }
+
+
+def _limits_from_arguments(arguments: argparse.Namespace) -> dict[str, object]:
+    cpu = arguments.cpu_quota_percent
+    memory = arguments.memory_max_bytes
+    tasks = arguments.tasks_max
+    if not 1 <= cpu <= PRODUCTION_CPU_QUOTA_PERCENT:
+        raise ConfigurationError(
+            f"CPU quota must be between 1 and {PRODUCTION_CPU_QUOTA_PERCENT}%"
+        )
+    if not 1 <= memory <= PRODUCTION_MEMORY_MAX_BYTES:
+        raise ConfigurationError(
+            "memory limit must be positive and may not exceed 6 GiB"
+        )
+    if not 1 <= tasks <= PRODUCTION_TASKS_MAX:
+        raise ConfigurationError(
+            f"task limit must be between 1 and {PRODUCTION_TASKS_MAX}"
+        )
+    return {
+        "cpu_quota_percent": cpu,
+        "cpu_quota_period_usec": CPU_QUOTA_PERIOD_USEC,
+        "memory_max_bytes": memory,
+        "memory_swap_max_bytes": MEMORY_SWAP_MAX_BYTES,
+        "tasks_max": tasks,
+        "accounting": dict(ACCOUNTING_PROPERTIES),
+    }
+
+
+def _requested_limits(arguments: argparse.Namespace) -> dict[str, object]:
+    return {
+        "cpu_quota_percent": arguments.cpu_quota_percent,
+        "cpu_quota_period_usec": CPU_QUOTA_PERIOD_USEC,
+        "memory_max_bytes": arguments.memory_max_bytes,
+        "memory_swap_max_bytes": MEMORY_SWAP_MAX_BYTES,
+        "tasks_max": arguments.tasks_max,
+        "accounting": dict(ACCOUNTING_PROPERTIES),
+    }
+
+
+def _outer_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="run-heavy",
+        description=(
+            "Run COMMAND and its complete process tree in the repository's "
+            "verified 4-vCPU, 6-GiB cgroup envelope."
+        ),
+    )
+    parser.add_argument(
+        "--cpu-quota-percent",
+        type=int,
+        default=PRODUCTION_CPU_QUOTA_PERCENT,
+        help="tighten the CPU quota for a test (maximum: 400)",
+    )
+    parser.add_argument(
+        "--memory-max-bytes",
+        type=int,
+        default=PRODUCTION_MEMORY_MAX_BYTES,
+        help="tighten the memory cap for a test (maximum: 6442450944)",
+    )
+    parser.add_argument(
+        "--tasks-max",
+        type=int,
+        default=PRODUCTION_TASKS_MAX,
+        help="tighten the process/thread cap for a test (maximum: 512)",
+    )
+    return parser
+
+
+def _split_outer_arguments(
+    arguments: list[str],
+) -> tuple[argparse.Namespace, list[str]]:
+    if "--" not in arguments:
+        _outer_parser().error("expected '--' before COMMAND")
+    separator = arguments.index("--")
+    options = _outer_parser().parse_args(arguments[:separator])
+    payload = arguments[separator + 1 :]
+    if not payload:
+        _outer_parser().error("COMMAND is required")
+    return options, payload
+
+
+def _base_record(context: dict[str, object]) -> dict[str, object]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "operation_id": context["operation_id"],
+        "argv": context["argv"],
+        "working_directory": context["working_directory"],
+        "repository": context["repository"],
+        "configured": context["limits"],
+        "scope_unit": context["scope_unit"],
+        "caller_pid": context["caller_pid"],
+        "launcher_pid": context["launcher_pid"],
+    }
+
+
+def _configuration_terminal(
+    context: dict[str, object], message: str, *, writer: str
+) -> dict[str, object]:
+    record = _base_record(context)
+    record.update(
+        {
+            "event": "terminal",
+            "writer": writer,
+            "command_started": False,
+            "supervisor_pid": None,
+            "child_pid": None,
+            "verified": None,
+            "started_at": None,
+            "ended_at": _utc_now(),
+            "duration_monotonic_ns": None,
+            "result": {"exit_status": CONFIGURATION_ERROR, "signal": None},
+            "accounting": None,
+            "error": message,
+        }
+    )
+    return record
+
+
+def _encode_context(context: dict[str, object]) -> str:
+    return base64.urlsafe_b64encode(
+        json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+
+
+def _decode_context(encoded: str) -> dict[str, object]:
+    try:
+        value = json.loads(base64.urlsafe_b64decode(encoded).decode("utf-8"))
+    except (ValueError, UnicodeError, json.JSONDecodeError) as error:
+        raise ConfigurationError(f"invalid supervisor context: {error}")
+    if not isinstance(value, dict):
+        raise ConfigurationError("invalid supervisor context type")
+    return value
+
+
+def _systemd_memory_property(limit: int) -> str:
+    if limit == PRODUCTION_MEMORY_MAX_BYTES:
+        return "6G"
+    return str(limit)
+
+
+def _operation_records(log: Path, operation_id: str) -> list[dict[str, object]]:
+    try:
+        lines = log.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    records: list[dict[str, object]] = []
+    for line in lines:
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and value.get("operation_id") == operation_id:
+            records.append(value)
+    return records
+
+
+def _scope_postmortem(systemctl: str, unit: str) -> dict[str, str]:
+    names = [
+        "LoadState",
+        "ActiveState",
+        "Result",
+        "OOMPolicy",
+        "MemoryPeak",
+        "MemorySwapPeak",
+        "CPUUsageNSec",
+        "TasksPeak",
+        "InvocationID",
+    ]
+    command = [systemctl, "--user", "show", unit]
+    command.extend(f"--property={name}" for name in names)
+    try:
+        output = subprocess.run(
+            command,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ).stdout
+    except OSError:
+        return {}
+    return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+
+
+def _reset_failed_scope(systemctl: str, unit: str) -> None:
+    subprocess.run(
+        [systemctl, "--user", "reset-failed", unit],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _terminate_with_signal(signum: int) -> int:
+    if signum not in (signal.SIGKILL, signal.SIGSTOP):
+        signal.signal(signum, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signum})
+    os.kill(os.getpid(), signum)
+    return 128 + signum
+
+
+def _read_key_values(path: Path) -> dict[str, int] | None:
+    try:
+        lines = path.read_text(encoding="ascii").splitlines()
+    except (FileNotFoundError, PermissionError, OSError):
+        return None
+    result: dict[str, int] = {}
+    try:
+        for line in lines:
+            key, value = line.split()[:2]
+            result[key] = int(value)
+    except (ValueError, IndexError):
+        return None
+    return result
+
+
+def _read_optional_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except (FileNotFoundError, PermissionError, OSError):
+        return None
+
+
+def _accounting(cgroup: Path) -> dict[str, object]:
+    return {
+        "cpu_stat": _read_key_values(cgroup / "cpu.stat"),
+        "memory_current": _integer_file(cgroup / "memory.current", optional=True),
+        "memory_peak": _integer_file(cgroup / "memory.peak", optional=True),
+        "memory_events": _read_key_values(cgroup / "memory.events"),
+        "tasks_current": _integer_file(cgroup / "pids.current", optional=True),
+        "tasks_peak": _integer_file(cgroup / "pids.peak", optional=True),
+        "io_stat": _read_optional_text(cgroup / "io.stat"),
+    }
+
+
+class _AccountingWatcher:
+    """Keep cgroup counters readable across a collected scope's final exit."""
+
+    _FILES = {
+        "cpu_stat": "cpu.stat",
+        "memory_current": "memory.current",
+        "memory_peak": "memory.peak",
+        "memory_events": "memory.events",
+        "tasks_current": "pids.current",
+        "tasks_peak": "pids.peak",
+        "io_stat": "io.stat",
+    }
+
+    def __init__(self, cgroup: Path):
+        self._descriptors: dict[str, int] = {}
+        for key, name in self._FILES.items():
+            try:
+                self._descriptors[key] = os.open(cgroup / name, os.O_RDONLY)
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
+        self._poller = select.poll()
+        self._inotify_descriptor: int | None = None
+        libc = ctypes.CDLL(None, use_errno=True)
+        inotify_descriptor = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        if inotify_descriptor >= 0:
+            watch = libc.inotify_add_watch(
+                inotify_descriptor,
+                os.fsencode(cgroup / "memory.events"),
+                0x00000002 | 0x00000004 | 0x00000400,
+            )
+            if watch >= 0:
+                self._inotify_descriptor = inotify_descriptor
+                self._poller.register(inotify_descriptor, select.POLLIN)
+            else:
+                os.close(inotify_descriptor)
+        memory_events = self._descriptors.get("memory_events")
+        if memory_events is not None:
+            self._poller.register(memory_events, select.POLLPRI | select.POLLERR)
+
+    @staticmethod
+    def _text(descriptor: int) -> str | None:
+        try:
+            return os.pread(descriptor, 1024 * 1024, 0).decode("ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    @staticmethod
+    def _key_values(text: str | None) -> dict[str, int] | None:
+        if text is None:
+            return None
+        result: dict[str, int] = {}
+        try:
+            for line in text.splitlines():
+                key, value = line.split()[:2]
+                result[key] = int(value)
+        except (ValueError, IndexError):
+            return None
+        return result
+
+    @staticmethod
+    def _integer(text: str | None) -> int | None:
+        try:
+            return int(text) if text is not None and text != "max" else None
+        except ValueError:
+            return None
+
+    def snapshot(self) -> dict[str, object]:
+        values = {
+            key: self._text(descriptor) for key, descriptor in self._descriptors.items()
+        }
+        return {
+            "cpu_stat": self._key_values(values.get("cpu_stat")),
+            "memory_current": self._integer(values.get("memory_current")),
+            "memory_peak": self._integer(values.get("memory_peak")),
+            "memory_events": self._key_values(values.get("memory_events")),
+            "tasks_current": self._integer(values.get("tasks_current")),
+            "tasks_peak": self._integer(values.get("tasks_peak")),
+            "io_stat": values.get("io_stat"),
+        }
+
+    def close(self) -> None:
+        for descriptor in self._descriptors.values():
+            os.close(descriptor)
+        self._descriptors.clear()
+        if self._inotify_descriptor is not None:
+            os.close(self._inotify_descriptor)
+            self._inotify_descriptor = None
+
+    def wait(self, milliseconds: int) -> None:
+        events = self._poller.poll(milliseconds)
+        if self._inotify_descriptor is not None and any(
+            descriptor == self._inotify_descriptor for descriptor, _mask in events
+        ):
+            try:
+                os.read(self._inotify_descriptor, 64 * 1024)
+            except BlockingIOError:
+                pass
+
+
+def _accounting_delta(
+    start: dict[str, object], end: dict[str, object]
+) -> dict[str, object]:
+    result = dict(end)
+    for name in ("cpu_stat", "memory_events"):
+        before = start.get(name)
+        after = end.get(name)
+        if isinstance(before, dict) and isinstance(after, dict):
+            result[f"{name}_delta"] = {
+                key: int(value) - int(before.get(key, 0))
+                for key, value in after.items()
+                if isinstance(value, int)
+            }
+    return result
+
+
+def _outer_main(arguments: list[str]) -> int:
+    options, payload = _split_outer_arguments(arguments)
+    script = Path(__file__).resolve()
+    repository = _repository_context(script)
+    common_dir = Path(str(repository["git_common_dir"]))
+    log = common_dir / "xray-heavy-operations.jsonl"
+    operation_id = uuid.uuid4().hex
+    scope_unit = f"xray-heavy-{operation_id}.scope"
+    runtime_dir = common_dir / "xray-heavy-runtime"
+    supervisor_file = runtime_dir / f"{operation_id}.supervisor.json"
+    terminal_file = runtime_dir / f"{operation_id}.terminal.json"
+    watcher_ready_file = runtime_dir / f"{operation_id}.watcher-ready.json"
+    launcher_file = runtime_dir / f"{operation_id}.launcher.json"
+    context: dict[str, object] = {
+        "operation_id": operation_id,
+        "argv": payload,
+        "working_directory": str(Path.cwd()),
+        "repository": repository,
+        "limits": _requested_limits(options),
+        "scope_unit": scope_unit,
+        "caller_pid": os.getppid(),
+        "launcher_pid": os.getpid(),
+        "log_path": str(log),
+        "supervisor_file": str(supervisor_file),
+        "terminal_file": str(terminal_file),
+        "watcher_ready_file": str(watcher_ready_file),
+        "launcher_file": str(launcher_file),
+        "payload_systemd_log_level_present": "SYSTEMD_LOG_LEVEL" in os.environ,
+        "payload_systemd_log_level": os.environ.get("SYSTEMD_LOG_LEVEL"),
+    }
+    try:
+        limits = _limits_from_arguments(options)
+    except ConfigurationError as error:
+        _append_jsonl(
+            log, _configuration_terminal(context, str(error), writer="launcher")
+        )
+        print(f"run-heavy: {error}", file=sys.stderr)
+        return CONFIGURATION_ERROR
+    context["limits"] = limits
+    runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    systemd_run = shutil.which("systemd-run")
+    systemctl = shutil.which("systemctl")
+    python = shutil.which("python3")
+    if systemd_run is None or systemctl is None or python is None:
+        missing = (
+            "systemd-run"
+            if systemd_run is None
+            else "systemctl" if systemctl is None else "python3"
+        )
+        message = f"required host command is unavailable: {missing}"
+        _append_jsonl(log, _configuration_terminal(context, message, writer="launcher"))
+        print(f"run-heavy: {message}", file=sys.stderr)
+        return CONFIGURATION_ERROR
+    context["systemctl"] = systemctl
+    _write_json_atomic(
+        launcher_file,
+        {
+            "operation_id": operation_id,
+            "scope_unit": scope_unit,
+            "launcher_pid": os.getpid(),
+        },
+    )
+    command = [
+        systemd_run,
+        "--quiet",
+        "--user",
+        "--scope",
+        "--collect",
+        "--expand-environment=no",
+        f"--unit={scope_unit}",
+        "--property=CollectMode=inactive",
+        f"--property=CPUQuota={limits['cpu_quota_percent']}%",
+        "--property=CPUQuotaPeriodSec=100ms",
+        f"--property=MemoryMax={_systemd_memory_property(cast(int, limits['memory_max_bytes']))}",
+        "--property=MemorySwapMax=0",
+        f"--property=TasksMax={limits['tasks_max']}",
+        "--property=OOMPolicy=kill",
+        "--property=CPUAccounting=yes",
+        "--property=MemoryAccounting=yes",
+        "--property=IOAccounting=yes",
+        "--property=TasksAccounting=yes",
+        "--",
+        python,
+        str(script),
+        SUPERVISOR_ARGUMENT,
+        _encode_context(context),
+    ]
+    # Scope mode is synchronous and directly inherits all standard streams.
+    # systemd 260 rejects the redundant service-only --wait and --pipe flags.
+    systemd_environment = os.environ.copy()
+    systemd_environment["SYSTEMD_LOG_LEVEL"] = "err"
+    process = subprocess.Popen(command, env=systemd_environment)
+    pending_signal: int | None = None
+    cancellation_forwarded = False
+    latest_accounting: dict[str, object] | None = None
+    cgroup_path: Path | None = None
+    accounting_watcher: _AccountingWatcher | None = None
+
+    def request_cancellation(signum: int, _frame: object) -> None:
+        nonlocal pending_signal, cancellation_forwarded
+        pending_signal = signum
+        cancellation_forwarded = False
+        runtime = _read_json(supervisor_file)
+        supervisor = runtime.get("supervisor_pid") if runtime else None
+        if isinstance(supervisor, int):
+            try:
+                os.kill(supervisor, signum)
+                cancellation_forwarded = True
+            except ProcessLookupError:
+                pass
+
+    installed: dict[int, Any] = {}
+    for signum in MANAGED_SIGNALS:
+        installed[signum] = signal.getsignal(signum)
+        signal.signal(signum, request_cancellation)
+    try:
+        while process.poll() is None:
+            runtime = _read_json(supervisor_file)
+            if runtime and isinstance(runtime.get("cgroup_path"), str):
+                supervisor = runtime.get("supervisor_pid")
+                if (
+                    pending_signal is not None
+                    and not cancellation_forwarded
+                    and isinstance(supervisor, int)
+                ):
+                    try:
+                        os.kill(supervisor, pending_signal)
+                        cancellation_forwarded = True
+                    except ProcessLookupError:
+                        pass
+                cgroup_path = Path(str(runtime["cgroup_path"]))
+                if accounting_watcher is None:
+                    accounting_watcher = _AccountingWatcher(cgroup_path)
+                latest_accounting = accounting_watcher.snapshot()
+                if not watcher_ready_file.exists():
+                    _write_json_atomic(
+                        watcher_ready_file,
+                        {"operation_id": operation_id, "watcher_pid": os.getpid()},
+                    )
+                accounting_watcher.wait(10)
+                observed = accounting_watcher.snapshot()
+                if observed.get("memory_events") is not None:
+                    latest_accounting = observed
+            else:
+                time.sleep(0.01)
+        systemd_status = process.returncode
+        if accounting_watcher is not None:
+            final_snapshot = accounting_watcher.snapshot()
+            if final_snapshot.get("memory_events") is not None:
+                latest_accounting = final_snapshot
+    finally:
+        if accounting_watcher is not None:
+            accounting_watcher.close()
+        for restore_signum, handler in installed.items():
+            signal.signal(restore_signum, handler)
+    terminal = _read_json(terminal_file)
+    if terminal is None:
+        records = _operation_records(log, operation_id)
+        start = next(
+            (record for record in records if record.get("event") == "start"), None
+        )
+        baseline = start.get("accounting_start") if isinstance(start, dict) else None
+        postmortem = _scope_postmortem(systemctl, scope_unit)
+        oom_kills = 0
+        if isinstance(latest_accounting, dict):
+            events = latest_accounting.get("memory_events")
+            prior = (
+                baseline.get("memory_events") if isinstance(baseline, dict) else None
+            )
+            if isinstance(events, dict):
+                oom_kills = int(events.get("oom_kill", 0)) - (
+                    int(prior.get("oom_kill", 0)) if isinstance(prior, dict) else 0
+                )
+        systemd_confirmed_oom = postmortem.get("Result") == "oom-kill"
+        if isinstance(start, dict) and (oom_kills > 0 or systemd_confirmed_oom):
+            terminal_accounting = dict(latest_accounting or {})
+            terminal_accounting["systemd_postmortem"] = postmortem
+            terminal = dict(_base_record(context))
+            terminal.update(
+                {
+                    "event": "terminal",
+                    "writer": "launcher-oom-watcher",
+                    "command_started": True,
+                    "supervisor_pid": start.get("supervisor_pid"),
+                    "child_pid": start.get("child_pid"),
+                    "verified": start.get("verified"),
+                    "started_at": start.get("started_at"),
+                    "ended_at": _utc_now(),
+                    "duration_monotonic_ns": None,
+                    "result": {"exit_status": None, "signal": signal.SIGKILL},
+                    "accounting": terminal_accounting,
+                    "error": "whole cgroup terminated by the OOM killer",
+                }
+            )
+            _append_jsonl(log, terminal)
+            _reset_failed_scope(systemctl, scope_unit)
+        elif not isinstance(start, dict):
+            message = f"systemd scope failed before supervisor start (status {systemd_status})"
+            terminal = _configuration_terminal(context, message, writer="launcher")
+            _append_jsonl(log, terminal)
+            print(f"run-heavy: {message}", file=sys.stderr)
+            if postmortem.get("ActiveState") == "failed":
+                _reset_failed_scope(systemctl, scope_unit)
+        else:
+            print(
+                "run-heavy: scope ended without a terminal record; the interrupted "
+                f"start remains in {log}",
+                file=sys.stderr,
+            )
+            if postmortem.get("ActiveState") == "failed":
+                _reset_failed_scope(systemctl, scope_unit)
+            for path in (
+                supervisor_file,
+                terminal_file,
+                watcher_ready_file,
+                launcher_file,
+            ):
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+            return CONFIGURATION_ERROR
+    for path in (supervisor_file, terminal_file, watcher_ready_file, launcher_file):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+    result = terminal.get("result") if isinstance(terminal, dict) else None
+    if isinstance(result, dict) and isinstance(result.get("signal"), int):
+        return _terminate_with_signal(int(result["signal"]))
+    if isinstance(result, dict) and isinstance(result.get("exit_status"), int):
+        return int(result["exit_status"])
+    if pending_signal is not None:
+        return _terminate_with_signal(pending_signal)
+    return CONFIGURATION_ERROR
+
+
+def _integer_file(path: Path, *, optional: bool = False) -> int | None:
+    try:
+        text = path.read_text(encoding="ascii").strip()
+        if text == "max":
+            raise ConfigurationError(f"required cgroup limit is unlimited: {path.name}")
+        return int(text)
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise ConfigurationError(f"required cgroup file is unavailable: {path.name}")
+    except (PermissionError, OSError, ValueError) as error:
+        if optional:
+            return None
+        raise ConfigurationError(f"cannot read {path.name}: {error}")
+
+
+def _current_cgroup(expected_unit: str) -> Path:
+    try:
+        entries = Path("/proc/self/cgroup").read_text(encoding="ascii").splitlines()
+    except OSError as error:
+        raise ConfigurationError(f"cannot inspect cgroup membership: {error}")
+    unified = [entry.split("::", 1)[1] for entry in entries if entry.startswith("0::")]
+    if len(unified) != 1:
+        raise ConfigurationError("unified cgroup-v2 membership is unavailable")
+    relative = unified[0]
+    if Path(relative).name != expected_unit:
+        raise ConfigurationError(
+            f"process is not in expected scope {expected_unit}: {relative}"
+        )
+    root = Path("/sys/fs/cgroup").resolve()
+    cgroup = (root / relative.lstrip("/")).resolve()
+    try:
+        cgroup.relative_to(root)
+    except ValueError:
+        raise ConfigurationError("cgroup path escapes the unified hierarchy")
+    return cgroup
+
+
+def _systemd_properties(systemctl: str, unit: str) -> dict[str, str]:
+    names = [
+        "InvocationID",
+        "CPUUsageNSec",
+        "MemoryAccounting",
+        "IOAccounting",
+        "TasksAccounting",
+    ]
+    command = [systemctl, "--user", "show", unit]
+    command.extend(f"--property={name}" for name in names)
+    try:
+        output = subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ConfigurationError(f"cannot inspect transient scope properties: {error}")
+    properties = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    for name in ("MemoryAccounting", "IOAccounting", "TasksAccounting"):
+        if properties.get(name) != "yes":
+            raise ConfigurationError(f"{name} is not effectively enabled")
+    if not properties.get("CPUUsageNSec"):
+        raise ConfigurationError("CPU accounting is not effectively enabled")
+    return properties
+
+
+def _verify_scope(context: dict[str, object]) -> tuple[Path, dict[str, object]]:
+    limits = context["limits"]
+    if not isinstance(limits, dict):
+        raise ConfigurationError("missing configured limits")
+    unit = str(context["scope_unit"])
+    cgroup = _current_cgroup(unit)
+    expected_period = int(limits["cpu_quota_period_usec"])
+    expected_quota = int(limits["cpu_quota_percent"]) * expected_period // 100
+    cpu_max = _read_optional_text(cgroup / "cpu.max")
+    if cpu_max != f"{expected_quota} {expected_period}":
+        raise ConfigurationError(
+            f"ineffective CPU quota: expected {expected_quota} {expected_period}, got {cpu_max}"
+        )
+    expected_files = {
+        "memory.max": int(limits["memory_max_bytes"]),
+        "memory.swap.max": int(limits["memory_swap_max_bytes"]),
+        "pids.max": int(limits["tasks_max"]),
+    }
+    observed_files: dict[str, int] = {}
+    for name, expected in expected_files.items():
+        observed = _integer_file(cgroup / name)
+        if observed != expected:
+            raise ConfigurationError(
+                f"ineffective {name}: expected {expected}, got {observed}"
+            )
+        observed_files[name] = observed
+    for name in ("cpu.stat", "memory.current", "memory.events", "pids.current"):
+        if not (cgroup / name).is_file():
+            raise ConfigurationError(f"required accounting file is unavailable: {name}")
+    oom_group = cgroup / "memory.oom.group"
+    try:
+        oom_group.write_text("1\n", encoding="ascii")
+    except OSError as error:
+        raise ConfigurationError(f"cannot enable whole-group OOM handling: {error}")
+    if _integer_file(oom_group) != 1:
+        raise ConfigurationError("memory.oom.group did not become effective")
+    properties = _systemd_properties(str(context["systemctl"]), unit)
+    verified: dict[str, object] = {
+        "cgroup_version": 2,
+        "cgroup_path": str(cgroup),
+        "cpu_max": cpu_max,
+        **observed_files,
+        "memory.oom.group": 1,
+        "accounting": {
+            "cpu": "cgroup-v2 cpu.stat",
+            "memory": properties["MemoryAccounting"],
+            "io": properties["IOAccounting"],
+            "tasks": properties["TasksAccounting"],
+            "io_stat_available": (cgroup / "io.stat").is_file(),
+        },
+        "systemd_invocation_id": properties.get("InvocationID"),
+    }
+    return cgroup, verified
+
+
+def _become_subreaper() -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+        error = ctypes.get_errno()
+        raise ConfigurationError(f"cannot become child subreaper: {os.strerror(error)}")
+
+
+def _signal_cgroup(cgroup: Path, supervisor_pid: int, signum: int) -> None:
+    try:
+        pids = {
+            int(value)
+            for value in (cgroup / "cgroup.procs").read_text(encoding="ascii").split()
+        }
+    except (FileNotFoundError, PermissionError, OSError, ValueError):
+        return
+    for pid in pids - {supervisor_pid}:
+        try:
+            os.kill(pid, signum)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def _launch_payload(
+    context: dict[str, object], cgroup: Path, verified: dict[str, object]
+) -> tuple[int, int, dict[str, object], int, str]:
+    payload = context["argv"]
+    if (
+        not isinstance(payload, list)
+        or not payload
+        or not all(isinstance(argument, str) for argument in payload)
+    ):
+        raise ConfigurationError("payload argv is invalid")
+    _become_subreaper()
+    gate_read, gate_write = os.pipe()
+    child_pid = os.fork()
+    if child_pid == 0:
+        try:
+            os.close(gate_write)
+            if os.read(gate_read, 1) != b"1":
+                os._exit(125)
+            os.close(gate_read)
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, MANAGED_SIGNALS)
+            environment = os.environ.copy()
+            if context.get("payload_systemd_log_level_present"):
+                environment["SYSTEMD_LOG_LEVEL"] = str(
+                    context.get("payload_systemd_log_level")
+                )
+            else:
+                environment.pop("SYSTEMD_LOG_LEVEL", None)
+            os.execvpe(payload[0], payload, environment)
+        except BaseException as error:
+            os.write(2, f"run-heavy: cannot execute payload: {error}\n".encode())
+            os._exit(127)
+    os.close(gate_read)
+    supervisor_pid = os.getpid()
+    started_wall = _utc_now()
+    started_monotonic = time.monotonic_ns()
+    accounting_start = _accounting(cgroup)
+    runtime = {
+        "operation_id": context["operation_id"],
+        "supervisor_pid": supervisor_pid,
+        "child_pid": child_pid,
+        "scope_unit": context["scope_unit"],
+        "cgroup_path": str(cgroup),
+    }
+    _write_json_atomic(Path(str(context["supervisor_file"])), runtime)
+    start = _base_record(context)
+    start.update(
+        {
+            "event": "start",
+            "writer": "supervisor",
+            "command_started": False,
+            "supervisor_pid": supervisor_pid,
+            "child_pid": child_pid,
+            "verified": verified,
+            "started_at": started_wall,
+            "started_monotonic_ns": started_monotonic,
+            "accounting_start": accounting_start,
+            "result": None,
+            "error": None,
+        }
+    )
+    _append_jsonl(Path(str(context["log_path"])), start)
+    watcher_ready = Path(str(context["watcher_ready_file"]))
+    watcher_deadline = time.monotonic() + 5
+    while not watcher_ready.is_file() and time.monotonic() < watcher_deadline:
+        time.sleep(0.002)
+    if not watcher_ready.is_file():
+        os.close(gate_write)
+        os.waitpid(child_pid, 0)
+        raise ConfigurationError("out-of-scope accounting watcher did not become ready")
+    os.write(gate_write, b"1")
+    os.close(gate_write)
+    return child_pid, supervisor_pid, accounting_start, started_monotonic, started_wall
+
+
+def _wait_for_tree(
+    child_pid: int, cgroup: Path, supervisor_pid: int
+) -> tuple[int, int | None]:
+    main_status: int | None = None
+    cancellation_signal: int | None = None
+    cleanup_started: float | None = None
+    sent_main_signal = False
+
+    def cancel(signum: int, _frame: object) -> None:
+        nonlocal cancellation_signal, cleanup_started
+        if cancellation_signal is None:
+            cancellation_signal = signum
+            cleanup_started = time.monotonic()
+        _signal_cgroup(cgroup, supervisor_pid, signum)
+
+    installed: dict[int, Any] = {}
+    for signum in MANAGED_SIGNALS:
+        installed[signum] = signal.getsignal(signum)
+        signal.signal(signum, cancel)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, MANAGED_SIGNALS)
+    try:
+        while True:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if pid == 0:
+                if (
+                    cleanup_started is not None
+                    and time.monotonic() - cleanup_started > 2
+                ):
+                    _signal_cgroup(cgroup, supervisor_pid, signal.SIGKILL)
+                time.sleep(0.01)
+                continue
+            if pid == child_pid:
+                main_status = status
+                if os.WIFSIGNALED(status) and not sent_main_signal:
+                    _signal_cgroup(cgroup, supervisor_pid, os.WTERMSIG(status))
+                    cleanup_started = time.monotonic()
+                    sent_main_signal = True
+    finally:
+        signal.pthread_sigmask(signal.SIG_BLOCK, MANAGED_SIGNALS)
+        for restore_signum, handler in installed.items():
+            signal.signal(restore_signum, handler)
+    if main_status is None:
+        raise ConfigurationError("payload status was not reaped")
+    if cancellation_signal is not None:
+        return main_status, cancellation_signal
+    return main_status, None
+
+
+def _supervisor_failure(context: dict[str, object], error: Exception) -> int:
+    message = str(error)
+    record = _configuration_terminal(context, message, writer="supervisor")
+    try:
+        _append_jsonl(Path(str(context["log_path"])), record)
+        _write_json_atomic(Path(str(context["terminal_file"])), record)
+    except OSError as log_error:
+        print(
+            f"run-heavy: cannot record configuration failure: {log_error}",
+            file=sys.stderr,
+        )
+    print(f"run-heavy: {message}", file=sys.stderr)
+    return CONFIGURATION_ERROR
+
+
+def _supervisor_main(encoded_context: str) -> int:
+    signal.pthread_sigmask(signal.SIG_BLOCK, MANAGED_SIGNALS)
+    try:
+        context = _decode_context(encoded_context)
+        cgroup, verified = _verify_scope(context)
+        (
+            child_pid,
+            supervisor_pid,
+            accounting_start,
+            started_monotonic,
+            started_wall,
+        ) = _launch_payload(context, cgroup, verified)
+        main_status, cancellation_signal = _wait_for_tree(
+            child_pid, cgroup, supervisor_pid
+        )
+        accounting_end = _accounting(cgroup)
+        if cancellation_signal is not None:
+            result = {"exit_status": None, "signal": cancellation_signal}
+        elif os.WIFSIGNALED(main_status):
+            result = {"exit_status": None, "signal": os.WTERMSIG(main_status)}
+        elif os.WIFEXITED(main_status):
+            result = {"exit_status": os.WEXITSTATUS(main_status), "signal": None}
+        else:
+            raise ConfigurationError("payload ended with an unsupported wait status")
+        terminal = _base_record(context)
+        terminal.update(
+            {
+                "event": "terminal",
+                "writer": "supervisor",
+                "command_started": True,
+                "supervisor_pid": supervisor_pid,
+                "child_pid": child_pid,
+                "verified": verified,
+                "started_at": started_wall,
+                "ended_at": _utc_now(),
+                "duration_monotonic_ns": time.monotonic_ns() - started_monotonic,
+                "result": result,
+                "accounting": _accounting_delta(accounting_start, accounting_end),
+                "error": None,
+            }
+        )
+        _append_jsonl(Path(str(context["log_path"])), terminal)
+        _write_json_atomic(Path(str(context["terminal_file"])), terminal)
+        if isinstance(result["signal"], int):
+            return _terminate_with_signal(int(result["signal"]))
+        exit_status = result["exit_status"]
+        if not isinstance(exit_status, int):
+            raise ConfigurationError("payload exit status is unavailable")
+        return exit_status
+    except (ConfigurationError, OSError, KeyError, TypeError, ValueError) as error:
+        try:
+            context
+        except UnboundLocalError:
+            print(f"run-heavy: {error}", file=sys.stderr)
+            return CONFIGURATION_ERROR
+        return _supervisor_failure(context, error)
+
+
+def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == SUPERVISOR_ARGUMENT:
+        return _supervisor_main(sys.argv[2])
+    return _outer_main(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
