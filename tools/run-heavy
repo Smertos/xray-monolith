@@ -28,11 +28,33 @@ CPU_QUOTA_PERIOD_USEC = 100_000
 PRODUCTION_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
 PRODUCTION_TASKS_MAX = 512
 MEMORY_SWAP_MAX_BYTES = 0
-ACCOUNTING_PROPERTIES = {
-    "CPUAccounting": "yes",
+ACCOUNTING_CONFIGURATION = {
+    "cpu": "cgroup-v2 cpu.stat",
     "MemoryAccounting": "yes",
     "IOAccounting": "yes",
     "TasksAccounting": "yes",
+}
+REQUIRED_CPU_STAT_KEYS = {
+    "usage_usec",
+    "user_usec",
+    "system_usec",
+    "nr_periods",
+    "nr_throttled",
+    "throttled_usec",
+}
+VERIFICATION_TEST_FAULTS = {
+    "malformed-cpu-accounting",
+    "missing-cpu-max",
+    "wrong-cpu-limit",
+    "wrong-memory-limit",
+    "wrong-swap-limit",
+    "wrong-tasks-limit",
+    "disabled-systemd-cpu-accounting",
+    "disabled-memory-accounting",
+    "disabled-io-accounting",
+    "disabled-tasks-accounting",
+    "unwritable-oom-group",
+    "ineffective-oom-group",
 }
 MANAGED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
@@ -162,7 +184,7 @@ def _limits_from_arguments(arguments: argparse.Namespace) -> dict[str, object]:
         "memory_max_bytes": memory,
         "memory_swap_max_bytes": MEMORY_SWAP_MAX_BYTES,
         "tasks_max": tasks,
-        "accounting": dict(ACCOUNTING_PROPERTIES),
+        "accounting": dict(ACCOUNTING_CONFIGURATION),
     }
 
 
@@ -173,7 +195,7 @@ def _requested_limits(arguments: argparse.Namespace) -> dict[str, object]:
         "memory_max_bytes": arguments.memory_max_bytes,
         "memory_swap_max_bytes": MEMORY_SWAP_MAX_BYTES,
         "tasks_max": arguments.tasks_max,
-        "accounting": dict(ACCOUNTING_PROPERTIES),
+        "accounting": dict(ACCOUNTING_CONFIGURATION),
     }
 
 
@@ -564,7 +586,6 @@ def _outer_main(arguments: list[str]) -> int:
         "--property=MemorySwapMax=0",
         f"--property=TasksMax={limits['tasks_max']}",
         "--property=OOMPolicy=kill",
-        "--property=CPUAccounting=yes",
         "--property=MemoryAccounting=yes",
         "--property=IOAccounting=yes",
         "--property=TasksAccounting=yes",
@@ -662,6 +683,12 @@ def _outer_main(arguments: list[str]) -> int:
                 )
         systemd_confirmed_oom = postmortem.get("Result") == "oom-kill"
         if isinstance(start, dict) and (oom_kills > 0 or systemd_confirmed_oom):
+            started_monotonic = start.get("started_monotonic_ns")
+            if not isinstance(started_monotonic, int):
+                raise ConfigurationError(
+                    "OOM start record lacks a monotonic start timestamp"
+                )
+            ended_monotonic = time.monotonic_ns()
             terminal_accounting = dict(latest_accounting or {})
             terminal_accounting["systemd_postmortem"] = postmortem
             terminal = dict(_base_record(context))
@@ -675,7 +702,8 @@ def _outer_main(arguments: list[str]) -> int:
                     "verified": start.get("verified"),
                     "started_at": start.get("started_at"),
                     "ended_at": _utc_now(),
-                    "duration_monotonic_ns": None,
+                    "ended_monotonic_ns": ended_monotonic,
+                    "duration_monotonic_ns": ended_monotonic - started_monotonic,
                     "result": {"exit_status": None, "signal": signal.SIGKILL},
                     "accounting": terminal_accounting,
                     "error": "whole cgroup terminated by the OOM killer",
@@ -783,11 +811,26 @@ def _systemd_properties(systemctl: str, unit: str) -> dict[str, str]:
     except (OSError, subprocess.CalledProcessError) as error:
         raise ConfigurationError(f"cannot inspect transient scope properties: {error}")
     properties = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    fault = os.environ.get("XRAY_HEAVY_TEST_FAULT")
+    disabled_accounting_faults = {
+        "disabled-memory-accounting": "MemoryAccounting",
+        "disabled-io-accounting": "IOAccounting",
+        "disabled-tasks-accounting": "TasksAccounting",
+    }
+    disabled_property = disabled_accounting_faults.get(fault or "")
+    if disabled_property is not None:
+        properties[disabled_property] = "no"
+    if fault == "disabled-systemd-cpu-accounting":
+        properties["CPUUsageNSec"] = "[not set]"
     for name in ("MemoryAccounting", "IOAccounting", "TasksAccounting"):
         if properties.get(name) != "yes":
             raise ConfigurationError(f"{name} is not effectively enabled")
-    if not properties.get("CPUUsageNSec"):
-        raise ConfigurationError("CPU accounting is not effectively enabled")
+    try:
+        cpu_usage_nsec = int(properties.get("CPUUsageNSec", ""))
+    except ValueError:
+        raise ConfigurationError("systemd CPU accounting is ineffective")
+    if cpu_usage_nsec < 0:
+        raise ConfigurationError("systemd CPU accounting is ineffective")
     return properties
 
 
@@ -797,9 +840,18 @@ def _verify_scope(context: dict[str, object]) -> tuple[Path, dict[str, object]]:
         raise ConfigurationError("missing configured limits")
     unit = str(context["scope_unit"])
     cgroup = _current_cgroup(unit)
+    fault = os.environ.get("XRAY_HEAVY_TEST_FAULT")
+    if fault is not None and fault not in VERIFICATION_TEST_FAULTS:
+        raise ConfigurationError(f"unknown verification test fault: {fault}")
     expected_period = int(limits["cpu_quota_period_usec"])
     expected_quota = int(limits["cpu_quota_percent"]) * expected_period // 100
     cpu_max = _read_optional_text(cgroup / "cpu.max")
+    if fault == "missing-cpu-max":
+        cpu_max = None
+    elif fault == "wrong-cpu-limit":
+        cpu_max = f"{max(expected_quota - 1, 1)} {expected_period}"
+    if cpu_max is None:
+        raise ConfigurationError("required cgroup control file is unavailable: cpu.max")
     if cpu_max != f"{expected_quota} {expected_period}":
         raise ConfigurationError(
             f"ineffective CPU quota: expected {expected_quota} {expected_period}, got {cpu_max}"
@@ -810,22 +862,43 @@ def _verify_scope(context: dict[str, object]) -> tuple[Path, dict[str, object]]:
         "pids.max": int(limits["tasks_max"]),
     }
     observed_files: dict[str, int] = {}
+    wrong_limit_faults = {
+        "wrong-memory-limit": "memory.max",
+        "wrong-swap-limit": "memory.swap.max",
+        "wrong-tasks-limit": "pids.max",
+    }
     for name, expected in expected_files.items():
         observed = _integer_file(cgroup / name)
+        if wrong_limit_faults.get(fault or "") == name:
+            observed = expected + 1
         if observed != expected:
             raise ConfigurationError(
                 f"ineffective {name}: expected {expected}, got {observed}"
             )
         observed_files[name] = observed
-    for name in ("cpu.stat", "memory.current", "memory.events", "pids.current"):
+    for name in ("memory.current", "memory.events", "pids.current"):
         if not (cgroup / name).is_file():
             raise ConfigurationError(f"required accounting file is unavailable: {name}")
+    cpu_stat = _read_key_values(cgroup / "cpu.stat")
+    if fault == "malformed-cpu-accounting":
+        cpu_stat = None
+    if cpu_stat is None or not REQUIRED_CPU_STAT_KEYS.issubset(cpu_stat):
+        raise ConfigurationError(
+            "cpu.stat accounting is malformed or missing required keys"
+        )
     oom_group = cgroup / "memory.oom.group"
+    if fault == "unwritable-oom-group":
+        raise ConfigurationError(
+            "cannot enable whole-group OOM handling: injected unwritable control"
+        )
     try:
         oom_group.write_text("1\n", encoding="ascii")
     except OSError as error:
         raise ConfigurationError(f"cannot enable whole-group OOM handling: {error}")
-    if _integer_file(oom_group) != 1:
+    oom_group_value = _integer_file(oom_group)
+    if fault == "ineffective-oom-group":
+        oom_group_value = 0
+    if oom_group_value != 1:
         raise ConfigurationError("memory.oom.group did not become effective")
     properties = _systemd_properties(str(context["systemctl"]), unit)
     verified: dict[str, object] = {
@@ -835,7 +908,11 @@ def _verify_scope(context: dict[str, object]) -> tuple[Path, dict[str, object]]:
         **observed_files,
         "memory.oom.group": 1,
         "accounting": {
-            "cpu": "cgroup-v2 cpu.stat",
+            "cpu": {
+                "source": "cgroup-v2 cpu.stat",
+                "keys": sorted(REQUIRED_CPU_STAT_KEYS),
+                "systemd_cpu_usage_nsec": int(properties["CPUUsageNSec"]),
+            },
             "memory": properties["MemoryAccounting"],
             "io": properties["IOAccounting"],
             "tasks": properties["TasksAccounting"],
@@ -895,6 +972,7 @@ def _launch_payload(
                 )
             else:
                 environment.pop("SYSTEMD_LOG_LEVEL", None)
+            environment.pop("XRAY_HEAVY_TEST_FAULT", None)
             os.execvpe(payload[0], payload, environment)
         except BaseException as error:
             os.write(2, f"run-heavy: cannot execute payload: {error}\n".encode())
@@ -996,6 +1074,10 @@ def _wait_for_tree(
 def _supervisor_failure(context: dict[str, object], error: Exception) -> int:
     message = str(error)
     record = _configuration_terminal(context, message, writer="supervisor")
+    record["supervisor_pid"] = os.getpid()
+    fault = os.environ.get("XRAY_HEAVY_TEST_FAULT")
+    if fault is not None:
+        record["verification_test_fault"] = fault
     try:
         _append_jsonl(Path(str(context["log_path"])), record)
         _write_json_atomic(Path(str(context["terminal_file"])), record)

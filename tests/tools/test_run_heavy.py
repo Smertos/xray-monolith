@@ -145,6 +145,22 @@ class HeavyLauncherTest(unittest.TestCase):
         log = self.repository / ".git" / "xray-heavy-operations.jsonl"
         return [json.loads(line) for line in log.read_text().splitlines()]
 
+    def run_with_verification_fault(
+        self, fault: str
+    ) -> tuple[subprocess.CompletedProcess[str], Path, dict[str, Any]]:
+        marker = self.repository / f"payload-ran-{fault}"
+        environment = os.environ.copy()
+        environment["XRAY_HEAVY_TEST_FAULT"] = fault
+        result = self.run_heavy(
+            [PYTHON, "-c", f"from pathlib import Path; Path({str(marker)!r}).touch()"],
+            env=environment,
+        )
+        terminal = [
+            record for record in self.records() if record["event"] == "terminal"
+        ][-1]
+        self.assertEqual(terminal.get("verification_test_fault"), fault)
+        return result, marker, terminal
+
     def test_preserves_arguments_and_standard_streams_inside_bounded_scope(
         self,
     ) -> None:
@@ -199,7 +215,7 @@ class HeavyLauncherTest(unittest.TestCase):
                 "memory_swap_max_bytes": 0,
                 "tasks_max": 512,
                 "accounting": {
-                    "CPUAccounting": "yes",
+                    "cpu": "cgroup-v2 cpu.stat",
                     "MemoryAccounting": "yes",
                     "IOAccounting": "yes",
                     "TasksAccounting": "yes",
@@ -211,6 +227,24 @@ class HeavyLauncherTest(unittest.TestCase):
         self.assertEqual(start["verified"]["memory.swap.max"], 0)
         self.assertEqual(start["verified"]["pids.max"], 512)
         self.assertEqual(start["verified"]["memory.oom.group"], 1)
+        self.assertEqual(
+            start["verified"]["accounting"]["cpu"]["source"],
+            "cgroup-v2 cpu.stat",
+        )
+        self.assertEqual(
+            set(start["verified"]["accounting"]["cpu"]["keys"]),
+            {
+                "usage_usec",
+                "user_usec",
+                "system_usec",
+                "nr_periods",
+                "nr_throttled",
+                "throttled_usec",
+            },
+        )
+        self.assertGreaterEqual(
+            start["verified"]["accounting"]["cpu"]["systemd_cpu_usage_nsec"], 0
+        )
         self.assertEqual(start["verified"]["accounting"]["memory"], "yes")
         self.assertEqual(start["verified"]["accounting"]["io"], "yes")
         self.assertEqual(start["verified"]["accounting"]["tasks"], "yes")
@@ -250,6 +284,87 @@ class HeavyLauncherTest(unittest.TestCase):
         ).read_bytes()
         self.assertTrue(raw_log.endswith(b"\n"))
         self.assertEqual(raw_log.count(b"\n"), 2)
+
+    def test_fails_closed_when_cpu_stat_accounting_is_malformed(self) -> None:
+        result, marker, terminal = self.run_with_verification_fault(
+            "malformed-cpu-accounting"
+        )
+
+        self.assertEqual(result.returncode, 70)
+        self.assertFalse(marker.exists())
+        self.assertIn("cpu.stat accounting is malformed", result.stderr)
+        self.assertIn("cpu.stat accounting is malformed", terminal["error"])
+        self.assertFalse(terminal["command_started"])
+        self.assertGreater(terminal["supervisor_pid"], 1)
+
+    def test_fails_closed_when_required_cpu_control_file_is_missing(self) -> None:
+        result, marker, terminal = self.run_with_verification_fault("missing-cpu-max")
+
+        self.assertEqual(result.returncode, 70)
+        self.assertFalse(marker.exists())
+        self.assertIn(
+            "required cgroup control file is unavailable: cpu.max", result.stderr
+        )
+        self.assertIn(
+            "required cgroup control file is unavailable: cpu.max", terminal["error"]
+        )
+        self.assertFalse(terminal["command_started"])
+        self.assertGreater(terminal["supervisor_pid"], 1)
+
+    def test_fails_closed_when_any_required_limit_is_wrong(self) -> None:
+        cases = {
+            "wrong-cpu-limit": "ineffective CPU quota",
+            "wrong-memory-limit": "ineffective memory.max",
+            "wrong-swap-limit": "ineffective memory.swap.max",
+            "wrong-tasks-limit": "ineffective pids.max",
+        }
+
+        for fault, expected_error in cases.items():
+            with self.subTest(fault=fault):
+                result, marker, terminal = self.run_with_verification_fault(fault)
+                self.assertEqual(result.returncode, 70)
+                self.assertFalse(marker.exists())
+                self.assertIn(expected_error, result.stderr)
+                self.assertIn(expected_error, terminal["error"])
+                self.assertFalse(terminal["command_started"])
+                self.assertGreater(terminal["supervisor_pid"], 1)
+                self.assertEqual(terminal["verification_test_fault"], fault)
+
+    def test_fails_closed_when_required_accounting_is_disabled(self) -> None:
+        cases = {
+            "disabled-systemd-cpu-accounting": "systemd CPU accounting is ineffective",
+            "disabled-memory-accounting": "MemoryAccounting is not effectively enabled",
+            "disabled-io-accounting": "IOAccounting is not effectively enabled",
+            "disabled-tasks-accounting": "TasksAccounting is not effectively enabled",
+        }
+
+        for fault, expected_error in cases.items():
+            with self.subTest(fault=fault):
+                result, marker, terminal = self.run_with_verification_fault(fault)
+                self.assertEqual(result.returncode, 70)
+                self.assertFalse(marker.exists())
+                self.assertIn(expected_error, result.stderr)
+                self.assertIn(expected_error, terminal["error"])
+                self.assertFalse(terminal["command_started"])
+                self.assertGreater(terminal["supervisor_pid"], 1)
+                self.assertEqual(terminal["verification_test_fault"], fault)
+
+    def test_fails_closed_when_oom_group_cannot_be_made_effective(self) -> None:
+        cases = {
+            "unwritable-oom-group": "cannot enable whole-group OOM handling",
+            "ineffective-oom-group": "memory.oom.group did not become effective",
+        }
+
+        for fault, expected_error in cases.items():
+            with self.subTest(fault=fault):
+                result, marker, terminal = self.run_with_verification_fault(fault)
+                self.assertEqual(result.returncode, 70)
+                self.assertFalse(marker.exists())
+                self.assertIn(expected_error, result.stderr)
+                self.assertIn(expected_error, terminal["error"])
+                self.assertFalse(terminal["command_started"])
+                self.assertGreater(terminal["supervisor_pid"], 1)
+                self.assertEqual(terminal["verification_test_fault"], fault)
 
     def test_distinguishes_numeric_exit_from_terminating_signal(self) -> None:
         numeric = self.run_heavy([PYTHON, "-c", "raise SystemExit(143)"])
@@ -605,6 +720,13 @@ class HeavyLauncherTest(unittest.TestCase):
             int(terminal["accounting"]["systemd_postmortem"]["MemoryPeak"]),
             96 * 1024 * 1024,
         )
+        self.assertGreater(
+            terminal["ended_monotonic_ns"], start["started_monotonic_ns"]
+        )
+        self.assertEqual(
+            terminal["duration_monotonic_ns"],
+            terminal["ended_monotonic_ns"] - start["started_monotonic_ns"],
+        )
 
     def test_rejects_test_limits_that_would_relax_the_production_envelope(self) -> None:
         marker = self.repository / "relaxed-payload-ran"
@@ -665,6 +787,40 @@ class HeavyLauncherTest(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["writer"], "launcher")
         self.assertFalse(records[0]["command_started"])
+
+    def test_fails_closed_when_user_manager_is_unavailable(self) -> None:
+        fake_bin = self.repository / "unavailable-user-manager"
+        fake_bin.mkdir()
+        fake_systemd_run = fake_bin / "systemd-run"
+        fake_systemd_run.write_text(
+            "#!/usr/bin/python3\n"
+            "import sys\n"
+            "sys.stderr.write('Failed to connect to user manager bus\\n')\n"
+            "raise SystemExit(1)\n",
+            encoding="utf-8",
+        )
+        fake_systemd_run.chmod(0o755)
+        marker = self.repository / "unavailable-manager-payload-ran"
+        environment = os.environ.copy()
+        environment["PATH"] = f"{fake_bin}:/usr/bin"
+
+        result = self.run_heavy(
+            [PYTHON, "-c", f"from pathlib import Path; Path({str(marker)!r}).touch()"],
+            env=environment,
+        )
+
+        self.assertEqual(result.returncode, 70)
+        self.assertFalse(marker.exists())
+        self.assertIn("Failed to connect to user manager bus", result.stderr)
+        self.assertIn("scope failed before supervisor start (status 1)", result.stderr)
+        records = self.records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["writer"], "launcher")
+        self.assertFalse(records[0]["command_started"])
+        self.assertIsNone(records[0]["supervisor_pid"])
+        self.assertIn(
+            "scope failed before supervisor start (status 1)", records[0]["error"]
+        )
 
 
 if __name__ == "__main__":
