@@ -489,172 +489,136 @@ Performance budgets are established from recorded local R4/DXVK and early R5
 baselines. A budget is approved and stored with the relevant Linear milestone
 before it becomes a pass/fail gate.
 
-## Heavy-Operation Governor
+## Heavy-Operation Containment and Orchestration
 
-M0 delivers one repository launcher for every resource-intensive command. The
-outer launcher places the requested command and all descendants in a transient
-cgroup-v2 scope created with:
+M0 uses two deliberately small mechanisms: the existing cgroup launcher
+contains one command tree, while one dedicated subagent serializes heavy work
+for the active root orchestration. The repository does not implement a
+scheduler.
+
+### Cgroup launcher
+
+Every resource-intensive command is invoked directly as:
 
 ```text
-systemd-run --user --scope --collect --wait --pipe --expand-environment=no
+tools/run-heavy -- COMMAND
+```
+
+The outer launcher places the requested command and all descendants in a
+transient cgroup-v2 user scope created with the following effective limits:
+
+```text
+systemd-run --quiet --user --scope --collect --expand-environment=no
+  --property=CollectMode=inactive
   --property=CPUQuota=400%
+  --property=CPUQuotaPeriodSec=100ms
   --property=MemoryMax=6G
   --property=MemorySwapMax=0
   --property=TasksMax=512
+  --property=OOMPolicy=kill
   --property=CPUAccounting=yes
   --property=MemoryAccounting=yes
   --property=IOAccounting=yes
   --property=TasksAccounting=yes
 ```
 
-The options above are an argument layout, not a shell snippet. The launcher
-passes the inner supervisor and command as a direct argv vector; it never
-constructs `sh -c`, re-parses quoting, expands variables, or evaluates caller
-text. `--expand-environment=no` prevents systemd from expanding command
-arguments. Standard input/output/error remain attached through the launcher.
+The options above are an argument layout, not a shell snippet. Scope mode is
+synchronous and inherits standard input/output/error; systemd 260 rejects the
+redundant service-only `--wait` and `--pipe` flags, so the launcher does not use
+them. The launcher passes its inner supervisor and the payload as direct argv
+vectors. It never constructs `sh -c`, re-parses quoting, expands variables, or
+evaluates caller text. `--expand-environment=no` also prevents systemd from
+expanding command arguments.
 
-The inner supervisor runs inside the created scope. Before starting the command
-it:
+The inner supervisor verifies the effective cgroup-v2 path and CPU, memory,
+swap, task, and accounting controls before starting the payload. It sets and
+verifies `memory.oom.group=1`, writes a start record, launches the direct argv,
+waits for and reaps the process tree, captures accounting, and writes the
+terminal record. The outer launcher preserves an ordinary numeric exit status
+and re-raises a terminating signal after recording it. Cancellation targets
+the entire scope.
 
-1. verifies the effective cgroup-v2 path and the CPU, memory, swap, and task
-   limits;
-2. sets and verifies `memory.oom.group=1` so an OOM kills the contained
-   operation as a unit instead of leaving descendants behind;
-3. applies the operation-class admission and lock rules below;
-4. writes a start record, launches the direct argv, waits/reaps the process
-   tree, captures cgroup accounting, writes the terminal record, and releases
-   the lease.
+The launcher fails closed if the user systemd manager, unified cgroup v2,
+required controllers or accounting, scope creation, configured limits, or
+`memory.oom.group` are unavailable or ineffective. It never falls back to an
+uncontained execution. Codex, T3, and subagent processes remain outside the
+cgroup; only command trees launched through `tools/run-heavy` are contained.
 
-The outer launcher returns the child's exact numeric exit status. If the child
-terminates from signal N, the supervisor and outer launcher terminate with the
-same signal N after recording it; they do not flatten it into success or a
-generic error. Cancellation targets the entire scope.
+### Dedicated heavy-operations role
 
-### Admission classes and serialization
+The root orchestrator uses at most one dedicated heavy-operations subagent
+across all worktrees active under that orchestration. Its canonical task name
+is `heavy_ops`; no second `heavy_ops` delegate is started while it is active.
+The role owns a single queue and processes it sequentially, changing to the
+requested worktree and running each command through the launcher invocation
+`tools/run-heavy -- COMMAND`.
 
-The launcher recognizes these exclusive classes:
+Every build, `.db*` archive unpack/pack/rewrite, bulk shader-corpus compile,
+and equivalent sustained CPU/RAM operation is delegated to `heavy_ops`.
+Compilation and linking do not run in other subagents. Lightweight source and
+build-graph inspection may use other agents because it does not enter the
+heavy queue.
 
-- `build`;
-- `archive-unpack`;
-- `archive-pack`;
-- `archive-rewrite`;
-- `shader-bulk`;
-- `exclusive-other`.
+The queued command itself supplies bounded parallelism:
 
-Every build, every `.db*` unpack/pack/rewrite, and every bulk shader-corpus
-compile must use its named class. A missing or unknown class defaults to
-`exclusive-other`; it never becomes concurrent by accident.
-
-Exclusive classes acquire one non-blocking `flock` whose path is derived from
-the absolute `git rev-parse --git-common-dir`:
-`<git-common-dir>/xray-heavy-operation.lock`. The lock is acquired by the
-inner supervisor after it enters the cgroup scope, is shared by all linked
-worktrees, and is held until the operation and descendants are reaped. Lock
-contention fails immediately with exit status 75 and does not start the
-requested command.
-
-The only lock-free resource-intensive class is `inspect-readonly`. It still
-runs inside the same cgroup envelope. Admission requires the exact tool and
-mode to appear in a versioned non-mutating-command registry; permitted work is
-limited to indexing, listing, fingerprinting, or manifest inspection that does
-not extract, rewrite, repair, cache into the content tree, or create archive
-outputs. A command with ambiguous flags, an unregistered tool/mode, or any
-write capability is serialized as `exclusive-other`. Normal lightweight
-source inspection need not use this launcher.
-
-These rules produce the required invariants:
-
-- at most one build runs at a time;
-- a build never overlaps an archive unpack, pack, or rewrite;
-- archive mutation operations never overlap each other;
-- bulk shader compilation never overlaps a build or archive mutation;
-- every build explicitly uses at most two compiler jobs through `-j2`,
+- builds explicitly use no more than two compiler jobs through `-j2`,
   `--parallel 2`, or the tool's equivalent;
-- archive and bulk shader tools use at most two workers and default to one when
-  peak memory is not yet bounded.
+- archive and bulk shader tools use no more than two workers and default to one
+  until their peak memory is measured and bounded.
 
-### Nested invocation
+Because `heavy_ops` launches only one queued command at a time across all
+active worktrees, builds cannot overlap archive unpack/pack/rewrite, archive
+mutations cannot overlap each other, and bulk shader compilation cannot overlap
+either class.
 
-The launcher exports an operation identifier, verified scope identity, class,
-and inherited lock descriptor to descendants. A nested invocation first proves
-that its process is still in that scope and that the inherited descriptor
-refers to the Git-common-dir lock:
-
-- a nested exclusive operation reuses the parent's held exclusive lease rather
-  than deadlocking on itself;
-- an `inspect-readonly` parent that invokes exclusive work acquires the lease
-  inside the existing scope before that child starts;
-- nested read-only work remains in the parent's scope and cannot relax limits;
-- a forged, stale, inconsistent, or broader nested context fails closed before
-  executing;
-- no nested invocation creates an unbounded sibling scope.
-
-### Failure policy
-
-The launcher probes the user systemd manager, unified cgroup v2, the CPU,
-memory, memory-swap, and pids controllers, accounting, scope creation, and
-writability/effectiveness of `memory.oom.group`. If any required facility or
-configured limit is unavailable, the operation fails before its command runs.
-There is no direct/uncontained fallback. If the scope starts but verification
-fails, the supervisor terminates the scope and records the failure.
-
-Codex, T3, and subagent processes themselves remain outside this cgroup. Only
-process trees launched through the repository governor are contained. This
-design limits expensive tools without pretending to limit the orchestrators.
+This orchestration rule explicitly replaces the canceled repository-level
+serialization design. Do not add admission classes, a Git-common-dir `flock`,
+an `inspect-readonly` command registry, inherited or nested lease context,
+contention exit status 75, automated bypass detection, or scheduler machinery.
+`tools/run-heavy` contains and records the argv it is given; it does not
+classify commands or arbitrate concurrent callers.
 
 ### JSONL evidence
 
 The launcher appends single-write JSONL records to
-`<git-common-dir>/xray-heavy-operations.jsonl` so linked worktrees share one
-audit trail. Records contain:
+`<git-common-dir>/xray-heavy-operations.jsonl`. Records contain the schema and
+operation identifiers, exact argv array, working directory, repository root,
+Git common directory, revision and dirty state, relevant process IDs, scope and
+cgroup identity, configured and verified limits, timestamps, exact exit status
+or signal, available CPU/memory/task/I/O accounting, and configuration errors
+including whether the payload started.
 
-- schema version, operation ID, parent operation ID, nested flag, admission
-  class, and exact argv array;
-- working directory, repository root, Git common directory, revision, dirty
-  state, caller PID, supervisor PID, child PID, scope unit, and cgroup path;
-- configured and verified effective CPU, memory, swap, task, accounting, and
-  `memory.oom.group` values;
-- lock path, acquisition/reuse result, and contention status;
-- monotonic and wall-clock start/end timestamps;
-- exact exit status or terminating signal;
-- CPU time/throttling, memory current/peak/events, OOM/OOM-kill counts, task
-  peak, and available I/O accounting;
-- launcher/configuration errors and whether the command started.
+A start record without a terminal record identifies an interrupted operation
+and must be reconciled before that run is accepted as evidence. The launcher
+has no command registry or bypass detector; the root orchestrator and Linear
+review record are responsible for showing that applicable heavy commands were
+routed through `heavy_ops` and have corresponding launcher evidence.
 
-A start record without a terminal record is an interrupted operation and fails
-the evidence gate until reconciled. Bypassed or unlogged operations cannot
-count as acceptance evidence.
+### Containment acceptance tests
 
-### Governor acceptance tests
-
-M0 is not complete until automated tests prove:
+M0 is not complete until the `tools/run-heavy` tests prove:
 
 1. the effective scope exposes `CPUQuota=400%`, `MemoryMax=6G`,
    `MemorySwapMax=0`, `TasksMax=512`, accounting, and
    `memory.oom.group=1`;
 2. child, grandchild, thread, and daemonizing descendants remain in the same
    bounded cgroup and are reaped with the scope;
-3. a second exclusive invocation fails fast with status 75 and never executes
-   while the first holds the Git-common-dir lease;
-4. builds, every archive mutation class, and `shader-bulk` contend on that
-   same lease across linked worktrees;
-5. ordinary exits and child termination by representative signals propagate
-   exactly while the JSONL terminal record preserves status/signal;
-6. nested calls reuse or acquire the lease as specified, cannot loosen limits,
-   and reject stale/forged context;
-7. test-only lower limits, which may tighten but never raise production caps,
+3. ordinary exits and child termination by representative signals propagate
+   exactly while the JSONL terminal record preserves status or signal;
+4. test-only lower limits, which may tighten but never raise production caps,
    demonstrate CPU throttling and whole-group OOM termination without escaped
    descendants;
-8. arguments containing whitespace, empty strings, quotes, glob characters,
+5. arguments containing whitespace, empty strings, quotes, glob characters,
    dollar signs, semicolons, and newlines arrive byte-for-byte without shell
    interpretation;
-9. each success, contention, configuration failure, normal exit, signal, and
-   OOM produces the required valid JSONL evidence;
-10. unavailable user systemd, missing controllers, ineffective limits, or an
-    unwritable `memory.oom.group` fails closed before the payload executes.
+6. success, configuration failure, normal exit, signal, and OOM paths produce
+   valid JSONL evidence;
+7. unavailable user systemd, missing controllers, ineffective limits, or an
+   unwritable `memory.oom.group` fails closed before the payload executes.
 
-Agents use this governor rather than conversational coordination. A command
-that bypasses the cgroup or lease cannot satisfy a validation gate.
+The orchestration policy itself is reviewed from `AGENTS.md`, this design, and
+the owning Linear issue. It requires no build, archive operation, shader
+compile, or game run to validate.
 
 ## Test Architecture
 
@@ -707,7 +671,8 @@ start early, but a milestone cannot be reported complete without its evidence.
 
 - fingerprint Git and the confirmed canonical Anomaly snapshot, plus
   toolchains, Wine/DXVK, winevulkan, Vulkan loader/driver, and RTX 3050M;
-- implement and pass every cgroup-launcher/governor acceptance test;
+- pass the cgroup-launcher containment suite and adopt the single `heavy_ops`
+  queue policy across the root orchestrator's active worktrees;
 - create the platform-dependency baseline registry and classification checks;
 - define the evidence-bundle index and Linear gate fields;
 - capture reproducible R4 Wine/DXVK reference scenarios.
@@ -794,7 +759,7 @@ must already exercise the real path.
 ### Phase 6: local production candidate
 
 - perform a clean sequential `-j2` build of the MinGW R4, MinGW R5, and Linux
-  R5 lanes under the governor;
+  R5 lanes through the dedicated `heavy_ops` role and `tools/run-heavy`;
 - rerun module, shader, lifecycle, parity, stability, and performance gates;
 - publish one indexed local evidence bundle attached to the Linear projects;
 - optionally send the passing artifact and scenario to the RX590 tester.
@@ -858,11 +823,11 @@ Project and milestone status is gate based:
 - stale or missing evidence cannot appear green;
 - code merged without its required validation does not complete a gate.
 
-Each issue records its priority, scope, exact commands, heavy-operation lease
-requirements, expected evidence, artifact/content fingerprint, and rollback or
-diagnostic path. Linear descriptions hold the plan and acceptance contract;
-large generated logs, captures, manifests, and screenshots remain local
-artifacts referenced by a stable evidence index.
+Each issue records its priority, scope, exact commands, heavy-operation routing
+and worker-limit requirements, expected evidence, artifact/content fingerprint,
+and rollback or diagnostic path. Linear descriptions hold the plan and
+acceptance contract; large generated logs, captures, manifests, and screenshots
+remain local artifacts referenced by a stable evidence index.
 
 ## Assumptions
 
@@ -941,9 +906,10 @@ after the local candidate is stable.
 
 ### Long operations contend for CPU, RAM, or content state
 
-Mitigation: require the shared heavy-operation lease, cap builds at two jobs,
-bound archive/shader workers, retain operation logs, and reject bypassed runs
-as acceptance evidence.
+Mitigation: route all such work across active worktrees through the sole
+`heavy_ops` subagent, run its queue sequentially through `tools/run-heavy`, cap
+builds at two jobs, and bound archive/shader workers. Keep orchestration and
+launcher evidence in Linear without adding a repository scheduler or lock.
 
 ## Acceptance Evidence
 
@@ -962,7 +928,7 @@ proven by current evidence; absence of a failure is not proof.
 | R5 reaches full effective R4 parity | Fingerprinted manifest has complete shader/pass/permutation numerator and denominator; every vertical slice has semantic, visual, lifecycle, stability, memory, cache, and performance evidence |
 | Required shader assets are ported reproducibly | Canonical-source provenance, pinned compilers/options, include hashes, SPIR-V hashes, `spirv-val`, reflection/layout checks, and zero unexplained substitutions |
 | Modules resist future breakage | Platform, input, ResourceStore/VFS, shader-manifest, state/layout, cache, and capability contracts have deterministic unit/contract tests and small fixtures |
-| Resource limits are enforced | Cgroup launcher acceptance suite proves exact caps, descendant containment, OOM grouping, argv/status/signal fidelity, nesting, contention status 75, fail-closed behavior, and JSONL accounting; logs show all required commands used it and builds used at most two jobs |
+| Resource limits and heavy-operation sequencing are enforced | The cgroup launcher suite proves exact caps, descendant containment, OOM grouping, argv/status/signal fidelity, fail-closed behavior, and JSONL accounting; the root orchestration uses one `heavy_ops` queue across its active worktrees, with each heavy command routed through `tools/run-heavy`, builds capped at two jobs, and archive/bulk-shader workers capped at two and defaulted to one until bounded |
 | Work is reviewable | All work is prioritized in the six XRAY Linear project epics with blocker edges and gate evidence; stale/missing evidence is not green |
 
 For the current local production-candidate milestone, the evidence bundle must
@@ -971,7 +937,7 @@ include:
 - Git revision and canonical Anomaly fingerprint;
 - host, RTX 3050M, driver, Vulkan, compiler, DXC, Wine, DXVK, and winevulkan
   identities;
-- governor operation log;
+- `heavy_ops` sequencing record and corresponding cgroup-launcher operation log;
 - sequential R4 MinGW, R5 MinGW, and R5 Linux build logs and artifact hashes;
 - module and integration test results with fixture hashes;
 - complete ShaderCorpus manifest, coverage report, compiler logs, validation,

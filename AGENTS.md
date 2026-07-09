@@ -17,6 +17,19 @@ but the effort keep on going.
 * Use subagents proactively.
   Use them to split work within tasks, to multi-task, to review work done
     by subagents, to plan or update tasks, etc.
+* Route resource-intensive commands through one dedicated heavy-operations
+  subagent whose canonical task name is `heavy_ops`. The root orchestrator may
+  have at most one `heavy_ops` subagent across all of its active worktrees and
+  must queue every build, `.db*` unpack/pack/rewrite, bulk shader-corpus compile,
+  and equivalent sustained CPU/RAM operation through it. `heavy_ops` runs one
+  command at a time using `tools/run-heavy -- COMMAND`; builds use at most two
+  compiler jobs, while archive and bulk-shader tools use at most two workers and
+  default to one until their peak memory is bounded. Builds, archive operations,
+  and bulk shader compilation therefore never overlap. Other subagents may do
+  lightweight source inspection. Do not add admission classes, a Git-common-dir
+  flock, an inspection-command registry, nested lease state, a contention exit
+  status of 75, bypass detection, or repository scheduler machinery for this
+  policy.
 * Figure out workflows for iteration.
   Every piece of work needs some sort of validation, like unit tests,
     automated game testing with screenshots, etc.
