@@ -30,6 +30,7 @@ PRODUCTION_TASKS_MAX = 512
 MEMORY_SWAP_MAX_BYTES = 0
 ACCOUNTING_CONFIGURATION = {
     "cpu": "cgroup-v2 cpu.stat",
+    "CPUAccounting": "yes",
     "MemoryAccounting": "yes",
     "IOAccounting": "yes",
     "TasksAccounting": "yes",
@@ -586,6 +587,7 @@ def _outer_main(arguments: list[str]) -> int:
         "--property=MemorySwapMax=0",
         f"--property=TasksMax={limits['tasks_max']}",
         "--property=OOMPolicy=kill",
+        "--property=CPUAccounting=yes",
         "--property=MemoryAccounting=yes",
         "--property=IOAccounting=yes",
         "--property=TasksAccounting=yes",

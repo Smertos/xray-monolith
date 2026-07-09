@@ -216,6 +216,7 @@ class HeavyLauncherTest(unittest.TestCase):
                 "tasks_max": 512,
                 "accounting": {
                     "cpu": "cgroup-v2 cpu.stat",
+                    "CPUAccounting": "yes",
                     "MemoryAccounting": "yes",
                     "IOAccounting": "yes",
                     "TasksAccounting": "yes",
@@ -284,6 +285,32 @@ class HeavyLauncherTest(unittest.TestCase):
         ).read_bytes()
         self.assertTrue(raw_log.endswith(b"\n"))
         self.assertEqual(raw_log.count(b"\n"), 2)
+
+    def test_requests_and_records_the_cpu_accounting_property(self) -> None:
+        fake_bin = self.repository / "recording-systemd"
+        fake_bin.mkdir()
+        recorded_arguments = self.repository / "systemd-run-arguments.json"
+        wrapper = fake_bin / "systemd-run"
+        wrapper.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, os, pathlib, sys\n"
+            "pathlib.Path(os.environ['XRAY_TEST_SYSTEMD_ARGV']).write_text(json.dumps(sys.argv[1:]))\n"
+            "os.execv('/usr/bin/systemd-run', ['systemd-run', *sys.argv[1:]])\n",
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        environment = os.environ.copy()
+        environment["PATH"] = f"{fake_bin}:/usr/bin"
+        environment["XRAY_TEST_SYSTEMD_ARGV"] = str(recorded_arguments)
+
+        result = self.run_heavy(["/usr/bin/true"], env=environment)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        systemd_arguments = json.loads(recorded_arguments.read_text())
+        self.assertIn("--property=CPUAccounting=yes", systemd_arguments)
+        start = self.records()[0]
+        self.assertEqual(start["configured"]["accounting"]["CPUAccounting"], "yes")
+        self.assertEqual(start["configured"]["accounting"]["cpu"], "cgroup-v2 cpu.stat")
 
     def test_fails_closed_when_cpu_stat_accounting_is_malformed(self) -> None:
         result, marker, terminal = self.run_with_verification_fault(
