@@ -28,6 +28,7 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
+#include "Platform/Win32PlatformRuntime.h"
 #include "imgui_base.h"
 
 #ifdef INGAME_EDITOR
@@ -181,6 +182,8 @@ public:
 	// BOOL b_is_Ready;
 	// BOOL b_is_Active;
 	void OnWM_Activate(WPARAM wParam, LPARAM lParam);
+	void SetCursorMode(xray::platform::CursorMode mode);
+	bool UpdateWindowClientBounds();
 public:
 	//ref_shader m_WireShader;
 	//ref_shader m_SelectionShader;
@@ -481,6 +484,7 @@ private:
 
 private:
 	xr_imgui::ide m_imgui;
+	xray::platform::Win32PlatformRuntime m_platform;
 
 public:
 	xr_imgui::ide& imgui() { return m_imgui; }

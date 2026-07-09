@@ -595,7 +595,7 @@ public:
 			}
 		}
 
-		xr_cursor::ClipCursorToClient(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
+		Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 	}
 };
 //-----------------------------------------------------------------------

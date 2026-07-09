@@ -843,13 +843,13 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 			if (Device.b_hide_cursor)
 			{
 				ShowCursor(FALSE);
-				xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
+				SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 				pInput->OnAppActivate();
 			}
 			else
 			{
 				ShowCursor(TRUE);
-				ClipCursor(NULL);
+				SetCursorMode(xray::platform::CursorMode::Normal);
 				pInput->OnAppDeactivate();
 			}
 		}
@@ -871,7 +871,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
             if (!editor())
 # endif // #ifdef INGAME_EDITOR
 			ShowCursor(FALSE);
-			xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
+			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif // #ifndef DEDICATED_SERVER
 		}
 		else
@@ -879,7 +879,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 			app_inactive_time_start = TimerMM.GetElapsed_ms();
 			Device.seqAppDeactivate.Process(rp_AppDeactivate);
 			ShowCursor(TRUE);
-			ClipCursor(NULL);
+			SetCursorMode(xray::platform::CursorMode::Normal);
 		}
 	}
 }

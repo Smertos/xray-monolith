@@ -903,6 +903,8 @@
     <ClInclude Include="no_single.h" />
     <ClInclude Include="ObjectAnimator.h" />
     <ClInclude Include="ObjectDump.h" />
+    <ClInclude Include="Platform\PlatformRuntime.h" />
+    <ClInclude Include="Platform\Win32PlatformRuntime.h" />
     <ClInclude Include="perlin.h" />
     <ClInclude Include="Properties.h" />
     <ClInclude Include="psystem.h" />
@@ -977,6 +979,7 @@
     <ClCompile Include="Device_Misc.cpp" />
     <ClCompile Include="Device_overdraw.cpp" />
     <ClCompile Include="Device_wndproc.cpp" />
+    <ClCompile Include="Platform\Win32PlatformRuntime.cpp" />
     <ClCompile Include="edit_actions.cpp" />
     <ClCompile Include="Effector.cpp" />
     <ClCompile Include="EffectorPP.cpp" />

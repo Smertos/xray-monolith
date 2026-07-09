@@ -5,7 +5,6 @@
 //#include "xr_effgamma.h"
 #include "Render.h"
 #include "dedicated_server_only.h"
-#include "Device_cursor.h"
 #include "../xrCDB/xrXRC.h"
 
 //#include "securom_api.h"
@@ -194,8 +193,7 @@ PROTECT_API void CRenderDevice::Create()
 		style = WS_POPUP;
 	}
 
-	SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
-	SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+	m_platform.set_window_bounds(style, monX, monY, w, h);
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG
@@ -231,8 +229,8 @@ PROTECT_API void CRenderDevice::Create()
 
 	DisableProcessWindowsGhosting();
 
-	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
-	SetActiveWindow(m_hWnd);
+	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
+	m_platform.activate_window();
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");

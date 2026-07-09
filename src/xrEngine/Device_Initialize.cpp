@@ -1,13 +1,10 @@
 #include "stdafx.h"
-#include "resource.h"
 #include "dedicated_server_only.h"
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"
 # include "engine_impl.hpp"
 #endif // #ifdef INGAME_EDITOR
-
-extern LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 #ifdef INGAME_EDITOR
 void CRenderDevice::initialize_editor()
@@ -34,6 +31,16 @@ void CRenderDevice::initialize_editor()
 }
 #endif // #ifdef INGAME_EDITOR
 
+void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
+{
+	m_platform.set_cursor_mode(mode, clientWidth, clientHeight);
+}
+
+bool CRenderDevice::UpdateWindowClientBounds()
+{
+	return m_platform.update_client_bounds(clientWidth, clientHeight);
+}
+
 PROTECT_API void CRenderDevice::Initialize()
 {
 	Log("Initializing Engine...");
@@ -48,41 +55,18 @@ PROTECT_API void CRenderDevice::Initialize()
 	// Unless a substitute hWnd has been specified, create a window to render into
 	if (m_hWnd == NULL)
 	{
-		const char* wndclass = "_XRAY_1.5";
-
-		// Register the windows class
-		HINSTANCE hInstance = (HINSTANCE)GetModuleHandle(0);
-		Debug.record_win32_resource_context("LoadIcon", "xrEngine", "ICON", IDI_ICON1);
-		HICON const windowIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1));
-		if (!windowIcon)
-		{
-			DWORD const error = GetLastError();
-			Msg("! Win32 resource load failed: %s error=%lu message=%s", Debug.win32_resource_context(), error,
-			    Debug.error2string(error));
-		}
-		WNDCLASS wndClass = {
-			0, WndProc, 0, 0, hInstance,
-			windowIcon,
-			LoadCursor(NULL, IDC_ARROW),
-			(HBRUSH)GetStockObject(BLACK_BRUSH),
-			NULL, wndclass
+		xray::platform::WindowCreateDesc window_desc = {
+			"S.T.A.L.K.E.R.: Anomaly",
+			640,
+			480,
+			true
 		};
-		RegisterClass(&wndClass);
-
-		// Set the window's initial style
-		m_dwWindowStyle = WS_BORDER | WS_DLGFRAME;
-
-		// Set the window's initial width
-		RECT rc;
-		SetRect(&rc, 0, 0, 640, 480);
-		AdjustWindowRect(&rc, m_dwWindowStyle, FALSE);
-
-		// Create the render window
-		m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
-		                        wndclass, "S.T.A.L.K.E.R.: Anomaly", m_dwWindowStyle,
-		                        /*rc.left, rc.top, */CW_USEDEFAULT, CW_USEDEFAULT,
-		                        (rc.right - rc.left), (rc.bottom - rc.top), 0L,
-		                        0, hInstance, 0L);
+		R_ASSERT(m_platform.create_main_window(window_desc));
+		m_hWnd = static_cast<HWND>(m_platform.native_handle(xray::platform::NativeHandleKind::Win32Hwnd).value);
+	}
+	else
+	{
+		m_platform.attach_existing_window(m_hWnd);
 	}
 
 	// Save window properties

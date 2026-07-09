@@ -1,5 +1,4 @@
 #include "stdafx.h"
-#include "Device_cursor.h"
 #include "MonitorList.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
@@ -83,9 +82,9 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 	case WM_MOVE:
 	case WM_SIZE:
 	case WM_WINDOWPOSCHANGED:
-		xr_cursor::UpdateClientBounds(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
+		Device.UpdateWindowClientBounds();
 		if (Device.b_is_Active)
-			xr_cursor::ClipCursorToClient(Device.m_hWnd, Device.clientWidth, Device.clientHeight);
+			Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 		return false;
 	}
 

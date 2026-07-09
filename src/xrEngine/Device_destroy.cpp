@@ -4,7 +4,6 @@
 #include "Render.h"
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
-#include "Device_cursor.h"
 #include "MonitorList.h"
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
@@ -30,7 +29,7 @@ void CRenderDevice::Destroy(void)
 	Log("Destroying Direct3D...");
 
 	ShowCursor(TRUE);
-	ClipCursor(NULL);
+	SetCursorMode(xray::platform::CursorMode::Normal);
 	m_pRender->ValidateHW();
 
 	_Destroy(FALSE);
@@ -108,13 +107,12 @@ void CRenderDevice::Reset(bool precache)
 		int monX, monY;
 		GetMonitorResolution(w, h);
 		GetMonitorPosition(monX, monY);
-		SetWindowLongPtr(Device.m_hWnd, GWL_STYLE, WS_VISIBLE | WS_POPUP);
-		SetWindowPos(Device.m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+		m_platform.set_window_bounds(WS_VISIBLE | WS_POPUP, monX, monY, w, h);
 	}
 
 #ifndef DEDICATED_SERVER
 	ShowCursor(FALSE);
-	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
+	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 
 	m_imgui.OnDeviceResetEnd();
@@ -184,7 +182,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 
 #ifndef DEDICATED_SERVER
 	ShowCursor(FALSE);
-	xr_cursor::ClipCursorToClient(m_hWnd, clientWidth, clientHeight);
+	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 
 	m_imgui.OnDeviceResetEnd();
