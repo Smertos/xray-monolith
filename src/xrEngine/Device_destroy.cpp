@@ -107,7 +107,11 @@ void CRenderDevice::Reset(bool precache)
 		int monX, monY;
 		GetMonitorResolution(w, h);
 		GetMonitorPosition(monX, monY);
-		m_platform.set_window_bounds(xray::platform::WindowMode::Borderless, monX, monY, w, h);
+		m_platform->request_window({
+			xray::platform::WindowMode::Borderless,
+			{ monX, monY },
+			{ w, h },
+		});
 	}
 
 #ifndef DEDICATED_SERVER
@@ -126,7 +130,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 		return false;
 	if (s_swap_in_progress)
 		return false;
-	if (m_platform.is_minimized())
+	if (m_platform->window_state().observed.minimized)
 	{
 		Msg("* vid_monitor: window is minimised, deferring monitor switch to restart");
 		return false;

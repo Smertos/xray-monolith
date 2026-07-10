@@ -498,7 +498,10 @@
     <ClInclude Include="GIFResource.h">
       <Filter>Render\Execution &amp; 3D\Shaders\Textures</Filter>
     </ClInclude>
-    <ClInclude Include="Platform\PlatformRuntime.h">
+    <ClInclude Include="..\xrPlatformRuntime\PlatformRuntime.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrPlatformRuntime\PlatformRuntimeBackend.h">
       <Filter>Platform</Filter>
     </ClInclude>
     <ClInclude Include="Platform\SdlPlatformRuntime.h">
@@ -525,6 +528,9 @@
       <Filter>Interfaces\Input</Filter>
     </ClCompile>
     <ClCompile Include="Platform\SdlPlatformRuntime.cpp">
+      <Filter>Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrPlatformRuntime\PlatformRuntime.cpp">
       <Filter>Platform</Filter>
     </ClCompile>
     <ClCompile Include="ISheduled.cpp">

@@ -28,7 +28,7 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
-#include "Platform/SdlPlatformRuntime.h"
+#include "../xrPlatformRuntime/PlatformRuntime.h"
 #include "imgui_base.h"
 
 #ifdef INGAME_EDITOR
@@ -156,11 +156,6 @@ public:
 	};	
 	
 private:
-	// Main objects used for creating and rendering the 3D scene
-	u32 m_dwWindowStyle;
-	RECT m_rcWindowBounds;
-	RECT m_rcWindowClient;
-
 	//u32 Timer_MM_Delta;
 	//CTimer_paused Timer;
 	//CTimer_paused TimerGlobal;
@@ -489,7 +484,8 @@ private:
 
 private:
 	xr_imgui::ide m_imgui;
-	xray::platform::SdlPlatformRuntime m_platform;
+	std::unique_ptr<xray::platform::PlatformRuntime> m_platform;
+	std::vector<xray::platform::PlatformEvent> m_platform_events;
 	bool m_platform_quit_requested;
 
 public:

@@ -1,0 +1,116 @@
+#include "PlatformRuntimeBackend.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace xray
+{
+namespace platform
+{
+PlatformRuntime::PlatformRuntime(std::unique_ptr<detail::PlatformRuntimeBackend> backend)
+    : m_backend(std::move(backend))
+{
+}
+
+PlatformRuntime::~PlatformRuntime() = default;
+
+bool PlatformRuntime::create_main_window(WindowCreateDesc const& desc)
+{
+    WindowObservedState observed = {};
+    if (!m_backend || !m_backend->create_main_window(desc, observed))
+        return false;
+
+    m_window_state.requested = {
+        WindowMode::Windowed,
+        observed.position,
+        { desc.width, desc.height },
+    };
+    m_window_state.observed = observed;
+    return true;
+}
+
+bool PlatformRuntime::request_window(WindowRequest const& request)
+{
+    m_window_state.requested = request;
+    return m_backend && m_backend->request_window(request);
+}
+
+WindowState const& PlatformRuntime::window_state() const
+{
+    return m_window_state;
+}
+
+void PlatformRuntime::drain_events(std::vector<PlatformEvent>& events)
+{
+    events.clear();
+    if (!m_backend)
+        return;
+
+    while (true)
+    {
+        detail::RawPlatformEvent raw_event = {};
+        if (!m_backend->poll_event(raw_event))
+            break;
+        if (raw_event.type == PlatformEventType::None)
+            continue;
+
+        WindowObservedState& observed = m_window_state.observed;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Mode))
+            observed.mode = raw_event.observed.mode;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Position))
+            observed.position = raw_event.observed.position;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::LogicalSize))
+            observed.logical_size = raw_event.observed.logical_size;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::PixelSize))
+            observed.pixel_size = raw_event.observed.pixel_size;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::DisplayScale))
+            observed.display_scale = raw_event.observed.display_scale;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Focused))
+            observed.focused = raw_event.observed.focused;
+        if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Minimized))
+            observed.minimized = raw_event.observed.minimized;
+
+        PlatformEvent event = {};
+        event.type = raw_event.type;
+        event.window = m_window_state;
+        std::copy(raw_event.text, raw_event.text + sizeof(raw_event.text), event.text);
+        event.text[sizeof(event.text) - 1] = '\0';
+        events.push_back(event);
+    }
+}
+
+bool PlatformRuntime::set_cursor_mode(CursorMode mode)
+{
+    return m_backend && m_backend->set_cursor_mode(mode);
+}
+
+bool PlatformRuntime::set_cursor_visible(bool visible)
+{
+    return m_backend && m_backend->set_cursor_visible(visible);
+}
+
+void PlatformRuntime::activate_window()
+{
+    if (m_backend)
+        m_backend->activate_window();
+}
+
+namespace detail
+{
+std::unique_ptr<PlatformRuntime> PlatformRuntimeAccess::make(std::unique_ptr<PlatformRuntimeBackend> backend)
+{
+    return std::unique_ptr<PlatformRuntime>(new PlatformRuntime(std::move(backend)));
+}
+
+PlatformRuntimeBackend& PlatformRuntimeAccess::backend(PlatformRuntime& runtime)
+{
+    return *runtime.m_backend;
+}
+
+std::unique_ptr<PlatformRuntime> make_platform_runtime(std::unique_ptr<PlatformRuntimeBackend> backend)
+{
+    return PlatformRuntimeAccess::make(std::move(backend));
+}
+} // namespace detail
+} // namespace platform
+} // namespace xray

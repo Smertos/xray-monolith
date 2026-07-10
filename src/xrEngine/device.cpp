@@ -620,8 +620,8 @@ void CRenderDevice::message_loop()
 
 void CRenderDevice::process_platform_events()
 {
-	xray::platform::PlatformEvent event = {};
-	while (m_platform.poll_event(event))
+	m_platform->drain_events(m_platform_events);
+	for (xray::platform::PlatformEvent const& event : m_platform_events)
 		process_platform_event(event);
 }
 
@@ -629,6 +629,8 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 {
 	switch (event.type)
 	{
+	case xray::platform::PlatformEventType::None:
+		break;
 	case xray::platform::PlatformEventType::QuitRequested:
 		Engine.Event.Defer("KERNEL:disconnect");
 		Engine.Event.Defer("KERNEL:quit");
@@ -642,7 +644,7 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
             break;
         }
 #endif // #ifdef INGAME_EDITOR
-		OnPlatformActivate(true);
+		OnPlatformActivate(event.window.observed.focused && !event.window.observed.minimized);
 		break;
 	case xray::platform::PlatformEventType::FocusLost:
 #ifdef INGAME_EDITOR
@@ -652,16 +654,20 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
             break;
         }
 #endif // #ifdef INGAME_EDITOR
-		OnPlatformActivate(false);
+		OnPlatformActivate(event.window.observed.focused && !event.window.observed.minimized);
 		break;
 	case xray::platform::PlatformEventType::Minimized:
-		OnPlatformActivate(false);
+		OnPlatformActivate(event.window.observed.focused && !event.window.observed.minimized);
 		break;
 	case xray::platform::PlatformEventType::Restored:
-		OnPlatformActivate(true);
+		OnPlatformActivate(event.window.observed.focused && !event.window.observed.minimized);
 		break;
 	case xray::platform::PlatformEventType::WindowChanged:
-		UpdateWindowClientBounds();
+		if (event.window.observed.pixel_size.width != 0 && event.window.observed.pixel_size.height != 0)
+		{
+			clientWidth = event.window.observed.pixel_size.width;
+			clientHeight = event.window.observed.pixel_size.height;
+		}
 		if (b_is_Active)
 			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 		break;
@@ -727,7 +733,7 @@ void CRenderDevice::Run()
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
-	m_platform.activate_window();
+	m_platform->activate_window();
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread

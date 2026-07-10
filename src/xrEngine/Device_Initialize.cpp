@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "dedicated_server_only.h"
+#include "Platform/SdlPlatformRuntime.h"
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"
@@ -33,17 +34,28 @@ void CRenderDevice::initialize_editor()
 
 void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
 {
-	m_platform.set_cursor_mode(mode, clientWidth, clientHeight);
+	if (m_platform)
+		m_platform->set_cursor_mode(mode);
 }
 
 void CRenderDevice::ShowPlatformCursor(bool visible)
 {
-	m_platform.set_cursor_visible(visible);
+	if (m_platform)
+		m_platform->set_cursor_visible(visible);
 }
 
 bool CRenderDevice::UpdateWindowClientBounds()
 {
-	return m_platform.update_client_bounds(clientWidth, clientHeight);
+	if (!m_platform)
+		return false;
+
+	xray::platform::WindowExtent const& pixels = m_platform->window_state().observed.pixel_size;
+	if (pixels.width == 0 || pixels.height == 0)
+		return false;
+
+	clientWidth = pixels.width;
+	clientHeight = pixels.height;
+	return true;
 }
 
 PROTECT_API void CRenderDevice::Initialize()
@@ -51,6 +63,8 @@ PROTECT_API void CRenderDevice::Initialize()
 	Log("Initializing Engine...");
 	TimerGlobal.Start();
 	TimerMM.Start();
+	m_platform = xray::platform::create_sdl_platform_runtime();
+	R_ASSERT(m_platform);
 
 #ifdef INGAME_EDITOR
     if (strstr(Core.Params, "-editor"))
@@ -66,18 +80,15 @@ PROTECT_API void CRenderDevice::Initialize()
 			480,
 			true
 		};
-		R_ASSERT(m_platform.create_main_window(window_desc));
-		m_hWnd = static_cast<HWND>(m_platform.native_window_handle().value);
+		R_ASSERT(m_platform->create_main_window(window_desc));
+		m_hWnd = static_cast<HWND>(xray::platform::r4_native_window_handle(*m_platform));
+		R_ASSERT2(m_hWnd != NULL, "R4 requires the SDL Win32 native-window bootstrap bridge.");
+		R_ASSERT(UpdateWindowClientBounds());
 	}
 	else
 	{
 		R_ASSERT2(false, "External editor windows are not supported by the SDL platform runtime yet.");
 	}
-
-	// Save window properties
-	m_dwWindowStyle = GetWindowLong(m_hWnd, GWL_STYLE);
-	GetWindowRect(m_hWnd, &m_rcWindowBounds);
-	GetClientRect(m_hWnd, &m_rcWindowClient);
 
 	/*
 	if (strstr(lpCmdLine,"-gpu_sw")!=NULL) HW.Caps.bForceGPU_SW = TRUE;

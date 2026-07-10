@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.24)
 
 project(xray_monolith LANGUAGES C CXX)
 
+include(CTest)
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(XRayOptions)
@@ -29,5 +31,8 @@ add_custom_target(
 )
 
 add_subdirectory(src)
+if(BUILD_TESTING)
+    add_subdirectory(tests/platform_runtime)
+endif()
 add_subdirectory(tools/archive_probe)
 xray_add_cop_smoke_root_target()

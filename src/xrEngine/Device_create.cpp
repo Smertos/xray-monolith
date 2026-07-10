@@ -193,7 +193,7 @@ PROTECT_API void CRenderDevice::Create()
 		window_mode = xray::platform::WindowMode::Borderless;
 	}
 
-	m_platform.set_window_bounds(window_mode, monX, monY, w, h);
+	m_platform->request_window({ window_mode, { monX, monY }, { w, h } });
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG
@@ -230,7 +230,7 @@ PROTECT_API void CRenderDevice::Create()
 	DisableProcessWindowsGhosting();
 
 	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
-	m_platform.activate_window();
+	m_platform->activate_window();
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");

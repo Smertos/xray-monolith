@@ -903,7 +903,8 @@
     <ClInclude Include="no_single.h" />
     <ClInclude Include="ObjectAnimator.h" />
     <ClInclude Include="ObjectDump.h" />
-    <ClInclude Include="Platform\PlatformRuntime.h" />
+    <ClInclude Include="..\xrPlatformRuntime\PlatformRuntime.h" />
+    <ClInclude Include="..\xrPlatformRuntime\PlatformRuntimeBackend.h" />
     <ClInclude Include="Platform\SdlPlatformRuntime.h" />
     <ClInclude Include="perlin.h" />
     <ClInclude Include="Properties.h" />
@@ -979,6 +980,9 @@
     <ClCompile Include="Device_Misc.cpp" />
     <ClCompile Include="Device_overdraw.cpp" />
     <ClCompile Include="Device_wndproc.cpp" />
+    <ClCompile Include="..\xrPlatformRuntime\PlatformRuntime.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="Platform\SdlPlatformRuntime.cpp" />
     <ClCompile Include="edit_actions.cpp" />
     <ClCompile Include="Effector.cpp" />

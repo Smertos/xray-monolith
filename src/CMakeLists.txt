@@ -1,3 +1,4 @@
+add_subdirectory(xrPlatformRuntime)
 add_subdirectory(Layers)
 add_subdirectory("3rd party/giflib")
 add_subdirectory("3rd party/OpenAL-new")
