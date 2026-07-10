@@ -32,7 +32,13 @@ bool PlatformRuntime::create_main_window(WindowCreateDesc const& desc)
 bool PlatformRuntime::request_window(WindowRequest const& request)
 {
     m_window_state.requested = request;
-    return m_backend && m_backend->request_window(request);
+    if (!m_backend || !m_backend->request_window(request))
+        return false;
+
+    WindowObservedState observed = {};
+    if (m_backend->observe_window(observed))
+        m_window_state.observed = observed;
+    return true;
 }
 
 WindowState const& PlatformRuntime::window_state() const

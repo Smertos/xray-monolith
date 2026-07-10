@@ -48,6 +48,7 @@ public:
 
     virtual bool create_main_window(WindowCreateDesc const& desc, WindowObservedState& observed) = 0;
     virtual bool request_window(WindowRequest const& request) = 0;
+    virtual bool observe_window(WindowObservedState& observed) const = 0;
     virtual bool poll_event(RawPlatformEvent& event) = 0;
     virtual bool set_cursor_mode(CursorMode mode) = 0;
     virtual bool set_cursor_visible(bool visible) = 0;

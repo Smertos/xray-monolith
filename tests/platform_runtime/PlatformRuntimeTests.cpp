@@ -16,14 +16,18 @@ class DeterministicBackend final : public detail::PlatformRuntimeBackend
 {
 public:
     WindowObservedState initial_state = {};
+    WindowObservedState current_observation = {};
     WindowRequest last_request = {};
     std::deque<detail::RawPlatformEvent> queued_events;
     bool request_result = true;
+    bool observation_result = true;
     bool sparse_events_after_first = false;
     std::size_t polled_event_count = 0;
+    mutable std::size_t observation_count = 0;
 
     bool create_main_window(const WindowCreateDesc&, WindowObservedState& observed) override
     {
+        current_observation = initial_state;
         observed = initial_state;
         return true;
     }
@@ -32,6 +36,16 @@ public:
     {
         last_request = request;
         return request_result;
+    }
+
+    bool observe_window(WindowObservedState& observed) const override
+    {
+        ++observation_count;
+        if (!observation_result)
+            return false;
+
+        observed = current_observation;
+        return true;
     }
 
     bool poll_event(detail::RawPlatformEvent& event) override
@@ -214,9 +228,11 @@ void failed_request_retains_intent_without_forging_observation()
         fail("runtime lost requested intent after backend denial");
     if (runtime->window_state().observed.logical_size != WindowExtent{ 640, 480 })
         fail("backend denial forged observed state");
+    if (backend_view->observation_count != 0)
+        fail("runtime observed window state after a denied request");
 }
 
-void observed_mode_changes_only_after_backend_observation()
+void request_refreshes_observed_mode_without_emitting_an_event()
 {
     auto backend = std::make_unique<DeterministicBackend>();
     auto* backend_view = backend.get();
@@ -233,23 +249,73 @@ void observed_mode_changes_only_after_backend_observation()
         { 0, 0 },
         { 1920, 1080 },
     };
+    backend_view->current_observation.mode = WindowMode::Borderless;
     if (!runtime->request_window(request))
         fail("window request unexpectedly failed");
-    if (runtime->window_state().observed.mode != WindowMode::Windowed)
-        fail("request forged observed window mode");
-
-    detail::RawPlatformEvent mode_observation = {};
-    mode_observation.type = PlatformEventType::WindowChanged;
-    mode_observation.changed_fields = detail::WindowObservationField::Mode;
-    mode_observation.observed.mode = WindowMode::Borderless;
-    backend_view->queued_events.push_back(mode_observation);
+    if (runtime->window_state().observed.mode != WindowMode::Borderless)
+        fail("runtime did not use the backend's post-request observation");
 
     std::vector<PlatformEvent> events;
     runtime->drain_events(events);
-    if (events.size() != 1 || events[0].window.observed.mode != WindowMode::Borderless ||
-        runtime->window_state().observed.mode != WindowMode::Borderless)
+    if (!events.empty())
+        fail("post-request observation was emitted as a synthetic event");
+}
+
+void request_observation_does_not_overtake_queued_raw_events()
+{
+    auto backend = std::make_unique<DeterministicBackend>();
+    auto* backend_view = backend.get();
+    backend->initial_state = {
+        WindowMode::Windowed,
+        { 8, 9 },
+        { 640, 480 },
+        { 1280, 960 },
+        2.0f,
+        true,
+        false,
+    };
+
+    auto runtime = detail::make_platform_runtime(std::move(backend));
+    if (!runtime->create_main_window({ "test", 640, 480, false }))
+        fail("window creation unexpectedly failed");
+
+    WindowObservedState focus_observation = backend_view->initial_state;
+    focus_observation.focused = false;
+    backend_view->queued_events.push_back({
+        PlatformEventType::FocusLost,
+        detail::WindowObservationField::Focused,
+        focus_observation,
+    });
+
+    WindowObservedState resize_observation = focus_observation;
+    resize_observation.logical_size = { 800, 600 };
+    backend_view->queued_events.push_back({
+        PlatformEventType::WindowChanged,
+        detail::WindowObservationField::LogicalSize,
+        resize_observation,
+    });
+
+    backend_view->current_observation = backend_view->initial_state;
+    backend_view->current_observation.mode = WindowMode::Borderless;
+    WindowRequest const request = {
+        WindowMode::Borderless,
+        { 10, 20 },
+        { 1920, 1080 },
+    };
+    if (!runtime->request_window(request))
+        fail("window request unexpectedly failed");
+
+    std::vector<PlatformEvent> events;
+    runtime->drain_events(events);
+    if (events.size() != 2 || events[0].type != PlatformEventType::FocusLost ||
+        events[1].type != PlatformEventType::WindowChanged)
     {
-        fail("backend mode observation was not published");
+        fail("request observation overtook or altered queued raw event order");
+    }
+    if (events[0].window.observed.mode != WindowMode::Borderless ||
+        events[1].window.observed.mode != WindowMode::Borderless)
+    {
+        fail("queued events did not retain the backend-reported observed mode");
     }
 }
 
@@ -291,7 +357,8 @@ int main()
     request_does_not_forge_observed_window_state();
     drain_preserves_order_and_per_event_window_state();
     failed_request_retains_intent_without_forging_observation();
-    observed_mode_changes_only_after_backend_observation();
+    request_refreshes_observed_mode_without_emitting_an_event();
+    request_observation_does_not_overtake_queued_raw_events();
     drain_resets_sparse_raw_events_and_terminates_text();
     return EXIT_SUCCESS;
 }

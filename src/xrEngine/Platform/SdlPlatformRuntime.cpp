@@ -5,7 +5,6 @@
 
 #include <SDL3/SDL.h>
 
-#include <deque>
 #include <limits>
 #include <utility>
 
@@ -100,23 +99,16 @@ public:
         if (!success)
             Msg("! SDL window-state request failed: %s", SDL_GetError());
 
-        detail::RawPlatformEvent observed_event = {};
-        observed_event.type = PlatformEventType::WindowChanged;
-        observed_event.changed_fields = detail::WindowObservationField::Mode;
-        observed_event.observed.mode = observed_mode();
-        m_pending_events.push_back(observed_event);
         return success;
+    }
+
+    bool observe_window(WindowObservedState& observed) const override
+    {
+        return query_window_state(observed);
     }
 
     bool poll_event(detail::RawPlatformEvent& event) override
     {
-        if (!m_pending_events.empty())
-        {
-            event = m_pending_events.front();
-            m_pending_events.pop_front();
-            return true;
-        }
-
         SDL_Event sdl_event = {};
         while (SDL_PollEvent(&sdl_event))
         {
@@ -288,7 +280,6 @@ private:
 
 private:
     SDL_Window* m_window = nullptr;
-    std::deque<detail::RawPlatformEvent> m_pending_events;
 };
 } // namespace
 
