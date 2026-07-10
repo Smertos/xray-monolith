@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Validate the versioned xray-monolith platform-dependency census."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+
+SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl"}
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
+PLATFORM_HEADERS = {"dinput.h", "windows.h"}
+DIRECT3D_SYMBOL_RE = re.compile(
+    r"\b(?:ID3D(?:9|10|11|12)[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|"
+    r"D3D(?:9|10|11|12)_[A-Za-z0-9_]+|DXGI_[A-Za-z0-9_]+)\b"
+)
+ROW_FIELDS = {
+    "id",
+    "owner_module",
+    "current_classification",
+    "target_disposition",
+    "rationale",
+    "evidence",
+    "linear_owner",
+    "observed",
+}
+TARGET_DISPOSITIONS = {
+    "sdl3-owned",
+    "engine-owned-portable-adapter",
+    "backend-native-justified-exception",
+    "removed",
+}
+
+Finding = tuple[str, str, str]
+
+
+def relative_path(path: Path, root: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def source_files(root: Path, registry: dict[str, Any]) -> list[Path]:
+    scope = registry["production_scope"]
+    excluded = {str(path) for path in scope.get("excluded_paths", [])}
+    files: list[Path] = []
+    for source_root in scope.get("source_roots", []):
+        candidate_root = root / source_root
+        if not candidate_root.is_dir():
+            continue
+        for path in candidate_root.rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
+                continue
+            relative = relative_path(path, root)
+            if relative in excluded:
+                continue
+            files.append(path)
+    return sorted(files)
+
+
+def scan(root: Path, registry: dict[str, Any]) -> Counter[Finding]:
+    findings: Counter[Finding] = Counter()
+    for path in source_files(root, registry):
+        relative = relative_path(path, root)
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            include = INCLUDE_RE.match(line)
+            if include is not None:
+                header = include.group(1).replace("\\", "/").lower()
+                if header in PLATFORM_HEADERS:
+                    findings[("platform-header", header, relative)] += 1
+                continue
+            code = line.split("//", 1)[0]
+            for direct3d_symbol in DIRECT3D_SYMBOL_RE.finditer(code):
+                findings[
+                    ("direct3d-symbol", direct3d_symbol.group(0), relative)
+                ] += 1
+    return findings
+
+
+def baseline(registry: dict[str, Any]) -> tuple[Counter[Finding], dict[Finding, dict[str, Any]]]:
+    expected: Counter[Finding] = Counter()
+    owners: dict[Finding, dict[str, Any]] = {}
+    for row in registry["rows"]:
+        missing = sorted(ROW_FIELDS - row.keys())
+        if missing:
+            raise ValueError(f"row {row.get('id', '<unknown>')} is missing: {', '.join(missing)}")
+        disposition = row["target_disposition"]
+        if disposition not in TARGET_DISPOSITIONS:
+            raise ValueError(f"row {row['id']} has invalid target disposition: {disposition}")
+        if disposition == "backend-native-justified-exception":
+            exception = row.get("exception")
+            required = {
+                "detectors",
+                "boundary",
+                "scope",
+                "justification",
+                "tests",
+                "review",
+            }
+            if not isinstance(exception, dict) or required - exception.keys():
+                missing_exception = sorted(
+                    required - exception.keys() if isinstance(exception, dict) else required
+                )
+                raise ValueError(
+                    f"row {row['id']} has incomplete backend exception: "
+                    f"{', '.join(missing_exception)}"
+                )
+        for finding in row["observed"]:
+            key = (finding["detector"], finding["symbol"], finding["path"])
+            if key in owners:
+                raise ValueError(f"finding is classified more than once: {key}")
+            expected[key] = int(finding["count"])
+            owners[key] = row
+            if disposition == "backend-native-justified-exception":
+                boundary = row["exception"]["boundary"]
+                if not any(
+                    key[2] == prefix or key[2].startswith(f"{prefix.rstrip('/')}/")
+                    for prefix in boundary
+                ):
+                    raise ValueError(
+                        f"row {row['id']} classifies an exception outside its boundary: {key[2]}"
+                    )
+    return expected, owners
+
+
+def in_exception_boundary(path: str, row: dict[str, Any]) -> bool:
+    return any(
+        path == prefix or path.startswith(f"{prefix.rstrip('/')}/")
+        for prefix in row["exception"]["boundary"]
+    )
+
+
+def summary(registry: dict[str, Any], actual: Counter[Finding]) -> dict[str, int]:
+    expected, owners = baseline(registry)
+    classified = 0
+    unclassified = 0
+    stale = 0
+    backend_rows = {
+        row["id"]
+        for row in registry["rows"]
+        if row.get("target_disposition") == "backend-native-justified-exception"
+    }
+    exception_rows = [
+        row
+        for row in registry["rows"]
+        if row.get("target_disposition") == "backend-native-justified-exception"
+    ]
+    out_of_bound = 0
+
+    for key, count in actual.items():
+        row = owners.get(key)
+        if row is None:
+            unclassified += count
+            matching_exceptions = [
+                exception
+                for exception in exception_rows
+                if key[0] in exception["exception"]["detectors"]
+            ]
+            if matching_exceptions and not any(
+                in_exception_boundary(key[2], exception)
+                for exception in matching_exceptions
+            ):
+                out_of_bound += count
+            continue
+        classified += min(count, expected[key])
+        if count != expected[key]:
+            stale += abs(count - expected[key])
+
+    for key, count in expected.items():
+        if key not in actual:
+            stale += count
+
+    return {
+        "backend_native_exceptions": len(backend_rows),
+        "classified": classified,
+        "out_of_bound": out_of_bound,
+        "stale": stale,
+        "total": sum(actual.values()),
+        "unclassified": unclassified,
+    }
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Check production platform dependencies against the versioned census."
+    )
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root")
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        default=Path("docs/architecture/platform-dependencies.json"),
+        help="census JSON path (relative paths are resolved below --root)",
+    )
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    root = args.root.resolve()
+    registry_path = args.registry
+    if not registry_path.is_absolute():
+        registry_path = root / registry_path
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        if registry.get("schema_version") != 1 or registry.get("detector_version") != 1:
+            raise ValueError("unsupported census schema or detector version")
+        result = summary(registry, scan(root, registry))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        print(f"check-platform-dependencies: {error}", file=sys.stderr)
+        return 2
+
+    if args.format == "json":
+        json.dump(result, sys.stdout, sort_keys=True)
+        sys.stdout.write("\n")
+    else:
+        print(
+            "platform dependencies: "
+            f"total={result['total']} classified={result['classified']} "
+            f"unclassified={result['unclassified']} stale={result['stale']} "
+            f"out_of_bound={result['out_of_bound']} "
+            f"backend_native_exceptions={result['backend_native_exceptions']}"
+        )
+    return 1 if result["unclassified"] or result["stale"] or result["out_of_bound"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
