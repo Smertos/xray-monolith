@@ -25,6 +25,9 @@ public:
 	virtual bool OnMouseAction(float x, float y, EUIMessages mouse_action);
 	virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action);
 	virtual bool OnKeyboardHold(int dik);
+	bool WantsTextInput() const override;
+	bool OnTextInput(LPCSTR utf8) override;
+	bool OnTextComposition(LPCSTR text, int start, int length) override;
 
 	virtual void OnFocusLost();
 	virtual void Update();
@@ -66,6 +69,9 @@ protected:
 	bool m_bInputFocus;
 	bool m_force_update;
 	bool m_read_mode;
+	xr_string m_preedit_text;
+	int m_preedit_start = 0;
+	int m_preedit_length = 0;
 
 	CUICustomEdit* m_next_focus_capturer;
 };

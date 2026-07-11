@@ -5,6 +5,7 @@
 
 #include "../../xrEngine/line_edit_control.h"
 #include "../../xrEngine/xr_input.h"
+#include "../../xrInputSystem/LegacyTextEncoding.h"
 
 CUICustomEdit::CUICustomEdit()
 {
@@ -97,6 +98,9 @@ void CUICustomEdit::SetPasswordMode(bool mode)
 
 void CUICustomEdit::OnFocusLost()
 {
+	m_preedit_text.clear();
+	m_preedit_start = 0;
+	m_preedit_length = 0;
 	inherited::OnFocusLost();
 }
 
@@ -169,6 +173,37 @@ bool CUICustomEdit::OnKeyboardHold(int dik)
 	}
 
 	ec().on_key_hold(dik);
+	return true;
+}
+
+bool CUICustomEdit::WantsTextInput() const
+{
+	return m_bInputFocus && !m_read_mode;
+}
+
+bool CUICustomEdit::OnTextInput(LPCSTR utf8)
+{
+	if (!WantsTextInput() || !utf8)
+		return false;
+	m_preedit_text.clear();
+	m_preedit_start = 0;
+	m_preedit_length = 0;
+	std::string legacy;
+	if (!xray::input::utf8_to_cp1251(utf8, legacy))
+		return true;
+	ec().insert_text(legacy.c_str());
+	return true;
+}
+
+bool CUICustomEdit::OnTextComposition(LPCSTR text, int start, int length)
+{
+	if (!WantsTextInput())
+		return false;
+	// Preedit remains UTF-8 sidecar state. It is intentionally never inserted
+	// into the legacy CP1251 edit buffer; only SDL commit events mutate text.
+	m_preedit_text = text ? text : "";
+	m_preedit_start = start;
+	m_preedit_length = length;
 	return true;
 }
 
@@ -264,6 +299,12 @@ void CUICustomEdit::Draw()
 void CUICustomEdit::Show(bool status)
 {
 	m_force_update = true;
+	if (!status)
+	{
+		m_preedit_text.clear();
+		m_preedit_start = 0;
+		m_preedit_length = 0;
+	}
 	inherited::Show(status);
 }
 

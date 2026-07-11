@@ -620,9 +620,20 @@ void CRenderDevice::message_loop()
 
 void CRenderDevice::process_platform_events()
 {
+	if (pInput)
+	{
+		pInput->BeginInputFrame();
+		m_platform->set_text_input_enabled(Device.b_is_Active && pInput->WantsTextInput());
+	}
 	m_platform->drain_events(m_platform_events);
 	for (xray::platform::PlatformEvent const& event : m_platform_events)
+	{
+		if (event.type != xray::platform::PlatformEventType::Input && pInput)
+			pInput->InputBoundary();
 		process_platform_event(event);
+	}
+	if (pInput)
+		pInput->EndInputFrame();
 }
 
 void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& event)
@@ -674,8 +685,8 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 	case xray::platform::PlatformEventType::DisplayChanged:
 		InterlockedExchange(&g_monitor_list_dirty, 1);
 		break;
-	case xray::platform::PlatformEventType::TextInput:
-		Device.imgui().InputText(event.text);
+	case xray::platform::PlatformEventType::Input:
+		if (pInput) pInput->QueuePlatformInput(event.input);
 		break;
 	}
 }

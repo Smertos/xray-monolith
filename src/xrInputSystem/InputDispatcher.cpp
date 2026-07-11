@@ -1,0 +1,176 @@
+#include "InputDispatcher.h"
+
+#include <cassert>
+#include <utility>
+
+namespace xray
+{
+namespace input
+{
+namespace
+{
+bool joins_open_segment(InputEventType type)
+{
+    return type == InputEventType::KeyPressed || type == InputEventType::KeyReleased ||
+        type == InputEventType::KeyRepeated;
+}
+} // namespace
+
+void InputDispatcher::begin_frame(bool delivery_enabled)
+{
+    assert(!m_frame_open);
+    m_input.begin_frame();
+    m_delivery_enabled = delivery_enabled;
+    m_frame_open = true;
+}
+
+void InputDispatcher::push(InputEvent event, InputSegmentCompletion completion)
+{
+    assert(m_frame_open);
+    if (joins_open_segment(event.type))
+    {
+        assert(completion == kNoInputSegmentCompletion);
+        m_open_segment.push_back(std::move(event));
+        return;
+    }
+
+    seal_open_segment();
+    Segment segment;
+    segment.events.push_back(std::move(event));
+    segment.completion = completion;
+    m_sealed_segments.push_back(std::move(segment));
+}
+
+void InputDispatcher::boundary()
+{
+    assert(m_frame_open);
+    seal_open_segment();
+}
+
+void InputDispatcher::seal_open_segment()
+{
+    if (m_open_segment.empty())
+        return;
+    Segment segment;
+    segment.events = std::move(m_open_segment);
+    m_sealed_segments.push_back(std::move(segment));
+    m_open_segment.clear();
+}
+
+void InputDispatcher::flush(InputDispatchHost& host)
+{
+    assert(m_frame_open);
+    seal_open_segment();
+    if (m_flushing)
+        return;
+
+    m_flushing = true;
+    while (!m_sealed_segments.empty())
+    {
+        std::vector<Segment> segments;
+        segments.swap(m_sealed_segments);
+        for (Segment const& segment : segments)
+        {
+            std::size_t const ordered_begin = m_input.frame().ordered_events().size();
+            std::size_t const ignored_begin = m_input.frame().ignored_events().size();
+            m_input.apply_events(segment.events);
+
+            // Legacy callbacks query CInput synchronously, so publish the
+            // complete segment state before the first callback.
+            host.callbacks->publish_keyboard_state(host.context, m_input.frame());
+
+            if (m_delivery_enabled)
+            {
+                std::size_t const ignored_end = m_input.frame().ignored_events().size();
+                for (std::size_t index = ignored_begin; index < ignored_end; ++index)
+                {
+                    InputEventType const type = m_input.frame().ignored_events()[index].type;
+                    if (type == InputEventType::TextCommitted || type == InputEventType::TextComposition)
+                        host.callbacks->report_ignored_text_input(host.context);
+                }
+
+                std::size_t const ordered_end = m_input.frame().ordered_events().size();
+                for (std::size_t index = ordered_begin; index < ordered_end; ++index)
+                {
+                    // Callbacks can seal more dispatcher work. Keep no reference
+                    // into InputFrame storage alive across that callback.
+                    InputEvent const event = m_input.frame().ordered_events()[index];
+                    dispatch_ordered_event(host, event);
+                }
+            }
+
+            if (segment.completion != kNoInputSegmentCompletion)
+                host.callbacks->segment_completed(host.context, segment.completion);
+        }
+    }
+    m_flushing = false;
+
+    if (!m_delivery_enabled)
+        m_input.discard_event_records();
+}
+
+void InputDispatcher::dispatch_ordered_event(InputDispatchHost& host, InputEvent const& event)
+{
+    LegacyKeyCode const key = legacy_key_code(event.key);
+    switch (event.type)
+    {
+    case InputEventType::KeyPressed:
+        host.callbacks->dispatch_key_pressed(host.context, key);
+        break;
+    case InputEventType::KeyReleased:
+        host.callbacks->dispatch_key_released(host.context, key);
+        break;
+    case InputEventType::KeyRepeated:
+        host.callbacks->dispatch_key_repeated(host.context, key);
+        break;
+    case InputEventType::TextCommitted:
+        host.callbacks->dispatch_text_committed(host.context, event.text);
+        break;
+    case InputEventType::TextComposition:
+        host.callbacks->dispatch_text_composition(
+            host.context, event.text, event.selection_start_codepoints, event.selection_length_codepoints);
+        break;
+    default:
+        break;
+    }
+}
+
+void InputDispatcher::end_frame(InputDispatchHost& host)
+{
+    if (!m_frame_open)
+        return;
+
+    // This seals only work that was open on entry. An event pushed without a
+    // boundary by a callback during this flush remains attributed to the next
+    // explicit boundary, after this frame's hold callbacks.
+    flush(host);
+    if (m_delivery_enabled)
+    {
+        std::vector<PhysicalKey> const held_keys = m_input.frame().held_keys();
+        for (PhysicalKey key : held_keys)
+        {
+            // A hold callback may synchronously flush FocusLost/ReleaseAll.
+            // Revalidate state before every remaining hold.
+            if (m_input.frame().is_down(key))
+                host.callbacks->dispatch_key_held(host.context, legacy_key_code(key));
+        }
+    }
+    m_frame_open = false;
+}
+
+bool InputDispatcher::wants_text_input(InputDispatchHost const& host) const
+{
+    return host.callbacks->wants_text_input(host.context);
+}
+
+bool InputDispatcher::frame_open() const
+{
+    return m_frame_open;
+}
+
+InputFrame const& InputDispatcher::frame() const
+{
+    return m_input.frame();
+}
+} // namespace input
+} // namespace xray

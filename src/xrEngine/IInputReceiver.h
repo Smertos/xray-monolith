@@ -58,6 +58,12 @@ public:
 	virtual void IR_OnKeyboardHold(int dik)
 	{
 	};
+
+	virtual void IR_OnKeyboardRepeat(int) {}
+
+	virtual bool IR_WantsTextInput() const { return false; }
+	virtual void IR_OnTextInput(LPCSTR) {}
+	virtual void IR_OnTextComposition(LPCSTR, int, int) {}
 };
 
 ENGINE_API extern float psMouseSens;

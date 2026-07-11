@@ -3203,6 +3203,7 @@ void CCC_RegisterCommands()
 
 	// Input buffer sizes
 	CMD4(CCC_Integer, "mouse_buffer_size", &MOUSEBUFFERSIZE, 64, 2048);
+	// Compatibility-only setting; SDL keyboard events are not device-buffered.
 	CMD4(CCC_Integer, "keyboard_buffer_size", &KEYBOARDBUFFERSIZE, 64, 512);
 
 	// Print warnings when using bone_position and bone_direction functions and encounter invalid bones

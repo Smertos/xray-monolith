@@ -498,10 +498,28 @@
     <ClInclude Include="GIFResource.h">
       <Filter>Render\Execution &amp; 3D\Shaders\Textures</Filter>
     </ClInclude>
+    <ClInclude Include="..\xrInputContract\InputEvent.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrInputSystem\InputEvent.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrInputSystem\InputDispatcher.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrInputSystem\InputSystem.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrInputSystem\LegacyTextEncoding.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
     <ClInclude Include="..\xrPlatformRuntime\PlatformRuntime.h">
       <Filter>Platform</Filter>
     </ClInclude>
     <ClInclude Include="..\xrPlatformRuntime\PlatformRuntimeBackend.h">
+      <Filter>Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="Platform\SdlKeyboardTranslation.h">
       <Filter>Platform</Filter>
     </ClInclude>
     <ClInclude Include="Platform\SdlPlatformRuntime.h">
@@ -526,6 +544,18 @@
     </ClCompile>
     <ClCompile Include="xr_input_xinput.cpp">
       <Filter>Interfaces\Input</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrInputSystem\InputSystem.cpp">
+      <Filter>Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrInputSystem\InputDispatcher.cpp">
+      <Filter>Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrInputSystem\LegacyTextEncoding.cpp">
+      <Filter>Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="Platform\SdlKeyboardTranslation.cpp">
+      <Filter>Platform</Filter>
     </ClCompile>
     <ClCompile Include="Platform\SdlPlatformRuntime.cpp">
       <Filter>Platform</Filter>

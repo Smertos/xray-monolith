@@ -3,11 +3,9 @@
 
 #include "xr_input.h"
 #include "IInputReceiver.h"
+#include "Platform/SdlKeyboardTranslation.h"
 //#include "../include/editor/ide.hpp"
 
-#ifndef _EDITOR
-# include "xr_input_xinput.h"
-#endif
 CInput* pInput = NULL;
 IInputReceiver dummyController;
 
@@ -20,12 +18,11 @@ float stop_vibration_time = flt_max;
 
 // demonized: configurable buffer sizes for mouse and kb
 int MOUSEBUFFERSIZE = 1024;
+// Compatibility-only console setting. SDL keyboard input has no DirectInput
+// device buffer; the platform census owns eventual command removal.
 int KEYBOARDBUFFERSIZE = 128;
 
-#define _KEYDOWN(name,key) ( name[key] & 0x80 )
-
 static bool g_exclusive = false;
-extern u32 g_screenmode;
 
 static void on_error_dialog(bool before)
 {
@@ -45,15 +42,28 @@ static void on_error_dialog(bool before)
 	pInput->acquire(true);
 }
 
+xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks = {
+	&CInput::publish_keyboard_state_callback,
+	&CInput::dispatch_key_pressed_callback,
+	&CInput::dispatch_key_released_callback,
+	&CInput::dispatch_key_repeated_callback,
+	&CInput::dispatch_key_held_callback,
+	&CInput::dispatch_text_committed_callback,
+	&CInput::dispatch_text_composition_callback,
+	&CInput::report_ignored_text_input_callback,
+	&CInput::segment_completed_callback,
+	&CInput::wants_text_input_callback,
+};
+
 CInput::CInput(BOOL bExclusive, int deviceForInit)
 {
+	m_keyboard_dispatch_host = { this, &s_keyboard_dispatch_callbacks };
 	g_exclusive = !!bExclusive;
 
 	Log("Starting INPUT device...");
 
 	pDI = NULL;
 	pMouse = NULL;
-	pKeyboard = NULL;
 
 	//=====================Mouse
 	mouse_property.mouse_dt = 25;
@@ -70,18 +80,8 @@ CInput::CInput(BOOL bExclusive, int deviceForInit)
 	if (!pDI)
 		CHK_DX(DirectInput8Create(GetModuleHandle(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8, (void**)&pDI, NULL));
 
-	//. u32 kb_input_flags = ((bExclusive)?DISCL_EXCLUSIVE:DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND;
-	u32 kb_input_flags = ((bExclusive) ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND;
-
 	//. u32 mouse_input_flags = ((bExclusive)?DISCL_EXCLUSIVE:DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY,
 	u32 mouse_input_flags = ((bExclusive) ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY;
-
-	// KEYBOARD
-	if (deviceForInit & keyboard_device_key)
-		CHK_DX(CreateInputDevice(
-		&pKeyboard, GUID_SysKeyboard, &c_dfDIKeyboard,
-		kb_input_flags,
-		KEYBOARDBUFFERSIZE));
 
 	// MOUSE
 	if (deviceForInit & mouse_device_key)
@@ -113,12 +113,6 @@ CInput::~CInput(void)
 	{
 		pMouse->Unacquire();
 		_RELEASE(pMouse);
-	}
-
-	if (pKeyboard)
-	{
-		pKeyboard->Unacquire();
-		_RELEASE(pKeyboard);
 	}
 
 	_SHOW_REF("Input: ", pDI);
@@ -171,7 +165,6 @@ HRESULT CInput::CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice,
 void CInput::SetAllAcquire(BOOL bAcquire)
 {
 	if (pMouse) bAcquire ? pMouse->Acquire() : pMouse->Unacquire();
-	if (pKeyboard) bAcquire ? pKeyboard->Acquire() : pKeyboard->Unacquire();
 }
 
 void CInput::SetMouseAcquire(BOOL bAcquire)
@@ -181,136 +174,181 @@ void CInput::SetMouseAcquire(BOOL bAcquire)
 
 void CInput::SetKBDAcquire(BOOL bAcquire)
 {
-	if (pKeyboard) bAcquire ? pKeyboard->Acquire() : pKeyboard->Unacquire();
+	// Source compatibility only; SDL owns the active keyboard backend.
+	(void)bAcquire;
 }
 
 //-----------------------------------------------------------------------
-BOOL b_altF4 = FALSE;
 
-void CInput::KeyUpdate()
+void CInput::publish_keyboard_state_callback(void* context, xray::input::InputFrame const& frame)
 {
-	if (b_altF4) return;
+	CInput* input = static_cast<CInput*>(context);
+	ZeroMemory(input->KBState, sizeof(input->KBState));
+	for (xray::input::PhysicalKey key : frame.held_keys())
+		input->KBState[xray::input::legacy_key_code(key)] = TRUE;
+}
 
-	HRESULT hr;
-	DWORD dwElements = KEYBOARDBUFFERSIZE;
-	auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(KEYBOARDBUFFERSIZE);
-	DWORD key = 0;
+void CInput::dispatch_key_pressed_callback(void* context, xray::input::LegacyKeyCode key)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnKeyboardPress(key);
+}
 
-	VERIFY(pKeyboard);
+void CInput::dispatch_key_released_callback(void* context, xray::input::LegacyKeyCode key)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnKeyboardRelease(key);
+}
 
-	hr = pKeyboard->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), &od[0], &dwElements, 0);
-	if ((hr == DIERR_INPUTLOST) || (hr == DIERR_NOTACQUIRED))
+void CInput::dispatch_key_repeated_callback(void* context, xray::input::LegacyKeyCode key)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnKeyboardRepeat(key);
+}
+
+void CInput::dispatch_key_held_callback(void* context, xray::input::LegacyKeyCode key)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnKeyboardHold(key);
+}
+
+void CInput::dispatch_text_committed_callback(void* context, std::string const& text)
+{
+	// Pin one receiver across the ownership check and delivery. A callback may
+	// mutate the receiver stack, but it cannot retarget this commit midway.
+	IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR();
+	if (receiver && receiver->IR_WantsTextInput())
+		receiver->IR_OnTextInput(text.c_str());
+}
+
+void CInput::dispatch_text_composition_callback(
+	void* context, std::string const& text, std::int32_t selection_start_codepoints,
+	std::int32_t selection_length_codepoints)
+{
+	IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR();
+	if (receiver && receiver->IR_WantsTextInput())
+		receiver->IR_OnTextComposition(
+			text.c_str(), selection_start_codepoints, selection_length_codepoints);
+}
+
+void CInput::report_ignored_text_input_callback(void*)
+{
+	Msg("! Ignoring SDL text input while the application is unfocused");
+}
+
+bool CInput::wants_text_input_callback(void* context)
+{
+	IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR();
+	return receiver && receiver->IR_WantsTextInput();
+}
+
+xray::input::InputSegmentCompletion CInput::queue_lifecycle_action(LifecycleAction action)
+{
+	xray::input::InputSegmentCompletion const completion = m_next_lifecycle_completion++;
+	if (m_next_lifecycle_completion == xray::input::kNoInputSegmentCompletion)
+		++m_next_lifecycle_completion;
+	m_pending_lifecycle_actions.push_back({ completion, action });
+	return completion;
+}
+
+void CInput::segment_completed_callback(
+	void* context, xray::input::InputSegmentCompletion completion)
+{
+	static_cast<CInput*>(context)->complete_lifecycle_action(completion);
+}
+
+void CInput::complete_lifecycle_action(xray::input::InputSegmentCompletion completion)
+{
+	VERIFY(!m_pending_lifecycle_actions.empty());
+	if (m_pending_lifecycle_actions.empty())
+		return;
+	VERIFY(m_pending_lifecycle_actions.front().completion == completion);
+	if (m_pending_lifecycle_actions.front().completion != completion)
+		return;
+
+	LifecycleAction const action = m_pending_lifecycle_actions.front().action;
+	m_pending_lifecycle_actions.pop_front();
+
+	// Pop before invoking engine callbacks: they may queue and synchronously
+	// drain another lifecycle segment through this same completion path.
+	IInputReceiver* receiver = CurrentIR();
+	switch (action)
 	{
-		hr = pKeyboard->Acquire();
-		if (hr != S_OK)
-			return;
-
-		hr = pKeyboard->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), &od[0], &dwElements, 0);
-		if (hr != S_OK)
-			return;
+	case LifecycleAction::Activate:
+		if (receiver)
+			receiver->IR_OnActivate();
+		SetAllAcquire(true);
+		clear_legacy_mouse_state();
+		break;
+	case LifecycleAction::Deactivate:
+		if (receiver)
+			receiver->IR_OnDeactivate();
+		SetAllAcquire(false);
+		clear_legacy_mouse_state();
+		break;
+	case LifecycleAction::DeactivateSoft:
+		if (receiver)
+			receiver->IR_OnDeactivate();
+		clear_legacy_mouse_state();
+		break;
 	}
+}
 
-	bool b_dik_pause_was_pressed = false;
-	for (u32 idx = 0; idx < dwElements; idx++)
-	{
-		if (od[idx].dwOfs == DIK_PAUSE)
-		{
-			if (od[idx].dwData & 0x80)
-				b_dik_pause_was_pressed = true;
+void CInput::clear_legacy_mouse_state()
+{
+	ZeroMemory(mouseState, sizeof(mouseState));
+	ZeroMemory(timeStamp, sizeof(timeStamp));
+	ZeroMemory(timeSave, sizeof(timeSave));
+	ZeroMemory(offs, sizeof(offs));
+}
 
-			if (b_dik_pause_was_pressed && !(od[idx].dwData & 0x80))
-			{
-				od[idx].uAppData = 666;
-				continue; //skip one-frame pause key on-off switch
-			}
-		}
-		KBState[od[idx].dwOfs] = od[idx].dwData & 0x80;
-	}
+void CInput::QueuePlatformInput(xray::input::InputEvent const& event)
+{
+	m_keyboard_dispatcher.push(event);
+}
 
+void CInput::InputFocusLost()
+{
+	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_lost());
+}
+
+void CInput::InputReleaseAll()
+{
+	m_keyboard_dispatcher.push(xray::input::InputEvent::release_all());
+}
+
+void CInput::InputBoundary()
+{
+	m_keyboard_dispatcher.boundary();
+}
+
+void CInput::InputFocusGained()
+{
+	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_gained());
+}
+
+void CInput::BeginInputFrame()
+{
 #ifndef _EDITOR
-	bool b_alt_tab = false;
-
-	if (!b_altF4 && KBState[DIK_F4] && (KBState[DIK_RMENU] || KBState[DIK_LMENU]))
-	{
-		b_altF4 = TRUE;
-		Engine.Event.Defer("KERNEL:disconnect");
-		Engine.Event.Defer("KERNEL:quit");
-	}
-
-
+	m_keyboard_dispatcher.begin_frame(Device.dwPrecacheFrame == 0);
+#else
+	m_keyboard_dispatcher.begin_frame(true);
 #endif
-	if (b_altF4) return;
+}
 
-#ifndef _EDITOR
-	if (Device.dwPrecacheFrame == 0)
-#endif
-	{
-		for (u32 i = 0; i < dwElements; i++)
-		{
-			if (od[i].uAppData == 666) //ignored action
-				continue;
+void CInput::FlushInputBoundary()
+{
+	m_keyboard_dispatcher.flush(m_keyboard_dispatch_host);
+}
 
-			key = od[i].dwOfs;
-			if (od[i].dwData & 0x80)
-				cbStack.back()->IR_OnKeyboardPress(key);
-			else
-			{
-				cbStack.back()->IR_OnKeyboardRelease(key);
-#ifndef _EDITOR
-				if (key == DIK_TAB && (iGetAsyncKeyState(DIK_RMENU) || iGetAsyncKeyState(DIK_LMENU)))
-					b_alt_tab = true;
-#endif
-			}
-		}
+void CInput::EndInputFrame()
+{
+	m_keyboard_dispatcher.end_frame(m_keyboard_dispatch_host);
+}
 
-		for (u32 i = 0; i < COUNT_KB_BUTTONS; i++)
-			if (KBState[i])
-				cbStack.back()->IR_OnKeyboardHold(i);
-	}
-
-#ifndef _EDITOR
-	if (b_alt_tab) {
-		BOOL fullscreen = (g_screenmode == 2);
-		if (fullscreen)
-			SendMessage(Device.m_hWnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
-	}
-#endif
-	/*
-	#ifndef _EDITOR
-	//update xinput if exist
-	for( DWORD iUserIndex=0; iUserIndex<DXUT_MAX_CONTROLLERS; iUserIndex++ )
-	{
-	DXUTGetGamepadState( iUserIndex, &g_GamePads[iUserIndex], true, false );
-
-	if( !g_GamePads[iUserIndex].bConnected )
-	continue; // unplugged?
-
-	bool new_b, old_b;
-	new_b = !!(g_GamePads[iUserIndex].wPressedButtons & XINPUT_GAMEPAD_A);
-	old_b = !!(g_GamePads[iUserIndex].wLastButtons & XINPUT_GAMEPAD_A);
-
-	if(new_b != old_b)
-	{
-	if(old_b)
-	cbStack.back()->IR_OnMousePress(0);
-	else
-	cbStack.back()->IR_OnMouseRelease(0);
-	}
-	int dx,dy;
-	dx = iFloor(g_GamePads[iUserIndex].fThumbRX*6);
-	dy = iFloor(g_GamePads[iUserIndex].fThumbRY*6);
-	if(dx || dy)
-	cbStack.back()->IR_OnMouseMove ( dx, dy );
-	}
-
-	if(Device.fTimeGlobal > stop_vibration_time)
-	{
-	stop_vibration_time = flt_max;
-	set_vibration (0, 0);
-	}
-	//xinput
-	#endif
-	*/
+bool CInput::WantsTextInput() const
+{
+	return m_keyboard_dispatcher.wants_text_input(m_keyboard_dispatch_host);
 }
 
 void CInput::resetMouseState()
@@ -322,90 +360,13 @@ void CInput::resetMouseState()
 
 bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 {
-	DIPROPSTRING keyname;
-	keyname.diph.dwSize = sizeof(DIPROPSTRING);
-	keyname.diph.dwHeaderSize = sizeof(DIPROPHEADER);
-	keyname.diph.dwObj = static_cast<DWORD>(dik);
-	keyname.diph.dwHow = DIPH_BYOFFSET;
-	HRESULT hr = pKeyboard->GetProperty(DIPROP_KEYNAME, &keyname.diph);
-	if (FAILED(hr))
+	if (dest_sz <= 0)
 		return false;
-
-	const wchar_t* wct = keyname.wsz;
-	if (0 == wcslen(wct))
-		return false;
-
-	int cnt = WideCharToMultiByte(CP_ACP, 0, keyname.wsz, -1, dest_str, dest_sz, NULL, NULL);
-	if (cnt == -1)
-	{
-		Msg("! cant convert dik_name for dik[%d], prop=[%S]", dik, keyname.wsz);
-		return false;
-	}
-	return (cnt != -1);
-}
-
-bool CInput::dik_to_text(int dik, bool shift, bool caps, bool ctrl, bool alt, bool altgr, LPSTR dest, int dest_sz)
-{
-	if (!dest || dest_sz <= 1)
-		return false;
-
-	dest[0] = 0;
-
-	const UINT scan = static_cast<UINT>(dik);
-	const HKL hkl = GetKeyboardLayout(0);
-
-	// Convert scan code -> virtual key according to current layout
-	const UINT vk = MapVirtualKeyEx(scan, MAPVK_VSC_TO_VK_EX, hkl);
-	if (vk == 0)
-		return false;
-
-	BYTE ks[256] = {};
-	if (shift) ks[VK_SHIFT] = 0x80;
-	if (ctrl)  ks[VK_CONTROL] = 0x80;
-	if (alt)   ks[VK_MENU] = 0x80;
-	if (caps)  ks[VK_CAPITAL] = 0x01;
-
-	// AltGr (usually Right Alt) on Windows behaves like Ctrl+Alt
-	if (altgr)
-	{
-		ks[VK_CONTROL] = 0x80;
-		ks[VK_MENU] = 0x80;
-	}
-    
-	wchar_t wbuf[8] = {};
-	const int rc = ToUnicodeEx(vk, scan, ks, wbuf, (int)std::size(wbuf), 0, hkl);
-
-	if (rc <= 0)
-	{
-		// Dead key: clear keyboard state in ToUnicodeEx internal buffer
-		if (rc == -1)
-		{
-			BYTE ks0[256] = {};
-			wchar_t dummy[8] = {};
-			ToUnicodeEx(vk, scan, ks0, dummy, (int)std::size(dummy), 0, hkl);
-		}
-		return false;
-	}
-
-	// Filter control chars
-	if (wbuf[0] < 0x20)
-		return false;
-
-	// Convert produced Unicode to CP1251
-	BOOL usedDefault = FALSE;
-	const int mb = WideCharToMultiByte(1251, WC_NO_BEST_FIT_CHARS, wbuf, rc, dest, dest_sz - 1, "?", &usedDefault);
-	if (mb <= 0)
-		return false;
-
-	// Null-terminate
-	dest[mb] = 0;
-
-	// If UI cannot represent it in CP1251, prevent cyrillic output
-	// Return true to insert '?'
-	if (usedDefault)
-		return false;
-
-	return true;
+	bool const found = xray::platform::detail::stable_sdl_key_name(
+		static_cast<xray::input::LegacyKeyCode>(dik), dest_str, static_cast<std::size_t>(dest_sz));
+	if (!found)
+		Msg("~ No exact SDL physical name for legacy DIK 0x%02x; keeping persisted key name", dik);
+	return found;
 }
 
 #define MOUSE_1 (0xED + 100)
@@ -642,7 +603,6 @@ void CInput::iCapture(IInputReceiver* p)
 {
 	VERIFY(p);
 	if (pMouse) MouseUpdate();
-	if (pKeyboard) KeyUpdate();
 
 	// change focus
 	if (!cbStack.empty())
@@ -682,47 +642,47 @@ void CInput::iRelease(IInputReceiver* p)
 
 void CInput::OnAppActivate(void)
 {
-	if (CurrentIR())
-		CurrentIR()->IR_OnActivate();
-
-	SetAllAcquire(true);
-	ZeroMemory(mouseState, sizeof(mouseState));
-	ZeroMemory(KBState, sizeof(KBState));
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeStamp));
-	ZeroMemory(offs, sizeof(offs));
+	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	if (local_frame)
+		BeginInputFrame();
+	xray::input::InputSegmentCompletion const completion =
+		queue_lifecycle_action(LifecycleAction::Activate);
+	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_gained(), completion);
+	FlushInputBoundary();
+	if (local_frame)
+		EndInputFrame();
 }
 
 void CInput::OnAppDeactivate(void)
 {
-	if (CurrentIR())
-		CurrentIR()->IR_OnDeactivate();
-
-	SetAllAcquire(false);
-	ZeroMemory(mouseState, sizeof(mouseState));
-	ZeroMemory(KBState, sizeof(KBState));
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeStamp));
-	ZeroMemory(offs, sizeof(offs));
+	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	if (local_frame)
+		BeginInputFrame();
+	xray::input::InputSegmentCompletion const completion =
+		queue_lifecycle_action(LifecycleAction::Deactivate);
+	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_lost(), completion);
+	FlushInputBoundary();
+	if (local_frame)
+		EndInputFrame();
 }
 
 void CInput::DeactivateSoft()
 {
-	if (CurrentIR())
-		CurrentIR()->IR_OnDeactivate();
-
-	ZeroMemory(mouseState, sizeof(mouseState));
-	ZeroMemory(KBState, sizeof(KBState));
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeStamp));
-	ZeroMemory(offs, sizeof(offs));
+	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	if (local_frame)
+		BeginInputFrame();
+	xray::input::InputSegmentCompletion const completion =
+		queue_lifecycle_action(LifecycleAction::DeactivateSoft);
+	m_keyboard_dispatcher.push(xray::input::InputEvent::release_all(), completion);
+	FlushInputBoundary();
+	if (local_frame)
+		EndInputFrame();
 }
 
 void CInput::OnFrame(void)
 {
 	RDEVICE.Statistic->Input.Begin();
 	dwCurTime = RDEVICE.TimerAsync_MMT();
-	if (pKeyboard) KeyUpdate();
 	if (pMouse) MouseUpdate();
 	RDEVICE.Statistic->Input.End();
 }
@@ -737,21 +697,11 @@ IInputReceiver* CInput::CurrentIR()
 
 void CInput::unacquire()
 {
-	pKeyboard->Unacquire();
-	pMouse->Unacquire();
+	if (pMouse) pMouse->Unacquire();
 }
 
 void CInput::acquire(const bool& exclusive)
 {
-	pKeyboard->SetCooperativeLevel(
-#ifdef INGAME_EDITOR
-        Device.editor() ? Device.editor()->main_handle() :
-#endif // #ifdef INGAME_EDITOR
-		RDEVICE.m_hWnd,
-		(exclusive ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND
-	);
-	pKeyboard->Acquire();
-
 	pMouse->SetCooperativeLevel(
 #ifdef INGAME_EDITOR
         Device.editor() ? Device.editor()->main_handle() :

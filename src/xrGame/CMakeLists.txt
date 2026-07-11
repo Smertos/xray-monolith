@@ -28,6 +28,8 @@ target_include_directories(xrGame
 )
 
 target_link_libraries(xrGame
+    PRIVATE
+        xrInputSystem
     PUBLIC
         crypto
         CxImage

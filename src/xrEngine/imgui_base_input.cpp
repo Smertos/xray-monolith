@@ -227,23 +227,24 @@ namespace xr_imgui
         ImGui_UpdateKeyboardCodePage(keyboard_code_page);
     }
 
-    void ide::InputChar(WPARAM param)
+    bool ide::IR_WantsTextInput() const
     {
-        ImGuiIO& io = ImGui::GetIO();
-        if (!io.WantTextInput) return;
-
-        wchar_t wch = 0;
-        ::MultiByteToWideChar(keyboard_code_page, MB_PRECOMPOSED, (char*)&param, 1, &wch, 1);
-        io.AddInputCharacter(wch);
+		return ImGui::GetIO().WantTextInput;
     }
 
-    void ide::InputText(const char* text)
+    void ide::IR_OnTextInput(LPCSTR text)
     {
         ImGuiIO& io = ImGui::GetIO();
         if (!io.WantTextInput || !text) return;
 
         io.AddInputCharactersUTF8(text);
     }
+
+	void ide::IR_OnTextComposition(LPCSTR, int, int)
+	{
+		// Dear ImGui has no preedit transport in this backend. Keep composition
+		// separate and wait for SDL's committed UTF-8 event.
+	}
 
     void ide::EnableInput(bool bInput)
     {

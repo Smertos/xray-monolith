@@ -1,7 +1,6 @@
 #include "xrPlatformRuntime/PlatformRuntime.h"
 #include "xrPlatformRuntime/PlatformRuntimeBackend.h"
 
-#include <algorithm>
 #include <cstdlib>
 #include <deque>
 #include <iostream>
@@ -24,6 +23,7 @@ public:
     bool sparse_events_after_first = false;
     std::size_t polled_event_count = 0;
     mutable std::size_t observation_count = 0;
+    std::vector<bool> text_input_requests;
 
     bool create_main_window(const WindowCreateDesc&, WindowObservedState& observed) override
     {
@@ -64,6 +64,11 @@ public:
 
     bool set_cursor_mode(CursorMode) override { return true; }
     bool set_cursor_visible(bool) override { return true; }
+    bool set_text_input_enabled(bool enabled) override
+    {
+        text_input_requests.push_back(enabled);
+        return true;
+    }
     void activate_window() override {}
 
 };
@@ -319,7 +324,7 @@ void request_observation_does_not_overtake_queued_raw_events()
     }
 }
 
-void drain_resets_sparse_raw_events_and_terminates_text()
+void drain_resets_sparse_raw_events_without_leaking_input_payloads()
 {
     auto backend = std::make_unique<DeterministicBackend>();
     auto* backend_view = backend.get();
@@ -331,24 +336,155 @@ void drain_resets_sparse_raw_events_and_terminates_text()
     if (!runtime->create_main_window({ "test", 640, 480, false }))
         fail("window creation unexpectedly failed");
 
-    detail::RawPlatformEvent text_event = {};
-    text_event.type = PlatformEventType::TextInput;
-    std::fill(text_event.text, text_event.text + sizeof(text_event.text), 'x');
-    backend_view->queued_events.push_back(text_event);
+    detail::RawPlatformEvent input_event = {};
+    input_event.type = PlatformEventType::Input;
+    input_event.input = xray::input::InputEvent::text_committed(std::string(96, 'x'));
+    backend_view->queued_events.push_back(input_event);
     backend_view->queued_events.push_back({ PlatformEventType::None });
     backend_view->queued_events.push_back({ PlatformEventType::QuitRequested });
 
     std::vector<PlatformEvent> events;
     runtime->drain_events(events);
-    if (events.size() != 2 || events[0].type != PlatformEventType::TextInput ||
+    if (events.size() != 2 || events[0].type != PlatformEventType::Input ||
         events[1].type != PlatformEventType::QuitRequested)
     {
         fail("sentinel filtering changed event order");
     }
-    if (events[0].text[sizeof(events[0].text) - 1] != '\0')
-        fail("text event was not NUL-terminated");
-    if (events[1].text[0] != '\0')
-        fail("raw text leaked into the next sparse event");
+    if (events[0].input.type != xray::input::InputEventType::TextCommitted ||
+        events[0].input.text != std::string(96, 'x'))
+    {
+        fail("owned text input was truncated or changed during sparse polling");
+    }
+    if (events[1].input.type != xray::input::InputEventType::KeyPressed ||
+        events[1].input.key != xray::input::PhysicalKey::Unknown ||
+        !events[1].input.text.empty())
+    {
+        fail("raw input payload leaked into the next sparse platform event");
+    }
+}
+
+void drain_preserves_mixed_neutral_input_fifo_and_owned_text()
+{
+    auto backend = std::make_unique<DeterministicBackend>();
+    auto* backend_view = backend.get();
+    backend->initial_state.logical_size = { 640, 480 };
+    backend->initial_state.pixel_size = { 640, 480 };
+
+    auto runtime = detail::make_platform_runtime(std::move(backend));
+    if (!runtime->create_main_window({ "test", 640, 480, false }))
+        fail("window creation unexpectedly failed");
+
+    std::string long_text(80, 'x');
+    detail::RawPlatformEvent key_down = {};
+    key_down.type = PlatformEventType::Input;
+    key_down.input = xray::input::InputEvent::key_pressed(xray::input::PhysicalKey::A);
+    detail::RawPlatformEvent text_commit = {};
+    text_commit.type = PlatformEventType::Input;
+    text_commit.input = xray::input::InputEvent::text_committed(long_text);
+    detail::RawPlatformEvent composition = {};
+    composition.type = PlatformEventType::Input;
+    composition.input = xray::input::InputEvent::text_composition("composition", 2, 4);
+    detail::RawPlatformEvent key_repeat = {};
+    key_repeat.type = PlatformEventType::Input;
+    key_repeat.input = xray::input::InputEvent::key_repeated(xray::input::PhysicalKey::A);
+    detail::RawPlatformEvent key_up = {};
+    key_up.type = PlatformEventType::Input;
+    key_up.input = xray::input::InputEvent::key_released(xray::input::PhysicalKey::A);
+
+    backend_view->queued_events.push_back(key_down);
+    backend_view->queued_events.push_back(text_commit);
+    backend_view->queued_events.push_back(composition);
+    backend_view->queued_events.push_back(key_repeat);
+    backend_view->queued_events.push_back(key_up);
+    long_text.assign("mutated after enqueue");
+
+    std::vector<PlatformEvent> events;
+    runtime->drain_events(events);
+    if (events.size() != 5)
+        fail("mixed neutral input drain changed the event count");
+    if (events[0].input.type != xray::input::InputEventType::KeyPressed ||
+        events[1].input.type != xray::input::InputEventType::TextCommitted ||
+        events[2].input.type != xray::input::InputEventType::TextComposition ||
+        events[3].input.type != xray::input::InputEventType::KeyRepeated ||
+        events[4].input.type != xray::input::InputEventType::KeyReleased)
+    {
+        fail("mixed neutral input drain changed SDL FIFO order");
+    }
+    if (events[1].input.text != std::string(80, 'x'))
+        fail("neutral text commit was truncated or did not own its payload");
+    if (events[2].input.text != "composition" ||
+        events[2].input.selection_start_codepoints != 2 ||
+        events[2].input.selection_length_codepoints != 4)
+    {
+        fail("neutral composition payload or selection range changed in transit");
+    }
+}
+
+void text_input_session_is_focus_gated_and_focus_loss_stops_it()
+{
+    auto backend = std::make_unique<DeterministicBackend>();
+    auto* backend_view = backend.get();
+    backend->initial_state.logical_size = { 640, 480 };
+    backend->initial_state.pixel_size = { 640, 480 };
+    backend->initial_state.focused = false;
+
+    auto runtime = detail::make_platform_runtime(std::move(backend));
+    if (!runtime->create_main_window({ "test", 640, 480, false }))
+        fail("window creation unexpectedly failed");
+
+    if (!runtime->set_text_input_enabled(true) ||
+        backend_view->text_input_requests != std::vector<bool>{ false })
+    {
+        fail("unfocused text request was not forwarded as an explicit disable");
+    }
+
+    WindowObservedState focused = backend_view->initial_state;
+    focused.focused = true;
+    backend_view->queued_events.push_back({
+        PlatformEventType::FocusGained,
+        detail::WindowObservationField::Focused,
+        focused,
+    });
+    std::vector<PlatformEvent> events;
+    runtime->drain_events(events);
+    if (backend_view->text_input_requests != std::vector<bool>{ false })
+        fail("focus gain automatically enabled text input without a current owner request");
+
+    if (!runtime->set_text_input_enabled(true) ||
+        backend_view->text_input_requests != std::vector<bool>({ false, true }))
+    {
+        fail("focused text owner could not enable the platform text-input session");
+    }
+
+    WindowObservedState unfocused = focused;
+    unfocused.focused = false;
+    backend_view->queued_events.push_back({
+        PlatformEventType::FocusLost,
+        detail::WindowObservationField::Focused,
+        unfocused,
+    });
+    runtime->drain_events(events);
+    if (backend_view->text_input_requests != std::vector<bool>({ false, true, false }))
+        fail("focus loss did not stop the active platform text-input session");
+}
+
+void null_backend_operations_fail_safely()
+{
+    auto runtime = detail::make_platform_runtime(nullptr);
+    if (runtime->create_main_window({ "test", 640, 480, false }))
+        fail("null backend unexpectedly created a window");
+    if (runtime->request_window({}))
+        fail("null backend unexpectedly accepted a window request");
+    if (runtime->set_text_input_enabled(true) ||
+        runtime->set_cursor_mode(CursorMode::Normal) || runtime->set_cursor_visible(true))
+    {
+        fail("null backend unexpectedly accepted a platform operation");
+    }
+    std::vector<PlatformEvent> events = { { PlatformEventType::QuitRequested } };
+    runtime->drain_events(events);
+    if (!events.empty())
+        fail("null backend drain retained stale caller events");
+    runtime->activate_window();
 }
 } // namespace
 
@@ -359,6 +495,9 @@ int main()
     failed_request_retains_intent_without_forging_observation();
     request_refreshes_observed_mode_without_emitting_an_event();
     request_observation_does_not_overtake_queued_raw_events();
-    drain_resets_sparse_raw_events_and_terminates_text();
+    drain_resets_sparse_raw_events_without_leaking_input_payloads();
+    drain_preserves_mixed_neutral_input_fifo_and_owned_text();
+    text_input_session_is_focus_gated_and_focus_loss_stops_it();
+    null_backend_operations_fail_safely();
     return EXIT_SUCCESS;
 }

@@ -403,6 +403,21 @@ void CMainMenu::IR_OnKeyboardHold(int dik)
 	CDialogHolder::IR_UIOnKeyboardHold(dik);
 };
 
+bool CMainMenu::IR_WantsTextInput() const
+{
+	return const_cast<CMainMenu*>(this)->IsActive() && IR_UIWantsTextInput();
+}
+
+void CMainMenu::IR_OnTextInput(LPCSTR utf8)
+{
+	if (IsActive()) IR_UIOnTextInput(utf8);
+}
+
+void CMainMenu::IR_OnTextComposition(LPCSTR text, int start, int length)
+{
+	if (IsActive()) IR_UIOnTextComposition(text, start, length);
+}
+
 void CMainMenu::IR_OnMouseWheel(int direction)
 {
 	if (!IsActive()) return;

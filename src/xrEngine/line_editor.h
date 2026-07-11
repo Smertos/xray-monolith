@@ -27,6 +27,10 @@ namespace text_editor
 		virtual void IR_OnKeyboardPress(int dik);
 		virtual void IR_OnKeyboardHold(int dik);
 		virtual void IR_OnKeyboardRelease(int dik);
+		void IR_OnKeyboardRepeat(int dik) override;
+		bool IR_WantsTextInput() const override { return true; }
+		void IR_OnTextInput(LPCSTR utf8) override;
+		void IR_OnTextComposition(LPCSTR, int, int) override {}
 
 	private:
 		line_edit_control m_control;

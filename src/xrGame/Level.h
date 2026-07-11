@@ -281,6 +281,9 @@ public:
 	virtual void IR_OnKeyboardPress(int btn);
 	virtual void IR_OnKeyboardRelease(int btn);
 	virtual void IR_OnKeyboardHold(int btn);
+	bool IR_WantsTextInput() const override;
+	void IR_OnTextInput(LPCSTR utf8) override;
+	void IR_OnTextComposition(LPCSTR text, int start, int length) override;
 	virtual void IR_OnMousePress(int btn);
 	virtual void IR_OnMouseRelease(int btn);
 	virtual void IR_OnMouseHold(int btn);

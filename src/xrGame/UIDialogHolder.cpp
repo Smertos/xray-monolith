@@ -375,6 +375,24 @@ bool CDialogHolder::IR_UIOnKeyboardHold(int dik)
 	return true;
 }
 
+bool CDialogHolder::IR_UIWantsTextInput() const
+{
+	CUIDialogWnd* receiver = const_cast<CDialogHolder*>(this)->TopInputReceiver();
+	return receiver && receiver->IR_process() && receiver->WantsTextInput();
+}
+
+bool CDialogHolder::IR_UIOnTextInput(LPCSTR utf8)
+{
+	CUIDialogWnd* receiver = TopInputReceiver();
+	return receiver && receiver->IR_process() && receiver->OnTextInput(utf8);
+}
+
+bool CDialogHolder::IR_UIOnTextComposition(LPCSTR text, int start, int length)
+{
+	CUIDialogWnd* receiver = TopInputReceiver();
+	return receiver && receiver->IR_process() && receiver->OnTextComposition(text, start, length);
+}
+
 bool CDialogHolder::IR_UIOnMouseWheel(int direction)
 {
 	CUIDialogWnd* TIR = TopInputReceiver();

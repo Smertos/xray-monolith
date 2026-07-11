@@ -117,9 +117,7 @@ namespace text_editor
 		void xr_stdcall delete_word_forward();
 		void xr_stdcall SwitchKL();
 
-		void assign_char_pairs(init_mode mode);
 		void create_key_state(u32 const dik, key_state state);
-		void create_char_pair(u32 const dik, char c, char c_shift, bool translate = false);
 
 		void clear_inserted();
 		bool empty_inserted();
@@ -146,6 +144,7 @@ namespace text_editor
 		enum { MIN_BUF_SIZE = 8, MAX_BUF_SIZE = 4096 };
 
 		int m_buffer_size;
+		init_mode m_mode;
 
 		int m_cur_pos;
 		int m_select_start;

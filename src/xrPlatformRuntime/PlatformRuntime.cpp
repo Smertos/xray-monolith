@@ -72,17 +72,27 @@ void PlatformRuntime::drain_events(std::vector<PlatformEvent>& events)
         if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::DisplayScale))
             observed.display_scale = raw_event.observed.display_scale;
         if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Focused))
+        {
             observed.focused = raw_event.observed.focused;
+            if (!observed.focused)
+                m_backend->set_text_input_enabled(false);
+        }
         if (detail::contains(raw_event.changed_fields, detail::WindowObservationField::Minimized))
             observed.minimized = raw_event.observed.minimized;
 
         PlatformEvent event = {};
         event.type = raw_event.type;
         event.window = m_window_state;
-        std::copy(raw_event.text, raw_event.text + sizeof(raw_event.text), event.text);
-        event.text[sizeof(event.text) - 1] = '\0';
+        event.input = raw_event.input;
         events.push_back(event);
     }
+}
+
+bool PlatformRuntime::set_text_input_enabled(bool enabled)
+{
+    if (!m_backend)
+        return false;
+    return m_backend->set_text_input_enabled(enabled && m_window_state.observed.focused);
 }
 
 bool PlatformRuntime::set_cursor_mode(CursorMode mode)

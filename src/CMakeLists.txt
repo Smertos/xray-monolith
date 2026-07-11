@@ -1,3 +1,5 @@
+add_subdirectory(xrInputContract)
+add_subdirectory(xrInputSystem)
 add_subdirectory(xrPlatformRuntime)
 add_subdirectory(Layers)
 add_subdirectory("3rd party/giflib")

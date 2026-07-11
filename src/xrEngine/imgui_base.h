@@ -60,14 +60,15 @@ namespace xr_imgui
 
         void IR_OnKeyboardPress(int key) final;
         void IR_OnKeyboardRelease(int key) final;
+		bool IR_WantsTextInput() const override;
+		void IR_OnTextInput(LPCSTR text) override;
+		void IR_OnTextComposition(LPCSTR text, int start, int length) override;
 
         // ImGui handles hold state on its own
         void IR_OnMouseHold(int key) final {};
         void IR_OnKeyboardHold(int key) final {};
 
-        void InputChar(WPARAM param);
-        void InputText(const char* text);
-        void UpdateInputLang();
+		void UpdateInputLang();
 
         ImFont* GetFont(LPCSTR name);
         ImFontConfig LoadImGuiFontConfig(string_path path, LPCSTR name);

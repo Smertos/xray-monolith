@@ -526,6 +526,21 @@ bool CUIWindow::OnKeyboardHold(int dik)
 	return false;
 }
 
+bool CUIWindow::WantsTextInput() const
+{
+	return m_pKeyboardCapturer && m_pKeyboardCapturer->WantsTextInput();
+}
+
+bool CUIWindow::OnTextInput(LPCSTR utf8)
+{
+	return m_pKeyboardCapturer && m_pKeyboardCapturer->OnTextInput(utf8);
+}
+
+bool CUIWindow::OnTextComposition(LPCSTR text, int start, int length)
+{
+	return m_pKeyboardCapturer && m_pKeyboardCapturer->OnTextComposition(text, start, length);
+}
+
 void CUIWindow::SetKeyboardCapture(CUIWindow* pChildWindow, bool capture_status)
 {
 	if (NULL != GetParent())

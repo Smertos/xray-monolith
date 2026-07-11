@@ -8,6 +8,7 @@
 
 #include "stdafx.h"
 #include "line_editor.h"
+#include "../xrInputSystem/LegacyTextEncoding.h"
 
 namespace text_editor
 {
@@ -38,5 +39,17 @@ namespace text_editor
 	void line_editor::IR_OnKeyboardRelease(int dik)
 	{
 		m_control.on_key_release(dik);
+	}
+
+	void line_editor::IR_OnKeyboardRepeat(int dik)
+	{
+		(void)dik;
+	}
+
+	void line_editor::IR_OnTextInput(LPCSTR utf8)
+	{
+		std::string legacy;
+		if (utf8 && xray::input::utf8_to_cp1251(utf8, legacy))
+			m_control.insert_text(legacy.c_str());
 	}
 } // namespace text_editor

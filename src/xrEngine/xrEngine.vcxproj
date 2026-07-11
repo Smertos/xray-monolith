@@ -288,6 +288,11 @@
     <IntDir>$(xrIntDir)$(ProjectName)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
   </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseR2|x64'">
     <ClCompile>
       <AdditionalIncludeDirectories>.;$(SolutionDir)3rd party\imgui\;$(SolutionDir)3rd party\luajit-2\src\;$(SolutionDir)3rd party\luabind\;$(SolutionDir)3rd party\giflib\;$(XRAY_16X_LIBS)OpenAutomate\inc;$(XRAY_16X_LIBS)libogg-1.1.4\include;$(XRAY_16X_LIBS)libtheora-1.1.1\include;$(xrSdkDir)include;$(xrSdkDir)include\OpenAutomate;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -903,8 +908,14 @@
     <ClInclude Include="no_single.h" />
     <ClInclude Include="ObjectAnimator.h" />
     <ClInclude Include="ObjectDump.h" />
+    <ClInclude Include="..\xrInputContract\InputEvent.h" />
+    <ClInclude Include="..\xrInputSystem\InputEvent.h" />
+    <ClInclude Include="..\xrInputSystem\InputDispatcher.h" />
+    <ClInclude Include="..\xrInputSystem\InputSystem.h" />
+    <ClInclude Include="..\xrInputSystem\LegacyTextEncoding.h" />
     <ClInclude Include="..\xrPlatformRuntime\PlatformRuntime.h" />
     <ClInclude Include="..\xrPlatformRuntime\PlatformRuntimeBackend.h" />
+    <ClInclude Include="Platform\SdlKeyboardTranslation.h" />
     <ClInclude Include="Platform\SdlPlatformRuntime.h" />
     <ClInclude Include="perlin.h" />
     <ClInclude Include="Properties.h" />
@@ -980,7 +991,19 @@
     <ClCompile Include="Device_Misc.cpp" />
     <ClCompile Include="Device_overdraw.cpp" />
     <ClCompile Include="Device_wndproc.cpp" />
+    <ClCompile Include="..\xrInputSystem\InputSystem.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\xrInputSystem\InputDispatcher.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\xrInputSystem\LegacyTextEncoding.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="..\xrPlatformRuntime\PlatformRuntime.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="Platform\SdlKeyboardTranslation.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="Platform\SdlPlatformRuntime.cpp" />

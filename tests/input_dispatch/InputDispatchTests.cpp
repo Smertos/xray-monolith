@@ -1,0 +1,526 @@
+#include "xrInputSystem/InputDispatcher.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+using namespace xray::input;
+
+[[noreturn]] void fail(char const* message)
+{
+    std::cerr << message << '\n';
+    std::exit(EXIT_FAILURE);
+}
+
+void require(bool condition, char const* message)
+{
+    if (!condition)
+        fail(message);
+}
+
+struct Snapshot
+{
+    bool a_down = false;
+    bool b_down = false;
+    bool c_down = false;
+    bool a_pressed = false;
+    bool b_pressed = false;
+    bool a_released = false;
+    bool b_released = false;
+    bool a_repeated = false;
+    bool focused = false;
+};
+
+struct FakeDispatch
+{
+    struct Receiver
+    {
+        bool wants_text = false;
+        std::function<void()> on_wants_text;
+    };
+
+    InputDispatcher dispatcher;
+    InputDispatchHost host;
+    Receiver receivers[3];
+    int current_receiver = 1;
+    std::vector<std::string> events;
+    std::vector<Snapshot> publications;
+    std::function<void(LegacyKeyCode)> on_press;
+    std::function<void(LegacyKeyCode)> on_release;
+    std::function<void(LegacyKeyCode)> on_repeat;
+    std::function<void(LegacyKeyCode)> on_hold;
+    std::function<void(InputSegmentCompletion)> on_completion;
+
+    FakeDispatch()
+        : host{ this, &callbacks }
+    {
+    }
+
+    static std::string record(char const* kind, int receiver, LegacyKeyCode key)
+    {
+        return std::string(kind) + ":" + std::to_string(receiver) + ":" + std::to_string(key);
+    }
+
+    static FakeDispatch& self(void* context)
+    {
+        return *static_cast<FakeDispatch*>(context);
+    }
+
+    static void publish(void* context, InputFrame const& frame)
+    {
+        FakeDispatch& fake = self(context);
+        fake.publications.push_back({
+            frame.is_down(PhysicalKey::A),
+            frame.is_down(PhysicalKey::B),
+            frame.is_down(PhysicalKey::C),
+            frame.was_pressed(PhysicalKey::A),
+            frame.was_pressed(PhysicalKey::B),
+            frame.was_released(PhysicalKey::A),
+            frame.was_released(PhysicalKey::B),
+            frame.was_repeated(PhysicalKey::A),
+            frame.is_focused(),
+        });
+        fake.events.push_back("publish");
+    }
+
+    static void key_pressed(void* context, LegacyKeyCode key)
+    {
+        FakeDispatch& fake = self(context);
+        int const receiver = fake.current_receiver;
+        if (receiver >= 0)
+            fake.events.push_back(record("press", receiver, key));
+        if (fake.on_press)
+            fake.on_press(key);
+    }
+
+    static void key_released(void* context, LegacyKeyCode key)
+    {
+        FakeDispatch& fake = self(context);
+        int const receiver = fake.current_receiver;
+        if (receiver >= 0)
+            fake.events.push_back(record("release", receiver, key));
+        if (fake.on_release)
+            fake.on_release(key);
+    }
+
+    static void key_repeated(void* context, LegacyKeyCode key)
+    {
+        FakeDispatch& fake = self(context);
+        int const receiver = fake.current_receiver;
+        if (receiver >= 0)
+            fake.events.push_back(record("repeat", receiver, key));
+        if (fake.on_repeat)
+            fake.on_repeat(key);
+    }
+
+    static void key_held(void* context, LegacyKeyCode key)
+    {
+        FakeDispatch& fake = self(context);
+        int const receiver = fake.current_receiver;
+        if (receiver >= 0)
+            fake.events.push_back(record("hold", receiver, key));
+        if (fake.on_hold)
+            fake.on_hold(key);
+    }
+
+    bool receiver_wants_text(int receiver)
+    {
+        if (receiver < 0)
+            return false;
+        bool const result = receivers[receiver].wants_text;
+        if (receivers[receiver].on_wants_text)
+            receivers[receiver].on_wants_text();
+        return result;
+    }
+
+    static void text_committed(void* context, std::string const& text)
+    {
+        FakeDispatch& fake = self(context);
+        int const pinned_receiver = fake.current_receiver;
+        if (fake.receiver_wants_text(pinned_receiver))
+            fake.events.push_back("text:" + std::to_string(pinned_receiver) + ":" + text);
+    }
+
+    static void text_composition(
+        void* context, std::string const& text, std::int32_t start, std::int32_t length)
+    {
+        FakeDispatch& fake = self(context);
+        int const pinned_receiver = fake.current_receiver;
+        if (fake.receiver_wants_text(pinned_receiver))
+        {
+            fake.events.push_back("composition:" + std::to_string(pinned_receiver) + ":" + text + ":" +
+                std::to_string(start) + ":" + std::to_string(length));
+        }
+    }
+
+    static void ignored_text(void* context)
+    {
+        self(context).events.push_back("ignored-text");
+    }
+
+    static void completed(void* context, InputSegmentCompletion completion)
+    {
+        FakeDispatch& fake = self(context);
+        fake.events.push_back("completion:" + std::to_string(completion));
+        if (fake.on_completion)
+            fake.on_completion(completion);
+    }
+
+    static bool wants_text(void* context)
+    {
+        FakeDispatch& fake = self(context);
+        return fake.receiver_wants_text(fake.current_receiver);
+    }
+
+    static InputDispatchCallbacks const callbacks;
+};
+
+InputDispatchCallbacks const FakeDispatch::callbacks = {
+    &FakeDispatch::publish,
+    &FakeDispatch::key_pressed,
+    &FakeDispatch::key_released,
+    &FakeDispatch::key_repeated,
+    &FakeDispatch::key_held,
+    &FakeDispatch::text_committed,
+    &FakeDispatch::text_composition,
+    &FakeDispatch::ignored_text,
+    &FakeDispatch::completed,
+    &FakeDispatch::wants_text,
+};
+
+bool has(std::vector<std::string> const& events, std::string const& expected)
+{
+    for (std::string const& event : events)
+    {
+        if (event == expected)
+            return true;
+    }
+    return false;
+}
+
+std::size_t count(std::vector<std::string> const& events, std::string const& expected)
+{
+    std::size_t result = 0;
+    for (std::string const& event : events)
+        result += event == expected;
+    return result;
+}
+
+void same_segment_publishes_batch_final_state_before_fifo_callbacks()
+{
+    FakeDispatch fake;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+    fake.dispatcher.push(InputEvent::key_released(PhysicalKey::A));
+    fake.on_press = [&](LegacyKeyCode)
+    {
+        Snapshot const& state = fake.publications.back();
+        require(!state.a_down && state.b_down && state.a_pressed && state.b_pressed && state.a_released,
+            "callback did not observe same-segment batch-final keyboard state");
+    };
+    fake.dispatcher.end_frame(fake.host);
+
+    std::vector<std::string> const expected = {
+        "publish",
+        FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::A)),
+        FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::B)),
+        FakeDispatch::record("release", 1, legacy_key_code(PhysicalKey::A)),
+        FakeDispatch::record("hold", 1, legacy_key_code(PhysicalKey::B)),
+    };
+    require(fake.events == expected, "same-segment callbacks or hold did not preserve FIFO order");
+}
+
+void boundaries_preserve_outer_frame_edges()
+{
+    FakeDispatch fake;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.boundary();
+    fake.dispatcher.flush(fake.host);
+    fake.dispatcher.push(InputEvent::key_repeated(PhysicalKey::A));
+    fake.dispatcher.boundary();
+    fake.dispatcher.flush(fake.host);
+    fake.dispatcher.push(InputEvent::key_released(PhysicalKey::A));
+    fake.dispatcher.end_frame(fake.host);
+
+    InputFrame const& frame = fake.dispatcher.frame();
+    require(frame.was_pressed(PhysicalKey::A) && frame.was_repeated(PhysicalKey::A) &&
+        frame.was_released(PhysicalKey::A) && !frame.is_down(PhysicalKey::A),
+        "boundary reset an edge within the outer frame");
+}
+
+void disabled_delivery_publishes_state_but_suppresses_and_does_not_replay_callbacks()
+{
+    FakeDispatch fake;
+    fake.receivers[1].wants_text = true;
+    fake.dispatcher.begin_frame(false);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.push(InputEvent::text_committed("hidden"));
+    fake.dispatcher.push(InputEvent::key_repeated(PhysicalKey::A));
+    fake.dispatcher.end_frame(fake.host);
+
+    require(fake.publications.size() == 3 && fake.dispatcher.frame().is_down(PhysicalKey::A),
+        "disabled delivery did not publish and retain consumed state");
+    for (std::string const& event : fake.events)
+        require(event == "publish", "disabled delivery emitted a callback, hold, or text event");
+
+    fake.events.clear();
+    fake.publications.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::A))) &&
+        !has(fake.events, FakeDispatch::record("repeat", 1, legacy_key_code(PhysicalKey::A))) &&
+        !has(fake.events, "text:1:hidden"),
+        "disabled-delivery records replayed in the following frame");
+}
+
+void receiver_is_resolved_for_each_event_and_hold()
+{
+    FakeDispatch fake;
+    fake.dispatcher.begin_frame(true);
+    fake.on_press = [&](LegacyKeyCode key)
+    {
+        if (key == legacy_key_code(PhysicalKey::A))
+            fake.current_receiver = 2;
+    };
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+    fake.on_hold = [&](LegacyKeyCode key)
+    {
+        if (key == legacy_key_code(PhysicalKey::A))
+            fake.current_receiver = 1;
+    };
+    fake.dispatcher.end_frame(fake.host);
+
+    require(has(fake.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::A))) &&
+        has(fake.events, FakeDispatch::record("press", 2, legacy_key_code(PhysicalKey::B))) &&
+        has(fake.events, FakeDispatch::record("hold", 2, legacy_key_code(PhysicalKey::A))) &&
+        has(fake.events, FakeDispatch::record("hold", 1, legacy_key_code(PhysicalKey::B))),
+        "receiver changes were not observed independently for events and holds");
+}
+
+void text_pins_wants_check_and_delivery_to_one_current_receiver()
+{
+    FakeDispatch fake;
+    fake.receivers[1].wants_text = true;
+    fake.receivers[1].on_wants_text = [&] { fake.current_receiver = 2; };
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::text_committed("owned"));
+    fake.dispatcher.end_frame(fake.host);
+    require(has(fake.events, "text:1:owned") && !has(fake.events, "text:2:owned"),
+        "text ownership changed between wants check and delivery");
+}
+
+void sealed_reentrant_work_drains_once_and_unsealed_work_carries_to_next_frame()
+{
+    FakeDispatch sealed;
+    sealed.dispatcher.begin_frame(true);
+    sealed.on_press = [&](LegacyKeyCode key)
+    {
+        if (key == legacy_key_code(PhysicalKey::A))
+        {
+            sealed.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+            sealed.dispatcher.boundary();
+            sealed.dispatcher.flush(sealed.host);
+        }
+    };
+    sealed.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    sealed.dispatcher.end_frame(sealed.host);
+    require(count(sealed.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::A))) == 1 &&
+        count(sealed.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::B))) == 1,
+        "sealed reentrant event did not drain exactly once");
+
+    FakeDispatch carried;
+    carried.dispatcher.begin_frame(true);
+    carried.on_press = [&](LegacyKeyCode key)
+    {
+        if (key == legacy_key_code(PhysicalKey::A))
+            carried.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+    };
+    carried.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    carried.dispatcher.end_frame(carried.host);
+    require(!has(carried.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::B))),
+        "unsealed reentrant event leaked into the current frame");
+
+    carried.events.clear();
+    carried.on_press = {};
+    carried.dispatcher.begin_frame(true);
+    carried.dispatcher.push(InputEvent::key_pressed(PhysicalKey::C));
+    carried.dispatcher.end_frame(carried.host);
+    require(has(carried.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::B))) &&
+        has(carried.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::C))) &&
+        carried.publications.back().b_down && carried.publications.back().c_down &&
+        !carried.dispatcher.frame().was_pressed(PhysicalKey::A) &&
+        carried.dispatcher.frame().was_pressed(PhysicalKey::B) &&
+        carried.dispatcher.frame().was_pressed(PhysicalKey::C),
+        "unsealed reentrant event did not carry and merge into the next frame");
+}
+
+void absent_receiver_drops_delivery_without_corrupting_state()
+{
+    FakeDispatch fake;
+    fake.current_receiver = -1;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.push(InputEvent::text_committed("nobody"));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.dispatcher.frame().is_down(PhysicalKey::A) && !has(fake.events, "text:-1:nobody"),
+        "absent receiver corrupted state or received text");
+    for (std::string const& event : fake.events)
+        require(event == "publish", "absent receiver received key/text/hold callback");
+}
+
+void focus_loss_releases_in_legacy_order_gates_until_gain_and_release_all_is_idempotent()
+{
+    FakeDispatch fake;
+    fake.receivers[1].wants_text = true;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::focus_lost());
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::C));
+    fake.dispatcher.push(InputEvent::text_committed("blocked"));
+    fake.dispatcher.push(InputEvent::focus_gained());
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::C));
+    fake.dispatcher.end_frame(fake.host);
+    std::string const release_a = FakeDispatch::record("release", 1, legacy_key_code(PhysicalKey::A));
+    std::string const release_b = FakeDispatch::record("release", 1, legacy_key_code(PhysicalKey::B));
+    auto release_a_at = std::find(fake.events.begin(), fake.events.end(), release_a);
+    auto release_b_at = std::find(fake.events.begin(), fake.events.end(), release_b);
+    require(release_a_at != fake.events.end() && release_b_at != fake.events.end() && release_a_at < release_b_at &&
+        count(fake.events, FakeDispatch::record("press", 1, legacy_key_code(PhysicalKey::C))) == 1 &&
+        count(fake.events, "ignored-text") == 1 && fake.dispatcher.frame().is_focused(),
+        "focus loss release order, gating, or gain behavior changed");
+
+    fake.events.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::release_all());
+    fake.dispatcher.push(InputEvent::release_all());
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.dispatcher.frame().is_focused() && fake.dispatcher.frame().is_down(PhysicalKey::A) &&
+        count(fake.events, FakeDispatch::record("release", 1, legacy_key_code(PhysicalKey::C))) == 1,
+        "ReleaseAll duplicated releases or changed focus/subsequent input");
+}
+
+void completions_follow_publication_and_releases_and_remain_fifo_when_nested_or_suppressed()
+{
+    FakeDispatch fake;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    fake.dispatcher.flush(fake.host);
+    fake.events.clear();
+    fake.on_completion = [&](InputSegmentCompletion token)
+    {
+        if (token == 11)
+        {
+            fake.dispatcher.push(InputEvent::focus_gained(), 12);
+            fake.dispatcher.flush(fake.host);
+        }
+    };
+    fake.dispatcher.push(InputEvent::focus_lost(), 11);
+    fake.dispatcher.end_frame(fake.host);
+    std::vector<std::string> const expected = {
+        "publish",
+        FakeDispatch::record("release", 1, legacy_key_code(PhysicalKey::A)),
+        "completion:11",
+        "publish",
+        "completion:12",
+    };
+    require(fake.events == expected, "nested lifecycle completions did not follow state/release FIFO");
+
+    FakeDispatch suppressed;
+    suppressed.dispatcher.begin_frame(true);
+    suppressed.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+    suppressed.dispatcher.end_frame(suppressed.host);
+    suppressed.events.clear();
+    suppressed.dispatcher.begin_frame(false);
+    suppressed.dispatcher.push(InputEvent::focus_lost(), 21);
+    suppressed.dispatcher.end_frame(suppressed.host);
+    require(!suppressed.dispatcher.frame().is_down(PhysicalKey::A) &&
+        suppressed.events == std::vector<std::string>({ "publish", "completion:21" }),
+        "suppressed delivery dropped/reordered completion or emitted receiver callbacks");
+
+    suppressed.events.clear();
+    suppressed.publications.clear();
+    suppressed.dispatcher.begin_frame(true);
+    suppressed.dispatcher.end_frame(suppressed.host);
+    require(suppressed.events.empty() && suppressed.publications.empty() &&
+        !suppressed.dispatcher.frame().was_released(PhysicalKey::A),
+        "suppressed completion token, event, or release replayed in the enabled next frame");
+}
+
+void reentrant_release_or_focus_loss_stops_remaining_stale_holds()
+{
+    auto exercise = [](InputEvent boundary_event, char const* message)
+    {
+        FakeDispatch fake;
+        fake.dispatcher.begin_frame(true);
+        fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::A));
+        fake.dispatcher.push(InputEvent::key_pressed(PhysicalKey::B));
+        fake.on_hold = [&](LegacyKeyCode key)
+        {
+            if (key == legacy_key_code(PhysicalKey::A))
+            {
+                fake.dispatcher.push(boundary_event);
+                fake.dispatcher.flush(fake.host);
+            }
+        };
+        fake.dispatcher.end_frame(fake.host);
+        require(has(fake.events, FakeDispatch::record("hold", 1, legacy_key_code(PhysicalKey::A))) &&
+            !has(fake.events, FakeDispatch::record("hold", 1, legacy_key_code(PhysicalKey::B))), message);
+    };
+    exercise(InputEvent::release_all(), "reentrant ReleaseAll did not stop stale holds");
+    exercise(InputEvent::focus_lost(), "reentrant FocusLost did not stop stale holds");
+}
+
+void text_delivery_is_exclusive_to_current_willing_receiver()
+{
+    FakeDispatch fake;
+    fake.receivers[1].wants_text = false;
+    fake.receivers[2].wants_text = true;
+    require(!fake.dispatcher.wants_text_input(fake.host),
+        "unwilling current receiver unexpectedly requested text input");
+    fake.current_receiver = 2;
+    require(fake.dispatcher.wants_text_input(fake.host),
+        "willing current receiver did not exclusively request text input");
+    fake.current_receiver = 1;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::text_committed("rejected"));
+    fake.dispatcher.flush(fake.host);
+    fake.current_receiver = 2;
+    fake.dispatcher.push(InputEvent::text_committed("accepted"));
+    fake.dispatcher.push(InputEvent::text_composition("preedit", 1, 2));
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, "text:1:rejected") && has(fake.events, "text:2:accepted") &&
+        has(fake.events, "composition:2:preedit:1:2"),
+        "text was not exclusive to the current willing receiver");
+}
+} // namespace
+
+int main()
+{
+    same_segment_publishes_batch_final_state_before_fifo_callbacks();
+    boundaries_preserve_outer_frame_edges();
+    disabled_delivery_publishes_state_but_suppresses_and_does_not_replay_callbacks();
+    receiver_is_resolved_for_each_event_and_hold();
+    text_pins_wants_check_and_delivery_to_one_current_receiver();
+    sealed_reentrant_work_drains_once_and_unsealed_work_carries_to_next_frame();
+    absent_receiver_drops_delivery_without_corrupting_state();
+    focus_loss_releases_in_legacy_order_gates_until_gain_and_release_all_is_idempotent();
+    completions_follow_publication_and_releases_and_remain_fifo_when_nested_or_suppressed();
+    reentrant_release_or_focus_loss_stops_remaining_stale_holds();
+    text_delivery_is_exclusive_to_current_willing_receiver();
+    return EXIT_SUCCESS;
+}

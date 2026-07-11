@@ -152,6 +152,9 @@ public:
 	virtual void IR_OnKeyboardPress(int dik);
 	virtual void IR_OnKeyboardRelease(int dik);
 	virtual void IR_OnKeyboardHold(int dik);
+	bool IR_WantsTextInput() const override;
+	void IR_OnTextInput(LPCSTR utf8) override;
+	void IR_OnTextComposition(LPCSTR text, int start, int length) override;
 
 	virtual void IR_OnMouseWheel(int direction);
 

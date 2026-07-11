@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SdlPlatformRuntime.h"
+#include "SdlKeyboardTranslation.h"
 
 #include "../../xrPlatformRuntime/PlatformRuntimeBackend.h"
 
@@ -112,33 +113,42 @@ public:
         SDL_Event sdl_event = {};
         while (SDL_PollEvent(&sdl_event))
         {
+            event = {};
             switch (sdl_event.type)
             {
             case SDL_EVENT_QUIT:
+                event.type = PlatformEventType::QuitRequested;
+                return true;
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::QuitRequested;
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::FocusGained;
                 event.changed_fields = detail::WindowObservationField::Focused;
                 event.observed.focused = true;
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::FocusLost;
                 event.changed_fields = detail::WindowObservationField::Focused;
                 event.observed.focused = false;
                 return true;
             case SDL_EVENT_WINDOW_MINIMIZED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::Minimized;
                 event.changed_fields = detail::WindowObservationField::Minimized;
                 event.observed.minimized = true;
                 return true;
             case SDL_EVENT_WINDOW_RESTORED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::Restored;
                 event.changed_fields = detail::WindowObservationField::Minimized;
                 event.observed.minimized = false;
                 return true;
             case SDL_EVENT_WINDOW_MOVED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::Position |
                     detail::WindowObservationField::Mode;
@@ -146,6 +156,7 @@ public:
                 event.observed.mode = observed_mode();
                 return true;
             case SDL_EVENT_WINDOW_RESIZED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::LogicalSize |
                     detail::WindowObservationField::Mode;
@@ -156,6 +167,7 @@ public:
                 event.observed.mode = observed_mode();
                 return true;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::PixelSize |
                     detail::WindowObservationField::Mode;
@@ -166,26 +178,47 @@ public:
                 event.observed.mode = observed_mode();
                 return true;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::DisplayChanged;
                 return true;
             case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::DisplayChanged;
                 event.changed_fields = detail::WindowObservationField::DisplayScale;
                 event.observed.display_scale = SDL_GetWindowDisplayScale(m_window);
                 return true;
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::Mode;
                 event.observed.mode = WindowMode::Borderless;
                 return true;
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::Mode;
                 event.observed.mode = observed_mode();
                 return true;
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
+                if (!is_main_window_event(sdl_event.key.windowID)) break;
+                if (auto converted = detail::convert_sdl_keyboard_event(sdl_event.key))
+                {
+                    event.type = PlatformEventType::Input;
+                    event.input = std::move(*converted);
+                    return true;
+                }
+                break;
             case SDL_EVENT_TEXT_INPUT:
-                event.type = PlatformEventType::TextInput;
-                xr_strcpy(event.text, sizeof(event.text), sdl_event.text.text);
+                if (!is_main_window_event(sdl_event.text.windowID)) break;
+                event.type = PlatformEventType::Input;
+                event.input = input::InputEvent::text_committed(sdl_event.text.text ? sdl_event.text.text : "");
+                return true;
+            case SDL_EVENT_TEXT_EDITING:
+                if (!is_main_window_event(sdl_event.edit.windowID)) break;
+                event.type = PlatformEventType::Input;
+                event.input = input::InputEvent::text_composition(
+                    sdl_event.edit.text ? sdl_event.edit.text : "", sdl_event.edit.start, sdl_event.edit.length);
                 return true;
             default:
                 break;
@@ -193,6 +226,22 @@ public:
         }
 
         return false;
+    }
+
+    bool set_text_input_enabled(bool enabled) override
+    {
+        if (!m_window)
+            return false;
+        enabled = enabled && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        if (enabled == m_text_input_enabled)
+            return true;
+
+        bool const success = enabled ? SDL_StartTextInput(m_window) : SDL_StopTextInput(m_window);
+        if (success)
+            m_text_input_enabled = enabled;
+        else
+            Msg("! SDL text-input mode change failed: %s", SDL_GetError());
+        return success;
     }
 
     bool set_cursor_mode(CursorMode mode) override
@@ -236,6 +285,11 @@ public:
     }
 
 private:
+    bool is_main_window_event(SDL_WindowID id) const
+    {
+        return m_window && id == SDL_GetWindowID(m_window);
+    }
+
     WindowMode observed_mode() const
     {
         SDL_WindowFlags const flags = SDL_GetWindowFlags(m_window);
@@ -280,6 +334,7 @@ private:
 
 private:
     SDL_Window* m_window = nullptr;
+    bool m_text_input_enabled = false;
 };
 } // namespace
 

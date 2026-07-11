@@ -10,7 +10,13 @@
       "name": "base",
       "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/_build/cmake/${presetName}"
+      "binaryDir": "${sourceDir}/_build/cmake/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": {
+          "type": "BOOL",
+          "value": true
+        }
+      }
     },
     {
       "name": "mingw-base",

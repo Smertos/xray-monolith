@@ -570,6 +570,21 @@ void CLevel::IR_OnKeyboardPress(int key)
 #endif
 }
 
+bool CLevel::IR_WantsTextInput() const
+{
+	return CurrentGameUI() && CurrentGameUI()->IR_UIWantsTextInput();
+}
+
+void CLevel::IR_OnTextInput(LPCSTR utf8)
+{
+	if (CurrentGameUI()) CurrentGameUI()->IR_UIOnTextInput(utf8);
+}
+
+void CLevel::IR_OnTextComposition(LPCSTR text, int start, int length)
+{
+	if (CurrentGameUI()) CurrentGameUI()->IR_UIOnTextComposition(text, start, length);
+}
+
 void CLevel::IR_OnKeyboardRelease(int key)
 {
 	if (!bReady) return;

@@ -167,6 +167,7 @@ namespace text_editor
 
 	void line_edit_control::init(u32 str_buffer_size, init_mode mode)
 	{
+		m_mode = mode;
 		m_buffer_size = str_buffer_size;
 		clamp(m_buffer_size, (int)MIN_BUF_SIZE, (int)MAX_BUF_SIZE);
 
@@ -219,8 +220,6 @@ namespace text_editor
 		}
 		else
 		{
-			assign_char_pairs(mode);
-
 			assign_callback(DIK_INSERT, ks_free, Callback(this, &line_edit_control::flip_insert_mode));
 			assign_callback(DIK_A, ks_Ctrl, Callback(this, &line_edit_control::select_all_buf));
 			assign_callback(DIK_Z, ks_Ctrl, Callback(this, &line_edit_control::undo_buf));
@@ -267,113 +266,6 @@ namespace text_editor
         create_key_state(DIK_NUMLOCK, ks_NumLock);
 	}
 
-	void line_edit_control::assign_char_pairs(init_mode mode)
-	{
-		create_char_pair(DIK_NUMPAD0, '0', '0');
-		create_char_pair(DIK_NUMPAD1, '1', '1');
-		create_char_pair(DIK_NUMPAD2, '2', '2');
-		create_char_pair(DIK_NUMPAD3, '3', '3');
-		create_char_pair(DIK_NUMPAD4, '4', '4');
-		create_char_pair(DIK_NUMPAD5, '5', '5');
-		create_char_pair(DIK_NUMPAD6, '6', '6');
-		create_char_pair(DIK_NUMPAD7, '7', '7');
-		create_char_pair(DIK_NUMPAD8, '8', '8');
-		create_char_pair(DIK_NUMPAD9, '9', '9');
-
-		if (mode == im_number_only)
-		{
-			create_char_pair(DIK_0, '0', '0');
-			create_char_pair(DIK_1, '1', '1');
-			create_char_pair(DIK_2, '2', '2');
-			create_char_pair(DIK_3, '3', '3');
-			create_char_pair(DIK_4, '4', '4');
-			create_char_pair(DIK_5, '5', '5');
-			create_char_pair(DIK_6, '6', '6');
-			create_char_pair(DIK_7, '7', '7');
-			create_char_pair(DIK_8, '8', '8');
-			create_char_pair(DIK_9, '9', '9');
-			create_char_pair(DIK_NUMPADMINUS, '-', '-');
-			create_char_pair(DIK_MINUS, '-', '-');
-			create_char_pair(DIK_NUMPADPLUS, '+', '+');
-			create_char_pair(DIK_EQUALS, '+', '+');
-			return;
-		}
-
-		if (mode != im_file_name_mode)
-		{
-			create_char_pair(DIK_0, '0', ')', true);
-			create_char_pair(DIK_1, '1', '!', true);
-			create_char_pair(DIK_2, '2', '@', true);
-			create_char_pair(DIK_3, '3', '#', true);
-			create_char_pair(DIK_4, '4', '$', true);
-			create_char_pair(DIK_5, '5', '%', true);
-			create_char_pair(DIK_6, '6', '^', true);
-			create_char_pair(DIK_7, '7', '&', true);
-			create_char_pair(DIK_8, '8', '*', true);
-			create_char_pair(DIK_9, '9', '(', true);
-
-			create_char_pair(DIK_BACKSLASH, '\\', '|', true);
-			create_char_pair(DIK_LBRACKET, '[', '{', true);
-			create_char_pair(DIK_RBRACKET, ']', '}', true);
-			create_char_pair(DIK_APOSTROPHE, '\'', '\"', true);
-			create_char_pair(DIK_COMMA, ',', '<', true);
-			create_char_pair(DIK_PERIOD, '.', '>', true);
-			create_char_pair(DIK_EQUALS, '=', '+', true);
-			create_char_pair(DIK_SEMICOLON, ';', ':', true);
-			create_char_pair(DIK_SLASH, '/', '?', true);
-
-			create_char_pair(DIK_NUMPADSTAR, '*', '*');
-			create_char_pair(DIK_NUMPADSLASH, '/', '/');
-		}
-		else
-		{
-			create_char_pair(DIK_0, '0', '0');
-			create_char_pair(DIK_1, '1', '1');
-			create_char_pair(DIK_2, '2', '2');
-			create_char_pair(DIK_3, '3', '3');
-			create_char_pair(DIK_4, '4', '4');
-			create_char_pair(DIK_5, '5', '5');
-			create_char_pair(DIK_6, '6', '6');
-			create_char_pair(DIK_7, '7', '7');
-			create_char_pair(DIK_8, '8', '8');
-			create_char_pair(DIK_9, '9', '9');
-		}
-
-		create_char_pair(DIK_NUMPADMINUS, '-', '-');
-		create_char_pair(DIK_NUMPADPLUS, '+', '+');
-		create_char_pair(DIK_NUMPADPERIOD, '.', '.');
-
-		create_char_pair(DIK_MINUS, '-', '_', true);
-		create_char_pair(DIK_SPACE, ' ', ' ');
-		create_char_pair(DIK_GRAVE, '`', '~', true);
-
-		create_char_pair(DIK_A, 'a', 'A', true);
-		create_char_pair(DIK_B, 'b', 'B', true);
-		create_char_pair(DIK_C, 'c', 'C', true);
-		create_char_pair(DIK_D, 'd', 'D', true);
-		create_char_pair(DIK_E, 'e', 'E', true);
-		create_char_pair(DIK_F, 'f', 'F', true);
-		create_char_pair(DIK_G, 'g', 'G', true);
-		create_char_pair(DIK_H, 'h', 'H', true);
-		create_char_pair(DIK_I, 'i', 'I', true);
-		create_char_pair(DIK_J, 'j', 'J', true);
-		create_char_pair(DIK_K, 'k', 'K', true);
-		create_char_pair(DIK_L, 'l', 'L', true);
-		create_char_pair(DIK_M, 'm', 'M', true);
-		create_char_pair(DIK_N, 'n', 'N', true);
-		create_char_pair(DIK_O, 'o', 'O', true);
-		create_char_pair(DIK_P, 'p', 'P', true);
-		create_char_pair(DIK_Q, 'q', 'Q', true);
-		create_char_pair(DIK_R, 'r', 'R', true);
-		create_char_pair(DIK_S, 's', 'S', true);
-		create_char_pair(DIK_T, 't', 'T', true);
-		create_char_pair(DIK_U, 'u', 'U', true);
-		create_char_pair(DIK_V, 'v', 'V', true);
-		create_char_pair(DIK_W, 'w', 'W', true);
-		create_char_pair(DIK_X, 'x', 'X', true);
-		create_char_pair(DIK_Y, 'y', 'Y', true);
-		create_char_pair(DIK_Z, 'z', 'Z', true);
-	}
 
 	void line_edit_control::create_key_state(u32 const dik, key_state state)
 	{
@@ -385,15 +277,6 @@ namespace text_editor
 		m_actions[dik] = xr_new<text_editor::key_state_base>(state, prev);
 	}
 
-	void line_edit_control::create_char_pair(u32 const dik, char c, char c_shift, bool translate)
-	{
-		if (m_actions[dik])
-		{
-			xr_delete(m_actions[dik]);
-		}
-
-		m_actions[dik] = xr_new<text_editor::type_pair>(dik, c, c_shift, translate);
-	}
 
 	void line_edit_control::assign_callback(u32 const dik, key_state state, Callback const& callback)
 	{
@@ -410,8 +293,50 @@ namespace text_editor
 
 	void line_edit_control::insert_text(LPCSTR s)
 	{
-		if (!s) { clear_inserted(); return; }
+		if (!s || m_mode == im_read_only)
+			return;
+		for (LPCSTR cursor = s; *cursor; ++cursor)
+		{
+			unsigned char const c = static_cast<unsigned char>(*cursor);
+			if (m_mode == im_number_only && !((c >= '0' && c <= '9') || c == '+' || c == '-'))
+			{
+				return;
+			}
+			if (m_mode == im_file_name_mode && strchr("/\\:*?\"<>|^()[]%", c))
+			{
+				return;
+			}
+		}
+
+		int const old_edit_size = (int)xr_strlen(m_edit_str);
+		int const cur_pos = _max(0, _min(m_cur_pos, old_edit_size));
+		int p1 = cur_pos;
+		int p2 = cur_pos;
+		if (!m_unselected_mode)
+		{
+			if (cur_pos > m_select_start)
+				p1 = m_select_start;
+			else if (cur_pos < m_select_start)
+				p2 = m_select_start;
+		}
+		int const overwritten_size = (m_insert_mode && p2 < old_edit_size) ? 1 : 0;
+		int const available_size = m_buffer_size - 1 -
+			(old_edit_size - (p2 - p1) - overwritten_size);
+		if ((int)xr_strlen(s) > available_size)
+			return;
+
+		// SDL commit events are transactions, not staged key actions: apply the
+		// complete converted string before returning so a following event cannot
+		// overwrite it in m_inserted.
+		clamp_cur_pos();
+		clear_inserted();
+		compute_positions();
 		xr_strcpy(m_inserted, m_buffer_size, s);
+		add_inserted_text();
+		m_select_start = m_cur_pos;
+		compute_positions();
+		clear_inserted();
+		update_bufs();
 	}
 
 	void line_edit_control::clear_inserted()

@@ -38,7 +38,7 @@ struct RawPlatformEvent
     PlatformEventType type = PlatformEventType::None;
     WindowObservationField changed_fields = WindowObservationField::None;
     WindowObservedState observed = {};
-    char text[64] = {};
+    xray::input::InputEvent input = {};
 };
 
 class PlatformRuntimeBackend
@@ -50,6 +50,7 @@ public:
     virtual bool request_window(WindowRequest const& request) = 0;
     virtual bool observe_window(WindowObservedState& observed) const = 0;
     virtual bool poll_event(RawPlatformEvent& event) = 0;
+    virtual bool set_text_input_enabled(bool) { return true; }
     virtual bool set_cursor_mode(CursorMode mode) = 0;
     virtual bool set_cursor_visible(bool visible) = 0;
     virtual void activate_window() = 0;

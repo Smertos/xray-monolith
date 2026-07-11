@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../xrInputContract/InputEvent.h"
+
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -124,14 +126,14 @@ enum class PlatformEventType
     Restored,
     WindowChanged,
     DisplayChanged,
-    TextInput,
+    Input,
 };
 
 struct PlatformEvent
 {
     PlatformEventType type = PlatformEventType::None;
     WindowState window = {};
-    char text[64] = {};
+    xray::input::InputEvent input = {};
 };
 
 class PlatformRuntime final
@@ -146,6 +148,7 @@ public:
     bool request_window(WindowRequest const& request);
     WindowState const& window_state() const;
     void drain_events(std::vector<PlatformEvent>& events);
+    bool set_text_input_enabled(bool enabled);
     bool set_cursor_mode(CursorMode mode);
     bool set_cursor_visible(bool visible);
     void activate_window();

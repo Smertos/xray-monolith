@@ -4,8 +4,14 @@ xray_collect_vcxproj_sources(xrEngine_sources
 )
 
 # The checked-in Visual Studio project compiles the neutral runtime directly
-# for legacy solution builds. CMake owns it through the xrPlatformRuntime target.
-list(REMOVE_ITEM xrEngine_sources "${XRAY_SOURCE_DIR}/xrPlatformRuntime/PlatformRuntime.cpp")
+# for legacy solution builds. CMake owns those implementations through their
+# dedicated targets.
+list(REMOVE_ITEM xrEngine_sources
+    "${XRAY_SOURCE_DIR}/xrInputSystem/InputDispatcher.cpp"
+    "${XRAY_SOURCE_DIR}/xrInputSystem/InputSystem.cpp"
+    "${XRAY_SOURCE_DIR}/xrInputSystem/LegacyTextEncoding.cpp"
+    "${XRAY_SOURCE_DIR}/xrPlatformRuntime/PlatformRuntime.cpp"
+)
 
 add_executable(xrEngine WIN32 ${xrEngine_sources})
 
@@ -56,6 +62,7 @@ target_link_libraries(xrEngine
     PRIVATE
         xrRender_R4
         xrPlatformRuntime
+        xrInputSystem
         xrGame
         xrPhysics
         xrSound
