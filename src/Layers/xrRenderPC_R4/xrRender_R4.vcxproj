@@ -448,6 +448,7 @@
     <ClInclude Include="..\xrRender\SH_Matrix.h" />
     <ClInclude Include="..\xrRender\SH_RT.h" />
     <ClInclude Include="..\xrRender\SH_Texture.h" />
+    <ClInclude Include="..\xrRender\ScreenshotRequestQueue.h" />
     <ClInclude Include="..\xrRender\SkeletonAnimated.h" />
     <ClInclude Include="..\xrRender\SkeletonCustom.h" />
     <ClInclude Include="..\xrRender\SkeletonX.h" />
@@ -500,6 +501,7 @@
     <ClInclude Include="light_smapvis.h" />
     <ClInclude Include="r2_types.h" />
     <ClInclude Include="r4.h" />
+    <ClInclude Include="R4ScreenshotCapture.h" />
     <ClInclude Include="r4_rendertarget.h" />
     <ClInclude Include="r4_rendertarget_wallmarks.h" />
     <ClInclude Include="r4_R_sun_support.h" />
@@ -640,6 +642,9 @@
     <ClCompile Include="..\xrRender\r__occlusion.cpp" />
     <ClCompile Include="..\xrRender\r__pixel_calculator.cpp" />
     <ClCompile Include="..\xrRender\r__screenshot.cpp" />
+    <ClCompile Include="..\xrRender\ScreenshotRequestQueue.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="..\xrRender\r__sector.cpp" />
     <ClCompile Include="..\xrRender\r__sector_traversal.cpp" />
     <ClCompile Include="..\xrRender\Shader.cpp" />
@@ -701,6 +706,7 @@
     <ClCompile Include="r2_sector_detect.cpp" />
     <ClCompile Include="r2_test_hw.cpp" />
     <ClCompile Include="r4.cpp" />
+    <ClCompile Include="R4ScreenshotCapture.cpp" />
     <ClCompile Include="r4_loader.cpp" />
     <ClCompile Include="r4_rendertarget.cpp" />
     <ClCompile Include="r4_rendertarget_accum_direct.cpp" />
@@ -754,6 +760,10 @@
     </ProjectReference>
     <ProjectReference Include="$(SolutionDir)xrCPU_Pipe\xrCPU_Pipe.vcxproj">
       <Project>{ca0649dd-d089-423a-981c-46b57a884eb9}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="$(SolutionDir)xrImageCodec\xrImageCodec.vcxproj">
+      <Project>{6201bce5-86c4-46d2-b887-f607853fda9a}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
   </ItemGroup>

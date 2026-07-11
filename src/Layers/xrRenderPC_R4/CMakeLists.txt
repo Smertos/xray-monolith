@@ -12,6 +12,10 @@ endif()
 xray_apply_target_defaults(xrRender_R4)
 xray_target_windows_library_definitions(xrRender_R4 XRRENDER_R4_EXPORTS TRUE)
 xray_target_pch(xrRender_R4 "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.cpp")
+set_source_files_properties(
+    "${XRAY_SOURCE_DIR}/Layers/xrRender/ScreenshotRequestQueue.cpp"
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+)
 
 target_compile_definitions(xrRender_R4
     PRIVATE
@@ -46,4 +50,6 @@ target_link_libraries(xrRender_R4
         xray_import_d3dcompiler
         "${XRAY_SDK_DIR}/libraries/x64/d3dx10.lib"
         "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
+    PRIVATE
+        xrImageCodec
 )

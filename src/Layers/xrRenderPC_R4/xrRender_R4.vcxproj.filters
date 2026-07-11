@@ -213,6 +213,12 @@
     <ClInclude Include="r4.h">
       <Filter>Core</Filter>
     </ClInclude>
+    <ClInclude Include="R4ScreenshotCapture.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrRender\ScreenshotRequestQueue.h">
+      <Filter>Core</Filter>
+    </ClInclude>
     <ClInclude Include="r4_R_sun_support.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -1479,6 +1485,12 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\xrRender\gifPlayer.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="R4ScreenshotCapture.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrRender\ScreenshotRequestQueue.cpp">
       <Filter>Core</Filter>
     </ClCompile>
   </ItemGroup>

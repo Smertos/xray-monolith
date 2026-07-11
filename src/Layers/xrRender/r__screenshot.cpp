@@ -5,6 +5,10 @@
 #include "../xrRender/tga.h"
 #include "../../xrEngine/xrImage_Resampler.h"
 
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/R4ScreenshotCapture.h"
+#endif
+
 #if defined(USE_DX10) || defined(USE_DX11)
 #include <D3DX10Tex.h>
 #endif	//	USE_DX10
@@ -53,9 +57,25 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 		return;
 	}
 
+#ifdef USE_DX11
+	if (mode == IRender_interface::SM_NORMAL)
+	{
+		string64 timestampBuffer;
+		string_path filename;
+		const xray::render::ScreenshotFormat format = ps_r_screenshot_token == 0 ?
+			xray::render::ScreenshotFormat::Jpeg : (ps_r_screenshot_token == 1 ?
+				xray::render::ScreenshotFormat::Png : xray::render::ScreenshotFormat::Tga);
+		LPCSTR extension = ps_r_screenshot_token == 0 ? "jpg" : (ps_r_screenshot_token == 1 ? "png" : "tga");
+		LPCSTR collisionDomain = timestamp(timestampBuffer);
+		xr_sprintf(filename, sizeof(filename), "ss_%s_%s_(%s).%s", Core.UserName, collisionDomain,
+			(g_pGameLevel) ? g_pGameLevel->name().c_str() : "mainmenu", extension);
+		xray::render::r4::QueueScreenshot(Device.dwFrame, format, collisionDomain, filename);
+		return;
+	}
+#endif
+
 	ID3DResource* pSrcTexture;
 	HW.pBaseRT->GetResource(&pSrcTexture);
-
 	VERIFY(pSrcTexture);
 
 	// Save

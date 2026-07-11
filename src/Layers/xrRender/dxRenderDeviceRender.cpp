@@ -3,6 +3,10 @@
 
 #include "ResourceManager.h"
 
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/R4ScreenshotCapture.h"
+#endif
+
 dxRenderDeviceRender::dxRenderDeviceRender()
 	: Resources(0)
 {
@@ -36,6 +40,9 @@ void dxRenderDeviceRender::updateGamma()
 
 void dxRenderDeviceRender::OnDeviceDestroy(BOOL bKeepTextures)
 {
+#ifdef USE_DX11
+	xray::render::r4::DiscardScreenshots("device destroy");
+#endif
 	m_WireShader.destroy();
 	m_SelectionShader.destroy();
 
@@ -50,12 +57,18 @@ void dxRenderDeviceRender::ValidateHW()
 
 void dxRenderDeviceRender::DestroyHW()
 {
+#ifdef USE_DX11
+	xray::render::r4::ShutdownScreenshots("hardware destroy");
+#endif
 	xr_delete(Resources);
 	HW.DestroyDevice();
 }
 
 void dxRenderDeviceRender::Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)
 {
+#ifdef USE_DX11
+	xray::render::r4::DiscardScreenshots("device reset");
+#endif
 #ifdef DEBUG
     _SHOW_REF("*ref -CRenderDevice::ResetTotal: DeviceREF:",HW.pDevice);
 #endif // DEBUG
@@ -402,7 +415,13 @@ void dxRenderDeviceRender::End()
 # endif
 
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) {
+# if defined(USE_DX11)
+		xray::render::r4::PrepareScreenshotsForPresent();
+		const HRESULT presentResult = HW.m_pSwapChain->Present(present_interval, present_flags);
+		xray::render::r4::CompleteScreenshotPresent(presentResult);
+# else
 		HW.m_pSwapChain->Present(present_interval, present_flags);
+# endif
 	}
 #else //!USE_DX10 || USE_DX11
 	CHK_DX(HW.pDevice->EndScene());
