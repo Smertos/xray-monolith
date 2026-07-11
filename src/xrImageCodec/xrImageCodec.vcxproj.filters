@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Public">
+      <UniqueIdentifier>{1C8C5777-340F-410A-B12A-E421AAEB55F8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source">
+      <UniqueIdentifier>{03085268-16B3-4A74-A190-7E55A0F3B9DE}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Private">
+      <UniqueIdentifier>{472CD5AF-9061-42F2-AF94-3F85685C115B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="3rd party">
+      <UniqueIdentifier>{AB557C4F-D85A-45F0-B76B-E6ACB43B9508}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ImageCodec.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClCompile Include="StbImageWrite.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="ImageCodec.h">
+      <Filter>Public</Filter>
+    </ClInclude>
+    <ClInclude Include="StbImageWriteAdapter.h">
+      <Filter>Private</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd party\stb\stb_image_write.h">
+      <Filter>3rd party</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\3rd party\stb\LICENSE">
+      <Filter>3rd party</Filter>
+    </None>
+    <None Include="..\3rd party\stb\README.xray.md">
+      <Filter>3rd party</Filter>
+    </None>
+  </ItemGroup>
+</Project>

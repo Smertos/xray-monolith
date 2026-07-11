@@ -1,6 +1,7 @@
 add_subdirectory(xrInputContract)
 add_subdirectory(xrInputSystem)
 add_subdirectory(xrPlatformRuntime)
+add_subdirectory(xrImageCodec)
 add_subdirectory(Layers)
 add_subdirectory("3rd party/giflib")
 add_subdirectory("3rd party/OpenAL-new")
