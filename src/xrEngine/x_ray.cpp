@@ -1493,9 +1493,16 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 {
 	if (E == eQuit)
 	{
+		if (!Device.CompleteQuit())
+			return;
+
 		g_SASH.EndBenchmark();
 
-		PostQuitMessage(0);
+#ifdef INGAME_EDITOR
+		// The editor owns a Win32 message loop instead of the SDL platform loop.
+		if (Device.editor())
+			PostQuitMessage(0);
+#endif // INGAME_EDITOR
 
 		for (u32 i = 0; i < Levels.size(); i++)
 		{

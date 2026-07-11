@@ -601,6 +601,21 @@ void CRenderDevice::Screenshot()
 	Render->Screenshot();
 }
 
+bool CRenderDevice::RequestQuit()
+{
+	if (!m_quit_lifecycle.TryRequest())
+		return false;
+
+	Engine.Event.Defer("KERNEL:disconnect");
+	Engine.Event.Defer("KERNEL:quit");
+	return true;
+}
+
+bool CRenderDevice::CompleteQuit()
+{
+	return m_quit_lifecycle.Complete();
+}
+
 void CRenderDevice::message_loop()
 {
 #ifdef INGAME_EDITOR
@@ -610,8 +625,7 @@ void CRenderDevice::message_loop()
         return;
     }
 #endif
-	m_platform_quit_requested = false;
-	while (!m_platform_quit_requested)
+	while (!m_quit_lifecycle.IsComplete())
 	{
 		process_platform_events();
 		on_idle();
@@ -643,9 +657,7 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 	case xray::platform::PlatformEventType::None:
 		break;
 	case xray::platform::PlatformEventType::QuitRequested:
-		Engine.Event.Defer("KERNEL:disconnect");
-		Engine.Event.Defer("KERNEL:quit");
-		m_platform_quit_requested = true;
+		RequestQuit();
 		break;
 	case xray::platform::PlatformEventType::FocusGained:
 #ifdef INGAME_EDITOR

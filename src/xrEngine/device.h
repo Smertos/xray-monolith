@@ -29,6 +29,7 @@
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
 #include "../xrPlatformRuntime/PlatformRuntime.h"
+#include "QuitLifecycle.h"
 #include "imgui_base.h"
 
 #ifdef INGAME_EDITOR
@@ -263,7 +264,6 @@ public:
 	CRenderDevice()
 		:
 		m_pRender(0)
-        , m_platform_quit_requested(false)
 #ifdef INGAME_EDITOR
         , m_editor_module(0),
         m_editor_initialize(0),
@@ -473,6 +473,10 @@ public:
 public:
 	void xr_stdcall on_idle();
 	bool xr_stdcall on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
+	// Main-thread only. Admits the first quit request and defers orderly shutdown events.
+	bool RequestQuit();
+	// Main-thread only. Marks shutdown complete once; duplicate completion is ignored.
+	bool CompleteQuit();
 
 private:
 	void process_platform_events();
@@ -486,7 +490,7 @@ private:
 	xr_imgui::ide m_imgui;
 	std::unique_ptr<xray::platform::PlatformRuntime> m_platform;
 	std::vector<xray::platform::PlatformEvent> m_platform_events;
-	bool m_platform_quit_requested;
+	xray::engine::QuitLifecycle m_quit_lifecycle;
 
 public:
 	xr_imgui::ide& imgui() { return m_imgui; }

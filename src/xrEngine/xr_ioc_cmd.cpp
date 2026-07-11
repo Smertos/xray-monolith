@@ -75,8 +75,7 @@ public:
 	{
 		// TerminateProcess(GetCurrentProcess(),0);
 		Console->Hide();
-		Engine.Event.Defer("KERNEL:disconnect");
-		Engine.Event.Defer("KERNEL:quit");
+		Device.RequestQuit();
 	}
 };
 
