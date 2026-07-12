@@ -38,6 +38,29 @@ but the effort keep on going.
     to engine source, build a new exe, test with that instrumentation, and remove
     the temporary instrumentation after the issue is fixed.
 
+## Linear Workflow
+
+Use the lifecycle `Backlog -> Planning -> Ready to Implement -> In Progress -> Validation ->
+In Review -> Done`.
+
+* **Backlog**: recognized work that has not been prioritized or shaped.
+* **Planning**: investigation or design is active; the acceptance contract is
+  not yet approved.
+* **Ready to Implement**: planned work with satisfied dependencies that an agent may claim.
+* **In Progress**: implementation or active execution is underway.
+* **Validation**: implementation is complete and its tests, builds, scans, or
+  runtime smoke are being run and assessed.
+* **In Review**: validation evidence is complete and adversarial or human
+  approval is pending.
+* **Done**: the acceptance contract is met and the required evidence is
+  recorded.
+
+Do not use workflow statuses to represent iterations. Track iterations through
+milestones and child issues instead. Use Linear's native blocking edges rather
+than a generic `Blocked` status, leaving an issue in its actual lifecycle
+phase. Apply the `Needs Human Input` label only for a genuine human decision or
+action gate.
+
 ## Info
 
 * You can find an installation of Stalker Anomaly
@@ -61,3 +84,25 @@ but the effort keep on going.
     `db/mods/00_modded_exes_gamedata.db0` in the smoke game directory. That
     file is the only archive that may be replaced for this workflow; no other
     archive or loose game-data override in the smoke root should be changed.
+
+## Task Orchestration
+
+For large or uncertain tasks, prefer generated OmegaCode workflows over keeping
+long-lived subagents active.
+
+The Sol/high root should:
+
+1. Define the goal, invariants, ownership boundaries, and validation contract.
+2. Generate a deterministic workflow composed of short-lived agents.
+3. Use Luna scouts to gather bounded evidence.
+4. Use Luna/max or Terra/high agents for isolated implementation experiments.
+5. Use fresh Terra/high or Sol/medium agents for adversarial review.
+6. Reduce results hierarchically rather than injecting every worker report into
+   one context.
+7. Serialize builds, archive operations, shader compilation, and runtime smoke.
+8. Use Sol/high only for architectural arbitration, workflow revision, and final
+   acceptance.
+
+Each agent call should answer one bounded question or produce one inspectable
+artifact. Prefer terminating the agent and starting a fresh successor over
+continuing a thread after its original responsibility is complete.
