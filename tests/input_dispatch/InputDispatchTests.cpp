@@ -66,6 +66,7 @@ struct FakeDispatch
     std::function<void(MouseButton)> on_mouse_release;
     std::function<void(MouseButton)> on_mouse_hold;
     std::function<void(std::int32_t, std::int32_t)> on_mouse_move;
+    std::function<void(MouseAxis)> on_mouse_stop;
     std::function<void(InputSegmentCompletion)> on_completion;
     std::uint64_t now_ms = 0;
 
@@ -205,6 +206,8 @@ struct FakeDispatch
             fake.events.push_back("mouse-stop:" + std::to_string(fake.current_receiver) + ":" +
                 std::to_string(static_cast<unsigned>(axis)));
         }
+        if (fake.on_mouse_stop)
+            fake.on_mouse_stop(axis);
     }
 
     bool receiver_wants_text(int receiver)
@@ -633,26 +636,31 @@ void mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button()
     fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
     fake.dispatcher.push(InputEvent::mouse_button_pressed(1));
     fake.dispatcher.end_frame(fake.host);
-    require(!has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
-        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)),
-        "new mouse press incorrectly emitted a hold in its press frame");
+    require(fake.events == std::vector<std::string>({
+        "publish",
+        FakeDispatch::record("mouse-press", 1, 0),
+        FakeDispatch::record("mouse-press", 1, 1),
+    }), "mouse press frame emitted a hold, duplicate, or out-of-order callback");
 
     fake.events.clear();
     fake.dispatcher.begin_frame(true);
     fake.dispatcher.end_frame(fake.host);
-    require(has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
-        has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)),
-        "mouse buttons held at frame start did not emit holds");
+    require(fake.events == std::vector<std::string>({
+        FakeDispatch::record("mouse-hold", 1, 0),
+        FakeDispatch::record("mouse-hold", 1, 1),
+    }), "frame-start mouse holds were missing, duplicated, reversed, or accompanied by extra callbacks");
 
     fake.events.clear();
     fake.dispatcher.begin_frame(true);
     fake.dispatcher.push(InputEvent::mouse_button_released(0));
     fake.dispatcher.push(InputEvent::mouse_button_pressed(2));
     fake.dispatcher.end_frame(fake.host);
-    require(!has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
-        has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)) &&
-        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 2)),
-        "mouse hold ignored frame-start snapshot or current button state");
+    require(fake.events == std::vector<std::string>({
+        "publish",
+        FakeDispatch::record("mouse-release", 1, 0),
+        FakeDispatch::record("mouse-press", 1, 2),
+        FakeDispatch::record("mouse-hold", 1, 1),
+    }), "mouse hold ignored frame-start state or emitted duplicate/out-of-order callbacks");
 
     fake.events.clear();
     fake.on_mouse_hold = [&](MouseButton button)
@@ -665,9 +673,12 @@ void mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button()
     };
     fake.dispatcher.begin_frame(true);
     fake.dispatcher.end_frame(fake.host);
-    require(has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)) &&
-        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 2)),
-        "reentrant release did not stop remaining stale mouse holds");
+    require(fake.events == std::vector<std::string>({
+        FakeDispatch::record("mouse-hold", 1, 1),
+        "publish",
+        FakeDispatch::record("mouse-release", 1, 1),
+        FakeDispatch::record("mouse-release", 1, 2),
+    }), "reentrant release did not stop stale holds or emitted duplicate/out-of-order callbacks");
 }
 
 void receiver_transition_clears_mouse_transients_and_pending_stops()
@@ -745,6 +756,53 @@ void mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines(
         "renewed X movement did not stop at its replacement 25ms deadline");
 }
 
+void reentrant_x_stop_revalidates_fresh_y_motion_and_replacement_deadline()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(3, 4, 10.0f, 20.0f));
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.on_mouse_stop = [&](MouseAxis axis)
+    {
+        if (axis != MouseAxis::X)
+            return;
+        fake.now_ms = 130;
+        fake.dispatcher.push(InputEvent::mouse_motion(0, 7, 10.0f, 27.0f));
+        fake.dispatcher.boundary();
+        fake.dispatcher.flush(fake.host);
+    };
+    fake.now_ms = 125;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({
+        "mouse-stop:1:0",
+        "publish",
+        "mouse-move:1:0:7",
+    }), "fresh reentrant Y motion was stopped using stale state during X stop callback");
+
+    fake.on_mouse_stop = {};
+    fake.events.clear();
+    fake.now_ms = 154;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "reentrant Y movement stopped before its replacement 25ms deadline");
+
+    fake.now_ms = 155;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:1" }),
+        "reentrant Y movement did not stop exactly once at its replacement deadline");
+
+    fake.events.clear();
+    fake.now_ms = 200;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "replacement Y stop callback repeated after pending state was cleared");
+}
+
 void focus_loss_clears_mouse_state_and_cancels_pending_stops()
 {
     FakeDispatch fake;
@@ -794,6 +852,7 @@ int main()
     mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button();
     receiver_transition_clears_mouse_transients_and_pending_stops();
     mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines();
+    reentrant_x_stop_revalidates_fresh_y_motion_and_replacement_deadline();
     focus_loss_clears_mouse_state_and_cancels_pending_stops();
     return EXIT_SUCCESS;
 }
