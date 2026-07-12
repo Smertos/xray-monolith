@@ -139,6 +139,11 @@ void CRenderDevice::Reset(bool precache)
 
 bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 {
+#ifdef STATIC_RENDERER_R5
+	(void)hTargetMon;
+	Msg("* vid_monitor: live monitor switching is unavailable in the R5 Sketch; deferring change to restart");
+	return false;
+#else
 	static bool s_swap_in_progress = false;
 	if (!b_is_Ready)
 		return false;
@@ -208,4 +213,5 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 
 	Msg("* vid_monitor: live switch succeeded");
 	return true;
+#endif
 }
