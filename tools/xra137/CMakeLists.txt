@@ -68,6 +68,7 @@ add_library(xra137_identity STATIC
     src/jcs_number.cpp
     src/jcs_value.cpp
     src/jcs_writer.cpp
+    src/vocabulary.cpp
 )
 
 target_compile_features(xra137_identity PUBLIC cxx_std_17)

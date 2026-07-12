@@ -20,6 +20,8 @@ enum class ErrorCode {
     internal_error,
     invalid_json,
     resource_limit_exceeded,
+    invalid_digest,
+    invalid_vocabulary,
 };
 
 struct Error final {
