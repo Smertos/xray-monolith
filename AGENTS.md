@@ -30,6 +30,7 @@ but the effort keep on going.
   flock, an inspection-command registry, nested lease state, a contention exit
   status of 75, bypass detection, or repository scheduler machinery for this
   policy.
+* Default to the smallest standard-library script or existing tool, and require explicit user approval before adding dependencies, vendoring libraries, or building reusable infrastructure. For scripting use Bun or Python. Do not use C++ for scripting.
 * Figure out workflows for iteration.
   Every piece of work needs some sort of validation, like unit tests,
     automated game testing with screenshots, etc.
@@ -37,6 +38,54 @@ but the effort keep on going.
     debugger limitations make that insufficient, add temporary instrumentation
     to engine source, build a new exe, test with that instrumentation, and remove
     the temporary instrumentation after the issue is fixed.
+
+## Scope Control
+
+Before implementation, classify the work as a bounded investigation, one-off
+automation, or an explicitly mandated production feature. State the original
+question or objective, expected outcome, final artifact, and stop condition. A
+bounded task defaults to one Linear issue with at most three child issues;
+exceeding either limit requires explicit user approval.
+
+For bounded work, use an existing tool or the smallest standard-library Bun or
+Python script that can answer the question. Dependencies, vendoring, C++
+scripting, reusable tools, and production infrastructure require explicit user
+approval. Produce real evidence before designing infrastructure. Record
+nonessential ambiguity as a limitation rather than turning it into more work.
+
+If the work expands beyond the stated artifact, stop condition, one script, or
+approved issue hierarchy, stop and request re-scoping approval. Prior effort is
+sunk cost and never justifies continuing work that no longer serves the original
+objective. Subagents must optimize for the shortest path to that objective, and
+the root agent must reject scope-expanding recommendations. An explicit
+production mandate relaxes only the limits necessary for that product work; it
+does not authorize adjacent frameworks or infrastructure.
+
+## Progressive Fidelity
+
+Work breadth-first through observable passes:
+
+1. **Sketch:** prove the end-to-end path with the roughest useful attempt.
+2. **Block-in:** exercise the complete path with representative real inputs.
+3. **Refine:** address only failures and uncertainty demonstrated by evidence
+   from the prior pass.
+4. **Finish:** add robustness, tests, reusable interfaces, and optimization only
+   when productionization has been explicitly approved.
+
+Each pass must leave reviewable evidence such as command output, a report, a
+screenshot, or a running slice. Do not build foundations for later passes or
+polish internal architecture before the current pass shows they are needed.
+Prototypes are disposable; replacing one after it answers its question is a
+successful outcome.
+
+Fidelity layers are comments or status updates within the same Linear issue,
+not tasks, subtasks, milestones, or epics. Keep discoveries as comment checklists
+unless they are independently deliverable and explicit scope expansion has been
+approved. After every layer, handoff, or context compaction, restore and restate
+the original question or objective, final artifact, current layer, evidence, and
+stop condition, and the remaining work strictly necessary to meet it. Never
+promote the newest detail into the top-level objective. Stop when the original
+question or acceptance condition is answered.
 
 ## Linear Workflow
 
@@ -55,11 +104,13 @@ In Review -> Done`.
 * **Done**: the acceptance contract is met and the required evidence is
   recorded.
 
-Do not use workflow statuses to represent iterations. Track iterations through
-milestones and child issues instead. Use Linear's native blocking edges rather
-than a generic `Blocked` status, leaving an issue in its actual lifecycle
-phase. Apply the `Needs Human Input` label only for a genuine human decision or
-action gate.
+Do not use workflow statuses to represent iterations. Track independently
+deliverable production iterations through milestones and child issues only when
+their decomposition is explicitly approved; fidelity layers remain comments or
+status updates as required above. Use Linear's native blocking edges rather than
+a generic `Blocked` status, leaving an issue in its actual lifecycle phase.
+Apply the `Needs Human Input` label only for a genuine human decision or action
+gate.
 
 ## Info
 
