@@ -24,6 +24,18 @@ public:
     std::size_t polled_event_count = 0;
     mutable std::size_t observation_count = 0;
     std::vector<bool> text_input_requests;
+    std::vector<CursorMode> cursor_mode_requests;
+    std::vector<bool> mouse_capture_requests;
+    std::vector<bool> cursor_visibility_requests;
+    std::vector<WindowPosition> cursor_warp_requests;
+    std::vector<bool> input_active_requests;
+    bool cursor_mode_result = true;
+    bool mouse_capture_result = true;
+    bool cursor_visibility_result = true;
+    bool cursor_position_result = true;
+    bool cursor_warp_result = true;
+    bool input_active_result = true;
+    WindowPosition cursor_position_value = {};
 
     bool create_main_window(const WindowCreateDesc&, WindowObservedState& observed) override
     {
@@ -62,8 +74,38 @@ public:
         return true;
     }
 
-    bool set_cursor_mode(CursorMode) override { return true; }
-    bool set_cursor_visible(bool) override { return true; }
+    bool set_cursor_mode(CursorMode mode) override
+    {
+        cursor_mode_requests.push_back(mode);
+        return cursor_mode_result;
+    }
+    bool set_mouse_capture(bool enabled) override
+    {
+        mouse_capture_requests.push_back(enabled);
+        return mouse_capture_result;
+    }
+    bool set_cursor_visible(bool visible) override
+    {
+        cursor_visibility_requests.push_back(visible);
+        return cursor_visibility_result;
+    }
+    bool cursor_position(WindowPosition& position) const override
+    {
+        if (!cursor_position_result)
+            return false;
+        position = cursor_position_value;
+        return true;
+    }
+    bool warp_cursor(WindowPosition position) override
+    {
+        cursor_warp_requests.push_back(position);
+        return cursor_warp_result;
+    }
+    bool set_input_active(bool active) override
+    {
+        input_active_requests.push_back(active);
+        return input_active_result;
+    }
     bool set_text_input_enabled(bool enabled) override
     {
         text_input_requests.push_back(enabled);
@@ -468,18 +510,102 @@ void text_input_session_is_focus_gated_and_focus_loss_stops_it()
         fail("focus loss did not stop the active platform text-input session");
 }
 
+void cursor_policy_tracks_requested_mode_and_delegates_exact_values()
+{
+    auto backend = std::make_unique<DeterministicBackend>();
+    auto* backend_view = backend.get();
+    auto runtime = detail::make_platform_runtime(std::move(backend));
+
+    if (runtime->requested_cursor_mode() != CursorMode::Normal)
+        fail("cursor policy did not start in normal mode");
+
+    CursorMode const modes[] = {
+        CursorMode::Normal,
+        CursorMode::ConfinedToWindow,
+        CursorMode::Relative,
+    };
+    for (CursorMode mode : modes)
+    {
+        if (!runtime->set_cursor_mode(mode) || runtime->requested_cursor_mode() != mode)
+            fail("cursor mode request was not retained exactly");
+    }
+    if (backend_view->cursor_mode_requests != std::vector<CursorMode>(std::begin(modes), std::end(modes)))
+        fail("cursor modes were not delegated to the platform backend in order");
+
+    backend_view->cursor_mode_result = false;
+    if (runtime->set_cursor_mode(CursorMode::ConfinedToWindow))
+        fail("failed cursor-mode backend operation unexpectedly succeeded");
+    if (runtime->requested_cursor_mode() != CursorMode::ConfinedToWindow)
+        fail("backend failure erased the engine's requested cursor policy");
+}
+
+void mouse_platform_operations_delegate_values_results_and_positions()
+{
+    auto backend = std::make_unique<DeterministicBackend>();
+    auto* backend_view = backend.get();
+    backend_view->cursor_position_value = { -17, 2048 };
+    auto runtime = detail::make_platform_runtime(std::move(backend));
+
+    if (!runtime->set_mouse_capture(true) || !runtime->set_mouse_capture(false) ||
+        backend_view->mouse_capture_requests != std::vector<bool>({ true, false }))
+    {
+        fail("mouse capture requests were not delegated exactly");
+    }
+    if (!runtime->set_cursor_visible(false) || !runtime->set_cursor_visible(true) ||
+        backend_view->cursor_visibility_requests != std::vector<bool>({ false, true }))
+    {
+        fail("cursor visibility requests were not delegated exactly");
+    }
+    if (!runtime->set_input_active(true) || !runtime->set_input_active(false) ||
+        backend_view->input_active_requests != std::vector<bool>({ true, false }))
+    {
+        fail("input activation requests were not delegated exactly");
+    }
+
+    WindowPosition observed = { 9, 10 };
+    if (!runtime->cursor_position(observed) || observed != WindowPosition{ -17, 2048 })
+        fail("cursor position query did not return the backend's client-relative position");
+
+    WindowPosition const target = { 321, -45 };
+    if (!runtime->warp_cursor(target) ||
+        backend_view->cursor_warp_requests != std::vector<WindowPosition>{ target })
+    {
+        fail("cursor warp did not delegate the exact client-relative position");
+    }
+
+    backend_view->mouse_capture_result = false;
+    backend_view->cursor_visibility_result = false;
+    backend_view->cursor_position_result = false;
+    backend_view->cursor_warp_result = false;
+    backend_view->input_active_result = false;
+    observed = { 77, 88 };
+    if (runtime->set_mouse_capture(true) || runtime->set_cursor_visible(false) ||
+        runtime->cursor_position(observed) || runtime->warp_cursor({ 1, 2 }) ||
+        runtime->set_input_active(true))
+    {
+        fail("failed mouse backend operation unexpectedly succeeded");
+    }
+    if (observed != WindowPosition{ 77, 88 })
+        fail("failed cursor query forged a position");
+}
+
 void null_backend_operations_fail_safely()
 {
     auto runtime = detail::make_platform_runtime(nullptr);
+    WindowPosition position = { 7, 8 };
     if (runtime->create_main_window({ "test", 640, 480, false }))
         fail("null backend unexpectedly created a window");
     if (runtime->request_window({}))
         fail("null backend unexpectedly accepted a window request");
     if (runtime->set_text_input_enabled(true) ||
-        runtime->set_cursor_mode(CursorMode::Normal) || runtime->set_cursor_visible(true))
+        runtime->set_cursor_mode(CursorMode::Relative) || runtime->set_mouse_capture(true) ||
+        runtime->set_cursor_visible(true) || runtime->cursor_position(position) ||
+        runtime->warp_cursor({ 1, 2 }) || runtime->set_input_active(true))
     {
         fail("null backend unexpectedly accepted a platform operation");
     }
+    if (runtime->requested_cursor_mode() != CursorMode::Relative || position != WindowPosition{ 7, 8 })
+        fail("null backend changed requested cursor policy or forged a cursor position");
     std::vector<PlatformEvent> events = { { PlatformEventType::QuitRequested } };
     runtime->drain_events(events);
     if (!events.empty())
@@ -498,6 +624,8 @@ int main()
     drain_resets_sparse_raw_events_without_leaking_input_payloads();
     drain_preserves_mixed_neutral_input_fifo_and_owned_text();
     text_input_session_is_focus_gated_and_focus_loss_stops_it();
+    cursor_policy_tracks_requested_mode_and_delegates_exact_values();
+    mouse_platform_operations_delegate_values_results_and_positions();
     null_backend_operations_fail_safely();
     return EXIT_SUCCESS;
 }
