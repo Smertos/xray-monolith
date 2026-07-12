@@ -65,6 +65,18 @@
       }
     },
     {
+      "name": "mingw-r5-vulkan",
+      "displayName": "MinGW R5 Vulkan",
+      "description": "Linux-hosted MinGW configure preset for AnomalyR5.exe.",
+      "inherits": "mingw-base",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+        "XRAY_BUILD_VARIANT": "r5-vulkan",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
       "name": "msvc-base",
       "hidden": true,
       "inherits": "base",
@@ -138,6 +150,10 @@
     {
       "name": "mingw-profiled-dx11",
       "configurePreset": "mingw-profiled-dx11"
+    },
+    {
+      "name": "mingw-r5-vulkan",
+      "configurePreset": "mingw-r5-vulkan"
     },
     {
       "name": "msvc-dx11",

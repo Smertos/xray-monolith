@@ -75,6 +75,11 @@ extern ENGINE_API u32 psCurrentVidMode[];
 
 void CRenderDevice::Reset(bool precache)
 {
+#ifdef STATIC_RENDERER_R5
+	// XRA-79 owns only swapchain reset; ordinary renderer clients are absent.
+	m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
+	return;
+#else
 	if (use_reshade)
 		unregister_reshade();
 
@@ -129,6 +134,7 @@ void CRenderDevice::Reset(bool precache)
 
 	m_imgui.OnDeviceResetEnd();
 	use_reshade = init_reshade();
+#endif
 }
 
 bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)

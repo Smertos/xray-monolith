@@ -73,7 +73,6 @@ struct R5RenderDeviceRender::Impl
     VkFormat swapchain_format = VK_FORMAT_UNDEFINED;
     VkExtent2D swapchain_extent = {};
     std::vector<VkImage> images;
-    std::vector<VkImageView> image_views;
     VkCommandPool command_pool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> command_buffers;
     std::array<VkSemaphore, kFramesInFlight> image_available = {};
@@ -158,7 +157,20 @@ struct R5RenderDeviceRender::Impl
         application.engineVersion = 1;
         application.apiVersion = VK_API_VERSION_1_1;
 
+        VkDebugUtilsMessengerCreateInfoEXT debug_info = { VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT };
+        if (!layers.empty())
+        {
+            debug_info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+            debug_info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+            debug_info.pfnUserCallback = debug_callback;
+            debug_info.pUserData = this;
+        }
+
         VkInstanceCreateInfo create_info = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+        create_info.pNext = layers.empty() ? nullptr : &debug_info;
         create_info.pApplicationInfo = &application;
         create_info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
         create_info.ppEnabledExtensionNames = extensions.data();
@@ -173,14 +185,6 @@ struct R5RenderDeviceRender::Impl
                 vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
             if (create_debug)
             {
-                VkDebugUtilsMessengerCreateInfoEXT debug_info = { VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT };
-                debug_info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                    VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-                debug_info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                    VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                    VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-                debug_info.pfnUserCallback = debug_callback;
-                debug_info.pUserData = this;
                 if (!check(create_debug(instance, &debug_info, nullptr, &debug_messenger),
                         "vkCreateDebugUtilsMessengerEXT"))
                     return false;
@@ -310,9 +314,6 @@ struct R5RenderDeviceRender::Impl
         if (!command_buffers.empty())
             vkFreeCommandBuffers(device, command_pool, static_cast<std::uint32_t>(command_buffers.size()), command_buffers.data());
         command_buffers.clear();
-        for (VkImageView view : image_views)
-            vkDestroyImageView(device, view, nullptr);
-        image_views.clear();
         images.clear();
         if (swapchain != VK_NULL_HANDLE)
             vkDestroySwapchainKHR(device, swapchain, nullptr);
@@ -398,19 +399,6 @@ struct R5RenderDeviceRender::Impl
         images.resize(image_count);
         if (!check(vkGetSwapchainImagesKHR(device, swapchain, &image_count, images.data()), "vkGetSwapchainImagesKHR"))
             return false;
-        image_views.resize(image_count, VK_NULL_HANDLE);
-        for (std::uint32_t index = 0; index < image_count; ++index)
-        {
-            VkImageViewCreateInfo view_info = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-            view_info.image = images[index];
-            view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view_info.format = swapchain_format;
-            view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            view_info.subresourceRange.levelCount = 1;
-            view_info.subresourceRange.layerCount = 1;
-            if (!check(vkCreateImageView(device, &view_info, nullptr, &image_views[index]), "vkCreateImageView"))
-                return false;
-        }
         command_buffers.resize(image_count);
         VkCommandBufferAllocateInfo allocate_info = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
         allocate_info.commandPool = command_pool;
