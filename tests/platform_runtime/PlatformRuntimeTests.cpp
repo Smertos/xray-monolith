@@ -24,6 +24,7 @@ public:
     bool sparse_events_after_first = false;
     std::size_t polled_event_count = 0;
     mutable std::size_t observation_count = 0;
+    mutable std::size_t cursor_position_request_count = 0;
     std::vector<bool> text_input_requests;
     std::vector<CursorMode> cursor_mode_requests;
     std::vector<bool> mouse_capture_requests;
@@ -92,6 +93,7 @@ public:
     }
     bool cursor_position(WindowPosition& position) const override
     {
+        ++cursor_position_request_count;
         if (!cursor_position_result)
             return false;
         position = cursor_position_value;
@@ -538,6 +540,12 @@ void cursor_policy_tracks_requested_mode_and_delegates_exact_values()
         fail("failed cursor-mode backend operation unexpectedly succeeded");
     if (runtime->requested_cursor_mode() != CursorMode::ConfinedToWindow)
         fail("backend failure erased the engine's requested cursor policy");
+    if (backend_view->cursor_mode_requests !=
+        std::vector<CursorMode>({ CursorMode::Normal, CursorMode::ConfinedToWindow,
+            CursorMode::Relative, CursorMode::ConfinedToWindow }))
+    {
+        fail("failed cursor-mode request was not delegated exactly");
+    }
 }
 
 void mouse_platform_operations_delegate_values_results_and_positions()
@@ -588,6 +596,15 @@ void mouse_platform_operations_delegate_values_results_and_positions()
     }
     if (observed != WindowPosition{ 77, 88 })
         fail("failed cursor query forged a position");
+    if (backend_view->mouse_capture_requests != std::vector<bool>({ true, false, true }) ||
+        backend_view->cursor_visibility_requests != std::vector<bool>({ false, true, false }) ||
+        backend_view->cursor_position_request_count != 2 ||
+        backend_view->cursor_warp_requests !=
+            std::vector<WindowPosition>({ target, WindowPosition{ 1, 2 } }) ||
+        backend_view->input_active_requests != std::vector<bool>({ true, false, true }))
+    {
+        fail("failed mouse operation was not delegated with its exact arguments");
+    }
 }
 
 void null_backend_operations_fail_safely()

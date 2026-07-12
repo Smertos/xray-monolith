@@ -113,11 +113,11 @@ SDL_MouseWheelEvent wheel_event(float horizontal, float vertical, SDL_MouseWheel
 void wheel_converter_preserves_fractional_vertical_sign_and_ignores_horizontal_only()
 {
     auto const normal = convert_sdl_mouse_wheel_event(
-        wheel_event(0.0f, 0.25f, SDL_MOUSEWHEEL_NORMAL));
+        wheel_event(7.5f, 0.25f, SDL_MOUSEWHEEL_NORMAL));
     auto const normal_negative = convert_sdl_mouse_wheel_event(
         wheel_event(0.0f, -0.75f, SDL_MOUSEWHEEL_NORMAL));
     auto const flipped = convert_sdl_mouse_wheel_event(
-        wheel_event(0.0f, 0.5f, SDL_MOUSEWHEEL_FLIPPED));
+        wheel_event(-4.25f, 0.5f, SDL_MOUSEWHEEL_FLIPPED));
     auto const flipped_negative = convert_sdl_mouse_wheel_event(
         wheel_event(0.0f, -0.125f, SDL_MOUSEWHEEL_FLIPPED));
     auto const horizontal_only = convert_sdl_mouse_wheel_event(
