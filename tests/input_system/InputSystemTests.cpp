@@ -679,6 +679,37 @@ void mouse_motion_absolute_position_and_wheel_accumulate_and_reset_per_frame()
         fail("wheel remainder did not carry deterministically into the next frame");
 }
 
+void fractional_mouse_motion_preserves_raw_sign_and_clears_at_input_boundaries()
+{
+    InputSystem input;
+    input.advance_frame({
+        InputEvent::mouse_motion(0.25f, -0.25f, 10.0f, 20.0f),
+        InputEvent::mouse_motion(0.25f, -0.25f, 10.25f, 19.75f),
+        InputEvent::mouse_motion(-0.125f, 0.125f, 10.125f, 19.875f),
+    });
+
+    InputFrame const& accumulated = input.frame();
+    if (accumulated.mouse_relative_x() != 0.375f ||
+        accumulated.mouse_relative_y() != -0.375f ||
+        accumulated.mouse_absolute_x() != 10.125f ||
+        accumulated.mouse_absolute_y() != 19.875f)
+    {
+        fail("fractional mouse motion was rounded or lost its raw sign in neutral frame state");
+    }
+
+    input.apply_events({ InputEvent::release_all() });
+    if (input.frame().mouse_relative_x() != 0.0f || input.frame().mouse_relative_y() != 0.0f)
+        fail("ReleaseAll did not clear fractional mouse frame state");
+
+    input.apply_events({ InputEvent::mouse_motion(-0.5f, 0.5f, 9.625f, 20.375f) });
+    if (input.frame().mouse_relative_x() != -0.5f || input.frame().mouse_relative_y() != 0.5f)
+        fail("mouse motion did not resume with exact signed fractions after ReleaseAll");
+
+    input.apply_events({ InputEvent::focus_lost() });
+    if (input.frame().mouse_relative_x() != 0.0f || input.frame().mouse_relative_y() != 0.0f)
+        fail("focus loss did not clear fractional mouse frame state");
+}
+
 void focus_loss_releases_mouse_buttons_clears_transients_and_gates_mouse_input()
 {
     InputSystem input;
@@ -829,6 +860,7 @@ int main()
     discarded_event_records_preserve_state_without_replaying_events();
     all_mouse_buttons_preserve_edges_and_held_state();
     mouse_motion_absolute_position_and_wheel_accumulate_and_reset_per_frame();
+    fractional_mouse_motion_preserves_raw_sign_and_clears_at_input_boundaries();
     focus_loss_releases_mouse_buttons_clears_transients_and_gates_mouse_input();
     empty_composition_is_an_ordered_cancellation_not_a_commit();
     cp1251_conversion_accepts_complete_commits_atomically();

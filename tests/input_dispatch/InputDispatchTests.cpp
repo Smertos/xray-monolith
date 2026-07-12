@@ -39,8 +39,8 @@ struct Snapshot
     bool mouse_1_down = false;
     bool mouse_0_pressed = false;
     bool mouse_0_released = false;
-    std::int32_t mouse_x = 0;
-    std::int32_t mouse_y = 0;
+    float mouse_x = 0.0f;
+    float mouse_y = 0.0f;
     std::int32_t mouse_wheel = 0;
 };
 
@@ -707,6 +707,161 @@ void receiver_transition_clears_mouse_transients_and_pending_stops()
         "receiver transition did not cancel pending per-axis mouse stops");
 }
 
+void fractional_mouse_motion_emits_only_whole_signed_legacy_deltas()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.25f, -0.25f, 10.0f, 20.0f));
+    fake.dispatcher.push(InputEvent::mouse_motion(0.25f, -0.25f, 10.25f, 19.75f));
+    fake.dispatcher.push(InputEvent::mouse_motion(0.25f, -0.25f, 10.5f, 19.5f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish" }),
+        "subpixel motion emitted a legacy callback before either axis reached one unit");
+    require(fake.publications.back().mouse_x == 0.75f && fake.publications.back().mouse_y == -0.75f,
+        "published neutral state did not preserve repeated signed subpixel motion");
+
+    fake.events.clear();
+    fake.now_ms = 110;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.25f, 0.0f, 10.75f, 19.5f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish", "mouse-move:1:1:0" }),
+        "X remainder did not carry across frames into one exact positive legacy unit");
+
+    fake.events.clear();
+    fake.now_ms = 120;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.0f, -0.25f, 10.75f, 19.25f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish", "mouse-move:1:0:-1" }),
+        "Y remainder did not carry across frames into one exact negative legacy unit");
+
+    fake.events.clear();
+    fake.now_ms = 130;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(-1.25f, 1.25f, 9.5f, 20.5f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish", "mouse-move:1:-1:1" }),
+        "whole signed parts were not truncated toward zero into one exact legacy callback");
+
+    fake.events.clear();
+    fake.now_ms = 140;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.5f, -0.5f, 10.0f, 20.0f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish" }),
+        "opposite-signed subpixel input was rounded away from zero");
+
+    fake.events.clear();
+    fake.now_ms = 150;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.75f, -0.75f, 10.75f, 19.25f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish", "mouse-move:1:1:-1" }),
+        "signed fractional remainders did not carry into exact whole deltas");
+}
+
+void fractional_mouse_remainders_clear_on_focus_release_and_receiver_transition()
+{
+    auto seed_fraction = [](FakeDispatch& fake)
+    {
+        fake.dispatcher.begin_frame(true);
+        fake.dispatcher.push(InputEvent::mouse_motion(0.75f, -0.75f, 10.0f, 20.0f));
+        fake.dispatcher.end_frame(fake.host);
+        fake.events.clear();
+    };
+    auto require_cleared = [](FakeDispatch& fake, char const* message)
+    {
+        fake.dispatcher.begin_frame(true);
+        fake.dispatcher.push(InputEvent::mouse_motion(0.25f, -0.25f, 10.25f, 19.75f));
+        fake.dispatcher.end_frame(fake.host);
+        require(fake.events == std::vector<std::string>({ "publish" }), message);
+    };
+
+    {
+        FakeDispatch fake;
+        seed_fraction(fake);
+        fake.dispatcher.begin_frame(true);
+        fake.dispatcher.push(InputEvent::focus_lost());
+        fake.dispatcher.push(InputEvent::focus_gained());
+        fake.dispatcher.end_frame(fake.host);
+        fake.events.clear();
+        require_cleared(fake, "focus loss retained fractional mouse callback remainder");
+    }
+    {
+        FakeDispatch fake;
+        seed_fraction(fake);
+        fake.dispatcher.begin_frame(true);
+        fake.dispatcher.push(InputEvent::release_all());
+        fake.dispatcher.end_frame(fake.host);
+        fake.events.clear();
+        require_cleared(fake, "ReleaseAll retained fractional mouse callback remainder");
+    }
+    {
+        FakeDispatch fake;
+        seed_fraction(fake);
+        fake.dispatcher.receiver_transition();
+        require_cleared(fake, "receiver transition retained fractional mouse callback remainder");
+    }
+}
+
+void any_nonzero_subpixel_motion_restarts_its_axis_stop_deadline()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.25f, -0.25f, 10.0f, 20.0f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish" }),
+        "subpixel deadline seed unexpectedly emitted a legacy movement callback");
+
+    fake.events.clear();
+    fake.now_ms = 110;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(-0.125f, 0.0f, 9.875f, 20.0f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish" }),
+        "opposite-signed X subpixel restart unexpectedly emitted a legacy movement callback");
+
+    fake.events.clear();
+    fake.now_ms = 120;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.0f, 0.25f, 10.0f, 20.25f));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "publish" }),
+        "Y subpixel restart unexpectedly emitted movement or stopped an axis in its own frame");
+
+    fake.events.clear();
+    fake.now_ms = 125;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "subpixel motion did not restart both pending axis deadlines");
+
+    fake.now_ms = 134;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "restarted X stop deadline fired before 25ms");
+
+    fake.now_ms = 135;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:0" }),
+        "opposite-signed X subpixel motion did not restart the X deadline to exactly 25ms");
+
+    fake.events.clear();
+    fake.now_ms = 144;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "restarted Y stop deadline fired before 25ms");
+
+    fake.now_ms = 145;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:1" }),
+        "restarted Y stop deadline did not fire at exactly 25ms");
+}
+
 void mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines()
 {
     FakeDispatch fake;
@@ -851,6 +1006,9 @@ int main()
     mouse_segment_publishes_final_state_before_fifo_callbacks();
     mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button();
     receiver_transition_clears_mouse_transients_and_pending_stops();
+    fractional_mouse_motion_emits_only_whole_signed_legacy_deltas();
+    fractional_mouse_remainders_clear_on_focus_release_and_receiver_transition();
+    any_nonzero_subpixel_motion_restarts_its_axis_stop_deadline();
     mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines();
     reentrant_x_stop_revalidates_fresh_y_motion_and_replacement_deadline();
     focus_loss_clears_mouse_state_and_cancels_pending_stops();
