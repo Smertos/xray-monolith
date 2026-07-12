@@ -150,8 +150,8 @@ require_code_regex(sdl_backend
     "(^|\n)[ \t]*case[ \t]+SDL_EVENT_MOUSE_BUTTON_DOWN[ \t]*:"
     "SDL backend actively handles mouse-button events")
 require_code_regex(sdl_backend
-    "(^|\n)[ \t]*event\\.input[ \t]*=[ \t]*\\*?converted[ \t]*;"
-    "SDL mouse buttons enter the neutral event path")
+    "(^|\n)[ \t]*if[ \t]*\\(auto const converted[ \t]*=[ \t]*detail::convert_sdl_mouse_button_event[ \t]*\\(sdl_event\\.button\\)\\)[ \t\r\n]*\\{[^}]*event\\.input[ \t]*=[ \t]*\\*converted[ \t]*;"
+    "SDL mouse buttons are converted and published through the neutral event path")
 require_code_regex(sdl_backend
     "(^|\n)[ \t]*event\\.input[ \t]*=[ \t]*detail::convert_sdl_mouse_motion_event[ \t]*\\("
     "SDL mouse motion enters the neutral event path")
