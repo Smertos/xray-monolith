@@ -73,6 +73,11 @@ Other useful presets are:
 - `mingw-dx11` for `AnomalyDX11.exe`
 - `mingw-dx11-avx` for `AnomalyDX11AVX.exe`
 - `mingw-profiled-dx11` for `ProfiledDX11.exe`
+- `mingw-r5-vulkan` for `AnomalyR5.exe`
+
+All local configure calls for this project should include
+`-DCMAKE_EXPORT_COMPILE_COMMANDS=1` when it is not already supplied by the
+preset.
 
 ### Stage Built Files
 
@@ -200,6 +205,35 @@ At minimum, validate:
 If the title card or "press any key" prompt is visible, wait for the prompt and
 press a key once manually. Avoid sending early automated input while startup is
 still transitioning.
+
+### SDL3 Input Migration Smoke
+
+Run this checklist in both renderer lanes using the same disposable smoke root:
+
+- R4/DX11: set `EXE=ProfiledDX11.exe` (or the matching built DX11 executable)
+  and use the normal launch command above.
+- R5/Vulkan: set `EXE=AnomalyR5.exe` and use the same Wine prefix, working
+  directory, and launch shape. R5 validation remains gated on a healthy NVIDIA
+  RTX device on this host; do not count a software or other-GPU fallback as an
+  NVIDIA runtime pass.
+
+For each available lane, validate:
+
+- With both RU and US layouts, the same physical movement/action keys work and
+  key-binding labels remain Latin physical-key names after switching layouts in
+  game.
+- Console and main-menu text boxes accept both ASCII and Cyrillic text.
+- Mouse look, vertical wheel input, and mouse buttons 1 through 8 work where
+  the hardware exposes them.
+- Gameplay relative mode has no edge stop or camera jump; menus and visible UI
+  cursors remain confined to the game window.
+- Inventory, PDA, console, pause menu, and main-menu nesting preserve the right
+  cursor mode while opening and closing in different orders.
+- Alt-Tab or a workspace switch releases held keyboard and mouse state, then
+  recomputes the appropriate cursor mode on return without stuck movement,
+  unwanted presses, camera jumps, or forced window focus.
+- With display scaling enabled when available, the SDL cursor and rendered UI
+  cursor stay aligned across the client area, including after resize/reset.
 
 ### Debugging Under Wine
 

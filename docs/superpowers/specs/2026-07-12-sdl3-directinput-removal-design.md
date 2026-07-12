@@ -101,24 +101,38 @@ legacy receiver contract has no horizontal-wheel callback.
 `PlatformRuntime` exposes only renderer-independent mouse operations and state:
 
 - requested cursor policy: normal, window-confined, or relative;
-- mouse capture/grab for active interaction;
+- window confinement/grab for active interaction;
 - cursor visibility;
 - client-relative cursor position query; and
 - client-relative cursor warp.
 
 The SDL backend implements those operations with SDL3 window APIs, including
-`SDL_SetWindowRelativeMouseMode`, `SDL_SetWindowMouseGrab`, `SDL_CaptureMouse`,
-`SDL_GetMouseState`, and `SDL_WarpMouseInWindow`. Engine input and UI code use
-this contract instead of `GetCursorPos`, `ScreenToClient`, `ClipCursor`,
-`GetSystemMetrics`, or an `HWND`. The backend remembers the requested policy so
-focus transitions can suspend and restore it consistently.
+`SDL_SetWindowRelativeMouseMode`, `SDL_SetWindowMouseGrab`,
+`SDL_GetMouseState`, and `SDL_WarpMouseInWindow`. Global `SDL_CaptureMouse` is
+not used: confined mode is an SDL window grab, relative mode is SDL relative
+mouse mode, and normal mode releases both. Engine input and UI code use this
+contract instead of `GetCursorPos`, `ScreenToClient`, `ClipCursor`,
+`GetSystemMetrics`, or an `HWND`.
+
+The existing input-receiver stack is authoritative for requested cursor policy.
+Default receivers request confined mode; gameplay `Level` and `DemoRecord`
+receivers request relative mode. A visible UI cursor vetoes relative mode and
+keeps the cursor confined. Hiding that cursor, releasing a receiver, or changing
+focus recomputes the effective policy from current receiver state instead of
+restoring a saved policy snapshot.
+
+Cursor positions exposed to engine callers are client-relative physical pixels.
+The SDL backend converts only at the SDL logical-coordinate/physical-pixel
+boundary; relative motion remains raw and unscaled. If the drawable or logical
+extent required for conversion is unavailable, the operation fails closed
+rather than returning a guessed position or warp.
 
 On focus loss, the ordered input stream releases every held key and mouse
 button, clears accumulated motion/wheel state, stops text input, and disables
-relative mode/capture/grab. No held input may survive a workspace switch. On
-focus gain, SDL state is not sampled to synthesize presses; the requested
-cursor policy is restored only when the engine activation lifecycle permits
-input delivery, and subsequent SDL events establish new held state.
+relative mode and window grab. No held input may survive a workspace switch. On
+focus gain, SDL state is not sampled to synthesize presses; effective cursor
+policy is recomputed only when the engine activation lifecycle permits input
+delivery, and subsequent SDL events establish new held state.
 
 The Win32 native-window bridge remains only at the typed R4/DX11 renderer
 boundary. R5 and input initialization must not request or assert an `HWND`.
@@ -137,7 +151,8 @@ The current cursor/capture migration inventory is deliberately finite:
 - `src/xrEngine/Device_cursor.h`: the obsolete HWND-based client clipping
   helper, deleted after its renderer callers migrate; and
 - renderer reset side effects in `src/Layers/xrRender/HW.cpp` and
-  `src/Layers/xrRenderDX10/dx10HW.cpp`: cursor hide and client clipping.
+  `src/Layers/xrRenderDX10/dx10HW.cpp`: renderer reset must neither raise/focus
+  the window nor overwrite input-owned cursor policy.
 
 Each site delegates through `PlatformRuntime` and therefore SDL3; none may call
 Win32 cursor/capture APIs directly. Renderer reset behavior is otherwise
@@ -163,6 +178,9 @@ target/link definitions, excluding only `src/3rd party`:
 
 Legacy receiver interfaces and persisted numeric input identities remain. They
 are compatibility consumers of the neutral SDL path, not alternate backends.
+The neutral event/state snapshot also owns Num Lock state for keypad handling;
+the old Win32 polling disappears. Dead Caps Lock and layout-switch state are
+removed rather than retained as unused platform compatibility paths.
 The acceptance scan is repository-wide across that stated first-party boundary,
 so constants-only game, UI, renderer, and core consumers must include the
 project-owned codes rather than escape through `dinput.h`.
