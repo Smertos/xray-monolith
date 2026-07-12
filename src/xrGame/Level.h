@@ -291,6 +291,7 @@ public:
 	virtual void IR_OnMouseStop(int, int);
 	virtual void IR_OnMouseWheel(int direction);
 	virtual void IR_OnActivate(void);
+	virtual bool IR_WantsRelativeMouse() const { return true; }
 	int get_RPID(LPCSTR name);
 	// Game
 	void InitializeClientGame(NET_Packet& P);

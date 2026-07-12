@@ -593,7 +593,6 @@ public:
 			}
 		}
 
-		Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 	}
 };
 //-----------------------------------------------------------------------

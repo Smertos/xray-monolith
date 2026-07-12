@@ -78,8 +78,6 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 	case WM_SIZE:
 	case WM_WINDOWPOSCHANGED:
 		Device.UpdateWindowClientBounds();
-		if (Device.b_is_Active)
-			Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 		return false;
 	}
 

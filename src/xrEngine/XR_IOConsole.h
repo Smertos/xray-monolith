@@ -114,8 +114,6 @@ protected:
 
 	FactoryPtr<IUIShader>* m_hShader_back;
 
-	xray::platform::CursorMode m_saved_cursor_mode;
-	bool m_has_saved_cursor_mode;
 	bool m_disable_tips;
 
 private:

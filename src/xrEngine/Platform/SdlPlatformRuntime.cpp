@@ -245,7 +245,16 @@ public:
                     int logical_height = 0;
                     int pixel_width = 0;
                     int pixel_height = 0;
-                    query_window_extents(logical_width, logical_height, pixel_width, pixel_height);
+                    if (!query_window_extents(logical_width, logical_height, pixel_width, pixel_height))
+                    {
+                        if (!m_reported_invalid_mouse_extents)
+                        {
+                            Msg("! Dropping SDL mouse motion: window extents are unavailable");
+                            m_reported_invalid_mouse_extents = true;
+                        }
+                        break;
+                    }
+                    m_reported_invalid_mouse_extents = false;
                     event.type = PlatformEventType::Input;
                     event.input = detail::convert_sdl_mouse_motion_event(
                         sdl_event.motion, logical_width, logical_height, pixel_width, pixel_height);
@@ -319,7 +328,8 @@ public:
         int logical_height = 0;
         int pixel_width = 0;
         int pixel_height = 0;
-        query_window_extents(logical_width, logical_height, pixel_width, pixel_height);
+        if (!query_window_extents(logical_width, logical_height, pixel_width, pixel_height))
+            return false;
         position = {
             detail::mouse_coordinate(detail::engine_client_coordinate(x, logical_width, pixel_width)),
             detail::mouse_coordinate(detail::engine_client_coordinate(y, logical_height, pixel_height)),
@@ -335,7 +345,8 @@ public:
         int logical_height = 0;
         int pixel_width = 0;
         int pixel_height = 0;
-        query_window_extents(logical_width, logical_height, pixel_width, pixel_height);
+        if (!query_window_extents(logical_width, logical_height, pixel_width, pixel_height))
+            return false;
         SDL_WarpMouseInWindow(m_window,
             detail::sdl_window_coordinate(static_cast<float>(position.x), logical_width, pixel_width),
             detail::sdl_window_coordinate(static_cast<float>(position.y), logical_height, pixel_height));
@@ -346,12 +357,6 @@ public:
     {
         m_cursor_policy.set_input_active(active);
         return apply_mouse_policy();
-    }
-
-    void activate_window() override
-    {
-        if (m_window)
-            SDL_RaiseWindow(m_window);
     }
 
     void* win32_native_window_handle() const
@@ -424,7 +429,8 @@ private:
     {
         logical_width = logical_height = pixel_width = pixel_height = 0;
         return m_window && SDL_GetWindowSize(m_window, &logical_width, &logical_height) &&
-            SDL_GetWindowSizeInPixels(m_window, &pixel_width, &pixel_height);
+            SDL_GetWindowSizeInPixels(m_window, &pixel_width, &pixel_height) &&
+            logical_width > 0 && logical_height > 0 && pixel_width > 0 && pixel_height > 0;
     }
 
     WindowMode observed_mode() const
@@ -472,6 +478,7 @@ private:
 private:
     SDL_Window* m_window = nullptr;
     bool m_text_input_enabled = false;
+    bool m_reported_invalid_mouse_extents = false;
     detail::SdlCursorPolicy m_cursor_policy;
 };
 } // namespace

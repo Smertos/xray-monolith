@@ -139,8 +139,7 @@ bool CConsole::is_mark(Console_mark type)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 CConsole::CConsole()
-	: m_hShader_back(NULL), m_saved_cursor_mode(xray::platform::CursorMode::Normal),
-	  m_has_saved_cursor_mode(false)
+	: m_hShader_back(NULL)
 {
 	m_editor = xr_new<text_editor::line_editor>((u32)CONSOLE_BUF_SIZE);
 	m_cmd_history_max = cmd_history_max;
@@ -675,9 +674,6 @@ void CConsole::Show()
 		return;
 	}
 	bVisible = true;
-	m_saved_cursor_mode = Device.RequestedCursorMode();
-	m_has_saved_cursor_mode = true;
-	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 
 	ec().clear_states();
 	scroll_delta = 0;
@@ -708,11 +704,6 @@ void CConsole::Hide()
 	// ( g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive() ))
 
 	bVisible = false;
-	if (m_has_saved_cursor_mode)
-	{
-		Device.SetCursorMode(m_saved_cursor_mode);
-		m_has_saved_cursor_mode = false;
-	}
 	reset_selected_tip();
 	update_tips();
 

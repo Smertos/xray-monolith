@@ -4,13 +4,13 @@
 #include "ui/UIStatic.h"
 #include "ui/UIBtnHint.h"
 #include "xrEngine/IInputReceiver.h"
+#include "xrEngine/xr_input.h"
 #include "xrEngine/Platform/EnginePlatformMouse.h"
 
 #define C_DEFAULT	D3DCOLOR_XRGB(0xff,0xff,0xff)
 
 CUICursor::CUICursor()
-	: m_static(NULL), m_b_use_win_cursor(false),
-	  m_saved_cursor_mode(xray::platform::CursorMode::Normal), m_has_saved_cursor_mode(false)
+	: m_static(NULL), m_b_use_win_cursor(false)
 {
 	bVisible = false;
 	vPrevPos.set(0.0f, 0.0f);
@@ -24,8 +24,6 @@ void CUICursor::Show()
 {
 	if (bVisible)
 		return;
-	m_saved_cursor_mode = Device.RequestedCursorMode();
-	m_has_saved_cursor_mode = true;
 	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 	bVisible = true;
 }
@@ -35,11 +33,8 @@ void CUICursor::Hide()
 	if (!bVisible)
 		return;
 	bVisible = false;
-	if (m_has_saved_cursor_mode)
-	{
-		Device.SetCursorMode(m_saved_cursor_mode);
-		m_has_saved_cursor_mode = false;
-	}
+	if (pInput)
+		pInput->ApplyCurrentReceiverCursorMode();
 }
 
 //--------------------------------------------------------------------

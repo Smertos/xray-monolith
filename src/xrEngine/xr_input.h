@@ -91,6 +91,7 @@ public:
 
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
+	void ApplyCurrentReceiverCursorMode();
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);
 	bool is_num_lock_enabled() const { return m_num_lock_enabled; }

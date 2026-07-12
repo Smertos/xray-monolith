@@ -97,13 +97,7 @@ bool PlatformRuntime::set_text_input_enabled(bool enabled)
 
 bool PlatformRuntime::set_cursor_mode(CursorMode mode)
 {
-    m_requested_cursor_mode = mode;
     return m_backend && m_backend->set_cursor_mode(mode);
-}
-
-CursorMode PlatformRuntime::requested_cursor_mode() const
-{
-    return m_requested_cursor_mode;
 }
 
 bool PlatformRuntime::set_cursor_visible(bool visible)
@@ -124,12 +118,6 @@ bool PlatformRuntime::warp_cursor(WindowPosition position)
 bool PlatformRuntime::set_input_active(bool active)
 {
     return m_backend && m_backend->set_input_active(active);
-}
-
-void PlatformRuntime::activate_window()
-{
-    if (m_backend)
-        m_backend->activate_window();
 }
 
 namespace detail

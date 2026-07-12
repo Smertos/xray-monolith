@@ -244,7 +244,6 @@ PROTECT_API void CRenderDevice::Create()
 	DisableProcessWindowsGhosting();
 
 	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
-	m_platform->activate_window();
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");

@@ -682,7 +682,6 @@ void CLevel::IR_OnMouseStop(int /**axis/**/, int /**value/**/)
 void CLevel::IR_OnActivate()
 {
 	if (!pInput) return;
-	Device.SetCursorMode(xray::platform::CursorMode::Relative);
 	int i;
 	for (i = 0; i < CInput::COUNT_KB_BUTTONS; i++)
 	{

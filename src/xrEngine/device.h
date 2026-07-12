@@ -181,7 +181,6 @@ public:
 	void OnPlatformActivate(bool active);
 	void ShowPlatformCursor(bool visible);
 	void SetCursorMode(xray::platform::CursorMode mode);
-	xray::platform::CursorMode RequestedCursorMode() const;
 	bool UpdateWindowClientBounds();
 public:
 	//ref_shader m_WireShader;

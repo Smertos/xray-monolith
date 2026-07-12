@@ -11,8 +11,6 @@ class CUICursor : public pureRender,
 	Fvector2 vPos;
 	Fvector2 vPrevPos;
 	bool m_b_use_win_cursor;
-	xray::platform::CursorMode m_saved_cursor_mode;
-	bool m_has_saved_cursor_mode;
 	CUIStatic* m_static;
 	void InitInternal();
 public:

@@ -10,7 +10,6 @@ namespace platform
 // remains the sole owner of cursor state and coordinates.
 ENGINE_API bool main_window_cursor_position(WindowPosition& position);
 ENGINE_API bool warp_main_window_cursor(WindowPosition position);
-ENGINE_API void activate_main_window();
 
 namespace detail
 {

@@ -157,22 +157,19 @@ public:
     WindowState const& window_state() const;
     void drain_events(std::vector<PlatformEvent>& events);
     bool set_text_input_enabled(bool enabled);
-    bool set_cursor_mode(CursorMode mode);
-    CursorMode requested_cursor_mode() const;
+	bool set_cursor_mode(CursorMode mode);
     bool set_cursor_visible(bool visible);
     // Cursor positions are engine client pixels, independently of the
     // backend's logical-window coordinate system.
     bool cursor_position(WindowPosition& position) const;
     bool warp_cursor(WindowPosition position);
-    bool set_input_active(bool active);
-    void activate_window();
+	bool set_input_active(bool active);
 
 private:
     explicit PlatformRuntime(std::unique_ptr<detail::PlatformRuntimeBackend> backend);
 
     std::unique_ptr<detail::PlatformRuntimeBackend> m_backend;
     WindowState m_window_state = {};
-    CursorMode m_requested_cursor_mode = CursorMode::Normal;
 
     friend class detail::PlatformRuntimeAccess;
 };

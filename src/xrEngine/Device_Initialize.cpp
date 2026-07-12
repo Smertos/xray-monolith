@@ -27,12 +27,6 @@ bool warp_main_window_cursor(WindowPosition position)
 	return g_engine_platform_runtime && g_engine_platform_runtime->warp_cursor(position);
 }
 
-void activate_main_window()
-{
-	if (g_engine_platform_runtime)
-		g_engine_platform_runtime->activate_window();
-}
-
 namespace detail
 {
 void bind_engine_platform_runtime(PlatformRuntime* runtime)
@@ -72,11 +66,6 @@ void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
 {
 	if (m_platform)
 		m_platform->set_cursor_mode(mode);
-}
-
-xray::platform::CursorMode CRenderDevice::RequestedCursorMode() const
-{
-	return m_platform ? m_platform->requested_cursor_mode() : xray::platform::CursorMode::Normal;
 }
 
 void CRenderDevice::ShowPlatformCursor(bool visible)

@@ -214,16 +214,19 @@ void CInput::complete_lifecycle_action(xray::input::InputSegmentCompletion compl
 		if (receiver)
 			receiver->IR_OnActivate();
 		clear_legacy_mouse_state();
+		ApplyCurrentReceiverCursorMode();
 		break;
 	case LifecycleAction::Deactivate:
 		if (receiver)
 			receiver->IR_OnDeactivate();
 		clear_legacy_mouse_state();
+		ApplyCurrentReceiverCursorMode();
 		break;
 	case LifecycleAction::DeactivateSoft:
 		if (receiver)
 			receiver->IR_OnDeactivate();
 		clear_legacy_mouse_state();
+		ApplyCurrentReceiverCursorMode();
 		break;
 	}
 }
@@ -345,6 +348,7 @@ void CInput::iCapture(IInputReceiver* p)
 		cbStack.back()->IR_OnDeactivate();
 	cbStack.push_back(p);
 	cbStack.back()->IR_OnActivate();
+	ApplyCurrentReceiverCursorMode();
 
 	// prepare for _new_ controller
 	ZeroMemory(offs, sizeof(offs));
@@ -378,6 +382,14 @@ void CInput::iRelease(IInputReceiver* p)
 				break;
 			}
 	}
+	ApplyCurrentReceiverCursorMode();
+}
+
+void CInput::ApplyCurrentReceiverCursorMode()
+{
+	IInputReceiver* receiver = CurrentIR();
+	Device.SetCursorMode(receiver && receiver->IR_WantsRelativeMouse() ?
+		xray::platform::CursorMode::Relative : xray::platform::CursorMode::ConfinedToWindow);
 }
 
 void CInput::OnAppActivate(void)
