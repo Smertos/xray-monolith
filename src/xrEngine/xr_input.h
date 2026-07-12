@@ -56,6 +56,7 @@ private:
 	};
 	std::deque<PendingLifecycleAction> m_pending_lifecycle_actions;
 	xray::input::InputSegmentCompletion m_next_lifecycle_completion = 1;
+	bool m_ui_cursor_active = false;
 
 	// xr_stack<IInputReceiver*> cbStack;
 	xr_vector<IInputReceiver*> cbStack;
@@ -91,6 +92,7 @@ public:
 
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
+	void SetUICursorActive(bool active);
 	void ApplyCurrentReceiverCursorMode();
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);

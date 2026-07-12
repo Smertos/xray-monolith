@@ -79,6 +79,7 @@ public:
 	virtual void IR_OnMousePress(int btn);
 	virtual void IR_OnMouseRelease(int btn);
 	virtual void IR_OnMouseWheel(int direction);
+	virtual bool IR_WantsRelativeMouse() const { return true; }
 	void StopDemo();
 	void EnableReturnCtrlInputs();
 	void SetCameraBoundary(float boundary);

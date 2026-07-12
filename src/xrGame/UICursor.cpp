@@ -24,8 +24,9 @@ void CUICursor::Show()
 {
 	if (bVisible)
 		return;
-	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 	bVisible = true;
+	VERIFY(pInput);
+	pInput->SetUICursorActive(true);
 }
 
 void CUICursor::Hide()
@@ -33,8 +34,8 @@ void CUICursor::Hide()
 	if (!bVisible)
 		return;
 	bVisible = false;
-	if (pInput)
-		pInput->ApplyCurrentReceiverCursorMode();
+	VERIFY(pInput);
+	pInput->SetUICursorActive(false);
 }
 
 //--------------------------------------------------------------------

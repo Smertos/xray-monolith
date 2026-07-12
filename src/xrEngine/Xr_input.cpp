@@ -388,8 +388,14 @@ void CInput::iRelease(IInputReceiver* p)
 void CInput::ApplyCurrentReceiverCursorMode()
 {
 	IInputReceiver* receiver = CurrentIR();
-	Device.SetCursorMode(receiver && receiver->IR_WantsRelativeMouse() ?
+	Device.SetCursorMode(!m_ui_cursor_active && receiver && receiver->IR_WantsRelativeMouse() ?
 		xray::platform::CursorMode::Relative : xray::platform::CursorMode::ConfinedToWindow);
+}
+
+void CInput::SetUICursorActive(bool active)
+{
+	m_ui_cursor_active = active;
+	ApplyCurrentReceiverCursorMode();
 }
 
 void CInput::OnAppActivate(void)
