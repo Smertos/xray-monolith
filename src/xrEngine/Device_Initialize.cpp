@@ -86,12 +86,8 @@ PROTECT_API void CRenderDevice::Initialize()
 #endif
 		};
 		R_ASSERT(m_platform->create_main_window(window_desc));
-#ifdef STATIC_RENDERER_R5
-		m_hWnd = NULL;
-#else
-		m_hWnd = static_cast<HWND>(xray::platform::r4_native_window_handle(*m_platform));
-		R_ASSERT2(m_hWnd != NULL, "R4 requires the SDL Win32 native-window bootstrap bridge.");
-#endif
+		m_hWnd = static_cast<HWND>(xray::platform::win32_native_window_handle(*m_platform));
+		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by engine input.");
 		R_ASSERT(UpdateWindowClientBounds());
 	}
 	else

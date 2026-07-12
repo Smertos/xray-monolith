@@ -279,7 +279,7 @@ public:
             SDL_RaiseWindow(m_window);
     }
 
-    void* r4_native_window_handle() const
+    void* win32_native_window_handle() const
     {
         if (!m_window)
             return nullptr;
@@ -383,10 +383,10 @@ std::unique_ptr<PlatformRuntime> create_sdl_platform_runtime()
     return detail::make_platform_runtime(std::make_unique<SdlPlatformRuntimeBackend>());
 }
 
-void* r4_native_window_handle(PlatformRuntime& runtime)
+void* win32_native_window_handle(PlatformRuntime& runtime)
 {
     auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
-    return backend ? backend->r4_native_window_handle() : nullptr;
+    return backend ? backend->win32_native_window_handle() : nullptr;
 }
 
 #ifdef STATIC_RENDERER_R5
