@@ -210,10 +210,32 @@ void stable_names_honor_bounds_and_preserve_legacy_fallback_gaps()
         stable_sdl_key_name(0, destination, sizeof(destination)))
         fail("invalid stable-name destination or legacy identity succeeded");
 
-    destination[0] = 'x';
-    if (!stable_sdl_key_name(0x1e, destination, sizeof(destination)) ||
-        std::strcmp(destination, SDL_GetScancodeName(SDL_SCANCODE_A)) != 0)
-        fail("stable DIK_A name did not derive from its physical SDL scancode");
+    struct LatinKeyName
+    {
+        PhysicalKey key;
+        char const* expected;
+    };
+    LatinKeyName const latin_key_names[] = {
+        { PhysicalKey::A, "A" }, { PhysicalKey::B, "B" }, { PhysicalKey::C, "C" },
+        { PhysicalKey::D, "D" }, { PhysicalKey::E, "E" }, { PhysicalKey::F, "F" },
+        { PhysicalKey::G, "G" }, { PhysicalKey::H, "H" }, { PhysicalKey::I, "I" },
+        { PhysicalKey::J, "J" }, { PhysicalKey::K, "K" }, { PhysicalKey::L, "L" },
+        { PhysicalKey::M, "M" }, { PhysicalKey::N, "N" }, { PhysicalKey::O, "O" },
+        { PhysicalKey::P, "P" }, { PhysicalKey::Q, "Q" }, { PhysicalKey::R, "R" },
+        { PhysicalKey::S, "S" }, { PhysicalKey::T, "T" }, { PhysicalKey::U, "U" },
+        { PhysicalKey::V, "V" }, { PhysicalKey::W, "W" }, { PhysicalKey::X, "X" },
+        { PhysicalKey::Y, "Y" }, { PhysicalKey::Z, "Z" },
+    };
+    for (LatinKeyName const& expected : latin_key_names)
+    {
+        destination[0] = 'x';
+        if (!stable_sdl_key_name(
+                xray::input::legacy_key_code(expected.key), destination, sizeof(destination)) ||
+            std::strcmp(destination, expected.expected) != 0)
+        {
+            fail("supported physical Latin key lost its stable display name");
+        }
+    }
 
     destination[0] = 'x';
     if (stable_sdl_key_name(0x1e, destination, 1) || destination[0] != '\0')
