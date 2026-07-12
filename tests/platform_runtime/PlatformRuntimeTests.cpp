@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <deque>
 #include <iostream>
-#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -27,12 +26,10 @@ public:
     mutable std::size_t cursor_position_request_count = 0;
     std::vector<bool> text_input_requests;
     std::vector<CursorMode> cursor_mode_requests;
-    std::vector<bool> mouse_capture_requests;
     std::vector<bool> cursor_visibility_requests;
     std::vector<WindowPosition> cursor_warp_requests;
     std::vector<bool> input_active_requests;
     bool cursor_mode_result = true;
-    bool mouse_capture_result = true;
     bool cursor_visibility_result = true;
     bool cursor_position_result = true;
     bool cursor_warp_result = true;
@@ -81,11 +78,6 @@ public:
         cursor_mode_requests.push_back(mode);
         return cursor_mode_result;
     }
-    bool set_mouse_capture(bool enabled) override
-    {
-        mouse_capture_requests.push_back(enabled);
-        return mouse_capture_result;
-    }
     bool set_cursor_visible(bool visible) override
     {
         cursor_visibility_requests.push_back(visible);
@@ -114,8 +106,6 @@ public:
         text_input_requests.push_back(enabled);
         return true;
     }
-    void activate_window() override {}
-
 };
 
 [[noreturn]] void fail(const char* message)
@@ -513,14 +503,11 @@ void text_input_session_is_focus_gated_and_focus_loss_stops_it()
         fail("focus loss did not stop the active platform text-input session");
 }
 
-void cursor_policy_tracks_requested_mode_and_delegates_exact_values()
+void cursor_modes_delegate_exact_values_and_propagate_failures()
 {
     auto backend = std::make_unique<DeterministicBackend>();
     auto* backend_view = backend.get();
     auto runtime = detail::make_platform_runtime(std::move(backend));
-
-    if (runtime->requested_cursor_mode() != CursorMode::Normal)
-        fail("cursor policy did not start in normal mode");
 
     CursorMode const modes[] = {
         CursorMode::Normal,
@@ -529,17 +516,16 @@ void cursor_policy_tracks_requested_mode_and_delegates_exact_values()
     };
     for (CursorMode mode : modes)
     {
-        if (!runtime->set_cursor_mode(mode) || runtime->requested_cursor_mode() != mode)
-            fail("cursor mode request was not retained exactly");
+        if (!runtime->set_cursor_mode(mode))
+            fail("cursor mode request unexpectedly failed");
     }
-    if (backend_view->cursor_mode_requests != std::vector<CursorMode>(std::begin(modes), std::end(modes)))
+    if (backend_view->cursor_mode_requests !=
+        std::vector<CursorMode>({ CursorMode::Normal, CursorMode::ConfinedToWindow, CursorMode::Relative }))
         fail("cursor modes were not delegated to the platform backend in order");
 
     backend_view->cursor_mode_result = false;
     if (runtime->set_cursor_mode(CursorMode::ConfinedToWindow))
         fail("failed cursor-mode backend operation unexpectedly succeeded");
-    if (runtime->requested_cursor_mode() != CursorMode::ConfinedToWindow)
-        fail("backend failure erased the engine's requested cursor policy");
     if (backend_view->cursor_mode_requests !=
         std::vector<CursorMode>({ CursorMode::Normal, CursorMode::ConfinedToWindow,
             CursorMode::Relative, CursorMode::ConfinedToWindow }))
@@ -555,11 +541,6 @@ void mouse_platform_operations_delegate_values_results_and_positions()
     backend_view->cursor_position_value = { -17, 2048 };
     auto runtime = detail::make_platform_runtime(std::move(backend));
 
-    if (!runtime->set_mouse_capture(true) || !runtime->set_mouse_capture(false) ||
-        backend_view->mouse_capture_requests != std::vector<bool>({ true, false }))
-    {
-        fail("mouse capture requests were not delegated exactly");
-    }
     if (!runtime->set_cursor_visible(false) || !runtime->set_cursor_visible(true) ||
         backend_view->cursor_visibility_requests != std::vector<bool>({ false, true }))
     {
@@ -582,22 +563,20 @@ void mouse_platform_operations_delegate_values_results_and_positions()
         fail("cursor warp did not delegate the exact client-relative position");
     }
 
-    backend_view->mouse_capture_result = false;
     backend_view->cursor_visibility_result = false;
     backend_view->cursor_position_result = false;
     backend_view->cursor_warp_result = false;
     backend_view->input_active_result = false;
     observed = { 77, 88 };
-    if (runtime->set_mouse_capture(true) || runtime->set_cursor_visible(false) ||
-        runtime->cursor_position(observed) || runtime->warp_cursor({ 1, 2 }) ||
+    if (runtime->set_cursor_visible(false) || runtime->cursor_position(observed) ||
+        runtime->warp_cursor({ 1, 2 }) ||
         runtime->set_input_active(true))
     {
         fail("failed mouse backend operation unexpectedly succeeded");
     }
     if (observed != WindowPosition{ 77, 88 })
         fail("failed cursor query forged a position");
-    if (backend_view->mouse_capture_requests != std::vector<bool>({ true, false, true }) ||
-        backend_view->cursor_visibility_requests != std::vector<bool>({ false, true, false }) ||
+    if (backend_view->cursor_visibility_requests != std::vector<bool>({ false, true, false }) ||
         backend_view->cursor_position_request_count != 2 ||
         backend_view->cursor_warp_requests !=
             std::vector<WindowPosition>({ target, WindowPosition{ 1, 2 } }) ||
@@ -616,19 +595,18 @@ void null_backend_operations_fail_safely()
     if (runtime->request_window({}))
         fail("null backend unexpectedly accepted a window request");
     if (runtime->set_text_input_enabled(true) ||
-        runtime->set_cursor_mode(CursorMode::Relative) || runtime->set_mouse_capture(true) ||
+        runtime->set_cursor_mode(CursorMode::Relative) ||
         runtime->set_cursor_visible(true) || runtime->cursor_position(position) ||
         runtime->warp_cursor({ 1, 2 }) || runtime->set_input_active(true))
     {
         fail("null backend unexpectedly accepted a platform operation");
     }
-    if (runtime->requested_cursor_mode() != CursorMode::Relative || position != WindowPosition{ 7, 8 })
-        fail("null backend changed requested cursor policy or forged a cursor position");
+    if (position != WindowPosition{ 7, 8 })
+        fail("null backend forged a cursor position");
     std::vector<PlatformEvent> events = { { PlatformEventType::QuitRequested } };
     runtime->drain_events(events);
     if (!events.empty())
         fail("null backend drain retained stale caller events");
-    runtime->activate_window();
 }
 } // namespace
 
@@ -642,7 +620,7 @@ int main()
     drain_resets_sparse_raw_events_without_leaking_input_payloads();
     drain_preserves_mixed_neutral_input_fifo_and_owned_text();
     text_input_session_is_focus_gated_and_focus_loss_stops_it();
-    cursor_policy_tracks_requested_mode_and_delegates_exact_values();
+    cursor_modes_delegate_exact_values_and_propagate_failures();
     mouse_platform_operations_delegate_values_results_and_positions();
     null_backend_operations_fail_safely();
     return EXIT_SUCCESS;
