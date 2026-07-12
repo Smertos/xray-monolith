@@ -41,6 +41,27 @@ target_link_libraries(xra137_identity_dependencies
         xra137_ryu_d2s
 )
 
+add_library(xra137_json_number_shadow STATIC
+    src/json_number_shadow.cpp
+)
+
+target_compile_features(xra137_json_number_shadow PUBLIC cxx_std_17)
+set_target_properties(xra137_json_number_shadow PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS OFF
+)
+
+target_include_directories(xra137_json_number_shadow
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(xra137_json_number_shadow
+    PRIVATE
+        xra137_identity_dependencies
+)
+
 add_library(xra137_identity STATIC
     src/utf8.cpp
     src/sha256.cpp

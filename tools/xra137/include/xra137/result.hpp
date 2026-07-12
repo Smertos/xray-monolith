@@ -18,6 +18,8 @@ enum class ErrorCode {
     sink_write_failed,
     hash_finalized,
     internal_error,
+    invalid_json,
+    resource_limit_exceeded,
 };
 
 struct Error final {
