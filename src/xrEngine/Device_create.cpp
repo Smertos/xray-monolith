@@ -8,6 +8,7 @@
 #include "../xrCDB/xrXRC.h"
 #ifdef STATIC_RENDERER_R5
 #include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
+#include <functional>
 #endif
 
 //#include "securom_api.h"
@@ -164,7 +165,7 @@ void CRenderDevice::ConnectToRender()
 {
 	if (!m_pRender)
 #ifdef STATIC_RENDERER_R5
-		m_pRender = xr_new<R5RenderDeviceRender>(*m_platform);
+		m_pRender = xr_new<R5RenderDeviceRender>(std::ref(*m_platform));
 #else
 		m_pRender = RenderFactory->CreateRenderDeviceRender();
 #endif
@@ -214,7 +215,7 @@ PROTECT_API void CRenderDevice::Create()
 
 	if (!m_pRender)
 #ifdef STATIC_RENDERER_R5
-		m_pRender = xr_new<R5RenderDeviceRender>(*m_platform);
+		m_pRender = xr_new<R5RenderDeviceRender>(std::ref(*m_platform));
 #else
 		m_pRender = RenderFactory->CreateRenderDeviceRender();
 #endif
