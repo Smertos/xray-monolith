@@ -12,16 +12,15 @@ function(read_source relative_path output_name)
     set(${output_name} "${contents}" PARENT_SCOPE)
 endfunction()
 
-function(require_source variable_name needle description)
-    string(FIND "${${variable_name}}" "${needle}" offset)
-    if(offset EQUAL -1)
-        message(FATAL_ERROR "Missing source invariant: ${description}")
-    endif()
-endfunction()
-
 function(forbid_source_regex variable_name pattern description)
     if("${${variable_name}}" MATCHES "${pattern}")
         message(FATAL_ERROR "Forbidden source invariant: ${description}")
+    endif()
+endfunction()
+
+function(require_code_regex variable_name pattern description)
+    if(NOT "${${variable_name}}" MATCHES "${pattern}")
+        message(FATAL_ERROR "Missing active source invariant: ${description}")
     endif()
 endfunction()
 
@@ -46,7 +45,7 @@ if(NOT first_party_files)
 endif()
 
 set(forbidden_patterns
-    "#[ \t]*include[ \t]*[<\"][A-Za-z0-9_./-]*dinput\\.h[>\"]"
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][A-Za-z0-9_./-]*[Dd][Ii][Nn][Pp][Uu][Tt]\\.[Hh][>\"]"
     "DIRECTINPUT_VERSION"
     "DirectInput8Create"
     "(^|[^A-Za-z0-9_])(LPDIRECTINPUT[A-Za-z0-9_]*|IDirectInput[A-Za-z0-9_]*|DIDEVICE[A-Za-z0-9_]*|DIPROP[A-Za-z0-9_]*|DIDATAFORMAT)([^A-Za-z0-9_]|$)"
@@ -110,6 +109,26 @@ foreach(path IN LISTS first_party_files)
     endforeach()
 endforeach()
 
+# Input itself must stay renderer- and native-window-independent. The DX11/R4
+# bridge may retain its typed HWND at the renderer boundary, so only the input
+# declaration, implementation, and the CInput construction lines are checked.
+read_source("xrEngine/xr_input.h" input_header)
+read_source("xrEngine/Xr_input.cpp" engine_input)
+file(STRINGS "${source_root}/xrEngine/x_ray.cpp" input_initialization
+    REGEX "CInput|pInput")
+file(STRINGS "${source_root}/xrEngine/x_ray.cpp" input_construction
+    REGEX "^[ \t]*pInput[ \t]*=[ \t]*xr_new<CInput>[ \t]*\\([ \t]*\\)[ \t]*;")
+set(input_boundary "${input_header}\n${engine_input}")
+forbid_source_regex(input_boundary
+    "(^|[^A-Za-z0-9_])(HWND|LPHWND|hWnd|window_handle|native_handle)([^A-Za-z0-9_]|$)|m_hWnd|win32_native_window_handle|Get(Active|Foreground)Window[ \t]*\\("
+    "native-window type or handle in CInput")
+forbid_source_regex(input_initialization
+    "(^|[^A-Za-z0-9_])(HWND|LPHWND|hWnd|window_handle|native_handle)([^A-Za-z0-9_]|$)|m_hWnd|win32_native_window_handle|Get(Active|Foreground)Window[ \t]*\\(|SetCooperativeLevel"
+    "native-window or cooperative-handle dependency in CInput initialization")
+if(NOT input_construction)
+    message(FATAL_ERROR "Missing active source invariant: CInput is constructed without a native-window argument")
+endif()
+
 # Gameplay consumes relative motion. Reintroducing even an SDL-backed recenter
 # in Level_input would duplicate relative-mode ownership and cause edge jumps.
 read_source("xrGame/Level_input.cpp" level_input)
@@ -123,53 +142,73 @@ read_source("xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_backend)
 read_source("xrEngine/Platform/SdlMouseTranslation.h" sdl_mouse_translation)
 read_source("xrEngine/Platform/SdlKeyboardTranslation.cpp" sdl_keyboard_translation)
 read_source("xrEngine/IInputReceiver.h" receiver_contract)
-read_source("xrEngine/Xr_input.cpp" engine_input)
 read_source("xrInputContract/InputCodes.h" input_codes)
 read_source("xrInputContract/InputEvent.h" input_event)
 read_source("xrInputSystem/InputSystem.cpp" input_system)
 
-require_source(sdl_backend "convert_sdl_mouse_button_event(sdl_event.button)"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*case[ \t]+SDL_EVENT_MOUSE_BUTTON_DOWN[ \t]*:"
+    "SDL backend actively handles mouse-button events")
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*event\\.input[ \t]*=[ \t]*\\*?converted[ \t]*;"
     "SDL mouse buttons enter the neutral event path")
-require_source(sdl_backend "convert_sdl_mouse_motion_event("
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*event\\.input[ \t]*=[ \t]*detail::convert_sdl_mouse_motion_event[ \t]*\\("
     "SDL mouse motion enters the neutral event path")
-require_source(sdl_backend "convert_sdl_mouse_wheel_event(sdl_event.wheel)"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*if[ \t]*\\(auto const converted[ \t]*=[ \t]*detail::convert_sdl_mouse_wheel_event[ \t]*\\(sdl_event\\.wheel\\)\\)"
     "SDL mouse wheel input enters the neutral event path")
-require_source(sdl_mouse_translation "input::InputEvent::mouse_button_pressed"
+require_code_regex(sdl_mouse_translation
+    "(^|\n)[ \t]*return[ \t]+input::InputEvent::mouse_button_pressed[ \t]*\\("
     "SDL mouse translation produces neutral button events")
-require_source(sdl_backend "SDL_SetWindowRelativeMouseMode"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*(bool const |bool )?success[ \t]*=[ \t]*SDL_SetWindowRelativeMouseMode[ \t]*\\("
     "SDL owns relative mouse mode")
-require_source(sdl_backend "SDL_SetWindowMouseGrab"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*success[ \t]*=[^\n]*SDL_SetWindowMouseGrab[ \t]*\\("
     "SDL owns per-window mouse confinement")
-require_source(sdl_backend "SDL_GetMouseState"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*SDL_GetMouseState[ \t]*\\("
     "SDL owns client cursor queries")
-require_source(sdl_backend "SDL_WarpMouseInWindow"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*(return[ \t]+)?SDL_WarpMouseInWindow[ \t]*\\("
     "SDL owns client cursor warps")
 
-require_source(receiver_contract "IR_WantsRelativeMouse"
+require_code_regex(receiver_contract
+    "(^|\n)[ \t]*virtual[ \t]+bool[ \t]+IR_WantsRelativeMouse[ \t]*\\(\\)[ \t]*const"
     "the active receiver declares relative-mouse intent")
-require_source(engine_input "m_ui_cursor_active && receiver"
+require_code_regex(engine_input
+    "(^|\n)[ \t]*if[ \t]*\\([ \t]*m_ui_cursor_active[ \t]*\\)"
     "UI visibility participates in cursor-policy authority")
-require_source(engine_input "receiver->IR_WantsRelativeMouse()"
+require_code_regex(engine_input
+    "receiver->IR_WantsRelativeMouse[ \t]*\\(\\)[ \t]*\\?"
     "receiver intent selects relative mouse mode")
 
 foreach(button RANGE 1 8)
     math(EXPR value "0x150 + ${button}" OUTPUT_FORMAT HEXADECIMAL)
-    require_source(input_codes "MouseButton${button} = ${value}"
+    require_code_regex(input_codes
+        "(^|\n)inline constexpr int MouseButton${button}[ \t]*=[ \t]*${value}[ \t]*;"
         "MOUSE_${button} keeps numeric binding value ${value}")
-    require_source(input_codes "MOUSE_${button} = xray::input::code::MouseButton${button}"
+    require_code_regex(input_codes
+        "(^|\n)inline constexpr int MOUSE_${button}[ \t]*=[ \t]*xray::input::code::MouseButton${button}[ \t]*;"
         "MOUSE_${button} remains a project-owned compatibility alias")
 endforeach()
 
-require_source(input_event "has_num_lock_state"
+require_code_regex(input_event
+    "(^|\n)[ \t]*bool[ \t]+has_num_lock_state[ \t]*=[ \t]*false[ \t]*;"
     "neutral input events carry a Num Lock snapshot")
-require_source(input_system "m_frame.m_num_lock_enabled = event.num_lock_enabled"
+require_code_regex(input_system
+    "(^|\n)[ \t]*m_frame\\.m_num_lock_enabled[ \t]*=[ \t]*event\\.num_lock_enabled[ \t]*;"
     "neutral input state owns the Num Lock snapshot")
-require_source(sdl_keyboard_translation "event.mod & SDL_KMOD_NUM"
+require_code_regex(sdl_keyboard_translation
+    "(^|\n)[ \t]*bool const num_lock_enabled[ \t]*=[ \t]*\\(event\\.mod[ \t]*&[ \t]*SDL_KMOD_NUM\\)[ \t]*!=[ \t]*0[ \t]*;"
     "SDL supplies the Num Lock snapshot")
 
-require_source(sdl_backend "convert_sdl_keyboard_event(sdl_event.key)"
+require_code_regex(sdl_backend
+    "(^|\n)[ \t]*if[ \t]*\\(auto converted[ \t]*=[ \t]*detail::convert_sdl_keyboard_event[ \t]*\\(sdl_event\\.key\\)\\)"
     "SDL backend retains the physical keyboard path")
-require_source(sdl_keyboard_translation "event.scancode"
+require_code_regex(sdl_keyboard_translation
+    "(^|\n)[ \t]*input::PhysicalKey const key[ \t]*=[ \t]*translate_sdl_scancode[ \t]*\\(event\\.scancode\\)[ \t]*;"
     "SDL keyboard conversion consumes physical scancodes")
 forbid_source_regex(sdl_keyboard_translation "event\\.key([^A-Za-z0-9_]|$)"
     "layout-derived SDL keycode in physical binding translation")
