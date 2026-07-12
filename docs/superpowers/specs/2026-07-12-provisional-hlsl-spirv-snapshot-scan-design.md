@@ -1,6 +1,7 @@
 # XRA-137 Provisional HLSL-to-SPIR-V Snapshot Scan Design
 
-Status: awaiting written-spec review
+Status: approved — 2026-07-12, design commit `5f9bc30de094c22c71a4893fbac24ea86597883e`.
+User approval: the user approved this written design for implementation planning.
 
 Date: 2026-07-12
 
