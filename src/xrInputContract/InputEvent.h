@@ -57,9 +57,22 @@ enum class InputEventType
     KeyRepeated,
     TextCommitted,
     TextComposition,
+    MouseButtonPressed,
+    MouseButtonReleased,
+    MouseMotion,
+    MouseWheel,
     ReleaseAll,
     FocusLost,
     FocusGained,
+};
+
+using MouseButton = std::uint8_t;
+inline constexpr MouseButton kMouseButtonCount = 8;
+
+enum class MouseAxis : std::uint8_t
+{
+    X,
+    Y,
 };
 
 struct InputEvent
@@ -69,6 +82,13 @@ struct InputEvent
     std::string text;
     std::int32_t selection_start_codepoints = 0;
     std::int32_t selection_length_codepoints = 0;
+    MouseButton mouse_button = 0;
+    std::int32_t mouse_relative_x = 0;
+    std::int32_t mouse_relative_y = 0;
+    float mouse_absolute_x = 0.0f;
+    float mouse_absolute_y = 0.0f;
+    float mouse_wheel_y = 0.0f;
+    std::int32_t legacy_mouse_wheel_delta = 0;
 
     static InputEvent key_pressed(PhysicalKey value)
     {
@@ -91,6 +111,25 @@ struct InputEvent
     {
         InputEvent event; event.type = InputEventType::TextComposition; event.text = std::move(value);
         event.selection_start_codepoints = start; event.selection_length_codepoints = length; return event;
+    }
+    static InputEvent mouse_button_pressed(MouseButton value)
+    {
+        InputEvent event; event.type = InputEventType::MouseButtonPressed; event.mouse_button = value; return event;
+    }
+    static InputEvent mouse_button_released(MouseButton value)
+    {
+        InputEvent event; event.type = InputEventType::MouseButtonReleased; event.mouse_button = value; return event;
+    }
+    static InputEvent mouse_motion(
+        std::int32_t relative_x, std::int32_t relative_y, float absolute_x, float absolute_y)
+    {
+        InputEvent event; event.type = InputEventType::MouseMotion;
+        event.mouse_relative_x = relative_x; event.mouse_relative_y = relative_y;
+        event.mouse_absolute_x = absolute_x; event.mouse_absolute_y = absolute_y; return event;
+    }
+    static InputEvent mouse_wheel(float vertical)
+    {
+        InputEvent event; event.type = InputEventType::MouseWheel; event.mouse_wheel_y = vertical; return event;
     }
     static InputEvent focus_lost()
     {

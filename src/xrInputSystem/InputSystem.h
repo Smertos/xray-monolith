@@ -20,6 +20,17 @@ public:
     std::vector<InputEvent> const& ordered_events() const;
     std::vector<InputEvent> const& ignored_events() const;
     std::vector<PhysicalKey> const& held_keys() const;
+    bool is_mouse_button_down(MouseButton button) const;
+    bool was_mouse_button_pressed(MouseButton button) const;
+    bool was_mouse_button_released(MouseButton button) const;
+    std::vector<MouseButton> const& held_mouse_buttons() const;
+    std::int32_t mouse_relative_x() const;
+    std::int32_t mouse_relative_y() const;
+    bool has_mouse_absolute_position() const;
+    float mouse_absolute_x() const;
+    float mouse_absolute_y() const;
+    std::int32_t mouse_wheel_delta() const;
+    float mouse_wheel_remainder() const;
 
 private:
     std::array<bool, 256> m_down = {};
@@ -30,6 +41,17 @@ private:
     std::vector<InputEvent> m_ordered_events;
     std::vector<InputEvent> m_ignored_events;
     std::vector<PhysicalKey> m_held_keys;
+    std::array<bool, kMouseButtonCount> m_mouse_down = {};
+    std::array<bool, kMouseButtonCount> m_mouse_pressed = {};
+    std::array<bool, kMouseButtonCount> m_mouse_released = {};
+    std::vector<MouseButton> m_held_mouse_buttons;
+    std::int32_t m_mouse_relative_x = 0;
+    std::int32_t m_mouse_relative_y = 0;
+    bool m_has_mouse_absolute_position = false;
+    float m_mouse_absolute_x = 0.0f;
+    float m_mouse_absolute_y = 0.0f;
+    std::int32_t m_mouse_wheel_delta = 0;
+    float m_mouse_wheel_remainder = 0.0f;
 
     friend class InputSystem;
 };
@@ -46,6 +68,7 @@ public:
     // already queued events; the event stream catches up at its focus marker.
     void set_focus_gate(bool focused);
     void discard_event_records();
+    void clear_mouse_transients();
     InputFrame const& frame() const;
 
 private:

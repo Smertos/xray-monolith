@@ -69,11 +69,40 @@ std::vector<PhysicalKey> const& InputFrame::held_keys() const
     return m_held_keys;
 }
 
+bool InputFrame::is_mouse_button_down(MouseButton button) const
+{
+    return button < kMouseButtonCount && m_mouse_down[button];
+}
+
+bool InputFrame::was_mouse_button_pressed(MouseButton button) const
+{
+    return button < kMouseButtonCount && m_mouse_pressed[button];
+}
+
+bool InputFrame::was_mouse_button_released(MouseButton button) const
+{
+    return button < kMouseButtonCount && m_mouse_released[button];
+}
+
+std::vector<MouseButton> const& InputFrame::held_mouse_buttons() const { return m_held_mouse_buttons; }
+std::int32_t InputFrame::mouse_relative_x() const { return m_mouse_relative_x; }
+std::int32_t InputFrame::mouse_relative_y() const { return m_mouse_relative_y; }
+bool InputFrame::has_mouse_absolute_position() const { return m_has_mouse_absolute_position; }
+float InputFrame::mouse_absolute_x() const { return m_mouse_absolute_x; }
+float InputFrame::mouse_absolute_y() const { return m_mouse_absolute_y; }
+std::int32_t InputFrame::mouse_wheel_delta() const { return m_mouse_wheel_delta; }
+float InputFrame::mouse_wheel_remainder() const { return m_mouse_wheel_remainder; }
+
 void InputSystem::begin_frame()
 {
     m_frame.m_pressed.fill(false);
     m_frame.m_released.fill(false);
     m_frame.m_repeated.fill(false);
+    m_frame.m_mouse_pressed.fill(false);
+    m_frame.m_mouse_released.fill(false);
+    m_frame.m_mouse_relative_x = 0;
+    m_frame.m_mouse_relative_y = 0;
+    m_frame.m_mouse_wheel_delta = 0;
     m_frame.m_ordered_events.clear();
     m_frame.m_ignored_events.clear();
 }
@@ -95,6 +124,15 @@ void InputSystem::apply_events(std::vector<InputEvent> const& events)
                 m_frame.m_released[code] = true;
                 m_frame.m_ordered_events.push_back(InputEvent::key_released(key));
             }
+            for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+            {
+                if (!m_frame.m_mouse_down[button])
+                    continue;
+                m_frame.m_mouse_down[button] = false;
+                m_frame.m_mouse_released[button] = true;
+                m_frame.m_ordered_events.push_back(InputEvent::mouse_button_released(button));
+            }
+            clear_mouse_transients();
             if (event.type == InputEventType::FocusLost)
             {
                 m_event_stream_focused = false;
@@ -116,6 +154,51 @@ void InputSystem::apply_events(std::vector<InputEvent> const& events)
         if (event.type == InputEventType::TextCommitted || event.type == InputEventType::TextComposition)
         {
             m_frame.m_ordered_events.push_back(event);
+            continue;
+        }
+        if (event.type == InputEventType::MouseButtonPressed || event.type == InputEventType::MouseButtonReleased)
+        {
+            if (event.mouse_button >= kMouseButtonCount)
+            {
+                m_frame.m_ignored_events.push_back(event);
+                continue;
+            }
+            bool const pressed = event.type == InputEventType::MouseButtonPressed;
+            m_frame.m_mouse_down[event.mouse_button] = pressed;
+            m_frame.m_mouse_pressed[event.mouse_button] |= pressed;
+            m_frame.m_mouse_released[event.mouse_button] |= !pressed;
+            m_frame.m_ordered_events.push_back(event);
+            continue;
+        }
+        if (event.type == InputEventType::MouseMotion)
+        {
+            m_frame.m_mouse_relative_x += event.mouse_relative_x;
+            m_frame.m_mouse_relative_y += event.mouse_relative_y;
+            m_frame.m_has_mouse_absolute_position = true;
+            m_frame.m_mouse_absolute_x = event.mouse_absolute_x;
+            m_frame.m_mouse_absolute_y = event.mouse_absolute_y;
+            m_frame.m_ordered_events.push_back(event);
+            continue;
+        }
+        if (event.type == InputEventType::MouseWheel)
+        {
+            m_frame.m_mouse_wheel_remainder += event.mouse_wheel_y;
+            while (m_frame.m_mouse_wheel_remainder >= 1.0f)
+            {
+                InputEvent step = event;
+                step.legacy_mouse_wheel_delta = 120;
+                m_frame.m_ordered_events.push_back(step);
+                m_frame.m_mouse_wheel_delta += 120;
+                m_frame.m_mouse_wheel_remainder -= 1.0f;
+            }
+            while (m_frame.m_mouse_wheel_remainder <= -1.0f)
+            {
+                InputEvent step = event;
+                step.legacy_mouse_wheel_delta = -120;
+                m_frame.m_ordered_events.push_back(step);
+                m_frame.m_mouse_wheel_delta -= 120;
+                m_frame.m_mouse_wheel_remainder += 1.0f;
+            }
             continue;
         }
         LegacyKeyCode const code = legacy_key_code(event.key);
@@ -143,11 +226,17 @@ void InputSystem::apply_events(std::vector<InputEvent> const& events)
     }
 
     m_frame.m_held_keys.clear();
+    m_frame.m_held_mouse_buttons.clear();
 
     for (LegacyKeyCode code = 1; code < m_frame.m_down.size(); ++code)
     {
         if (m_frame.m_down[code])
             m_frame.m_held_keys.push_back(physical_key_from_legacy_code(code));
+    }
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+    {
+        if (m_frame.m_mouse_down[button])
+            m_frame.m_held_mouse_buttons.push_back(button);
     }
 }
 
@@ -166,6 +255,14 @@ void InputSystem::discard_event_records()
 {
     m_frame.m_ordered_events.clear();
     m_frame.m_ignored_events.clear();
+}
+
+void InputSystem::clear_mouse_transients()
+{
+    m_frame.m_mouse_relative_x = 0;
+    m_frame.m_mouse_relative_y = 0;
+    m_frame.m_mouse_wheel_delta = 0;
+    m_frame.m_mouse_wheel_remainder = 0.0f;
 }
 
 InputFrame const& InputSystem::frame() const

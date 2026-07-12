@@ -12,7 +12,9 @@ namespace
 bool joins_open_segment(InputEventType type)
 {
     return type == InputEventType::KeyPressed || type == InputEventType::KeyReleased ||
-        type == InputEventType::KeyRepeated;
+        type == InputEventType::KeyRepeated || type == InputEventType::MouseButtonPressed ||
+        type == InputEventType::MouseButtonReleased || type == InputEventType::MouseMotion ||
+        type == InputEventType::MouseWheel;
 }
 } // namespace
 
@@ -20,6 +22,8 @@ void InputDispatcher::begin_frame(bool delivery_enabled)
 {
     assert(!m_frame_open);
     m_input.begin_frame();
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+        m_frame_start_mouse_buttons[button] = m_input.frame().is_mouse_button_down(button);
     m_delivery_enabled = delivery_enabled;
     m_frame_open = true;
 }
@@ -75,6 +79,15 @@ void InputDispatcher::flush(InputDispatchHost& host)
             std::size_t const ignored_begin = m_input.frame().ignored_events().size();
             m_input.apply_events(segment.events);
 
+            for (InputEvent const& event : segment.events)
+            {
+                if (event.type == InputEventType::FocusLost || event.type == InputEventType::ReleaseAll)
+                {
+                    m_mouse_axis_stop_pending.fill(false);
+                    break;
+                }
+            }
+
             // Legacy callbacks query CInput synchronously, so publish the
             // complete segment state before the first callback.
             host.callbacks->publish_keyboard_state(host.context, m_input.frame());
@@ -123,6 +136,36 @@ void InputDispatcher::dispatch_ordered_event(InputDispatchHost& host, InputEvent
     case InputEventType::KeyRepeated:
         host.callbacks->dispatch_key_repeated(host.context, key);
         break;
+    case InputEventType::MouseButtonPressed:
+        host.callbacks->dispatch_mouse_pressed(host.context, event.mouse_button);
+        break;
+    case InputEventType::MouseButtonReleased:
+        host.callbacks->dispatch_mouse_released(host.context, event.mouse_button);
+        break;
+    case InputEventType::MouseMotion:
+    {
+        std::uint64_t now = 0;
+        if ((event.mouse_relative_x != 0 || event.mouse_relative_y != 0) &&
+            host.callbacks->monotonic_time_ms)
+            now = host.callbacks->monotonic_time_ms(host.context);
+        if (event.mouse_relative_x != 0 && host.callbacks->monotonic_time_ms)
+        {
+            m_mouse_axis_stop_pending[0] = true;
+            m_mouse_axis_last_motion_ms[0] = now;
+        }
+        if (event.mouse_relative_y != 0 && host.callbacks->monotonic_time_ms)
+        {
+            m_mouse_axis_stop_pending[1] = true;
+            m_mouse_axis_last_motion_ms[1] = now;
+        }
+        if (event.mouse_relative_x != 0 || event.mouse_relative_y != 0)
+            host.callbacks->dispatch_mouse_moved(host.context, event.mouse_relative_x, event.mouse_relative_y);
+        break;
+    }
+    case InputEventType::MouseWheel:
+        if (event.legacy_mouse_wheel_delta != 0)
+            host.callbacks->dispatch_mouse_wheel(host.context, event.legacy_mouse_wheel_delta);
+        break;
     case InputEventType::TextCommitted:
         host.callbacks->dispatch_text_committed(host.context, event.text);
         break;
@@ -154,8 +197,32 @@ void InputDispatcher::end_frame(InputDispatchHost& host)
             if (m_input.frame().is_down(key))
                 host.callbacks->dispatch_key_held(host.context, legacy_key_code(key));
         }
+        for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+        {
+            if (m_frame_start_mouse_buttons[button] && m_input.frame().is_mouse_button_down(button))
+                host.callbacks->dispatch_mouse_held(host.context, button);
+        }
+
+        if (m_mouse_axis_stop_pending[0] || m_mouse_axis_stop_pending[1])
+        {
+            std::uint64_t const now = host.callbacks->monotonic_time_ms(host.context);
+            for (std::size_t axis = 0; axis < m_mouse_axis_stop_pending.size(); ++axis)
+            {
+                if (!m_mouse_axis_stop_pending[axis] || now - m_mouse_axis_last_motion_ms[axis] < 25)
+                    continue;
+                m_mouse_axis_stop_pending[axis] = false;
+                host.callbacks->dispatch_mouse_stopped(
+                    host.context, axis == 0 ? MouseAxis::X : MouseAxis::Y);
+            }
+        }
     }
     m_frame_open = false;
+}
+
+void InputDispatcher::receiver_transition()
+{
+    m_input.clear_mouse_transients();
+    m_mouse_axis_stop_pending.fill(false);
 }
 
 bool InputDispatcher::wants_text_input(InputDispatchHost const& host) const
