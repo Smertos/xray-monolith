@@ -1,4 +1,5 @@
 #include "xrEngine/Platform/SdlMouseTranslation.h"
+#include "xrEngine/Platform/SdlCursorPolicy.h"
 
 #include <SDL3/SDL_events.h>
 
@@ -11,6 +12,8 @@ using xray::input::InputEventType;
 using xray::platform::detail::convert_sdl_mouse_button_event;
 using xray::platform::detail::convert_sdl_mouse_motion_event;
 using xray::platform::detail::convert_sdl_mouse_wheel_event;
+using xray::platform::detail::SdlCursorPolicy;
+using xray::platform::detail::SdlEffectiveCursorPolicy;
 using xray::platform::detail::translate_sdl_mouse_button;
 
 [[noreturn]] void fail(char const* message)
@@ -44,10 +47,10 @@ void all_supported_buttons_map_to_exact_legacy_receiver_indices()
             fail("SDL mouse button changed its persisted receiver index");
     }
 
-    std::uint8_t const unsupported[] = { 0, 9, 10, 127, 255 };
-    for (std::uint8_t button : unsupported)
+    for (unsigned button = 0; button <= 255; ++button)
     {
-        if (translate_sdl_mouse_button(button))
+        bool const supported = button >= 1 && button <= 8;
+        if (translate_sdl_mouse_button(static_cast<std::uint8_t>(button)).has_value() != supported)
             fail("out-of-range SDL mouse button gained a receiver index");
     }
 }
@@ -129,6 +132,76 @@ void wheel_converter_preserves_fractional_vertical_sign_and_ignores_horizontal_o
         fail("SDL wheel converter changed fractional, flipped, or horizontal-only semantics");
     }
 }
+
+bool equals(SdlEffectiveCursorPolicy const& actual, SdlEffectiveCursorPolicy const& expected)
+{
+    return actual.relative == expected.relative && actual.grabbed == expected.grabbed &&
+        actual.captured == expected.captured && actual.visible == expected.visible;
+}
+
+void cursor_policy_starts_active_and_applies_each_requested_mode_when_focused()
+{
+    SdlCursorPolicy policy;
+    if (!equals(policy.effective(), { false, false, false, true }))
+        fail("unfocused SDL cursor policy was not safely suspended");
+
+    policy.initialize_focus(true);
+    if (policy.requested_mode() != xray::platform::CursorMode::Normal ||
+        !equals(policy.effective(), { false, false, false, true }))
+    {
+        fail("initial focused SDL cursor policy was not active normal mode");
+    }
+
+    policy.request_visibility(false);
+    if (!equals(policy.effective(), { false, false, false, false }))
+        fail("normal cursor mode did not apply requested visibility");
+
+    policy.request_mode(xray::platform::CursorMode::ConfinedToWindow);
+    if (policy.requested_mode() != xray::platform::CursorMode::ConfinedToWindow ||
+        !equals(policy.effective(), { false, true, false, false }))
+    {
+        fail("confined cursor mode did not apply grab and visibility exactly");
+    }
+
+    policy.request_capture(true);
+    policy.request_visibility(true);
+    policy.request_mode(xray::platform::CursorMode::Relative);
+    if (policy.requested_mode() != xray::platform::CursorMode::Relative ||
+        !equals(policy.effective(), { true, true, true, false }))
+    {
+        fail("relative cursor mode did not apply relative, grab, capture, and hidden state");
+    }
+}
+
+void focus_loss_closes_activation_gate_until_explicit_reactivation()
+{
+    SdlCursorPolicy policy;
+    policy.initialize_focus(true);
+    policy.request_mode(xray::platform::CursorMode::ConfinedToWindow);
+    policy.request_capture(true);
+    policy.request_visibility(false);
+    if (!equals(policy.effective(), { false, true, true, false }))
+        fail("precondition cursor policy was not effective before focus loss");
+
+    policy.focus_lost();
+    if (policy.requested_mode() != xray::platform::CursorMode::ConfinedToWindow ||
+        !equals(policy.effective(), { false, false, false, true }))
+    {
+        fail("focus loss did not immediately suspend policy while retaining requests");
+    }
+
+    policy.focus_gained();
+    if (!equals(policy.effective(), { false, false, false, true }))
+        fail("focus gain restored mouse policy before engine activation");
+
+    policy.set_input_active(true);
+    if (!equals(policy.effective(), { false, true, true, false }))
+        fail("engine reactivation did not restore the exact requested cursor policy");
+
+    policy.set_input_active(false);
+    if (!equals(policy.effective(), { false, false, false, true }))
+        fail("explicit input deactivation did not suspend mouse policy");
+}
 } // namespace
 
 int main()
@@ -137,5 +210,7 @@ int main()
     button_converter_distinguishes_down_up_invalid_button_and_event_type();
     motion_converter_preserves_combined_relative_and_absolute_fields();
     wheel_converter_preserves_fractional_vertical_sign_and_ignores_horizontal_only();
+    cursor_policy_starts_active_and_applies_each_requested_mode_when_focused();
+    focus_loss_closes_activation_gate_until_explicit_reactivation();
     return EXIT_SUCCESS;
 }
