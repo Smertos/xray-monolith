@@ -39,6 +39,7 @@ private:
 
 	//----------------------
 	BOOL KBState[COUNT_KB_BUTTONS];
+	bool m_num_lock_enabled = false;
 	xray::input::InputDispatcher m_keyboard_dispatcher;
 	xray::input::InputDispatchHost m_keyboard_dispatch_host;
 
@@ -92,6 +93,7 @@ public:
 	void iRelease(IInputReceiver* pc);
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);
+	bool is_num_lock_enabled() const { return m_num_lock_enabled; }
 	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
 
 	CInput(int deviceForInit = default_key);

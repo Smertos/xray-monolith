@@ -71,6 +71,7 @@ CInput::~CInput(void)
 void CInput::publish_keyboard_state_callback(void* context, xray::input::InputFrame const& frame)
 {
 	CInput* input = static_cast<CInput*>(context);
+	input->m_num_lock_enabled = frame.num_lock_enabled();
 	ZeroMemory(input->KBState, sizeof(input->KBState));
 	for (xray::input::PhysicalKey key : frame.held_keys())
 		input->KBState[xray::input::legacy_key_code(key)] = TRUE;
