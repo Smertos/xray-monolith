@@ -7,7 +7,7 @@
 #include "../Level.h"
 //Alundaio
 #include "../Inventory.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 //-Alundaio
 
 CUIDragItem* CUIDragDropListEx::m_drag_item = NULL;

@@ -11,7 +11,7 @@
 #include "../inventory_item.h"
 #include "../PhysicsShellHolder.h"
 #include "object_broker.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 #include "UICellCustomItems.h"
 

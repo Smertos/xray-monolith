@@ -83,7 +83,7 @@ void CUIKickPlayer::InitKick(CUIXml& xml_doc)
 	m_ban_sec_label->Show(false);
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 bool CUIKickPlayer::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

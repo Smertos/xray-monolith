@@ -8,7 +8,7 @@
 #include "../RegistryFuncs.h"
 #include "player_name_modifyer.h"
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "../xrCore/os_clipboard.h"
 
 string64 gsCDKey;

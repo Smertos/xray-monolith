@@ -10,7 +10,7 @@
 #include "../control_movement_base.h"
 
 #ifdef _DEBUG
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #endif
 
 

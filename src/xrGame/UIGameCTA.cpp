@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 #include "UIGameCTA.h"
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 #include "UITeamPanels.h"
 

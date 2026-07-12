@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "UISpawnWnd.h"
 #include "UIXmlInit.h"
 #include "../Level.h"

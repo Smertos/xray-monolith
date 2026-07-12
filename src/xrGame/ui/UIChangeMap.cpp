@@ -82,7 +82,7 @@ void CUIChangeMap::InitChangeMap(CUIXml& xml_doc)
 	FillUpList();
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 bool CUIChangeMap::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

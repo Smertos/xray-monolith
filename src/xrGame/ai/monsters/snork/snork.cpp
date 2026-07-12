@@ -11,7 +11,7 @@
 #include "../../../PHMovementControl.h"
 
 #ifdef _DEBUG
-#	include <dinput.h>
+#	include "xrInputContract/InputCodes.h"
 #	include "../../../Actor.h"
 #	include "../../../ai_object_location.h"
 #	include "../../../level_debug.h"

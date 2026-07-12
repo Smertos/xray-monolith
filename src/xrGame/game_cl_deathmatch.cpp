@@ -12,7 +12,7 @@
 #include "ui/UIMapDesc.h"
 #include "ui/UIMessageBoxEx.h"
 #include "ui/UIVote.h"
-#include "dinput.h"
+#include "xrInputContract/InputCodes.h"
 #include "GamePersistent.h"
 #include "string_table.h"
 #include "map_manager.h"

@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "Actor.h"
 #include "Torch.h"
 #include "trade.h"

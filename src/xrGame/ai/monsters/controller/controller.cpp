@@ -42,7 +42,7 @@
 //#include "controller_psy_aura.h"
 
 #ifdef _DEBUG
-#	include <dinput.h>
+#	include "xrInputContract/InputCodes.h"
 #endif
 
 const u32 _pmt_psy_attack_delay = 2000;

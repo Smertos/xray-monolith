@@ -17,7 +17,7 @@
 #include "../../../Actor.h"
 
 #ifdef _DEBUG
-#	include <dinput.h>
+#	include "xrInputContract/InputCodes.h"
 #endif
 
 CAI_Dog::CAI_Dog()

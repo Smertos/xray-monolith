@@ -11,7 +11,7 @@
 #include "UIMessageBox.h"
 #include "UIMessageBoxEx.h"
 #include "../../xrEngine/XR_IOConsole.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 CUIMpAdminMenu::CUIMpAdminMenu()
 {

@@ -94,7 +94,7 @@ void CUIVotingCategory::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 	}
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 bool CUIVotingCategory::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

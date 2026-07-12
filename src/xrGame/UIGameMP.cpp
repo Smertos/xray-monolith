@@ -32,7 +32,7 @@ void UIGameMP::ShowDemoPlayControl()
 	GetUICursor().SetUICursorPosition(m_pDemoPlayControl->GetLastCursorPos());
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 bool UIGameMP::IR_UIOnKeyboardPress(int dik)
 {

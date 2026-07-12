@@ -6,7 +6,7 @@
 #include "game_cl_teamdeathmatch.h"
 
 #include "ui/TeamInfo.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 #include "object_broker.h"
 

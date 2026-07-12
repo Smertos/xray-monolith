@@ -26,7 +26,7 @@
 #include "../../../CharacterPhysicsSupport.h"
 
 #ifdef DEBUG
-#	include <dinput.h>
+#	include "xrInputContract/InputCodes.h"
 #endif // DEBUG
 
 

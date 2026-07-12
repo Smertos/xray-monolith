@@ -367,7 +367,7 @@ void CUIMMShniaga::OnBtnClick()
 	}
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 bool CUIMMShniaga::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

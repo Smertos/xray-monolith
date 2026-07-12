@@ -3,7 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "UIEditBox.h"
 #include "UIFrameLineWnd.h"
 

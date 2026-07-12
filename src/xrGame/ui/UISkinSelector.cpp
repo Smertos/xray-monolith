@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "UISkinSelector.h"
 #include "UIXmlInit.h"
 #include "UIAnimatedStatic.h"

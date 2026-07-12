@@ -933,7 +933,7 @@ void CUIMpTradeWnd::DumpPreset(ETradePreset idx)
 #endif // #ifndef MASTER_GOLD
 }
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 
 void CUICellItemTradeMenuDraw::OnDraw(CUICellItem* cell)
 {

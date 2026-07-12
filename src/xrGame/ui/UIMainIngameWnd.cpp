@@ -5,7 +5,7 @@
 #include "../UIZoneMap.h"
 
 
-#include <dinput.h>
+#include "xrInputContract/InputCodes.h"
 #include "../Actor.h"
 #include "../ActorCondition.h"
 #include "../EntityCondition.h"
