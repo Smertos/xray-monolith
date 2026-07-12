@@ -79,8 +79,18 @@ public:
 
     Result(const Result&) = delete;
     Result& operator=(const Result&) = delete;
-    Result(Result&&) noexcept = default;
-    Result& operator=(Result&&) noexcept = default;
+    Result(Result&& other) noexcept
+        : ok_(other.ok_), error_(std::move(other.error_)) {
+        other.mark_moved_from();
+    }
+    Result& operator=(Result&& other) noexcept {
+        if (this != &other) {
+            ok_ = other.ok_;
+            error_ = std::move(other.error_);
+            other.mark_moved_from();
+        }
+        return *this;
+    }
 
     [[nodiscard]] bool ok() const noexcept { return ok_; }
     explicit operator bool() const noexcept { return ok(); }
@@ -90,6 +100,11 @@ public:
 
 private:
     Result(bool ok, Error error) : ok_(ok), error_(std::move(error)) {}
+    void mark_moved_from() {
+        ok_ = false;
+        error_ = Error{ErrorCode::invalid_state, {}};
+    }
+
     bool ok_;
     Error error_;
 };
