@@ -9,15 +9,18 @@ Linear issue: XRA-79
 ## Scope Contract
 
 This is an explicitly mandated production feature with one objective: prove the
-first Vulkan R5 frame through the real `xray_monolith` executable and its
-existing `Device.Run` lifecycle. The final artifact is a selectable
+first Vulkan R5 frame through the existing real game executable and its
+`Device.Run` lifecycle. The final artifact is a selectable
 `renderer_r5` backend in `xrRenderPC_R5`, built as the `r5-vulkan` variant,
-which first clears and presents and then draws one triangle.
+which first clears and presents and then draws one triangle. Its output identity
+is `AnomalyR5`, with only the existing platform suffix added where required.
 
 This design deliberately replaces the broader early-tracer constraint in the
-program design for XRA-79 only. It is integration evidence, not R4 parity.
-XRA-70 and XRA-74 are not prerequisites unless implementation evidence proves
-that a missing seam owned by one of them prevents this slice.
+program design for XRA-79 only. It is integration evidence, not R4 parity. The
+existing MinGW/Wine executable is the first lane. Native Linux validation follows
+on the same backend only after its minimum platform/build seam exists; creating
+that seam is separate work and is not absorbed into XRA-79. This does not make
+XRA-70 a global prerequisite for the MinGW/Wine slice.
 
 The canonical identities are fixed:
 
@@ -25,30 +28,43 @@ The canonical identities are fixed:
 - renderer module/source boundary: `xrRenderPC_R5`;
 - capability label: `XRAY_R5_V1`;
 - CMake build variant: `r5-vulkan`.
+- output identity: `AnomalyR5` plus a platform suffix only.
 
 R4-Vulkan names are prohibited. R4 remains the DX11 reference renderer.
 
 ## Minimum Engine Integration
 
-The `r5-vulkan` build contains R5 rather than statically initializing R4. The
-existing renderer list and console selection recognize `renderer_r5`, and the
-chosen backend is installed through the engine's existing renderer creation
-seam. The executable still creates the engine `CRenderDevice`, enters
-`Device.Run`, pumps the existing SDL platform events, calls the renderer's frame
-lifecycle, and exits through normal engine shutdown. A standalone SDL or Vulkan
-program is out of scope.
+The `r5-vulkan` build defines `STATIC_RENDERER_R5` and contains R5 rather than
+statically initializing R4. The existing renderer list and console selection
+recognize `renderer_r5`, and the chosen backend is installed through the
+engine's existing renderer creation seam. The executable still creates the
+engine `CRenderDevice`, enters `Device.Run`, pumps the existing SDL platform
+events, calls the R5 frame lifecycle, and exits through normal engine shutdown.
+A standalone SDL or Vulkan program is out of scope.
+
+For these two tracer layers only, `STATIC_RENDERER_R5` locally bypasses ordinary
+renderer-client initialization and callbacks that would immediately require the
+unimplemented ImGui, resource, shader, UI, menu, or level renderer. Implementation
+must enumerate the exact current call sites from source evidence and keep every
+bypass explicitly R5-conditional. It must not invent a general renderer factory,
+a broad abstraction, or a subsystem of no-op R4 interfaces.
 
 Only the engine seams required by that path may change:
 
 - renderer build/selection and the R5 factory/device-render implementation;
 - `CRenderDevice` bootstrap where its current unconditional R4 `HWND` request
   prevents R5 initialization;
+- `WindowCreateDesc`, which declares the requested graphics capability before
+  `create_main_window` is called;
 - the existing SDL `PlatformRuntime` adapter, extended with a narrow R5 Vulkan
-  surface service.
+  extension-query and surface create/destroy service.
 
-The surface service exposes the instance extensions required by SDL and performs
-SDL's create/destroy operations for a `VkSurfaceKHR` on the already-owned main
-window. R5 owns the resulting surface lifetime and orders those operations.
+An R5 `WindowCreateDesc` requests Vulkan capability, causing the SDL adapter to
+add `SDL_WINDOW_VULKAN` during `SDL_CreateWindow`; non-R5 windows do not receive
+that flag. The surface service exposes the instance extensions required by SDL
+and performs SDL's create/destroy operations for a `VkSurfaceKHR` on that
+already-owned main window. R5 owns the resulting surface lifetime and orders
+those operations.
 Ordinary engine-facing platform APIs remain free of `SDL_Window*` and Vulkan
 handles.
 SDL retains window ownership. R5 owns the Vulkan instance, selected physical
@@ -59,8 +75,9 @@ Initialization is all-or-nothing. A Vulkan or `XRAY_R5_V1` requirement failure
 logs the failing operation and terminates R5 initialization; it never silently
 loads R4 or reports a successful `renderer_r5` selection. Partial objects unwind
 in reverse ownership order. Shutdown waits for in-flight R5 work before
-destroying swapchain-dependent objects, then the device, surface, instance, and
-finally the SDL-owned window through `PlatformRuntime`.
+destroying swapchain-dependent objects, then the device, surface, and instance.
+The R5 surface is always destroyed before `PlatformRuntime` destroys its SDL
+window.
 
 ## Progressive Fidelity
 
@@ -69,12 +86,22 @@ tasks, subtasks, milestones, or infrastructure.
 
 ### Sketch: real-engine clear and present
 
-R5 creates a Vulkan instance with validation enabled when available, asks the
-current `PlatformRuntime` to create the SDL Vulkan surface, selects one graphics
-and presentation-capable device/queue configuration satisfying the minimal
-`XRAY_R5_V1` bootstrap requirements, and creates a swapchain from the observed
-pixel size. The normal engine frame calls acquire, records a color clear,
-submits, and presents.
+R5 creates a Vulkan instance, asks the current `PlatformRuntime` to create the
+SDL Vulkan surface, and enforces the frozen `XRAY_R5_V1` bootstrap contract:
+
+- Vulkan 1.1 or newer;
+- `VK_KHR_swapchain`;
+- one queue family, or a graphics/present pair, supporting both roles;
+- at least one usable SDL-surface format and present mode.
+
+There is no optional feature shopping in this slice. R5 creates a swapchain from
+the observed pixel size. The normal engine frame calls acquire, records a color
+clear, submits, and presents.
+
+When `VK_LAYER_KHRONOS_validation` and `VK_EXT_debug_utils` are available, the
+smoke lane enables them and treats their errors as failures. Their absence is
+logged explicitly; that run may prove rendering but must not be described as
+validation-clean.
 
 Resize, minimize, restore, and out-of-date/suboptimal results are handled only
 as far as this visible path needs: zero-size/minimized windows pause presentation;
@@ -84,15 +111,16 @@ shutdown handling.
 
 Reviewable evidence is:
 
-- a native Linux `r5-vulkan` build configured with
+- a MinGW `r5-vulkan` build configured with
   `-DCMAKE_EXPORT_COMPILE_COMMANDS=1`;
-- a launch of the real executable explicitly selecting `renderer_r5`;
+- a Wine/winevulkan launch of `AnomalyR5` explicitly selecting `renderer_r5`;
 - a visible stable cleared window through `Device.Run`;
 - successful resize/minimize/restore and clean exit;
-- renderer/GPU/driver/capability logging and no Vulkan validation errors.
+- renderer/GPU/driver/capability logging and, when the validation facilities are
+  present, no Vulkan validation errors.
 
-The Sketch stop condition is met when that evidence passes on the local Linux
-RTX 3050M path. Do not add triangle, resources, or generalized renderer
+The Sketch stop condition is met when that evidence passes through MinGW/Wine
+on the local RTX 3050M. Do not add triangle, resources, or generalized renderer
 facilities before it passes.
 
 ### Block-in: generated-position triangle
@@ -104,17 +132,18 @@ known-good SPIR-V for one vertex and one fragment shader and builds one fixed
 pipeline for the swapchain format. There are no descriptors, textures, runtime
 shader compiler, shader loader, cache, or general resource API.
 
-Reviewable evidence is the Sketch evidence plus a visible triangle, validation-
-clean repeated frames, resize/minimize/restore with the triangle returning, and
-clean shutdown. Once native Linux passes, the same source and renderer lifecycle
-are built as the MinGW `r5-vulkan` executable and smoke-tested through
-Wine/winevulkan; platform-specific behavior must remain confined to SDL/Vulkan
-loader and surface boundaries.
+Reviewable evidence is the Sketch evidence plus a visible triangle, repeated
+frames without validation errors when validation is available,
+resize/minimize/restore with the triangle returning, and clean shutdown.
+Platform-specific behavior remains confined to SDL/Vulkan loader and surface
+boundaries.
 
 The Block-in stop condition is met when the real executable shows the triangle
-and completes the lifecycle smoke on native Linux, then the same path is shown
-to build and run through MinGW/Wine. External AMD evidence is not a gate for
-this slice.
+and completes the lifecycle smoke through MinGW/Wine. When the separately owned
+minimum native Linux platform/build seam becomes available, the same R5 backend
+must pass the equivalent native Linux smoke before being described as validated
+on Linux; that later lane does not expand XRA-79's implementation scope.
+External AMD evidence is not a gate for this slice.
 
 ## Explicit Deferrals
 
