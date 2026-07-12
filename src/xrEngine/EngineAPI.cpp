@@ -46,25 +46,25 @@ void __cdecl dummy(void)
 #pragma comment(lib, "vfw32.lib")
 #pragma comment(lib, "nvapi.lib")
 
-#if !defined(STATIC_RENDERER_R1) && !defined(STATIC_RENDERER_R2) && !defined(STATIC_RENDERER_R3) && !defined(STATIC_RENDERER_R4)
-	#error Select one of the renderers R1, R2, R3, or R4
+#if !defined(STATIC_RENDERER_R1) && !defined(STATIC_RENDERER_R2) && !defined(STATIC_RENDERER_R3) && !defined(STATIC_RENDERER_R4) && !defined(STATIC_RENDERER_R5)
+	#error Select one renderer
 #endif
 
 #ifdef STATIC_RENDERER_R1
-#if defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R4)
+#if defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R4) || defined(STATIC_RENDERER_R5)
 		#error Only one of the renderers R1, R2, R3, and R4 can be selected at once
 #endif
 	#pragma comment(lib, "xrRender_R1.lib")
 	#pragma comment(lib, "d3dx9.lib")
 #endif
 #ifdef STATIC_RENDERER_R2
-#if defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R4)
+#if defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R4) || defined(STATIC_RENDERER_R5)
 		#error Only one of the renderers R1, R2, R3, and R4 can be selected at once
 #endif
 	#pragma comment(lib, "xrRender_R2.lib")
 #endif
 #ifdef STATIC_RENDERER_R3
-#if defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R4)
+#if defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R4) || defined(STATIC_RENDERER_R5)
 		#error Only one of the renderers R1, R2, R3, and R4 can be selected at once
 #endif
 #pragma comment(lib, "xrRender_R3.lib")
@@ -75,7 +75,7 @@ void __cdecl dummy(void)
 #pragma comment(lib, "dxgi.lib")
 #endif
 #ifdef STATIC_RENDERER_R4
-#if  defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R3)
+#if  defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R5)
 		#error Only one of the renderers R1, R2, R3, and R4 can be selected at once
 #endif
 	#pragma comment(lib, "xrRender_R4.lib")
@@ -85,6 +85,12 @@ void __cdecl dummy(void)
 	#pragma comment(lib, "d3d11.lib")
 	#pragma comment(lib, "dxgi.lib")
 	#pragma comment(lib, "d3d10.lib")
+#endif
+
+#ifdef STATIC_RENDERER_R5
+#if defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2) || defined(STATIC_RENDERER_R3) || defined(STATIC_RENDERER_R4)
+	#error Only one renderer can be selected at once
+#endif
 #endif
 
 CEngineAPI::CEngineAPI()
@@ -161,6 +167,14 @@ void CEngineAPI::InitializeNotDedicated()
         //}
 		g_current_renderer = 0;
     }
+#endif
+
+#ifdef STATIC_RENDERER_R5
+	Log("Loading renderer_r5 (XRAY_R5_V1)");
+	psDeviceFlags.set(rsR2, FALSE);
+	psDeviceFlags.set(rsR3, FALSE);
+	psDeviceFlags.set(rsR4, FALSE);
+	g_current_renderer = 5;
 #endif
 
 #ifdef STATIC_RENDERER_R3
@@ -282,7 +296,9 @@ void CEngineAPI::Destroy(void)
 	//if (hGame) { FreeLibrary(hGame); hGame = 0; }
 	DllMainXrGame(NULL, DLL_PROCESS_DETACH, NULL);
 	//if (hRender) { FreeLibrary(hRender); hRender = 0; }
+#ifndef STATIC_RENDERER_R5
 	DLL_MAIN_RENDERER(NULL, DLL_PROCESS_DETACH, NULL);
+#endif
 	pCreate = 0;
 	pDestroy = 0;
 	Engine.Event._destroy();
@@ -418,6 +434,9 @@ void CEngineAPI::CreateRendererList()
 #ifdef STATIC_RENDERER_R4
 	if (proceed &= bSupports_r4, proceed)
         _tmp.push_back("renderer_r4");
+#endif
+#ifdef STATIC_RENDERER_R5
+	_tmp.push_back("renderer_r5");
 #endif
 
 	R_ASSERT2(_tmp.size() != 0, "No valid renderer found, please use a render system that's supported by your PC");

@@ -78,11 +78,20 @@ PROTECT_API void CRenderDevice::Initialize()
 			"S.T.A.L.K.E.R.: Anomaly",
 			640,
 			480,
-			true
+			true,
+#ifdef STATIC_RENDERER_R5
+			xray::platform::WindowGraphicsCapability::Vulkan
+#else
+			xray::platform::WindowGraphicsCapability::None
+#endif
 		};
 		R_ASSERT(m_platform->create_main_window(window_desc));
+#ifdef STATIC_RENDERER_R5
+		m_hWnd = NULL;
+#else
 		m_hWnd = static_cast<HWND>(xray::platform::r4_native_window_handle(*m_platform));
 		R_ASSERT2(m_hWnd != NULL, "R4 requires the SDL Win32 native-window bootstrap bridge.");
+#endif
 		R_ASSERT(UpdateWindowClientBounds());
 	}
 	else
@@ -99,6 +108,8 @@ PROTECT_API void CRenderDevice::Initialize()
 	else HW.Caps.bForceGPU_REF = FALSE;
 	*/
 
+#ifndef STATIC_RENDERER_R5
 	Device.seqAppStart.Add(&m_imgui);
 	Device.seqAppEnd.Add(&m_imgui);
+#endif
 }

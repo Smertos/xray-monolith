@@ -20,12 +20,13 @@ xray_set_output_name_for_variant(xrEngine)
 xray_target_pch(xrEngine "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.cpp")
 xray_target_resources(xrEngine "${CMAKE_CURRENT_SOURCE_DIR}/resource.rc")
 
-target_compile_definitions(xrEngine
-    PRIVATE
-        STATIC_RENDERER_R4
-        ENGINE_BUILD
-        AL_LIBTYPE_STATIC
-)
+target_compile_definitions(xrEngine PRIVATE ENGINE_BUILD AL_LIBTYPE_STATIC)
+
+if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+    target_compile_definitions(xrEngine PRIVATE STATIC_RENDERER_R5)
+else()
+    target_compile_definitions(xrEngine PRIVATE STATIC_RENDERER_R4)
+endif()
 
 target_include_directories(xrEngine
     PRIVATE
@@ -98,6 +99,11 @@ target_link_libraries(xrEngine
         dinput8
         ${XRAY_SDL3_TARGET}
 )
+
+if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+    target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5")
+    target_link_libraries(xrEngine PRIVATE xrRenderPC_R5)
+endif()
 
 if(XRAY_ENABLE_PROFILER)
     target_link_libraries(xrEngine PRIVATE OptickCore)

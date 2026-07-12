@@ -695,17 +695,22 @@ void Startup()
 	// Initialize APP
 	Device.Create();
 
+#ifndef STATIC_RENDERER_R5
 	LALib.OnCreate();
 	pApp = xr_new<CApplication>();
 	g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
+#else
+	Msg("* R5 Sketch: application, persistent world, spatial databases, UI/menu/level and renderer clients are bypassed");
+#endif
 
 	// Destroy LOGO
 	DestroyWindow(logoWindow);
 	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
+#ifndef STATIC_RENDERER_R5
 	Init_Discord();
 
 	//Reshade
@@ -714,6 +719,7 @@ void Startup()
 		Msg("[ReShade]: Loaded compatibility addon");
 	else
 		Msg("[ReShade]: ReShade not installed or version too old - didn't load compatibility addon");
+#endif
 
 	// Main cycle
 	Msg("* [x-ray]: Starting Main Loop");
@@ -722,6 +728,7 @@ void Startup()
 	Device.Run();
 
 	// Discord
+#ifndef STATIC_RENDERER_R5
 	clearDiscordPresence();
 
 	//Reshade
@@ -735,6 +742,7 @@ void Startup()
 
 	xr_delete(pApp);
 	pApp = NULL;
+#endif
 
 	Engine.Event.Dump();
 
@@ -745,7 +753,9 @@ void Startup()
 	if (!g_bBenchmark && !g_SASH.IsRunning())
 		destroySettings();
 
+#ifndef STATIC_RENDERER_R5
 	LALib.OnDestroy();
+#endif
 
 	if (!g_bBenchmark && !g_SASH.IsRunning())
 		destroyConsole();
@@ -1247,9 +1257,13 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 			Console->Execute("renderer renderer_r2");
 		else
 		{
+#ifdef STATIC_RENDERER_R5
+			Console->Execute("renderer renderer_r5");
+#else
 			CCC_LoadCFG_custom* pTmp = xr_new<CCC_LoadCFG_custom>("renderer ");
 			pTmp->Execute(Console->ConfigFile);
 			xr_delete(pTmp);
+#endif
 		}
 #else
         Console->Execute("renderer renderer_r1");

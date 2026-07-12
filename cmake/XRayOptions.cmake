@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-set(XRAY_VALID_BUILD_VARIANTS dx11 dx11-avx profiled-dx11 linux-gcc)
+set(XRAY_VALID_BUILD_VARIANTS dx11 dx11-avx profiled-dx11 r5-vulkan linux-gcc)
 
 function(xray_configure_options)
     set(XRAY_BUILD_VARIANT "dx11" CACHE STRING "Selected xray-monolith build variant.")
@@ -51,7 +51,9 @@ function(xray_configure_options)
         set(XRAY_COMPILER_FAMILY "${CMAKE_CXX_COMPILER_ID}" CACHE INTERNAL "Normalized compiler family.")
     endif()
 
-    if(XRAY_BUILD_WINDOWS_DX11)
+    if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+        set(XRAY_PLATFORM_FAMILY "windows-vulkan" CACHE INTERNAL "Normalized platform family.")
+    elseif(XRAY_BUILD_WINDOWS_DX11)
         set(XRAY_PLATFORM_FAMILY "windows-dx11" CACHE INTERNAL "Normalized platform family.")
     elseif(XRAY_BUILD_NATIVE_LINUX)
         set(XRAY_PLATFORM_FAMILY "linux-native" CACHE INTERNAL "Normalized platform family.")

@@ -408,6 +408,21 @@ void CRenderDevice::on_idle()
 		return;
 	}
 
+#ifdef STATIC_RENDERER_R5
+	// XRA-79 Sketch keeps Device.Run and the platform pump, but has no game,
+	// resource, UI, menu, level, ImGui, or persistent renderer clients yet.
+	if (m_pRender->GetDeviceState() == IRenderDeviceRender::dsOK)
+	{
+		m_pRender->Begin();
+		m_pRender->End();
+	}
+	else
+	{
+		Sleep(1);
+	}
+	return;
+#endif
+
 	PROF_FRAME("X-RAY Primary thread");
 	PROF_EVENT();
 
@@ -606,9 +621,14 @@ bool CRenderDevice::RequestQuit()
 	if (!m_quit_lifecycle.TryRequest())
 		return false;
 
+#ifdef STATIC_RENDERER_R5
+	// The Sketch intentionally has no CApplication event handler.
+	return CompleteQuit();
+#else
 	Engine.Event.Defer("KERNEL:disconnect");
 	Engine.Event.Defer("KERNEL:quit");
 	return true;
+#endif
 }
 
 bool CRenderDevice::CompleteQuit()

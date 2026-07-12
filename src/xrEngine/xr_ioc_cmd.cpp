@@ -737,6 +737,8 @@ public:
 		psDeviceFlags.set(rsR2, isR2);
 		psDeviceFlags.set(rsR3, strcmp("renderer_r3", renderer_name) == 0);
 		psDeviceFlags.set(rsR4, strcmp("renderer_r4", renderer_name) == 0);
+		if (strcmp("renderer_r5", renderer_name) == 0)
+			psDeviceFlags.set(rsR4, FALSE);
 
 		r2_sun_static = strcmp("renderer_r1", renderer_name) == 0;
 		r2_sun_static |= strcmp("renderer_r2a", renderer_name) == 0;

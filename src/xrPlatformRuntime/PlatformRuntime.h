@@ -30,6 +30,12 @@ enum class WindowMode
     Borderless,
 };
 
+enum class WindowGraphicsCapability
+{
+    None,
+    Vulkan,
+};
+
 struct WindowPosition
 {
     std::int32_t x = 0;
@@ -68,6 +74,7 @@ struct WindowCreateDesc
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     bool topmost = false;
+    WindowGraphicsCapability graphics = WindowGraphicsCapability::None;
 };
 
 struct WindowRequest

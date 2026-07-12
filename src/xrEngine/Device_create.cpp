@@ -6,6 +6,9 @@
 #include "Render.h"
 #include "dedicated_server_only.h"
 #include "../xrCDB/xrXRC.h"
+#ifdef STATIC_RENDERER_R5
+#include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
+#endif
 
 //#include "securom_api.h"
 
@@ -120,7 +123,9 @@ void CRenderDevice::_Create(LPCSTR shName)
 	_SetupStates();
 
 	m_pRender->OnDeviceCreate(shName);
+#ifndef STATIC_RENDERER_R5
 	m_imgui.OnDeviceCreate();
+#endif
 	dwFrame = 0;
 }
 
@@ -158,7 +163,11 @@ PreCache (0);
 void CRenderDevice::ConnectToRender()
 {
 	if (!m_pRender)
+#ifdef STATIC_RENDERER_R5
+		m_pRender = xr_new<R5RenderDeviceRender>(*m_platform);
+#else
 		m_pRender = RenderFactory->CreateRenderDeviceRender();
+#endif
 }
 
 extern u32 g_screenmode;
@@ -204,7 +213,11 @@ PROTECT_API void CRenderDevice::Create()
 #endif
 
 	if (!m_pRender)
+#ifdef STATIC_RENDERER_R5
+		m_pRender = xr_new<R5RenderDeviceRender>(*m_platform);
+#else
 		m_pRender = RenderFactory->CreateRenderDeviceRender();
+#endif
 	SetupGPU(m_pRender);
 	Log("Starting RENDER device...");
 
@@ -238,7 +251,9 @@ PROTECT_API void CRenderDevice::Create()
 	//////////////////////////////////////////////////////////////////////////
 	_Create(fname);
 
+#ifndef STATIC_RENDERER_R5
 	PreCache(0, false, false);
+#endif
 
 	//SECUROM_MARKER_SECURITY_OFF(4)
 }

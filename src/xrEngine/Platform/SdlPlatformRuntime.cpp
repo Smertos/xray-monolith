@@ -5,6 +5,10 @@
 #include "../../xrPlatformRuntime/PlatformRuntimeBackend.h"
 
 #include <SDL3/SDL.h>
+#ifdef STATIC_RENDERER_R5
+#include "SdlVulkanBridge.h"
+#include <SDL3/SDL_vulkan.h>
+#endif
 
 #include <limits>
 #include <utility>
@@ -54,6 +58,10 @@ public:
         SDL_WindowFlags flags = kBaseWindowFlags;
         if (desc.topmost)
             flags |= SDL_WINDOW_ALWAYS_ON_TOP;
+#ifdef STATIC_RENDERER_R5
+        if (desc.graphics == WindowGraphicsCapability::Vulkan)
+            flags |= SDL_WINDOW_VULKAN;
+#endif
 
         m_window = SDL_CreateWindow(
             desc.title,
@@ -284,6 +292,38 @@ public:
 #endif
     }
 
+#ifdef STATIC_RENDERER_R5
+    bool r5_vulkan_instance_extensions(std::vector<char const*>& extensions) const
+    {
+        std::uint32_t count = 0;
+        char const* const* names = SDL_Vulkan_GetInstanceExtensions(&count);
+        if (!names || count == 0)
+        {
+            Msg("! R5 SDL Vulkan extension query failed: %s", SDL_GetError());
+            return false;
+        }
+        extensions.assign(names, names + count);
+        return true;
+    }
+
+    bool r5_create_vulkan_surface(VkInstance instance, VkSurfaceKHR& surface) const
+    {
+        surface = VK_NULL_HANDLE;
+        if (!m_window || !SDL_Vulkan_CreateSurface(m_window, instance, nullptr, &surface))
+        {
+            Msg("! R5 SDL Vulkan surface creation failed: %s", SDL_GetError());
+            return false;
+        }
+        return true;
+    }
+
+    void r5_destroy_vulkan_surface(VkInstance instance, VkSurfaceKHR surface) const
+    {
+        if (surface != VK_NULL_HANDLE)
+            SDL_Vulkan_DestroySurface(instance, surface, nullptr);
+    }
+#endif
+
 private:
     bool is_main_window_event(SDL_WindowID id) const
     {
@@ -348,5 +388,26 @@ void* r4_native_window_handle(PlatformRuntime& runtime)
     auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
     return backend ? backend->r4_native_window_handle() : nullptr;
 }
+
+#ifdef STATIC_RENDERER_R5
+bool r5_vulkan_instance_extensions(PlatformRuntime& runtime, std::vector<char const*>& extensions)
+{
+    auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
+    return backend && backend->r5_vulkan_instance_extensions(extensions);
+}
+
+bool r5_create_vulkan_surface(PlatformRuntime& runtime, VkInstance instance, VkSurfaceKHR& surface)
+{
+    auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
+    return backend && backend->r5_create_vulkan_surface(instance, surface);
+}
+
+void r5_destroy_vulkan_surface(PlatformRuntime& runtime, VkInstance instance, VkSurfaceKHR surface)
+{
+    auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
+    if (backend)
+        backend->r5_destroy_vulkan_surface(instance, surface);
+}
+#endif
 } // namespace platform
 } // namespace xray

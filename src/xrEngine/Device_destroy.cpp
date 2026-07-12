@@ -8,13 +8,17 @@
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
 {
+#ifndef STATIC_RENDERER_R5
 	DU->OnDeviceDestroy();
+#endif
 
 	// before destroy
 	b_is_Ready = FALSE;
 	Statistic->OnDeviceDestroy();
+#ifndef STATIC_RENDERER_R5
 	m_imgui.OnDeviceDestroy();
 	::Render->destroy();
+#endif
 	m_pRender->OnDeviceDestroy(bKeepTextures);
 	//Resources->OnDeviceDestroy (bKeepTextures);
 	//RCache.OnDeviceDestroy ();
@@ -50,7 +54,11 @@ void CRenderDevice::Destroy(void)
 	seqDeviceReset.R.clear();
 	seqParallel.clear();
 
+#ifdef STATIC_RENDERER_R5
+	xr_delete(m_pRender);
+#else
 	RenderFactory->DestroyRenderDeviceRender(m_pRender);
+#endif
 	m_pRender = 0;
 	xr_delete(Statistic);
 }
