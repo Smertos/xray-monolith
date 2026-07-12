@@ -10,7 +10,7 @@ existing keyboard/text behavior remains intact, mouse behavior reaches the
 legacy receiver callbacks through the neutral input path, and the acceptance
 scan of first-party `src/` (excluding only `src/3rd party`) finds no DirectInput
 header, version macro, type, API call, pragma link, target link, or input-side
-`HWND` dependency.
+`HWND` dependency, and no `SM_SWAPBUTTON` or `ClipCursorToClient` escape hatch.
 
 The work remains one Linear issue. Sketch, block-in, refine, and finish are
 progress comments on XRA-78, not new tasks. Evidence from each pass determines
@@ -129,9 +129,13 @@ The current cursor/capture migration inventory is deliberately finite:
   overload;
 - `src/xrGame/UICursor.cpp`: UI cursor query and warp;
 - `src/xrGame/Level_input.cpp`: gameplay recenter warp;
+- `src/xrGame/level_script.cpp`: all three script-facing mouse-state queries
+  that currently branch on `GetSystemMetrics(SM_SWAPBUTTON)`;
 - `src/xrGame/MainMenu.cpp`: pause/menu cursor clipping;
 - `src/xrEngine/imgui_base.cpp`: ImGui requested-position warp;
 - `src/xrEngine/XR_IOConsole.cpp`: console cursor save and restore; and
+- `src/xrEngine/Device_cursor.h`: the obsolete HWND-based client clipping
+  helper, deleted after its renderer callers migrate; and
 - renderer reset side effects in `src/Layers/xrRender/HW.cpp` and
   `src/Layers/xrRenderDX10/dx10HW.cpp`: cursor hide and client clipping.
 
@@ -150,6 +154,9 @@ target/link definitions, excluding only `src/3rd party`:
 - `DirectInput8Create`, device creation, data formats, cooperative levels,
   buffer properties, polling, reacquire, and unacquire paths;
 - compatibility acquisition methods whose only behavior was DirectInput;
+- all three script-facing `GetSystemMetrics(SM_SWAPBUTTON)` branches, the two
+  remaining backend swap queries, and the obsolete
+  `ClipCursorToClient(HWND, ...)` helper;
 - `#pragma comment(lib, "dinput8.lib")`, the `dinput8` target link dependency,
   and input-specific HWND assertions; and
 - DirectInput-backed console buffer settings that no longer control anything.
@@ -180,9 +187,10 @@ focus-loss release/cleanup, focus-regain policy restoration, all eight mouse
 codes, all persisted keyboard codes/display names, and cursor-operation
 delegation. The inverted source migration contract scans the entire stated
 first-party boundary and rejects DirectInput headers/version macros/types/API
-calls, pragma and target linkage, Win32 cursor APIs in the inventoried seams,
-and any input-side native-window requirement. Local build and runtime smoke are
-the final evidence; tests do not substitute for mouse interaction in the game.
+calls, pragma and target linkage, `SM_SWAPBUTTON`, `ClipCursorToClient`, Win32
+cursor APIs in the inventoried seams, and any input-side native-window
+requirement. Local build and runtime smoke are the final evidence; tests do not
+substitute for mouse interaction in the game.
 
 ## Non-goals
 
