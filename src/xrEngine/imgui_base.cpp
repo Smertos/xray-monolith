@@ -4,6 +4,7 @@
 #include <imgui/IconsFontAwesome6.h>
 #include "device.h"
 #include "IGame_Persistent.h"
+#include "Platform/EnginePlatformMouse.h"
 
 static const char* GetCustomCompressedFontDataTTF(int* out_size);
 static const char* GetIconCompressedFontDataTTF(int* out_size);
@@ -168,9 +169,10 @@ namespace xr_imgui
 
         if (io.WantSetMousePos)
         {
-            POINT pos = { (int)io.MousePos.x, (int)io.MousePos.y };
-            ClientToScreen(Device.m_hWnd, &pos);
-            SetCursorPos(pos.x, pos.y);
+            xray::platform::warp_main_window_cursor({
+                static_cast<std::int32_t>(io.MousePos.x),
+                static_cast<std::int32_t>(io.MousePos.y),
+            });
         }
 
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow);

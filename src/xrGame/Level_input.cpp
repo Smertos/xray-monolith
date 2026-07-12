@@ -1,5 +1,6 @@
 #include "StdAfx.h"
-#include <dinput.h>
+#include "../xrInputContract/InputCodes.h"
+#include "../xrEngine/Platform/EnginePlatformMouse.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "entity_alive.h"
 #include "game_sv_single.h"
@@ -133,11 +134,10 @@ void CLevel::IR_OnMouseMove(int dx, int dy)
 		if (IR) IR->IR_OnMouseMove(dx, dy);
 	}
 
-    POINT p;
-    p.x = Device.clientWidth / 2;
-    p.y = Device.clientHeight / 2;
-    ClientToScreen(Device.m_hWnd, &p);
-    SetCursorPos(p.x, p.y);
+    xray::platform::warp_main_window_cursor({
+        static_cast<std::int32_t>(Device.clientWidth / 2),
+        static_cast<std::int32_t>(Device.clientHeight / 2),
+    });
 }
 
 // Обработка нажатия клавиш

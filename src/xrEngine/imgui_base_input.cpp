@@ -86,7 +86,7 @@ namespace xr_imgui
         io.MouseDrawCursor = true;
 
         Ivector2 p;
-        IR_GetMousePosReal(Device.m_hWnd, p);
+        IR_GetMousePosReal(p);
         ImGui::TeleportMousePos(ImVec2{(float)p.x, (float)p.y});
 
         xray_cursor_state = GetUICursor().IsVisible();
@@ -134,7 +134,7 @@ namespace xr_imgui
         // x and y are relative
         // ImGui accepts absolute coordinates
         Ivector2 p;
-        IR_GetMousePosReal(Device.m_hWnd, p);
+        IR_GetMousePosReal(p);
 
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(static_cast<float>(p.x), static_cast<float>(p.y));

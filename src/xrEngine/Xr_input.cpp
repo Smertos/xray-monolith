@@ -16,31 +16,7 @@ ENGINE_API Flags32 psMouseInvert = {FALSE};
 
 float stop_vibration_time = flt_max;
 
-// demonized: configurable buffer sizes for mouse and kb
-int MOUSEBUFFERSIZE = 1024;
-// Compatibility-only console setting. SDL keyboard input has no DirectInput
-// device buffer; the platform census owns eventual command removal.
-int KEYBOARDBUFFERSIZE = 128;
-
 static bool g_exclusive = false;
-
-static void on_error_dialog(bool before)
-{
-#ifdef INGAME_EDITOR
-    if (Device.editor())
-        return;
-#endif // #ifdef INGAME_EDITOR
-	if (!pInput || !g_exclusive)
-		return;
-
-	if (before)
-	{
-		pInput->unacquire();
-		return;
-	}
-
-	pInput->acquire(true);
-}
 
 xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks = {
 	&CInput::publish_keyboard_state_callback,
@@ -53,6 +29,13 @@ xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks 
 	&CInput::report_ignored_text_input_callback,
 	&CInput::segment_completed_callback,
 	&CInput::wants_text_input_callback,
+	&CInput::dispatch_mouse_pressed_callback,
+	&CInput::dispatch_mouse_released_callback,
+	&CInput::dispatch_mouse_held_callback,
+	&CInput::dispatch_mouse_moved_callback,
+	&CInput::dispatch_mouse_wheel_callback,
+	&CInput::dispatch_mouse_stopped_callback,
+	&CInput::monotonic_time_ms_callback,
 };
 
 CInput::CInput(BOOL bExclusive, int deviceForInit)
@@ -61,36 +44,14 @@ CInput::CInput(BOOL bExclusive, int deviceForInit)
 	g_exclusive = !!bExclusive;
 
 	Log("Starting INPUT device...");
-
-	pDI = NULL;
-	pMouse = NULL;
-
-	//=====================Mouse
-	mouse_property.mouse_dt = 25;
+	(void)deviceForInit;
 
 	ZeroMemory(mouseState, sizeof(mouseState));
 	ZeroMemory(KBState, sizeof(KBState));
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeStamp));
 	ZeroMemory(offs, sizeof(offs));
 
 	//===================== Dummy pack
 	iCapture(&dummyController);
-
-	if (!pDI)
-		CHK_DX(DirectInput8Create(GetModuleHandle(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8, (void**)&pDI, NULL));
-
-	//. u32 mouse_input_flags = ((bExclusive)?DISCL_EXCLUSIVE:DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY,
-	u32 mouse_input_flags = ((bExclusive) ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY;
-
-	// MOUSE
-	if (deviceForInit & mouse_device_key)
-		CHK_DX(CreateInputDevice(
-		&pMouse, GUID_SysMouse, &c_dfDIMouse2,
-		mouse_input_flags,
-		MOUSEBUFFERSIZE));
-
-	Debug.set_on_dialog(&on_error_dialog);
 
 #ifdef ENGINE_BUILD
 	Device.seqAppActivate.Add(this);
@@ -106,76 +67,6 @@ CInput::~CInput(void)
 	Device.seqAppDeactivate.Remove(this);
 	Device.seqAppActivate.Remove(this);
 #endif
-	//_______________________
-
-	// Unacquire and release the device's interfaces
-	if (pMouse)
-	{
-		pMouse->Unacquire();
-		_RELEASE(pMouse);
-	}
-
-	_SHOW_REF("Input: ", pDI);
-	_RELEASE(pDI);
-}
-
-//-----------------------------------------------------------------------------
-// Name: CreateInputDevice()
-// Desc: Create a DirectInput device.
-//-----------------------------------------------------------------------------
-HRESULT CInput::CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice, const DIDATAFORMAT* pdidDataFormat,
-                                  u32 dwFlags, u32 buf_size)
-{
-	// Obtain an interface to the input device
-	//. CHK_DX( pDI->CreateDeviceEx( guidDevice, IID_IDirectInputDevice8, (void**)device, NULL ) );
-	CHK_DX(pDI->CreateDevice(guidDevice, /*IID_IDirectInputDevice8,*/ device, NULL));
-
-	// Set the device data format. Note: a data format specifies which
-	// controls on a device we are interested in, and how they should be
-	// reported.
-	CHK_DX((*device)->SetDataFormat(pdidDataFormat));
-
-	// Set the cooperativity level to let DirectInput know how this device
-	// should interact with the system and with other DirectInput applications.
-#ifdef INGAME_EDITOR
-    if (!Device.editor())
-#endif // #ifdef INGAME_EDITOR
-	{
-		HRESULT _hr = (*device)->SetCooperativeLevel(RDEVICE.m_hWnd, dwFlags);
-		if (FAILED(_hr) && (_hr == E_NOTIMPL)) Msg("! INPUT: Can't set coop level. Emulation???");
-		else
-			R_CHK(_hr);
-	}
-
-	// setup the buffer size for the keyboard data
-	DIPROPDWORD dipdw;
-	dipdw.diph.dwSize = sizeof(DIPROPDWORD);
-	dipdw.diph.dwHeaderSize = sizeof(DIPROPHEADER);
-	dipdw.diph.dwObj = 0;
-	dipdw.diph.dwHow = DIPH_DEVICE;
-	dipdw.dwData = buf_size;
-
-	CHK_DX((*device)->SetProperty(DIPROP_BUFFERSIZE, &dipdw.diph));
-
-	return S_OK;
-}
-
-//-----------------------------------------------------------------------
-
-void CInput::SetAllAcquire(BOOL bAcquire)
-{
-	if (pMouse) bAcquire ? pMouse->Acquire() : pMouse->Unacquire();
-}
-
-void CInput::SetMouseAcquire(BOOL bAcquire)
-{
-	if (pMouse) bAcquire ? pMouse->Acquire() : pMouse->Unacquire();
-}
-
-void CInput::SetKBDAcquire(BOOL bAcquire)
-{
-	// Source compatibility only; SDL owns the active keyboard backend.
-	(void)bAcquire;
 }
 
 //-----------------------------------------------------------------------
@@ -186,6 +77,12 @@ void CInput::publish_keyboard_state_callback(void* context, xray::input::InputFr
 	ZeroMemory(input->KBState, sizeof(input->KBState));
 	for (xray::input::PhysicalKey key : frame.held_keys())
 		input->KBState[xray::input::legacy_key_code(key)] = TRUE;
+	ZeroMemory(input->mouseState, sizeof(input->mouseState));
+	for (xray::input::MouseButton button : frame.held_mouse_buttons())
+		input->mouseState[button] = TRUE;
+	input->offs[0] = frame.mouse_relative_x();
+	input->offs[1] = frame.mouse_relative_y();
+	input->offs[2] = frame.mouse_wheel_delta();
 }
 
 void CInput::dispatch_key_pressed_callback(void* context, xray::input::LegacyKeyCode key)
@@ -236,6 +133,47 @@ void CInput::report_ignored_text_input_callback(void*)
 	Msg("! Ignoring SDL text input while the application is unfocused");
 }
 
+void CInput::dispatch_mouse_pressed_callback(void* context, xray::input::MouseButton button)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMousePress(button);
+}
+
+void CInput::dispatch_mouse_released_callback(void* context, xray::input::MouseButton button)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMouseRelease(button);
+}
+
+void CInput::dispatch_mouse_held_callback(void* context, xray::input::MouseButton button)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMouseHold(button);
+}
+
+void CInput::dispatch_mouse_moved_callback(void* context, std::int32_t x, std::int32_t y)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMouseMove(x, y);
+}
+
+void CInput::dispatch_mouse_wheel_callback(void* context, std::int32_t delta)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMouseWheel(delta);
+}
+
+void CInput::dispatch_mouse_stopped_callback(void* context, xray::input::MouseAxis axis)
+{
+	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+		receiver->IR_OnMouseStop(axis == xray::input::MouseAxis::X ? DIMOFS_X : DIMOFS_Y, 0);
+}
+
+std::uint64_t CInput::monotonic_time_ms_callback(void*)
+{
+	return RDEVICE.TimerAsync_MMT();
+}
+
 bool CInput::wants_text_input_callback(void* context)
 {
 	IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR();
@@ -277,13 +215,11 @@ void CInput::complete_lifecycle_action(xray::input::InputSegmentCompletion compl
 	case LifecycleAction::Activate:
 		if (receiver)
 			receiver->IR_OnActivate();
-		SetAllAcquire(true);
 		clear_legacy_mouse_state();
 		break;
 	case LifecycleAction::Deactivate:
 		if (receiver)
 			receiver->IR_OnDeactivate();
-		SetAllAcquire(false);
 		clear_legacy_mouse_state();
 		break;
 	case LifecycleAction::DeactivateSoft:
@@ -297,8 +233,6 @@ void CInput::complete_lifecycle_action(xray::input::InputSegmentCompletion compl
 void CInput::clear_legacy_mouse_state()
 {
 	ZeroMemory(mouseState, sizeof(mouseState));
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeSave));
 	ZeroMemory(offs, sizeof(offs));
 }
 
@@ -329,6 +263,7 @@ void CInput::InputFocusGained()
 
 void CInput::BeginInputFrame()
 {
+	ZeroMemory(offs, sizeof(offs));
 #ifndef _EDITOR
 	m_keyboard_dispatcher.begin_frame(Device.dwPrecacheFrame == 0);
 #else
@@ -353,9 +288,18 @@ bool CInput::WantsTextInput() const
 
 void CInput::resetMouseState()
 {
-	for (int i = 0; i < COUNT_MOUSE_BUTTONS; i++) {
-		mouseState[i] = 0;
+	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	if (local_frame)
+		BeginInputFrame();
+	for (xray::input::MouseButton button = 0; button < COUNT_MOUSE_BUTTONS; ++button)
+	{
+		if (mouseState[button])
+			m_keyboard_dispatcher.push(xray::input::InputEvent::mouse_button_released(button));
 	}
+	InputBoundary();
+	FlushInputBoundary();
+	if (local_frame)
+		EndInputFrame();
 }
 
 bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
@@ -368,9 +312,6 @@ bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 		Msg("~ No exact SDL physical name for legacy DIK 0x%02x; keeping persisted key name", dik);
 	return found;
 }
-
-#define MOUSE_1 (0xED + 100)
-#define MOUSE_8 (0xED + 107)
 
 BOOL CInput::iGetAsyncKeyState(int dik)
 {
@@ -387,222 +328,19 @@ BOOL CInput::iGetAsyncKeyState(int dik)
 
 BOOL CInput::iGetAsyncBtnState(int btn)
 {
-	if ((btn == 0 || btn == 1) && !!GetSystemMetrics(SM_SWAPBUTTON))
-		btn = btn == 0 ? 1 : 0;
-	return !!mouseState[btn];
-}
-
-void CInput::MouseUpdate()
-{
-	HRESULT hr;
-	DWORD dwElements = MOUSEBUFFERSIZE;
-	auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);
-
-	VERIFY(pMouse);
-
-	hr = pMouse->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), &od[0], &dwElements, 0);
-	if ((hr == DIERR_INPUTLOST) || (hr == DIERR_NOTACQUIRED))
-	{
-		hr = pMouse->Acquire();
-		if (hr != S_OK) return;
-		hr = pMouse->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), &od[0], &dwElements, 0);
-		if (hr != S_OK) return;
-	};
-
-#ifndef _EDITOR
-	if (Device.dwPrecacheFrame)
-		return;
-#endif
-	BOOL mouse_prev[COUNT_MOUSE_BUTTONS];
-
-	mouse_prev[0] = mouseState[0];
-	mouse_prev[1] = mouseState[1];
-	mouse_prev[2] = mouseState[2];
-	mouse_prev[3] = mouseState[3];
-	mouse_prev[4] = mouseState[4];
-	mouse_prev[5] = mouseState[5];
-	mouse_prev[6] = mouseState[6];
-	mouse_prev[7] = mouseState[7];
-
-	bool bSwitched = !!GetSystemMetrics(SM_SWAPBUTTON);
-
-	offs[0] = offs[1] = offs[2] = 0;
-	for (u32 i = 0; i < dwElements; i++)
-	{
-		switch (od[i].dwOfs)
-		{
-		case DIMOFS_X:
-			offs[0] += od[i].dwData;
-			timeStamp[0] = od[i].dwTimeStamp;
-			break;
-		case DIMOFS_Y:
-			offs[1] += od[i].dwData;
-			timeStamp[1] = od[i].dwTimeStamp;
-			break;
-		case DIMOFS_Z:
-			offs[2] += od[i].dwData;
-			timeStamp[2] = od[i].dwTimeStamp;
-			break;
-		case DIMOFS_BUTTON0:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[0] = TRUE;
-				cbStack.back()->IR_OnMousePress(bSwitched ? 1 : 0);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[0] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(bSwitched ? 1 : 0);
-			}
-			break;
-		case DIMOFS_BUTTON1:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[1] = TRUE;
-				cbStack.back()->IR_OnMousePress(bSwitched ? 0 : 1);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[1] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(bSwitched ? 0 : 1);
-			}
-			break;
-		case DIMOFS_BUTTON2:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[2] = TRUE;
-				cbStack.back()->IR_OnMousePress(2);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[2] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(2);
-			}
-			break;
-		case DIMOFS_BUTTON3:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[3] = TRUE;
-				cbStack.back()->IR_OnMousePress(3);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[3] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(3);
-			}
-			break;
-		case DIMOFS_BUTTON4:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[4] = TRUE;
-				cbStack.back()->IR_OnMousePress(4);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[4] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(4);
-			}
-			break;
-		case DIMOFS_BUTTON5:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[5] = TRUE;
-				cbStack.back()->IR_OnMousePress(5);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[5] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(5);
-			}
-			break;
-		case DIMOFS_BUTTON6:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[6] = TRUE;
-				cbStack.back()->IR_OnMousePress(6);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[6] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(6);
-			}
-			break;
-		case DIMOFS_BUTTON7:
-			if (od[i].dwData & 0x80)
-			{
-				mouseState[7] = TRUE;
-				cbStack.back()->IR_OnMousePress(7);
-			}
-			if (!(od[i].dwData & 0x80))
-			{
-				mouseState[7] = FALSE;
-				cbStack.back()->IR_OnMouseRelease(7);
-			}
-			break;
-		}
-	}
-
-	if (mouseState[0] && mouse_prev[0])
-	{
-		cbStack.back()->IR_OnMouseHold(bSwitched ? 1 : 0);
-	}
-
-	if (mouseState[1] && mouse_prev[1])
-	{
-		cbStack.back()->IR_OnMouseHold(bSwitched ? 0 : 1);
-	}
-
-	if (mouseState[2] && mouse_prev[2])
-	{
-		cbStack.back()->IR_OnMouseHold(2);
-	}
-
-	if (mouseState[3] && mouse_prev[3])
-	{
-		cbStack.back()->IR_OnMouseHold(3);
-	}
-
-	if (mouseState[4] && mouse_prev[4])
-	{
-		cbStack.back()->IR_OnMouseHold(4);
-	}
-
-	if (mouseState[5] && mouse_prev[5])
-	{
-		cbStack.back()->IR_OnMouseHold(5);
-	}
-
-	if (mouseState[6] && mouse_prev[6])
-	{
-		cbStack.back()->IR_OnMouseHold(6);
-	}
-
-	if (mouseState[7] && mouse_prev[7])
-	{
-		cbStack.back()->IR_OnMouseHold(7);
-	}
-
-	if (dwElements)
-	{
-		if (offs[0] || offs[1]) cbStack.back()->IR_OnMouseMove(offs[0], offs[1]);
-		if (offs[2]) cbStack.back()->IR_OnMouseWheel(offs[2]);
-	}
-	else
-	{
-		if (timeStamp[1] && ((dwCurTime - timeStamp[1]) >= mouse_property.mouse_dt)) cbStack
-		                                                                             .back()->IR_OnMouseStop(
-			                                                                             DIMOFS_Y, timeStamp[1] = 0);
-		if (timeStamp[0] && ((dwCurTime - timeStamp[0]) >= mouse_property.mouse_dt)) cbStack
-		                                                                             .back()->IR_OnMouseStop(
-			                                                                             DIMOFS_X, timeStamp[0] = 0);
-	}
+	return btn >= 0 && btn < COUNT_MOUSE_BUTTONS && !!mouseState[btn];
 }
 
 //-------------------------------------------------------
 void CInput::iCapture(IInputReceiver* p)
 {
 	VERIFY(p);
-	if (pMouse) MouseUpdate();
+	if (m_keyboard_dispatcher.frame_open())
+	{
+		InputBoundary();
+		FlushInputBoundary();
+	}
+	m_keyboard_dispatcher.receiver_transition();
 
 	// change focus
 	if (!cbStack.empty())
@@ -611,13 +349,17 @@ void CInput::iCapture(IInputReceiver* p)
 	cbStack.back()->IR_OnActivate();
 
 	// prepare for _new_ controller
-	ZeroMemory(timeStamp, sizeof(timeStamp));
-	ZeroMemory(timeSave, sizeof(timeStamp));
 	ZeroMemory(offs, sizeof(offs));
 }
 
 void CInput::iRelease(IInputReceiver* p)
 {
+	if (m_keyboard_dispatcher.frame_open())
+	{
+		InputBoundary();
+		FlushInputBoundary();
+	}
+	m_keyboard_dispatcher.receiver_transition();
 	if (p == cbStack.back())
 	{
 		cbStack.back()->IR_OnDeactivate();
@@ -683,7 +425,6 @@ void CInput::OnFrame(void)
 {
 	RDEVICE.Statistic->Input.Begin();
 	dwCurTime = RDEVICE.TimerAsync_MMT();
-	if (pMouse) MouseUpdate();
 	RDEVICE.Statistic->Input.End();
 }
 
@@ -695,28 +436,9 @@ IInputReceiver* CInput::CurrentIR()
 		return NULL;
 }
 
-void CInput::unacquire()
-{
-	if (pMouse) pMouse->Unacquire();
-}
-
-void CInput::acquire(const bool& exclusive)
-{
-	pMouse->SetCooperativeLevel(
-#ifdef INGAME_EDITOR
-        Device.editor() ? Device.editor()->main_handle() :
-#endif // #ifdef INGAME_EDITOR
-		RDEVICE.m_hWnd,
-		(exclusive ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE) | DISCL_FOREGROUND | DISCL_NOWINKEY
-	);
-	pMouse->Acquire();
-}
-
 void CInput::exclusive_mode(const bool& exclusive)
 {
 	g_exclusive = exclusive;
-	unacquire();
-	acquire(exclusive);
 }
 
 bool CInput::get_exclusive_mode()

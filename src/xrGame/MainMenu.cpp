@@ -9,7 +9,7 @@
 #include "xr_level_controller.h"
 #include "ui/UITextureMaster.h"
 #include "ui/UIXmlInit.h"
-#include <dinput.h>
+#include "../xrInputContract/InputCodes.h"
 #include "ui/UIBtnHint.h"
 #include "UICursor.h"
 #include "gamespy/CdkeyDecode/cdkeydecode.h"
@@ -551,10 +551,8 @@ extern u32 g_screenmode;
 
 void CMainMenu::OnDeviceCreate()
 {
-	RECT winRect;
-	GetClientRect(Device.m_hWnd, &winRect);
-	MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	Device.UpdateWindowClientBounds();
+	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 }
 
 

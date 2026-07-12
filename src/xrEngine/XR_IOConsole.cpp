@@ -2,6 +2,7 @@
 // modify 15.05.2008 sea
 
 #include "stdafx.h"
+#include "Platform/EnginePlatformMouse.h"
 #include "XR_IOConsole.h"
 #include "line_editor.h"
 
@@ -677,7 +678,12 @@ void CConsole::Show()
 	}
 	bVisible = true;
 
-	GetCursorPos(&m_mouse_pos);
+	xray::platform::WindowPosition cursor_position = {};
+	if (xray::platform::main_window_cursor_position(cursor_position))
+	{
+		m_mouse_pos.x = cursor_position.x;
+		m_mouse_pos.y = cursor_position.y;
+	}
 
 	ec().clear_states();
 	scroll_delta = 0;
@@ -709,7 +715,7 @@ void CConsole::Hide()
 
 	if (pInput->get_exclusive_mode())
 	{
-		SetCursorPos(m_mouse_pos.x, m_mouse_pos.y);
+		xray::platform::warp_main_window_cursor({m_mouse_pos.x, m_mouse_pos.y});
 	}
 
 	bVisible = false;

@@ -4,6 +4,7 @@
 #include "ui/UIStatic.h"
 #include "ui/UIBtnHint.h"
 #include "xrEngine/IInputReceiver.h"
+#include "xrEngine/Platform/EnginePlatformMouse.h"
 
 #define C_DEFAULT	D3DCOLOR_XRGB(0xff,0xff,0xff)
 
@@ -46,9 +47,7 @@ void CUICursor::InitInternal()
 	m_static->SetWndSize(sz);
 	m_static->SetStretchTexture(true);
 
-	u32 screen_size_x = GetSystemMetrics(SM_CXSCREEN);
-	u32 screen_size_y = GetSystemMetrics(SM_CYSCREEN);
-	m_b_use_win_cursor = (screen_size_y >= Device.dwHeight && screen_size_x >= Device.dwWidth);
+	m_b_use_win_cursor = true;
 }
 
 //--------------------------------------------------------------------
@@ -127,10 +126,9 @@ void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 void CUICursor::SetUICursorPosition(Fvector2 pos)
 {
 	vPos = pos;
-	POINT p;
-	p.x = iFloor(vPos.x / (UI_BASE_WIDTH / (float)Device.clientWidth));
-	p.y = iFloor(vPos.y / (UI_BASE_HEIGHT / (float)Device.clientHeight));
-	if (m_b_use_win_cursor)
-		ClientToScreen(Device.m_hWnd, (LPPOINT)&p);
-	SetCursorPos(p.x, p.y);
+	xray::platform::WindowPosition const position = {
+		iFloor(vPos.x / (UI_BASE_WIDTH / (float)Device.clientWidth)),
+		iFloor(vPos.y / (UI_BASE_HEIGHT / (float)Device.clientHeight)),
+	};
+	xray::platform::warp_main_window_cursor(position);
 }

@@ -3,6 +3,7 @@
 
 #include "xr_input.h"
 #include "IInputReceiver.h"
+#include "Platform/EnginePlatformMouse.h"
 
 void IInputReceiver::IR_Capture()
 {
@@ -52,20 +53,13 @@ BOOL IInputReceiver::IR_GetBtnState(int btn)
 	return pInput->iGetAsyncBtnState(btn);
 }
 
-void IInputReceiver::IR_GetMousePosScreen(Ivector2& p)
-{
-	GetCursorPos((LPPOINT)&p);
-}
-
-void IInputReceiver::IR_GetMousePosReal(HWND hwnd, Ivector2& p)
-{
-	IR_GetMousePosScreen(p);
-	if (hwnd) ScreenToClient(hwnd, (LPPOINT)&p);
-}
-
 void IInputReceiver::IR_GetMousePosReal(Ivector2& p)
 {
-	IR_GetMousePosReal(RDEVICE.m_hWnd, p);
+	xray::platform::WindowPosition position = {};
+	if (xray::platform::main_window_cursor_position(position))
+		p.set(position.x, position.y);
+	else
+		p.set(0, 0);
 }
 
 void IInputReceiver::IR_GetMousePosIndependent(Fvector2& f)

@@ -1,11 +1,47 @@
 #include "stdafx.h"
 #include "dedicated_server_only.h"
 #include "Platform/SdlPlatformRuntime.h"
+#include "Platform/EnginePlatformMouse.h"
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"
 # include "engine_impl.hpp"
 #endif // #ifdef INGAME_EDITOR
+
+namespace xray
+{
+namespace platform
+{
+namespace
+{
+PlatformRuntime* g_engine_platform_runtime = nullptr;
+}
+
+bool main_window_cursor_position(WindowPosition& position)
+{
+	return g_engine_platform_runtime && g_engine_platform_runtime->cursor_position(position);
+}
+
+bool warp_main_window_cursor(WindowPosition position)
+{
+	return g_engine_platform_runtime && g_engine_platform_runtime->warp_cursor(position);
+}
+
+void activate_main_window()
+{
+	if (g_engine_platform_runtime)
+		g_engine_platform_runtime->activate_window();
+}
+
+namespace detail
+{
+void bind_engine_platform_runtime(PlatformRuntime* runtime)
+{
+	g_engine_platform_runtime = runtime;
+}
+} // namespace detail
+} // namespace platform
+} // namespace xray
 
 #ifdef INGAME_EDITOR
 void CRenderDevice::initialize_editor()
@@ -35,7 +71,10 @@ void CRenderDevice::initialize_editor()
 void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
 {
 	if (m_platform)
+	{
 		m_platform->set_cursor_mode(mode);
+		m_platform->set_mouse_capture(mode != xray::platform::CursorMode::Normal);
+	}
 }
 
 void CRenderDevice::ShowPlatformCursor(bool visible)
@@ -65,6 +104,7 @@ PROTECT_API void CRenderDevice::Initialize()
 	TimerMM.Start();
 	m_platform = xray::platform::create_sdl_platform_runtime();
 	R_ASSERT(m_platform);
+	xray::platform::detail::bind_engine_platform_runtime(m_platform.get());
 
 #ifdef INGAME_EDITOR
     if (strstr(Core.Params, "-editor"))
@@ -86,8 +126,10 @@ PROTECT_API void CRenderDevice::Initialize()
 #endif
 		};
 		R_ASSERT(m_platform->create_main_window(window_desc));
+#ifndef STATIC_RENDERER_R5
 		m_hWnd = static_cast<HWND>(xray::platform::win32_native_window_handle(*m_platform));
-		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by engine input.");
+		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by the DX renderer.");
+#endif
 		R_ASSERT(UpdateWindowClientBounds());
 	}
 	else

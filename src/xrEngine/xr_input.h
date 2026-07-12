@@ -1,9 +1,8 @@
 #ifndef __XR_INPUT__
 #define __XR_INPUT__
 
-#define DIRECTINPUT_VERSION 0x0800
-#include <dinput.h>
 #include "../xrInputSystem/InputDispatcher.h"
+#include "../xrInputContract/InputCodes.h"
 #include <deque>
 
 class ENGINE_API IInputReceiver;
@@ -12,7 +11,7 @@ class ENGINE_API IInputReceiver;
 //описание класса
 const int mouse_device_key = 1;
 // Compatibility flags retained for existing construction call sites. SDL owns
-// keyboard input; only the DirectInput mouse bit creates a device.
+// every active input device.
 const int keyboard_device_key = 2;
 const int all_device_key = mouse_device_key | keyboard_device_key;
 const int default_key = mouse_device_key | keyboard_device_key;
@@ -33,30 +32,8 @@ public:
 		COUNT_KB_BUTTONS = 256
 	};
 
-	struct sxr_mouse
-	{
-		DIDEVCAPS capabilities;
-		DIDEVICEINSTANCE deviceInfo;
-		DIDEVICEOBJECTINSTANCE objectInfo;
-		u32 mouse_dt;
-	};
-
-	struct sxr_key
-	{
-		// Public source-compatibility shape only; there is no active DirectInput
-		// keyboard device. The platform census owns eventual removal.
-		DIDEVCAPS capabilities;
-		DIDEVICEINSTANCE deviceInfo;
-		DIDEVICEOBJECTINSTANCE objectInfo;
-	};
-
 private:
 	BENCH_SEC_SCRAMBLEMEMBER1
-	LPDIRECTINPUT8 pDI; // The DInput object
-	LPDIRECTINPUTDEVICE8 pMouse; // The DIDevice7 interface
-	//----------------------
-	u32 timeStamp[COUNT_MOUSE_AXIS];
-	u32 timeSave[COUNT_MOUSE_AXIS];
 	int offs[COUNT_MOUSE_AXIS];
 	BOOL mouseState[COUNT_MOUSE_BUTTONS];
 
@@ -79,14 +56,8 @@ private:
 	std::deque<PendingLifecycleAction> m_pending_lifecycle_actions;
 	xray::input::InputSegmentCompletion m_next_lifecycle_completion = 1;
 
-	HRESULT CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice,
-	                          const DIDATAFORMAT* pdidDataFormat, u32 dwFlags,
-	                          u32 buf_size);
-
 	// xr_stack<IInputReceiver*> cbStack;
 	xr_vector<IInputReceiver*> cbStack;
-
-	void MouseUpdate();
 
 	static xray::input::InputDispatchCallbacks const s_keyboard_dispatch_callbacks;
 	static void publish_keyboard_state_callback(void* context, xray::input::InputFrame const& frame);
@@ -98,6 +69,13 @@ private:
 	static void dispatch_text_composition_callback(void* context, std::string const& text,
 		std::int32_t selection_start_codepoints, std::int32_t selection_length_codepoints);
 	static void report_ignored_text_input_callback(void* context);
+	static void dispatch_mouse_pressed_callback(void* context, xray::input::MouseButton button);
+	static void dispatch_mouse_released_callback(void* context, xray::input::MouseButton button);
+	static void dispatch_mouse_held_callback(void* context, xray::input::MouseButton button);
+	static void dispatch_mouse_moved_callback(void* context, std::int32_t x, std::int32_t y);
+	static void dispatch_mouse_wheel_callback(void* context, std::int32_t delta);
+	static void dispatch_mouse_stopped_callback(void* context, xray::input::MouseAxis axis);
+	static std::uint64_t monotonic_time_ms_callback(void* context);
 	static void segment_completed_callback(
 		void* context, xray::input::InputSegmentCompletion completion);
 	static bool wants_text_input_callback(void* context);
@@ -108,14 +86,7 @@ private:
 
 public:
 	void resetMouseState();
-	sxr_mouse mouse_property;
-	// Retained public source-compatibility field; not populated by SDL input.
-	sxr_key key_property;
 	u32 dwCurTime;
-
-	void SetAllAcquire(BOOL bAcquire = TRUE);
-	void SetMouseAcquire(BOOL bAcquire);
-	void SetKBDAcquire(BOOL bAcquire);
 
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
@@ -145,8 +116,6 @@ public:
 public:
 	void exclusive_mode(const bool& exclusive);
 	bool get_exclusive_mode();
-	void unacquire();
-	void acquire(const bool& exclusive);
 	bool get_dik_name(int dik, LPSTR dest, int dest_sz);
 
 	void feedback(u16 s1, u16 s2, float time);

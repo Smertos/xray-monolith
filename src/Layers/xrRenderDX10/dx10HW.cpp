@@ -13,7 +13,7 @@
 #pragma warning(default:4995)
 #include "../xrRender/HW.h"
 #include "../../xrEngine/XR_IOConsole.h"
-#include "../../xrEngine/Device_cursor.h"
+#include "../../xrEngine/Platform/EnginePlatformMouse.h"
 #include "../../Include/xrAPI/xrAPI.h"
 #include "../xrRender/xrRender_console.h"
 
@@ -801,7 +801,7 @@ void CHW::Reset(HWND hwnd)
     if (!bWindowed)
     {
         ShowWindow(hwnd, SW_SHOWNORMAL);
-        SetForegroundWindow(hwnd);
+        xray::platform::activate_main_window();
     }
 
     m_pSwapChain->SetFullscreenState(!bWindowed, bWindowed ? NULL : m_pOutput);
@@ -1250,9 +1250,10 @@ void CHW::updateWindowProps(HWND m_hWnd)
         SetWindowLong(m_hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     }
 
-    ShowCursor(FALSE);
-    SetForegroundWindow(m_hWnd);
-    xr_cursor::ClipCursorToClient(m_hWnd, Device.clientWidth, Device.clientHeight);
+    Device.ShowPlatformCursor(false);
+    xray::platform::activate_main_window();
+    Device.UpdateWindowClientBounds();
+    Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 }
 
 
