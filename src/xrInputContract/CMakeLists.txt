@@ -2,6 +2,7 @@ add_library(xrInputContract INTERFACE)
 
 target_sources(xrInputContract
     INTERFACE
+        InputCodes.h
         InputEvent.h
 )
 

@@ -1,5 +1,4 @@
 #include "StdAfx.h"
-#include <dinput.h>
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/xr_ioc_cmd.h"
