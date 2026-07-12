@@ -103,6 +103,61 @@ void repeated_key_is_observable_without_becoming_another_press_edge()
         fail("repeat disturbed the held key set");
 }
 
+void num_lock_state_is_explicit_persistent_and_published_with_keyboard_state()
+{
+    InputSystem input;
+    if (input.frame().num_lock_enabled())
+        fail("neutral input started with NumLock enabled without an SDL modifier observation");
+
+    input.begin_frame();
+    input.apply_events({ InputEvent::key_pressed(PhysicalKey::A, true) });
+    InputFrame const& enabled = input.frame();
+    if (!enabled.num_lock_enabled() || !enabled.is_down(PhysicalKey::A) ||
+        enabled.ordered_events().size() != 1 ||
+        !enabled.ordered_events()[0].has_num_lock_state ||
+        !enabled.ordered_events()[0].num_lock_enabled)
+    {
+        fail("NumLock was not present in callback-facing frame state when its key segment was published");
+    }
+
+    input.begin_frame();
+    if (!input.frame().num_lock_enabled())
+        fail("begin_frame cleared persistent NumLock state");
+    input.apply_events({ InputEvent::key_repeated(PhysicalKey::A) });
+    if (!input.frame().num_lock_enabled() || input.frame().ordered_events().size() != 1 ||
+        input.frame().ordered_events()[0].has_num_lock_state)
+    {
+        fail("an event without an explicit modifier observation overwrote persistent NumLock state");
+    }
+
+    input.apply_events({ InputEvent::key_repeated(PhysicalKey::A, false) });
+    if (input.frame().num_lock_enabled() || input.frame().ordered_events().size() != 2 ||
+        !input.frame().ordered_events()[1].has_num_lock_state ||
+        input.frame().ordered_events()[1].num_lock_enabled)
+    {
+        fail("a later explicit disabled NumLock observation was not published immediately");
+    }
+
+    input.advance_frame({ InputEvent::key_released(PhysicalKey::A, true) });
+    input.advance_frame({ InputEvent::focus_lost() });
+    if (!input.frame().num_lock_enabled() || input.frame().is_focused())
+        fail("focus loss cleared persistent NumLock state");
+
+    input.advance_frame({ InputEvent::key_pressed(PhysicalKey::B, false) });
+    if (!input.frame().num_lock_enabled() || input.frame().ignored_events().size() != 1)
+        fail("an unfocused modifier observation escaped the focus gate");
+
+    input.advance_frame({
+        InputEvent::focus_gained(),
+        InputEvent::key_pressed(PhysicalKey::B, false),
+    });
+    if (input.frame().num_lock_enabled() || !input.frame().is_focused() ||
+        !input.frame().is_down(PhysicalKey::B))
+    {
+        fail("a later focused modifier observation did not update persistent NumLock state");
+    }
+}
+
 void focus_loss_releases_held_keys_in_legacy_order_and_focus_gain_stays_clean()
 {
     InputSystem input;
@@ -762,6 +817,7 @@ int main()
     physical_key_press_preserves_legacy_identity_and_frame_edges();
     simultaneous_edges_keep_arrival_order_while_held_keys_use_legacy_order();
     repeated_key_is_observable_without_becoming_another_press_edge();
+    num_lock_state_is_explicit_persistent_and_published_with_keyboard_state();
     focus_loss_releases_held_keys_in_legacy_order_and_focus_gain_stays_clean();
     unknown_keys_are_inert_but_remain_diagnosable();
     representative_physical_keys_preserve_explicit_legacy_identities();

@@ -238,13 +238,15 @@ void stable_names_honor_bounds_and_preserve_legacy_fallback_gaps()
 }
 
 SDL_KeyboardEvent keyboard_event(
-    SDL_EventType type, SDL_Scancode scancode, SDL_Keycode keycode, bool repeated = false)
+    SDL_EventType type, SDL_Scancode scancode, SDL_Keycode keycode, bool repeated = false,
+    SDL_Keymod modifiers = SDL_KMOD_NONE)
 {
     SDL_KeyboardEvent event = {};
     event.type = type;
     event.scancode = scancode;
     event.key = keycode;
     event.repeat = repeated;
+    event.mod = modifiers;
     return event;
 }
 
@@ -310,6 +312,33 @@ void converter_distinguishes_down_repeat_up_unknown_and_non_key_events()
         fail("SDL keyboard converter changed event-kind or Unknown/nullopt semantics");
     }
 }
+
+void converter_publishes_explicit_num_lock_state_for_every_keyboard_transition()
+{
+    auto down = convert_sdl_keyboard_event(keyboard_event(
+        SDL_EVENT_KEY_DOWN, SDL_SCANCODE_A, SDLK_KP_7, false, SDL_KMOD_NUM));
+    auto repeat = convert_sdl_keyboard_event(keyboard_event(
+        SDL_EVENT_KEY_DOWN, SDL_SCANCODE_B, SDLK_KP_8, true, SDL_KMOD_LSHIFT));
+    auto up = convert_sdl_keyboard_event(keyboard_event(
+        SDL_EVENT_KEY_UP, SDL_SCANCODE_Q, SDLK_KP_9, false,
+        static_cast<SDL_Keymod>(SDL_KMOD_NUM | SDL_KMOD_RCTRL)));
+
+    if (!down || down->type != xray::input::InputEventType::KeyPressed ||
+        down->key != PhysicalKey::A || !down->has_num_lock_state || !down->num_lock_enabled)
+    {
+        fail("SDL keydown did not publish enabled NumLock independently of its conflicting keycode");
+    }
+    if (!repeat || repeat->type != xray::input::InputEventType::KeyRepeated ||
+        repeat->key != PhysicalKey::B || !repeat->has_num_lock_state || repeat->num_lock_enabled)
+    {
+        fail("SDL repeat did not publish explicit disabled NumLock independently of other modifiers");
+    }
+    if (!up || up->type != xray::input::InputEventType::KeyReleased ||
+        up->key != PhysicalKey::Q || !up->has_num_lock_state || !up->num_lock_enabled)
+    {
+        fail("SDL keyup did not publish enabled NumLock independently of its conflicting keycode");
+    }
+}
 } // namespace
 
 int main()
@@ -320,5 +349,6 @@ int main()
     converter_uses_scancode_when_keycode_disagrees_in_both_directions();
     press_and_release_identity_survives_layout_change();
     converter_distinguishes_down_repeat_up_unknown_and_non_key_events();
+    converter_publishes_explicit_num_lock_state_for_every_keyboard_transition();
     return EXIT_SUCCESS;
 }
