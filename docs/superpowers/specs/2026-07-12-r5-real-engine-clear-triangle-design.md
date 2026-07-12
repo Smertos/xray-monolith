@@ -36,22 +36,29 @@ R4-Vulkan names are prohibited. R4 remains the DX11 reference renderer.
 
 The `r5-vulkan` build defines `STATIC_RENDERER_R5` and contains R5 rather than
 statically initializing R4. The existing renderer list and console selection
-recognize `renderer_r5`, and the chosen backend is installed through the
-engine's existing renderer creation seam. The executable still creates the
-engine `CRenderDevice`, enters `Device.Run`, pumps the existing SDL platform
-events, calls the R5 frame lifecycle, and exits through normal engine shutdown.
-A standalone SDL or Vulkan program is out of scope.
+recognize `renderer_r5`. A compile-time `CRenderDevice` branch directly
+constructs and owns the R5 `IRenderDeviceRender`; it does not use or generalize
+`dxRenderFactory`. The executable still creates the engine `CRenderDevice`,
+enters `Device.Run`, pumps the existing SDL platform events, calls the R5 frame
+lifecycle, and exits through normal engine shutdown. A standalone SDL or Vulkan
+program is out of scope.
 
 For these two tracer layers only, `STATIC_RENDERER_R5` locally bypasses ordinary
 renderer-client initialization and callbacks that would immediately require the
 unimplemented ImGui, resource, shader, UI, menu, or level renderer. Implementation
 must enumerate the exact current call sites from source evidence and keep every
-bypass explicitly R5-conditional. It must not invent a general renderer factory,
-a broad abstraction, or a subsystem of no-op R4 interfaces.
+bypass explicitly R5-conditional. It must not generalize `dxRenderFactory`, add
+a broad abstraction, or create a subsystem of no-op R4 interfaces.
+
+If legacy R4 objects must remain linked temporarily to satisfy unused symbols,
+that is a link-only tracer constraint: they are never initialized or called and
+provide no R5 behavior. Removing that constraint belongs to a separately scoped
+renderer-interface seam, not this slice.
 
 Only the engine seams required by that path may change:
 
-- renderer build/selection and the R5 factory/device-render implementation;
+- renderer build/selection, the R5 device-render implementation, and its direct
+  compile-time bootstrap;
 - `CRenderDevice` bootstrap where its current unconditional R4 `HWND` request
   prevents R5 initialization;
 - `WindowCreateDesc`, which declares the requested graphics capability before
