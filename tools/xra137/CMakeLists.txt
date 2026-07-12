@@ -40,6 +40,31 @@ target_link_libraries(xra137_identity_dependencies
         xra137_ryu_d2s
 )
 
+add_library(xra137_identity STATIC
+    src/utf8.cpp
+    src/sha256.cpp
+    src/jcs_number.cpp
+    src/jcs_value.cpp
+    src/jcs_writer.cpp
+)
+
+target_compile_features(xra137_identity PUBLIC cxx_std_17)
+set_target_properties(xra137_identity PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS OFF
+)
+
+target_include_directories(xra137_identity
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(xra137_identity
+    PRIVATE
+        xra137_identity_dependencies
+)
+
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../.." XRA137_REPOSITORY_ROOT)
 file(REAL_PATH "${XRA137_REPOSITORY_ROOT}/_build/xra137" XRA137_ALLOWED_BUILD_ROOT)
 file(REAL_PATH "${CMAKE_BINARY_DIR}" XRA137_BINARY_ROOT)
