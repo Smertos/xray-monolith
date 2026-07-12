@@ -17,6 +17,7 @@ public:
     bool was_released(PhysicalKey key) const;
     bool was_repeated(PhysicalKey key) const;
     bool is_focused() const;
+    bool num_lock_enabled() const;
     std::vector<InputEvent> const& ordered_events() const;
     std::vector<InputEvent> const& ignored_events() const;
     std::vector<PhysicalKey> const& held_keys() const;
@@ -38,6 +39,7 @@ private:
     std::array<bool, 256> m_released = {};
     std::array<bool, 256> m_repeated = {};
     bool m_focused = true;
+    bool m_num_lock_enabled = false;
     std::vector<InputEvent> m_ordered_events;
     std::vector<InputEvent> m_ignored_events;
     std::vector<PhysicalKey> m_held_keys;

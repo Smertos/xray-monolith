@@ -82,6 +82,8 @@ struct InputEvent
     std::string text;
     std::int32_t selection_start_codepoints = 0;
     std::int32_t selection_length_codepoints = 0;
+    bool has_num_lock_state = false;
+    bool num_lock_enabled = false;
     MouseButton mouse_button = 0;
     std::int32_t mouse_relative_x = 0;
     std::int32_t mouse_relative_y = 0;
@@ -94,13 +96,28 @@ struct InputEvent
     {
         InputEvent event; event.type = InputEventType::KeyPressed; event.key = value; return event;
     }
+    static InputEvent key_pressed(PhysicalKey value, bool num_lock)
+    {
+        InputEvent event = key_pressed(value);
+        event.has_num_lock_state = true; event.num_lock_enabled = num_lock; return event;
+    }
     static InputEvent key_released(PhysicalKey value)
     {
         InputEvent event; event.type = InputEventType::KeyReleased; event.key = value; return event;
     }
+    static InputEvent key_released(PhysicalKey value, bool num_lock)
+    {
+        InputEvent event = key_released(value);
+        event.has_num_lock_state = true; event.num_lock_enabled = num_lock; return event;
+    }
     static InputEvent key_repeated(PhysicalKey value)
     {
         InputEvent event; event.type = InputEventType::KeyRepeated; event.key = value; return event;
+    }
+    static InputEvent key_repeated(PhysicalKey value, bool num_lock)
+    {
+        InputEvent event = key_repeated(value);
+        event.has_num_lock_state = true; event.num_lock_enabled = num_lock; return event;
     }
     static InputEvent text_committed(std::string value)
     {

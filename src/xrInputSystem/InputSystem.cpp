@@ -54,6 +54,11 @@ bool InputFrame::is_focused() const
     return m_focused;
 }
 
+bool InputFrame::num_lock_enabled() const
+{
+    return m_num_lock_enabled;
+}
+
 std::vector<InputEvent> const& InputFrame::ordered_events() const
 {
     return m_ordered_events;
@@ -201,6 +206,9 @@ void InputSystem::apply_events(std::vector<InputEvent> const& events)
             }
             continue;
         }
+        if (event.has_num_lock_state)
+            m_frame.m_num_lock_enabled = event.num_lock_enabled;
+
         LegacyKeyCode const code = legacy_key_code(event.key);
         if (code == 0)
         {

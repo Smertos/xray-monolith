@@ -75,10 +75,10 @@ namespace text_editor
         {
             if (
                 (!is_numpad_numkey(m_dik)) ||
-                (control->get_num_lock_state()) && (  
-                    (m_run_state == ks_NumLock && (!control->get_key_state(ks_Ctrl) && !control->get_key_state(ks_Alt)))
-                    || (m_run_state == ks_NumLk_Ctrl && control->get_key_state(ks_Ctrl))
-                    || (m_run_state == ks_NumLk_Alt && control->get_key_state(ks_Alt)))
+                control->keypad_navigation_enabled() && (
+                    (m_run_state == ks_KeypadNavigation && (!control->get_key_state(ks_Ctrl) && !control->get_key_state(ks_Alt)))
+                    || (m_run_state == ks_KeypadNavigation_Ctrl && control->get_key_state(ks_Ctrl))
+                    || (m_run_state == ks_KeypadNavigation_Alt && control->get_key_state(ks_Alt)))
                 )
             {
                 m_callback();

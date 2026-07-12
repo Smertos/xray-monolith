@@ -43,17 +43,17 @@ void CConsole::Register_callbacks()
 	//Screenshot
 	ec().assign_callback(DIK_F12, text_editor::ks_free, Callback(this, &CConsole::Screenshot));
 
-    //Antglobes: Include support for numpad keys only when numlock is toggle on
+    // With NumLock disabled, the keypad provides the usual navigation actions.
     //home=7, 1=end, pgup=9, 3=pgdwn 
-    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_NumLock, Callback(this, &CConsole::Prev_log)); //, text_editor::ks_free));
-    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_NumLock, Callback(this, &CConsole::Next_log)); //, text_editor::ks_free));
-    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_NumLk_Ctrl, Callback(this, &CConsole::Begin_log)); //, text_editor::ks_Ctrl));
-    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_NumLk_Ctrl, Callback(this, &CConsole::End_log)); //, text_editor::ks_Ctrl));
+    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_KeypadNavigation, Callback(this, &CConsole::Prev_log)); //, text_editor::ks_free));
+    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_KeypadNavigation, Callback(this, &CConsole::Next_log)); //, text_editor::ks_free));
+    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_KeypadNavigation_Ctrl, Callback(this, &CConsole::Begin_log)); //, text_editor::ks_Ctrl));
+    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_KeypadNavigation_Ctrl, Callback(this, &CConsole::End_log)); //, text_editor::ks_Ctrl));
 
-    ec().assign_callback(DIK_NUMPAD7, text_editor::ks_NumLk_Alt, Callback(this, &CConsole::Begin_tips));
-    ec().assign_callback(DIK_NUMPAD1, text_editor::ks_NumLk_Alt, Callback(this, &CConsole::End_tips));
-    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_NumLk_Alt, Callback(this, &CConsole::PageUp_tips)); //, text_editor::ks_Alt));
-    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_NumLk_Alt, Callback(this, &CConsole::PageDown_tips)); //, text_editor::ks_Alt));
+    ec().assign_callback(DIK_NUMPAD7, text_editor::ks_KeypadNavigation_Alt, Callback(this, &CConsole::Begin_tips));
+    ec().assign_callback(DIK_NUMPAD1, text_editor::ks_KeypadNavigation_Alt, Callback(this, &CConsole::End_tips));
+    ec().assign_callback(DIK_NUMPAD9, text_editor::ks_KeypadNavigation_Alt, Callback(this, &CConsole::PageUp_tips)); //, text_editor::ks_Alt));
+    ec().assign_callback(DIK_NUMPAD3, text_editor::ks_KeypadNavigation_Alt, Callback(this, &CConsole::PageDown_tips)); //, text_editor::ks_Alt));
 }
 
 

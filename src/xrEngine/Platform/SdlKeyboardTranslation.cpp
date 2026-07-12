@@ -141,12 +141,14 @@ std::optional<input::InputEvent> convert_sdl_keyboard_event(SDL_KeyboardEvent co
     // `key` is intentionally never consulted. Persisted bindings describe
     // physical positions, while SDL_Keycode is layout-dependent text meaning.
     input::PhysicalKey const key = translate_sdl_scancode(event.scancode);
+    bool const num_lock_enabled = (event.mod & SDL_KMOD_NUM) != 0;
     switch (event.type)
     {
     case SDL_EVENT_KEY_DOWN:
-        return event.repeat ? input::InputEvent::key_repeated(key) : input::InputEvent::key_pressed(key);
+        return event.repeat ? input::InputEvent::key_repeated(key, num_lock_enabled) :
+                              input::InputEvent::key_pressed(key, num_lock_enabled);
     case SDL_EVENT_KEY_UP:
-        return input::InputEvent::key_released(key);
+        return input::InputEvent::key_released(key, num_lock_enabled);
     default:
         return std::nullopt;
     }
