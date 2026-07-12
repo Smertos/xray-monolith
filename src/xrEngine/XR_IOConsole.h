@@ -130,6 +130,8 @@ private:
 	int m_select_tip;
 	int m_start_tip;
 	u32 m_prev_length_str;
+	xray::platform::WindowPosition m_saved_cursor_position = {};
+	bool m_saved_cursor_position_valid = false;
 
 public:
 	CConsole();

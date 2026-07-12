@@ -12,6 +12,7 @@
 #include "xr_input.h"
 #include "xr_ioc_cmd.h"
 #include "GameFont.h"
+#include "Platform/EnginePlatformMouse.h"
 
 #include "../Include/xrRender/UIRender.h"
 
@@ -665,6 +666,8 @@ void CConsole::ExecuteCommand(LPCSTR cmd_str, bool record_cmd)
 	}
 }
 
+extern CInput* pInput;
+
 void CConsole::Show()
 {
 	//SECUROM_MARKER_HIGH_SECURITY_ON(11)
@@ -681,14 +684,21 @@ void CConsole::Show()
 	reset_selected_tip();
 	update_tips();
 
+	m_saved_cursor_position_valid = false;
+	if (pInput && pInput->CurrentCursorMode() != xray::platform::CursorMode::Relative)
+	{
+		m_saved_cursor_position_valid =
+			xray::platform::main_window_cursor_position(m_saved_cursor_position);
+		if (!m_saved_cursor_position_valid)
+			Msg("! Console could not save the SDL cursor position");
+	}
+
 	m_editor->IR_Capture();
 	Device.seqRender.Add(this, 1);
 	Device.seqFrame.Add(this);
 
 	//SECUROM_MARKER_HIGH_SECURITY_OFF(11)
 }
-
-extern CInput* pInput;
 
 void CConsole::Hide()
 {
@@ -710,6 +720,12 @@ void CConsole::Hide()
 	Device.seqFrame.Remove(this);
 	Device.seqRender.Remove(this);
 	m_editor->IR_Release();
+
+	bool const restore_cursor = m_saved_cursor_position_valid && pInput &&
+		pInput->CurrentCursorMode() != xray::platform::CursorMode::Relative;
+	if (restore_cursor && !xray::platform::warp_main_window_cursor(m_saved_cursor_position))
+		Msg("! Console could not restore the SDL cursor position");
+	m_saved_cursor_position_valid = false;
 }
 
 void CConsole::SelectCommand()

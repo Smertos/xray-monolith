@@ -148,6 +148,7 @@ public:
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
+                apply_text_input(false);
                 m_cursor_policy.focus_lost();
                 apply_mouse_policy();
                 event.type = PlatformEventType::FocusLost;
@@ -292,13 +293,20 @@ public:
     {
         if (!m_window)
             return false;
-        enabled = enabled && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-        if (enabled == m_text_input_enabled)
+
+        m_text_input_requested = enabled;
+        bool const focused = (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        return apply_text_input(m_text_input_requested && focused);
+    }
+
+    bool apply_text_input(bool enabled)
+    {
+        if (enabled == m_text_input_effective)
             return true;
 
         bool const success = enabled ? SDL_StartTextInput(m_window) : SDL_StopTextInput(m_window);
         if (success)
-            m_text_input_enabled = enabled;
+            m_text_input_effective = enabled;
         else
             Msg("! SDL text-input mode change failed: %s", SDL_GetError());
         return success;
@@ -347,10 +355,9 @@ public:
         int pixel_height = 0;
         if (!query_window_extents(logical_width, logical_height, pixel_width, pixel_height))
             return false;
-        SDL_WarpMouseInWindow(m_window,
+        return SDL_WarpMouseInWindow(m_window,
             detail::sdl_window_coordinate(static_cast<float>(position.x), logical_width, pixel_width),
             detail::sdl_window_coordinate(static_cast<float>(position.y), logical_height, pixel_height));
-        return true;
     }
 
     bool set_input_active(bool active) override
@@ -477,7 +484,8 @@ private:
 
 private:
     SDL_Window* m_window = nullptr;
-    bool m_text_input_enabled = false;
+    bool m_text_input_requested = false;
+    bool m_text_input_effective = false;
     bool m_reported_invalid_mouse_extents = false;
     detail::SdlCursorPolicy m_cursor_policy;
 };

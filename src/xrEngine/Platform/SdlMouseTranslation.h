@@ -71,7 +71,7 @@ inline input::InputEvent convert_sdl_mouse_motion_event(
     SDL_MouseMotionEvent const& event, int logical_width, int logical_height, int pixel_width, int pixel_height)
 {
     return input::InputEvent::mouse_motion(
-        mouse_coordinate(event.xrel), mouse_coordinate(event.yrel),
+        event.xrel, event.yrel,
         engine_client_coordinate(event.x, logical_width, pixel_width),
         engine_client_coordinate(event.y, logical_height, pixel_height));
 }
