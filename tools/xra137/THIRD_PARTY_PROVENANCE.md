@@ -1,10 +1,11 @@
-# XRA-161 third-party provenance
+# xra137 third-party provenance
 
 This directory vendors the exact production inputs approved for the standalone
 `tools/xra137` identity layer.  No current xra137 executable links these
 dependencies.  `xra137_identity_dependencies` is a leaf-only CMake interface
-for later identity code; it links the single Ryu binary64 implementation when
-a future target explicitly opts in.
+for later identity code; it exposes the tool-local header dependencies and
+links the single Ryu binary64 implementation when a future target explicitly
+opts in.
 
 ## Immutable retrieval evidence
 
@@ -22,10 +23,26 @@ The `Raw retrieval URL` below is the immutable GitHub raw URL for the exact
 upstream file.  All listed payload bytes were retrieved from the corresponding
 verified codeload archive above, then copied without transformation.
 
+fast_float is the exception to that archive procedure.  Its official v8.2.10
+amalgamated header was retrieved from the release asset linked below, while its
+license was retrieved through the immutable raw URL for commit
+`34164f547b7df3f5d794ff67e9f885c36819ebfc`.  Git tags and release assets can be
+replaced by an upstream maintainer, so `v8.2.10` alone is not treated as an
+immutable identity: the full commit, exact byte counts, and SHA-256 digests
+below are the acceptance evidence.
+
+Repository: `https://github.com/fastfloat/fast_float`
+
+Release page: `https://github.com/fastfloat/fast_float/releases/tag/v8.2.10`
+
+Release asset: `https://github.com/fastfloat/fast_float/releases/download/v8.2.10/fast_float.h`
+
 ## Retrieved file list and hashes
 
-| Vendored path | Upstream path | Raw retrieval URL | SHA-256 |
+| Vendored path | Upstream path | Retrieval URL | SHA-256 |
 | --- | --- | --- | --- |
+| `vendor/fast-float/fast_float.h` | v8.2.10 release asset `fast_float.h` | `https://github.com/fastfloat/fast_float/releases/download/v8.2.10/fast_float.h` | `cd327808931bcd2db3a50900526d9f8fae349acc094af02e7b03d180360ea107` |
+| `vendor/fast-float/LICENSE-MIT` | `LICENSE-MIT` | `https://raw.githubusercontent.com/fastfloat/fast_float/34164f547b7df3f5d794ff67e9f885c36819ebfc/LICENSE-MIT` | `e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6` |
 | `vendor/nlohmann-json/include/nlohmann/json.hpp` | `single_include/nlohmann/json.hpp` | `https://raw.githubusercontent.com/nlohmann/json/55f93686c01528224f448c19128836e7df245f72/single_include/nlohmann/json.hpp` | `aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63` |
 | `vendor/nlohmann-json/LICENSE.MIT` | `LICENSE.MIT` | `https://raw.githubusercontent.com/nlohmann/json/55f93686c01528224f448c19128836e7df245f72/LICENSE.MIT` | `46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603` |
 | `vendor/ryu/ryu/d2s.c` | `ryu/d2s.c` | `https://raw.githubusercontent.com/ulfjack/ryu/72e18e8d14d4392a4a3261f37cde248e4fbedbec/ryu/d2s.c` | `7064fa597c87390ee90409cd40fec07bbbdb27985e83fd2a8e0a997ea61ebb45` |
@@ -40,6 +57,17 @@ verified codeload archive above, then copied without transformation.
 | `vendor/picosha2/LICENSE` | `LICENSE` | `https://raw.githubusercontent.com/okdshin/PicoSHA2/161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29/LICENSE` | `6c30eb1f37554ec4199cb82a8c86d9e7a852da78a757832bebb03ac9ddc44ff1` |
 
 ## Selection rationale
+
+### fast_float binary64 parser
+
+The official v8.2.10 amalgamated header and the verbatim MIT license are
+vendored from upstream revision
+`34164f547b7df3f5d794ff67e9f885c36819ebfc`, retrieved on 2026-07-12.  The
+selected files are exactly `fast_float.h` (177375 bytes) and `LICENSE-MIT`
+(1079 bytes).  The MIT licensing option is selected.  A case-insensitive
+`NOTICE*` scan of the upstream revision found no NOTICE file, so no NOTICE is
+vendored.  This selection provides only fast_float's public parsing API; it
+does not claim that Ryu supplies string-to-double conversion.
 
 ### nlohmann/json
 
@@ -77,6 +105,8 @@ Run from the repository root after any transfer or checkout operation:
 
 ```sh
 sha256sum --check <<'EOF'
+cd327808931bcd2db3a50900526d9f8fae349acc094af02e7b03d180360ea107  tools/xra137/vendor/fast-float/fast_float.h
+e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6  tools/xra137/vendor/fast-float/LICENSE-MIT
 aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63  tools/xra137/vendor/nlohmann-json/include/nlohmann/json.hpp
 46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603  tools/xra137/vendor/nlohmann-json/LICENSE.MIT
 7064fa597c87390ee90409cd40fec07bbbdb27985e83fd2a8e0a997ea61ebb45  tools/xra137/vendor/ryu/ryu/d2s.c

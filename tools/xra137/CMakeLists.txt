@@ -30,6 +30,7 @@ target_compile_features(xra137_identity_dependencies
 
 target_include_directories(xra137_identity_dependencies
     INTERFACE
+        "${XRA137_IDENTITY_VENDOR_DIR}/fast-float"
         "${XRA137_IDENTITY_VENDOR_DIR}/nlohmann-json/include"
         "${XRA137_IDENTITY_VENDOR_DIR}/picosha2"
         "${XRA137_IDENTITY_VENDOR_DIR}/ryu"
