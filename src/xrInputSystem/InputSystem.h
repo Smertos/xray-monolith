@@ -25,8 +25,8 @@ public:
     bool was_mouse_button_pressed(MouseButton button) const;
     bool was_mouse_button_released(MouseButton button) const;
     std::vector<MouseButton> const& held_mouse_buttons() const;
-    std::int32_t mouse_relative_x() const;
-    std::int32_t mouse_relative_y() const;
+    float mouse_relative_x() const;
+    float mouse_relative_y() const;
     bool has_mouse_absolute_position() const;
     float mouse_absolute_x() const;
     float mouse_absolute_y() const;
@@ -47,8 +47,8 @@ private:
     std::array<bool, kMouseButtonCount> m_mouse_pressed = {};
     std::array<bool, kMouseButtonCount> m_mouse_released = {};
     std::vector<MouseButton> m_held_mouse_buttons;
-    std::int32_t m_mouse_relative_x = 0;
-    std::int32_t m_mouse_relative_y = 0;
+    float m_mouse_relative_x = 0.0f;
+    float m_mouse_relative_y = 0.0f;
     bool m_has_mouse_absolute_position = false;
     float m_mouse_absolute_x = 0.0f;
     float m_mouse_absolute_y = 0.0f;

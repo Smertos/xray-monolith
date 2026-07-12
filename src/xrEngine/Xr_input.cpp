@@ -16,8 +16,8 @@ ENGINE_API Flags32 psMouseInvert = {FALSE};
 
 float stop_vibration_time = flt_max;
 
-xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks = {
-	&CInput::publish_keyboard_state_callback,
+xray::input::InputDispatchCallbacks const CInput::s_input_dispatch_callbacks = {
+	&CInput::publish_input_state_callback,
 	&CInput::dispatch_key_pressed_callback,
 	&CInput::dispatch_key_released_callback,
 	&CInput::dispatch_key_repeated_callback,
@@ -36,12 +36,11 @@ xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks 
 	&CInput::monotonic_time_ms_callback,
 };
 
-CInput::CInput(int deviceForInit)
+CInput::CInput()
 {
-	m_keyboard_dispatch_host = { this, &s_keyboard_dispatch_callbacks };
+	m_input_dispatch_host = { this, &s_input_dispatch_callbacks };
 
 	Log("Starting INPUT device...");
-	(void)deviceForInit;
 
 	ZeroMemory(mouseState, sizeof(mouseState));
 	ZeroMemory(KBState, sizeof(KBState));
@@ -53,14 +52,12 @@ CInput::CInput(int deviceForInit)
 #ifdef ENGINE_BUILD
 	Device.seqAppActivate.Add(this);
 	Device.seqAppDeactivate.Add(this, REG_PRIORITY_HIGH);
-	Device.seqFrame.Add(this, REG_PRIORITY_HIGH);
 #endif
 }
 
 CInput::~CInput(void)
 {
 #ifdef ENGINE_BUILD
-	Device.seqFrame.Remove(this);
 	Device.seqAppDeactivate.Remove(this);
 	Device.seqAppActivate.Remove(this);
 #endif
@@ -68,7 +65,7 @@ CInput::~CInput(void)
 
 //-----------------------------------------------------------------------
 
-void CInput::publish_keyboard_state_callback(void* context, xray::input::InputFrame const& frame)
+void CInput::publish_input_state_callback(void* context, xray::input::InputFrame const& frame)
 {
 	CInput* input = static_cast<CInput*>(context);
 	input->m_num_lock_enabled = frame.num_lock_enabled();
@@ -78,8 +75,6 @@ void CInput::publish_keyboard_state_callback(void* context, xray::input::InputFr
 	ZeroMemory(input->mouseState, sizeof(input->mouseState));
 	for (xray::input::MouseButton button : frame.held_mouse_buttons())
 		input->mouseState[button] = TRUE;
-	input->offs[0] = frame.mouse_relative_x();
-	input->offs[1] = frame.mouse_relative_y();
 	input->offs[2] = frame.mouse_wheel_delta();
 }
 
@@ -151,7 +146,10 @@ void CInput::dispatch_mouse_held_callback(void* context, xray::input::MouseButto
 
 void CInput::dispatch_mouse_moved_callback(void* context, std::int32_t x, std::int32_t y)
 {
-	if (IInputReceiver* receiver = static_cast<CInput*>(context)->CurrentIR())
+	CInput* input = static_cast<CInput*>(context);
+	input->offs[0] += x;
+	input->offs[1] += y;
+	if (IInputReceiver* receiver = input->CurrentIR())
 		receiver->IR_OnMouseMove(x, y);
 }
 
@@ -239,63 +237,63 @@ void CInput::clear_legacy_mouse_state()
 
 void CInput::QueuePlatformInput(xray::input::InputEvent const& event)
 {
-	m_keyboard_dispatcher.push(event);
+	m_input_dispatcher.push(event);
 }
 
 void CInput::InputFocusLost()
 {
-	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_lost());
+	m_input_dispatcher.push(xray::input::InputEvent::focus_lost());
 }
 
 void CInput::InputReleaseAll()
 {
-	m_keyboard_dispatcher.push(xray::input::InputEvent::release_all());
+	m_input_dispatcher.push(xray::input::InputEvent::release_all());
 }
 
 void CInput::InputBoundary()
 {
-	m_keyboard_dispatcher.boundary();
+	m_input_dispatcher.boundary();
 }
 
 void CInput::InputFocusGained()
 {
-	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_gained());
+	m_input_dispatcher.push(xray::input::InputEvent::focus_gained());
 }
 
 void CInput::BeginInputFrame()
 {
 	ZeroMemory(offs, sizeof(offs));
 #ifndef _EDITOR
-	m_keyboard_dispatcher.begin_frame(Device.dwPrecacheFrame == 0);
+	m_input_dispatcher.begin_frame(Device.dwPrecacheFrame == 0);
 #else
-	m_keyboard_dispatcher.begin_frame(true);
+	m_input_dispatcher.begin_frame(true);
 #endif
 }
 
 void CInput::FlushInputBoundary()
 {
-	m_keyboard_dispatcher.flush(m_keyboard_dispatch_host);
+	m_input_dispatcher.flush(m_input_dispatch_host);
 }
 
 void CInput::EndInputFrame()
 {
-	m_keyboard_dispatcher.end_frame(m_keyboard_dispatch_host);
+	m_input_dispatcher.end_frame(m_input_dispatch_host);
 }
 
 bool CInput::WantsTextInput() const
 {
-	return m_keyboard_dispatcher.wants_text_input(m_keyboard_dispatch_host);
+	return m_input_dispatcher.wants_text_input(m_input_dispatch_host);
 }
 
 void CInput::resetMouseState()
 {
-	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	bool const local_frame = !m_input_dispatcher.frame_open();
 	if (local_frame)
 		BeginInputFrame();
 	for (xray::input::MouseButton button = 0; button < COUNT_MOUSE_BUTTONS; ++button)
 	{
 		if (mouseState[button])
-			m_keyboard_dispatcher.push(xray::input::InputEvent::mouse_button_released(button));
+			m_input_dispatcher.push(xray::input::InputEvent::mouse_button_released(button));
 	}
 	InputBoundary();
 	FlushInputBoundary();
@@ -336,12 +334,12 @@ BOOL CInput::iGetAsyncBtnState(int btn)
 void CInput::iCapture(IInputReceiver* p)
 {
 	VERIFY(p);
-	if (m_keyboard_dispatcher.frame_open())
+	if (m_input_dispatcher.frame_open())
 	{
 		InputBoundary();
 		FlushInputBoundary();
 	}
-	m_keyboard_dispatcher.receiver_transition();
+	m_input_dispatcher.receiver_transition();
 
 	// change focus
 	if (!cbStack.empty())
@@ -356,12 +354,12 @@ void CInput::iCapture(IInputReceiver* p)
 
 void CInput::iRelease(IInputReceiver* p)
 {
-	if (m_keyboard_dispatcher.frame_open())
+	if (m_input_dispatcher.frame_open())
 	{
 		InputBoundary();
 		FlushInputBoundary();
 	}
-	m_keyboard_dispatcher.receiver_transition();
+	m_input_dispatcher.receiver_transition();
 	if (p == cbStack.back())
 	{
 		cbStack.back()->IR_OnDeactivate();
@@ -387,9 +385,16 @@ void CInput::iRelease(IInputReceiver* p)
 
 void CInput::ApplyCurrentReceiverCursorMode()
 {
-	IInputReceiver* receiver = CurrentIR();
-	Device.SetCursorMode(!m_ui_cursor_active && receiver && receiver->IR_WantsRelativeMouse() ?
-		xray::platform::CursorMode::Relative : xray::platform::CursorMode::ConfinedToWindow);
+	Device.SetCursorMode(CurrentCursorMode());
+}
+
+xray::platform::CursorMode CInput::CurrentCursorMode() const
+{
+	if (m_ui_cursor_active)
+		return xray::platform::CursorMode::ConfinedToWindow;
+	IInputReceiver* receiver = cbStack.empty() ? nullptr : cbStack.back();
+	return receiver && receiver->IR_WantsRelativeMouse() ? xray::platform::CursorMode::Relative :
+		xray::platform::CursorMode::ConfinedToWindow;
 }
 
 void CInput::SetUICursorActive(bool active)
@@ -400,12 +405,12 @@ void CInput::SetUICursorActive(bool active)
 
 void CInput::OnAppActivate(void)
 {
-	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	bool const local_frame = !m_input_dispatcher.frame_open();
 	if (local_frame)
 		BeginInputFrame();
 	xray::input::InputSegmentCompletion const completion =
 		queue_lifecycle_action(LifecycleAction::Activate);
-	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_gained(), completion);
+	m_input_dispatcher.push(xray::input::InputEvent::focus_gained(), completion);
 	FlushInputBoundary();
 	if (local_frame)
 		EndInputFrame();
@@ -413,12 +418,12 @@ void CInput::OnAppActivate(void)
 
 void CInput::OnAppDeactivate(void)
 {
-	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	bool const local_frame = !m_input_dispatcher.frame_open();
 	if (local_frame)
 		BeginInputFrame();
 	xray::input::InputSegmentCompletion const completion =
 		queue_lifecycle_action(LifecycleAction::Deactivate);
-	m_keyboard_dispatcher.push(xray::input::InputEvent::focus_lost(), completion);
+	m_input_dispatcher.push(xray::input::InputEvent::focus_lost(), completion);
 	FlushInputBoundary();
 	if (local_frame)
 		EndInputFrame();
@@ -426,22 +431,15 @@ void CInput::OnAppDeactivate(void)
 
 void CInput::DeactivateSoft()
 {
-	bool const local_frame = !m_keyboard_dispatcher.frame_open();
+	bool const local_frame = !m_input_dispatcher.frame_open();
 	if (local_frame)
 		BeginInputFrame();
 	xray::input::InputSegmentCompletion const completion =
 		queue_lifecycle_action(LifecycleAction::DeactivateSoft);
-	m_keyboard_dispatcher.push(xray::input::InputEvent::release_all(), completion);
+	m_input_dispatcher.push(xray::input::InputEvent::release_all(), completion);
 	FlushInputBoundary();
 	if (local_frame)
 		EndInputFrame();
-}
-
-void CInput::OnFrame(void)
-{
-	RDEVICE.Statistic->Input.Begin();
-	dwCurTime = RDEVICE.TimerAsync_MMT();
-	RDEVICE.Statistic->Input.End();
 }
 
 IInputReceiver* CInput::CurrentIR()

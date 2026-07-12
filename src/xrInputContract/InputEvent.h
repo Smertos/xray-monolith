@@ -85,8 +85,8 @@ struct InputEvent
     bool has_num_lock_state = false;
     bool num_lock_enabled = false;
     MouseButton mouse_button = 0;
-    std::int32_t mouse_relative_x = 0;
-    std::int32_t mouse_relative_y = 0;
+    float mouse_relative_x = 0.0f;
+    float mouse_relative_y = 0.0f;
     float mouse_absolute_x = 0.0f;
     float mouse_absolute_y = 0.0f;
     float mouse_wheel_y = 0.0f;
@@ -138,7 +138,7 @@ struct InputEvent
         InputEvent event; event.type = InputEventType::MouseButtonReleased; event.mouse_button = value; return event;
     }
     static InputEvent mouse_motion(
-        std::int32_t relative_x, std::int32_t relative_y, float absolute_x, float absolute_y)
+        float relative_x, float relative_y, float absolute_x, float absolute_y)
     {
         InputEvent event; event.type = InputEventType::MouseMotion;
         event.mouse_relative_x = relative_x; event.mouse_relative_y = relative_y;

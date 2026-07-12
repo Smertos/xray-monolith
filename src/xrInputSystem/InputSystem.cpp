@@ -90,8 +90,8 @@ bool InputFrame::was_mouse_button_released(MouseButton button) const
 }
 
 std::vector<MouseButton> const& InputFrame::held_mouse_buttons() const { return m_held_mouse_buttons; }
-std::int32_t InputFrame::mouse_relative_x() const { return m_mouse_relative_x; }
-std::int32_t InputFrame::mouse_relative_y() const { return m_mouse_relative_y; }
+float InputFrame::mouse_relative_x() const { return m_mouse_relative_x; }
+float InputFrame::mouse_relative_y() const { return m_mouse_relative_y; }
 bool InputFrame::has_mouse_absolute_position() const { return m_has_mouse_absolute_position; }
 float InputFrame::mouse_absolute_x() const { return m_mouse_absolute_x; }
 float InputFrame::mouse_absolute_y() const { return m_mouse_absolute_y; }
@@ -105,8 +105,8 @@ void InputSystem::begin_frame()
     m_frame.m_repeated.fill(false);
     m_frame.m_mouse_pressed.fill(false);
     m_frame.m_mouse_released.fill(false);
-    m_frame.m_mouse_relative_x = 0;
-    m_frame.m_mouse_relative_y = 0;
+    m_frame.m_mouse_relative_x = 0.0f;
+    m_frame.m_mouse_relative_y = 0.0f;
     m_frame.m_mouse_wheel_delta = 0;
     m_frame.m_ordered_events.clear();
     m_frame.m_ignored_events.clear();
@@ -267,8 +267,8 @@ void InputSystem::discard_event_records()
 
 void InputSystem::clear_mouse_transients()
 {
-    m_frame.m_mouse_relative_x = 0;
-    m_frame.m_mouse_relative_y = 0;
+    m_frame.m_mouse_relative_x = 0.0f;
+    m_frame.m_mouse_relative_y = 0.0f;
     m_frame.m_mouse_wheel_delta = 0;
     m_frame.m_mouse_wheel_remainder = 0.0f;
 }

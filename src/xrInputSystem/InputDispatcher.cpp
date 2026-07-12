@@ -1,6 +1,8 @@
 #include "InputDispatcher.h"
 
 #include <cassert>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace xray
@@ -15,6 +17,25 @@ bool joins_open_segment(InputEventType type)
         type == InputEventType::KeyRepeated || type == InputEventType::MouseButtonPressed ||
         type == InputEventType::MouseButtonReleased || type == InputEventType::MouseMotion ||
         type == InputEventType::MouseWheel;
+}
+
+std::int32_t consume_whole_mouse_delta(double& accumulated)
+{
+    double constexpr minimum = std::numeric_limits<std::int32_t>::min();
+    double constexpr maximum = std::numeric_limits<std::int32_t>::max();
+    if (accumulated <= minimum)
+    {
+        accumulated -= minimum;
+        return std::numeric_limits<std::int32_t>::min();
+    }
+    if (accumulated >= maximum)
+    {
+        accumulated -= maximum;
+        return std::numeric_limits<std::int32_t>::max();
+    }
+    std::int32_t const whole = static_cast<std::int32_t>(std::trunc(accumulated));
+    accumulated -= whole;
+    return whole;
 }
 } // namespace
 
@@ -84,13 +105,14 @@ void InputDispatcher::flush(InputDispatchHost& host)
                 if (event.type == InputEventType::FocusLost || event.type == InputEventType::ReleaseAll)
                 {
                     m_mouse_axis_stop_pending.fill(false);
+                    m_mouse_axis_fractional_remainder.fill(0.0);
                     break;
                 }
             }
 
             // Legacy callbacks query CInput synchronously, so publish the
             // complete segment state before the first callback.
-            host.callbacks->publish_keyboard_state(host.context, m_input.frame());
+            host.callbacks->publish_input_state(host.context, m_input.frame());
 
             if (m_delivery_enabled)
             {
@@ -147,22 +169,25 @@ void InputDispatcher::dispatch_ordered_event(InputDispatchHost& host, InputEvent
     case InputEventType::MouseMotion:
     {
         std::uint64_t now = 0;
-        if ((event.mouse_relative_x != 0 || event.mouse_relative_y != 0) &&
+        if ((event.mouse_relative_x != 0.0f || event.mouse_relative_y != 0.0f) &&
             host.callbacks->monotonic_time_ms)
             now = host.callbacks->monotonic_time_ms(host.context);
-        if (event.mouse_relative_x != 0 && host.callbacks->monotonic_time_ms)
+        if (event.mouse_relative_x != 0.0f && host.callbacks->monotonic_time_ms)
         {
             m_mouse_axis_stop_pending[0] = true;
             m_mouse_axis_last_motion_ms[0] = now;
         }
-        if (event.mouse_relative_y != 0 && host.callbacks->monotonic_time_ms)
+        if (event.mouse_relative_y != 0.0f && host.callbacks->monotonic_time_ms)
         {
             m_mouse_axis_stop_pending[1] = true;
             m_mouse_axis_last_motion_ms[1] = now;
         }
-        if ((event.mouse_relative_x != 0 || event.mouse_relative_y != 0) &&
-            host.callbacks->dispatch_mouse_moved)
-            host.callbacks->dispatch_mouse_moved(host.context, event.mouse_relative_x, event.mouse_relative_y);
+        m_mouse_axis_fractional_remainder[0] += event.mouse_relative_x;
+        m_mouse_axis_fractional_remainder[1] += event.mouse_relative_y;
+        std::int32_t const x = consume_whole_mouse_delta(m_mouse_axis_fractional_remainder[0]);
+        std::int32_t const y = consume_whole_mouse_delta(m_mouse_axis_fractional_remainder[1]);
+        if ((x != 0 || y != 0) && host.callbacks->dispatch_mouse_moved)
+            host.callbacks->dispatch_mouse_moved(host.context, x, y);
         break;
     }
     case InputEventType::MouseWheel:
@@ -233,6 +258,7 @@ void InputDispatcher::receiver_transition()
 {
     m_input.clear_mouse_transients();
     m_mouse_axis_stop_pending.fill(false);
+    m_mouse_axis_fractional_remainder.fill(0.0);
 }
 
 bool InputDispatcher::wants_text_input(InputDispatchHost const& host) const

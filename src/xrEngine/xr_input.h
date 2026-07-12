@@ -3,23 +3,16 @@
 
 #include "../xrInputSystem/InputDispatcher.h"
 #include "../xrInputContract/InputCodes.h"
+#include "../xrPlatformRuntime/PlatformRuntime.h"
 #include <deque>
 
 class ENGINE_API IInputReceiver;
 
 //\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
 //описание класса
-const int mouse_device_key = 1;
-// Compatibility flags retained for existing construction call sites. SDL owns
-// every active input device.
-const int keyboard_device_key = 2;
-const int all_device_key = mouse_device_key | keyboard_device_key;
-const int default_key = mouse_device_key | keyboard_device_key;
-
 class ENGINE_API CInput
 #ifndef M_BORLAND
 	:
-	public pureFrame,
 	public pureAppActivate,
 	public pureAppDeactivate
 #endif
@@ -40,8 +33,8 @@ private:
 	//----------------------
 	BOOL KBState[COUNT_KB_BUTTONS];
 	bool m_num_lock_enabled = false;
-	xray::input::InputDispatcher m_keyboard_dispatcher;
-	xray::input::InputDispatchHost m_keyboard_dispatch_host;
+	xray::input::InputDispatcher m_input_dispatcher;
+	xray::input::InputDispatchHost m_input_dispatch_host;
 
 	enum class LifecycleAction
 	{
@@ -61,8 +54,8 @@ private:
 	// xr_stack<IInputReceiver*> cbStack;
 	xr_vector<IInputReceiver*> cbStack;
 
-	static xray::input::InputDispatchCallbacks const s_keyboard_dispatch_callbacks;
-	static void publish_keyboard_state_callback(void* context, xray::input::InputFrame const& frame);
+	static xray::input::InputDispatchCallbacks const s_input_dispatch_callbacks;
+	static void publish_input_state_callback(void* context, xray::input::InputFrame const& frame);
 	static void dispatch_key_pressed_callback(void* context, xray::input::LegacyKeyCode key);
 	static void dispatch_key_released_callback(void* context, xray::input::LegacyKeyCode key);
 	static void dispatch_key_repeated_callback(void* context, xray::input::LegacyKeyCode key);
@@ -88,21 +81,20 @@ private:
 
 public:
 	void resetMouseState();
-	u32 dwCurTime;
 
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
 	void SetUICursorActive(bool active);
+	xray::platform::CursorMode CurrentCursorMode() const;
 	void ApplyCurrentReceiverCursorMode();
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);
 	bool is_num_lock_enabled() const { return m_num_lock_enabled; }
 	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
 
-	CInput(int deviceForInit = default_key);
+	CInput();
 	~CInput();
 
-	virtual void _BCL OnFrame(void);
 	virtual void OnAppActivate(void);
 	virtual void OnAppDeactivate(void);
 	void DeactivateSoft();

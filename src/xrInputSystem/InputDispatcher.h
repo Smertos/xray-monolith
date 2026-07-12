@@ -15,7 +15,7 @@ inline constexpr InputSegmentCompletion kNoInputSegmentCompletion = 0;
 
 struct InputDispatchCallbacks
 {
-    void (*publish_keyboard_state)(void* context, InputFrame const& frame) = nullptr;
+    void (*publish_input_state)(void* context, InputFrame const& frame) = nullptr;
     void (*dispatch_key_pressed)(void* context, LegacyKeyCode key) = nullptr;
     void (*dispatch_key_released)(void* context, LegacyKeyCode key) = nullptr;
     void (*dispatch_key_repeated)(void* context, LegacyKeyCode key) = nullptr;
@@ -26,8 +26,6 @@ struct InputDispatchCallbacks
     void (*report_ignored_text_input)(void* context) = nullptr;
     void (*segment_completed)(void* context, InputSegmentCompletion completion) = nullptr;
     bool (*wants_text_input)(void* context) = nullptr;
-    // Mouse callbacks are appended so existing positional keyboard/text hosts
-    // remain source-compatible while they migrate to the neutral mouse path.
     void (*dispatch_mouse_pressed)(void* context, MouseButton button) = nullptr;
     void (*dispatch_mouse_released)(void* context, MouseButton button) = nullptr;
     void (*dispatch_mouse_held)(void* context, MouseButton button) = nullptr;
@@ -75,6 +73,7 @@ private:
     std::array<bool, kMouseButtonCount> m_frame_start_mouse_buttons = {};
     std::array<bool, 2> m_mouse_axis_stop_pending = {};
     std::array<std::uint64_t, 2> m_mouse_axis_last_motion_ms = {};
+    std::array<double, 2> m_mouse_axis_fractional_remainder = {};
 };
 } // namespace input
 } // namespace xray
