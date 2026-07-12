@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "SdlPlatformRuntime.h"
 #include "SdlKeyboardTranslation.h"
+#include "SdlMouseTranslation.h"
 
 #include "../../xrPlatformRuntime/PlatformRuntimeBackend.h"
 
@@ -33,6 +34,8 @@ public:
     {
         if (m_window)
         {
+            m_input_active = false;
+            apply_mouse_policy();
             SDL_DestroyWindow(m_window);
             m_window = nullptr;
         }
@@ -133,12 +136,17 @@ public:
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
+                m_focused = true;
+                apply_mouse_policy();
                 event.type = PlatformEventType::FocusGained;
                 event.changed_fields = detail::WindowObservationField::Focused;
                 event.observed.focused = true;
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
+                m_focused = false;
+                m_input_active = false;
+                apply_mouse_policy();
                 event.type = PlatformEventType::FocusLost;
                 event.changed_fields = detail::WindowObservationField::Focused;
                 event.observed.focused = false;
@@ -217,6 +225,30 @@ public:
                     return true;
                 }
                 break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (!is_main_window_event(sdl_event.button.windowID)) break;
+                if (auto const converted = detail::convert_sdl_mouse_button_event(sdl_event.button))
+                {
+                    event.type = PlatformEventType::Input;
+                    event.input = *converted;
+                    return true;
+                }
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+                if (!is_main_window_event(sdl_event.motion.windowID)) break;
+                event.type = PlatformEventType::Input;
+                event.input = detail::convert_sdl_mouse_motion_event(sdl_event.motion);
+                return true;
+            case SDL_EVENT_MOUSE_WHEEL:
+                if (!is_main_window_event(sdl_event.wheel.windowID)) break;
+                if (auto const converted = detail::convert_sdl_mouse_wheel_event(sdl_event.wheel))
+                {
+                    event.type = PlatformEventType::Input;
+                    event.input = *converted;
+                    return true;
+                }
+                break;
             case SDL_EVENT_TEXT_INPUT:
                 if (!is_main_window_event(sdl_event.text.windowID)) break;
                 event.type = PlatformEventType::Input;
@@ -254,23 +286,46 @@ public:
 
     bool set_cursor_mode(CursorMode mode) override
     {
-        if (!m_window)
-            return false;
+        m_requested_cursor_mode = mode;
+        return apply_mouse_policy();
+    }
 
-        switch (mode)
-        {
-        case CursorMode::Normal:
-            return SDL_SetWindowMouseGrab(m_window, false);
-        case CursorMode::ConfinedToWindow:
-            return SDL_SetWindowMouseGrab(m_window, true);
-        }
-
-        return false;
+    bool set_mouse_capture(bool enabled) override
+    {
+        m_requested_mouse_capture = enabled;
+        return apply_mouse_policy();
     }
 
     bool set_cursor_visible(bool visible) override
     {
-        return visible ? SDL_ShowCursor() : SDL_HideCursor();
+        m_requested_cursor_visible = visible;
+        return apply_mouse_policy();
+    }
+
+    bool cursor_position(WindowPosition& position) const override
+    {
+        if (!m_window)
+            return false;
+
+        float x = 0.0f;
+        float y = 0.0f;
+        SDL_GetMouseState(&x, &y);
+        position = { detail::mouse_coordinate(x), detail::mouse_coordinate(y) };
+        return true;
+    }
+
+    bool warp_cursor(WindowPosition position) override
+    {
+        if (!m_window)
+            return false;
+        SDL_WarpMouseInWindow(m_window, static_cast<float>(position.x), static_cast<float>(position.y));
+        return true;
+    }
+
+    bool set_input_active(bool active) override
+    {
+        m_input_active = active;
+        return apply_mouse_policy();
     }
 
     void activate_window() override
@@ -325,6 +380,26 @@ public:
 #endif
 
 private:
+    bool apply_mouse_policy()
+    {
+        if (!m_window)
+            return false;
+
+        bool const effective = m_focused && m_input_active;
+        bool const relative = effective && m_requested_cursor_mode == CursorMode::Relative;
+        bool const grabbed = effective && m_requested_cursor_mode != CursorMode::Normal;
+        bool const captured = effective && m_requested_mouse_capture;
+        bool const visible = effective ? m_requested_cursor_visible : true;
+
+        bool success = SDL_SetWindowRelativeMouseMode(m_window, relative);
+        success = SDL_SetWindowMouseGrab(m_window, grabbed) && success;
+        success = SDL_CaptureMouse(captured) && success;
+        success = (visible && !relative ? SDL_ShowCursor() : SDL_HideCursor()) && success;
+        if (!success)
+            Msg("! SDL mouse-policy change failed: %s", SDL_GetError());
+        return success;
+    }
+
     bool is_main_window_event(SDL_WindowID id) const
     {
         return m_window && id == SDL_GetWindowID(m_window);
@@ -369,12 +444,18 @@ private:
             (flags & SDL_WINDOW_INPUT_FOCUS) != 0,
             (flags & SDL_WINDOW_MINIMIZED) != 0,
         };
+        m_focused = observed.focused;
         return true;
     }
 
 private:
     SDL_Window* m_window = nullptr;
     bool m_text_input_enabled = false;
+    mutable bool m_focused = false;
+    bool m_input_active = false;
+    CursorMode m_requested_cursor_mode = CursorMode::Normal;
+    bool m_requested_mouse_capture = false;
+    bool m_requested_cursor_visible = true;
 };
 } // namespace
 

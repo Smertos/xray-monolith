@@ -52,7 +52,11 @@ public:
     virtual bool poll_event(RawPlatformEvent& event) = 0;
     virtual bool set_text_input_enabled(bool) { return true; }
     virtual bool set_cursor_mode(CursorMode mode) = 0;
+    virtual bool set_mouse_capture(bool) { return false; }
     virtual bool set_cursor_visible(bool visible) = 0;
+    virtual bool cursor_position(WindowPosition&) const { return false; }
+    virtual bool warp_cursor(WindowPosition) { return false; }
+    virtual bool set_input_active(bool) { return false; }
     virtual void activate_window() = 0;
 };
 

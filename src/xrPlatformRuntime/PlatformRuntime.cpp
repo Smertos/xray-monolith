@@ -97,12 +97,38 @@ bool PlatformRuntime::set_text_input_enabled(bool enabled)
 
 bool PlatformRuntime::set_cursor_mode(CursorMode mode)
 {
+    m_requested_cursor_mode = mode;
     return m_backend && m_backend->set_cursor_mode(mode);
+}
+
+CursorMode PlatformRuntime::requested_cursor_mode() const
+{
+    return m_requested_cursor_mode;
+}
+
+bool PlatformRuntime::set_mouse_capture(bool enabled)
+{
+    return m_backend && m_backend->set_mouse_capture(enabled);
 }
 
 bool PlatformRuntime::set_cursor_visible(bool visible)
 {
     return m_backend && m_backend->set_cursor_visible(visible);
+}
+
+bool PlatformRuntime::cursor_position(WindowPosition& position) const
+{
+    return m_backend && m_backend->cursor_position(position);
+}
+
+bool PlatformRuntime::warp_cursor(WindowPosition position)
+{
+    return m_backend && m_backend->warp_cursor(position);
+}
+
+bool PlatformRuntime::set_input_active(bool active)
+{
+    return m_backend && m_backend->set_input_active(active);
 }
 
 void PlatformRuntime::activate_window()
