@@ -49,8 +49,8 @@ public:
 	void SetButtonAsSwitch(bool bAsSwitch) { m_bIsSwitch = bAsSwitch; }
 
 	// Работа с акселератором
-	// Код акселератора берется из файла dinput.h, из DirectX SDK.
-	// Например: кнопка A - код 0x1E(DIK_A)
+	// Акселератор задается физическим кодом клавиши движка.
+	// Например: клавиша A - код 0x1E (DIK_A).
 	void SetAccelerator(int iAccel, int idx);
 	const int GetAccelerator(int idx) const;
 	bool IsAccelerator(int iAccel) const;

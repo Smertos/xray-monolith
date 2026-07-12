@@ -10,7 +10,6 @@
 #include "Environment.h"
 #include "xr_input.h"
 #include "CustomHUD.h"
-#include "Device_cursor.h"
 
 #include "../Include/xrRender/RenderDeviceRender.h"
 

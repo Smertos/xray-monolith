@@ -32,7 +32,6 @@
 
 #include "xrSASH.h"
 #include "IGame_Persistent.h"
-#include "Device_cursor.h"
 
 #pragma comment( lib, "d3dx9.lib" )
 

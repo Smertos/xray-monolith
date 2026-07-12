@@ -153,8 +153,6 @@ extern BOOL mouseWheelInvertChangeWeapons;
 extern BOOL monsterStuckFix;
 extern BOOL logTimestamps;
 extern float f_Freelook_cam_limit;
-extern int MOUSEBUFFERSIZE;
-extern int KEYBOARDBUFFERSIZE;
 extern BOOL print_bone_warnings;
 extern BOOL print_dltx_warnings;
 extern BOOL dltx_use_cache;
@@ -3200,11 +3198,6 @@ void CCC_RegisterCommands()
 
 	// Freelook
 	CMD4(CCC_Float, "freelook_cam_limit", &f_Freelook_cam_limit, 0.f, PI);
-
-	// Input buffer sizes
-	CMD4(CCC_Integer, "mouse_buffer_size", &MOUSEBUFFERSIZE, 64, 2048);
-	// Compatibility-only setting; SDL keyboard events are not device-buffered.
-	CMD4(CCC_Integer, "keyboard_buffer_size", &KEYBOARDBUFFERSIZE, 64, 512);
 
 	// Print warnings when using bone_position and bone_direction functions and encounter invalid bones
 	CMD4(CCC_Integer, "print_bone_warnings", &print_bone_warnings, 0, 1);
