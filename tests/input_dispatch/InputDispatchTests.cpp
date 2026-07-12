@@ -35,6 +35,13 @@ struct Snapshot
     bool b_released = false;
     bool a_repeated = false;
     bool focused = false;
+    bool mouse_0_down = false;
+    bool mouse_1_down = false;
+    bool mouse_0_pressed = false;
+    bool mouse_0_released = false;
+    std::int32_t mouse_x = 0;
+    std::int32_t mouse_y = 0;
+    std::int32_t mouse_wheel = 0;
 };
 
 struct FakeDispatch
@@ -55,7 +62,12 @@ struct FakeDispatch
     std::function<void(LegacyKeyCode)> on_release;
     std::function<void(LegacyKeyCode)> on_repeat;
     std::function<void(LegacyKeyCode)> on_hold;
+    std::function<void(MouseButton)> on_mouse_press;
+    std::function<void(MouseButton)> on_mouse_release;
+    std::function<void(MouseButton)> on_mouse_hold;
+    std::function<void(std::int32_t, std::int32_t)> on_mouse_move;
     std::function<void(InputSegmentCompletion)> on_completion;
+    std::uint64_t now_ms = 0;
 
     FakeDispatch()
         : host{ this, &callbacks }
@@ -85,6 +97,13 @@ struct FakeDispatch
             frame.was_released(PhysicalKey::B),
             frame.was_repeated(PhysicalKey::A),
             frame.is_focused(),
+            frame.is_mouse_button_down(0),
+            frame.is_mouse_button_down(1),
+            frame.was_mouse_button_pressed(0),
+            frame.was_mouse_button_released(0),
+            frame.mouse_relative_x(),
+            frame.mouse_relative_y(),
+            frame.mouse_wheel_delta(),
         });
         fake.events.push_back("publish");
     }
@@ -127,6 +146,65 @@ struct FakeDispatch
             fake.events.push_back(record("hold", receiver, key));
         if (fake.on_hold)
             fake.on_hold(key);
+    }
+
+    static void mouse_pressed(void* context, MouseButton button)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+            fake.events.push_back(record("mouse-press", fake.current_receiver, button));
+        if (fake.on_mouse_press)
+            fake.on_mouse_press(button);
+    }
+
+    static void mouse_released(void* context, MouseButton button)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+            fake.events.push_back(record("mouse-release", fake.current_receiver, button));
+        if (fake.on_mouse_release)
+            fake.on_mouse_release(button);
+    }
+
+    static void mouse_held(void* context, MouseButton button)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+            fake.events.push_back(record("mouse-hold", fake.current_receiver, button));
+        if (fake.on_mouse_hold)
+            fake.on_mouse_hold(button);
+    }
+
+    static void mouse_moved(void* context, std::int32_t x, std::int32_t y)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+        {
+            fake.events.push_back("mouse-move:" + std::to_string(fake.current_receiver) + ":" +
+                std::to_string(x) + ":" + std::to_string(y));
+        }
+        if (fake.on_mouse_move)
+            fake.on_mouse_move(x, y);
+    }
+
+    static void mouse_wheel(void* context, std::int32_t delta)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+        {
+            fake.events.push_back("mouse-wheel:" + std::to_string(fake.current_receiver) + ":" +
+                std::to_string(delta));
+        }
+    }
+
+    static void mouse_stopped(void* context, MouseAxis axis)
+    {
+        FakeDispatch& fake = self(context);
+        if (fake.current_receiver >= 0)
+        {
+            fake.events.push_back("mouse-stop:" + std::to_string(fake.current_receiver) + ":" +
+                std::to_string(static_cast<unsigned>(axis)));
+        }
     }
 
     bool receiver_wants_text(int receiver)
@@ -178,6 +256,11 @@ struct FakeDispatch
         return fake.receiver_wants_text(fake.current_receiver);
     }
 
+    static std::uint64_t monotonic_time_ms(void* context)
+    {
+        return self(context).now_ms;
+    }
+
     static InputDispatchCallbacks const callbacks;
 };
 
@@ -192,6 +275,13 @@ InputDispatchCallbacks const FakeDispatch::callbacks = {
     &FakeDispatch::ignored_text,
     &FakeDispatch::completed,
     &FakeDispatch::wants_text,
+    &FakeDispatch::mouse_pressed,
+    &FakeDispatch::mouse_released,
+    &FakeDispatch::mouse_held,
+    &FakeDispatch::mouse_moved,
+    &FakeDispatch::mouse_wheel,
+    &FakeDispatch::mouse_stopped,
+    &FakeDispatch::monotonic_time_ms,
 };
 
 bool has(std::vector<std::string> const& events, std::string const& expected)
@@ -507,6 +597,184 @@ void text_delivery_is_exclusive_to_current_willing_receiver()
         has(fake.events, "composition:2:preedit:1:2"),
         "text was not exclusive to the current willing receiver");
 }
+
+void mouse_segment_publishes_final_state_before_fifo_callbacks()
+{
+    FakeDispatch fake;
+    fake.now_ms = 10;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
+    fake.dispatcher.push(InputEvent::mouse_motion(4, -3, 40.0f, 30.0f));
+    fake.dispatcher.push(InputEvent::mouse_wheel(1.0f));
+    fake.dispatcher.push(InputEvent::mouse_button_released(0));
+    fake.on_mouse_press = [&](MouseButton)
+    {
+        Snapshot const& state = fake.publications.back();
+        require(!state.mouse_0_down && state.mouse_0_pressed && state.mouse_0_released &&
+            state.mouse_x == 4 && state.mouse_y == -3 && state.mouse_wheel == 120,
+            "mouse callback did not observe same-segment batch-final published state");
+    };
+    fake.dispatcher.end_frame(fake.host);
+
+    std::vector<std::string> const expected = {
+        "publish",
+        FakeDispatch::record("mouse-press", 1, 0),
+        "mouse-move:1:4:-3",
+        "mouse-wheel:1:120",
+        FakeDispatch::record("mouse-release", 1, 0),
+    };
+    require(fake.events == expected, "mouse callbacks did not follow publication in FIFO order");
+}
+
+void mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button()
+{
+    FakeDispatch fake;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(1));
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
+        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)),
+        "new mouse press incorrectly emitted a hold in its press frame");
+
+    fake.events.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
+        has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)),
+        "mouse buttons held at frame start did not emit holds");
+
+    fake.events.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_released(0));
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(2));
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, FakeDispatch::record("mouse-hold", 1, 0)) &&
+        has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)) &&
+        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 2)),
+        "mouse hold ignored frame-start snapshot or current button state");
+
+    fake.events.clear();
+    fake.on_mouse_hold = [&](MouseButton button)
+    {
+        if (button == 1)
+        {
+            fake.dispatcher.push(InputEvent::release_all());
+            fake.dispatcher.flush(fake.host);
+        }
+    };
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(has(fake.events, FakeDispatch::record("mouse-hold", 1, 1)) &&
+        !has(fake.events, FakeDispatch::record("mouse-hold", 1, 2)),
+        "reentrant release did not stop remaining stale mouse holds");
+}
+
+void receiver_transition_clears_mouse_transients_and_pending_stops()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
+    fake.dispatcher.push(InputEvent::mouse_motion(7, -8, 10.0f, 20.0f));
+    fake.dispatcher.push(InputEvent::mouse_wheel(1.5f));
+    fake.dispatcher.flush(fake.host);
+
+    fake.dispatcher.receiver_transition();
+    InputFrame const& frame = fake.dispatcher.frame();
+    require(frame.is_mouse_button_down(0) && frame.mouse_relative_x() == 0 &&
+        frame.mouse_relative_y() == 0 && frame.mouse_wheel_delta() == 0 &&
+        frame.mouse_wheel_remainder() == 0.0f,
+        "receiver transition did not clear mouse transients while preserving held buttons");
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.now_ms = 200;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, "mouse-stop:1:0") && !has(fake.events, "mouse-stop:1:1"),
+        "receiver transition did not cancel pending per-axis mouse stops");
+}
+
+void mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(3, 4, 10.0f, 20.0f));
+    fake.dispatcher.end_frame(fake.host);
+    require(!has(fake.events, "mouse-stop:1:0") && !has(fake.events, "mouse-stop:1:1"),
+        "mouse stopped in the same frame as movement");
+
+    fake.events.clear();
+    fake.now_ms = 124;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "mouse stopped before the exact 25ms deadline");
+
+    fake.now_ms = 125;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:0", "mouse-stop:1:1" }),
+        "both mouse axes did not stop independently at the exact 25ms deadline");
+
+    fake.events.clear();
+    fake.now_ms = 200;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(2, 3, 11.0f, 21.0f));
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.now_ms = 220;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(5, 0, 16.0f, 21.0f));
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.now_ms = 225;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:1" }),
+        "new X movement did not cancel only the old X deadline while Y stopped");
+
+    fake.events.clear();
+    fake.now_ms = 245;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({ "mouse-stop:1:0" }),
+        "renewed X movement did not stop at its replacement 25ms deadline");
+}
+
+void focus_loss_clears_mouse_state_and_cancels_pending_stops()
+{
+    FakeDispatch fake;
+    fake.now_ms = 300;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
+    fake.dispatcher.push(InputEvent::mouse_motion(4, 5, 12.0f, 22.0f));
+    fake.dispatcher.push(InputEvent::mouse_wheel(0.75f));
+    fake.dispatcher.end_frame(fake.host);
+
+    fake.events.clear();
+    fake.now_ms = 330;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::focus_lost());
+    fake.dispatcher.end_frame(fake.host);
+    InputFrame const& lost = fake.dispatcher.frame();
+    require(!lost.is_mouse_button_down(0) && lost.was_mouse_button_released(0) &&
+        lost.mouse_relative_x() == 0 && lost.mouse_relative_y() == 0 &&
+        lost.mouse_wheel_delta() == 0 && lost.mouse_wheel_remainder() == 0.0f,
+        "focus loss did not clear mouse buttons and transients");
+    require(has(fake.events, FakeDispatch::record("mouse-release", 1, 0)) &&
+        !has(fake.events, "mouse-stop:1:0") && !has(fake.events, "mouse-stop:1:1"),
+        "focus loss did not deliver the synthetic release or cancel pending stops");
+
+    fake.events.clear();
+    fake.now_ms = 400;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events.empty(), "focus-loss-cancelled mouse stops leaked into a later frame");
+}
 } // namespace
 
 int main()
@@ -522,5 +790,10 @@ int main()
     completions_follow_publication_and_releases_and_remain_fifo_when_nested_or_suppressed();
     reentrant_release_or_focus_loss_stops_remaining_stale_holds();
     text_delivery_is_exclusive_to_current_willing_receiver();
+    mouse_segment_publishes_final_state_before_fifo_callbacks();
+    mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button();
+    receiver_transition_clears_mouse_transients_and_pending_stops();
+    mouse_stop_uses_injected_clock_per_axis_and_movement_cancels_old_deadlines();
+    focus_loss_clears_mouse_state_and_cancels_pending_stops();
     return EXIT_SUCCESS;
 }

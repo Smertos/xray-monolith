@@ -536,6 +536,152 @@ void discarded_event_records_preserve_state_without_replaying_events()
         fail("a release after record discard did not match the retained held state");
 }
 
+void all_mouse_buttons_preserve_edges_and_held_state()
+{
+    InputSystem input;
+    std::vector<InputEvent> presses;
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+        presses.push_back(InputEvent::mouse_button_pressed(button));
+    input.advance_frame(presses);
+
+    InputFrame const& pressed = input.frame();
+    std::vector<MouseButton> expected_held;
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+    {
+        expected_held.push_back(button);
+        if (!pressed.is_mouse_button_down(button) ||
+            !pressed.was_mouse_button_pressed(button) ||
+            pressed.was_mouse_button_released(button))
+        {
+            fail("one of the eight mouse buttons lost its press/held state");
+        }
+    }
+    if (pressed.held_mouse_buttons() != expected_held)
+        fail("held mouse buttons did not use stable ascending button order");
+
+    std::vector<InputEvent> releases;
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+        releases.push_back(InputEvent::mouse_button_released(button));
+    input.advance_frame(releases);
+
+    InputFrame const& released = input.frame();
+    for (MouseButton button = 0; button < kMouseButtonCount; ++button)
+    {
+        if (released.is_mouse_button_down(button) ||
+            released.was_mouse_button_pressed(button) ||
+            !released.was_mouse_button_released(button))
+        {
+            fail("one of the eight mouse buttons lost its release state");
+        }
+    }
+    if (!released.held_mouse_buttons().empty())
+        fail("released mouse buttons remained held");
+}
+
+void mouse_motion_absolute_position_and_wheel_accumulate_and_reset_per_frame()
+{
+    InputSystem input;
+    input.advance_frame({
+        InputEvent::mouse_motion(3, -2, 100.5f, 200.25f),
+        InputEvent::mouse_motion(-1, 5, 110.0f, 220.0f),
+        InputEvent::mouse_wheel(0.75f),
+        InputEvent::mouse_wheel(0.50f),
+        InputEvent::mouse_wheel(-2.50f),
+    });
+
+    InputFrame const& accumulated = input.frame();
+    if (accumulated.mouse_relative_x() != 2 || accumulated.mouse_relative_y() != 3 ||
+        !accumulated.has_mouse_absolute_position() || accumulated.mouse_absolute_x() != 110.0f ||
+        accumulated.mouse_absolute_y() != 220.0f)
+    {
+        fail("mouse motion did not accumulate relative movement and retain the latest absolute position");
+    }
+    if (accumulated.mouse_wheel_delta() != -120 || accumulated.mouse_wheel_remainder() != -0.25f)
+        fail("fractional mouse wheel input did not accumulate into exact legacy wheel steps");
+
+    std::vector<InputEvent> const& events = accumulated.ordered_events();
+    if (events.size() != 5 || events[0].type != InputEventType::MouseMotion ||
+        events[1].type != InputEventType::MouseMotion ||
+        events[2].type != InputEventType::MouseWheel || events[2].legacy_mouse_wheel_delta != 120 ||
+        events[3].type != InputEventType::MouseWheel || events[3].legacy_mouse_wheel_delta != -120 ||
+        events[4].type != InputEventType::MouseWheel || events[4].legacy_mouse_wheel_delta != -120)
+    {
+        fail("mouse motion/wheel events lost FIFO order or exact legacy wheel deltas");
+    }
+
+    input.begin_frame();
+    InputFrame const& reset = input.frame();
+    if (reset.mouse_relative_x() != 0 || reset.mouse_relative_y() != 0 ||
+        reset.mouse_wheel_delta() != 0 || reset.mouse_wheel_remainder() != -0.25f ||
+        !reset.has_mouse_absolute_position() || reset.mouse_absolute_x() != 110.0f ||
+        reset.mouse_absolute_y() != 220.0f)
+    {
+        fail("frame start did not reset mouse deltas while preserving position and fractional wheel remainder");
+    }
+
+    input.apply_events({ InputEvent::mouse_wheel(-0.75f) });
+    if (input.frame().mouse_wheel_delta() != -120 || input.frame().mouse_wheel_remainder() != 0.0f)
+        fail("wheel remainder did not carry deterministically into the next frame");
+}
+
+void focus_loss_releases_mouse_buttons_clears_transients_and_gates_mouse_input()
+{
+    InputSystem input;
+    input.advance_frame({
+        InputEvent::mouse_button_pressed(7),
+        InputEvent::mouse_button_pressed(0),
+        InputEvent::mouse_motion(4, -6, 10.0f, 20.0f),
+        InputEvent::mouse_wheel(0.5f),
+    });
+    input.begin_frame();
+    input.apply_events({
+        InputEvent::focus_lost(),
+        InputEvent::mouse_button_pressed(3),
+        InputEvent::mouse_motion(9, 8, 30.0f, 40.0f),
+        InputEvent::mouse_wheel(1.0f),
+    });
+
+    InputFrame const& lost = input.frame();
+    if (lost.is_focused() || lost.is_mouse_button_down(0) || lost.is_mouse_button_down(7) ||
+        !lost.was_mouse_button_released(0) || !lost.was_mouse_button_released(7) ||
+        !lost.held_mouse_buttons().empty())
+    {
+        fail("focus loss did not synthesize and retain releases for held mouse buttons");
+    }
+    if (lost.mouse_relative_x() != 0 || lost.mouse_relative_y() != 0 ||
+        lost.mouse_wheel_delta() != 0 || lost.mouse_wheel_remainder() != 0.0f)
+    {
+        fail("focus loss did not clear mouse movement and wheel transients");
+    }
+    if (lost.ordered_events().size() != 2 ||
+        lost.ordered_events()[0].type != InputEventType::MouseButtonReleased ||
+        lost.ordered_events()[0].mouse_button != 0 ||
+        lost.ordered_events()[1].type != InputEventType::MouseButtonReleased ||
+        lost.ordered_events()[1].mouse_button != 7)
+    {
+        fail("focus loss did not synthesize mouse releases in stable button order");
+    }
+    if (lost.ignored_events().size() != 3 ||
+        lost.ignored_events()[0].type != InputEventType::MouseButtonPressed ||
+        lost.ignored_events()[1].type != InputEventType::MouseMotion ||
+        lost.ignored_events()[2].type != InputEventType::MouseWheel)
+    {
+        fail("unfocused mouse input was not gated and retained for diagnosis in FIFO order");
+    }
+
+    input.begin_frame();
+    input.apply_events({
+        InputEvent::focus_gained(),
+        InputEvent::mouse_button_pressed(3),
+        InputEvent::mouse_motion(1, 2, 31.0f, 42.0f),
+    });
+    if (!input.frame().is_focused() || !input.frame().is_mouse_button_down(3) ||
+        input.frame().mouse_relative_x() != 1 || input.frame().mouse_relative_y() != 2)
+    {
+        fail("focus gain did not resume mouse input at its stream marker");
+    }
+}
+
 void empty_composition_is_an_ordered_cancellation_not_a_commit()
 {
     InputSystem input;
@@ -625,6 +771,9 @@ int main()
     focus_markers_release_once_and_gate_events_until_regained();
     release_all_clears_keys_without_permanently_unfocusing_input();
     discarded_event_records_preserve_state_without_replaying_events();
+    all_mouse_buttons_preserve_edges_and_held_state();
+    mouse_motion_absolute_position_and_wheel_accumulate_and_reset_per_frame();
+    focus_loss_releases_mouse_buttons_clears_transients_and_gates_mouse_input();
     empty_composition_is_an_ordered_cancellation_not_a_commit();
     cp1251_conversion_accepts_complete_commits_atomically();
     cp1251_conversion_rejects_invalid_or_unrepresentable_commits_atomically();
