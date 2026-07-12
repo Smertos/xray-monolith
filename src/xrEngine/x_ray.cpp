@@ -316,9 +316,7 @@ PROTECT_API void InitConsole()
 
 PROTECT_API void InitInput()
 {
-	BOOL bCaptureInput = FALSE; // !strstr(Core.Params, "-i");
-
-	pInput = xr_new<CInput>(bCaptureInput);
+	pInput = xr_new<CInput>();
 }
 
 void destroyInput()

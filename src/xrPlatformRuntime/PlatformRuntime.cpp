@@ -106,11 +106,6 @@ CursorMode PlatformRuntime::requested_cursor_mode() const
     return m_requested_cursor_mode;
 }
 
-bool PlatformRuntime::set_mouse_capture(bool enabled)
-{
-    return m_backend && m_backend->set_mouse_capture(enabled);
-}
-
 bool PlatformRuntime::set_cursor_visible(bool visible)
 {
     return m_backend && m_backend->set_cursor_visible(visible);

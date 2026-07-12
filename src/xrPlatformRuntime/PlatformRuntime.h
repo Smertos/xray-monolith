@@ -159,8 +159,9 @@ public:
     bool set_text_input_enabled(bool enabled);
     bool set_cursor_mode(CursorMode mode);
     CursorMode requested_cursor_mode() const;
-    bool set_mouse_capture(bool enabled);
     bool set_cursor_visible(bool visible);
+    // Cursor positions are engine client pixels, independently of the
+    // backend's logical-window coordinate system.
     bool cursor_position(WindowPosition& position) const;
     bool warp_cursor(WindowPosition position);
     bool set_input_active(bool active);

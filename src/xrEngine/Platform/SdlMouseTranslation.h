@@ -25,6 +25,20 @@ inline std::int32_t mouse_coordinate(float value)
     return static_cast<std::int32_t>(value);
 }
 
+inline float engine_client_coordinate(float logical_coordinate, int logical_extent, int pixel_extent)
+{
+    if (logical_extent <= 0 || pixel_extent <= 0)
+        return logical_coordinate;
+    return logical_coordinate * static_cast<float>(pixel_extent) / static_cast<float>(logical_extent);
+}
+
+inline float sdl_window_coordinate(float engine_coordinate, int logical_extent, int pixel_extent)
+{
+    if (logical_extent <= 0 || pixel_extent <= 0)
+        return engine_coordinate;
+    return engine_coordinate * static_cast<float>(logical_extent) / static_cast<float>(pixel_extent);
+}
+
 inline std::optional<input::MouseButton> translate_sdl_mouse_button(std::uint8_t button)
 {
     switch (button)
@@ -53,10 +67,13 @@ inline std::optional<input::InputEvent> convert_sdl_mouse_button_event(SDL_Mouse
     return std::nullopt;
 }
 
-inline input::InputEvent convert_sdl_mouse_motion_event(SDL_MouseMotionEvent const& event)
+inline input::InputEvent convert_sdl_mouse_motion_event(
+    SDL_MouseMotionEvent const& event, int logical_width, int logical_height, int pixel_width, int pixel_height)
 {
     return input::InputEvent::mouse_motion(
-        mouse_coordinate(event.xrel), mouse_coordinate(event.yrel), event.x, event.y);
+        mouse_coordinate(event.xrel), mouse_coordinate(event.yrel),
+        engine_client_coordinate(event.x, logical_width, pixel_width),
+        engine_client_coordinate(event.y, logical_height, pixel_height));
 }
 
 inline std::optional<input::InputEvent> convert_sdl_mouse_wheel_event(SDL_MouseWheelEvent const& event)

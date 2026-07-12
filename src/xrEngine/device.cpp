@@ -710,8 +710,6 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 			clientWidth = event.window.observed.pixel_size.width;
 			clientHeight = event.window.observed.pixel_size.height;
 		}
-		if (b_is_Active)
-			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 		break;
 	case xray::platform::PlatformEventType::DisplayChanged:
 		InterlockedExchange(&g_monitor_list_dirty, 1);
@@ -950,13 +948,11 @@ void CRenderDevice::OnPlatformActivate(bool active)
 			if (Device.b_hide_cursor)
 			{
 				ShowPlatformCursor(false);
-				SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 				pInput->OnAppActivate();
 			}
 			else
 			{
 				ShowPlatformCursor(true);
-				SetCursorMode(xray::platform::CursorMode::Normal);
 				pInput->OnAppDeactivate();
 			}
 		}
@@ -978,7 +974,6 @@ void CRenderDevice::OnPlatformActivate(bool active)
             if (!editor())
 # endif // #ifdef INGAME_EDITOR
 			ShowPlatformCursor(false);
-			SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif // #ifndef DEDICATED_SERVER
 		}
 		else
@@ -986,7 +981,6 @@ void CRenderDevice::OnPlatformActivate(bool active)
 			app_inactive_time_start = TimerMM.GetElapsed_ms();
 			Device.seqAppDeactivate.Process(rp_AppDeactivate);
 			ShowPlatformCursor(true);
-			SetCursorMode(xray::platform::CursorMode::Normal);
 		}
 	}
 }

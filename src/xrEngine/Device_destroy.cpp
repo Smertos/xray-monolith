@@ -129,7 +129,6 @@ void CRenderDevice::Reset(bool precache)
 
 #ifndef DEDICATED_SERVER
 	ShowPlatformCursor(false);
-	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 
 	m_imgui.OnDeviceResetEnd();
@@ -205,7 +204,6 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 
 #ifndef DEDICATED_SERVER
 	ShowPlatformCursor(false);
-	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 #endif
 
 	m_imgui.OnDeviceResetEnd();

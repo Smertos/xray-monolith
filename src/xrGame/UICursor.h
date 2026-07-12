@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_base.h"
+#include "../xrPlatformRuntime/PlatformRuntime.h"
 class CUIStatic;
 
 class CUICursor : public pureRender,
@@ -10,6 +11,8 @@ class CUICursor : public pureRender,
 	Fvector2 vPos;
 	Fvector2 vPrevPos;
 	bool m_b_use_win_cursor;
+	xray::platform::CursorMode m_saved_cursor_mode;
+	bool m_has_saved_cursor_mode;
 	CUIStatic* m_static;
 	void InitInternal();
 public:
@@ -25,6 +28,6 @@ public:
 	virtual void OnScreenResolutionChanged();
 
 	bool IsVisible() { return bVisible; }
-	void Show() { bVisible = true; }
-	void Hide() { bVisible = false; }
+	void Show();
+	void Hide();
 };

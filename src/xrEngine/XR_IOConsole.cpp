@@ -2,7 +2,6 @@
 // modify 15.05.2008 sea
 
 #include "stdafx.h"
-#include "Platform/EnginePlatformMouse.h"
 #include "XR_IOConsole.h"
 #include "line_editor.h"
 
@@ -140,7 +139,8 @@ bool CConsole::is_mark(Console_mark type)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 CConsole::CConsole()
-	: m_hShader_back(NULL)
+	: m_hShader_back(NULL), m_saved_cursor_mode(xray::platform::CursorMode::Normal),
+	  m_has_saved_cursor_mode(false)
 {
 	m_editor = xr_new<text_editor::line_editor>((u32)CONSOLE_BUF_SIZE);
 	m_cmd_history_max = cmd_history_max;
@@ -156,8 +156,6 @@ void CConsole::Initialize()
 	pFont = NULL;
 	pFont2 = NULL;
 
-	m_mouse_pos.x = 0;
-	m_mouse_pos.y = 0;
 	m_last_cmd = NULL;
 
 	m_cmd_history.reserve(m_cmd_history_max + 2);
@@ -677,13 +675,9 @@ void CConsole::Show()
 		return;
 	}
 	bVisible = true;
-
-	xray::platform::WindowPosition cursor_position = {};
-	if (xray::platform::main_window_cursor_position(cursor_position))
-	{
-		m_mouse_pos.x = cursor_position.x;
-		m_mouse_pos.y = cursor_position.y;
-	}
+	m_saved_cursor_mode = Device.RequestedCursorMode();
+	m_has_saved_cursor_mode = true;
+	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 
 	ec().clear_states();
 	scroll_delta = 0;
@@ -713,12 +707,12 @@ void CConsole::Hide()
 	// if ( g_pGameLevel ||
 	// ( g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive() ))
 
-	if (pInput->get_exclusive_mode())
-	{
-		xray::platform::warp_main_window_cursor({m_mouse_pos.x, m_mouse_pos.y});
-	}
-
 	bVisible = false;
+	if (m_has_saved_cursor_mode)
+	{
+		Device.SetCursorMode(m_saved_cursor_mode);
+		m_has_saved_cursor_mode = false;
+	}
 	reset_selected_tip();
 	update_tips();
 

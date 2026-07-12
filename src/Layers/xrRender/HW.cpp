@@ -9,7 +9,6 @@
 #pragma warning(default:4995)
 #include "HW.h"
 #include "../../xrEngine/XR_IOConsole.h"
-#include "../../xrEngine/Platform/EnginePlatformMouse.h"
 
 #ifndef _EDITOR
 void fill_vid_mode_list(CHW* _hw);
@@ -675,9 +674,7 @@ void CHW::updateWindowProps(HWND m_hWnd)
 	if (!g_dedicated_server)
 	{
 		Device.ShowPlatformCursor(false);
-		xray::platform::activate_main_window();
 		Device.UpdateWindowClientBounds();
-		Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 	}
 #endif
 }

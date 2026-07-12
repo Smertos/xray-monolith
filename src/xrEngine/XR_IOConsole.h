@@ -6,6 +6,7 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/UIShader.h"
+#include "../xrPlatformRuntime/PlatformRuntime.h"
 
 //refs
 class ENGINE_API CGameFont;
@@ -113,7 +114,8 @@ protected:
 
 	FactoryPtr<IUIShader>* m_hShader_back;
 
-	POINT m_mouse_pos;
+	xray::platform::CursorMode m_saved_cursor_mode;
+	bool m_has_saved_cursor_mode;
 	bool m_disable_tips;
 
 private:

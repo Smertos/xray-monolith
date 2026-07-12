@@ -94,7 +94,7 @@ public:
 	BOOL iGetAsyncBtnState(int btn);
 	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
 
-	CInput(BOOL bExclusive = true, int deviceForInit = default_key);
+	CInput(int deviceForInit = default_key);
 	~CInput();
 
 	virtual void _BCL OnFrame(void);
@@ -114,8 +114,6 @@ public:
 	bool WantsTextInput() const;
 
 public:
-	void exclusive_mode(const bool& exclusive);
-	bool get_exclusive_mode();
 	bool get_dik_name(int dik, LPSTR dest, int dest_sz);
 
 	void feedback(u16 s1, u16 s2, float time);

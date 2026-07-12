@@ -1,6 +1,5 @@
 #include "StdAfx.h"
 #include "../xrInputContract/InputCodes.h"
-#include "../xrEngine/Platform/EnginePlatformMouse.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "entity_alive.h"
 #include "game_sv_single.h"
@@ -133,11 +132,6 @@ void CLevel::IR_OnMouseMove(int dx, int dy)
 		IInputReceiver* IR = smart_cast<IInputReceiver*>(smart_cast<CGameObject*>(CURRENT_ENTITY()));
 		if (IR) IR->IR_OnMouseMove(dx, dy);
 	}
-
-    xray::platform::warp_main_window_cursor({
-        static_cast<std::int32_t>(Device.clientWidth / 2),
-        static_cast<std::int32_t>(Device.clientHeight / 2),
-    });
 }
 
 // Обработка нажатия клавиш
@@ -688,6 +682,7 @@ void CLevel::IR_OnMouseStop(int /**axis/**/, int /**value/**/)
 void CLevel::IR_OnActivate()
 {
 	if (!pInput) return;
+	Device.SetCursorMode(xray::platform::CursorMode::Relative);
 	int i;
 	for (i = 0; i < CInput::COUNT_KB_BUTTONS; i++)
 	{

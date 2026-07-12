@@ -16,8 +16,6 @@ ENGINE_API Flags32 psMouseInvert = {FALSE};
 
 float stop_vibration_time = flt_max;
 
-static bool g_exclusive = false;
-
 xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks = {
 	&CInput::publish_keyboard_state_callback,
 	&CInput::dispatch_key_pressed_callback,
@@ -38,10 +36,9 @@ xray::input::InputDispatchCallbacks const CInput::s_keyboard_dispatch_callbacks 
 	&CInput::monotonic_time_ms_callback,
 };
 
-CInput::CInput(BOOL bExclusive, int deviceForInit)
+CInput::CInput(int deviceForInit)
 {
 	m_keyboard_dispatch_host = { this, &s_keyboard_dispatch_callbacks };
-	g_exclusive = !!bExclusive;
 
 	Log("Starting INPUT device...");
 	(void)deviceForInit;
@@ -434,16 +431,6 @@ IInputReceiver* CInput::CurrentIR()
 		return cbStack.back();
 	else
 		return NULL;
-}
-
-void CInput::exclusive_mode(const bool& exclusive)
-{
-	g_exclusive = exclusive;
-}
-
-bool CInput::get_exclusive_mode()
-{
-	return g_exclusive;
 }
 
 void CInput::feedback(u16 s1, u16 s2, float time)

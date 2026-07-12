@@ -171,6 +171,12 @@ void CMainMenu::ReadTextureInfo()
 extern ENGINE_API BOOL bShowPauseString;
 extern bool IsGameTypeSingle();
 
+namespace
+{
+xray::platform::CursorMode s_menu_saved_cursor_mode = xray::platform::CursorMode::Normal;
+bool s_menu_has_saved_cursor_mode = false;
+}
+
 #include "../../xrEngine/x_ray.h"
 
 void CMainMenu::Activate(bool bActivate)
@@ -208,6 +214,9 @@ void CMainMenu::Activate(bool bActivate)
 		if (b_is_single) m_Flags.set(flRestorePause, Device.Paused());
 
 		Console->Hide();
+		s_menu_saved_cursor_mode = Device.RequestedCursorMode();
+		s_menu_has_saved_cursor_mode = true;
+		Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 
 
 		if (b_is_single)
@@ -233,6 +242,11 @@ void CMainMenu::Activate(bool bActivate)
 	}
 	else
 	{
+		if (s_menu_has_saved_cursor_mode)
+		{
+			Device.SetCursorMode(s_menu_saved_cursor_mode);
+			s_menu_has_saved_cursor_mode = false;
+		}
 		m_deactivated_frame = Device.dwFrame;
 		m_Flags.set(flActive, FALSE);
 		m_Flags.set(flNeedChangeCapture, TRUE);
@@ -552,7 +566,6 @@ extern u32 g_screenmode;
 void CMainMenu::OnDeviceCreate()
 {
 	Device.UpdateWindowClientBounds();
-	Device.SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 }
 
 

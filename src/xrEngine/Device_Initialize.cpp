@@ -71,10 +71,12 @@ void CRenderDevice::initialize_editor()
 void CRenderDevice::SetCursorMode(xray::platform::CursorMode mode)
 {
 	if (m_platform)
-	{
 		m_platform->set_cursor_mode(mode);
-		m_platform->set_mouse_capture(mode != xray::platform::CursorMode::Normal);
-	}
+}
+
+xray::platform::CursorMode CRenderDevice::RequestedCursorMode() const
+{
+	return m_platform ? m_platform->requested_cursor_mode() : xray::platform::CursorMode::Normal;
 }
 
 void CRenderDevice::ShowPlatformCursor(bool visible)
