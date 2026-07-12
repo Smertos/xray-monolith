@@ -937,6 +937,9 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 void CRenderDevice::OnPlatformActivate(bool active)
 {
 	BOOL bActive = active ? TRUE : FALSE;
+	if (m_platform)
+		m_platform->set_input_active(active);
+
 	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
 	{
 		Device.b_is_Active = TRUE;
