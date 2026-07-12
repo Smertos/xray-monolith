@@ -87,6 +87,30 @@ target_link_libraries(xra137_identity
         xra137_identity_dependencies
 )
 
+add_library(xra137_json_sax STATIC
+    src/json_sax_parser.cpp
+)
+
+target_compile_features(xra137_json_sax PUBLIC cxx_std_17)
+set_target_properties(xra137_json_sax PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS OFF
+)
+
+target_include_directories(xra137_json_sax
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(xra137_json_sax
+    PUBLIC
+        xra137_identity
+        xra137_json_number_shadow
+    PRIVATE
+        xra137_identity_dependencies
+)
+
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../.." XRA137_REPOSITORY_ROOT)
 file(REAL_PATH "${XRA137_REPOSITORY_ROOT}/_build/xra137" XRA137_ALLOWED_BUILD_ROOT)
 file(REAL_PATH "${CMAKE_BINARY_DIR}" XRA137_BINARY_ROOT)
