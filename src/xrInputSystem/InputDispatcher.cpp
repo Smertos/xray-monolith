@@ -137,10 +137,12 @@ void InputDispatcher::dispatch_ordered_event(InputDispatchHost& host, InputEvent
         host.callbacks->dispatch_key_repeated(host.context, key);
         break;
     case InputEventType::MouseButtonPressed:
-        host.callbacks->dispatch_mouse_pressed(host.context, event.mouse_button);
+        if (host.callbacks->dispatch_mouse_pressed)
+            host.callbacks->dispatch_mouse_pressed(host.context, event.mouse_button);
         break;
     case InputEventType::MouseButtonReleased:
-        host.callbacks->dispatch_mouse_released(host.context, event.mouse_button);
+        if (host.callbacks->dispatch_mouse_released)
+            host.callbacks->dispatch_mouse_released(host.context, event.mouse_button);
         break;
     case InputEventType::MouseMotion:
     {
@@ -158,12 +160,13 @@ void InputDispatcher::dispatch_ordered_event(InputDispatchHost& host, InputEvent
             m_mouse_axis_stop_pending[1] = true;
             m_mouse_axis_last_motion_ms[1] = now;
         }
-        if (event.mouse_relative_x != 0 || event.mouse_relative_y != 0)
+        if ((event.mouse_relative_x != 0 || event.mouse_relative_y != 0) &&
+            host.callbacks->dispatch_mouse_moved)
             host.callbacks->dispatch_mouse_moved(host.context, event.mouse_relative_x, event.mouse_relative_y);
         break;
     }
     case InputEventType::MouseWheel:
-        if (event.legacy_mouse_wheel_delta != 0)
+        if (event.legacy_mouse_wheel_delta != 0 && host.callbacks->dispatch_mouse_wheel)
             host.callbacks->dispatch_mouse_wheel(host.context, event.legacy_mouse_wheel_delta);
         break;
     case InputEventType::TextCommitted:
@@ -199,20 +202,27 @@ void InputDispatcher::end_frame(InputDispatchHost& host)
         }
         for (MouseButton button = 0; button < kMouseButtonCount; ++button)
         {
-            if (m_frame_start_mouse_buttons[button] && m_input.frame().is_mouse_button_down(button))
+            if (m_frame_start_mouse_buttons[button] && m_input.frame().is_mouse_button_down(button) &&
+                host.callbacks->dispatch_mouse_held)
                 host.callbacks->dispatch_mouse_held(host.context, button);
         }
 
         if (m_mouse_axis_stop_pending[0] || m_mouse_axis_stop_pending[1])
         {
-            std::uint64_t const now = host.callbacks->monotonic_time_ms(host.context);
             for (std::size_t axis = 0; axis < m_mouse_axis_stop_pending.size(); ++axis)
             {
-                if (!m_mouse_axis_stop_pending[axis] || now - m_mouse_axis_last_motion_ms[axis] < 25)
+                // A stop callback may synchronously flush fresh motion on the
+                // other axis. Re-read its state and clock after every callback.
+                if (!m_mouse_axis_stop_pending[axis])
+                    continue;
+                std::uint64_t const now = host.callbacks->monotonic_time_ms(host.context);
+                std::uint64_t const last_motion = m_mouse_axis_last_motion_ms[axis];
+                if (now < last_motion || now - last_motion < 25)
                     continue;
                 m_mouse_axis_stop_pending[axis] = false;
-                host.callbacks->dispatch_mouse_stopped(
-                    host.context, axis == 0 ? MouseAxis::X : MouseAxis::Y);
+                if (host.callbacks->dispatch_mouse_stopped)
+                    host.callbacks->dispatch_mouse_stopped(
+                        host.context, axis == 0 ? MouseAxis::X : MouseAxis::Y);
             }
         }
     }
