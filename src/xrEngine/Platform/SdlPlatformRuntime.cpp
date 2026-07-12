@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SdlPlatformRuntime.h"
+#include "SdlCursorPolicy.h"
 #include "SdlKeyboardTranslation.h"
 #include "SdlMouseTranslation.h"
 
@@ -34,7 +35,7 @@ public:
     {
         if (m_window)
         {
-            m_input_active = false;
+            m_cursor_policy.set_input_active(false);
             apply_mouse_policy();
             SDL_DestroyWindow(m_window);
             m_window = nullptr;
@@ -89,6 +90,9 @@ public:
             return false;
         }
 
+        m_cursor_policy.initialize_focus(observed.focused);
+        apply_mouse_policy();
+
         return true;
     }
 
@@ -136,7 +140,7 @@ public:
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
-                m_focused = true;
+                m_cursor_policy.focus_gained();
                 apply_mouse_policy();
                 event.type = PlatformEventType::FocusGained;
                 event.changed_fields = detail::WindowObservationField::Focused;
@@ -144,8 +148,7 @@ public:
                 return true;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
-                m_focused = false;
-                m_input_active = false;
+                m_cursor_policy.focus_lost();
                 apply_mouse_policy();
                 event.type = PlatformEventType::FocusLost;
                 event.changed_fields = detail::WindowObservationField::Focused;
@@ -286,19 +289,19 @@ public:
 
     bool set_cursor_mode(CursorMode mode) override
     {
-        m_requested_cursor_mode = mode;
+        m_cursor_policy.request_mode(mode);
         return apply_mouse_policy();
     }
 
     bool set_mouse_capture(bool enabled) override
     {
-        m_requested_mouse_capture = enabled;
+        m_cursor_policy.request_capture(enabled);
         return apply_mouse_policy();
     }
 
     bool set_cursor_visible(bool visible) override
     {
-        m_requested_cursor_visible = visible;
+        m_cursor_policy.request_visibility(visible);
         return apply_mouse_policy();
     }
 
@@ -324,7 +327,7 @@ public:
 
     bool set_input_active(bool active) override
     {
-        m_input_active = active;
+        m_cursor_policy.set_input_active(active);
         return apply_mouse_policy();
     }
 
@@ -385,16 +388,12 @@ private:
         if (!m_window)
             return false;
 
-        bool const effective = m_focused && m_input_active;
-        bool const relative = effective && m_requested_cursor_mode == CursorMode::Relative;
-        bool const grabbed = effective && m_requested_cursor_mode != CursorMode::Normal;
-        bool const captured = effective && m_requested_mouse_capture;
-        bool const visible = effective ? m_requested_cursor_visible : true;
+        detail::SdlEffectiveCursorPolicy const policy = m_cursor_policy.effective();
 
-        bool success = SDL_SetWindowRelativeMouseMode(m_window, relative);
-        success = SDL_SetWindowMouseGrab(m_window, grabbed) && success;
-        success = SDL_CaptureMouse(captured) && success;
-        success = (visible && !relative ? SDL_ShowCursor() : SDL_HideCursor()) && success;
+        bool success = SDL_SetWindowRelativeMouseMode(m_window, policy.relative);
+        success = SDL_SetWindowMouseGrab(m_window, policy.grabbed) && success;
+        success = SDL_CaptureMouse(policy.captured) && success;
+        success = (policy.visible ? SDL_ShowCursor() : SDL_HideCursor()) && success;
         if (!success)
             Msg("! SDL mouse-policy change failed: %s", SDL_GetError());
         return success;
@@ -444,18 +443,13 @@ private:
             (flags & SDL_WINDOW_INPUT_FOCUS) != 0,
             (flags & SDL_WINDOW_MINIMIZED) != 0,
         };
-        m_focused = observed.focused;
         return true;
     }
 
 private:
     SDL_Window* m_window = nullptr;
     bool m_text_input_enabled = false;
-    mutable bool m_focused = false;
-    bool m_input_active = false;
-    CursorMode m_requested_cursor_mode = CursorMode::Normal;
-    bool m_requested_mouse_capture = false;
-    bool m_requested_cursor_visible = true;
+    detail::SdlCursorPolicy m_cursor_policy;
 };
 } // namespace
 
