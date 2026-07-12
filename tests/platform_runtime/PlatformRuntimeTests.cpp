@@ -501,6 +501,21 @@ void text_input_session_is_focus_gated_and_focus_loss_stops_it()
     runtime->drain_events(events);
     if (backend_view->text_input_requests != std::vector<bool>({ false, true, false }))
         fail("focus loss did not stop the active platform text-input session");
+
+    backend_view->queued_events.push_back({
+        PlatformEventType::FocusGained,
+        detail::WindowObservationField::Focused,
+        focused,
+    });
+    runtime->drain_events(events);
+    if (backend_view->text_input_requests != std::vector<bool>({ false, true, false }))
+        fail("focus gain restarted text input without explicit current authorization");
+
+    if (!runtime->set_text_input_enabled(true) ||
+        backend_view->text_input_requests != std::vector<bool>({ false, true, false, true }))
+    {
+        fail("explicit authorization after focus recovery did not restore text input");
+    }
 }
 
 void cursor_modes_delegate_exact_values_and_propagate_failures()

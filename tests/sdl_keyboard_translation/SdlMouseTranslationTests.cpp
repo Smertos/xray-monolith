@@ -12,6 +12,7 @@ using xray::input::InputEventType;
 using xray::platform::detail::convert_sdl_mouse_button_event;
 using xray::platform::detail::convert_sdl_mouse_motion_event;
 using xray::platform::detail::convert_sdl_mouse_wheel_event;
+using xray::platform::detail::sdl_window_coordinate;
 using xray::platform::detail::SdlCursorPolicy;
 using xray::platform::detail::SdlEffectiveCursorPolicy;
 using xray::platform::detail::translate_sdl_mouse_button;
@@ -93,10 +94,19 @@ void motion_converter_scales_absolute_axes_independently_and_preserves_raw_relat
 
     auto const converted = convert_sdl_mouse_motion_event(source, 640, 360, 960, 720);
     if (converted.type != InputEventType::MouseMotion ||
-        converted.mouse_relative_x != -3 || converted.mouse_relative_y != 4 ||
+        converted.mouse_relative_x != -3.75f || converted.mouse_relative_y != 4.875f ||
         converted.mouse_absolute_x != 184.875f || converted.mouse_absolute_y != -175.0f)
     {
         fail("SDL motion converter changed raw deltas or ignored nonuniform logical-to-pixel scaling");
+    }
+}
+
+void cursor_warp_coordinates_reverse_each_nonuniform_dpi_axis_independently()
+{
+    if (sdl_window_coordinate(321.0f, 640, 960) != 214.0f ||
+        sdl_window_coordinate(-45.0f, 360, 720) != -22.5f)
+    {
+        fail("SDL cursor warp policy did not reverse nonuniform engine-to-window scaling");
     }
 }
 
@@ -207,6 +217,7 @@ int main()
     all_supported_buttons_map_to_exact_legacy_receiver_indices();
     button_converter_distinguishes_down_up_invalid_button_and_event_type();
     motion_converter_scales_absolute_axes_independently_and_preserves_raw_relative_deltas();
+    cursor_warp_coordinates_reverse_each_nonuniform_dpi_axis_independently();
     wheel_converter_preserves_fractional_vertical_sign_and_ignores_horizontal_only();
     cursor_policy_applies_exact_normal_confined_and_relative_modes_without_capture_state();
     focus_loss_suspends_relative_mode_until_explicit_reactivation_without_losing_request();
