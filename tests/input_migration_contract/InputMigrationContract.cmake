@@ -128,6 +128,12 @@ forbid_source_regex(input_initialization
 if(NOT input_construction)
     message(FATAL_ERROR "Missing active source invariant: CInput is constructed without a native-window argument")
 endif()
+require_code_regex(engine_input
+    "is_legacy_async_keyboard_code[ 	]*\\([ 	]*dik[ 	]*\\)"
+    "CInput async keyboard lookup uses the bounds-checked compatibility classifier")
+require_code_regex(engine_input
+    "legacy_async_mouse_button_index[ 	]*\\([ 	]*dik[ 	]*\\)"
+    "CInput async mouse lookup uses the bounded compatibility classifier")
 
 # Gameplay consumes relative motion. Reintroducing even an SDL-backed recenter
 # in Level_input would duplicate relative-mode ownership and cause edge jumps.
@@ -135,6 +141,12 @@ read_source("xrGame/Level_input.cpp" level_input)
 forbid_source_regex(level_input
     "warp_main_window_cursor|ClientToScreen[ \t]*\\(|(^|[^A-Za-z0-9_:])(::)?SetCursorPos[ \t]*\\("
     "gameplay mouse recenter or warp")
+require_code_regex(level_input
+    "CurrentGameUI[ \t]*\\(\\)[ \t]*&&[ \t]*CurrentGameUI[ \t]*\\(\\)->IR_UIOnMouseMove"
+    "level loading guards UI mouse motion until the game UI exists")
+require_code_regex(level_input
+    "CurrentGameUI[ \t]*\\(\\)[ \t]*&&[ \t]*CurrentGameUI[ \t]*\\(\\)->IR_UIOnMouseWheel"
+    "level loading guards UI mouse wheel input until the game UI exists")
 
 # Representative positive ownership markers prevent this contract from being
 # satisfied by deleting input behavior along with DirectInput.
@@ -146,6 +158,18 @@ read_source("xrInputContract/InputCodes.h" input_codes)
 read_source("xrInputContract/InputEvent.h" input_event)
 read_source("xrInputSystem/InputSystem.cpp" input_system)
 
+require_code_regex(sdl_backend
+    "case[ \t]+SDL_EVENT_WINDOW_FOCUS_GAINED[ \t]*:[ \t\r\n]*if[ \t]*\\(!is_main_window_event\\(sdl_event\\.window\\.windowID\\)\\)[ \t]*break[ \t]*;"
+    "SDL focus gain is restricted to the main window")
+require_code_regex(sdl_backend
+    "case[ \t]+SDL_EVENT_WINDOW_FOCUS_LOST[ \t]*:[ \t\r\n]*if[ \t]*\\(!is_main_window_event\\(sdl_event\\.window\\.windowID\\)\\)[ \t]*break[ \t]*;"
+    "SDL focus loss is restricted to the main window")
+require_code_regex(sdl_backend
+    "case[ \t]+SDL_EVENT_TEXT_INPUT[ \t]*:[ \t\r\n]*if[ \t]*\\(!is_main_window_event\\(sdl_event\\.text\\.windowID\\)\\)[ \t]*break[ \t]*;"
+    "SDL committed text is restricted to the main window")
+require_code_regex(sdl_backend
+    "case[ \t]+SDL_EVENT_TEXT_EDITING[ \t]*:[ \t\r\n]*if[ \t]*\\(!is_main_window_event\\(sdl_event\\.edit\\.windowID\\)\\)[ \t]*break[ \t]*;"
+    "SDL text composition is restricted to the main window")
 require_code_regex(sdl_backend
     "(^|\n)[ \t]*case[ \t]+SDL_EVENT_MOUSE_BUTTON_DOWN[ \t]*:"
     "SDL backend actively handles mouse-button events")

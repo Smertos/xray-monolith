@@ -314,15 +314,11 @@ bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 
 BOOL CInput::iGetAsyncKeyState(int dik)
 {
-	if (dik < COUNT_KB_BUTTONS)
+	if (xray::input::is_legacy_async_keyboard_code(dik))
 		return !!KBState[dik];
-	else if (dik >= MOUSE_1 && dik <= MOUSE_8)
-	{
-		int mk = dik - MOUSE_1;
-		return iGetAsyncBtnState(mk);
-	}
-	else
-		return FALSE; //unknown key ???
+
+	int const mouse_button = xray::input::legacy_async_mouse_button_index(dik);
+	return mouse_button >= 0 ? iGetAsyncBtnState(mouse_button) : FALSE;
 }
 
 BOOL CInput::iGetAsyncBtnState(int btn)

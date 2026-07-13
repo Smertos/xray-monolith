@@ -681,6 +681,48 @@ void mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button()
     }), "reentrant release did not stop stale holds or emitted duplicate/out-of-order callbacks");
 }
 
+void held_mouse_button_receiver_transition_uses_holds_and_one_active_release()
+{
+    FakeDispatch fake;
+    fake.now_ms = 100;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_pressed(0));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({
+        "publish",
+        FakeDispatch::record("mouse-press", 1, 0),
+    }), "initial mouse press did not reach only the original receiver");
+
+    fake.events.clear();
+    fake.now_ms = 110;
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_motion(0.5f, -0.5f, 10.0f, 20.0f));
+    fake.dispatcher.push(InputEvent::mouse_wheel(1.5f));
+    fake.dispatcher.flush(fake.host);
+    fake.events.clear();
+    fake.current_receiver = 2;
+    fake.dispatcher.receiver_transition();
+    InputFrame const& transitioned = fake.dispatcher.frame();
+    require(transitioned.is_mouse_button_down(0) && transitioned.mouse_relative_x() == 0.0f &&
+        transitioned.mouse_relative_y() == 0.0f && transitioned.mouse_wheel_delta() == 0 &&
+        transitioned.mouse_wheel_remainder() == 0.0f,
+        "receiver transition changed held state or retained mouse transients");
+    fake.now_ms = 200;
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({
+        FakeDispatch::record("mouse-hold", 2, 0),
+    }), "new receiver got a fabricated press, missed its frame-start hold, or received a stale stop");
+
+    fake.events.clear();
+    fake.dispatcher.begin_frame(true);
+    fake.dispatcher.push(InputEvent::mouse_button_released(0));
+    fake.dispatcher.end_frame(fake.host);
+    require(fake.events == std::vector<std::string>({
+        "publish",
+        FakeDispatch::record("mouse-release", 2, 0),
+    }), "held mouse button did not release exactly once to the active receiver");
+}
+
 void receiver_transition_clears_mouse_transients_and_pending_stops()
 {
     FakeDispatch fake;
@@ -1005,6 +1047,7 @@ int main()
     text_delivery_is_exclusive_to_current_willing_receiver();
     mouse_segment_publishes_final_state_before_fifo_callbacks();
     mouse_hold_uses_frame_start_snapshot_and_revalidates_each_button();
+    held_mouse_button_receiver_transition_uses_holds_and_one_active_release();
     receiver_transition_clears_mouse_transients_and_pending_stops();
     fractional_mouse_motion_emits_only_whole_signed_legacy_deltas();
     fractional_mouse_remainders_clear_on_focus_release_and_receiver_transition();

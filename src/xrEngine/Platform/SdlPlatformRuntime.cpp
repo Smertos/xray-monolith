@@ -355,9 +355,10 @@ public:
         int pixel_height = 0;
         if (!query_window_extents(logical_width, logical_height, pixel_width, pixel_height))
             return false;
-        return SDL_WarpMouseInWindow(m_window,
+        SDL_WarpMouseInWindow(m_window,
             detail::sdl_window_coordinate(static_cast<float>(position.x), logical_width, pixel_width),
             detail::sdl_window_coordinate(static_cast<float>(position.y), logical_height, pixel_height));
+        return true;
     }
 
     bool set_input_active(bool active) override

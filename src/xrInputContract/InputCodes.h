@@ -314,6 +314,25 @@ inline constexpr int MOUSE_7 = xray::input::code::MouseButton7;
 inline constexpr int MOUSE_8 = xray::input::code::MouseButton8;
 #endif
 
+namespace xray
+{
+namespace input
+{
+inline constexpr int kLegacyKeyboardButtonCount = 256;
+
+constexpr bool is_legacy_async_keyboard_code(int code)
+{
+    return code >= 0 && code < kLegacyKeyboardButtonCount;
+}
+
+constexpr int legacy_async_mouse_button_index(int legacy_code)
+{
+    return legacy_code >= code::MouseButton1 && legacy_code <= code::MouseButton8 ?
+        legacy_code - code::MouseButton1 : -1;
+}
+} // namespace input
+} // namespace xray
+
 static_assert(xray::input::code::Key_ESCAPE == 0x01 &&
         xray::input::code::Key_F12 == 0x58 && xray::input::code::Key_APPS == 0xdd,
     "persisted keyboard codes must remain stable");

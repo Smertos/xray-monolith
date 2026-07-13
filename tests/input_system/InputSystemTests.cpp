@@ -1,5 +1,6 @@
 #include "xrInputSystem/InputSystem.h"
 #include "xrInputSystem/LegacyTextEncoding.h"
+#include "xrInputContract/InputCodes.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -14,6 +15,31 @@ using namespace xray::input;
 {
     std::cerr << message << '\n';
     std::exit(EXIT_FAILURE);
+}
+
+void legacy_async_key_codes_classify_keyboard_mouse_and_unknown_ranges()
+{
+    if (is_legacy_async_keyboard_code(-1) || !is_legacy_async_keyboard_code(0) ||
+        !is_legacy_async_keyboard_code(255) || is_legacy_async_keyboard_code(256))
+    {
+        fail("legacy async keyboard bounds accepted a negative or missed an endpoint");
+    }
+
+    if (legacy_async_mouse_button_index(256) != -1 ||
+        legacy_async_mouse_button_index(MOUSE_1 - 1) != -1)
+    {
+        fail("legacy async mouse classification admitted the keyboard/mouse gap");
+    }
+    for (int button = 0; button < 8; ++button)
+    {
+        if (legacy_async_mouse_button_index(MOUSE_1 + button) != button)
+            fail("legacy async mouse classification changed a button 1-8 identity");
+    }
+    if (legacy_async_mouse_button_index(MOUSE_8 + 1) != -1 ||
+        legacy_async_mouse_button_index(0x7fffffff) != -1)
+    {
+        fail("legacy async mouse classification admitted an oversized code");
+    }
 }
 
 void physical_key_press_preserves_legacy_identity_and_frame_edges()
@@ -507,6 +533,7 @@ void focus_markers_release_once_and_gate_events_until_regained()
         InputEvent::text_committed("unfocused"),
         InputEvent::focus_lost(),
         InputEvent::focus_gained(),
+        InputEvent::text_committed("regained"),
         InputEvent::key_pressed(PhysicalKey::D),
     });
 
@@ -516,12 +543,14 @@ void focus_markers_release_once_and_gate_events_until_regained()
     {
         fail("focus loss did not release all held keys");
     }
-    if (frame.ordered_events().size() != 3 ||
+    if (frame.ordered_events().size() != 4 ||
         frame.ordered_events()[0].key != PhysicalKey::A ||
         frame.ordered_events()[1].key != PhysicalKey::B ||
-        frame.ordered_events()[2].key != PhysicalKey::D)
+        frame.ordered_events()[2].type != InputEventType::TextCommitted ||
+        frame.ordered_events()[2].text != "regained" ||
+        frame.ordered_events()[3].key != PhysicalKey::D)
     {
-        fail("focus loss emitted duplicate releases or admitted an unfocused event");
+        fail("focus markers misrouted immediate text or changed release/input order");
     }
     if (frame.ignored_events().size() != 2 ||
         frame.ignored_events()[0].key != PhysicalKey::C ||
@@ -845,6 +874,7 @@ void cp1251_conversion_rejects_invalid_or_unrepresentable_commits_atomically()
 
 int main()
 {
+    legacy_async_key_codes_classify_keyboard_mouse_and_unknown_ranges();
     physical_key_press_preserves_legacy_identity_and_frame_edges();
     simultaneous_edges_keep_arrival_order_while_held_keys_use_legacy_order();
     repeated_key_is_observable_without_becoming_another_press_edge();

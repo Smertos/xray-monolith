@@ -498,18 +498,36 @@ void text_input_session_is_focus_gated_and_focus_loss_stops_it()
         detail::WindowObservationField::Focused,
         unfocused,
     });
+    detail::RawPlatformEvent text_after_loss = {};
+    text_after_loss.type = PlatformEventType::Input;
+    text_after_loss.input = xray::input::InputEvent::text_committed("after-loss");
+    backend_view->queued_events.push_back(text_after_loss);
     runtime->drain_events(events);
     if (backend_view->text_input_requests != std::vector<bool>({ false, true, false }))
         fail("focus loss did not stop the active platform text-input session");
+    if (events.size() != 2 || events[0].type != PlatformEventType::FocusLost ||
+        events[1].type != PlatformEventType::Input || events[1].input.text != "after-loss")
+    {
+        fail("focus loss reordered or dropped the immediately following backend text event");
+    }
 
     backend_view->queued_events.push_back({
         PlatformEventType::FocusGained,
         detail::WindowObservationField::Focused,
         focused,
     });
+    detail::RawPlatformEvent text_after_gain = {};
+    text_after_gain.type = PlatformEventType::Input;
+    text_after_gain.input = xray::input::InputEvent::text_committed("after-gain");
+    backend_view->queued_events.push_back(text_after_gain);
     runtime->drain_events(events);
     if (backend_view->text_input_requests != std::vector<bool>({ false, true, false }))
         fail("focus gain restarted text input without explicit current authorization");
+    if (events.size() != 2 || events[0].type != PlatformEventType::FocusGained ||
+        events[1].type != PlatformEventType::Input || events[1].input.text != "after-gain")
+    {
+        fail("focus gain reordered or dropped the immediately following backend text event");
+    }
 
     if (!runtime->set_text_input_enabled(true) ||
         backend_view->text_input_requests != std::vector<bool>({ false, true, false, true }))
