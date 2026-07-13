@@ -136,24 +136,3 @@ gate.
     file is the only archive that may be replaced for this workflow; no other
     archive or loose game-data override in the smoke root should be changed.
 
-## Task Orchestration
-
-For large or uncertain tasks, prefer generated OmegaCode workflows over keeping
-long-lived subagents active.
-
-The Sol/high root should:
-
-1. Define the goal, invariants, ownership boundaries, and validation contract.
-2. Generate a deterministic workflow composed of short-lived agents.
-3. Use Luna scouts to gather bounded evidence.
-4. Use Luna/max or Terra/high agents for isolated implementation experiments.
-5. Use fresh Terra/high or Sol/medium agents for adversarial review.
-6. Reduce results hierarchically rather than injecting every worker report into
-   one context.
-7. Serialize builds, archive operations, shader compilation, and runtime smoke.
-8. Use Sol/high only for architectural arbitration, workflow revision, and final
-   acceptance.
-
-Each agent call should answer one bounded question or produce one inspectable
-artifact. Prefer terminating the agent and starting a fresh successor over
-continuing a thread after its original responsibility is complete.
