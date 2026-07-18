@@ -1,0 +1,60 @@
+{
+  "schema": "xray-r5-embedded-spirv-provenance-v1",
+  "purpose": "Explicitly noncanonical sampled-opaque bootstrap world pipeline",
+  "scope": "XRA-266 bounded retained sampled-world block-in",
+  "canonical": false,
+  "source_language": "GLSL 450",
+  "source_paths": [
+    "bootstrap_noncanonical_sampled_opaque.vert",
+    "bootstrap_noncanonical_sampled_opaque.frag"
+  ],
+  "source_sha256": {
+    "bootstrap_noncanonical_sampled_opaque.vert": "7f72075b976665af8bf42b2ddcda91621f1788bf0dc177d1dececf5c5a2d7d02",
+    "bootstrap_noncanonical_sampled_opaque.frag": "78bc432d343d19f3404502663f569ea52dcefd17a264e8c598d7e961fb947ca8"
+  },
+  "entry_points": {
+    "vertex": "main",
+    "fragment": "main"
+  },
+  "shader_stages": [
+    "vertex",
+    "fragment"
+  ],
+  "interface_contract": "binding 0 stride 20; location 0 vec3 float offset 0; location 1 vec2 float offset 12; UV varying location 0; fragment output location 0",
+  "push_constant_contract": "vertex-only column-major mat4, offset 0, matrix stride 16, size 64",
+  "descriptor_contract": "set 0 binding 0 combined image sampler, fragment stage",
+  "target_api": "Vulkan 1.1",
+  "target_environment": "vulkan1.1",
+  "compiler_path": "/usr/bin/glslangValidator",
+  "compiler_commands": [
+    "/usr/bin/glslangValidator -V --target-env vulkan1.1 -S vert -e main -g0 -o <output.vert.spv> Shaders/bootstrap_noncanonical_sampled_opaque.vert",
+    "/usr/bin/glslangValidator -V --target-env vulkan1.1 -S frag -e main -g0 -o <output.frag.spv> Shaders/bootstrap_noncanonical_sampled_opaque.frag"
+  ],
+  "module_paths": [
+    "bootstrap_noncanonical_sampled_opaque.vert.spv",
+    "bootstrap_noncanonical_sampled_opaque.frag.spv"
+  ],
+  "module_sizes_bytes": {
+    "bootstrap_noncanonical_sampled_opaque.vert.spv": 984,
+    "bootstrap_noncanonical_sampled_opaque.frag.spv": 556
+  },
+  "module_sha256": {
+    "bootstrap_noncanonical_sampled_opaque.vert.spv": "2a7c799350299c5f9f153fcea08aa4946a6ca15e95b10234eacdf1cfeb2647a7",
+    "bootstrap_noncanonical_sampled_opaque.frag.spv": "16aa2ab259ebe795919a7526ac4d59927fff4b94f98f6f476dd99c8c7d150cae"
+  },
+  "include_paths": [
+    "bootstrap_noncanonical_sampled_opaque.vert.spv.inc",
+    "bootstrap_noncanonical_sampled_opaque.frag.spv.inc"
+  ],
+  "include_sha256": {
+    "bootstrap_noncanonical_sampled_opaque.vert.spv.inc": "57eda8a8344b9f49ab4d09956f7ccc0d6e8c8ee2557b2e2ccbee3acf646cf8ff",
+    "bootstrap_noncanonical_sampled_opaque.frag.spv.inc": "07ece0b977bdca8473cca6ba270d926974f3a7e26a9c3411fa552eb05e9c1ee8"
+  },
+  "include_generator": "Python standard-library struct unpack to hexadecimal uint32_t words",
+  "generated_utc": "2026-07-18T00:00:00Z",
+  "validation_result": "not run per XRA-266 source-only boundary",
+  "reviewer": "pending human review",
+  "exception_rationale": "bounded explicitly noncanonical dependency-free R5 bootstrap artifact",
+  "future_policy_boundary": "not canonical ShaderCorpus output; no R4 or game-content parity claim",
+  "fragment_artifact_repair": "Source-only SPIR-V word patch forces sampled output alpha to 1.0; no shader compiler or validator was invoked."
+}

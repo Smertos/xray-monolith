@@ -1,4 +1,7 @@
+#if defined(_MSC_VER) && !defined(XRAY_SDL_PLATFORM_RUNTIME_STANDALONE)
 #include "stdafx.h"
+#endif
+
 #include "SdlPlatformRuntime.h"
 #include "SdlCursorPolicy.h"
 #include "SdlKeyboardTranslation.h"
@@ -9,11 +12,17 @@
 #include <SDL3/SDL.h>
 #ifdef STATIC_RENDERER_R5
 #include "SdlVulkanBridge.h"
+#include "../../Layers/xrRenderPC_R5/R5VulkanCore.h"
 #include <SDL3/SDL_vulkan.h>
 #endif
 
+#include <array>
+#include <cstdarg>
+#include <cstdio>
 #include <limits>
+#include <memory>
 #include <utility>
+#include <vector>
 
 namespace xray
 {
@@ -22,6 +31,14 @@ namespace platform
 namespace
 {
 constexpr SDL_WindowFlags kBaseWindowFlags = SDL_WINDOW_HIDDEN;
+
+void log_error(char const* format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    SDL_LogMessageV(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_ERROR, format, arguments);
+    va_end(arguments);
+}
 
 bool fits_sdl_dimension(std::uint32_t value)
 {
@@ -49,13 +66,13 @@ public:
     {
         if (!fits_sdl_dimension(desc.width) || !fits_sdl_dimension(desc.height))
         {
-            Msg("! SDL window dimensions exceed the platform range");
+            log_error("! SDL window dimensions exceed the platform range");
             return false;
         }
 
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
         {
-            Msg("! SDL video init failed: %s", SDL_GetError());
+            log_error("! SDL video init failed: %s", SDL_GetError());
             return false;
         }
 
@@ -64,7 +81,7 @@ public:
             flags |= SDL_WINDOW_ALWAYS_ON_TOP;
 #ifdef STATIC_RENDERER_R5
         if (desc.graphics == WindowGraphicsCapability::Vulkan)
-            flags |= SDL_WINDOW_VULKAN;
+            flags |= SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
 #endif
 
         m_window = SDL_CreateWindow(
@@ -74,19 +91,19 @@ public:
             flags);
         if (!m_window)
         {
-            Msg("! SDL window creation failed: %s", SDL_GetError());
+            log_error("! SDL window creation failed: %s", SDL_GetError());
             return false;
         }
 
         if (!SDL_ShowWindow(m_window))
         {
-            Msg("! SDL window show failed: %s", SDL_GetError());
+            log_error("! SDL window show failed: %s", SDL_GetError());
             return false;
         }
 
         if (!query_window_state(observed))
         {
-            Msg("! SDL initial window-state query failed: %s", SDL_GetError());
+            log_error("! SDL initial window-state query failed: %s", SDL_GetError());
             return false;
         }
 
@@ -113,7 +130,7 @@ public:
             static_cast<int>(request.logical_size.height)) && success;
 
         if (!success)
-            Msg("! SDL window-state request failed: %s", SDL_GetError());
+            log_error("! SDL window-state request failed: %s", SDL_GetError());
 
         return success;
     }
@@ -250,7 +267,7 @@ public:
                     {
                         if (!m_reported_invalid_mouse_extents)
                         {
-                            Msg("! Dropping SDL mouse motion: window extents are unavailable");
+                            log_error("! Dropping SDL mouse motion: window extents are unavailable");
                             m_reported_invalid_mouse_extents = true;
                         }
                         break;
@@ -308,7 +325,7 @@ public:
         if (success)
             m_text_input_effective = enabled;
         else
-            Msg("! SDL text-input mode change failed: %s", SDL_GetError());
+            log_error("! SDL text-input mode change failed: %s", SDL_GetError());
         return success;
     }
 
@@ -387,7 +404,7 @@ public:
         char const* const* names = SDL_Vulkan_GetInstanceExtensions(&count);
         if (!names || count == 0)
         {
-            Msg("! R5 SDL Vulkan extension query failed: %s", SDL_GetError());
+            log_error("! R5 SDL Vulkan extension query failed: %s", SDL_GetError());
             return false;
         }
         extensions.assign(names, names + count);
@@ -399,7 +416,7 @@ public:
         surface = VK_NULL_HANDLE;
         if (!m_window || !SDL_Vulkan_CreateSurface(m_window, instance, nullptr, &surface))
         {
-            Msg("! R5 SDL Vulkan surface creation failed: %s", SDL_GetError());
+            log_error("! R5 SDL Vulkan surface creation failed: %s", SDL_GetError());
             return false;
         }
         return true;
@@ -424,7 +441,7 @@ private:
         success = SDL_SetWindowMouseGrab(m_window, policy.grabbed) && success;
         success = (policy.visible ? SDL_ShowCursor() : SDL_HideCursor()) && success;
         if (!success)
-            Msg("! SDL mouse-policy change failed: %s", SDL_GetError());
+            log_error("! SDL mouse-policy change failed: %s", SDL_GetError());
         return success;
     }
 
@@ -490,6 +507,82 @@ private:
     bool m_reported_invalid_mouse_extents = false;
     detail::SdlCursorPolicy m_cursor_policy;
 };
+
+#ifdef STATIC_RENDERER_R5
+class SdlR5VulkanSurfaceProvider final : public render::r5::VulkanSurfaceProvider
+{
+public:
+    explicit SdlR5VulkanSurfaceProvider(PlatformRuntime& runtime) noexcept : m_runtime(runtime) {}
+
+    bool required_instance_extensions(std::vector<char const*>& extensions) noexcept override
+    {
+        try
+        {
+            auto* backend = sdl_backend();
+            if (!backend)
+                return fail("PlatformRuntime is not backed by SDL");
+            if (!backend->r5_vulkan_instance_extensions(extensions))
+                return fail(SDL_GetError());
+            clear_error();
+            return true;
+        }
+        catch (...)
+        {
+            return fail("Host memory allocation failed while querying SDL Vulkan extensions");
+        }
+    }
+
+    bool create_surface(VkInstance instance, VkSurfaceKHR& surface) noexcept override
+    {
+        try
+        {
+            auto* backend = sdl_backend();
+            if (!backend)
+                return fail("PlatformRuntime is not backed by SDL");
+            if (!backend->r5_create_vulkan_surface(instance, surface))
+                return fail(SDL_GetError());
+            clear_error();
+            return true;
+        }
+        catch (...)
+        {
+            return fail("Unexpected failure while creating the SDL Vulkan surface");
+        }
+    }
+
+    void destroy_surface(VkInstance instance, VkSurfaceKHR surface) noexcept override
+    {
+        if (auto* backend = sdl_backend())
+            backend->r5_destroy_vulkan_surface(instance, surface);
+    }
+
+    char const* error_string() const noexcept override
+    {
+        return m_error[0] ? m_error.data() : "SDL Vulkan surface provider failed";
+    }
+
+private:
+    SdlPlatformRuntimeBackend* sdl_backend() const noexcept
+    {
+        return dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(m_runtime));
+    }
+
+    void clear_error() noexcept
+    {
+        m_error[0] = '\0';
+    }
+
+    bool fail(char const* message) noexcept
+    {
+        std::snprintf(m_error.data(), m_error.size(), "%s",
+            message && *message ? message : "SDL Vulkan operation failed");
+        return false;
+    }
+
+    PlatformRuntime& m_runtime;
+    std::array<char, 256> m_error = {};
+};
+#endif
 } // namespace
 
 std::unique_ptr<PlatformRuntime> create_sdl_platform_runtime()
@@ -504,23 +597,16 @@ void* win32_native_window_handle(PlatformRuntime& runtime)
 }
 
 #ifdef STATIC_RENDERER_R5
-bool r5_vulkan_instance_extensions(PlatformRuntime& runtime, std::vector<char const*>& extensions)
+std::unique_ptr<render::r5::VulkanSurfaceProvider> create_sdl_r5_vulkan_surface_provider(
+    PlatformRuntime& runtime)
 {
     auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
-    return backend && backend->r5_vulkan_instance_extensions(extensions);
-}
-
-bool r5_create_vulkan_surface(PlatformRuntime& runtime, VkInstance instance, VkSurfaceKHR& surface)
-{
-    auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
-    return backend && backend->r5_create_vulkan_surface(instance, surface);
-}
-
-void r5_destroy_vulkan_surface(PlatformRuntime& runtime, VkInstance instance, VkSurfaceKHR surface)
-{
-    auto* backend = dynamic_cast<SdlPlatformRuntimeBackend*>(&detail::PlatformRuntimeAccess::backend(runtime));
-    if (backend)
-        backend->r5_destroy_vulkan_surface(instance, surface);
+    if (!backend)
+    {
+        log_error("R5 Vulkan surface provider requires the SDL PlatformRuntime backend");
+        return {};
+    }
+    return std::make_unique<SdlR5VulkanSurfaceProvider>(runtime);
 }
 #endif
 } // namespace platform

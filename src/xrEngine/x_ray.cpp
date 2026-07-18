@@ -24,6 +24,8 @@
 #include "Text_Console.h"
 #include <process.h>
 #include <locale.h>
+#include <algorithm>
+#include <cmath>
 
 #include <discord/discord.h>
 #include "../xrCore/profiler.h"
@@ -632,6 +634,24 @@ void clearDiscordPresence()
 		discord_core->ActivityManager().ClearActivity([](discord::Result result) {});
 }
 
+#ifdef STATIC_RENDERER_R5
+static bool r5_loading_stage_drawn = false;
+
+static bool finish_r5_bootstrap_loading()
+{
+	if (!r5_loading_stage_drawn)
+	{
+		r5_loading_stage_drawn = true;
+		pApp->LoadStage();
+		return false;
+	}
+
+	pApp->LoadEnd();
+	pApp->destroy_loading_shaders();
+	return true;
+}
+#endif
+
 void Startup()
 {
 #ifndef DEDICATED_SERVER
@@ -695,12 +715,17 @@ void Startup()
 
 #ifndef STATIC_RENDERER_R5
 	LALib.OnCreate();
+#endif
 	pApp = xr_new<CApplication>();
+#ifndef STATIC_RENDERER_R5
 	g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 #else
-	Msg("* R5 Sketch: application, persistent world, spatial databases, UI/menu/level and renderer clients are bypassed");
+	r5_loading_stage_drawn = false;
+	pApp->LoadBegin();
+	g_loading_events.push_back(LOADING_EVENT(&finish_r5_bootstrap_loading));
+	Msg("* R5: bounded application loading and controlled render spatial admission are active; physics spatial, persistent world, menu, level and game clients remain bypassed");
 #endif
 
 	// Destroy LOGO
@@ -737,10 +762,10 @@ void Startup()
 	xr_delete(g_SpatialSpacePhysic);
 	xr_delete(g_SpatialSpace);
 	DEL_INSTANCE(g_pGamePersistent);
+#endif
 
 	xr_delete(pApp);
 	pApp = NULL;
-#endif
 
 	Engine.Event.Dump();
 
@@ -1442,6 +1467,16 @@ void _InitializeFont(CGameFont*& F, LPCSTR section, u32 flags)
 		F->SetInterval(pSettings->r_fvector2(section, "interval"));
 }
 
+float read_r5_loading_progress(const CApplication& application) noexcept
+{
+	if (application.max_load_stage <= 0)
+		return 0.0f;
+
+	const float progress = static_cast<float>(application.load_stage) /
+		static_cast<float>(application.max_load_stage);
+	return std::isfinite(progress) ? std::clamp(progress, 0.0f, 1.0f) : 0.0f;
+}
+
 CApplication::CApplication()
 {
 	ll_dwReference = 0;
@@ -1635,8 +1670,9 @@ void CApplication::LoadBegin()
 		//-AVO
 
 #ifndef DEDICATED_SERVER
+#ifndef STATIC_RENDERER_R5
 		_InitializeFont(pFontSystem, "ui_font_letterica18_russian", 0);
-
+#endif
 		m_pRender->LoadBegin();
 #endif
 		phase_timer.Start();
@@ -1706,11 +1742,17 @@ void CApplication::LoadStage()
 	phase_timer.Start();
 	Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 
+#ifdef STATIC_RENDERER_R5
+	// The bounded R5 idle path draws once after processing this loading event.
+	// Avoid a second Begin/End interval from inside LoadStage itself.
+	max_load_stage = 1;
+#else
 	if (g_pGamePersistent->GameType() == 1 && !xr_strcmp(g_pGamePersistent->m_game_params.m_alife, "alife"))
 		max_load_stage = 17;
 	else
 		max_load_stage = 14;
 	LoadDraw();
+#endif
 }
 
 void CApplication::LoadSwitch()
@@ -1723,6 +1765,9 @@ void CApplication::OnFrame()
 	PROF_EVENT();
 
 	Engine.Event.OnFrame();
+#ifdef STATIC_RENDERER_R5
+	return;
+#endif
 	g_SpatialSpace->update();
 	g_SpatialSpacePhysic->update();
 	if (g_pGameLevel)

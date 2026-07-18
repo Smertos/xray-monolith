@@ -31,6 +31,20 @@ function(xray_configure_options)
         message(FATAL_ERROR "XRAY_BUILD_VARIANT=linux-gcc requires XRAY_BUILD_NATIVE_LINUX=ON.")
     endif()
 
+    if(XRAY_BUILD_NATIVE_LINUX)
+        if(XRAY_BUILD_WINDOWS_DX11 OR XRAY_BUILD_MINGW OR XRAY_BUILD_MSVC)
+            message(FATAL_ERROR
+                "XRAY_BUILD_NATIVE_LINUX=ON cannot be combined with Windows, MinGW, or MSVC build options. "
+                "Use XRAY_BUILD_WINDOWS_DX11=OFF, XRAY_BUILD_MINGW=OFF, and XRAY_BUILD_MSVC=OFF.")
+        endif()
+
+        if(NOT XRAY_BUILD_VARIANT STREQUAL "r5-vulkan" AND NOT XRAY_BUILD_VARIANT STREQUAL "linux-gcc")
+            message(FATAL_ERROR
+                "Native Linux production rendering supports only XRAY_BUILD_VARIANT=r5-vulkan. "
+                "XRAY_BUILD_VARIANT=linux-gcc remains available as the neutral test scaffold.")
+        endif()
+    endif()
+
     if(XRAY_BUILD_MINGW AND NOT MINGW)
         message(FATAL_ERROR "XRAY_BUILD_MINGW=ON but CMake did not detect a MinGW compiler.")
     endif()
@@ -51,12 +65,16 @@ function(xray_configure_options)
         set(XRAY_COMPILER_FAMILY "${CMAKE_CXX_COMPILER_ID}" CACHE INTERNAL "Normalized compiler family.")
     endif()
 
-    if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+    if(XRAY_BUILD_NATIVE_LINUX)
+        if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+            set(XRAY_PLATFORM_FAMILY "linux-vulkan" CACHE INTERNAL "Normalized platform family.")
+        else()
+            set(XRAY_PLATFORM_FAMILY "linux-native" CACHE INTERNAL "Normalized platform family.")
+        endif()
+    elseif(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
         set(XRAY_PLATFORM_FAMILY "windows-vulkan" CACHE INTERNAL "Normalized platform family.")
     elseif(XRAY_BUILD_WINDOWS_DX11)
         set(XRAY_PLATFORM_FAMILY "windows-dx11" CACHE INTERNAL "Normalized platform family.")
-    elseif(XRAY_BUILD_NATIVE_LINUX)
-        set(XRAY_PLATFORM_FAMILY "linux-native" CACHE INTERNAL "Normalized platform family.")
     else()
         set(XRAY_PLATFORM_FAMILY "unknown" CACHE INTERNAL "Normalized platform family.")
     endif()
@@ -66,13 +84,28 @@ function(xray_configure_output_directories)
     set(XRAY_BUILD_ROOT "${CMAKE_SOURCE_DIR}/_build" CACHE PATH "xray-monolith build output root.")
     set(XRAY_GAME_DIR "${XRAY_BUILD_ROOT}/_game" CACHE PATH "xray-monolith game output root.")
     set(XRAY_GAME_BIN_DIR "${XRAY_GAME_DIR}/bin_dbg" CACHE PATH "xray-monolith executable output directory.")
-    set(XRAY_LIBRARY_DIR "${XRAY_BUILD_ROOT}/lib/${XRAY_BUILD_VARIANT}" CACHE PATH "xray-monolith import/static library output directory.")
-    set(XRAY_INTERMEDIATE_DIR "${XRAY_BUILD_ROOT}/intermediate/${XRAY_BUILD_VARIANT}" CACHE PATH "xray-monolith intermediate output directory.")
+
+    set(XRAY_OUTPUT_IDENTITY "${XRAY_PLATFORM_FAMILY}-${XRAY_COMPILER_FAMILY}")
+    set(_xray_legacy_library_dir "${XRAY_BUILD_ROOT}/lib/${XRAY_BUILD_VARIANT}")
+    set(_xray_legacy_intermediate_dir "${XRAY_BUILD_ROOT}/intermediate/${XRAY_BUILD_VARIANT}")
+    if(NOT DEFINED XRAY_LIBRARY_DIR OR XRAY_LIBRARY_DIR STREQUAL "${_xray_legacy_library_dir}")
+        set(XRAY_LIBRARY_DIR
+            "${_xray_legacy_library_dir}/${XRAY_OUTPUT_IDENTITY}"
+            CACHE PATH "xray-monolith import/static library output directory." FORCE)
+    endif()
+    if(NOT DEFINED XRAY_INTERMEDIATE_DIR OR XRAY_INTERMEDIATE_DIR STREQUAL "${_xray_legacy_intermediate_dir}")
+        set(XRAY_INTERMEDIATE_DIR
+            "${_xray_legacy_intermediate_dir}/${XRAY_OUTPUT_IDENTITY}"
+            CACHE PATH "xray-monolith intermediate output directory." FORCE)
+    endif()
+
     set(XRAY_SDK_DIR "${CMAKE_SOURCE_DIR}/sdk" CACHE PATH "xray-monolith SDK directory.")
     set(XRAY_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src" CACHE PATH "xray-monolith source directory.")
 
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${XRAY_GAME_BIN_DIR}" PARENT_SCOPE)
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${XRAY_BUILD_ROOT}/bin/${XRAY_BUILD_VARIANT}" PARENT_SCOPE)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY
+        "${XRAY_BUILD_ROOT}/bin/${XRAY_BUILD_VARIANT}/${XRAY_OUTPUT_IDENTITY}"
+        PARENT_SCOPE)
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${XRAY_LIBRARY_DIR}" PARENT_SCOPE)
 endfunction()
 

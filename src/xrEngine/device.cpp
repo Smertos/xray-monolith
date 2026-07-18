@@ -19,6 +19,9 @@
 #include "x_ray.h"
 #include "discord/discord.h"
 #include "Render.h"
+#ifdef STATIC_RENDERER_R5
+#include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
+#endif
 #include <chrono>
 
 // must be defined before include of FS_impl.h
@@ -86,6 +89,12 @@ BOOL CRenderDevice::Begin()
 	}
 
 	m_pRender->Begin();
+#ifdef STATIC_RENDERER_R5
+	auto* r5_render = dynamic_cast<R5RenderDeviceRender*>(m_pRender);
+	R_ASSERT2(r5_render, "STATIC_RENDERER_R5 requires the R5 render-device adapter");
+	if (!r5_render || !r5_render->recording_active())
+		return FALSE;
+#endif
 
 	FPU::m24r();
 	g_bRendering = TRUE;
@@ -408,12 +417,41 @@ void CRenderDevice::on_idle()
 	}
 
 #ifdef STATIC_RENDERER_R5
-	// XRA-79 Sketch keeps Device.Run and the platform pump, but has no game,
-	// resource, UI, menu, level, ImGui, or persistent renderer clients yet.
+	Engine.Event.OnFrame();
+	if (g_loading_events.size())
+	{
+		if (g_loading_events.front()())
+			g_loading_events.pop_front();
+		pApp->LoadDraw();
+		return;
+	}
+
+	if (!g_appLoaded)
+	{
+		pApp->LoadDraw();
+		return;
+	}
+
+	// R5 retains the bounded cube frame while menu, world, level, game, environment,
+	// ordinary frame clients, and seqRender remain excluded.
 	if (m_pRender->GetDeviceState() == IRenderDeviceRender::dsOK)
 	{
-		m_pRender->Begin();
-		m_pRender->End();
+		mView.build_camera_dir(vCameraPosition, vCameraDirection, vCameraTop);
+		mProject.build_projection(deg2rad(fFOV), fASPECT, VIEWPORT_NEAR, 1000.f);
+		mFullTransform.mul(mProject, mView);
+		mFullTransformHud.mul(mProjectHud, mView);
+		m_pRender->SetCacheXform(mView, mProject);
+		m_pRender->SetCacheXform_prev(mView_prev, mProject_prev);
+
+		if (Begin())
+		{
+			if (::Render)
+			{
+				::Render->Calculate();
+				::Render->Render();
+			}
+			End();
+		}
 	}
 	else
 	{
@@ -472,7 +510,7 @@ void CRenderDevice::on_idle()
 	mFullTransformHud.mul(mProjectHud, mView);
 	m_pRender->SetCacheXform(mView, mProject);
 
-	// Previous frame data -- 
+	// Previous frame data --
 	mView_prev = mView_saved;
 	mProject_prev = mProject_saved;
 	//mFullTransform_prev = mFullTransform_saved; // Unused?
@@ -621,13 +659,13 @@ bool CRenderDevice::RequestQuit()
 		return false;
 
 #ifdef STATIC_RENDERER_R5
-	// The Sketch intentionally has no CApplication event handler.
-	return CompleteQuit();
+	R_ASSERT2(pApp, "R5 quit routing requires the bounded CApplication owner");
+	Engine.Event.Defer("KERNEL:quit");
 #else
 	Engine.Event.Defer("KERNEL:disconnect");
 	Engine.Event.Defer("KERNEL:quit");
-	return true;
 #endif
+	return true;
 }
 
 bool CRenderDevice::CompleteQuit()

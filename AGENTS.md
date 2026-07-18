@@ -136,3 +136,13 @@ gate.
     file is the only archive that may be replaced for this workflow; no other
     archive or loose game-data override in the smoke root should be changed.
 
+
+## dynamic workflows
+
+* Use dynamic workflows proactively: for research, for planning, for implementation, for testing/review, etc.
+* Use biggger model `gpt-5.6-sol` for most tasks.
+  Usually `medium` effort is enough for serious tasks, but you can use `high` detailed reviews. `xhigh` is too verbose/slow, so don't use it.
+* Use smaller & faster model `gpt-5.6-luna` for simpler tasks, like exploring project. Best to use it with `high`/`xhigh` effort.
+* Parallelize tasks more. E.g. if you got 100 files to summarize, you can make an array of these files names and map them into agent() calls with prompt template.
+  Those agent() calls as array then passed to parallel().
+  The more you parallelize, the faster task will be done.

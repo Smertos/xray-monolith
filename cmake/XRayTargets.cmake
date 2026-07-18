@@ -62,6 +62,11 @@ function(xray_set_output_name_for_variant target)
 endfunction()
 
 function(xray_stage_runtime_dlls target)
+    cmake_parse_arguments(_stage "NO_AGGREGATE" "" "" ${ARGN})
+    if(_stage_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "xray_stage_runtime_dlls received unknown arguments: ${_stage_UNPARSED_ARGUMENTS}")
+    endif()
+
     if(NOT TARGET ${target})
         message(FATAL_ERROR "xray_stage_runtime_dlls target does not exist: ${target}")
     endif()
@@ -106,7 +111,7 @@ function(xray_stage_runtime_dlls target)
             VERBATIM
         )
 
-        if(NOT TARGET xray_stage_runtime_dlls)
+        if(NOT _stage_NO_AGGREGATE AND NOT TARGET xray_stage_runtime_dlls)
             add_custom_target(
                 xray_stage_runtime_dlls
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:${target}>"

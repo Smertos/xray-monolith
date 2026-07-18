@@ -4,7 +4,26 @@
 
 #include <memory>
 
-namespace xray { namespace platform { class PlatformRuntime; } }
+class IRender_Target;
+
+namespace xray
+{
+namespace platform { class PlatformRuntime; }
+namespace render::r5
+{
+struct IndexedDraw;
+struct GeometrySlice;
+struct MainPassCompatibility;
+struct SampledImageInfo;
+struct StaticMeshData;
+struct TextureImageDescription;
+struct MeshHandle;
+struct SampledOpaqueMaterialHandle;
+struct TextureHandle;
+struct WorldPipelineCompatibility;
+struct WorldPipelineHandle;
+}
+}
 
 class R5RenderDeviceRender final : public IRenderDeviceRender
 {
@@ -46,6 +65,37 @@ public:
     void SetCacheXform(Fmatrix&, Fmatrix&) override;
     void SetCacheXform_prev(Fmatrix&, Fmatrix&) override;
     void OnAssetsChanged() override;
+
+    xray::render::r5::MeshHandle create_static_mesh(const xray::render::r5::StaticMeshData& mesh) noexcept;
+    bool destroy_mesh(xray::render::r5::MeshHandle mesh) noexcept;
+    bool validate_geometry_slice(xray::render::r5::MeshHandle mesh,
+        const xray::render::r5::GeometrySlice& slice) const noexcept;
+    xray::render::r5::WorldPipelineHandle bootstrap_world_pipeline() const noexcept;
+    xray::render::r5::WorldPipelineHandle bootstrap_sampled_opaque_pipeline() const noexcept;
+    bool world_pipeline_compatibility(xray::render::r5::WorldPipelineHandle pipeline,
+        xray::render::r5::WorldPipelineCompatibility& compatibility) const noexcept;
+    xray::render::r5::MainPassCompatibility main_pass_compatibility() const noexcept;
+    xray::render::r5::TextureHandle create_sampled_image(
+        const xray::render::r5::TextureImageDescription& image) noexcept;
+    bool destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
+    bool sampled_image_info(xray::render::r5::TextureHandle texture,
+        xray::render::r5::SampledImageInfo& info) const noexcept;
+    xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
+        xray::render::r5::TextureHandle texture) noexcept;
+    bool destroy_sampled_opaque_material(
+        xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
+    bool retain_sampled_opaque_material(
+        xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
+    bool release_sampled_opaque_material(
+        xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
+    bool sampled_opaque_material_texture(xray::render::r5::SampledOpaqueMaterialHandle material,
+        xray::render::r5::TextureHandle& texture) const noexcept;
+    bool validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept;
+    bool record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept;
+    bool recording_active() const noexcept;
+    IRender_Target* render_target() noexcept;
+    u32 render_target_width() const noexcept;
+    u32 render_target_height() const noexcept;
 
 private:
     struct Impl;

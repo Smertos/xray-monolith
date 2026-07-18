@@ -1,0 +1,12 @@
+add_executable(xray_r5_vulkan_core_tests
+    R5VulkanCoreTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_vulkan_core_tests)
+target_link_libraries(xray_r5_vulkan_core_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_vulkan_core_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_vulkan_core COMMAND xray_r5_vulkan_core_tests)

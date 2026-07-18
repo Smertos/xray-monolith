@@ -10,4 +10,6 @@ xray_apply_target_defaults(imgui)
 target_include_directories(imgui
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
+    PRIVATE
+        "${XRAY_SDK_DIR}/include/dxsdk"
 )

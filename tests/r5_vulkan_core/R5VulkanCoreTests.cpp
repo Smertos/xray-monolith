@@ -1,0 +1,400 @@
+#include "R5VulkanCore.h"
+
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace
+{
+using namespace xray::render::r5;
+using namespace xray::render::r5::detail;
+
+[[noreturn]] void Fail(const std::string& message)
+{
+    std::cerr << message << '\n';
+    std::exit(EXIT_FAILURE);
+}
+
+void Require(bool condition, const std::string& message)
+{
+    if (!condition)
+        Fail(message);
+}
+
+CapabilityRejections Rejection(CapabilityRejection rejection)
+{
+    return static_cast<CapabilityRejections>(rejection);
+}
+
+CapabilityFacts SupportedCapability(const char* name = "supported")
+{
+    CapabilityFacts facts;
+    facts.api_version = VK_API_VERSION_1_1;
+    facts.device_type = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    facts.max_image_dimension_2d = 8192;
+    facts.swapchain_extension = true;
+    facts.swapchain_maintenance1_khr_extension = true;
+    facts.swapchain_maintenance1_khr_feature = true;
+    facts.graphics_queue = true;
+    facts.present_queue = true;
+    facts.unified_graphics_present_queue = true;
+    facts.surface_formats = true;
+    facts.present_modes = true;
+    facts.transfer_destination = true;
+    facts.device_name = name;
+    return facts;
+}
+
+void SurfaceMaintenanceDependencyChainSelectionIsDeterministic()
+{
+    SurfaceMaintenance1ExtensionFacts facts;
+    auto availability = surface_maintenance1_availability(facts);
+    Require(!availability.khr && !availability.ext,
+        "empty instance-extension set exposed a surface-maintenance chain");
+
+    facts.surface_maintenance1_khr = true;
+    facts.surface_maintenance1_ext = true;
+    availability = surface_maintenance1_availability(facts);
+    Require(!availability.khr && !availability.ext,
+        "surface maintenance1 was exposed without VK_KHR_get_surface_capabilities2");
+
+    facts.get_surface_capabilities2_khr = true;
+    availability = surface_maintenance1_availability(facts);
+    Require(availability.khr && availability.ext,
+        "both complete instance-side surface-maintenance chains were not preserved");
+
+    facts.surface_maintenance1_khr = false;
+    availability = surface_maintenance1_availability(facts);
+    Require(!availability.khr && availability.ext,
+        "complete EXT surface-maintenance compatibility chain was not preserved");
+
+    facts.surface_maintenance1_ext = false;
+    availability = surface_maintenance1_availability(facts);
+    Require(!availability.khr && !availability.ext,
+        "VK_KHR_get_surface_capabilities2 alone exposed a surface-maintenance chain");
+}
+
+void CapabilityContractRejectsEveryMissingRequirement()
+{
+    const CapabilityFacts supported = SupportedCapability();
+    Require(capability_rejections(supported) == 0, "complete XRAY_R5_V1 capability was rejected");
+    Require(capability_supported(supported), "complete XRAY_R5_V1 capability is not supported");
+
+    struct Case
+    {
+        const char* description;
+        CapabilityFacts facts;
+        CapabilityRejection expected;
+    };
+
+    std::vector<Case> cases;
+    {
+        auto facts = supported;
+        facts.api_version = VK_API_VERSION_1_0;
+        cases.push_back({"Vulkan 1.0", facts, CapabilityRejection::Vulkan11});
+    }
+    {
+        auto facts = supported;
+        facts.swapchain_extension = false;
+        cases.push_back({"missing swapchain extension", facts, CapabilityRejection::SwapchainExtension});
+    }
+    {
+        auto facts = supported;
+        facts.swapchain_maintenance1_khr_extension = false;
+        cases.push_back({"missing swapchain maintenance1 extension", facts,
+            CapabilityRejection::SwapchainMaintenance1Extension});
+    }
+    {
+        auto facts = supported;
+        facts.swapchain_maintenance1_khr_feature = false;
+        cases.push_back({"missing swapchain maintenance1 feature", facts,
+            CapabilityRejection::SwapchainMaintenance1Feature});
+    }
+    {
+        auto facts = supported;
+        facts.graphics_queue = false;
+        cases.push_back({"missing graphics queue", facts, CapabilityRejection::GraphicsQueue});
+    }
+    {
+        auto facts = supported;
+        facts.present_queue = false;
+        cases.push_back({"missing present queue", facts, CapabilityRejection::PresentQueue});
+    }
+    {
+        auto facts = supported;
+        facts.surface_formats = false;
+        cases.push_back({"missing surface formats", facts, CapabilityRejection::SurfaceFormats});
+    }
+    {
+        auto facts = supported;
+        facts.present_modes = false;
+        cases.push_back({"missing present modes", facts, CapabilityRejection::PresentModes});
+    }
+    {
+        auto facts = supported;
+        facts.transfer_destination = false;
+        cases.push_back({"missing transfer-destination usage", facts, CapabilityRejection::TransferDestination});
+    }
+
+    for (const Case& test : cases)
+    {
+        const CapabilityRejections actual = capability_rejections(test.facts);
+        Require(actual == Rejection(test.expected), std::string(test.description) + ": wrong rejection mask");
+        Require(!capability_supported(test.facts), std::string(test.description) + ": capability was accepted");
+    }
+
+    auto multiple = supported;
+    multiple.api_version = VK_API_VERSION_1_0;
+    multiple.swapchain_extension = false;
+    multiple.swapchain_maintenance1_khr_extension = false;
+    multiple.swapchain_maintenance1_khr_feature = false;
+    multiple.transfer_destination = false;
+    const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan11) |
+        Rejection(CapabilityRejection::SwapchainExtension) |
+        Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
+        Rejection(CapabilityRejection::TransferDestination);
+    Require(capability_rejections(multiple) == expected, "multiple XRAY_R5_V1 failures were not accumulated");
+
+    Require(choose_swapchain_maintenance1_flavor(supported) == SwapchainMaintenance1Flavor::Khr,
+        "KHR swapchain maintenance1 path was not selected");
+    auto ext_only = supported;
+    ext_only.swapchain_maintenance1_khr_extension = false;
+    ext_only.swapchain_maintenance1_khr_feature = false;
+    ext_only.swapchain_maintenance1_ext_extension = true;
+    ext_only.swapchain_maintenance1_ext_feature = true;
+    Require(capability_supported(ext_only),
+        "both instance chains with an EXT-only device did not preserve the EXT fallback");
+    Require(choose_swapchain_maintenance1_flavor(ext_only) == SwapchainMaintenance1Flavor::Ext,
+        "EXT swapchain maintenance1 compatibility path was not selected");
+
+    auto both = ext_only;
+    both.swapchain_maintenance1_khr_extension = true;
+    both.swapchain_maintenance1_khr_feature = true;
+    Require(choose_swapchain_maintenance1_flavor(both) == SwapchainMaintenance1Flavor::Khr,
+        "KHR swapchain maintenance1 path was not preferred when both device flavors were complete");
+
+    auto cross_matched = supported;
+    cross_matched.swapchain_maintenance1_khr_feature = false;
+    cross_matched.swapchain_maintenance1_ext_feature = true;
+    Require(choose_swapchain_maintenance1_flavor(cross_matched) == SwapchainMaintenance1Flavor::None,
+        "KHR extension was cross-matched with an EXT feature");
+    Require(!capability_supported(cross_matched),
+        "cross-matched swapchain maintenance1 extension and feature were accepted");
+
+    auto split_queues = supported;
+    split_queues.unified_graphics_present_queue = false;
+    Require(capability_supported(split_queues), "split graphics/present queues must remain supported");
+}
+
+void CapabilityRankingIsDeterministic()
+{
+    const CapabilityFacts baseline = SupportedCapability("baseline");
+    const CapabilityRank rank = rank_capabilities(baseline);
+    Require(rank.supported, "supported device rank lost support state");
+    Require(rank.device_type_score == 5, "discrete device rank score changed");
+    Require(rank.unified_queue_score == 1, "unified queue rank score changed");
+    Require(rank.api_version == baseline.api_version, "API version rank changed");
+    Require(rank.max_image_dimension_2d == baseline.max_image_dimension_2d, "image limit rank changed");
+
+    auto unsupported_discrete = baseline;
+    unsupported_discrete.swapchain_extension = false;
+    auto supported_cpu = baseline;
+    supported_cpu.device_type = VK_PHYSICAL_DEVICE_TYPE_CPU;
+    Require(better_capabilities(supported_cpu, unsupported_discrete),
+        "support must outrank a preferred device type");
+
+    auto integrated = baseline;
+    integrated.device_type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+    Require(better_capabilities(baseline, integrated), "discrete GPU must outrank integrated GPU");
+
+    auto split = baseline;
+    split.unified_graphics_present_queue = false;
+    Require(better_capabilities(baseline, split), "unified queue must outrank split queues");
+
+    auto older_api = baseline;
+    older_api.api_version = VK_API_VERSION_1_1;
+    auto newer_api = older_api;
+    newer_api.api_version = VK_API_VERSION_1_3;
+    Require(better_capabilities(newer_api, older_api), "newer Vulkan API must win an otherwise tied rank");
+
+    auto smaller_limit = baseline;
+    smaller_limit.max_image_dimension_2d = 4096;
+    Require(better_capabilities(baseline, smaller_limit), "larger image limit must win an otherwise tied rank");
+
+    auto lower_uuid = baseline;
+    auto higher_uuid = baseline;
+    lower_uuid.device_uuid.fill(0x10);
+    higher_uuid.device_uuid.fill(0x20);
+    Require(better_capabilities(lower_uuid, higher_uuid), "lexicographically lower UUID must break rank ties");
+
+    auto alpha_name = baseline;
+    auto beta_name = baseline;
+    alpha_name.device_name = "Alpha";
+    beta_name.device_name = "Beta";
+    Require(better_capabilities(alpha_name, beta_name), "lexicographically lower name must break UUID ties");
+    Require(!better_capabilities(alpha_name, alpha_name), "an identical capability must not outrank itself");
+
+    std::vector<CapabilityFacts> candidates = {unsupported_discrete, split, integrated, baseline};
+    Require(select_best_capability(candidates) == 3, "best supported capability index was not selected");
+
+    candidates = {unsupported_discrete};
+    Require(select_best_capability(candidates) == candidates.size(), "all-unsupported capability list selected a device");
+    candidates.clear();
+    Require(select_best_capability(candidates) == candidates.size(), "empty capability list selected a device");
+}
+
+VkSurfaceCapabilitiesKHR VariableExtentCapabilities()
+{
+    VkSurfaceCapabilitiesKHR capabilities = {};
+    capabilities.currentExtent = {
+        std::numeric_limits<std::uint32_t>::max(),
+        std::numeric_limits<std::uint32_t>::max(),
+    };
+    capabilities.minImageExtent = {320, 200};
+    capabilities.maxImageExtent = {1920, 1080};
+    return capabilities;
+}
+
+void ExtentSelectionHonorsSurfaceRules()
+{
+    auto capabilities = VariableExtentCapabilities();
+    VkExtent2D extent = choose_extent(capabilities, {1280, 720});
+    Require(extent.width == 1280 && extent.height == 720, "variable extent changed an in-range pixel size");
+
+    extent = choose_extent(capabilities, {1, 4096});
+    Require(extent.width == 320 && extent.height == 1080, "variable extent did not clamp each dimension");
+
+    capabilities.currentExtent = {800, 600};
+    extent = choose_extent(capabilities, {1280, 720});
+    Require(extent.width == 800 && extent.height == 600, "fixed surface extent did not override window pixels");
+}
+
+void SurfaceFormatAndPresentModeSelectionAreStable()
+{
+    const VkSurfaceFormatKHR empty = choose_surface_format({});
+    Require(empty.format == VK_FORMAT_UNDEFINED && empty.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+        "empty format fallback changed");
+
+    const VkSurfaceFormatKHR undefined = choose_surface_format({
+        {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT},
+    });
+    Require(undefined.format == VK_FORMAT_B8G8R8A8_UNORM &&
+            undefined.colorSpace == VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+        "single undefined format did not select BGRA8 UNORM while preserving color space");
+
+    const VkSurfaceFormatKHR first = {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    const VkSurfaceFormatKHR preferred = {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    const VkSurfaceFormatKHR selected = choose_surface_format({first, preferred});
+    Require(selected.format == preferred.format && selected.colorSpace == preferred.colorSpace,
+        "preferred BGRA8 sRGB surface format was not selected");
+
+    const VkSurfaceFormatKHR fallback = choose_surface_format({first,
+        {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT}});
+    Require(fallback.format == first.format && fallback.colorSpace == first.colorSpace,
+        "format fallback did not preserve the first advertised pair");
+
+    Require(choose_present_mode({VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_KHR}) ==
+            VK_PRESENT_MODE_FIFO_KHR,
+        "FIFO present mode was not preferred");
+    Require(choose_present_mode({VK_PRESENT_MODE_MAILBOX_KHR}) == VK_PRESENT_MODE_MAILBOX_KHR,
+        "single advertised present mode was not preserved");
+    Require(choose_present_mode({}) == VK_PRESENT_MODE_FIFO_KHR, "empty present-mode fallback is not FIFO");
+}
+
+void ImageCountAndCompositeAlphaSelectionRespectCapabilities()
+{
+    VkSurfaceCapabilitiesKHR capabilities = {};
+    capabilities.minImageCount = 2;
+    capabilities.maxImageCount = 0;
+    Require(choose_image_count(capabilities) == 3, "unbounded image count did not request min plus one");
+
+    capabilities.maxImageCount = 2;
+    Require(choose_image_count(capabilities) == 2, "image count exceeded the surface maximum");
+
+    capabilities.minImageCount = std::numeric_limits<std::uint32_t>::max();
+    capabilities.maxImageCount = 0;
+    Require(choose_image_count(capabilities) == capabilities.minImageCount,
+        "image-count overflow did not saturate to the surface minimum");
+
+    capabilities = {};
+    capabilities.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR |
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR |
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR |
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    Require(choose_composite_alpha(capabilities) == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        "opaque composite alpha was not preferred");
+
+    capabilities.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR |
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR |
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    Require(choose_composite_alpha(capabilities) == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        "pre-multiplied composite alpha priority changed");
+
+    capabilities.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR |
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+    Require(choose_composite_alpha(capabilities) == VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+        "post-multiplied composite alpha priority changed");
+
+    capabilities.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    Require(choose_composite_alpha(capabilities) == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+        "inherit composite alpha was not selected when it was the sole mode");
+
+    capabilities.supportedCompositeAlpha = 0;
+    Require(choose_composite_alpha(capabilities) == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        "empty composite-alpha fallback changed");
+}
+
+void SuspendedSurfaceAndResultClassificationsAreExplicit()
+{
+    Require(!surface_suspended({{1, 1}, false}), "nonzero visible surface was suspended");
+    Require(surface_suspended({{1, 1}, true}), "minimized surface was not suspended");
+    Require(surface_suspended({{0, 1}, false}), "zero-width surface was not suspended");
+    Require(surface_suspended({{1, 0}, false}), "zero-height surface was not suspended");
+    Require(surface_suspended({{0, 0}, false}), "zero-size surface was not suspended");
+
+    for (VkResult result : {VK_SUCCESS})
+    {
+        Require(classify_acquire_result(result) == ResultClass::Success, "acquire success was misclassified");
+        Require(classify_present_result(result) == ResultClass::Success, "present success was misclassified");
+    }
+    for (VkResult result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR})
+    {
+        Require(classify_acquire_result(result) == ResultClass::Recoverable,
+            "recoverable acquire result was misclassified");
+        Require(classify_present_result(result) == ResultClass::Recoverable,
+            "recoverable present result was misclassified");
+    }
+    for (VkResult result : {VK_NOT_READY, VK_TIMEOUT, VK_ERROR_SURFACE_LOST_KHR, VK_ERROR_DEVICE_LOST})
+    {
+        Require(classify_acquire_result(result) == ResultClass::Fatal, "fatal acquire result was misclassified");
+        Require(classify_present_result(result) == ResultClass::Fatal, "fatal present result was misclassified");
+    }
+
+    for (VkResult result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR,
+             VK_ERROR_SURFACE_LOST_KHR})
+    {
+        Require(present_result_enqueued(result), "guaranteed-enqueued present result lost its pending fence");
+    }
+    for (VkResult result : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+             VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN})
+    {
+        Require(!present_result_enqueued(result), "uncertain present result incorrectly claimed a pending fence");
+    }
+}
+} // namespace
+
+int main()
+{
+    SurfaceMaintenanceDependencyChainSelectionIsDeterministic();
+    CapabilityContractRejectsEveryMissingRequirement();
+    CapabilityRankingIsDeterministic();
+    ExtentSelectionHonorsSurfaceRules();
+    SurfaceFormatAndPresentModeSelectionAreStable();
+    ImageCountAndCompositeAlphaSelectionRespectCapabilities();
+    SuspendedSurfaceAndResultClassificationsAreExplicit();
+    return EXIT_SUCCESS;
+}

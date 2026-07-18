@@ -1,0 +1,57 @@
+{
+  "schema": "xray-r5-embedded-spirv-provenance-v1",
+  "purpose": "Descriptor-based pixel-space transformed-lit bootstrap UI pipeline",
+  "scope": "XRA-210 bootstrap sampled-image and dynamic UI substrate",
+  "source_language": "GLSL 450",
+  "source_paths": [
+    "Shaders/bootstrap_ui.vert",
+    "Shaders/bootstrap_ui.frag"
+  ],
+  "source_sha256": {
+    "Shaders/bootstrap_ui.vert": "17e11591610604bbf437c33cf5858cc21d71d61192ac323b0b41e8e8d2aa1456",
+    "Shaders/bootstrap_ui.frag": "45f1f9e6f0ae5682e73d9f669ab9ed8a244b722cf791255d2f6d51744d9708bf"
+  },
+  "entry_points": {
+    "vertex": "main",
+    "fragment": "main"
+  },
+  "shader_stages": [
+    "vertex",
+    "fragment"
+  ],
+  "interface_contract": "binding 0 stride 28; location 0 vec2 float offset 0; location 1 vec2 float offset 20; location 2 rgba8 unorm offset 16; pixel-space position converted to clip space",
+  "push_constant_contract": "vertex-only vec2 scale plus vec2 translate at offset 0, size 16 within shared 64-byte range",
+  "descriptor_contract": "set 0 binding 0 combined image sampler, fragment stage",
+  "target_api": "Vulkan 1.1",
+  "target_environment": "vulkan1.1",
+  "artifact_origin": "Copied byte-for-byte from the repository-bundled Optick WindowsVulkan uioverlay SPIR-V modules; source files are style-normalized semantic equivalents with explicit set 0.",
+  "origin_paths": [
+    "src/3rd party/optick-git/samples/WindowsVulkan/data/shaders/base/uioverlay.vert.spv",
+    "src/3rd party/optick-git/samples/WindowsVulkan/data/shaders/base/uioverlay.frag.spv"
+  ],
+  "module_paths": [
+    "Shaders/bootstrap_ui.vert.spv",
+    "Shaders/bootstrap_ui.frag.spv"
+  ],
+  "module_sizes_bytes": {
+    "Shaders/bootstrap_ui.vert.spv": 1252,
+    "Shaders/bootstrap_ui.frag.spv": 664
+  },
+  "module_sha256": {
+    "Shaders/bootstrap_ui.vert.spv": "2a9f8e2e9b7945861322d636d341aa1b9c3d72da7430582c5cba87113861e9d8",
+    "Shaders/bootstrap_ui.frag.spv": "d397ec4706ea48e1a1b27e95f89a12c8192f9f6820826af56edd1aba62ac4acd"
+  },
+  "include_paths": [
+    "Shaders/bootstrap_ui.vert.spv.inc",
+    "Shaders/bootstrap_ui.frag.spv.inc"
+  ],
+  "include_sha256": {
+    "Shaders/bootstrap_ui.vert.spv.inc": "df3f62179fe0d978f289c9c96715ea3bf0d3dc5d117f279b8fd9e5a792dab453",
+    "Shaders/bootstrap_ui.frag.spv.inc": "e713f2d8e8f1523c0ecd9c404ab9c255cd90351a659e3064108c5005f6daf187"
+  },
+  "include_generator": "Python standard-library struct unpack to hexadecimal uint32_t words",
+  "validation_result": "Deferred with the XRA-210 validation batch by explicit implementation-first instruction",
+  "reviewer": "pending human review",
+  "exception_rationale": "bounded dependency-free R5 bootstrap artifact",
+  "future_policy_boundary": "not canonical ShaderCorpus output; eventual production shaders remain governed by pinned HLSL/DXC policy"
+}

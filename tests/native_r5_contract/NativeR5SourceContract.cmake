@@ -1,0 +1,245 @@
+# Source-level native R5 boundaries complement the configure-time target-closure
+# checks in CMakeLists.txt. Only explicit first-party boundary files are scanned;
+# legacy R4 remains present elsewhere and is deliberately out of this closure.
+if(NOT DEFINED XRAY_REPOSITORY_ROOT)
+    message(FATAL_ERROR "XRAY_REPOSITORY_ROOT must name the repository root")
+endif()
+
+set(source_root "${XRAY_REPOSITORY_ROOT}/src")
+
+function(read_required relative_path output)
+    set(path "${source_root}/${relative_path}")
+    if(NOT EXISTS "${path}")
+        message(FATAL_ERROR "Native R5 contract source is missing: src/${relative_path}")
+    endif()
+    file(READ "${path}" contents)
+    set(${output} "${contents}" PARENT_SCOPE)
+endfunction()
+
+function(slice_between output source_variable start_marker end_marker description)
+    set(source "${${source_variable}}")
+    string(FIND "${source}" "${start_marker}" start_offset)
+    if(start_offset EQUAL -1)
+        message(FATAL_ERROR "Missing source section start: ${description}")
+    endif()
+    string(SUBSTRING "${source}" ${start_offset} -1 from_start)
+    string(FIND "${from_start}" "${end_marker}" end_offset)
+    if(end_offset EQUAL -1)
+        message(FATAL_ERROR "Missing source section end: ${description}")
+    endif()
+    string(SUBSTRING "${from_start}" 0 ${end_offset} section)
+    set(${output} "${section}" PARENT_SCOPE)
+endfunction()
+
+function(require_regex source_variable pattern description)
+    string(REGEX MATCH "${pattern}" matched "${${source_variable}}")
+    if(matched STREQUAL "")
+        message(FATAL_ERROR "Missing native R5 source invariant: ${description}")
+    endif()
+endfunction()
+
+function(forbid_regex source_variable pattern description)
+    string(REGEX MATCH "${pattern}" matched "${${source_variable}}")
+    if(NOT matched STREQUAL "")
+        message(FATAL_ERROR "Forbidden native R5 source invariant: ${description}: ${matched}")
+    endif()
+endfunction()
+
+function(require_exact_target_sources source_variable target_name target_kind)
+    if(target_kind STREQUAL "STATIC_LIBRARY")
+        set(declaration_start "add_library(${target_name}")
+    elseif(target_kind STREQUAL "EXECUTABLE")
+        set(declaration_start "add_executable(${target_name}")
+    else()
+        message(FATAL_ERROR "Unsupported native R5 target kind in source contract: ${target_kind}")
+    endif()
+
+    set(source "${${source_variable}}")
+    string(FIND "${source}" "${declaration_start}" declaration_offset)
+    if(declaration_offset EQUAL -1)
+        message(FATAL_ERROR "Missing native R5 target declaration: ${target_name}")
+    endif()
+    string(SUBSTRING "${source}" ${declaration_offset} -1 declaration_and_after)
+    string(FIND "${declaration_and_after}" ")" declaration_end)
+    if(declaration_end EQUAL -1)
+        message(FATAL_ERROR "Unterminated native R5 target declaration: ${target_name}")
+    endif()
+    string(LENGTH "${declaration_start}" declaration_start_length)
+    math(EXPR declaration_body_length "${declaration_end} - ${declaration_start_length}")
+    string(SUBSTRING "${declaration_and_after}" ${declaration_start_length}
+        ${declaration_body_length} declaration_body)
+    string(REGEX REPLACE "#[^\r\n]*" "" declaration_body "${declaration_body}")
+    string(REGEX REPLACE "[ \t\r\n]+" ";" actual_sources "${declaration_body}")
+    list(FILTER actual_sources EXCLUDE REGEX "^$")
+
+    if(target_kind STREQUAL "STATIC_LIBRARY")
+        list(POP_FRONT actual_sources declared_library_kind)
+        if(NOT declared_library_kind STREQUAL "STATIC")
+            message(FATAL_ERROR
+                "Native R5 target must remain an explicit static library: ${target_name}; got: ${declared_library_kind}")
+        endif()
+    endif()
+
+    set(expected_sources ${ARGN})
+    list(SORT actual_sources)
+    list(SORT expected_sources)
+    if(NOT "${actual_sources}" STREQUAL "${expected_sources}")
+        message(FATAL_ERROR
+            "Native R5 production source declaration changed on ${target_name}. "
+            "Expected: ${expected_sources}; actual: ${actual_sources}")
+    endif()
+endfunction()
+
+set(forbidden_win32_library_pattern
+    "(^|[^a-z0-9_])(-l)?(lib)?(advapi32|bcrypt|comctl32|comdlg32|crypt32|dbghelp|gdi32|imm32|kernel32|ntdll|ole32|oleaut32|psapi|rpcrt4|secur32|setupapi|shell32|shlwapi|user32|userenv|winmm|winspool|ws2_32)(\\.lib|\\.a)?([^a-z0-9_]|$)")
+set(forbidden_nvidia_library_pattern
+    "(^|[^a-z0-9_])(-l)?(lib)?(nvapi(64)?|nvml|nvcuda|nvidia([-_][a-z0-9_-]+)?)(\\.lib|\\.a|\\.so(\\.[0-9]+)*)?([^a-z0-9_]|$)")
+
+function(forbid_direct_native_dependencies source_variable target_name)
+    string(TOLOWER "${${source_variable}}" lower_source)
+    string(TOLOWER "${target_name}" lower_target_name)
+    foreach(dependency_pattern IN ITEMS
+        forbidden_win32_library_pattern
+        forbidden_nvidia_library_pattern
+    )
+        string(REGEX MATCH
+            "target_link_(libraries|options)\\([ \t\r\n]*${lower_target_name}[^)]*${${dependency_pattern}}"
+            matched "${lower_source}")
+        if(NOT matched STREQUAL "")
+            message(FATAL_ERROR
+                "Native R5 target directly declares a forbidden Win32/NVIDIA dependency on ${target_name}: ${matched}")
+        endif()
+    endforeach()
+endfunction()
+
+read_required("Layers/xrRenderPC_R5/CMakeLists.txt" r5_cmake)
+read_required("xrSdlPlatformRuntime/CMakeLists.txt" sdl_runtime_cmake)
+read_required("xrPlatformRuntime/CMakeLists.txt" platform_cmake)
+read_required("xrR5LinuxTracer/CMakeLists.txt" tracer_cmake)
+read_required("Layers/CMakeLists.txt" layers_cmake)
+read_required("Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
+read_required("Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("xrR5LinuxTracer/main.cpp" tracer_source)
+read_required("xrPlatformRuntime/PlatformRuntime.h" platform_header)
+read_required("xrPlatformRuntime/PlatformRuntimeBackend.h" platform_backend_header)
+read_required("xrPlatformRuntime/PlatformRuntime.cpp" platform_source)
+
+set(core_sources "${core_header}\n${core_source}")
+set(native_sources "${core_sources}\n${tracer_source}")
+set(platform_sources "${platform_header}\n${platform_backend_header}\n${platform_source}")
+
+# The core and tracer may consume Vulkan, but not R4, DirectX, engine/game
+# headers, or the engine-facing R5 render-device adapter.
+set(forbidden_native_include
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][^>\"\n]*(xrCore|xrEngine|xrGame|xrRenderPC_R4|R5RenderDeviceRender)[^>\"\n]*[>\"]")
+forbid_regex(native_sources "${forbidden_native_include}"
+    "core/tracer include of xrCore, xrEngine, xrGame, R4, or R5RenderDeviceRender")
+forbid_regex(native_sources
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][^>\"\n]*(d3d(9|10|11|12|compiler)[^/\"<>]*|dxgi[^/\"<>]*|d3dx[^/\"<>]*|dinput[^/\"<>]*|dsound[^/\"<>]*|xinput[^/\"<>]*|xaudio2[^/\"<>]*)\\.[Hh][>\"]"
+    "core/tracer DirectX header include")
+forbid_regex(native_sources
+    "(^|[^A-Za-z0-9_])(ID3D[A-Za-z0-9_]*|D3D(9|10|11|12)_[A-Za-z0-9_]*|DXGI_[A-Za-z0-9_]*|D3DX[A-Za-z0-9_]*|IDirectInput[A-Za-z0-9_]*|IXAudio2[A-Za-z0-9_]*)([^A-Za-z0-9_]|$)"
+    "core/tracer DirectX symbol")
+forbid_regex(native_sources
+    "(^|[^A-Za-z0-9_])(R5RenderDeviceRender|R4RenderDeviceRender|xrRender_R4)([^A-Za-z0-9_]|$)"
+    "native source use of an engine adapter or R4 target identity")
+forbid_regex(core_sources
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"](windows|windef|winbase|winuser)\\.[Hh][>\"]|(^|[^A-Za-z0-9_])(HWND|HINSTANCE|HMODULE|HMONITOR|HANDLE|BOOL|LPCSTR|WPARAM|LPARAM)([^A-Za-z0-9_]|$)"
+    "Win32 header or type in R5VulkanCore")
+forbid_regex(core_sources
+    "(^|[^A-Za-z0-9_])(vendorID|0x10[Dd][Ee])([^A-Za-z0-9_]|$)"
+    "vendor-specific device-selection branch in R5VulkanCore")
+require_regex(core_header
+    "VK_HEADER_VERSION[ 	]*<[ 	]*321[ 	\r\n]+#[ 	]*error[ 	]+\"XRAY R5 requires Vulkan headers 1\\.4\\.321 or newer\""
+    "Vulkan-Headers 1.4.321 compatibility floor and diagnostic")
+
+# SDL is owned by the platform adapter. The reusable Vulkan core must remain
+# surface-provider based and contain no SDL include or identifier.
+forbid_regex(core_sources
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][^>\"\n]*SDL(3)?[/_][^>\"\n]*[>\"]"
+    "SDL header include in R5VulkanCore")
+forbid_regex(core_sources
+    "(^|[^A-Za-z0-9_])SDL_[A-Za-z0-9_]+([^A-Za-z0-9_]|$)"
+    "SDL symbol in R5VulkanCore")
+
+# The neutral runtime may expose a renderer-neutral Vulkan capability enum, but
+# it must not expose Vulkan headers, handles, functions, constants, or PFN types.
+forbid_regex(platform_sources
+    "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][^>\"\n]*vulkan(/vulkan)?\\.[Hh][>\"]"
+    "Vulkan header include in xrPlatformRuntime")
+forbid_regex(platform_sources
+    "(^|[^A-Za-z0-9_])(Vk[A-Z][A-Za-z0-9_]*|PFN_vk[A-Za-z0-9_]*|vk[A-Z][A-Za-z0-9_]*|VK_[A-Z0-9_]+)([^A-Za-z0-9_]|$)"
+    "Vulkan symbol in xrPlatformRuntime")
+
+# Inspect only the reusable core target section in the renderer CMake. The
+# native executable owns a separate, explicit target file.
+slice_between(core_target r5_cmake
+    "add_library(xrRenderPC_R5Core" "if(" "R5 core target")
+
+require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
+    R5VulkanCore.cpp
+    R5VulkanCore.h
+)
+require_exact_target_sources(sdl_runtime_cmake xrSdlPlatformRuntime STATIC_LIBRARY
+    ../xrEngine/Platform/SdlCursorPolicy.h
+    ../xrEngine/Platform/SdlKeyboardTranslation.cpp
+    ../xrEngine/Platform/SdlKeyboardTranslation.h
+    ../xrEngine/Platform/SdlMouseTranslation.h
+    ../xrEngine/Platform/SdlPlatformRuntime.cpp
+    ../xrEngine/Platform/SdlPlatformRuntime.h
+    ../xrEngine/Platform/SdlVulkanBridge.h
+)
+require_exact_target_sources(platform_cmake xrPlatformRuntime STATIC_LIBRARY
+    PlatformRuntime.cpp
+    PlatformRuntime.h
+    PlatformRuntimeBackend.h
+)
+require_exact_target_sources(tracer_cmake xray_r5_linux_tracer EXECUTABLE
+    main.cpp
+)
+
+forbid_direct_native_dependencies(r5_cmake xrRenderPC_R5Core)
+forbid_direct_native_dependencies(sdl_runtime_cmake xrSdlPlatformRuntime)
+forbid_direct_native_dependencies(platform_cmake xrPlatformRuntime)
+forbid_direct_native_dependencies(tracer_cmake xray_r5_linux_tracer)
+
+require_regex(core_target
+    "add_library\\([ \t\r\n]*xrRenderPC_R5Core[ \t\r\n]+STATIC"
+    "xrRenderPC_R5Core is a static library")
+require_regex(tracer_cmake
+    "add_executable\\([ \t\r\n]*xray_r5_linux_tracer([ \t\r\n]|\\))"
+    "native R5 tracer executable exists")
+require_regex(tracer_cmake
+    "target_link_libraries\\([ \t\r\n]*xray_r5_linux_tracer[^)]*xrRenderPC_R5Core[^)]*xrSdlPlatformRuntime"
+    "native tracer links the reusable core and SDL platform adapter")
+
+set(forbidden_target_dependency
+    "(^|[^A-Za-z0-9_])(xrRender_R4|xrRenderPC_R4|xrCore|xrEngine|xrGame|xray_import_d3d10|xray_import_d3d11|xray_import_d3dcompiler|xray_import_dxgi|xray_import_dxguid|d3d10|d3d11|d3d12|d3dcompiler(_46|_47)?|dxgi|dxguid)([^A-Za-z0-9_]|$)")
+forbid_regex(core_target "${forbidden_target_dependency}" "forbidden core target dependency")
+forbid_regex(tracer_cmake "${forbidden_target_dependency}" "forbidden native tracer dependency")
+forbid_regex(core_target "(^|[/\"])dxsdk([/\"]|$)" "DXSDK include path in the R5 core target")
+forbid_regex(tracer_cmake "(^|[/\"])dxsdk([/\"]|$)" "DXSDK include path in the native tracer target")
+forbid_regex(tracer_cmake
+    "(^|[^A-Za-z0-9_])R5RenderDeviceRender(\\.(cpp|h))?([^A-Za-z0-9_]|$)"
+    "R5RenderDeviceRender in the native target")
+forbid_regex(tracer_cmake
+    "add_executable\\([ \t\r\n]*xray_r5_linux_tracer[ \t\r\n]+WIN32([^A-Za-z0-9_]|$)|WIN32_EXECUTABLE[ \t\r\n]+(ON|TRUE|1)"
+    "PE/Win32 native tracer target shape")
+
+# The SDL adapter can remain physically under xrEngine/Platform during this
+# bounded slice, but its target must not depend on the engine/game libraries or
+# add their broad include roots to compile the native closure.
+forbid_regex(sdl_runtime_cmake
+    "target_link_libraries\\([ \t\r\n]*xrSdlPlatformRuntime[^)]*(^|[^A-Za-z0-9_])(xrCore|xrEngine|xrGame|xrRender_R4)([^A-Za-z0-9_]|$)"
+    "engine/game/R4 link edge on xrSdlPlatformRuntime")
+forbid_regex(sdl_runtime_cmake
+    "target_include_directories\\([ \t\r\n]*xrSdlPlatformRuntime[^)]*\\$\\{XRAY_SOURCE_DIR\\}/(xrCore|xrEngine|xrGame)([ \t\r\n\"]|$)"
+    "broad engine/game include root on xrSdlPlatformRuntime")
+
+# Preserved R4 remains selected only outside the r5-vulkan branch; this positive
+# marker prevents the native contract from being satisfied by deleting R4.
+require_regex(layers_cmake
+    "if\\(XRAY_BUILD_VARIANT STREQUAL \"r5-vulkan\"\\)[ \t\r\n]*add_subdirectory\\(xrRenderPC_R5\\)[ \t\r\n]*elseif\\(XRAY_BUILD_WINDOWS_DX11\\)[ \t\r\n]*add_subdirectory\\(xrRenderPC_R4\\)"
+    "R4 remains available for Windows DX11 while R5 is selected separately")
+
+message(STATUS "Native R5 source contract passed")

@@ -1,0 +1,83 @@
+{
+  "schema": "xray-r5-embedded-spirv-provenance-v1",
+  "purpose": "Descriptor-free position-color bootstrap graphics pipeline",
+  "scope": "Approved shared R5 indexed-draw substrate",
+  "source_language": "GLSL 450",
+  "source_paths": [
+    "Shaders/bootstrap_position_color.vert",
+    "Shaders/bootstrap_position_color.frag"
+  ],
+  "source_sha256": {
+    "Shaders/bootstrap_position_color.vert": "72fe15fd6b9d0b6a8b81c870000162dc2d92e5854a2269a3e6fd3c895137923a",
+    "Shaders/bootstrap_position_color.frag": "2895530d30ad86270a5131f97e8aeccb98f15665ab0e77a0a5046a61711aad36"
+  },
+  "entry_points": { "vertex": "main", "fragment": "main" },
+  "shader_stages": ["vertex", "fragment"],
+  "interface_contract": "binding 0 stride 16; location 0 vec3 float offset 0; location 1 rgba8 unorm offset 12; color varying location 0; fragment output location 0",
+  "push_constant_contract": "vertex-only column-major mat4, offset 0, matrix stride 16, size 64",
+  "descriptor_contract": "no descriptors",
+  "target_api": "Vulkan 1.1",
+  "target_environment": "vulkan1.1",
+  "target_spirv_version": "1.3",
+  "compiler_path": "/usr/bin/glslangValidator",
+  "compiler_version_output": "Glslang Version: 11:16.2.0; SPIR-V Generator Version 11",
+  "compiler_executable_sha256": "22c7d93cd5502abfa73a001cfc41367d747496b2dace08e1fbc151a9cecd1679",
+  "compiler_commands": [
+    "/usr/bin/glslangValidator -V --target-env vulkan1.1 -S vert -e main -g0 -o <output.vert.spv> Shaders/bootstrap_position_color.vert",
+    "/usr/bin/glslangValidator -V --target-env vulkan1.1 -S frag -e main -g0 -o <output.frag.spv> Shaders/bootstrap_position_color.frag"
+  ],
+  "validator_path": "/usr/bin/spirv-val",
+  "validator_version_output": "SPIRV-Tools v2026.1 v2026.1-0-gfbe4f3ad9",
+  "validator_executable_sha256": "17ab602d9b7f7f5976ffdd0e6c6d18d71a06cfa6a1c6f2b99eb0652d054566",
+  "validator_commands": [
+    "/usr/bin/spirv-val --target-env vulkan1.1 <vertex module>",
+    "/usr/bin/spirv-val --target-env vulkan1.1 <fragment module>"
+  ],
+  "disassembler_path": "/usr/bin/spirv-dis",
+  "disassembler_version_output": "SPIRV-Tools v2026.1 v2026.1-0-gfbe4f3ad9",
+  "disassembler_executable_sha256": "614a542dbc5c20ff0aafa9d5dfe7933168bbf79fba34f8749341d0291107a7fd",
+  "disassembler_commands": [
+    "/usr/bin/spirv-dis --raw-id <vertex module> -o <vertex disassembly>",
+    "/usr/bin/spirv-dis --raw-id <fragment module> -o <fragment disassembly>"
+  ],
+  "include_generator": "Python standard-library struct unpack to hexadecimal uint32_t words",
+  "include_generator_version": "Python 3.14.4",
+  "include_generator_executable_sha256": "0874add71fc9f3249363c4361e4a55265eb2cfe3cecb24c22e9e2ca959c5190d",
+  "module_paths": [
+    "Shaders/bootstrap_position_color.vert.spv",
+    "Shaders/bootstrap_position_color.frag.spv"
+  ],
+  "module_sizes_bytes": {
+    "Shaders/bootstrap_position_color.vert.spv": 952,
+    "Shaders/bootstrap_position_color.frag.spv": 312
+  },
+  "module_sha256": {
+    "Shaders/bootstrap_position_color.vert.spv": "cbf4419b6e327c398a3fc34e2e7e010829b42facbe39868c5b08a4477a11bbd5",
+    "Shaders/bootstrap_position_color.frag.spv": "cc1d15d62efb0ac4b6b728c9da5e18041fc9395b77ddc217dd1a9eeeeecab8b1"
+  },
+  "include_paths": [
+    "Shaders/bootstrap_position_color.vert.spv.inc",
+    "Shaders/bootstrap_position_color.frag.spv.inc"
+  ],
+  "include_sha256": {
+    "Shaders/bootstrap_position_color.vert.spv.inc": "d70355166b8ee287d0eac2e83bdabf74ab2e1e87200d602cb6b5cf9cec79951a",
+    "Shaders/bootstrap_position_color.frag.spv.inc": "3fae60f92aa6797322e011d42fed94117a246a9bb0f6937fb32179a75f69d89c"
+  },
+  "reconstructed_module_sha256": {
+    "vertex": "cbf4419b6e327c398a3fc34e2e7e010829b42facbe39868c5b08a4477a11bbd5",
+    "fragment": "cc1d15d62efb0ac4b6b728c9da5e18041fc9395b77ddc217dd1a9eeeeecab8b1"
+  },
+  "reproducibility_pass_count": 2,
+  "reproducibility_result": "byte-for-byte identical independent compiler outputs",
+  "validation_result": "all original modules passed spirv-val for vulkan1.1",
+  "disassembly_review_result": "entry points, locations, vertex-only column-major push constant, MatrixStride 16, Offset 0, OriginUpperLeft, and absence of descriptors confirmed",
+  "generated_utc": "2026-07-15T22:59:07Z",
+  "generator_host_os": "Linux",
+  "generator_host_arch": "x86_64",
+  "repository_commit": "1cc2f63226190357a2279f108f284ba149650692",
+  "repository_worktree_state": "dirty; pre-generation tracked binary diff sha256 e42bc64246beb77fdc95eab463bdf9b4942715f8096cee6923f2f150ea44b95b; pre-generation status identity sha256 2eb4ac9de2d4e8baf7a108e07ca50ce5094465ca308a99efb9177d97ff53aeee",
+  "reviewer": "pending human review",
+  "review_date": null,
+  "exception_rationale": "bounded dependency-free R5 bootstrap artifact",
+  "future_policy_boundary": "not canonical ShaderCorpus output; eventual production shaders remain governed by pinned HLSL/DXC policy"
+}

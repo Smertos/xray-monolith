@@ -1,0 +1,148 @@
+#pragma once
+
+#include "../../xrEngine/Render.h"
+#include "R5DrawPacket.h"
+#include "R5RenderVisual.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+class R5ControlledRenderable;
+class R5RenderDeviceRender;
+
+namespace xray::render::r5
+{
+enum class WorldQueuePhase : std::uint8_t
+{
+    Idle,
+    Collecting,
+    Sealed,
+    Consumed,
+};
+} // namespace xray::render::r5
+
+class R5RenderInterface final : public IRender_interface
+{
+public:
+    explicit R5RenderInterface(R5RenderDeviceRender& device);
+    ~R5RenderInterface() override;
+
+    GenerationLevel get_generation() override;
+    bool is_sun_static() override;
+    DWORD get_dx_level() override;
+    void create() override;
+    void destroy() override;
+    void reset_begin() override;
+    void reset_end() override;
+    void level_Load(IReader*) override;
+    void level_Unload() override;
+    HRESULT shader_compile(LPCSTR, DWORD const*, UINT, LPCSTR, LPCSTR, DWORD, void*&) override;
+    LPCSTR getShaderPath() override;
+    IRender_Sector* getSector(int) override;
+    IRenderVisual* getVisual(int) override;
+    IRender_Sector* detectSector(const Fvector&) override;
+    IRender_Target* getTarget() override;
+    void set_Transform(Fmatrix*) override;
+    void set_HUD(BOOL) override;
+    BOOL get_HUD() override;
+    void set_CamAttached(BOOL) override;
+    BOOL get_CamAttached() override;
+    void set_Invisible(BOOL) override;
+    // No renderer flush() caller exists in the current engine sources. Preserve the
+    // legacy override without assigning queue-seal or queue-consume semantics to it.
+    void flush() override;
+    void set_Object(IRenderable*) override;
+    void add_Occluder(Fbox2&) override;
+    void add_Visual(IRenderVisual*) override;
+    void add_Geometry(IRenderVisual*) override;
+    void add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*) override;
+    void add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float, bool, bool) override;
+    void add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float, bool, float) override;
+    void clear_static_wallmarks() override;
+    void add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWallMarkArray*, const Fvector&, const Fvector&, float,
+        float, bool) override;
+    IRender_ObjectSpecific* ros_create(IRenderable*) override;
+    void ros_destroy(IRender_ObjectSpecific*&) override;
+    IRender_Light* light_create() override;
+    IRender_Glow* glow_create() override;
+    IRenderVisual* model_CreateParticles(LPCSTR) override;
+    IRenderVisual* model_Create(LPCSTR, IReader*) override;
+    IRenderVisual* model_CreateChild(LPCSTR, IReader*) override;
+    IRenderVisual* model_Duplicate(IRenderVisual*) override;
+    void model_Delete(IRenderVisual*&, BOOL) override;
+    void model_Logging(BOOL) override;
+    void models_Prefetch() override;
+    void models_PrefetchOne(LPCSTR, bool) override;
+    void models_Clear(BOOL) override;
+    bool models_Exists(LPCSTR) override;
+    void TakeScreenshot(LPCSTR, Fvector2, DxEncoding) override;
+    BOOL occ_visible(vis_data&) override;
+    BOOL occ_visible(Fbox&) override;
+    BOOL occ_visible(sPoly&) override;
+    void Calculate() override;
+    void Render() override;
+    void Screenshot(ScreenshotMode, LPCSTR) override;
+    void Screenshot(ScreenshotMode, CMemoryWriter&) override;
+    void ScreenshotAsyncBegin() override;
+    void ScreenshotAsyncEnd(CMemoryWriter&) override;
+    void rmNear() override;
+    void rmFar() override;
+    void rmNormal() override;
+    u32 memory_usage() override;
+    u32 active_phase() override;
+    void RenderToTarget(RRT) override;
+
+    void set_view_projection(const Fmatrix& view, const Fmatrix& projection);
+    void set_previous_view_projection(const Fmatrix& view, const Fmatrix& projection);
+    bool ready() const noexcept;
+    bool install_bootstrap_sampled_opaque(const void* dds_bytes, std::size_t dds_size) noexcept;
+
+    xray::render::r5::GeometryOwnerToken geometry_owner_token() const noexcept;
+    xray::render::r5::MeshHandle create_static_mesh(
+        const xray::render::r5::StaticMeshData& mesh) noexcept;
+    bool destroy_static_mesh(xray::render::r5::MeshHandle& mesh) noexcept;
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> publish_sampled_opaque_material(
+        xray::render::r5::SampledOpaqueMaterialHandle handle,
+        xray::render::r5::TextureHandle texture,
+        xray::render::r5::WorldPipelineHandle pipeline,
+        const xray::render::r5::SampledImageInfo& image) noexcept;
+    bool release_sampled_opaque_material(
+        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord>& material) noexcept;
+    std::shared_ptr<const xray::render::r5::GeometryRecord> create_geometry_record(
+        xray::render::r5::MeshHandle mesh, xray::render::r5::WorldPipelineHandle pipeline,
+        const xray::render::r5::GeometrySlice& slice,
+        const xray::render::r5::GeometryBounds& bounds) noexcept;
+    std::shared_ptr<const xray::render::r5::GeometryRecord> create_sampled_opaque_geometry_record(
+        xray::render::r5::MeshHandle mesh,
+        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
+        const xray::render::r5::GeometrySlice& slice,
+        const xray::render::r5::GeometryBounds& bounds) noexcept;
+    bool release_geometry(std::shared_ptr<const xray::render::r5::GeometryRecord>& geometry) noexcept;
+    R5RenderVisual* create_visual(std::shared_ptr<const xray::render::r5::GeometryRecord> geometry) noexcept;
+    R5RenderVisual* duplicate_visual(const R5RenderVisual& visual) noexcept;
+    bool destroy_visual(R5RenderVisual*& visual) noexcept;
+
+    xray::render::r5::WorldQueuePhase world_queue_phase() const noexcept;
+    // reset: Idle/Consumed -> Collecting; seal: Collecting -> Sealed;
+    // consume: Sealed -> Consumed. Invalid transitions fail without mutation.
+    bool reset_world_queue() noexcept;
+    // Admission validates ownership, generation, range, transform, flags, and
+    // capacity before append; failure leaves the queue unchanged.
+    bool collect_world_submission(const R5RenderVisual& visual,
+        const xray::render::r5::Matrix4x4& model) noexcept;
+    bool seal_world_queue() noexcept;
+    bool consume_world_queue() noexcept;
+
+protected:
+    void ScreenshotImpl(ScreenshotMode, LPCSTR, CMemoryWriter*) override;
+
+private:
+    friend class R5ControlledRenderable;
+
+    bool abort_world_queue() noexcept;
+    void fail_world_collection() noexcept;
+
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};

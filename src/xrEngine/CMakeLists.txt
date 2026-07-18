@@ -11,6 +11,8 @@ list(REMOVE_ITEM xrEngine_sources
     "${XRAY_SOURCE_DIR}/xrInputSystem/InputSystem.cpp"
     "${XRAY_SOURCE_DIR}/xrInputSystem/LegacyTextEncoding.cpp"
     "${XRAY_SOURCE_DIR}/xrPlatformRuntime/PlatformRuntime.cpp"
+    "${XRAY_SOURCE_DIR}/xrEngine/Platform/SdlPlatformRuntime.cpp"
+    "${XRAY_SOURCE_DIR}/xrEngine/Platform/SdlKeyboardTranslation.cpp"
 )
 
 add_executable(xrEngine WIN32 ${xrEngine_sources})
@@ -45,7 +47,6 @@ target_include_directories(xrEngine
         "${XRAY_SOURCE_DIR}/Layers/xrAPI"
         "${XRAY_SOURCE_DIR}/Layers/xrRender"
         "${XRAY_SOURCE_DIR}/Layers/xrRenderDX10"
-        "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4"
         "${XRAY_SOURCE_DIR}/3rd party/imgui"
         "${XRAY_SOURCE_DIR}/3rd party/luajit-2/src"
         "${XRAY_SOURCE_DIR}/3rd party/luabind"
@@ -61,7 +62,7 @@ target_include_directories(xrEngine
 
 target_link_libraries(xrEngine
     PRIVATE
-        xrRender_R4
+        xrSdlPlatformRuntime
         xrPlatformRuntime
         xrInputSystem
         xrGame
@@ -96,12 +97,14 @@ target_link_libraries(xrEngine
         giflib
         stdc++fs
         cfgmgr32
-        ${XRAY_SDL3_TARGET}
 )
 
 if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5")
     target_link_libraries(xrEngine PRIVATE xrRenderPC_R5)
+else()
+    target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4")
+    target_link_libraries(xrEngine PRIVATE xrRender_R4)
 endif()
 
 if(XRAY_ENABLE_PROFILER)

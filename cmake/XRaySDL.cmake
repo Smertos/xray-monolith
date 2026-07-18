@@ -3,7 +3,13 @@ include_guard(GLOBAL)
 function(xray_configure_sdl3)
     set(XRAY_SDL3_DLL "" CACHE FILEPATH "Path to SDL3.dll used when no SDL3 CMake package exists for the target toolchain.")
     set(XRAY_SDL3_INCLUDE_DIR "" CACHE PATH "Directory containing SDL3/SDL.h used with XRAY_SDL3_DLL fallback.")
-    set(XRAY_SDL3_IMPORT_LIB "${XRAY_LIBRARY_DIR}/libSDL3.dll.a" CACHE FILEPATH "Generated SDL3 import library path for the MinGW fallback.")
+
+    set(_xray_legacy_sdl3_import_lib "${XRAY_BUILD_ROOT}/lib/${XRAY_BUILD_VARIANT}/libSDL3.dll.a")
+    if(NOT DEFINED XRAY_SDL3_IMPORT_LIB OR XRAY_SDL3_IMPORT_LIB STREQUAL "${_xray_legacy_sdl3_import_lib}")
+        set(XRAY_SDL3_IMPORT_LIB
+            "${XRAY_LIBRARY_DIR}/libSDL3.dll.a"
+            CACHE FILEPATH "Generated SDL3 import library path for the MinGW fallback." FORCE)
+    endif()
 
     find_package(SDL3 CONFIG QUIET)
     if(TARGET SDL3::SDL3)
@@ -28,11 +34,12 @@ function(xray_configure_sdl3)
 
     set(_sdl3_def "${CMAKE_CURRENT_BINARY_DIR}/SDL3.def")
     set(_sdl3_include_root "${CMAKE_CURRENT_BINARY_DIR}/sdl3-include")
+    get_filename_component(_sdl3_import_lib_dir "${XRAY_SDL3_IMPORT_LIB}" DIRECTORY)
     file(MAKE_DIRECTORY "${_sdl3_include_root}/SDL3")
 
     add_custom_command(
         OUTPUT "${_sdl3_def}" "${XRAY_SDL3_IMPORT_LIB}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<SHELL_PATH:${XRAY_LIBRARY_DIR}>"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<SHELL_PATH:${_sdl3_import_lib_dir}>"
         COMMAND "${XRAY_GENDEF}" "$<SHELL_PATH:${XRAY_SDL3_DLL}>"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different SDL3.def "$<SHELL_PATH:${_sdl3_def}>"
         COMMAND "${XRAY_DLLTOOL}" -d "$<SHELL_PATH:${_sdl3_def}>" -l "$<SHELL_PATH:${XRAY_SDL3_IMPORT_LIB}>" -D SDL3.dll

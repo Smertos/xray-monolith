@@ -13,6 +13,8 @@ target_include_directories(xrNetServer
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${XRAY_SOURCE_DIR}/xrCore"
+    PRIVATE
+        "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
 target_link_libraries(xrNetServer

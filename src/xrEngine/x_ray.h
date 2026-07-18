@@ -8,11 +8,14 @@ class ENGINE_API CGameFont;
 #include "../Include/xrRender/ApplicationRender.h"
 
 // definition
+float read_r5_loading_progress(const class CApplication& application) noexcept;
+
 class ENGINE_API CApplication :
 	public pureFrame,
 	public IEventReceiver
 {
 	friend class dxApplicationRender;
+	friend float read_r5_loading_progress(const CApplication& application) noexcept;
 
 	// levels
 	struct sLevelInfo

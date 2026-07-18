@@ -1,20 +1,87 @@
-find_package(Vulkan 1.1 REQUIRED)
+find_package(Vulkan 1.4 REQUIRED GLOBAL)
 
-add_library(xrRenderPC_R5 STATIC
-    R5RenderDeviceRender.cpp
-    R5RenderDeviceRender.h
+add_library(xrRenderPC_R5Core STATIC
+    R5DdsImage.cpp
+    R5DdsImage.h
+    R5DrawPacket.h
+    R5VulkanCore.cpp
+    R5VulkanCore.h
+    Shaders/bootstrap_position_color.frag
+    Shaders/bootstrap_position_color.frag.spv
+    Shaders/bootstrap_position_color.frag.spv.inc
+    Shaders/bootstrap_position_color.provenance.json
+    Shaders/bootstrap_position_color.vert
+    Shaders/bootstrap_position_color.vert.spv
+    Shaders/bootstrap_position_color.vert.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.provenance.json
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv.inc
+    Shaders/bootstrap_ui.frag
+    Shaders/bootstrap_ui.frag.spv
+    Shaders/bootstrap_ui.frag.spv.inc
+    Shaders/bootstrap_ui.provenance.json
+    Shaders/bootstrap_ui.vert
+    Shaders/bootstrap_ui.vert.spv
+    Shaders/bootstrap_ui.vert.spv.inc
 )
 
-xray_apply_target_defaults(xrRenderPC_R5)
+xray_apply_target_defaults(xrRenderPC_R5Core)
 
-target_include_directories(xrRenderPC_R5
+target_include_directories(xrRenderPC_R5Core
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/Include"
-        "${XRAY_SOURCE_DIR}/xrCore"
-        "${XRAY_SOURCE_DIR}/xrEngine"
 )
 
-target_link_libraries(xrRenderPC_R5 PUBLIC Vulkan::Vulkan xrCore)
-target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
+target_link_libraries(xrRenderPC_R5Core PUBLIC Vulkan::Vulkan)
+target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
+
+if(NOT XRAY_BUILD_NATIVE_LINUX)
+    add_library(xrRenderPC_R5 STATIC
+        R5ApplicationRender.cpp
+        R5ApplicationRender.h
+        R5ControlledRenderable.cpp
+        R5ControlledRenderable.h
+        R5FontRender.cpp
+        R5FontRender.h
+        R5RenderDeviceRender.cpp
+        R5RenderDeviceRender.h
+        R5RenderFactory.cpp
+        R5RenderFactory.h
+        R5RenderInterface.cpp
+        R5RenderInterface.h
+        R5RenderVisual.cpp
+        R5RenderVisual.h
+        R5RenderTarget.cpp
+        R5RenderTarget.h
+        R5StatsRender.cpp
+        R5StatsRender.h
+        R5UIRender.cpp
+        R5UIRender.h
+        R5UIShader.cpp
+        R5UIShader.h
+        R5UIState.h
+    )
+
+    xray_apply_target_defaults(xrRenderPC_R5)
+
+    target_include_directories(xrRenderPC_R5
+        PUBLIC
+            "${CMAKE_CURRENT_SOURCE_DIR}"
+            "${XRAY_SOURCE_DIR}"
+            "${XRAY_SOURCE_DIR}/Include"
+            "${XRAY_SOURCE_DIR}/xrCore"
+            "${XRAY_SOURCE_DIR}/xrEngine"
+    )
+
+    target_link_libraries(xrRenderPC_R5
+        PUBLIC
+            xrRenderPC_R5Core
+            xrCore
+            xrSdlPlatformRuntime
+    )
+    target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
+endif()

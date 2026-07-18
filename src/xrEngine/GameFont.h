@@ -9,6 +9,7 @@
 class ENGINE_API CGameFont
 {
 	friend class dxFontRender;
+	friend class R5FontRender;
 public:
 	enum EAligment
 	{

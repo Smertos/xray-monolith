@@ -1,0 +1,317 @@
+#pragma once
+
+#include "R5DrawPacket.h"
+
+#include <vulkan/vulkan.h>
+
+#if !defined(VK_VERSION_1_4) || !defined(VK_HEADER_VERSION) || VK_HEADER_VERSION < 321
+#error "XRAY R5 requires Vulkan headers 1.4.321 or newer"
+#endif
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+class VulkanSurfaceProvider
+{
+public:
+    virtual ~VulkanSurfaceProvider() = default;
+    virtual bool required_instance_extensions(std::vector<const char*>& extensions) noexcept = 0;
+    virtual bool create_surface(VkInstance instance, VkSurfaceKHR& surface) noexcept = 0;
+    virtual void destroy_surface(VkInstance instance, VkSurfaceKHR surface) noexcept = 0;
+    virtual const char* error_string() const noexcept = 0;
+};
+
+enum class DiagnosticSeverity : std::uint8_t { Info, Warning, Error };
+struct Diagnostic
+{
+    DiagnosticSeverity severity = DiagnosticSeverity::Info;
+    const char* operation = nullptr;
+    const char* message = nullptr;
+    VkResult result = VK_SUCCESS;
+};
+using DiagnosticCallback = void (*)(const Diagnostic& diagnostic, void* user) noexcept;
+
+struct PixelExtent { std::uint32_t width = 0; std::uint32_t height = 0; };
+struct FrameWindowState { PixelExtent pixel_extent; bool minimized = false; };
+enum class Status : std::uint8_t { Success, Skipped, SwapchainRecreated, Fatal };
+constexpr bool is_fatal(Status status) noexcept { return status == Status::Fatal; }
+
+namespace detail
+{
+enum class CapabilityRejection : std::uint32_t
+{
+    None = 0, Vulkan11 = 1u << 0, SwapchainExtension = 1u << 1, GraphicsQueue = 1u << 2,
+    PresentQueue = 1u << 3, SurfaceFormats = 1u << 4, PresentModes = 1u << 5,
+    ColorAttachment = 1u << 6, SwapchainMaintenance1Extension = 1u << 7,
+    SwapchainMaintenance1Feature = 1u << 8,
+};
+using CapabilityRejections = std::uint32_t;
+enum class SwapchainMaintenance1Flavor : std::uint8_t { None, Khr, Ext };
+struct SurfaceMaintenance1ExtensionFacts
+{
+    bool get_surface_capabilities2_khr = false;
+    bool surface_maintenance1_khr = false;
+    bool surface_maintenance1_ext = false;
+};
+struct SurfaceMaintenance1Availability { bool khr = false; bool ext = false; };
+struct CapabilityFacts
+{
+    std::uint32_t api_version = VK_API_VERSION_1_0;
+    VkPhysicalDeviceType device_type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
+    std::uint32_t max_image_dimension_2d = 0;
+    bool swapchain_extension = false;
+    bool swapchain_maintenance1_khr_extension = false;
+    bool swapchain_maintenance1_ext_extension = false;
+    bool swapchain_maintenance1_khr_feature = false;
+    bool swapchain_maintenance1_ext_feature = false;
+    bool graphics_queue = false;
+    bool present_queue = false;
+    bool unified_graphics_present_queue = false;
+    bool surface_formats = false;
+    bool present_modes = false;
+    bool color_attachment = false;
+    std::array<std::uint8_t, VK_UUID_SIZE> device_uuid = {};
+    std::string device_name;
+};
+struct CapabilityRank
+{
+    bool supported = false;
+    std::uint32_t device_type_score = 0;
+    std::uint32_t unified_queue_score = 0;
+    std::uint32_t api_version = 0;
+    std::uint32_t max_image_dimension_2d = 0;
+};
+SurfaceMaintenance1Availability surface_maintenance1_availability(
+    const SurfaceMaintenance1ExtensionFacts& facts) noexcept;
+SwapchainMaintenance1Flavor choose_swapchain_maintenance1_flavor(const CapabilityFacts& facts) noexcept;
+CapabilityRejections capability_rejections(const CapabilityFacts& facts) noexcept;
+bool capability_supported(const CapabilityFacts& facts) noexcept;
+CapabilityRank rank_capabilities(const CapabilityFacts& facts) noexcept;
+bool better_capabilities(const CapabilityFacts& candidate, const CapabilityFacts& incumbent) noexcept;
+std::size_t select_best_capability(const std::vector<CapabilityFacts>& candidates) noexcept;
+bool surface_suspended(const FrameWindowState& state) noexcept;
+VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR& capabilities, PixelExtent pixels) noexcept;
+VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& formats) noexcept;
+VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes) noexcept;
+std::uint32_t choose_image_count(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
+VkCompositeAlphaFlagBitsKHR choose_composite_alpha(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
+enum class ResultClass : std::uint8_t { Success, Recoverable, Fatal };
+ResultClass classify_acquire_result(VkResult result) noexcept;
+ResultClass classify_present_result(VkResult result) noexcept;
+bool present_result_enqueued(VkResult result) noexcept;
+} // namespace detail
+
+class VulkanCore final
+{
+public:
+    static constexpr std::uint32_t FramesInFlight = 2;
+
+    explicit VulkanCore(VulkanSurfaceProvider& surface_provider,
+        DiagnosticCallback diagnostic_callback = nullptr, void* diagnostic_user = nullptr) noexcept;
+    ~VulkanCore();
+    VulkanCore(const VulkanCore&) = delete;
+    VulkanCore& operator=(const VulkanCore&) = delete;
+
+    Status initialize(const FrameWindowState& state) noexcept;
+    Status begin_frame(const FrameWindowState& state) noexcept;
+    Status end_frame() noexcept;
+    Status recreate_swapchain(const FrameWindowState& state) noexcept;
+    MeshHandle create_static_mesh(const StaticMeshData& mesh) noexcept;
+    bool destroy_mesh(MeshHandle mesh) noexcept;
+    bool validate_geometry_slice(MeshHandle mesh, const GeometrySlice& slice) const noexcept;
+    WorldPipelineHandle bootstrap_world_pipeline() const noexcept;
+    WorldPipelineHandle bootstrap_sampled_opaque_pipeline() const noexcept;
+    bool world_pipeline_compatibility(WorldPipelineHandle pipeline,
+        WorldPipelineCompatibility& compatibility) const noexcept;
+    MainPassCompatibility main_pass_compatibility() const noexcept;
+    bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
+    bool record_indexed_draw(const IndexedDraw& draw) noexcept;
+    TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
+    bool destroy_sampled_image(TextureHandle texture) noexcept;
+    bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
+    SampledOpaqueMaterialHandle create_sampled_opaque_material(TextureHandle texture) noexcept;
+    bool destroy_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
+    bool retain_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
+    bool release_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
+    bool sampled_opaque_material_texture(SampledOpaqueMaterialHandle material,
+        TextureHandle& texture) const noexcept;
+    UiPipelineHandle bootstrap_ui_pipeline(UiTopology topology) const noexcept;
+    bool record_ui_draw(const UiDraw& draw) noexcept;
+    void shutdown() noexcept;
+
+    PixelExtent extent() const noexcept;
+    bool validation_enabled() const noexcept;
+    bool validation_failed() const noexcept;
+    bool fatal_failed() const noexcept;
+    bool shutdown_failed() const noexcept;
+
+private:
+    struct FrameSync { VkSemaphore image_available = VK_NULL_HANDLE; VkFence in_flight = VK_NULL_HANDLE; };
+    struct MeshResource
+    {
+        VkBuffer vertex_buffer = VK_NULL_HANDLE;
+        VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+        VkBuffer index_buffer = VK_NULL_HANDLE;
+        VkDeviceMemory index_memory = VK_NULL_HANDLE;
+        std::array<VertexAttribute, VertexLayout::MaxAttributes> attributes = {};
+        std::uint32_t vertex_stride = 0;
+        std::uint32_t attribute_count = 0;
+        IndexFormat index_format = IndexFormat::Uint32;
+        std::uint32_t vertex_count = 0;
+        std::uint32_t index_count = 0;
+        std::vector<std::byte> index_bytes;
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    struct WorldPipelineResource
+    {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkRenderPass render_pass = VK_NULL_HANDLE;
+        std::array<VertexAttribute, VertexLayout::MaxAttributes> attributes = {};
+        std::uint32_t vertex_stride = 0;
+        std::uint32_t attribute_count = 0;
+        MainPassCompatibility main_pass;
+        WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
+        WorldTopology topology = WorldTopology::TriangleList;
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    struct SampledOpaqueMaterialResource
+    {
+        TextureHandle texture;
+        VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+        std::uint32_t retain_count = 0;
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    struct UiPipelineResource
+    {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        UiTopology topology = UiTopology::TriangleList;
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    struct TextureResource
+    {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+        SampledImageInfo info;
+        std::uint32_t material_ref_count = 0;
+        std::uint32_t generation = 1;
+        bool occupied = false;
+    };
+    struct DynamicUploadChunk
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+        VkDeviceSize capacity = 0;
+        VkDeviceSize used = 0;
+        VkMemoryPropertyFlags properties = 0;
+    };
+    struct DynamicUploadFrame { std::vector<DynamicUploadChunk> chunks; };
+
+    static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+        VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept;
+    void emit(DiagnosticSeverity severity, const char* operation, VkResult result, const char* format, ...) const noexcept;
+    Status fail(const char* operation, VkResult result, const char* message) noexcept;
+    bool check(VkResult result, const char* operation) noexcept;
+    bool create_instance();
+    bool select_physical_device();
+    bool create_device();
+    bool create_descriptor_resources();
+    bool create_pipeline_layout();
+    bool create_sync_objects();
+    Status create_swapchain(const FrameWindowState& state, bool recreation);
+    Status begin_frame_impl(const FrameWindowState& state);
+    Status end_frame_impl();
+    Status recreate_swapchain_impl(const FrameWindowState& state);
+    VkResult wait_pending_present_fences(const std::vector<VkFence>& fences,
+        std::vector<bool>& pending) noexcept;
+    bool find_memory_type(std::uint32_t type_bits, VkMemoryPropertyFlags required,
+        VkMemoryPropertyFlags preferred, std::uint32_t& type_index, VkMemoryPropertyFlags& properties) const noexcept;
+    bool create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
+        const char* label, VkBuffer& buffer, VkDeviceMemory& memory) noexcept;
+    bool immediate_submit(VkCommandBuffer command) noexcept;
+    bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
+        DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
+    bool flush_dynamic_upload(const DynamicUploadChunk& chunk, VkDeviceSize offset, VkDeviceSize size) noexcept;
+    void reset_dynamic_upload(std::uint32_t frame) noexcept;
+    void destroy_dynamic_upload() noexcept;
+    void destroy_mesh_resource(MeshResource& mesh) noexcept;
+    void destroy_texture_resource(TextureResource& texture) noexcept;
+    void invalidate_world_pipelines() noexcept;
+    void destroy_ui_pipelines() noexcept;
+    void destroy_swapchain() noexcept;
+
+    VulkanSurfaceProvider& surface_provider_;
+    DiagnosticCallback diagnostic_callback_ = nullptr;
+    void* diagnostic_user_ = nullptr;
+    VkInstance instance_ = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkQueue graphics_queue_ = VK_NULL_HANDLE;
+    VkQueue present_queue_ = VK_NULL_HANDLE;
+    std::uint32_t graphics_family_ = 0;
+    std::uint32_t present_family_ = 0;
+    detail::SwapchainMaintenance1Flavor swapchain_maintenance1_flavor_ = detail::SwapchainMaintenance1Flavor::None;
+    bool khr_surface_maintenance1_enabled_ = false;
+    bool ext_surface_maintenance1_enabled_ = false;
+    VkCommandPool command_pool_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
+    VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
+    VkSampler clamp_sampler_ = VK_NULL_HANDLE;
+    VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
+    VkPhysicalDeviceMemoryProperties memory_properties_ = {};
+    VkPhysicalDeviceProperties physical_device_properties_ = {};
+    std::vector<MeshResource> meshes_;
+    std::vector<std::uint32_t> retired_mesh_generations_;
+    std::vector<TextureResource> textures_;
+    std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
+    std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
+
+    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+    VkFormat swapchain_format_ = VK_FORMAT_UNDEFINED;
+    VkExtent2D swapchain_extent_ = {};
+    PixelExtent observed_extent_ = {};
+    std::vector<VkImage> images_;
+    std::vector<VkImageView> image_views_;
+    VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
+    std::vector<VkImage> depth_images_;
+    std::vector<VkDeviceMemory> depth_memories_;
+    std::vector<VkImageView> depth_views_;
+    VkRenderPass render_pass_ = VK_NULL_HANDLE;
+    WorldPipelineResource bootstrap_world_pipeline_;
+    WorldPipelineResource bootstrap_sampled_opaque_pipeline_;
+    std::array<UiPipelineResource, 4> ui_pipelines_ = {};
+    std::vector<VkFramebuffer> framebuffers_;
+    std::vector<VkCommandBuffer> command_buffers_;
+    std::vector<VkFence> image_in_flight_;
+    std::vector<VkSemaphore> render_finished_;
+    std::vector<VkFence> present_fences_;
+    std::vector<bool> present_fence_pending_;
+
+    std::array<FrameSync, FramesInFlight> frames_ = {};
+    std::uint32_t frame_index_ = 0;
+    std::uint32_t image_index_ = 0;
+    FrameWindowState frame_window_state_ = {};
+    bool frame_acquired_ = false;
+    bool recreate_after_present_ = false;
+    bool validation_enabled_ = false;
+    std::atomic<bool> validation_failed_ = false;
+    std::uint64_t resource_owner_ = 0;
+    bool initialized_ = false;
+    bool fatal_ = false;
+    bool shutdown_failed_ = false;
+};
+} // namespace xray::render::r5

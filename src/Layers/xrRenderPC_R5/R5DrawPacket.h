@@ -1,0 +1,1058 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+
+namespace xray::render::r5
+{
+struct Matrix4x4
+{
+    // Column-major, matching GLSL mat4 and the R5 vertex push-constant contract.
+    float elements[16] = {};
+};
+
+enum class VertexSemantic : std::uint8_t
+{
+    Position,
+    BlendWeight,
+    BlendIndices,
+    Normal,
+    TexCoord,
+    Tangent,
+    Binormal,
+    Color,
+};
+
+enum class VertexFormat : std::uint8_t
+{
+    Float32,
+    Float32x2,
+    Float32x3,
+    Float32x4,
+    Uint8x4,
+    Uint8x4Normalized,
+    Rgba8Unorm,
+    Sint16x2,
+    Sint16x4,
+    Sint16x2Normalized,
+    Sint16x4Normalized,
+    Uint16x2Normalized,
+    Uint16x4Normalized,
+    Float16x2,
+    Float16x4,
+};
+
+constexpr std::uint32_t vertex_format_size(VertexFormat format) noexcept
+{
+    switch (format)
+    {
+    case VertexFormat::Float32: return 4;
+    case VertexFormat::Float32x2: return 8;
+    case VertexFormat::Float32x3: return 12;
+    case VertexFormat::Float32x4: return 16;
+    case VertexFormat::Uint8x4:
+    case VertexFormat::Uint8x4Normalized:
+    case VertexFormat::Rgba8Unorm: return 4;
+    case VertexFormat::Sint16x2:
+    case VertexFormat::Sint16x2Normalized:
+    case VertexFormat::Uint16x2Normalized:
+    case VertexFormat::Float16x2: return 4;
+    case VertexFormat::Sint16x4:
+    case VertexFormat::Sint16x4Normalized:
+    case VertexFormat::Uint16x4Normalized:
+    case VertexFormat::Float16x4: return 8;
+    }
+    return 0;
+}
+
+constexpr std::uint32_t vertex_format_alignment(VertexFormat format) noexcept
+{
+    switch (format)
+    {
+    case VertexFormat::Uint8x4:
+    case VertexFormat::Uint8x4Normalized:
+    case VertexFormat::Rgba8Unorm: return 1;
+    case VertexFormat::Sint16x2:
+    case VertexFormat::Sint16x4:
+    case VertexFormat::Sint16x2Normalized:
+    case VertexFormat::Sint16x4Normalized:
+    case VertexFormat::Uint16x2Normalized:
+    case VertexFormat::Uint16x4Normalized:
+    case VertexFormat::Float16x2:
+    case VertexFormat::Float16x4: return 2;
+    case VertexFormat::Float32:
+    case VertexFormat::Float32x2:
+    case VertexFormat::Float32x3:
+    case VertexFormat::Float32x4: return 4;
+    }
+    return 0;
+}
+
+inline bool finite_vertex_attribute(VertexFormat format, const std::byte* source) noexcept
+{
+    std::size_t component_count = 0;
+    switch (format)
+    {
+    case VertexFormat::Float32: component_count = 1; break;
+    case VertexFormat::Float32x2: component_count = 2; break;
+    case VertexFormat::Float32x3: component_count = 3; break;
+    case VertexFormat::Float32x4: component_count = 4; break;
+    case VertexFormat::Float16x2: component_count = 2; break;
+    case VertexFormat::Float16x4: component_count = 4; break;
+    default: return true;
+    }
+
+    if (format == VertexFormat::Float16x2 || format == VertexFormat::Float16x4)
+    {
+        for (std::size_t component = 0; component < component_count; ++component)
+        {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, source + component * sizeof(bits), sizeof(bits));
+            if ((bits & 0x7c00u) == 0x7c00u)
+                return false;
+        }
+        return true;
+    }
+
+    for (std::size_t component = 0; component < component_count; ++component)
+    {
+        float value = 0.f;
+        std::memcpy(&value, source + component * sizeof(value), sizeof(value));
+        if (!std::isfinite(value))
+            return false;
+    }
+    return true;
+}
+
+struct VertexAttribute
+{
+    static constexpr std::uint8_t MaxSemanticIndex = 15;
+
+    VertexSemantic semantic = VertexSemantic::Position;
+    std::uint8_t semantic_index = 0;
+    VertexFormat format = VertexFormat::Float32x3;
+    std::uint32_t offset = 0;
+};
+
+struct VertexLayout
+{
+    static constexpr std::size_t MaxAttributes = 16;
+
+    std::uint32_t stride = 0;
+    const VertexAttribute* attributes = nullptr;
+    std::size_t attribute_count = 0;
+};
+
+enum class IndexFormat : std::uint8_t
+{
+    Uint16,
+    Uint32,
+};
+
+constexpr std::uint32_t index_format_size(IndexFormat format) noexcept
+{
+    switch (format)
+    {
+    case IndexFormat::Uint16: return 2;
+    case IndexFormat::Uint32: return 4;
+    }
+    return 0;
+}
+
+struct ByteView
+{
+    const std::byte* data = nullptr;
+    std::size_t size = 0;
+};
+
+struct StaticMeshData
+{
+    VertexLayout vertex_layout;
+    ByteView vertex_bytes;
+    std::size_t vertex_count = 0;
+    IndexFormat index_format = IndexFormat::Uint32;
+    ByteView index_bytes;
+    std::size_t index_count = 0;
+};
+
+struct GeometrySlice
+{
+    std::uint32_t first_vertex = 0;
+    std::uint32_t vertex_count = 0;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+};
+
+struct GeometryBounds
+{
+    float sphere_center[3] = {};
+    float sphere_radius = 0.f;
+    float box_min[3] = {};
+    float box_max[3] = {};
+};
+
+enum class MainColorFormat : std::uint8_t
+{
+    Bgra8Unorm,
+    Bgra8Srgb,
+};
+
+enum class MainDepthFormat : std::uint8_t
+{
+    D32Float,
+    D24UnormS8Uint,
+    D16Unorm,
+};
+
+enum class SampleCount : std::uint8_t
+{
+    One = 1,
+};
+
+struct MainPassCompatibility
+{
+    MainColorFormat color_format = MainColorFormat::Bgra8Unorm;
+    MainDepthFormat depth_format = MainDepthFormat::D32Float;
+    SampleCount samples = SampleCount::One;
+};
+
+struct VertexPositionColor
+{
+    float position[3] = {};
+    std::uint32_t color = 0xffffffffu;
+};
+
+struct VertexPositionTexcoord
+{
+    float position[3] = {};
+    float texcoord[2] = {};
+};
+
+struct VertexTL
+{
+    float position[4] = {};
+    std::uint32_t color = 0xffffffffu;
+    float texcoord[2] = {};
+};
+
+static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");
+static_assert(sizeof(VertexPositionColor) == 16, "R5 position-color vertices must remain 16 bytes");
+static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices must remain 20 bytes");
+static_assert(sizeof(VertexTL) == 28, "R5 transformed-lit vertices must remain 28 bytes");
+
+inline VertexLayout vertex_position_color_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+        { VertexSemantic::Color, 0, VertexFormat::Rgba8Unorm, 12 },
+    };
+    return { sizeof(VertexPositionColor), attributes, 2 };
+}
+
+inline VertexLayout vertex_position_texcoord_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Float32x2, 12 },
+    };
+    return { sizeof(VertexPositionTexcoord), attributes, 2 };
+}
+
+template <typename Vertex, typename Index>
+inline StaticMeshData make_typed_static_mesh_data(const Vertex* vertices, std::size_t vertex_count,
+    const Index* indices, std::size_t index_count, const VertexLayout& layout) noexcept
+{
+    static_assert(std::is_same<Index, std::uint16_t>::value || std::is_same<Index, std::uint32_t>::value,
+        "R5 bootstrap static meshes require uint16_t or uint32_t indices");
+    const std::size_t vertex_size = vertex_count <= std::numeric_limits<std::size_t>::max() /
+            sizeof(Vertex) ? vertex_count * sizeof(Vertex) : 0;
+    const std::size_t index_size = index_count <= std::numeric_limits<std::size_t>::max() /
+            sizeof(Index) ? index_count * sizeof(Index) : 0;
+    constexpr IndexFormat index_format = std::is_same<Index, std::uint16_t>::value ?
+        IndexFormat::Uint16 : IndexFormat::Uint32;
+    return { layout, { reinterpret_cast<const std::byte*>(vertices), vertex_size }, vertex_count, index_format,
+        { reinterpret_cast<const std::byte*>(indices), index_size }, index_count };
+}
+
+template <typename Index>
+inline StaticMeshData make_static_mesh_data(const VertexPositionColor* vertices, std::size_t vertex_count,
+    const Index* indices, std::size_t index_count) noexcept
+{
+    return make_typed_static_mesh_data(vertices, vertex_count, indices, index_count,
+        vertex_position_color_layout());
+}
+
+template <typename Index>
+inline StaticMeshData make_static_mesh_data(const VertexPositionTexcoord* vertices, std::size_t vertex_count,
+    const Index* indices, std::size_t index_count) noexcept
+{
+    return make_typed_static_mesh_data(vertices, vertex_count, indices, index_count,
+        vertex_position_texcoord_layout());
+}
+
+struct MeshHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint64_t owner = 0;
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
+struct TextureHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint64_t owner = 0;
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
+struct WorldPipelineHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint64_t owner = 0;
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
+enum class WorldDrawKind : std::uint8_t
+{
+    PositionColor,
+    SampledOpaque,
+};
+
+enum class WorldTopology : std::uint8_t
+{
+    TriangleList,
+};
+
+struct SampledOpaqueMaterialHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint64_t owner = 0;
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
+struct UiPipelineHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
+struct WorldPipelineCompatibility
+{
+    WorldPipelineHandle handle;
+    // The attribute view is immutable and remains valid while handle remains live.
+    VertexLayout vertex_layout;
+    MainPassCompatibility main_pass;
+    WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
+    WorldTopology topology = WorldTopology::TriangleList;
+};
+
+constexpr bool operator==(MeshHandle left, MeshHandle right) noexcept
+{
+    return left.owner == right.owner && left.slot == right.slot && left.generation == right.generation;
+}
+
+constexpr bool operator!=(MeshHandle left, MeshHandle right) noexcept { return !(left == right); }
+constexpr bool operator==(TextureHandle left, TextureHandle right) noexcept
+{
+    return left.owner == right.owner && left.slot == right.slot && left.generation == right.generation;
+}
+constexpr bool operator!=(TextureHandle left, TextureHandle right) noexcept { return !(left == right); }
+constexpr bool operator==(WorldPipelineHandle left, WorldPipelineHandle right) noexcept
+{
+    return left.owner == right.owner && left.slot == right.slot && left.generation == right.generation;
+}
+constexpr bool operator!=(WorldPipelineHandle left, WorldPipelineHandle right) noexcept { return !(left == right); }
+constexpr bool operator==(SampledOpaqueMaterialHandle left, SampledOpaqueMaterialHandle right) noexcept
+{
+    return left.owner == right.owner && left.slot == right.slot && left.generation == right.generation;
+}
+constexpr bool operator!=(SampledOpaqueMaterialHandle left, SampledOpaqueMaterialHandle right) noexcept
+{
+    return !(left == right);
+}
+constexpr bool operator==(UiPipelineHandle left, UiPipelineHandle right) noexcept
+{
+    return left.slot == right.slot && left.generation == right.generation;
+}
+constexpr bool operator!=(UiPipelineHandle left, UiPipelineHandle right) noexcept { return !(left == right); }
+
+constexpr bool valid_handle_value(MeshHandle handle) noexcept
+{
+    return handle.owner != 0 && handle.slot != MeshHandle::InvalidSlot && handle.generation != 0;
+}
+
+constexpr bool valid_handle_value(TextureHandle handle) noexcept
+{
+    return handle.owner != 0 && handle.slot != TextureHandle::InvalidSlot && handle.generation != 0;
+}
+
+constexpr bool valid_handle_value(WorldPipelineHandle handle) noexcept
+{
+    return handle.owner != 0 && handle.slot != WorldPipelineHandle::InvalidSlot && handle.generation != 0;
+}
+
+constexpr bool valid_handle_value(SampledOpaqueMaterialHandle handle) noexcept
+{
+    return handle.owner != 0 && handle.slot != SampledOpaqueMaterialHandle::InvalidSlot && handle.generation != 0;
+}
+
+constexpr bool valid_handle_value(UiPipelineHandle handle) noexcept
+{
+    return handle.slot != UiPipelineHandle::InvalidSlot && handle.generation != 0;
+}
+
+struct IndexedDraw
+{
+    MeshHandle mesh;
+    Matrix4x4 mvp;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::int32_t vertex_offset = 0;
+    WorldPipelineHandle pipeline;
+    WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
+    WorldTopology topology = WorldTopology::TriangleList;
+    SampledOpaqueMaterialHandle material;
+};
+
+enum class WorldSubmissionFlags : std::uint32_t
+{
+    None = 0,
+};
+
+// Backend-neutral snapshot copied into the frame queue; callers retain no
+// mutable alias and no engine object pointer crosses this boundary.
+struct WorldSubmission
+{
+    MeshHandle mesh;
+    WorldPipelineHandle pipeline;
+    Matrix4x4 model;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::int32_t vertex_offset = 0;
+    WorldSubmissionFlags flags = WorldSubmissionFlags::None;
+    WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
+    WorldTopology topology = WorldTopology::TriangleList;
+    SampledOpaqueMaterialHandle material;
+};
+
+enum class TextureFormat : std::uint8_t
+{
+    Rgba8Unorm,
+    Rgba8Srgb,
+    Bgra8Unorm,
+    Bgra8Srgb,
+    Bc1Unorm,
+    Bc1Srgb,
+    Bc2Unorm,
+    Bc2Srgb,
+    Bc3Unorm,
+    Bc3Srgb,
+    Bc4Unorm,
+    Bc5Unorm,
+};
+
+constexpr bool texture_format_srgb(TextureFormat format) noexcept
+{
+    return format == TextureFormat::Rgba8Srgb || format == TextureFormat::Bgra8Srgb ||
+        format == TextureFormat::Bc1Srgb || format == TextureFormat::Bc2Srgb ||
+        format == TextureFormat::Bc3Srgb;
+}
+
+constexpr bool texture_format_compressed(TextureFormat format) noexcept
+{
+    return format >= TextureFormat::Bc1Unorm;
+}
+
+constexpr std::uint32_t texture_format_block_bytes(TextureFormat format) noexcept
+{
+    if (!texture_format_compressed(format))
+        return 4;
+    return format == TextureFormat::Bc1Unorm || format == TextureFormat::Bc1Srgb ||
+            format == TextureFormat::Bc4Unorm ?
+        8u : 16u;
+}
+
+struct TextureSubresource
+{
+    std::uint32_t mip_level = 0;
+    std::uint32_t array_layer = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::size_t data_offset = 0;
+    std::size_t data_size = 0;
+};
+
+struct TextureImageDescription
+{
+    TextureFormat format = TextureFormat::Rgba8Unorm;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t mip_levels = 0;
+    std::uint32_t array_layers = 0;
+    bool cube = false;
+    const std::byte* data = nullptr;
+    std::size_t data_size = 0;
+    const TextureSubresource* subresources = nullptr;
+    std::size_t subresource_count = 0;
+};
+
+struct SampledImageInfo
+{
+    TextureFormat format = TextureFormat::Rgba8Unorm;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t mip_levels = 0;
+    std::uint32_t array_layers = 0;
+    bool cube = false;
+    bool srgb = false;
+};
+
+enum class UiTopology : std::uint8_t
+{
+    TriangleList,
+    TriangleStrip,
+    LineList,
+    LineStrip,
+};
+
+struct UiScissor
+{
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+struct UiDraw
+{
+    UiPipelineHandle pipeline;
+    TextureHandle texture;
+    UiTopology topology = UiTopology::TriangleList;
+    UiScissor scissor;
+    const VertexTL* vertices = nullptr;
+    std::size_t vertex_count = 0;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0;
+};
+
+enum class DrawPacketValidation : std::uint8_t
+{
+    Valid,
+    NullVertices,
+    NullIndices,
+    NullImageData,
+    NullSubresources,
+    NullAttributes,
+    EmptyVertices,
+    EmptyIndices,
+    EmptyImage,
+    EmptyDraw,
+    EmptyScissor,
+    EmptyVertexLayout,
+    InvalidVertexSemantic,
+    InvalidVertexFormat,
+    InvalidIndexFormat,
+    InvalidVertexStride,
+    InvalidVertexAttribute,
+    DuplicateVertexAttribute,
+    OverlappingVertexAttributes,
+    MissingPosition,
+    InvalidPositionFormat,
+    VertexByteSizeOverflow,
+    IndexByteSizeOverflow,
+    ImageByteSizeOverflow,
+    VertexByteSizeMismatch,
+    IndexByteSizeMismatch,
+    VertexCountOverflow,
+    IndexCountOverflow,
+    NonFiniteVertex,
+    IndexOutOfRange,
+    InvalidGeometrySlice,
+    GeometryRangeOverflow,
+    GeometryOutOfRange,
+    InvalidGeometryBounds,
+    InvalidMainPassCompatibility,
+    IncompatibleVertexLayout,
+    IncompatibleMainPass,
+    InvalidMeshHandle,
+    InvalidTextureHandle,
+    InvalidWorldPipelineHandle,
+    InvalidMaterialHandle,
+    InvalidUiPipelineHandle,
+    InvalidWorldSubmissionFlags,
+    InvalidWorldDrawKind,
+    MissingSampledMaterial,
+    UnexpectedSampledMaterial,
+    InvalidTopology,
+    InvalidImageDimensions,
+    InvalidImageLayout,
+    InvalidSubresource,
+    DrawRangeOverflow,
+    DrawOutOfRange,
+    VertexOffsetOutOfRange,
+    NonFiniteMatrix,
+};
+
+constexpr bool valid(DrawPacketValidation result) noexcept { return result == DrawPacketValidation::Valid; }
+inline DrawPacketValidation validate_vertex_layout(const VertexLayout& layout) noexcept;
+
+constexpr bool operator==(VertexAttribute left, VertexAttribute right) noexcept
+{
+    return left.semantic == right.semantic && left.semantic_index == right.semantic_index &&
+        left.format == right.format && left.offset == right.offset;
+}
+
+constexpr bool operator!=(VertexAttribute left, VertexAttribute right) noexcept { return !(left == right); }
+constexpr bool operator==(GeometrySlice left, GeometrySlice right) noexcept
+{
+    return left.first_vertex == right.first_vertex && left.vertex_count == right.vertex_count &&
+        left.first_index == right.first_index && left.index_count == right.index_count;
+}
+constexpr bool operator!=(GeometrySlice left, GeometrySlice right) noexcept { return !(left == right); }
+
+inline bool operator==(const GeometryBounds& left, const GeometryBounds& right) noexcept
+{
+    if (left.sphere_radius != right.sphere_radius)
+        return false;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        if (left.sphere_center[axis] != right.sphere_center[axis] || left.box_min[axis] != right.box_min[axis] ||
+            left.box_max[axis] != right.box_max[axis])
+            return false;
+    }
+    return true;
+}
+inline bool operator!=(const GeometryBounds& left, const GeometryBounds& right) noexcept { return !(left == right); }
+
+inline bool complete_layout_equal(const VertexLayout& left, const VertexLayout& right) noexcept
+{
+    if (!valid(validate_vertex_layout(left)) || !valid(validate_vertex_layout(right)) ||
+        left.stride != right.stride || left.attribute_count != right.attribute_count)
+    {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.attribute_count; ++index)
+    {
+        if (left.attributes[index] != right.attributes[index])
+            return false;
+    }
+    return true;
+}
+
+constexpr bool operator==(MainPassCompatibility left, MainPassCompatibility right) noexcept
+{
+    return left.color_format == right.color_format && left.depth_format == right.depth_format &&
+        left.samples == right.samples;
+}
+
+constexpr bool operator!=(MainPassCompatibility left, MainPassCompatibility right) noexcept
+{
+    return !(left == right);
+}
+
+inline DrawPacketValidation validate_vertex_layout(const VertexLayout& layout) noexcept
+{
+    if (!layout.attributes && layout.attribute_count != 0)
+        return DrawPacketValidation::NullAttributes;
+    if (layout.attribute_count == 0)
+        return DrawPacketValidation::EmptyVertexLayout;
+    if (layout.stride == 0)
+        return DrawPacketValidation::InvalidVertexStride;
+    if (layout.attribute_count > VertexLayout::MaxAttributes)
+        return DrawPacketValidation::InvalidVertexAttribute;
+
+    bool has_position = false;
+    for (std::size_t index = 0; index < layout.attribute_count; ++index)
+    {
+        const VertexAttribute& attribute = layout.attributes[index];
+        if (static_cast<std::uint8_t>(attribute.semantic) > static_cast<std::uint8_t>(VertexSemantic::Color))
+            return DrawPacketValidation::InvalidVertexSemantic;
+        if (attribute.semantic_index > VertexAttribute::MaxSemanticIndex)
+            return DrawPacketValidation::InvalidVertexAttribute;
+        const std::uint32_t size = vertex_format_size(attribute.format);
+        const std::uint32_t alignment = vertex_format_alignment(attribute.format);
+        if (size == 0 || alignment == 0)
+            return DrawPacketValidation::InvalidVertexFormat;
+        if (attribute.offset % alignment != 0 || layout.stride % alignment != 0)
+            return DrawPacketValidation::InvalidVertexAttribute;
+        if (attribute.offset > layout.stride || size > layout.stride - attribute.offset)
+            return DrawPacketValidation::InvalidVertexAttribute;
+        if (attribute.semantic == VertexSemantic::Position && attribute.semantic_index == 0)
+        {
+            if (attribute.format != VertexFormat::Float32x3 && attribute.format != VertexFormat::Float32x4)
+                return DrawPacketValidation::InvalidPositionFormat;
+            has_position = true;
+        }
+
+        const std::uint32_t end = attribute.offset + size;
+        for (std::size_t previous = 0; previous < index; ++previous)
+        {
+            const VertexAttribute& other = layout.attributes[previous];
+            if (attribute.semantic == other.semantic && attribute.semantic_index == other.semantic_index)
+                return DrawPacketValidation::DuplicateVertexAttribute;
+            const std::uint32_t other_size = vertex_format_size(other.format);
+            const std::uint32_t other_end = other.offset + other_size;
+            if (attribute.offset < other_end && other.offset < end)
+                return DrawPacketValidation::OverlappingVertexAttributes;
+        }
+    }
+    return has_position ? DrawPacketValidation::Valid : DrawPacketValidation::MissingPosition;
+}
+
+inline DrawPacketValidation validate_geometry_bounds(const GeometryBounds& bounds) noexcept
+{
+    if (!std::isfinite(bounds.sphere_radius) || bounds.sphere_radius < 0.f)
+        return DrawPacketValidation::InvalidGeometryBounds;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        if (!std::isfinite(bounds.sphere_center[axis]) || !std::isfinite(bounds.box_min[axis]) ||
+            !std::isfinite(bounds.box_max[axis]) || bounds.box_min[axis] > bounds.box_max[axis])
+        {
+            return DrawPacketValidation::InvalidGeometryBounds;
+        }
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_main_pass_compatibility(MainPassCompatibility compatibility) noexcept
+{
+    if (static_cast<std::uint8_t>(compatibility.color_format) >
+            static_cast<std::uint8_t>(MainColorFormat::Bgra8Srgb) ||
+        static_cast<std::uint8_t>(compatibility.depth_format) >
+            static_cast<std::uint8_t>(MainDepthFormat::D16Unorm) ||
+        compatibility.samples != SampleCount::One)
+    {
+        return DrawPacketValidation::InvalidMainPassCompatibility;
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_world_pipeline_compatibility(
+    const WorldPipelineCompatibility& pipeline) noexcept
+{
+    if (!valid_handle_value(pipeline.handle))
+        return DrawPacketValidation::InvalidWorldPipelineHandle;
+    if (static_cast<std::uint8_t>(pipeline.draw_kind) > static_cast<std::uint8_t>(WorldDrawKind::SampledOpaque))
+        return DrawPacketValidation::InvalidWorldDrawKind;
+    if (pipeline.topology != WorldTopology::TriangleList)
+        return DrawPacketValidation::InvalidTopology;
+    const DrawPacketValidation layout = validate_vertex_layout(pipeline.vertex_layout);
+    if (!valid(layout))
+        return layout;
+    return validate_main_pass_compatibility(pipeline.main_pass);
+}
+
+inline DrawPacketValidation validate_pipeline_for_mesh(const WorldPipelineCompatibility& pipeline,
+    const VertexLayout& mesh_layout, MainPassCompatibility main_pass) noexcept
+{
+    const DrawPacketValidation declaration = validate_world_pipeline_compatibility(pipeline);
+    if (!valid(declaration))
+        return declaration;
+    const VertexLayout exact_layout = pipeline.draw_kind == WorldDrawKind::PositionColor ?
+        vertex_position_color_layout() : vertex_position_texcoord_layout();
+    if (!complete_layout_equal(pipeline.vertex_layout, exact_layout))
+        return DrawPacketValidation::IncompatibleVertexLayout;
+    if (!complete_layout_equal(pipeline.vertex_layout, mesh_layout))
+        return DrawPacketValidation::IncompatibleVertexLayout;
+    if (pipeline.main_pass != main_pass)
+        return DrawPacketValidation::IncompatibleMainPass;
+    return DrawPacketValidation::Valid;
+}
+
+inline std::uint32_t index_value(const StaticMeshData& mesh, std::size_t index) noexcept
+{
+    const std::size_t offset = index * index_format_size(mesh.index_format);
+    if (mesh.index_format == IndexFormat::Uint16)
+    {
+        std::uint16_t value = 0;
+        std::memcpy(&value, mesh.index_bytes.data + offset, sizeof(value));
+        return value;
+    }
+    std::uint32_t value = 0;
+    std::memcpy(&value, mesh.index_bytes.data + offset, sizeof(value));
+    return value;
+}
+
+inline DrawPacketValidation validate_geometry_slice(const GeometrySlice& slice,
+    std::uint32_t mesh_vertex_count, std::uint32_t mesh_index_count,
+    IndexFormat index_format, const std::byte* index_bytes) noexcept
+{
+    if (slice.vertex_count == 0 || slice.index_count == 0)
+        return DrawPacketValidation::InvalidGeometrySlice;
+    if (slice.first_vertex > std::numeric_limits<std::uint32_t>::max() - slice.vertex_count ||
+        slice.first_index > std::numeric_limits<std::uint32_t>::max() - slice.index_count)
+    {
+        return DrawPacketValidation::GeometryRangeOverflow;
+    }
+    if (slice.first_vertex + slice.vertex_count > mesh_vertex_count ||
+        slice.first_index + slice.index_count > mesh_index_count)
+    {
+        return DrawPacketValidation::GeometryOutOfRange;
+    }
+    if (slice.first_vertex > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()))
+        return DrawPacketValidation::VertexOffsetOutOfRange;
+    if (!index_bytes)
+        return DrawPacketValidation::NullIndices;
+    const std::uint32_t index_size = index_format_size(index_format);
+    if (index_size == 0)
+        return DrawPacketValidation::InvalidIndexFormat;
+    const std::uint32_t end = slice.first_index + slice.index_count;
+    for (std::uint32_t index = slice.first_index; index < end; ++index)
+    {
+        std::uint32_t value = 0;
+        if (index_format == IndexFormat::Uint16)
+        {
+            std::uint16_t narrow = 0;
+            std::memcpy(&narrow, index_bytes + static_cast<std::size_t>(index) * index_size, sizeof(narrow));
+            value = narrow;
+        }
+        else
+        {
+            std::memcpy(&value, index_bytes + static_cast<std::size_t>(index) * index_size, sizeof(value));
+        }
+        if (value >= slice.vertex_count)
+            return DrawPacketValidation::IndexOutOfRange;
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_static_mesh(const StaticMeshData& mesh) noexcept
+{
+    const DrawPacketValidation layout = validate_vertex_layout(mesh.vertex_layout);
+    if (!valid(layout))
+        return layout;
+    if (!mesh.vertex_bytes.data && mesh.vertex_count != 0)
+        return DrawPacketValidation::NullVertices;
+    if (!mesh.index_bytes.data && mesh.index_count != 0)
+        return DrawPacketValidation::NullIndices;
+    if (mesh.vertex_count == 0)
+        return DrawPacketValidation::EmptyVertices;
+    if (mesh.index_count == 0)
+        return DrawPacketValidation::EmptyIndices;
+    if (mesh.vertex_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::VertexCountOverflow;
+    if (mesh.index_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::IndexCountOverflow;
+    if (mesh.vertex_count > std::numeric_limits<std::size_t>::max() / mesh.vertex_layout.stride)
+        return DrawPacketValidation::VertexByteSizeOverflow;
+    const std::size_t expected_vertex_bytes = mesh.vertex_count * mesh.vertex_layout.stride;
+    if (mesh.vertex_bytes.size != expected_vertex_bytes)
+        return DrawPacketValidation::VertexByteSizeMismatch;
+    const std::uint32_t index_size = index_format_size(mesh.index_format);
+    if (index_size == 0)
+        return DrawPacketValidation::InvalidIndexFormat;
+    if (mesh.index_count > std::numeric_limits<std::size_t>::max() / index_size)
+        return DrawPacketValidation::IndexByteSizeOverflow;
+    const std::size_t expected_index_bytes = mesh.index_count * index_size;
+    if (mesh.index_bytes.size != expected_index_bytes)
+        return DrawPacketValidation::IndexByteSizeMismatch;
+
+    for (std::size_t vertex = 0; vertex < mesh.vertex_count; ++vertex)
+    {
+        const std::byte* vertex_source = mesh.vertex_bytes.data + vertex * mesh.vertex_layout.stride;
+        for (std::size_t index = 0; index < mesh.vertex_layout.attribute_count; ++index)
+        {
+            const VertexAttribute& attribute = mesh.vertex_layout.attributes[index];
+            if (!finite_vertex_attribute(attribute.format, vertex_source + attribute.offset))
+                return DrawPacketValidation::NonFiniteVertex;
+        }
+    }
+    for (std::size_t index = 0; index < mesh.index_count; ++index)
+    {
+        if (index_value(mesh, index) >= mesh.vertex_count)
+            return DrawPacketValidation::IndexOutOfRange;
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_geometry_slice(const StaticMeshData& mesh,
+    const GeometrySlice& slice) noexcept
+{
+    const DrawPacketValidation mesh_validation = validate_static_mesh(mesh);
+    if (!valid(mesh_validation))
+        return mesh_validation;
+    return validate_geometry_slice(slice, static_cast<std::uint32_t>(mesh.vertex_count),
+        static_cast<std::uint32_t>(mesh.index_count), mesh.index_format, mesh.index_bytes.data);
+}
+
+inline DrawPacketValidation validate_world_material_contract(WorldDrawKind draw_kind,
+    WorldTopology topology, SampledOpaqueMaterialHandle material) noexcept
+{
+    if (static_cast<std::uint8_t>(draw_kind) > static_cast<std::uint8_t>(WorldDrawKind::SampledOpaque))
+        return DrawPacketValidation::InvalidWorldDrawKind;
+    if (topology != WorldTopology::TriangleList)
+        return DrawPacketValidation::InvalidTopology;
+    if (draw_kind == WorldDrawKind::SampledOpaque)
+        return valid_handle_value(material) ? DrawPacketValidation::Valid : DrawPacketValidation::MissingSampledMaterial;
+    return valid_handle_value(material) ? DrawPacketValidation::UnexpectedSampledMaterial : DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_indexed_draw(const IndexedDraw& draw,
+    std::uint32_t mesh_vertex_count, std::uint32_t mesh_index_count,
+    const std::uint32_t* mesh_indices = nullptr) noexcept
+{
+    if (!valid_handle_value(draw.mesh))
+        return DrawPacketValidation::InvalidMeshHandle;
+    if (!valid_handle_value(draw.pipeline))
+        return DrawPacketValidation::InvalidWorldPipelineHandle;
+    const DrawPacketValidation material = validate_world_material_contract(draw.draw_kind, draw.topology, draw.material);
+    if (!valid(material))
+        return material;
+    if (draw.index_count == 0)
+        return DrawPacketValidation::EmptyDraw;
+    if (draw.first_index > std::numeric_limits<std::uint32_t>::max() - draw.index_count)
+        return DrawPacketValidation::DrawRangeOverflow;
+    if (draw.first_index + draw.index_count > mesh_index_count)
+        return DrawPacketValidation::DrawOutOfRange;
+
+    if (mesh_indices)
+    {
+        const std::uint32_t end_index = draw.first_index + draw.index_count;
+        for (std::uint32_t index = draw.first_index; index < end_index; ++index)
+        {
+            const std::int64_t vertex = static_cast<std::int64_t>(mesh_indices[index]) + draw.vertex_offset;
+            if (vertex < 0 || vertex >= mesh_vertex_count)
+                return DrawPacketValidation::VertexOffsetOutOfRange;
+        }
+    }
+
+    for (float element : draw.mvp.elements)
+    {
+        if (!std::isfinite(element))
+            return DrawPacketValidation::NonFiniteMatrix;
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_world_submission(const WorldSubmission& submission) noexcept
+{
+    if (!valid_handle_value(submission.mesh))
+        return DrawPacketValidation::InvalidMeshHandle;
+    if (!valid_handle_value(submission.pipeline))
+        return DrawPacketValidation::InvalidWorldPipelineHandle;
+    const DrawPacketValidation material =
+        validate_world_material_contract(submission.draw_kind, submission.topology, submission.material);
+    if (!valid(material))
+        return material;
+    if (submission.flags != WorldSubmissionFlags::None)
+        return DrawPacketValidation::InvalidWorldSubmissionFlags;
+    if (submission.index_count == 0)
+        return DrawPacketValidation::EmptyDraw;
+    if (submission.first_index > std::numeric_limits<std::uint32_t>::max() - submission.index_count)
+        return DrawPacketValidation::DrawRangeOverflow;
+    for (float element : submission.model.elements)
+    {
+        if (!std::isfinite(element))
+            return DrawPacketValidation::NonFiniteMatrix;
+    }
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_texture_image(const TextureImageDescription& image) noexcept
+{
+    if (image.width == 0 || image.height == 0 || image.mip_levels == 0 || image.array_layers == 0)
+        return DrawPacketValidation::InvalidImageDimensions;
+    if (image.cube && (image.array_layers % 6u) != 0)
+        return DrawPacketValidation::InvalidImageDimensions;
+    if (!image.data && image.data_size != 0)
+        return DrawPacketValidation::NullImageData;
+    if (image.data_size == 0)
+        return DrawPacketValidation::EmptyImage;
+    if (!image.subresources && image.subresource_count != 0)
+        return DrawPacketValidation::NullSubresources;
+    if (image.array_layers > std::numeric_limits<std::size_t>::max() / image.mip_levels)
+        return DrawPacketValidation::ImageByteSizeOverflow;
+    if (image.subresource_count != static_cast<std::size_t>(image.mip_levels) * image.array_layers)
+        return DrawPacketValidation::InvalidImageLayout;
+
+    std::size_t expected_offset = 0;
+    for (std::size_t index = 0; index < image.subresource_count; ++index)
+    {
+        const TextureSubresource& subresource = image.subresources[index];
+        const std::uint32_t expected_mip = static_cast<std::uint32_t>(index % image.mip_levels);
+        const std::uint32_t expected_layer = static_cast<std::uint32_t>(index / image.mip_levels);
+        const std::uint32_t expected_width = std::max(1u, image.width >> expected_mip);
+        const std::uint32_t expected_height = std::max(1u, image.height >> expected_mip);
+        const std::uint64_t blocks_x = texture_format_compressed(image.format) ?
+            (static_cast<std::uint64_t>(expected_width) + 3u) / 4u : expected_width;
+        const std::uint64_t blocks_y = texture_format_compressed(image.format) ?
+            (static_cast<std::uint64_t>(expected_height) + 3u) / 4u : expected_height;
+        const std::uint64_t expected_size = blocks_x * blocks_y * texture_format_block_bytes(image.format);
+        if (expected_size > std::numeric_limits<std::size_t>::max() ||
+            subresource.mip_level != expected_mip || subresource.array_layer != expected_layer ||
+            subresource.width != expected_width || subresource.height != expected_height ||
+            subresource.data_offset != expected_offset || subresource.data_size != expected_size ||
+            subresource.data_offset > image.data_size ||
+            subresource.data_size > image.data_size - subresource.data_offset)
+        {
+            return DrawPacketValidation::InvalidSubresource;
+        }
+        expected_offset += subresource.data_size;
+    }
+    if (expected_offset != image.data_size)
+        return DrawPacketValidation::InvalidImageLayout;
+    return DrawPacketValidation::Valid;
+}
+
+inline DrawPacketValidation validate_ui_draw(const UiDraw& draw) noexcept
+{
+    if (!valid_handle_value(draw.pipeline))
+        return DrawPacketValidation::InvalidUiPipelineHandle;
+    if (!valid_handle_value(draw.texture))
+        return DrawPacketValidation::InvalidTextureHandle;
+    if (static_cast<std::uint8_t>(draw.topology) > static_cast<std::uint8_t>(UiTopology::LineStrip))
+        return DrawPacketValidation::InvalidTopology;
+    if (!draw.vertices && draw.vertex_count != 0)
+        return DrawPacketValidation::NullVertices;
+    if (!draw.indices && draw.index_count != 0)
+        return DrawPacketValidation::NullIndices;
+    if (draw.vertex_count == 0)
+        return DrawPacketValidation::EmptyVertices;
+    if (draw.index_count == 0)
+        return DrawPacketValidation::EmptyDraw;
+    if (draw.scissor.width == 0 || draw.scissor.height == 0)
+        return DrawPacketValidation::EmptyScissor;
+    if (draw.vertex_count > std::numeric_limits<std::size_t>::max() / sizeof(VertexTL))
+        return DrawPacketValidation::VertexByteSizeOverflow;
+    if (draw.index_count > std::numeric_limits<std::size_t>::max() / sizeof(std::uint32_t))
+        return DrawPacketValidation::IndexByteSizeOverflow;
+    if (draw.vertex_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::VertexCountOverflow;
+    if (draw.index_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::IndexCountOverflow;
+
+    for (std::size_t vertex = 0; vertex < draw.vertex_count; ++vertex)
+    {
+        for (float coordinate : draw.vertices[vertex].position)
+        {
+            if (!std::isfinite(coordinate))
+                return DrawPacketValidation::NonFiniteVertex;
+        }
+        for (float coordinate : draw.vertices[vertex].texcoord)
+        {
+            if (!std::isfinite(coordinate))
+                return DrawPacketValidation::NonFiniteVertex;
+        }
+    }
+    for (std::size_t index = 0; index < draw.index_count; ++index)
+    {
+        if (draw.indices[index] >= draw.vertex_count)
+            return DrawPacketValidation::IndexOutOfRange;
+    }
+    return DrawPacketValidation::Valid;
+}
+} // namespace xray::render::r5

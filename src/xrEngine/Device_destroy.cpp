@@ -5,6 +5,9 @@
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
 #include "MonitorList.h"
+#ifdef STATIC_RENDERER_R5
+#include "../xrCDB/ISpatial.h"
+#endif
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
 {
@@ -20,6 +23,10 @@ void CRenderDevice::_Destroy(BOOL bKeepTextures)
 	::Render->destroy();
 #endif
 	m_pRender->OnDeviceDestroy(bKeepTextures);
+#ifdef STATIC_RENDERER_R5
+	R_ASSERT2(!g_SpatialSpace && !g_SpatialSpacePhysic,
+		"R5 spatials must unregister and the bounded database must die before device teardown continues");
+#endif
 	//Resources->OnDeviceDestroy (bKeepTextures);
 	//RCache.OnDeviceDestroy ();
 
@@ -37,6 +44,11 @@ void CRenderDevice::Destroy(void)
 	m_pRender->ValidateHW();
 
 	_Destroy(FALSE);
+
+#ifdef STATIC_RENDERER_R5
+	// R5 factory products must die while the device-owned factory and Vulkan core are still alive.
+	xr_delete(Statistic);
+#endif
 
 	// real destroy
 	m_pRender->DestroyHW();
@@ -60,7 +72,9 @@ void CRenderDevice::Destroy(void)
 	RenderFactory->DestroyRenderDeviceRender(m_pRender);
 #endif
 	m_pRender = 0;
+#ifndef STATIC_RENDERER_R5
 	xr_delete(Statistic);
+#endif
 }
 
 #include "IGame_Level.h"

@@ -96,6 +96,7 @@ target_include_directories(xrCore
         "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE
         "${XRAY_SOURCE_DIR}/3rd party/optick-git/src"
+        "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")

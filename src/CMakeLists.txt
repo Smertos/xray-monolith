@@ -1,8 +1,27 @@
 add_subdirectory(xrInputContract)
-add_subdirectory(xrInputSystem)
 add_subdirectory(xrPlatformRuntime)
+
+if(XRAY_BUILD_VARIANT STREQUAL "linux-gcc")
+    return()
+endif()
+
+if(XRAY_BUILD_NATIVE_LINUX)
+    add_subdirectory(Layers/xrRenderPC_R5)
+    add_subdirectory(xrSdlPlatformRuntime)
+    add_subdirectory(xrR5LinuxTracer)
+    return()
+endif()
+
+add_subdirectory(xrInputSystem)
 add_subdirectory(xrImageCodec)
 add_subdirectory(Layers)
+add_subdirectory(xrSdlPlatformRuntime)
+
+if(WIN32 AND MINGW AND XRAY_BUILD_MINGW AND NOT XRAY_BUILD_NATIVE_LINUX AND
+    XRAY_BUILD_VARIANT STREQUAL "r5-vulkan" AND XRAY_PLATFORM_FAMILY STREQUAL "windows-vulkan")
+    add_subdirectory(xrR5MinGWTracer)
+endif()
+
 add_subdirectory("3rd party/giflib")
 add_subdirectory("3rd party/OpenAL-new")
 add_subdirectory("3rd party/imgui")

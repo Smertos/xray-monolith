@@ -122,9 +122,25 @@
       }
     },
     {
+      "name": "linux-r5-vulkan",
+      "displayName": "Linux R5 Vulkan",
+      "description": "Native Linux SDL3/Vulkan configure preset for the bounded R5 tracer.",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "XRAY_BUILD_VARIANT": "r5-vulkan",
+        "XRAY_BUILD_WINDOWS_DX11": "OFF",
+        "XRAY_BUILD_MINGW": "OFF",
+        "XRAY_BUILD_MSVC": "OFF",
+        "XRAY_BUILD_NATIVE_LINUX": "ON",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
       "name": "linux-gcc",
       "displayName": "Linux GCC Design Path",
-      "description": "Native Linux scaffold configure path; full gameplay/render validation is out of scope.",
+      "description": "Native Linux neutral-test scaffold; gameplay and production render targets are excluded.",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -166,6 +182,10 @@
     {
       "name": "msvc-profiled-dx11",
       "configurePreset": "msvc-profiled-dx11"
+    },
+    {
+      "name": "linux-r5-vulkan",
+      "configurePreset": "linux-r5-vulkan"
     },
     {
       "name": "linux-gcc",
