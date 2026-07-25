@@ -31,7 +31,9 @@ function(xray_configure_default_import_targets)
     xray_add_system_import_target(xray_import_d3d10 LIBRARIES d3d10)
     xray_add_system_import_target(xray_import_dxguid LIBRARIES dxguid)
     if(MINGW)
-        set(xray_d3dcompiler_library d3dcompiler_46)
+        # Match the D3D compiler runtime shipped with the original R4
+        # executables and accepted by the smoke-root staging contract.
+        set(xray_d3dcompiler_library d3dcompiler_47)
     else()
         set(xray_d3dcompiler_library d3dcompiler)
     endif()

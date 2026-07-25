@@ -50,11 +50,14 @@ export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 mkdir -p "$WINEPREFIX"
 
 wineboot -u
-winetricks -q dxvk2071 vcrun2022 d3dcompiler_46 nocrashdialog
+winetricks -q dxvk2071 vcrun2022 d3dcompiler_47 nocrashdialog
 ```
 
-If the executable fails with a missing `D3DCOMPILER_47.dll`, install
-`d3dcompiler_47` into the same prefix or stage that DLL beside the executable.
+MinGW builds intentionally import `D3DCOMPILER_47.dll`, matching the original
+R4 executables and the smoke-root staging contract. If that DLL is missing,
+install `d3dcompiler_47` into the same prefix or stage a native copy beside the
+executable. Do not substitute Wine's `d3dcompiler_46.dll` stub: it is not the
+runtime used by the original R4 pipeline.
 
 ### Build an Executable
 
