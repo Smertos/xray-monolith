@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../Include/xrRender/RenderFactory.h"
-#include "R5FontRender.h"
+#include "R5UIShader.h"
 
 namespace xray::render::r5
 {
@@ -18,10 +18,6 @@ public:
 
     R5RenderFactory(xray::render::r5::VulkanCore& core,
         xray::render::r5::UiState& ui_state, LoadingProgressReader progress_reader) noexcept;
-
-    void InstallFontBinding(xray::render::r5::UiPipelineHandle pipeline,
-        xray::render::r5::TextureHandle texture, u32 atlas_width, u32 atlas_height) noexcept;
-    void ClearFontBinding() noexcept;
 
 #ifndef _EDITOR
     IUISequenceVideoItem* CreateUISequenceVideoItem() override;
@@ -69,6 +65,6 @@ public:
 private:
     xray::render::r5::VulkanCore& core_;
     xray::render::r5::UiState& ui_state_;
-    R5FontBinding font_binding_;
+    R5UiResourceStore resources_;
     LoadingProgressReader progress_reader_ = nullptr;
 };

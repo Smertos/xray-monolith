@@ -6,5 +6,8 @@ layout(location = 0) out vec4 outColor;
 
 void main()
 {
-    outColor = vec4(texture(bootstrapTexture, inTexcoord).rgb, 1.0);
+    vec4 color = texture(bootstrapTexture, inTexcoord);
+    if (color.a < 0.5)
+        discard;
+    outColor = color;
 }

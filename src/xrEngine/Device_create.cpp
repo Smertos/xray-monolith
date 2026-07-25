@@ -251,9 +251,7 @@ PROTECT_API void CRenderDevice::Create()
 	//////////////////////////////////////////////////////////////////////////
 	_Create(fname);
 
-#ifndef STATIC_RENDERER_R5
 	PreCache(0, false, false);
-#endif
 
 	//SECUROM_MARKER_SECURITY_OFF(4)
 }

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "../../Include/xrRender/ParticleCustom.h"
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 class R5RenderInterface;
 
@@ -37,6 +39,7 @@ public:
     GeometryOwnerToken owner() const noexcept;
     SampledOpaqueMaterialHandle handle() const noexcept;
     TextureHandle texture() const noexcept;
+    TextureHandle lightmap() const noexcept;
     WorldPipelineHandle pipeline() const noexcept;
     const SampledImageInfo& image() const noexcept;
 
@@ -44,11 +47,13 @@ private:
     friend class ::R5RenderInterface;
 
     SampledOpaqueMaterialRecord(GeometryOwnerToken owner, SampledOpaqueMaterialHandle handle,
-        TextureHandle texture, WorldPipelineHandle pipeline, const SampledImageInfo& image) noexcept;
+        TextureHandle texture, TextureHandle lightmap, WorldPipelineHandle pipeline,
+        const SampledImageInfo& image) noexcept;
 
     const GeometryOwnerToken owner_;
     const SampledOpaqueMaterialHandle handle_;
     const TextureHandle texture_;
+    const TextureHandle lightmap_;
     const WorldPipelineHandle pipeline_;
     const SampledImageInfo image_;
 };
@@ -89,7 +94,7 @@ private:
 };
 } // namespace xray::render::r5
 
-class R5RenderVisual final : public IRenderVisual
+class R5RenderVisual : public IRenderVisual, public IParticleCustom
 {
 public:
     R5RenderVisual(R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token,
@@ -101,6 +106,22 @@ public:
 
     vis_data& _BCL getVisData() override;
     u32 getType() override;
+    u32 visual_type() const noexcept;
+
+    void OnDeviceCreate() override;
+    void OnDeviceDestroy() override;
+    void UpdateParent(const Fmatrix& transform, const Fvector& velocity, BOOL transform_particles) override;
+    void OnFrame(u32 elapsed_ms) override;
+    void Play() override;
+    void Stop(BOOL deferred_stop = TRUE) override;
+    BOOL IsPlaying() override;
+    u32 ParticlesCount() override;
+    float GetTimeLimit() override;
+    const shared_str Name() override;
+    void SetHudMode(BOOL hud) override;
+    BOOL GetHudMode() override;
+    void SetShaderTexture(LPCSTR shader, LPCSTR texture) override;
+    void ResetShaderTexture() override;
 #ifdef DEBUG
     shared_str _BCL getDebugName() override;
 #endif
@@ -108,8 +129,16 @@ public:
     R5RenderInterface& owner() const noexcept;
     xray::render::r5::GeometryOwnerToken owner_token() const noexcept;
     const std::shared_ptr<const xray::render::r5::GeometryRecord>& geometry() const noexcept;
+    const shared_str& shader_identity() const noexcept;
+    const shared_str& texture_identity() const noexcept;
     bool belongs_to(const R5RenderInterface& owner,
         xray::render::r5::GeometryOwnerToken owner_token) const noexcept;
+
+protected:
+    R5RenderVisual(R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token,
+        u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept;
+    const std::vector<R5RenderVisual*>& child_visuals() const noexcept;
+    const vis_data& visibility_data() const noexcept;
 
 private:
     friend class R5RenderInterface;
@@ -121,5 +150,24 @@ private:
     R5RenderInterface* owner_ = nullptr;
     xray::render::r5::GeometryOwnerToken owner_token_;
     std::shared_ptr<const xray::render::r5::GeometryRecord> geometry_;
+    xray::render::r5::MeshHandle deferred_static_lmh_mesh_;
+    xray::render::r5::GeometrySlice deferred_static_lmh_slice_;
+    std::vector<R5RenderVisual*> children_;
+    std::vector<u32> linked_child_ids_;
+    shared_str shader_identity_;
+    shared_str texture_identity_;
+    shared_str default_shader_identity_;
+    shared_str default_texture_identity_;
+    bool shader_override_ = false;
+    bool texture_override_ = false;
+    shared_str particle_name_;
+    Fmatrix particle_parent_ = {};
+    Fvector particle_velocity_ = {};
+    u32 particle_elapsed_ms_ = 0;
+    u32 type_ = 0;
+    bool owns_children_ = false;
+    bool particle_device_created_ = false;
+    BOOL particle_playing_ = FALSE;
+    BOOL particle_hud_ = FALSE;
     vis_data visibility_ = {};
 };

@@ -538,12 +538,22 @@ void CGamePersistent::game_loaded()
 			// demonized: Reset mouse state on loading the game
 			pInput->resetMouseState();
 
+			Msg("* Loading screen confirmation ready");
+			FlushLog();
+
 			// demonized
 			// Callback for when loading screen happens and "Press Any Key to Continue" prompt appears
 			::luabind::functor<void> funct;
 			if (ai().script_engine().functor("_G.OnLoadingScreenKeyPrompt", funct))
 			{
 				funct();
+			}
+
+			if (strstr(Core.Params, "-skip_load_screen_confirmation"))
+			{
+				Msg("* Loading screen confirmation auto-dismissed");
+				FlushLog();
+				m_intro->Stop();
 			}
 		}
 

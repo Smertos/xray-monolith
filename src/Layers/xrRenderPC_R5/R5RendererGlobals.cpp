@@ -1,0 +1,50 @@
+#include "../../xrEngine/stdafx.h"
+#include "../../xrEngine/XR_IOConsole.h"
+#include "../../xrEngine/xr_ioc_cmd.h"
+#include "../xrRender/xrRender_console.h"
+
+// Engine and game code still consume these renderer settings as process globals.
+// R4 owns its instances through the legacy renderer sources; R5 provides the
+// corresponding canonical defaults without pulling the DX console implementation in.
+
+float wallmark_range_static = 100.f;
+float wallmark_range_skeleton = 50.f;
+BOOL r_optimize_calculate_bones = TRUE;
+
+float sil_glow_max_temp = 0.15f;
+float sil_glow_shot_temp = 0.004f;
+float sil_glow_cool_temp_rate = 0.01f;
+
+int ps_r2_heatvision = 0;
+int heat_vision_cooldown = 1;
+float heat_vision_cooldown_time = 20000.f;
+int heat_vision_zombie_cold = 0;
+int ps_r4_hdr10_pda = 0;
+float hud_fov_aim_factor = 0.f;
+
+Fvector3 ps_r2_dof = { -1.25f, 0.f, 600.f };
+float ps_r2_dof_sky = 30.f;
+float ps_r2_dof_kernel_size = 0.25f;
+
+Fvector4 ps_ssfx_wind_trees = { 11.0f, 0.15f, 0.5f, 0.15f };
+Fvector4 ps_ssfx_grass_interactive = { 0.0f, 0.0f, 2000.0f, 1.0f };
+Fvector4 ps_ssfx_int_grass_params_1 = { 1.0f, 1.0f, 1.0f, 25.0f };
+Fvector4 ps_ssfx_int_grass_params_2 = { 1.0f, 5.0f, 1.0f, 1.0f };
+
+Flags32 psDeviceFlags2 = { 0 };
+Flags32 ps_actor_shadow_flags = { 0 };
+
+void xrRender_initconsole()
+{
+    Fvector minimum;
+    Fvector maximum;
+    minimum.set(-10000.f, -10000.f, 0.f);
+    maximum.set(10000.f, 10000.f, 10000.f);
+
+    CMD4(CCC_Vector3, "r2_dof", &ps_r2_dof, minimum, maximum);
+    CMD4(CCC_Float, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);
+    CMD4(CCC_Float, "r2_dof_focus", &ps_r2_dof.y, minimum.y, maximum.y);
+    CMD4(CCC_Float, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
+    CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
+    CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
+}

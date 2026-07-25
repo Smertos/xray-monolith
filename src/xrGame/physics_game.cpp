@@ -273,6 +273,11 @@ void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 	float square_cam_dist = to_camera.square_magnitude();
 	if (data)
 	{
+		// A newly restored dynamic geom can contact the static world before its
+		// gameplay material is assigned. There is no valid optional contact
+		// effect (sound, particle, or wallmark) to resolve in that state.
+		if (data->material == GAMEMTL_NONE_IDX)
+			return;
 		SGameMtlPair* mtl_pair = GMLib.GetMaterialPair(T->material, data->material);
 		if (mtl_pair)
 		{

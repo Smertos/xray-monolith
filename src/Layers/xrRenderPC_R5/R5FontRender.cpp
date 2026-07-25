@@ -12,6 +12,12 @@ extern ENGINE_API Fvector2 g_current_font_scale;
 
 namespace
 {
+R5UiResourceStore& require_resources(R5UiResourceStore* resources) noexcept
+{
+    R_ASSERT2(resources, "R5 font renderer requires a UI resource store");
+    return *resources;
+}
+
 u32 engine_argb_to_rgba8(u32 color) noexcept
 {
     const u32 alpha = (color >> 24) & 0xffu;
@@ -22,25 +28,17 @@ u32 engine_argb_to_rgba8(u32 color) noexcept
 }
 } // namespace
 
-bool R5FontBinding::installed() const noexcept
+R5FontRender::R5FontRender(
+    R5UiResourceStore* resources, xray::render::r5::UiState* ui_state) noexcept
+    : core_(&require_resources(resources).core()), ui_state_(ui_state), shader_(resources)
 {
-    return xray::render::r5::valid_handle_value(pipeline) &&
-        xray::render::r5::valid_handle_value(texture) && atlas_width != 0 && atlas_height != 0;
-}
-
-R5FontRender::R5FontRender(xray::render::r5::VulkanCore& core,
-    xray::render::r5::UiState& ui_state, const R5FontBinding& binding) noexcept
-    : core_(&core), ui_state_(&ui_state), binding_(&binding)
-{
+    R_ASSERT2(ui_state_, "R5 font renderer requires UI state");
 }
 
 void R5FontRender::Initialize(LPCSTR shader, LPCSTR texture)
 {
-    R_ASSERT2(shader && shader[0], "R5 font renderer requires a shader name");
-    R_ASSERT2(texture && texture[0], "R5 font renderer requires a texture name");
-    initialized_ = shader && shader[0] && texture && texture[0];
-    shader_identity_ = shader ? shader : "";
-    texture_identity_ = texture ? texture : "";
+    shader_.create(shader, texture, false);
+    R_ASSERT2(shader_.inited(), "R5 font renderer failed to bind its canonical atlas");
 }
 
 void R5FontRender::append_glyph(float left, float top, float right, float bottom,
@@ -63,21 +61,13 @@ void R5FontRender::append_glyph(float left, float top, float right, float bottom
 
 void R5FontRender::OnRender(CGameFont& owner)
 {
-    R_ASSERT2(initialized_, "R5 font renderer must be initialized before rendering");
-    if (!initialized_)
-    {
-        FATAL("R5 font renderer was used before Initialize");
+    R_ASSERT2(shader_.inited(), "R5 font renderer must be initialized before rendering");
+    if (!shader_.inited())
         return;
-    }
     R_ASSERT2(g_bRendering, "R5 font rendering requires an active render frame");
     if (!g_bRendering)
     {
         FATAL("R5 font rendering requires an active render frame");
-        return;
-    }
-    if (!binding_ || !binding_->installed())
-    {
-        FATAL("R5 font canonical pipeline/atlas binding is not installed; queued text was retained");
         return;
     }
     if (!ui_state_ || ui_state_->extent.width == 0 || ui_state_->extent.height == 0)
@@ -86,7 +76,7 @@ void R5FontRender::OnRender(CGameFont& owner)
         return;
     }
 
-    owner.vTS.set(static_cast<int>(binding_->atlas_width), static_cast<int>(binding_->atlas_height));
+    owner.vTS.set(static_cast<int>(shader_.width()), static_cast<int>(shader_.height()));
     owner.fTCHeight = owner.fHeight / static_cast<float>(owner.vTS.y);
     owner.uFlags |= CGameFont::fsValid;
 
@@ -185,8 +175,8 @@ void R5FontRender::OnRender(CGameFont& owner)
             continue;
 
         xray::render::r5::UiDraw draw;
-        draw.pipeline = binding_->pipeline;
-        draw.texture = binding_->texture;
+        draw.pipeline = shader_.pipeline(xray::render::r5::UiTopology::TriangleList);
+        draw.texture = shader_.texture(Device.dwTimeContinual);
         draw.topology = xray::render::r5::UiTopology::TriangleList;
         draw.scissor = ui_state_->effective_scissor();
         draw.vertices = vertices_.data();
@@ -201,5 +191,5 @@ void R5FontRender::OnRender(CGameFont& owner)
     }
 }
 
-LPCSTR R5FontRender::shader_identity() const noexcept { return shader_identity_.c_str(); }
-LPCSTR R5FontRender::texture_identity() const noexcept { return texture_identity_.c_str(); }
+LPCSTR R5FontRender::shader_identity() const noexcept { return shader_.shader_name(); }
+LPCSTR R5FontRender::texture_identity() const noexcept { return shader_.texture_name(); }

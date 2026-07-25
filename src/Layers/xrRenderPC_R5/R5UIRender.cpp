@@ -22,9 +22,11 @@ u32 engine_argb_to_rgba8(u32 color) noexcept
 } // namespace
 
 R5UIRender::R5UIRender(
-    xray::render::r5::VulkanCore& core, xray::render::r5::UiState& state) noexcept
-    : m_core(&core), m_state(&state)
+    xray::render::r5::VulkanCore* core, xray::render::r5::UiState* state) noexcept
+    : m_core(core), m_state(state)
 {
+    R_ASSERT2(m_core, "R5 UI renderer requires a Vulkan core");
+    R_ASSERT2(m_state, "R5 UI renderer requires UI state");
     m_world.identity();
 }
 
@@ -56,15 +58,16 @@ void R5UIRender::SetShader(IUIShader& shader)
 {
     auto* r5_shader = dynamic_cast<R5UIShader*>(&shader);
     R_ASSERT2(r5_shader, "R5UIRender can only bind R5UIShader");
-    R_ASSERT2(!r5_shader || r5_shader->inited(), "R5UIRender cannot bind an uninitialized shader");
+    const bool initialized = r5_shader && r5_shader->inited();
+    R_ASSERT2(initialized, "R5UIRender cannot bind an uninitialized shader");
     m_texture = {};
     m_texture_width = 0;
     m_texture_height = 0;
     m_shader_bound = false;
-    if (!r5_shader || !r5_shader->inited())
+    if (!initialized)
         return;
 
-    m_texture = r5_shader->texture();
+    m_texture = r5_shader->texture(Device.dwTimeContinual);
     m_texture_width = r5_shader->width();
     m_texture_height = r5_shader->height();
     m_shader_bound = true;
@@ -110,14 +113,36 @@ void R5UIRender::GetActiveTextureResolution(Fvector2& resolution)
 
 void R5UIRender::PushPoint(float x, float y, float z, u32 color, float u, float v)
 {
-    R_ASSERT2(m_primitive_type != ptNone && m_point_type == pttTL,
-        "R5 UI PushPoint requires an active transformed-lit primitive");
+    R_ASSERT2(m_primitive_type != ptNone && (m_point_type == pttTL || m_point_type == pttLIT),
+        "R5 UI PushPoint requires an active supported primitive");
     R_ASSERT2(m_vertices.size() < m_max_vertices, "R5 UI primitive exceeded its declared vertex capacity");
-    if (m_primitive_type == ptNone || m_point_type != pttTL || m_vertices.size() >= m_max_vertices)
+    if (m_primitive_type == ptNone || (m_point_type != pttTL && m_point_type != pttLIT) ||
+        m_vertices.size() >= m_max_vertices)
         return;
 
-    // The caller's coordinates already include the engine's historical half-pixel convention.
-    // R5 stores them verbatim and lets the core map framebuffer pixels to clip space once.
+    if (m_point_type == pttLIT)
+    {
+        Fmatrix transform;
+        transform.mul(Device.mFullTransform, m_world);
+
+        Fvector4 source;
+        source.set(x, y, z, 1.0f);
+        Fvector4 clip;
+        transform.transform(clip, source);
+        if (_abs(clip.w) > EPS_S)
+        {
+            const float inverse_w = 1.0f / clip.w;
+            const float ndc_x = clip.x * inverse_w;
+            const float ndc_y = clip.y * inverse_w;
+            z = clip.z * inverse_w;
+            x = (ndc_x + 1.0f) * 0.5f * static_cast<float>(m_state->extent.width);
+            y = (1.0f - ndc_y) * 0.5f * static_cast<float>(m_state->extent.height);
+        }
+    }
+
+    // TL callers already provide framebuffer coordinates (including the historical half-pixel
+    // convention). LIT callers are projected above into that same coordinate system so both can
+    // share the bootstrap UI pipeline.
     xray::render::r5::VertexTL vertex;
     vertex.position[0] = x;
     vertex.position[1] = y;
@@ -154,7 +179,7 @@ void R5UIRender::FlushPrimitive()
     xray::render::r5::SampledImageInfo texture_info;
     if (!m_shader_bound || !m_core->sampled_image_info(m_texture, texture_info))
     {
-        Msg("! R5 UI draw rejected because no live bootstrap texture is bound");
+        Msg("! R5 UI draw rejected because no live canonical texture is bound");
         reset_primitive();
         return;
     }
@@ -190,12 +215,10 @@ void R5UIRender::FlushPrimitive()
     reset_primitive();
 }
 
-LPCSTR R5UIRender::UpdateShaderName(LPCSTR texture_name, LPCSTR shader_name)
+LPCSTR R5UIRender::UpdateShaderName(LPCSTR, LPCSTR shader_name)
 {
-    // Movie probing belongs to ResourceStore/VFS integration. Never probe FS or silently replace
-    // a canonical name with a bootstrap shader.
-    if (texture_name && std::strncmp(texture_name, "r5_bootstrap/", 13) == 0)
-        return "r5_bootstrap/ui";
+    // R5 admits only the exact shader/texture identities passed by the UI caller. Movie-backed
+    // texture substitution is not implemented and must not silently change the selected shader.
     return shader_name;
 }
 
@@ -215,7 +238,7 @@ void R5UIRender::CacheSetCullMode(CullMode mode)
 
 bool R5UIRender::valid_primitive(ePrimitiveType primitive_type, ePointType point_type) const noexcept
 {
-    if (point_type != pttTL)
+    if (point_type != pttTL && point_type != pttLIT)
         return false;
     return primitive_type == ptTriList || primitive_type == ptTriStrip ||
         primitive_type == ptLineList || primitive_type == ptLineStrip;
@@ -269,7 +292,7 @@ void R5UIRender::reset_primitive() noexcept
 IUIRender* create_r5_ui_render(
     xray::render::r5::VulkanCore& core, xray::render::r5::UiState& state)
 {
-    return xr_new<R5UIRender>(core, state);
+    return xr_new<R5UIRender>(&core, &state);
 }
 
 void destroy_r5_ui_render(IUIRender*& renderer) noexcept

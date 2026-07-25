@@ -6,6 +6,26 @@ add_library(xrRenderPC_R5Core STATIC
     R5DrawPacket.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    Shaders/canonical_deffer_base_flat.frag.hlsl
+    Shaders/canonical_deffer_base_flat.frag.spv
+    Shaders/canonical_deffer_base_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_flat.provenance.json
+    Shaders/canonical_deffer_base_flat.vert.hlsl
+    Shaders/canonical_deffer_base_flat.vert.spv
+    Shaders/canonical_deffer_base_flat.vert.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.frag.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.provenance.json
+    Shaders/canonical_deffer_base_lmh_flat.vert.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv.inc
+    Shaders/gbuffer_compose.frag
+    Shaders/gbuffer_compose.frag.spv
+    Shaders/gbuffer_compose.frag.spv.inc
+    Shaders/gbuffer_compose.vert
+    Shaders/gbuffer_compose.vert.spv
+    Shaders/gbuffer_compose.vert.spv.inc
     Shaders/bootstrap_position_color.frag
     Shaders/bootstrap_position_color.frag.spv
     Shaders/bootstrap_position_color.frag.spv.inc
@@ -45,6 +65,7 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5ApplicationRender.h
         R5ControlledRenderable.cpp
         R5ControlledRenderable.h
+        R5EnvironmentAdapters.cpp
         R5FontRender.cpp
         R5FontRender.h
         R5RenderDeviceRender.cpp
@@ -53,8 +74,11 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5RenderFactory.h
         R5RenderInterface.cpp
         R5RenderInterface.h
+        R5RendererGlobals.cpp
         R5RenderVisual.cpp
         R5RenderVisual.h
+        R5SkeletalVisual.cpp
+        R5SkeletalVisual.h
         R5RenderTarget.cpp
         R5RenderTarget.h
         R5StatsRender.cpp

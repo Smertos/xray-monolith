@@ -11,6 +11,8 @@ namespace xray
 namespace platform { class PlatformRuntime; }
 namespace render::r5
 {
+struct DynamicIndexedDraw;
+struct DeferredStaticLmhDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct MainPassCompatibility;
@@ -81,7 +83,8 @@ public:
     bool sampled_image_info(xray::render::r5::TextureHandle texture,
         xray::render::r5::SampledImageInfo& info) const noexcept;
     xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
-        xray::render::r5::TextureHandle texture) noexcept;
+        xray::render::r5::TextureHandle texture,
+        xray::render::r5::TextureHandle lightmap) noexcept;
     bool destroy_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(
@@ -92,6 +95,13 @@ public:
         xray::render::r5::TextureHandle& texture) const noexcept;
     bool validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept;
     bool record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept;
+    bool validate_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) const noexcept;
+    bool record_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) noexcept;
+    bool record_deferred_static_lmh_draw(
+        const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept;
+    bool begin_forward_subpass() noexcept;
+    bool restore_world_depth_range() noexcept;
+    bool abort_frame() noexcept;
     bool recording_active() const noexcept;
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;

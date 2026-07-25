@@ -12,8 +12,10 @@
 #define MMNOMIXER
 #define MMNOJOY
 #include <mmsystem.h>
+#ifndef STATIC_RENDERER_R5
 // d3dx9.h
 #include <d3dx9.h>
+#endif
 #pragma warning(default:4995)
 
 #include "x_ray.h"
@@ -36,7 +38,68 @@
 #include "xrSASH.h"
 #include "IGame_Persistent.h"
 
+#ifndef STATIC_RENDERER_R5
 #pragma comment( lib, "d3dx9.lib" )
+#endif
+
+#ifdef STATIC_RENDERER_R5
+namespace
+{
+bool invert_full_transform(Fmatrix& destination, const Fmatrix& source) noexcept
+{
+    float augmented[4][8] = {};
+    for (u32 row = 0; row < 4; ++row)
+    {
+        for (u32 column = 0; column < 4; ++column)
+            augmented[row][column] = source.m[row][column];
+        augmented[row][row + 4] = 1.0f;
+    }
+
+    for (u32 column = 0; column < 4; ++column)
+    {
+        u32 pivot_row = column;
+        float pivot_size = _abs(augmented[pivot_row][column]);
+        for (u32 row = column + 1; row < 4; ++row)
+        {
+            const float candidate_size = _abs(augmented[row][column]);
+            if (candidate_size > pivot_size)
+            {
+                pivot_row = row;
+                pivot_size = candidate_size;
+            }
+        }
+        if (pivot_size <= flt_zero)
+            return false;
+
+        if (pivot_row != column)
+        {
+            for (u32 entry = 0; entry < 8; ++entry)
+                std::swap(augmented[column][entry], augmented[pivot_row][entry]);
+        }
+
+        const float inverse_pivot = 1.0f / augmented[column][column];
+        for (u32 entry = 0; entry < 8; ++entry)
+            augmented[column][entry] *= inverse_pivot;
+
+        for (u32 row = 0; row < 4; ++row)
+        {
+            if (row == column)
+                continue;
+            const float factor = augmented[row][column];
+            for (u32 entry = 0; entry < 8; ++entry)
+                augmented[row][entry] -= factor * augmented[column][entry];
+        }
+    }
+
+    for (u32 row = 0; row < 4; ++row)
+    {
+        for (u32 column = 0; column < 4; ++column)
+            destination.m[row][column] = augmented[row][column + 4];
+    }
+    return true;
+}
+} // namespace
+#endif
 
 ENGINE_API CRenderDevice Device;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
@@ -253,6 +316,11 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 #else
 	if (m_pRender->GetForceGPU_REF())
 		amount = 0;
+	if (amount && strstr(Core.Params, "-skip_precache_frames"))
+	{
+		Msg("* Precache frame warm-up skipped by runtime flag");
+		amount = 0;
+	}
 #endif
 
 	dwPrecacheFrame = dwPrecacheTotal = amount;
@@ -416,50 +484,6 @@ void CRenderDevice::on_idle()
 		return;
 	}
 
-#ifdef STATIC_RENDERER_R5
-	Engine.Event.OnFrame();
-	if (g_loading_events.size())
-	{
-		if (g_loading_events.front()())
-			g_loading_events.pop_front();
-		pApp->LoadDraw();
-		return;
-	}
-
-	if (!g_appLoaded)
-	{
-		pApp->LoadDraw();
-		return;
-	}
-
-	// R5 retains the bounded cube frame while menu, world, level, game, environment,
-	// ordinary frame clients, and seqRender remain excluded.
-	if (m_pRender->GetDeviceState() == IRenderDeviceRender::dsOK)
-	{
-		mView.build_camera_dir(vCameraPosition, vCameraDirection, vCameraTop);
-		mProject.build_projection(deg2rad(fFOV), fASPECT, VIEWPORT_NEAR, 1000.f);
-		mFullTransform.mul(mProject, mView);
-		mFullTransformHud.mul(mProjectHud, mView);
-		m_pRender->SetCacheXform(mView, mProject);
-		m_pRender->SetCacheXform_prev(mView_prev, mProject_prev);
-
-		if (Begin())
-		{
-			if (::Render)
-			{
-				::Render->Calculate();
-				::Render->Render();
-			}
-			End();
-		}
-	}
-	else
-	{
-		Sleep(1);
-	}
-	return;
-#endif
-
 	PROF_FRAME("X-RAY Primary thread");
 	PROF_EVENT();
 
@@ -535,7 +559,12 @@ void CRenderDevice::on_idle()
 
 	//RCache.set_xform_view ( mView );
 	//RCache.set_xform_project ( mProject );
+#ifdef STATIC_RENDERER_R5
+	R_ASSERT2(invert_full_transform(mInvFullTransform, mFullTransform),
+		"R5 full view-projection transform is singular");
+#else
 	D3DXMatrixInverse((D3DXMATRIX*)&mInvFullTransform, 0, (D3DXMATRIX*)&mFullTransform);
+#endif
 
 	vCameraPosition_saved = vCameraPosition;
 	mFullTransform_saved = mFullTransform;
@@ -658,13 +687,8 @@ bool CRenderDevice::RequestQuit()
 	if (!m_quit_lifecycle.TryRequest())
 		return false;
 
-#ifdef STATIC_RENDERER_R5
-	R_ASSERT2(pApp, "R5 quit routing requires the bounded CApplication owner");
-	Engine.Event.Defer("KERNEL:quit");
-#else
 	Engine.Event.Defer("KERNEL:disconnect");
 	Engine.Event.Defer("KERNEL:quit");
-#endif
 	return true;
 }
 

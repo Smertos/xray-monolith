@@ -16,7 +16,7 @@ class R5UIShader;
 class R5UIRender final : public IUIRender
 {
 public:
-    R5UIRender(xray::render::r5::VulkanCore& core, xray::render::r5::UiState& state) noexcept;
+    R5UIRender(xray::render::r5::VulkanCore* core, xray::render::r5::UiState* state) noexcept;
     ~R5UIRender() = default;
 
     void CreateUIGeom() override;

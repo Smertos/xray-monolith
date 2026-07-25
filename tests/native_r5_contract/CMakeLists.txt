@@ -50,8 +50,52 @@ function(check_exact_first_party_sources target_name)
 endfunction()
 
 check_exact_first_party_sources(xrRenderPC_R5Core
+    R5DdsImage.cpp
+    R5DdsImage.h
+    R5DrawPacket.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    Shaders/canonical_deffer_base_flat.frag.hlsl
+    Shaders/canonical_deffer_base_flat.frag.spv
+    Shaders/canonical_deffer_base_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_flat.provenance.json
+    Shaders/canonical_deffer_base_flat.vert.hlsl
+    Shaders/canonical_deffer_base_flat.vert.spv
+    Shaders/canonical_deffer_base_flat.vert.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.frag.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.provenance.json
+    Shaders/canonical_deffer_base_lmh_flat.vert.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv.inc
+    Shaders/gbuffer_compose.frag
+    Shaders/gbuffer_compose.frag.spv
+    Shaders/gbuffer_compose.frag.spv.inc
+    Shaders/gbuffer_compose.vert
+    Shaders/gbuffer_compose.vert.spv
+    Shaders/gbuffer_compose.vert.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.provenance.json
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv.inc
+    Shaders/bootstrap_position_color.frag
+    Shaders/bootstrap_position_color.frag.spv
+    Shaders/bootstrap_position_color.frag.spv.inc
+    Shaders/bootstrap_position_color.provenance.json
+    Shaders/bootstrap_position_color.vert
+    Shaders/bootstrap_position_color.vert.spv
+    Shaders/bootstrap_position_color.vert.spv.inc
+    Shaders/bootstrap_ui.frag
+    Shaders/bootstrap_ui.frag.spv
+    Shaders/bootstrap_ui.frag.spv.inc
+    Shaders/bootstrap_ui.provenance.json
+    Shaders/bootstrap_ui.vert
+    Shaders/bootstrap_ui.vert.spv
+    Shaders/bootstrap_ui.vert.spv.inc
 )
 check_exact_first_party_sources(xrSdlPlatformRuntime
     ../xrEngine/Platform/SdlCursorPolicy.h

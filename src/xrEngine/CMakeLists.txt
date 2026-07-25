@@ -80,7 +80,6 @@ target_link_libraries(xrEngine
         d3dx11
         "${XRAY_SDK_DIR}/libraries/x64/DxErr.lib"
         "${XRAY_SDK_DIR}/libraries/x64/discord_game_sdk.lib"
-        "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
         ReShadeCompat
         lua_extensions
         crypto
@@ -104,7 +103,10 @@ if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
     target_link_libraries(xrEngine PRIVATE xrRenderPC_R5)
 else()
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4")
-    target_link_libraries(xrEngine PRIVATE xrRender_R4)
+    target_link_libraries(xrEngine PRIVATE
+        xrRender_R4
+        "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
+    )
 endif()
 
 if(XRAY_ENABLE_PROFILER)

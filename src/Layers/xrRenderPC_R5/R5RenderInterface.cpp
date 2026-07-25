@@ -5,9 +5,17 @@
 #include "R5DdsImage.h"
 #include "R5DrawPacket.h"
 #include "R5RenderDeviceRender.h"
+#include "R5SkeletalVisual.h"
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
+#include "../../xrCore/stream_reader.h"
+#include "../../xrEngine/CustomHUD.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/SkeletonMotions.h"
+#include "../../xrEngine/xrLevel.h"
 
 #include <algorithm>
 #include <array>
@@ -15,10 +23,19 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
+
+extern float psHUD_FOV;
 
 namespace
 {
+using xray::render::r5::DynamicIndexedDraw;
+using xray::render::r5::DeferredStaticLmhDraw;
 using xray::render::r5::GeometryOwnerToken;
 using xray::render::r5::GeometryRecord;
 using xray::render::r5::IndexedDraw;
@@ -26,21 +43,47 @@ using xray::render::r5::GeometrySlice;
 using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
+using xray::render::r5::RenderDomain;
+using xray::render::r5::SampledImageInfo;
+using xray::render::r5::SampledOpaqueMaterialHandle;
+using xray::render::r5::SampledOpaqueMaterialRecord;
 using xray::render::r5::StaticMeshData;
 using xray::render::r5::TextureHandle;
+using xray::render::r5::VertexDeferredStaticLmh;
 using xray::render::r5::VertexPositionColor;
 using xray::render::r5::VertexPositionTexcoord;
+using xray::render::r5::WorldDrawKind;
 using xray::render::r5::WorldPipelineCompatibility;
 using xray::render::r5::WorldPipelineHandle;
 using xray::render::r5::WorldQueuePhase;
 using xray::render::r5::WorldSubmission;
 using xray::render::r5::WorldSubmissionFlags;
+using xray::render::r5::WorldTopology;
+using xray::render::r5::complete_layout_equal;
+using xray::render::r5::texture_format_srgb;
 using xray::render::r5::valid;
 using xray::render::r5::valid_handle_value;
 using xray::render::r5::valid_owner_token;
+using xray::render::r5::validate_geometry_bounds;
+using xray::render::r5::validate_main_pass_compatibility;
+using xray::render::r5::validate_world_material_contract;
 using xray::render::r5::validate_world_submission;
+using xray::render::r5::vertex_position_texcoord_layout;
 
-constexpr std::size_t world_queue_capacity = 4096;
+constexpr std::size_t world_queue_capacity = 65536;
+
+bool finite_matrix(const Fmatrix& matrix) noexcept
+{
+    for (const auto& row : matrix.m)
+    {
+        for (float element : row)
+        {
+            if (!std::isfinite(element))
+                return false;
+        }
+    }
+    return true;
+}
 
 std::uint64_t allocate_geometry_owner_identity() noexcept
 {
@@ -167,21 +210,457 @@ Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
     return result;
 }
 
-Matrix4x4 to_vulkan_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
 {
     Fmatrix model_view;
     model_view.mul(view, restore_matrix(model));
 
-    Fmatrix engine_mvp;
-    engine_mvp.mul(projection, model_view);
-
-    Matrix4x4 result = snapshot_matrix(engine_mvp);
-    result.elements[1] = -result.elements[1];
-    result.elements[5] = -result.elements[5];
-    result.elements[9] = -result.elements[9];
-    result.elements[13] = -result.elements[13];
+    Fmatrix result;
+    result.mul(projection, model_view);
     return result;
 }
+
+Matrix4x4 to_vulkan_r4_mvp(
+    const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+{
+    Fmatrix result = engine_mvp(model, view, projection);
+    // The deferred R4 HLSL path is serialized separately below for its
+    // OpVectorTimesMatrix ABI. Negate output column 1; negating row 1 instead
+    // reflects world Y and makes terrain move opposite to camera pitch.
+    for (u32 row = 0; row != 4; ++row)
+        result.m[row][1] = -result.m[row][1];
+    return snapshot_matrix(result);
+}
+
+Matrix4x4 to_vulkan_glsl_mvp(
+    const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+{
+    Fmatrix result = engine_mvp(model, view, projection);
+    // GLSL consumes the row-major engine bytes as a column-major mat4 and
+    // executes matrix * vector. Negating engine column 1 therefore negates
+    // clip-space Y without reflecting the input/world Y axis.
+    for (u32 row = 0; row != 4; ++row)
+        result.m[row][1] = -result.m[row][1];
+    return snapshot_matrix(result);
+}
+
+void store_r4_matrix_4x4(const Matrix4x4& matrix, float (&destination)[16]) noexcept
+{
+    // Match R4's CBackend constant upload: canonical HLSL is lowered to
+    // OpVectorTimesMatrix, so each host vector contains one engine column.
+    for (u32 row = 0; row != 4; ++row)
+    {
+        for (u32 column = 0; column != 4; ++column)
+            destination[row * 4 + column] = matrix.elements[column * 4 + row];
+    }
+}
+
+void store_r4_matrix_3x4(const Fmatrix& matrix, float (&destination)[12]) noexcept
+{
+    for (u32 row = 0; row != 3; ++row)
+    {
+        for (u32 column = 0; column != 4; ++column)
+            destination[row * 4 + column] = matrix.m[row][column];
+    }
+}
+
+xray::render::r5::DeferredStaticTransformBlock deferred_static_transforms(
+    const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+{
+    xray::render::r5::DeferredStaticTransformBlock result;
+    const Matrix4x4 wvp = to_vulkan_r4_mvp(model, view, projection);
+    store_r4_matrix_4x4(wvp, result.world_view_projection);
+    const Fmatrix world = restore_matrix(model);
+    Fmatrix world_view;
+    world_view.mul(view, world);
+    store_r4_matrix_3x4(world_view, result.world_view);
+    store_r4_matrix_3x4(world, result.world);
+    std::fill(std::begin(result.material), std::end(result.material), 1.0f);
+    std::fill(std::begin(result.hemi_cube_positive_faces),
+        std::end(result.hemi_cube_positive_faces), 1.0f);
+    std::fill(std::begin(result.hemi_cube_negative_faces),
+        std::end(result.hemi_cube_negative_faces), 1.0f);
+    result.detail_parameters[0] = 1.0f;
+    result.detail_parameters[1] = 1.0f;
+    return result;
+}
+
+xray::render::r5::GeometryBounds ogf_bounds(const ogf_header& header) noexcept
+{
+    return { { header.bs.c.x, header.bs.c.y, header.bs.c.z }, header.bs.r,
+        { header.bb.min.x, header.bb.min.y, header.bb.min.z },
+        { header.bb.max.x, header.bb.max.y, header.bb.max.z } };
+}
+
+bool is_skeletal_visual_type(u32 type) noexcept
+{
+    return type == MT_SKELETON_ANIM || type == MT_SKELETON_GEOMDEF_PM ||
+        type == MT_SKELETON_GEOMDEF_ST || type == MT_SKELETON_RIGID;
+}
+
+u32 identity_color(LPCSTR shader, LPCSTR texture) noexcept
+{
+    u32 hash = 2166136261u;
+    const auto add = [&hash](LPCSTR text) noexcept {
+        if (!text)
+            return;
+        while (*text)
+        {
+            hash ^= static_cast<u8>(*text++);
+            hash *= 16777619u;
+        }
+    };
+    add(shader);
+    add(texture);
+    return rgba8(64u + (hash & 0x7fu), 64u + ((hash >> 8) & 0x7fu),
+        64u + ((hash >> 16) & 0x7fu));
+}
+
+bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_extension) noexcept
+{
+    result.clear();
+    if (!identity || !identity[0])
+        return false;
+    try
+    {
+        const std::size_t length = std::strlen(identity);
+        if (length == 0 || length > sizeof(string_path) - 8 || identity[0] == '/' || identity[0] == '\\')
+            return false;
+        result.reserve(length);
+        bool segment_start = true;
+        std::size_t segment_offset = 0;
+        for (std::size_t index = 0; index < length; ++index)
+        {
+            const unsigned char raw = static_cast<unsigned char>(identity[index]);
+            if (raw < 0x20u || raw == 0x7fu || raw == ':')
+                return false;
+            const char value = raw == '/' ? '\\' :
+                (raw >= 'A' && raw <= 'Z' ? static_cast<char>(raw - 'A' + 'a') : static_cast<char>(raw));
+            if (value == '\\')
+            {
+                if (segment_start)
+                    return false;
+                const std::size_t segment_length = result.size() - segment_offset;
+                if ((segment_length == 1 && result[segment_offset] == '.') ||
+                    (segment_length == 2 && result[segment_offset] == '.' && result[segment_offset + 1] == '.'))
+                {
+                    return false;
+                }
+                result.push_back(value);
+                segment_start = true;
+                segment_offset = result.size();
+            }
+            else
+            {
+                result.push_back(value);
+                segment_start = false;
+            }
+        }
+        if (segment_start)
+            return false;
+        if (strip_extension && result.size() > 4 && result.compare(result.size() - 4, 4, ".dds") == 0)
+            result.resize(result.size() - 4);
+        return !result.empty() && result.back() != '\\';
+    }
+    catch (...)
+    {
+        result.clear();
+        return false;
+    }
+}
+
+bool canonical_model_name(LPCSTR identity, std::string& result) noexcept
+{
+    if (!canonical_world_name(identity, result, false))
+        return false;
+    if (result.size() > 4 && result.compare(result.size() - 4, 4, ".ogf") == 0)
+        result.resize(result.size() - 4);
+    return !result.empty();
+}
+
+bool resolve_world_texture_path(const std::string& canonical_name,
+    string_path& resolved_path, bool& level_local) noexcept
+{
+    static constexpr LPCSTR aliases[] = { "$level$", "$game_textures$" };
+    resolved_path[0] = 0;
+    for (std::size_t index = 0; index < 2; ++index)
+    {
+        if (!FS.exist(resolved_path, aliases[index], canonical_name.c_str(), ".dds"))
+            continue;
+        level_local = index == 0;
+        return true;
+    }
+    level_local = false;
+    return false;
+}
+
+bool read_world_texture_bytes(LPCSTR resolved_path,
+    std::vector<std::byte>& bytes) noexcept
+{
+    IReader* reader = resolved_path && resolved_path[0] ? FS.r_open(resolved_path) : nullptr;
+    if (!reader)
+        return false;
+    try
+    {
+        bytes.resize(reader->length());
+        if (!bytes.empty())
+            std::memcpy(bytes.data(), reader->pointer(), bytes.size());
+        FS.r_close(reader);
+        return true;
+    }
+    catch (...)
+    {
+        FS.r_close(reader);
+        bytes.clear();
+        return false;
+    }
+}
+
+bool fvf_stride(u32 fvf, u32& stride, u32& texcoord_offset) noexcept
+{
+    const u32 position = fvf & D3DFVF_POSITION_MASK;
+    if (position != D3DFVF_XYZ)
+        return false;
+    u32 result = 12;
+    if (fvf & D3DFVF_NORMAL)
+        result += 12;
+    if (fvf & D3DFVF_PSIZE)
+        result += 4;
+    if (fvf & D3DFVF_DIFFUSE)
+        result += 4;
+    if (fvf & D3DFVF_SPECULAR)
+        result += 4;
+    const u32 texture_count = (fvf & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
+    if (texture_count == 0 || texture_count > 8)
+        return false;
+    texcoord_offset = result;
+    for (u32 index = 0; index < texture_count; ++index)
+    {
+        const u32 format = (fvf >> (16 + index * 2)) & 3u;
+        const u32 size = format == D3DFVF_TEXTUREFORMAT1 ? 4u :
+            format == D3DFVF_TEXTUREFORMAT3 ? 12u :
+            format == D3DFVF_TEXTUREFORMAT4 ? 16u : 8u;
+        if (index == 0 && size != 8u)
+            return false;
+        result += size;
+    }
+    stride = result;
+    return texcoord_offset <= stride - 8u;
+}
+
+u32 declaration_type_size(u8 type) noexcept
+{
+    switch (type)
+    {
+    case D3DDECLTYPE_FLOAT1: return 4;
+    case D3DDECLTYPE_FLOAT2: return 8;
+    case D3DDECLTYPE_FLOAT3: return 12;
+    case D3DDECLTYPE_FLOAT4: return 16;
+    case D3DDECLTYPE_D3DCOLOR:
+    case D3DDECLTYPE_UBYTE4:
+    case D3DDECLTYPE_UBYTE4N:
+    case D3DDECLTYPE_UDEC3:
+    case D3DDECLTYPE_DEC3N:
+    case D3DDECLTYPE_SHORT2:
+    case D3DDECLTYPE_SHORT2N:
+    case D3DDECLTYPE_USHORT2N:
+    case D3DDECLTYPE_FLOAT16_2: return 4;
+    case D3DDECLTYPE_SHORT4:
+    case D3DDECLTYPE_SHORT4N:
+    case D3DDECLTYPE_USHORT4N:
+    case D3DDECLTYPE_FLOAT16_4: return 8;
+    default: return 0;
+    }
+}
+
+bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declaration,
+    u32& stride, u32& position_offset, u32& texcoord_offset, u8& texcoord_type) noexcept
+{
+    stride = 0;
+    bool found_position = false;
+    bool found_texcoord = false;
+    for (const D3DVERTEXELEMENT9& element : declaration)
+    {
+        if (element.Stream == 0xff)
+            break;
+        if (element.Stream != 0 || element.Method != D3DDECLMETHOD_DEFAULT)
+            return false;
+        const u32 size = declaration_type_size(element.Type);
+        if (size == 0 || element.Offset > std::numeric_limits<u32>::max() - size)
+            return false;
+        stride = std::max(stride, static_cast<u32>(element.Offset) + size);
+        if (element.Usage == D3DDECLUSAGE_POSITION && element.UsageIndex == 0)
+        {
+            if (found_position || (element.Type != D3DDECLTYPE_FLOAT3 && element.Type != D3DDECLTYPE_FLOAT4))
+                return false;
+            found_position = true;
+            position_offset = element.Offset;
+        }
+        else if (element.Usage == D3DDECLUSAGE_TEXCOORD && element.UsageIndex == 0)
+        {
+            if (found_texcoord || (element.Type != D3DDECLTYPE_FLOAT2 &&
+                element.Type != D3DDECLTYPE_SHORT2 && element.Type != D3DDECLTYPE_SHORT4 &&
+                element.Type != D3DDECLTYPE_SHORT2N && element.Type != D3DDECLTYPE_SHORT4N))
+                return false;
+            found_texcoord = true;
+            texcoord_offset = element.Offset;
+            texcoord_type = element.Type;
+        }
+    }
+    const u32 texcoord_size = declaration_type_size(texcoord_type);
+    return found_position && found_texcoord && stride >= 12 && texcoord_size != 0 &&
+        position_offset <= stride - 12 && texcoord_size <= stride && texcoord_offset <= stride - texcoord_size;
+}
+
+bool declaration_deferred_static_lmh(const std::vector<D3DVERTEXELEMENT9>& declaration,
+    u32 stride) noexcept
+{
+    struct Expected
+    {
+        u16 offset;
+        u8 type;
+        u8 usage;
+        u8 usage_index;
+    };
+    static constexpr Expected expected[] = {
+        { 0, D3DDECLTYPE_FLOAT3, D3DDECLUSAGE_POSITION, 0 },
+        { 12, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_NORMAL, 0 },
+        { 16, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_TANGENT, 0 },
+        { 20, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_BINORMAL, 0 },
+        { 24, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 0 },
+        { 28, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 1 },
+    };
+    if (stride != sizeof(VertexDeferredStaticLmh) || declaration.size() != std::size(expected) + 1 ||
+        declaration.back().Stream != 0xff)
+    {
+        return false;
+    }
+    for (std::size_t index = 0; index < std::size(expected); ++index)
+    {
+        const D3DVERTEXELEMENT9& element = declaration[index];
+        const Expected& contract = expected[index];
+        if (element.Stream != 0 || element.Offset != contract.offset || element.Type != contract.type ||
+            element.Method != D3DDECLMETHOD_DEFAULT || element.Usage != contract.usage ||
+            element.UsageIndex != contract.usage_index)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool declaration_deferred_static_base(const std::vector<D3DVERTEXELEMENT9>& declaration,
+    u32 stride, u32 position_offset, u32 texcoord_offset, u8 texcoord_type) noexcept
+{
+    if (stride != sizeof(VertexDeferredStaticLmh) || position_offset != 0 ||
+        (texcoord_type != D3DDECLTYPE_SHORT2 && texcoord_type != D3DDECLTYPE_SHORT4))
+    {
+        return false;
+    }
+    bool normal = false;
+    bool tangent = false;
+    bool binormal = false;
+    for (const D3DVERTEXELEMENT9& element : declaration)
+    {
+        if (element.Stream == 0xff)
+            break;
+        if (element.Stream != 0 || element.Method != D3DDECLMETHOD_DEFAULT)
+            return false;
+        if (element.Type == D3DDECLTYPE_D3DCOLOR && element.UsageIndex == 0)
+        {
+            normal |= element.Offset == 12 && element.Usage == D3DDECLUSAGE_NORMAL;
+            tangent |= element.Offset == 16 && element.Usage == D3DDECLUSAGE_TANGENT;
+            binormal |= element.Offset == 20 && element.Usage == D3DDECLUSAGE_BINORMAL;
+        }
+    }
+    return normal && tangent && binormal &&
+        (texcoord_offset == 24 || texcoord_offset == 28);
+}
+
+class R5ObjectSpecific final : public IRender_ObjectSpecific
+{
+public:
+    void force_mode(u32 mode) override { mode_ = mode; }
+    float get_luminocity() override { return luminance_; }
+    float get_luminocity_hemi() override { return hemi_; }
+    float* get_luminocity_hemi_cube() override { return hemi_cube_; }
+
+private:
+    u32 mode_ = TRACE_ALL;
+    float luminance_ = 1.f;
+    float hemi_ = 1.f;
+    float hemi_cube_[6] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
+};
+
+class R5Light final : public IRender_Light
+{
+public:
+    void set_type(LT type) override { type_ = type; }
+    void set_active(bool active) override { active_ = active; }
+    bool get_active() override { return active_; }
+    void set_shadow(bool shadow) override { shadow_ = shadow; }
+    void set_volumetric(bool volumetric) override { volumetric_ = volumetric; }
+    void set_volumetric_quality(float quality) override { volumetric_quality_ = quality; }
+    void set_volumetric_intensity(float intensity) override { volumetric_intensity_ = intensity; }
+    void set_volumetric_distance(float distance) override { volumetric_distance_ = distance; }
+    void set_indirect(bool indirect) override { indirect_ = indirect; }
+    void set_position(const Fvector& position, const float) override { position_ = position; }
+    void set_rotation(const Fvector& direction, const Fvector& right, const float) override
+    {
+        direction_ = direction;
+        right_ = right;
+    }
+    void set_cone(float cone) override { cone_ = cone; }
+    void set_range(float range) override { range_ = range; }
+    void set_virtual_size(float size) override { virtual_size_ = size; }
+    void set_texture(LPCSTR texture) override { texture_ = texture; }
+    void set_color(const Fcolor& color) override { color_ = color; }
+    void set_color(float red, float green, float blue) override { color_.set(red, green, blue, 1.f); }
+    void set_hud_mode(bool hud) override { hud_ = hud; }
+    bool get_hud_mode() override { return hud_; }
+    void set_is_playerlight(bool player_light) override { player_light_ = player_light; }
+
+private:
+    LT type_ = POINT;
+    bool active_ = false;
+    bool shadow_ = false;
+    bool volumetric_ = false;
+    bool indirect_ = false;
+    bool hud_ = false;
+    bool player_light_ = false;
+    float volumetric_quality_ = 0.f;
+    float volumetric_intensity_ = 0.f;
+    float volumetric_distance_ = 0.f;
+    float cone_ = 0.f;
+    float range_ = 0.f;
+    float virtual_size_ = 0.f;
+    Fvector position_ = {};
+    Fvector direction_ = {};
+    Fvector right_ = {};
+    Fcolor color_ = {};
+    shared_str texture_;
+};
+
+class R5Glow final : public IRender_Glow
+{
+public:
+    void set_active(bool active) override { active_ = active; }
+    bool get_active() override { return active_; }
+    void set_position(const Fvector& position, const float) override { position_ = position; }
+    void set_direction(const Fvector& direction) override { direction_ = direction; }
+    void set_radius(float radius) override { radius_ = radius; }
+    void set_texture(LPCSTR texture) override { texture_ = texture; }
+    void set_color(const Fcolor& color) override { color_ = color; }
+    void set_color(float red, float green, float blue) override { color_.set(red, green, blue, 1.f); }
+
+private:
+    bool active_ = false;
+    float radius_ = 0.f;
+    Fvector position_ = {};
+    Fvector direction_ = {};
+    Fcolor color_ = {};
+    shared_str texture_;
+};
 
 void unsupported(const char* operation)
 {
@@ -200,9 +679,23 @@ struct R5RenderInterface::Impl
         bool release_requested = false;
     };
 
+    struct WorldTextureEntry
+    {
+        std::string canonical_name;
+        TextureHandle handle;
+        SampledImageInfo image;
+        std::uint64_t source_generation = 0;
+        std::size_t material_count = 0;
+    };
+
     struct MaterialEntry
     {
         std::shared_ptr<const SampledOpaqueMaterialRecord> record;
+        std::string shader_identity;
+        std::string texture_identity;
+        std::string lightmap_identity;
+        std::size_t texture_index = world_queue_capacity;
+        std::size_t lightmap_texture_index = world_queue_capacity;
         std::size_t geometry_count = 0;
         bool release_requested = false;
         bool backend_retention_released = false;
@@ -218,6 +711,48 @@ struct R5RenderInterface::Impl
         bool pending_release = false;
     };
 
+    struct LevelVertexBuffer
+    {
+        std::vector<std::byte> bytes;
+        u32 vertex_count = 0;
+        u32 shared_first_vertex = 0;
+        u32 deferred_first_vertex = std::numeric_limits<u32>::max();
+        u32 stride = 0;
+        u32 position_offset = 0;
+        u32 texcoord_offset = 0;
+        u8 texcoord_type = D3DDECLTYPE_UNUSED;
+        bool deferred_static_lmh = false;
+        bool deferred_static_compatible = false;
+    };
+
+    struct LevelIndexBuffer
+    {
+        std::vector<std::uint16_t> indices;
+        u32 shared_first_index = 0;
+    };
+
+    struct LevelMeshCacheEntry
+    {
+        u32 vertex_buffer = 0;
+        u32 index_buffer = 0;
+        u32 first_vertex = 0;
+        u32 vertex_count = 0;
+        u32 first_index = 0;
+        u32 index_count = 0;
+        Fmatrix tree_transform;
+        bool tree_visual = false;
+        bool sampled = false;
+        u32 fallback_color = 0;
+        MeshHandle mesh;
+    };
+
+    struct DynamicWorldGeometry
+    {
+        std::vector<VertexPositionColor> color_vertices;
+        std::vector<VertexPositionTexcoord> sampled_vertices;
+        std::vector<std::uint32_t> indices;
+    };
+
     explicit Impl(R5RenderDeviceRender& render_device) : device(render_device)
     {
         model.identity();
@@ -225,6 +760,8 @@ struct R5RenderInterface::Impl
         projection.identity();
         queued_view.identity();
         queued_projection.identity();
+        queued_hud_projection.identity();
+        queued_camera_projection.identity();
         previous_view.identity();
         previous_projection.identity();
     }
@@ -324,9 +861,10 @@ struct R5RenderInterface::Impl
         --meshes[entry->mesh_index].geometry_count;
         if (entry->material_index < materials.size())
         {
-            --materials[entry->material_index].geometry_count;
-            // Backend material/texture destruction is centralized in
-            // destroy_released_materials() after all strong geometry/queue references are gone.
+            MaterialEntry& material = materials[entry->material_index];
+            --material.geometry_count;
+            if (material.geometry_count == 0)
+                material.release_requested = true;
         }
         *entry = {};
         return true;
@@ -356,9 +894,10 @@ struct R5RenderInterface::Impl
             --meshes[entry.mesh_index].geometry_count;
             if (entry.material_index < materials.size())
             {
-                --materials[entry.material_index].geometry_count;
-                // Keep the final frontend record alive until destroy_released_materials()
-                // releases the backend retain and destroys the material and texture.
+                MaterialEntry& material = materials[entry.material_index];
+                --material.geometry_count;
+                if (material.geometry_count == 0)
+                    material.release_requested = true;
             }
             entry = {};
         }
@@ -386,9 +925,58 @@ struct R5RenderInterface::Impl
                     return false;
                 material.backend_material_destroyed = true;
             }
-            if (!device.destroy_sampled_image(material.record->texture()))
+            if (material.texture_index >= world_textures.size() ||
+                world_textures[material.texture_index].handle != material.record->texture() ||
+                world_textures[material.texture_index].material_count == 0)
+            {
                 return false;
+            }
+            --world_textures[material.texture_index].material_count;
+            if (material.lightmap_texture_index < world_textures.size())
+            {
+                if (world_textures[material.lightmap_texture_index].handle !=
+                        material.record->lightmap() ||
+                    world_textures[material.lightmap_texture_index].material_count == 0)
+                    return false;
+                --world_textures[material.lightmap_texture_index].material_count;
+            }
             material = {};
+        }
+        return true;
+    }
+
+    bool destroy_released_textures() noexcept
+    {
+        for (auto entry = world_textures.begin(); entry != world_textures.end();)
+        {
+            const bool lifetime_ended = destroying ||
+                (unloading_level && entry->source_generation == level_generation);
+            if (entry->material_count != 0 || !lifetime_ended)
+            {
+                ++entry;
+                continue;
+            }
+            ++texture_destroy_count;
+            if (texture_destroy_count <= 16 || (texture_destroy_count & 31u) == 0)
+            {
+                Msg("* R5 texture destroys: count=%zu name='%s' generation=%llu renderer=%u level=%u",
+                    texture_destroy_count, entry->canonical_name.c_str(),
+                    static_cast<unsigned long long>(entry->source_generation),
+                    destroying ? 1u : 0u, unloading_level ? 1u : 0u);
+                FlushLog();
+            }
+            if (!device.destroy_sampled_image(entry->handle))
+                return false;
+            const std::size_t removed = static_cast<std::size_t>(entry - world_textures.begin());
+            entry = world_textures.erase(entry);
+            for (auto& material : materials)
+            {
+                if (material.record && material.texture_index > removed)
+                    --material.texture_index;
+                if (material.record && material.lightmap_texture_index > removed &&
+                    material.lightmap_texture_index < world_queue_capacity)
+                    --material.lightmap_texture_index;
+            }
         }
         return true;
     }
@@ -411,9 +999,16 @@ struct R5RenderInterface::Impl
     {
         if (!release_unused_geometries())
             return false;
+        for (auto& material : materials)
+        {
+            if (material.record && material.geometry_count == 0 && material.record.use_count() == 1)
+                material.release_requested = true;
+        }
         if (device.recording_active())
             return true;
         if (!destroy_released_materials())
+            return false;
+        if (!destroy_released_textures())
             return false;
         return destroy_released_meshes();
     }
@@ -424,18 +1019,45 @@ struct R5RenderInterface::Impl
     Fmatrix projection;
     Fmatrix queued_view;
     Fmatrix queued_projection;
+    Fmatrix queued_hud_projection;
+    Fmatrix queued_camera_projection;
     Fmatrix previous_view;
     Fmatrix previous_projection;
     std::array<WorldSubmission, world_queue_capacity> world_queue = {};
+    std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
+    std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
     std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry = {};
     std::array<std::shared_ptr<const SampledOpaqueMaterialRecord>, world_queue_capacity> world_queue_material = {};
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
     std::array<GeometryEntry, world_queue_capacity> geometries = {};
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
+    std::vector<WorldTextureEntry> world_textures;
+    std::vector<std::pair<std::string, std::string>> material_fallbacks;
+    std::vector<LevelVertexBuffer> level_vertex_buffers;
+    std::vector<LevelIndexBuffer> level_index_buffers;
+    std::vector<LevelMeshCacheEntry> level_mesh_cache;
+    MeshHandle level_sampled_mesh;
+    MeshHandle level_deferred_static_lmh_mesh;
+    std::vector<std::pair<shared_str, shared_str>> level_materials;
+    std::vector<R5RenderVisual*> level_visuals;
+    std::vector<R5RenderVisual*> level_roots;
+    std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
+    std::size_t model_create_requests = 0;
+    std::size_t model_cache_hits = 0;
+    std::size_t model_cache_misses = 0;
+    std::size_t mesh_upload_count = 0;
+    std::uint64_t mesh_upload_bytes = 0;
+    std::size_t texture_upload_count = 0;
+    std::uint64_t texture_upload_bytes = 0;
+    std::size_t texture_destroy_count = 0;
+    std::size_t visual_duplicate_count = 0;
+    std::uint64_t level_generation = 1;
     std::size_t world_queue_size = 0;
     WorldQueuePhase world_queue_phase = WorldQueuePhase::Idle;
     bool world_collection_failed = false;
+    bool calculate_active = false;
+    bool hud_collection_active = false;
     GeometryOwnerToken owner_token;
     R5RenderVisual* bootstrap_visual = nullptr;
     R5RenderVisual* bootstrap_visual_secondary = nullptr;
@@ -443,6 +1065,8 @@ struct R5RenderInterface::Impl
     ISpatial_DB* spatial_space = nullptr;
     bool controlled_scene_ready = false;
     bool sampled_bootstrap_installed = false;
+    bool unloading_level = false;
+    bool destroying = false;
     BOOL hud = FALSE;
     BOOL camera_attached = FALSE;
     BOOL invisible = FALSE;
@@ -457,31 +1081,33 @@ R5RenderInterface::R5RenderInterface(R5RenderDeviceRender& device) : m_impl(std:
     m_skinning = -1;
     m_MSAASample = -1;
     View = &ViewBase;
+    g_pMotionsContainer = xr_new<motions_container>();
 }
 
 R5RenderInterface::~R5RenderInterface()
 {
     destroy();
+    g_pMotionsContainer->clean(false);
+    xr_delete(g_pMotionsContainer);
 }
 
 IRender_interface::GenerationLevel R5RenderInterface::get_generation()
 {
-    unsupported("get_generation");
-    return GENERATION_forcedword;
+    return GENERATION_R2;
 }
 
 bool R5RenderInterface::is_sun_static() { return false; }
 
 DWORD R5RenderInterface::get_dx_level()
 {
-    unsupported("get_dx_level");
-    return 0;
+    return 0x000A0001;
 }
 
 void R5RenderInterface::create()
 {
     if (m_impl->created)
         return;
+    m_impl->destroying = false;
 
     const StaticMeshData mesh = xray::render::r5::make_static_mesh_data(
         cube_vertices.data(), cube_vertices.size(), cube_indices.data(), cube_indices.size());
@@ -541,66 +1167,9 @@ void R5RenderInterface::create()
         return;
     }
 
-    R_ASSERT2(!g_SpatialSpace && !g_SpatialSpacePhysic,
-        "R5 bounded startup requires exclusive ownership of the render spatial database");
-    if (g_SpatialSpace || g_SpatialSpacePhysic)
-    {
-        destroy();
-        return;
-    }
-
-    ISpatial_DB* spatial_space = xr_new<ISpatial_DB>();
-    R_ASSERT2(spatial_space, "R5 render spatial database allocation failed");
-    if (!spatial_space)
-    {
-        destroy();
-        return;
-    }
-    Fbox spatial_bounds;
-    spatial_bounds.set(-1024.f, -1024.f, -1024.f, 1024.f, 1024.f, 1024.f);
-    spatial_space->initialize(spatial_bounds);
-    m_impl->spatial_space = spatial_space;
-    g_SpatialSpace = spatial_space;
-
-    Fmatrix pitch;
-    pitch.rotateX(17.f * PI / 180.f);
-    Fmatrix yaw;
-    yaw.rotateY(28.f * PI / 180.f);
-    Fmatrix primary_transform;
-    primary_transform.mul_43(yaw, pitch);
-    primary_transform.c.set(0.f, 0.f, 2.5f);
-    Fmatrix secondary_transform = primary_transform;
-    secondary_transform.c.add(1.25f, 0.f, 0.f);
-
-    try
-    {
-        m_impl->controlled_renderables[0] = std::make_unique<R5ControlledRenderable>(
-            *this, *spatial_space, *m_impl->bootstrap_visual, primary_transform, 0);
-        m_impl->controlled_renderables[1] = std::make_unique<R5ControlledRenderable>(
-            *this, *spatial_space, *m_impl->bootstrap_visual_secondary, secondary_transform, 1);
-    }
-    catch (...)
-    {
-        destroy();
-        return;
-    }
-
-    for (const auto& producer : m_impl->controlled_renderables)
-    {
-        if (!producer || !producer->valid())
-        {
-            destroy();
-            return;
-        }
-        producer->spatial_register();
-        if (!producer->spatial.node_ptr)
-        {
-            destroy();
-            return;
-        }
-    }
-
-    m_impl->controlled_scene_ready = true;
+    // The engine owns and publishes the canonical render and physics spatial
+    // databases after device creation. R5 must not install a private bootstrap
+    // database or synthetic renderables ahead of the real application lifecycle.
     m_impl->created = true;
 }
 
@@ -612,31 +1181,28 @@ void R5RenderInterface::destroy()
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         m_impl->world_queue[index] = {};
+        m_impl->world_queue_dynamic[index] = {};
+        m_impl->world_queue_is_dynamic[index] = false;
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }
     m_impl->world_queue_size = 0;
     m_impl->world_queue_phase = WorldQueuePhase::Idle;
     m_impl->world_collection_failed = false;
+    m_impl->calculate_active = false;
+    m_impl->hud_collection_active = false;
+    m_impl->hud = FALSE;
+    m_impl->camera_attached = FALSE;
+    m_impl->invisible = FALSE;
+    level_Unload();
     m_impl->controlled_scene_ready = false;
     m_impl->sampled_bootstrap_installed = false;
     for (auto& producer : m_impl->controlled_renderables)
         producer.reset();
-    if (m_impl->spatial_space)
-    {
-        const bool spatial_space_published = g_SpatialSpace == m_impl->spatial_space;
-        R_ASSERT2(spatial_space_published,
-            "R5 render spatial database ownership changed before teardown");
-        R_ASSERT2(!g_SpatialSpacePhysic,
-            "R5 bounded teardown must not own a physics spatial database");
-        ISpatial_DB* spatial_space = m_impl->spatial_space;
-        m_impl->spatial_space = nullptr;
-        xr_delete(spatial_space);
-        if (spatial_space_published)
-            g_SpatialSpace = nullptr;
-    }
+    m_impl->spatial_space = nullptr;
     m_impl->bootstrap_visual = nullptr;
     m_impl->bootstrap_visual_secondary = nullptr;
+    m_impl->model_prototypes.clear();
     for (auto& owned : m_impl->visuals)
     {
         if (!owned)
@@ -664,6 +1230,7 @@ void R5RenderInterface::destroy()
     if (m_impl->owner_token.generation == 0)
         m_impl->owner_token.generation = 1;
     m_impl->created = false;
+    m_impl->destroying = true;
 
     const bool resources_destroyed = m_impl->collect_released_resources();
     R_ASSERT2(resources_destroyed, "R5 geometry or mesh destruction failed");
@@ -671,8 +1238,483 @@ void R5RenderInterface::destroy()
 
 void R5RenderInterface::reset_begin() {}
 void R5RenderInterface::reset_end() {}
-void R5RenderInterface::level_Load(IReader*) { unsupported("level_Load"); }
-void R5RenderInterface::level_Unload() {}
+void R5RenderInterface::level_Load(IReader* level)
+{
+    if (!level || !m_impl->level_visuals.empty())
+        return;
+    Msg("* R5 level load: begin");
+    FlushLog();
+    ++m_impl->level_generation;
+    if (m_impl->level_generation == 0)
+        ++m_impl->level_generation;
+
+    IReader* shaders = level->open_chunk(fsL_SHADERS);
+    if (!shaders || shaders->elapsed() < static_cast<int>(sizeof(u32)))
+    {
+        Msg("! R5 level load: missing or truncated shader table");
+        FlushLog();
+        if (shaders)
+            shaders->close();
+        return;
+    }
+    const u32 shader_count = shaders->r_u32();
+    try
+    {
+        m_impl->level_materials.resize(shader_count);
+        for (u32 index = 0; index < shader_count; ++index)
+        {
+            xr_string identity;
+            shaders->r_stringZ(identity);
+            const std::size_t separator = identity.find('/');
+            if (identity.empty() || separator == xr_string::npos)
+                continue;
+            m_impl->level_materials[index].first = identity.substr(0, separator).c_str();
+            m_impl->level_materials[index].second = identity.substr(separator + 1).c_str();
+        }
+    }
+    catch (...)
+    {
+        shaders->close();
+        level_Unload();
+        return;
+    }
+    shaders->close();
+    Msg("* R5 level load: shader_count=%u", shader_count);
+    FlushLog();
+
+    CStreamReader* geometry = FS.rs_open("$level$", "level.geom");
+    if (!geometry)
+    {
+        Msg("! R5 level load: level.geom unavailable");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    CStreamReader* vertex_chunk = geometry->open_chunk(fsL_VB);
+    CStreamReader* index_chunk = geometry->open_chunk(fsL_IB);
+    bool geometry_valid = vertex_chunk && index_chunk;
+    try
+    {
+        if (geometry_valid)
+        {
+            geometry_valid = vertex_chunk->elapsed() >= sizeof(u32) &&
+                index_chunk->elapsed() >= sizeof(u32);
+            if (!geometry_valid)
+                throw std::runtime_error("truncated R5 level geometry header");
+            const u32 vertex_buffer_count = vertex_chunk->r_u32();
+            m_impl->level_vertex_buffers.resize(vertex_buffer_count);
+            for (u32 buffer = 0; buffer < vertex_buffer_count && geometry_valid; ++buffer)
+            {
+                std::vector<D3DVERTEXELEMENT9> declaration;
+                declaration.reserve(MAXD3DDECLLENGTH + 1);
+                for (u32 element_index = 0; element_index <= MAXD3DDECLLENGTH; ++element_index)
+                {
+                    if (vertex_chunk->elapsed() < sizeof(D3DVERTEXELEMENT9))
+                    {
+                        geometry_valid = false;
+                        break;
+                    }
+                    D3DVERTEXELEMENT9 element = {};
+                    vertex_chunk->r(&element, sizeof(element));
+                    declaration.push_back(element);
+                    if (element.Stream == 0xff)
+                        break;
+                }
+                Impl::LevelVertexBuffer& destination = m_impl->level_vertex_buffers[buffer];
+                const bool declaration_terminated = !declaration.empty() && declaration.back().Stream == 0xff;
+                const bool declaration_supported = declaration_terminated &&
+                    declaration_position_texcoord(declaration, destination.stride,
+                        destination.position_offset, destination.texcoord_offset, destination.texcoord_type);
+                destination.deferred_static_lmh = declaration_supported &&
+                    declaration_deferred_static_lmh(declaration, destination.stride);
+                destination.deferred_static_compatible = declaration_supported &&
+                    (destination.deferred_static_lmh ||
+                        declaration_deferred_static_base(declaration, destination.stride,
+                            destination.position_offset, destination.texcoord_offset,
+                            destination.texcoord_type));
+                geometry_valid = geometry_valid && declaration_supported &&
+                    vertex_chunk->elapsed() >= sizeof(u32);
+                if (!geometry_valid)
+                {
+                    Msg("! R5 level load: invalid vertex declaration buffer=%u elements=%zu terminated=%u remaining=%d",
+                        buffer, declaration.size(), declaration_terminated ? 1u : 0u, vertex_chunk->elapsed());
+                    for (std::size_t element_index = 0; element_index < declaration.size(); ++element_index)
+                    {
+                        const D3DVERTEXELEMENT9& element = declaration[element_index];
+                        Msg("! R5 level load: decl[%zu] stream=%u offset=%u type=%u method=%u usage=%u usage_index=%u",
+                            element_index, element.Stream, element.Offset, element.Type, element.Method,
+                            element.Usage, element.UsageIndex);
+                    }
+                    FlushLog();
+                    break;
+                }
+                destination.vertex_count = vertex_chunk->r_u32();
+                const std::uint64_t byte_count = static_cast<std::uint64_t>(destination.vertex_count) * destination.stride;
+                geometry_valid = destination.vertex_count != 0 &&
+                    byte_count <= static_cast<std::uint64_t>(vertex_chunk->elapsed());
+                if (!geometry_valid)
+                {
+                    Msg("! R5 level load: invalid vertex payload buffer=%u count=%u stride=%u bytes=%llu remaining=%d",
+                        buffer, destination.vertex_count, destination.stride,
+                        static_cast<unsigned long long>(byte_count), vertex_chunk->elapsed());
+                    FlushLog();
+                    break;
+                }
+                destination.bytes.resize(static_cast<std::size_t>(byte_count));
+                vertex_chunk->r(destination.bytes.data(), static_cast<int>(destination.bytes.size()));
+            }
+
+            const u32 index_buffer_count = index_chunk->r_u32();
+            m_impl->level_index_buffers.resize(index_buffer_count);
+            for (u32 buffer = 0; buffer < index_buffer_count && geometry_valid; ++buffer)
+            {
+                if (index_chunk->elapsed() < sizeof(u32))
+                {
+                    geometry_valid = false;
+                    break;
+                }
+                const u32 count = index_chunk->r_u32();
+                const std::uint64_t byte_count = static_cast<std::uint64_t>(count) * sizeof(std::uint16_t);
+                geometry_valid = count != 0 && byte_count <= static_cast<std::uint64_t>(index_chunk->elapsed());
+                if (!geometry_valid)
+                {
+                    Msg("! R5 level load: invalid index payload buffer=%u count=%u bytes=%llu remaining=%d",
+                        buffer, count, static_cast<unsigned long long>(byte_count), index_chunk->elapsed());
+                    FlushLog();
+                    break;
+                }
+                auto& destination = m_impl->level_index_buffers[buffer].indices;
+                destination.resize(count);
+                index_chunk->r(destination.data(), static_cast<int>(byte_count));
+            }
+        }
+    }
+    catch (...)
+    {
+        geometry_valid = false;
+    }
+    if (vertex_chunk)
+        vertex_chunk->close();
+    if (index_chunk)
+        index_chunk->close();
+    FS.r_close(geometry);
+    if (!geometry_valid)
+    {
+        Msg("! R5 level load: level.geom parse failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    Msg("* R5 level load: geometry buffers vertex=%zu index=%zu",
+        m_impl->level_vertex_buffers.size(), m_impl->level_index_buffers.size());
+    FlushLog();
+
+    std::vector<VertexPositionTexcoord> shared_vertices;
+    std::vector<VertexDeferredStaticLmh> shared_deferred_vertices;
+    std::vector<std::uint16_t> shared_indices;
+    try
+    {
+        std::size_t vertex_total = 0;
+        std::size_t deferred_vertex_total = 0;
+        std::size_t index_total = 0;
+        for (const Impl::LevelVertexBuffer& source : m_impl->level_vertex_buffers)
+        {
+            if (source.vertex_count > std::numeric_limits<u32>::max() - vertex_total)
+                throw std::overflow_error("R5 shared level vertex count overflow");
+            vertex_total += source.vertex_count;
+            if (source.deferred_static_compatible)
+                deferred_vertex_total += source.vertex_count;
+        }
+        for (const Impl::LevelIndexBuffer& source : m_impl->level_index_buffers)
+        {
+            if (source.indices.size() > std::numeric_limits<u32>::max() - index_total)
+                throw std::overflow_error("R5 shared level index count overflow");
+            index_total += source.indices.size();
+        }
+        shared_vertices.resize(vertex_total);
+        shared_deferred_vertices.resize(deferred_vertex_total);
+        shared_indices.resize(index_total);
+
+        std::size_t vertex_cursor = 0;
+        std::size_t deferred_vertex_cursor = 0;
+        for (Impl::LevelVertexBuffer& source : m_impl->level_vertex_buffers)
+        {
+            source.shared_first_vertex = static_cast<u32>(vertex_cursor);
+            for (u32 index = 0; index < source.vertex_count; ++index)
+            {
+                const std::byte* vertex = source.bytes.data() +
+                    static_cast<std::size_t>(index) * source.stride;
+                VertexPositionTexcoord& destination = shared_vertices[vertex_cursor + index];
+                std::memcpy(destination.position, vertex + source.position_offset, 3 * sizeof(float));
+                if (source.texcoord_type == D3DDECLTYPE_FLOAT2)
+                {
+                    std::memcpy(destination.texcoord, vertex + source.texcoord_offset, 2 * sizeof(float));
+                }
+                else
+                {
+                    std::int16_t packed[2] = {};
+                    std::memcpy(packed, vertex + source.texcoord_offset, sizeof(packed));
+                    destination.texcoord[0] = std::max(-1.f, static_cast<float>(packed[0]) / 32767.f);
+                    destination.texcoord[1] = std::max(-1.f, static_cast<float>(packed[1]) / 32767.f);
+                }
+            }
+            if (source.deferred_static_compatible)
+            {
+                source.deferred_first_vertex = static_cast<u32>(deferred_vertex_cursor);
+                for (u32 index = 0; index < source.vertex_count; ++index)
+                {
+                    const std::byte* vertex = source.bytes.data() +
+                        static_cast<std::size_t>(index) * source.stride;
+                    VertexDeferredStaticLmh& destination =
+                        shared_deferred_vertices[deferred_vertex_cursor + index];
+                    std::memcpy(&destination, vertex, 24);
+                    std::memcpy(destination.texcoord, vertex + source.texcoord_offset,
+                        sizeof(destination.texcoord));
+                    if (source.deferred_static_lmh)
+                    {
+                        std::memcpy(destination.lightmap_hemi, vertex + 28,
+                            sizeof(destination.lightmap_hemi));
+                    }
+                }
+                deferred_vertex_cursor += source.vertex_count;
+            }
+            vertex_cursor += source.vertex_count;
+        }
+
+        std::size_t index_cursor = 0;
+        for (Impl::LevelIndexBuffer& source : m_impl->level_index_buffers)
+        {
+            source.shared_first_index = static_cast<u32>(index_cursor);
+            std::copy(source.indices.begin(), source.indices.end(), shared_indices.begin() + index_cursor);
+            index_cursor += source.indices.size();
+        }
+    }
+    catch (...)
+    {
+        Msg("! R5 level load: shared level geometry conversion failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    m_impl->level_sampled_mesh = create_static_mesh(xray::render::r5::make_static_mesh_data(
+        shared_vertices.data(), shared_vertices.size(), shared_indices.data(), shared_indices.size()));
+    if (!valid_handle_value(m_impl->level_sampled_mesh))
+    {
+        Msg("! R5 level load: shared level geometry upload failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    Msg("* R5 level load: shared geometry vertices=%zu indices=%zu mesh_slot=%u",
+        shared_vertices.size(), shared_indices.size(), m_impl->level_sampled_mesh.slot);
+    if (!shared_deferred_vertices.empty())
+    {
+        m_impl->level_deferred_static_lmh_mesh = create_static_mesh(
+            xray::render::r5::make_static_mesh_data(shared_deferred_vertices.data(),
+                shared_deferred_vertices.size(), shared_indices.data(), shared_indices.size()));
+        if (!valid_handle_value(m_impl->level_deferred_static_lmh_mesh))
+        {
+            Msg("! R5 level load: deferred-static shared geometry upload failed");
+            FlushLog();
+            level_Unload();
+            return;
+        }
+        Msg("* R5 level load: deferred-static-lmh vertices=%zu mesh_slot=%u",
+            shared_deferred_vertices.size(), m_impl->level_deferred_static_lmh_mesh.slot);
+    }
+    FlushLog();
+
+    IReader* visuals = level->open_chunk(fsL_VISUALS);
+    if (!visuals)
+    {
+        Msg("! R5 level load: visual table unavailable");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    bool visual_valid = true;
+    for (u32 index = 0;; ++index)
+    {
+        IReader* visual_reader = visuals->open_chunk(index);
+        if (!visual_reader)
+            break;
+        string64 name;
+        xr_sprintf(name, "$level$:%u", index);
+        R5RenderVisual* visual = load_visual(name, *visual_reader, true);
+        visual_reader->close();
+        if (!visual)
+        {
+            visual_valid = false;
+            break;
+        }
+        try
+        {
+            m_impl->level_visuals.push_back(visual);
+        }
+        catch (...)
+        {
+            R5RenderVisual* rollback = visual;
+            destroy_visual(rollback);
+            visual_valid = false;
+            break;
+        }
+    }
+    visuals->close();
+    if (!visual_valid || m_impl->level_visuals.empty())
+    {
+        Msg("! R5 level load: visual parse failed count=%zu", m_impl->level_visuals.size());
+        FlushLog();
+        level_Unload();
+        return;
+    }
+
+    std::vector<bool> referenced(m_impl->level_visuals.size(), false);
+    std::vector<std::vector<u32>> linked_children(m_impl->level_visuals.size());
+    for (std::size_t visual_index = 0; visual_index < m_impl->level_visuals.size(); ++visual_index)
+    {
+        R5RenderVisual* visual = m_impl->level_visuals[visual_index];
+        if (!visual || visual->linked_child_ids_.empty())
+            continue;
+        if (visual->getType() != MT_HIERRARHY && !is_skeletal_visual_type(visual->getType()))
+        {
+            visual_valid = false;
+            break;
+        }
+        linked_children[visual_index] = visual->linked_child_ids_;
+        for (u32 child_id : visual->linked_child_ids_)
+        {
+            if (child_id >= m_impl->level_visuals.size())
+            {
+                visual_valid = false;
+                break;
+            }
+            try
+            {
+                visual->children_.push_back(m_impl->level_visuals[child_id]);
+            }
+            catch (...)
+            {
+                visual_valid = false;
+                break;
+            }
+            referenced[child_id] = true;
+        }
+        visual->linked_child_ids_.clear();
+        if (visual->children_.empty())
+            visual_valid = false;
+        if (!visual_valid)
+            break;
+    }
+    if (visual_valid)
+    {
+        std::vector<u8> visit_state(m_impl->level_visuals.size(), 0);
+        std::function<bool(std::size_t, u32)> acyclic = [&](std::size_t visual_index, u32 depth) {
+            if (depth > 64 || visit_state[visual_index] == 1)
+                return false;
+            if (visit_state[visual_index] == 2)
+                return true;
+            visit_state[visual_index] = 1;
+            for (u32 child_id : linked_children[visual_index])
+            {
+                if (!acyclic(child_id, depth + 1))
+                    return false;
+            }
+            visit_state[visual_index] = 2;
+            return true;
+        };
+        for (std::size_t visual_index = 0;
+            visual_index < m_impl->level_visuals.size() && visual_valid; ++visual_index)
+        {
+            visual_valid = acyclic(visual_index, 0);
+        }
+    }
+    if (!visual_valid)
+    {
+        level_Unload();
+        return;
+    }
+    try
+    {
+        for (std::size_t index = 0; index < m_impl->level_visuals.size(); ++index)
+        {
+            if (!referenced[index])
+                m_impl->level_roots.push_back(m_impl->level_visuals[index]);
+        }
+    }
+    catch (...)
+    {
+        level_Unload();
+        return;
+    }
+    if (m_impl->level_roots.empty())
+        level_Unload();
+    else
+    {
+        Msg("* R5 level load: success visuals=%zu roots=%zu meshes=%zu",
+            m_impl->level_visuals.size(), m_impl->level_roots.size(),
+            m_impl->level_mesh_cache.size());
+        FlushLog();
+        // Every level visual now owns a slice of an uploaded cached mesh. The
+        // raw level.geom buffers are only an upload source and otherwise keep
+        // a second full CPU copy alive for the entire level.
+        std::vector<Impl::LevelVertexBuffer>().swap(m_impl->level_vertex_buffers);
+        std::vector<Impl::LevelIndexBuffer>().swap(m_impl->level_index_buffers);
+    }
+}
+
+void R5RenderInterface::level_Unload()
+{
+    m_impl->level_roots.clear();
+    const auto visuals = m_impl->level_visuals;
+    m_impl->level_visuals.clear();
+    for (R5RenderVisual* visual : visuals)
+    {
+        if (!visual || !m_impl->owns_visual_address(visual))
+            continue;
+        R5RenderVisual* owned = visual;
+        const bool destroyed = destroy_visual(owned);
+        R_ASSERT2(destroyed, "R5 level visual destruction failed");
+    }
+    m_impl->level_mesh_cache.clear();
+    if (valid_handle_value(m_impl->level_sampled_mesh))
+    {
+        const std::size_t mesh_index = m_impl->mesh_entry_index(m_impl->level_sampled_mesh);
+        if (mesh_index < m_impl->meshes.size() && m_impl->meshes[mesh_index].geometry_count == 0)
+        {
+            MeshHandle unused = m_impl->level_sampled_mesh;
+            const bool destroyed = destroy_static_mesh(unused);
+            R_ASSERT2(destroyed, "R5 unused shared level mesh destruction failed");
+        }
+        m_impl->level_sampled_mesh = {};
+    }
+    if (valid_handle_value(m_impl->level_deferred_static_lmh_mesh))
+    {
+        const std::size_t mesh_index =
+            m_impl->mesh_entry_index(m_impl->level_deferred_static_lmh_mesh);
+        if (mesh_index < m_impl->meshes.size() && m_impl->meshes[mesh_index].geometry_count == 0)
+        {
+            MeshHandle unused = m_impl->level_deferred_static_lmh_mesh;
+            const bool destroyed = destroy_static_mesh(unused);
+            R_ASSERT2(destroyed, "R5 unused deferred-static shared level mesh destruction failed");
+        }
+        m_impl->level_deferred_static_lmh_mesh = {};
+    }
+    m_impl->level_vertex_buffers.clear();
+    m_impl->level_index_buffers.clear();
+    m_impl->level_materials.clear();
+    for (auto& material : m_impl->materials)
+    {
+        if (material.record && material.texture_index < m_impl->world_textures.size() &&
+            m_impl->world_textures[material.texture_index].source_generation == m_impl->level_generation)
+        {
+            material.release_requested = true;
+        }
+    }
+    m_impl->unloading_level = true;
+    const bool collected = m_impl->collect_released_resources();
+    m_impl->unloading_level = false;
+    R_ASSERT2(collected, "R5 level-local resource collection failed");
+}
 
 HRESULT R5RenderInterface::shader_compile(LPCSTR, DWORD const*, UINT, LPCSTR, LPCSTR, DWORD, void*& result)
 {
@@ -689,13 +1731,15 @@ LPCSTR R5RenderInterface::getShaderPath()
 
 IRender_Sector* R5RenderInterface::getSector(int)
 {
-    unsupported("sectors");
     return nullptr;
 }
-IRenderVisual* R5RenderInterface::getVisual(int) { return nullptr; }
+IRenderVisual* R5RenderInterface::getVisual(int id)
+{
+    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_visuals.size() ?
+        m_impl->level_visuals[static_cast<std::size_t>(id)] : nullptr;
+}
 IRender_Sector* R5RenderInterface::detectSector(const Fvector&)
 {
-    unsupported("sector detection");
     return nullptr;
 }
 
@@ -711,32 +1755,13 @@ void R5RenderInterface::set_Transform(Fmatrix* transform)
         m_impl->model = *transform;
 }
 
-void R5RenderInterface::set_HUD(BOOL value)
-{
-    m_impl->hud = value;
-    if (value && m_impl->world_queue_phase == WorldQueuePhase::Collecting)
-        fail_world_collection();
-}
+void R5RenderInterface::set_HUD(BOOL value) { m_impl->hud = value; }
 BOOL R5RenderInterface::get_HUD() { return m_impl->hud; }
-void R5RenderInterface::set_CamAttached(BOOL value)
-{
-    m_impl->camera_attached = value;
-    if (value && m_impl->world_queue_phase == WorldQueuePhase::Collecting)
-        fail_world_collection();
-}
+void R5RenderInterface::set_CamAttached(BOOL value) { m_impl->camera_attached = value; }
 BOOL R5RenderInterface::get_CamAttached() { return m_impl->camera_attached; }
-void R5RenderInterface::set_Invisible(BOOL value)
-{
-    m_impl->invisible = value;
-    if (value && m_impl->world_queue_phase == WorldQueuePhase::Collecting)
-        fail_world_collection();
-}
+void R5RenderInterface::set_Invisible(BOOL value) { m_impl->invisible = value; }
 void R5RenderInterface::flush() {}
-void R5RenderInterface::set_Object(IRenderable* object)
-{
-    if (object && m_impl->world_queue_phase == WorldQueuePhase::Collecting)
-        fail_world_collection();
-}
+void R5RenderInterface::set_Object(IRenderable*) {}
 void R5RenderInterface::add_Occluder(Fbox2&)
 {
     if (m_impl->world_queue_phase == WorldQueuePhase::Collecting)
@@ -747,7 +1772,9 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return;
-    if (!visual || m_impl->hud || m_impl->camera_attached || m_impl->invisible)
+    if (m_impl->invisible)
+        return;
+    if (!visual)
     {
         m_impl->world_collection_failed = true;
         return;
@@ -762,13 +1789,20 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
             break;
         }
     }
-    if (!owned_visual || owned_visual->getType() != MT_NORMAL)
+    if (!owned_visual)
     {
         m_impl->world_collection_failed = true;
         return;
     }
 
-    const bool collected = collect_world_submission(*owned_visual, snapshot_matrix(m_impl->model));
+    if (m_impl->camera_attached && !m_impl->hud)
+    {
+        m_impl->world_collection_failed = true;
+        return;
+    }
+    const RenderDomain domain = m_impl->camera_attached ? RenderDomain::CameraAttachedHud :
+        (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
+    const bool collected = collect_visual_tree(*owned_visual, snapshot_matrix(m_impl->model), domain, 0);
     m_impl->world_collection_failed = m_impl->world_collection_failed || !collected;
     R_ASSERT2(collected, "R5 world submission admission failed");
 }
@@ -777,68 +1811,949 @@ void R5RenderInterface::add_Geometry(IRenderVisual* visual)
 {
     add_Visual(visual);
 }
-void R5RenderInterface::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*)
-{
-    unsupported("add_StaticWallmark");
-}
+void R5RenderInterface::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*) {}
 void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float,
-    bool, bool)
-{
-    unsupported("add_StaticWallmark");
-}
+    bool, bool) {}
 void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float,
-    bool, float)
-{
-    unsupported("add_StaticWallmark");
-}
+    bool, float) {}
 void R5RenderInterface::clear_static_wallmarks() {}
 void R5RenderInterface::add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWallMarkArray*, const Fvector&,
-    const Fvector&, float, float, bool)
+    const Fvector&, float, float, bool) {}
+
+std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_world_material(
+    LPCSTR shader, LPCSTR texture) noexcept
 {
-    unsupported("add_SkeletonWallmark");
+    std::string canonical_shader;
+    std::string canonical_texture;
+    std::string canonical_lightmap;
+    std::string primary_texture = texture ? texture : "";
+    std::string secondary_texture;
+    const std::size_t texture_separator = primary_texture.find(',');
+    if (texture_separator != std::string::npos)
+    {
+        secondary_texture = primary_texture.substr(texture_separator + 1);
+        primary_texture.resize(texture_separator);
+    }
+    if (!canonical_world_name(shader, canonical_shader, false) ||
+        !canonical_world_name(primary_texture.c_str(), canonical_texture, true))
+    {
+        return {};
+    }
+    if (!secondary_texture.empty() &&
+        !canonical_world_name(secondary_texture.c_str(), canonical_lightmap, true))
+        canonical_lightmap.clear();
+    string_path resolved_path;
+    bool level_local = false;
+    if (!resolve_world_texture_path(canonical_texture, resolved_path, level_local))
+        return {};
+    const std::uint64_t source_generation = level_local ? m_impl->level_generation : 0;
+    if (!m_impl->collect_released_resources())
+        return {};
+
+    for (auto& entry : m_impl->materials)
+    {
+        if (!entry.record || entry.shader_identity != canonical_shader ||
+            entry.texture_identity != canonical_texture ||
+            entry.lightmap_identity != canonical_lightmap ||
+            entry.texture_index >= m_impl->world_textures.size() ||
+            m_impl->world_textures[entry.texture_index].source_generation != source_generation ||
+            entry.backend_retention_released || entry.backend_material_destroyed)
+        {
+            continue;
+        }
+        entry.release_requested = false;
+        return entry.record;
+    }
+
+    TextureHandle texture_handle;
+    SampledImageInfo image;
+    std::size_t texture_index = m_impl->world_textures.size();
+    for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
+    {
+        if (m_impl->world_textures[index].canonical_name == canonical_texture &&
+            m_impl->world_textures[index].source_generation == source_generation)
+        {
+            texture_index = index;
+            texture_handle = m_impl->world_textures[index].handle;
+            image = m_impl->world_textures[index].image;
+            break;
+        }
+    }
+
+    bool new_texture = false;
+    if (!valid_handle_value(texture_handle))
+    {
+        std::vector<std::byte> bytes;
+        if (!read_world_texture_bytes(resolved_path, bytes))
+            return {};
+        const xray::render::r5::DdsParseResult parsed =
+            xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
+        if (!parsed || parsed.info.array_layers != 1 || parsed.info.cube)
+            return {};
+        ++m_impl->texture_upload_count;
+        m_impl->texture_upload_bytes += parsed.image_description().data_size;
+        if (m_impl->texture_upload_count <= 16 || (m_impl->texture_upload_count & 31u) == 0)
+        {
+            Msg("* R5 texture uploads: count=%zu payload_mb=%llu cached=%zu generation=%llu latest='%s' %ux%u mips=%u",
+                m_impl->texture_upload_count,
+                static_cast<unsigned long long>(m_impl->texture_upload_bytes / (1024 * 1024)),
+                m_impl->world_textures.size(),
+                static_cast<unsigned long long>(source_generation),
+                canonical_texture.c_str(), parsed.info.width, parsed.info.height, parsed.info.mip_levels);
+            FlushLog();
+        }
+        texture_handle = m_impl->device.create_sampled_image(parsed.image_description());
+        if (!valid_handle_value(texture_handle) ||
+            !m_impl->device.sampled_image_info(texture_handle, image))
+        {
+            if (valid_handle_value(texture_handle))
+                m_impl->device.destroy_sampled_image(texture_handle);
+            return {};
+        }
+        new_texture = true;
+    }
+
+    TextureHandle lightmap_handle;
+    SampledImageInfo lightmap_image;
+    std::size_t lightmap_texture_index = m_impl->world_textures.size();
+    std::uint64_t lightmap_source_generation = 0;
+    bool new_lightmap = false;
+    if (!canonical_lightmap.empty())
+    {
+        string_path lightmap_path;
+        bool lightmap_level_local = false;
+        if (!resolve_world_texture_path(canonical_lightmap, lightmap_path,
+                lightmap_level_local))
+            canonical_lightmap.clear();
+        else
+        {
+            lightmap_source_generation =
+                lightmap_level_local ? m_impl->level_generation : 0;
+            for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
+            {
+                if (m_impl->world_textures[index].canonical_name == canonical_lightmap &&
+                    m_impl->world_textures[index].source_generation == lightmap_source_generation)
+                {
+                    lightmap_texture_index = index;
+                    lightmap_handle = m_impl->world_textures[index].handle;
+                    lightmap_image = m_impl->world_textures[index].image;
+                    break;
+                }
+            }
+            if (!valid_handle_value(lightmap_handle))
+            {
+                std::vector<std::byte> bytes;
+                if (read_world_texture_bytes(lightmap_path, bytes))
+                {
+                    const xray::render::r5::DdsParseResult parsed =
+                        xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
+                    if (parsed && parsed.info.array_layers == 1 && !parsed.info.cube)
+                    {
+                        ++m_impl->texture_upload_count;
+                        m_impl->texture_upload_bytes += parsed.image_description().data_size;
+                        lightmap_handle =
+                            m_impl->device.create_sampled_image(parsed.image_description());
+                        if (valid_handle_value(lightmap_handle) &&
+                            m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
+                            new_lightmap = true;
+                        else
+                            lightmap_handle = {};
+                    }
+                }
+            }
+            if (!valid_handle_value(lightmap_handle))
+                canonical_lightmap.clear();
+        }
+    }
+
+    const SampledOpaqueMaterialHandle handle =
+        m_impl->device.create_sampled_opaque_material(texture_handle, lightmap_handle);
+    if (!valid_handle_value(handle))
+    {
+        if (new_lightmap)
+            m_impl->device.destroy_sampled_image(lightmap_handle);
+        if (new_texture)
+            m_impl->device.destroy_sampled_image(texture_handle);
+        return {};
+    }
+    const WorldPipelineHandle pipeline = m_impl->device.bootstrap_sampled_opaque_pipeline();
+    auto material = publish_sampled_opaque_material(
+        handle, texture_handle, lightmap_handle, pipeline, image);
+    if (!material)
+    {
+        const bool material_destroyed = m_impl->device.destroy_sampled_opaque_material(handle);
+        const bool lightmap_destroyed = !new_lightmap ||
+            (material_destroyed && m_impl->device.destroy_sampled_image(lightmap_handle));
+        const bool texture_destroyed = !new_texture ||
+            (material_destroyed && m_impl->device.destroy_sampled_image(texture_handle));
+        R_ASSERT2(material_destroyed && lightmap_destroyed && texture_destroyed,
+            "R5 world material rollback failed");
+        return {};
+    }
+
+    Impl::MaterialEntry* material_entry = m_impl->material_entry(material.get());
+    if (!material_entry || material_entry->texture_index >= m_impl->world_textures.size())
+    {
+        release_sampled_opaque_material(material);
+        return {};
+    }
+    try
+    {
+        material_entry->shader_identity = canonical_shader;
+        material_entry->texture_identity = canonical_texture;
+        material_entry->lightmap_identity = canonical_lightmap;
+        m_impl->world_textures[material_entry->texture_index].canonical_name = canonical_texture;
+        m_impl->world_textures[material_entry->texture_index].source_generation = source_generation;
+        if (valid_handle_value(lightmap_handle))
+        {
+            if (material_entry->lightmap_texture_index >= m_impl->world_textures.size())
+                throw std::runtime_error("R5 lightmap texture publication failed");
+            m_impl->world_textures[material_entry->lightmap_texture_index].canonical_name =
+                canonical_lightmap;
+            m_impl->world_textures[material_entry->lightmap_texture_index].source_generation =
+                lightmap_source_generation;
+        }
+    }
+    catch (...)
+    {
+        release_sampled_opaque_material(material);
+        return {};
+    }
+    return material;
+}
+
+void R5RenderInterface::report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept
+{
+    const std::pair<std::string, std::string> identity = {
+        shader ? shader : "", texture ? texture : "" };
+    if (std::find(m_impl->material_fallbacks.begin(), m_impl->material_fallbacks.end(), identity) !=
+        m_impl->material_fallbacks.end())
+    {
+        return;
+    }
+    try
+    {
+        m_impl->material_fallbacks.push_back(identity);
+    }
+    catch (...)
+    {
+        return;
+    }
+    Msg("! R5 uses identity-color fallback for world material '%s' / '%s'",
+        shader ? shader : "", texture ? texture : "");
+}
+
+bool R5RenderInterface::replace_visual_material(
+    R5RenderVisual& visual, LPCSTR shader, LPCSTR texture) noexcept
+{
+    if (!visual.belongs_to(*this, m_impl->owner_token) ||
+        !m_impl->owns_visual_address(&visual))
+    {
+        return false;
+    }
+    const auto& current = visual.geometry_;
+    if (!current)
+        return true;
+    if (current->draw_kind() != WorldDrawKind::SampledOpaque)
+        return false;
+
+    auto material = acquire_world_material(shader, texture);
+    if (!material)
+        return false;
+    if (current->material().get() == material.get())
+        return true;
+
+    auto replacement = create_sampled_opaque_geometry_record(
+        current->mesh(), std::move(material), current->slice(), current->bounds());
+    Impl::GeometryEntry* old_entry = m_impl->geometry_entry(current.get());
+    Impl::GeometryEntry* new_entry = replacement ? m_impl->geometry_entry(replacement.get()) : nullptr;
+    if (!old_entry || !new_entry || old_entry == new_entry || old_entry->visual_count == 0 ||
+        new_entry->pending_release)
+    {
+        return false;
+    }
+
+    ++new_entry->visual_count;
+    visual.geometry_ = std::move(replacement);
+    --old_entry->visual_count;
+    if (old_entry->visual_count == 0)
+    {
+        old_entry->pending_release = true;
+        if (!m_impl->request_mesh_release_if_unused(old_entry->mesh_index))
+            return false;
+    }
+    const bool collected = m_impl->collect_released_resources();
+    R_ASSERT2(collected, "R5 material override resource collection failed");
+    return collected;
 }
 
 IRender_ObjectSpecific* R5RenderInterface::ros_create(IRenderable*)
 {
-    unsupported("ros_create");
-    return nullptr;
+    return xr_new<R5ObjectSpecific>();
 }
 
 void R5RenderInterface::ros_destroy(IRender_ObjectSpecific*& object)
 {
-    if (object)
-        unsupported("ros_destroy");
+    R5ObjectSpecific* owned = dynamic_cast<R5ObjectSpecific*>(object);
+    R_ASSERT2(!object || owned, "R5 renderer received a foreign object-specific adapter");
+    if (object && !owned)
+        FATAL("R5 renderer received a foreign object-specific adapter");
+    xr_delete(owned);
     object = nullptr;
 }
 
 IRender_Light* R5RenderInterface::light_create()
 {
-    unsupported("light_create");
-    return nullptr;
+    return xr_new<R5Light>();
 }
 
 IRender_Glow* R5RenderInterface::glow_create()
 {
-    unsupported("glow_create");
+    return xr_new<R5Glow>();
+}
+
+IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
+{
+    if (!name || !*name)
+        return nullptr;
+    R5RenderVisual* visual = create_hierarchy_visual(MT_PARTICLE_EFFECT,
+        { { 0.f, 0.f, 0.f }, 0.5f, { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } });
+    if (!visual)
+        return nullptr;
+    visual->particle_name_ = name;
+    return visual;
+}
+
+R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept
+{
+    ogf_header header = {};
+    IReader* header_chunk = reader.open_chunk(OGF_HEADER);
+    if (!header_chunk || header_chunk->length() != sizeof(header))
+    {
+        if (header_chunk)
+            header_chunk->close();
+        return nullptr;
+    }
+    header_chunk->r(&header, sizeof(header));
+    header_chunk->close();
+    if (header.format_version != xrOGF_FormatVersion ||
+        !valid(validate_geometry_bounds(ogf_bounds(header))))
+    {
+        return nullptr;
+    }
+
+    Fmatrix tree_transform;
+    tree_transform.identity();
+    const bool tree_visual = header.type == MT_TREE_ST || header.type == MT_TREE_PM;
+    if (tree_visual)
+    {
+        IReader* tree = reader.open_chunk(OGF_TREEDEF2);
+        if (!tree || tree->elapsed() < static_cast<int>(sizeof(Fmatrix)))
+        {
+            if (tree)
+                tree->close();
+            return nullptr;
+        }
+        tree->r(&tree_transform, sizeof(tree_transform));
+        tree->close();
+    }
+
+    shared_str shader_identity;
+    shared_str texture_identity;
+    if (IReader* texture = reader.open_chunk(OGF_TEXTURE))
+    {
+        texture->r_stringZ(texture_identity);
+        texture->r_stringZ(shader_identity);
+        texture->close();
+    }
+    else if (level_visual && header.shader_id < m_impl->level_materials.size())
+    {
+        shader_identity = m_impl->level_materials[header.shader_id].first;
+        texture_identity = m_impl->level_materials[header.shader_id].second;
+    }
+
+    if (is_skeletal_visual_type(header.type))
+    {
+        R5SkeletalVisual* visual = nullptr;
+        for (auto& slot : m_impl->visuals)
+        {
+            if (slot)
+                continue;
+            std::unique_ptr<R5SkeletalVisual> skeletal = R5SkeletalVisual::Load(
+                *this, m_impl->owner_token, name, reader, header.type, ogf_bounds(header));
+            if (!skeletal || !skeletal->belongs_to(*this, m_impl->owner_token))
+                return nullptr;
+            skeletal->shader_identity_ = shader_identity;
+            skeletal->texture_identity_ = texture_identity;
+            skeletal->default_shader_identity_ = shader_identity;
+            skeletal->default_texture_identity_ = texture_identity;
+            visual = skeletal.get();
+            slot = std::move(skeletal);
+            break;
+        }
+        if (!visual)
+            return nullptr;
+
+        if (IReader* linked = reader.open_chunk(OGF_CHILDREN_L))
+        {
+            bool valid_children = linked->elapsed() >= static_cast<int>(sizeof(u32));
+            const u32 count = valid_children ? linked->r_u32() : 0;
+            valid_children = valid_children && count != 0 &&
+                count <= static_cast<u32>(linked->elapsed() / sizeof(u32));
+            try
+            {
+                if (valid_children)
+                {
+                    visual->linked_child_ids_.resize(count);
+                    linked->r(visual->linked_child_ids_.data(), count * sizeof(u32));
+                }
+            }
+            catch (...)
+            {
+                valid_children = false;
+            }
+            linked->close();
+            if (!valid_children)
+            {
+                R5RenderVisual* rollback = visual;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+            visual->owns_children_ = false;
+            return visual;
+        }
+
+        IReader* children = reader.open_chunk(OGF_CHILDREN);
+        if (!children)
+            return visual;
+        visual->owns_children_ = true;
+        bool valid_children = true;
+        for (u32 index = 0; valid_children; ++index)
+        {
+            IReader* child_reader = children->open_chunk(index);
+            if (!child_reader)
+                break;
+            string_path child_name;
+            xr_sprintf(child_name, "%s:%u", name ? name : "<skeletal>", index + 1);
+            R5RenderVisual* child = load_visual(child_name, *child_reader, false);
+            child_reader->close();
+            if (!child)
+            {
+                valid_children = false;
+                break;
+            }
+            try
+            {
+                visual->children_.push_back(child);
+            }
+            catch (...)
+            {
+                R5RenderVisual* orphan = child;
+                destroy_visual(orphan);
+                valid_children = false;
+            }
+        }
+        children->close();
+        if (!valid_children || visual->children_.empty())
+        {
+            R5RenderVisual* rollback = visual;
+            destroy_visual(rollback);
+            return nullptr;
+        }
+        return visual;
+    }
+
+    if (header.type == MT_LOD)
+    {
+        IReader* lod = reader.open_chunk(OGF_LODDEF2);
+        if (!lod || lod->length() == 0)
+        {
+            if (lod)
+                lod->close();
+            return nullptr;
+        }
+        lod->close();
+        R5RenderVisual* visual = create_hierarchy_visual(header.type, ogf_bounds(header));
+        if (!visual)
+            return nullptr;
+        visual->shader_identity_ = shader_identity;
+        visual->texture_identity_ = texture_identity;
+        visual->default_shader_identity_ = shader_identity;
+        visual->default_texture_identity_ = texture_identity;
+        return visual;
+    }
+
+    if (header.type == MT_HIERRARHY)
+    {
+        R5RenderVisual* hierarchy = create_hierarchy_visual(header.type, ogf_bounds(header));
+        if (!hierarchy)
+            return nullptr;
+        hierarchy->shader_identity_ = shader_identity;
+        hierarchy->texture_identity_ = texture_identity;
+        hierarchy->default_shader_identity_ = shader_identity;
+        hierarchy->default_texture_identity_ = texture_identity;
+
+        if (IReader* linked = reader.open_chunk(OGF_CHILDREN_L))
+        {
+            if (linked->elapsed() < static_cast<int>(sizeof(u32)))
+            {
+                linked->close();
+                R5RenderVisual* rollback = hierarchy;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+            const u32 count = linked->r_u32();
+            if (count > static_cast<u32>(linked->elapsed() / sizeof(u32)))
+            {
+                linked->close();
+                R5RenderVisual* rollback = hierarchy;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+            try
+            {
+                hierarchy->linked_child_ids_.resize(count);
+                linked->r(hierarchy->linked_child_ids_.data(), count * sizeof(u32));
+            }
+            catch (...)
+            {
+                linked->close();
+                R5RenderVisual* rollback = hierarchy;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+            linked->close();
+            hierarchy->owns_children_ = false;
+            return hierarchy;
+        }
+
+        IReader* children = reader.open_chunk(OGF_CHILDREN);
+        if (!children)
+        {
+            R5RenderVisual* rollback = hierarchy;
+            destroy_visual(rollback);
+            return nullptr;
+        }
+        hierarchy->owns_children_ = true;
+        for (u32 index = 0;; ++index)
+        {
+            IReader* child_reader = children->open_chunk(index);
+            if (!child_reader)
+                break;
+            string_path child_name;
+            xr_sprintf(child_name, "%s:%u", name ? name : "<embedded>", index + 1);
+            R5RenderVisual* child = load_visual(child_name, *child_reader, false);
+            child_reader->close();
+            if (!child)
+            {
+                children->close();
+                R5RenderVisual* rollback = hierarchy;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+            try
+            {
+                hierarchy->children_.push_back(child);
+            }
+            catch (...)
+            {
+                R5RenderVisual* owned_child = child;
+                destroy_visual(owned_child);
+                children->close();
+                R5RenderVisual* rollback = hierarchy;
+                destroy_visual(rollback);
+                return nullptr;
+            }
+        }
+        children->close();
+        if (hierarchy->children_.empty())
+        {
+            R5RenderVisual* rollback = hierarchy;
+            destroy_visual(rollback);
+            return nullptr;
+        }
+        return hierarchy;
+    }
+
+    if (header.type != MT_NORMAL && header.type != MT_PROGRESSIVE &&
+        header.type != MT_TREE_ST && header.type != MT_TREE_PM)
+    {
+        return nullptr;
+    }
+
+    if (level_visual && tree_visual)
+    {
+        static bool reported_tree_placeholder = false;
+        if (!reported_tree_placeholder)
+        {
+            Msg("! R5 Vulkan level trees use non-rendering placeholders until shared/instanced buffer allocation lands");
+            reported_tree_placeholder = true;
+        }
+        R5RenderVisual* placeholder = create_hierarchy_visual(MT_LOD, ogf_bounds(header));
+        if (!placeholder)
+            return nullptr;
+        placeholder->shader_identity_ = shader_identity;
+        placeholder->texture_identity_ = texture_identity;
+        placeholder->default_shader_identity_ = shader_identity;
+        placeholder->default_texture_identity_ = texture_identity;
+        return placeholder;
+    }
+
+    auto material = tree_visual ? std::shared_ptr<const SampledOpaqueMaterialRecord>{} :
+        acquire_world_material(*shader_identity, *texture_identity);
+    const bool sampled = static_cast<bool>(material);
+    const u32 fallback_color = identity_color(*shader_identity, *texture_identity);
+    const u32 level_mesh_fallback_color = fallback_color;
+    if (!sampled)
+        report_material_fallback_once(*shader_identity, *texture_identity);
+
+    std::vector<VertexPositionColor> color_vertices;
+    std::vector<VertexPositionTexcoord> sampled_vertices;
+    std::vector<std::uint16_t> embedded_indices;
+    MeshHandle mesh;
+    MeshHandle deferred_mesh;
+    GeometrySlice deferred_slice = {};
+    bool new_mesh = false;
+    GeometrySlice slice = {};
+    const auto rollback_new_mesh = [&]() noexcept {
+        if (!new_mesh || !valid_handle_value(mesh))
+            return true;
+        for (Impl::LevelMeshCacheEntry& cached : m_impl->level_mesh_cache)
+        {
+            if (cached.mesh == mesh)
+                cached.mesh = {};
+        }
+        return destroy_static_mesh(mesh);
+    };
+
+    if (IReader* container = reader.open_chunk(OGF_GCONTAINER))
+    {
+        if (container->length() != static_cast<int>(6 * sizeof(u32)))
+        {
+            container->close();
+            return nullptr;
+        }
+        const u32 vertex_buffer = container->r_u32();
+        slice.first_vertex = container->r_u32();
+        slice.vertex_count = container->r_u32();
+        const u32 index_buffer = container->r_u32();
+        slice.first_index = container->r_u32();
+        slice.index_count = container->r_u32();
+        container->close();
+        if (vertex_buffer >= m_impl->level_vertex_buffers.size() ||
+            index_buffer >= m_impl->level_index_buffers.size())
+        {
+            return nullptr;
+        }
+
+        const Impl::LevelVertexBuffer& source = m_impl->level_vertex_buffers[vertex_buffer];
+        const Impl::LevelIndexBuffer& indices = m_impl->level_index_buffers[index_buffer];
+        const u32 upload_first_vertex = slice.first_vertex;
+        const u32 upload_vertex_count = slice.vertex_count;
+        const u32 upload_first_index = slice.first_index;
+        const u32 upload_index_count = slice.index_count;
+        if (upload_first_vertex > source.vertex_count ||
+            upload_vertex_count > source.vertex_count - upload_first_vertex ||
+            upload_first_index > indices.indices.size() ||
+            upload_index_count > indices.indices.size() - upload_first_index)
+        {
+            return nullptr;
+        }
+        if (sampled && valid_handle_value(m_impl->level_sampled_mesh))
+        {
+            mesh = m_impl->level_sampled_mesh;
+            slice.first_vertex += source.shared_first_vertex;
+            slice.first_index += indices.shared_first_index;
+            if (source.deferred_static_compatible && material &&
+                valid_handle_value(m_impl->level_deferred_static_lmh_mesh) &&
+                source.deferred_first_vertex != std::numeric_limits<u32>::max())
+            {
+                deferred_mesh = m_impl->level_deferred_static_lmh_mesh;
+                deferred_slice = {
+                    source.deferred_first_vertex + upload_first_vertex,
+                    upload_vertex_count,
+                    indices.shared_first_index + upload_first_index,
+                    upload_index_count };
+            }
+        }
+        else
+        {
+            for (const Impl::LevelMeshCacheEntry& cached : m_impl->level_mesh_cache)
+            {
+                if (cached.vertex_buffer == vertex_buffer && cached.index_buffer == index_buffer &&
+                    cached.first_vertex == slice.first_vertex && cached.vertex_count == slice.vertex_count &&
+                    cached.first_index == slice.first_index && cached.index_count == slice.index_count &&
+                    cached.tree_visual == tree_visual && !cached.sampled &&
+                    cached.fallback_color == level_mesh_fallback_color &&
+                    (!tree_visual || std::memcmp(&cached.tree_transform, &tree_transform, sizeof(Fmatrix)) == 0))
+                {
+                    mesh = cached.mesh;
+                    break;
+                }
+            }
+            if (!valid_handle_value(mesh))
+            {
+                try
+                {
+                    color_vertices.resize(upload_vertex_count);
+                    for (u32 index = 0; index < upload_vertex_count; ++index)
+                    {
+                        const u32 source_index = upload_first_vertex + index;
+                        const std::byte* vertex = source.bytes.data() +
+                            static_cast<std::size_t>(source_index) * source.stride;
+                        Fvector position;
+                        std::memcpy(&position, vertex + source.position_offset, 3 * sizeof(float));
+                        std::memcpy(color_vertices[index].position, &position, 3 * sizeof(float));
+                        color_vertices[index].color = level_mesh_fallback_color;
+                    }
+                }
+                catch (...)
+                {
+                    return nullptr;
+                }
+                const std::uint16_t* upload_indices = indices.indices.data() + upload_first_index;
+                const StaticMeshData mesh_data =
+                    xray::render::r5::make_static_mesh_data(color_vertices.data(), color_vertices.size(),
+                    upload_indices, upload_index_count);
+                mesh = create_static_mesh(mesh_data);
+                if (!valid_handle_value(mesh))
+                    return nullptr;
+                new_mesh = true;
+                try
+                {
+                    m_impl->level_mesh_cache.push_back({ vertex_buffer, index_buffer,
+                        slice.first_vertex, slice.vertex_count, slice.first_index, slice.index_count,
+                        tree_transform, tree_visual, false, level_mesh_fallback_color, mesh });
+                }
+                catch (...)
+                {
+                    destroy_static_mesh(mesh);
+                    return nullptr;
+                }
+            }
+            slice.first_vertex = 0;
+            slice.first_index = 0;
+        }
+    }
+    else
+    {
+        IReader* vertices = reader.open_chunk(OGF_VERTICES);
+        IReader* indices = reader.open_chunk(OGF_INDICES);
+        if (!vertices || !indices || vertices->elapsed() < static_cast<int>(2 * sizeof(u32)) ||
+            indices->elapsed() < static_cast<int>(sizeof(u32)))
+        {
+            if (vertices)
+                vertices->close();
+            if (indices)
+                indices->close();
+            return nullptr;
+        }
+        const u32 fvf = vertices->r_u32();
+        const u32 vertex_count = vertices->r_u32();
+        u32 stride = 0;
+        u32 texcoord_offset = 0;
+        if (!fvf_stride(fvf, stride, texcoord_offset) || vertex_count == 0 ||
+            vertex_count > static_cast<u32>(vertices->elapsed() / stride))
+        {
+            vertices->close();
+            indices->close();
+            return nullptr;
+        }
+        const u32 index_count = indices->r_u32();
+        if (index_count == 0 || index_count > static_cast<u32>(indices->elapsed() / sizeof(std::uint16_t)))
+        {
+            vertices->close();
+            indices->close();
+            return nullptr;
+        }
+        try
+        {
+            if (sampled)
+                sampled_vertices.resize(vertex_count);
+            else
+                color_vertices.resize(vertex_count);
+            embedded_indices.resize(index_count);
+            const std::byte* source = static_cast<const std::byte*>(vertices->pointer());
+            for (u32 index = 0; index < vertex_count; ++index)
+            {
+                const std::byte* vertex = source + static_cast<std::size_t>(index) * stride;
+                Fvector position;
+                std::memcpy(&position, vertex, 3 * sizeof(float));
+                if (tree_visual)
+                    tree_transform.transform_tiny(position);
+                if (sampled)
+                {
+                    std::memcpy(sampled_vertices[index].position, &position, 3 * sizeof(float));
+                    std::memcpy(sampled_vertices[index].texcoord,
+                        vertex + texcoord_offset, 2 * sizeof(float));
+                }
+                else
+                {
+                    std::memcpy(color_vertices[index].position, &position, 3 * sizeof(float));
+                    color_vertices[index].color = fallback_color;
+                }
+            }
+            indices->r(embedded_indices.data(), index_count * sizeof(std::uint16_t));
+        }
+        catch (...)
+        {
+            vertices->close();
+            indices->close();
+            return nullptr;
+        }
+        vertices->close();
+        indices->close();
+        slice = { 0, vertex_count, 0, index_count };
+        const StaticMeshData mesh_data = sampled ?
+            xray::render::r5::make_static_mesh_data(sampled_vertices.data(), sampled_vertices.size(),
+                embedded_indices.data(), embedded_indices.size()) :
+            xray::render::r5::make_static_mesh_data(color_vertices.data(), color_vertices.size(),
+                embedded_indices.data(), embedded_indices.size());
+        mesh = create_static_mesh(mesh_data);
+        if (!valid_handle_value(mesh))
+            return nullptr;
+        new_mesh = true;
+    }
+
+    if (header.type == MT_PROGRESSIVE || header.type == MT_TREE_PM)
+    {
+        IReader* swi = reader.open_chunk(OGF_SWIDATA);
+        if (!swi || swi->elapsed() < static_cast<int>(5 * sizeof(u32) + sizeof(FSlideWindow)))
+        {
+            if (swi)
+                swi->close();
+            rollback_new_mesh();
+            return nullptr;
+        }
+        swi->advance(4 * sizeof(u32));
+        const u32 count = swi->r_u32();
+        if (count == 0 || count > static_cast<u32>(swi->elapsed() / sizeof(FSlideWindow)))
+        {
+            swi->close();
+            rollback_new_mesh();
+            return nullptr;
+        }
+        FSlideWindow full_lod = {};
+        swi->r(&full_lod, sizeof(full_lod));
+        swi->close();
+        if (full_lod.num_tris == 0 || full_lod.num_verts == 0 ||
+            full_lod.offset > std::numeric_limits<u32>::max() - slice.first_index ||
+            static_cast<u32>(full_lod.num_tris) > std::numeric_limits<u32>::max() / 3u)
+        {
+            rollback_new_mesh();
+            return nullptr;
+        }
+        slice.first_index += full_lod.offset;
+        slice.index_count = static_cast<u32>(full_lod.num_tris) * 3u;
+        slice.vertex_count = full_lod.num_verts;
+        if (valid_handle_value(deferred_mesh))
+        {
+            deferred_slice.first_index += full_lod.offset;
+            deferred_slice.index_count = static_cast<u32>(full_lod.num_tris) * 3u;
+            deferred_slice.vertex_count = full_lod.num_verts;
+        }
+    }
+
+    auto geometry = sampled ? create_sampled_opaque_geometry_record(
+        mesh, material, slice, ogf_bounds(header)) :
+        create_geometry_record(mesh, m_impl->device.bootstrap_world_pipeline(),
+            slice, ogf_bounds(header));
+    if (!geometry)
+    {
+        rollback_new_mesh();
+        return nullptr;
+    }
+    R5RenderVisual* visual = create_visual(geometry);
+    if (!visual)
+    {
+        const bool rolled_back = m_impl->rollback_unpublished_geometry(geometry.get());
+        R_ASSERT2(rolled_back, "R5 OGF geometry publication rollback failed");
+        geometry.reset();
+        rollback_new_mesh();
+        return nullptr;
+    }
+    visual->type_ = header.type;
+    visual->deferred_static_lmh_mesh_ = deferred_mesh;
+    visual->deferred_static_lmh_slice_ = deferred_slice;
+    visual->shader_identity_ = shader_identity;
+    visual->texture_identity_ = texture_identity;
+    visual->default_shader_identity_ = shader_identity;
+    visual->default_texture_identity_ = texture_identity;
+    return visual;
+}
+
+IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
+{
+    if (data)
+        return load_visual(name, *data, false);
+    if (!name || !*name)
+        return nullptr;
+
+    ++m_impl->model_create_requests;
+    std::string canonical_name;
+    if (!canonical_model_name(name, canonical_name))
+        return nullptr;
+    for (const auto& prototype : m_impl->model_prototypes)
+    {
+        if (prototype.first == canonical_name)
+        {
+            ++m_impl->model_cache_hits;
+            if ((m_impl->model_create_requests & 63u) == 0)
+            {
+                const std::size_t live_visuals = static_cast<std::size_t>(std::count_if(
+                    m_impl->visuals.begin(), m_impl->visuals.end(),
+                    [](const auto& visual) { return visual != nullptr; }));
+                Msg("* R5 model cache: requests=%zu hits=%zu misses=%zu prototypes=%zu live=%zu",
+                    m_impl->model_create_requests, m_impl->model_cache_hits,
+                    m_impl->model_cache_misses, m_impl->model_prototypes.size(),
+                    live_visuals);
+                FlushLog();
+            }
+            return prototype.second ? duplicate_visual(*prototype.second) : nullptr;
+        }
+    }
+    ++m_impl->model_cache_misses;
+
+    string_path path;
+    string_path normalized;
+    if (strext(name))
+        xr_strcpy(normalized, name);
+    else
+        strconcat(sizeof(normalized), normalized, name, ".ogf");
+    if (FS.exist(name))
+        xr_strcpy(path, name);
+    else if (!FS.exist(path, "$level$", normalized) && !FS.exist(path, "$game_meshes$", normalized))
+        return nullptr;
+
+    IReader* reader = FS.r_open(path);
+    if (!reader)
+        return nullptr;
+    R5RenderVisual* prototype = load_visual(name, *reader, false);
+    FS.r_close(reader);
+    if (!prototype)
+        return nullptr;
+    try
+    {
+        m_impl->model_prototypes.emplace_back(std::move(canonical_name), prototype);
+    }
+    catch (...)
+    {
+        destroy_visual(prototype);
+        return nullptr;
+    }
+    if (g_pGamePersistent)
+        g_pGamePersistent->RegisterModel(prototype);
+    R5RenderVisual* duplicate = duplicate_visual(*prototype);
+    if (duplicate)
+        return duplicate;
+    m_impl->model_prototypes.pop_back();
+    destroy_visual(prototype);
     return nullptr;
 }
 
-IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR)
+IRenderVisual* R5RenderInterface::model_CreateChild(LPCSTR name, IReader* data)
 {
-    unsupported("model_CreateParticles");
-    return nullptr;
-}
-
-IRenderVisual* R5RenderInterface::model_Create(LPCSTR, IReader*)
-{
-    unsupported("model_Create");
-    return nullptr;
-}
-
-IRenderVisual* R5RenderInterface::model_CreateChild(LPCSTR, IReader*)
-{
-    unsupported("model_CreateChild");
-    return nullptr;
+    return data ? load_visual(name, *data, false) : model_Create(name, nullptr);
 }
 
 IRenderVisual* R5RenderInterface::model_Duplicate(IRenderVisual* visual)
@@ -875,40 +2790,56 @@ void R5RenderInterface::model_Delete(IRenderVisual*& visual, BOOL)
 
 void R5RenderInterface::model_Logging(BOOL) {}
 void R5RenderInterface::models_Prefetch() {}
-void R5RenderInterface::models_PrefetchOne(LPCSTR, bool) { unsupported("models_PrefetchOne"); }
-void R5RenderInterface::models_Clear(BOOL) {}
-bool R5RenderInterface::models_Exists(LPCSTR) { return false; }
+void R5RenderInterface::models_PrefetchOne(LPCSTR, bool) {}
+void R5RenderInterface::models_Clear(BOOL)
+{
+    std::vector<R5RenderVisual*> prototypes;
+    prototypes.reserve(m_impl->model_prototypes.size());
+    for (const auto& entry : m_impl->model_prototypes)
+        prototypes.push_back(entry.second);
+    m_impl->model_prototypes.clear();
+    for (R5RenderVisual*& prototype : prototypes)
+    {
+        if (prototype && m_impl->owns_visual_address(prototype))
+            destroy_visual(prototype);
+    }
+}
+
+bool R5RenderInterface::models_Exists(LPCSTR name)
+{
+    std::string canonical_name;
+    if (!canonical_model_name(name, canonical_name))
+        return false;
+    return std::any_of(m_impl->model_prototypes.begin(), m_impl->model_prototypes.end(),
+        [&canonical_name](const auto& entry) { return entry.first == canonical_name; });
+}
 void R5RenderInterface::TakeScreenshot(LPCSTR, Fvector2, DxEncoding) { unsupported("TakeScreenshot"); }
-BOOL R5RenderInterface::occ_visible(vis_data&)
-{
-    unsupported("HOM visibility");
-    return FALSE;
-}
-BOOL R5RenderInterface::occ_visible(Fbox&)
-{
-    unsupported("HOM visibility");
-    return FALSE;
-}
-BOOL R5RenderInterface::occ_visible(sPoly&)
-{
-    unsupported("HOM visibility");
-    return FALSE;
-}
+BOOL R5RenderInterface::occ_visible(vis_data&) { return TRUE; }
+BOOL R5RenderInterface::occ_visible(Fbox&) { return TRUE; }
+BOOL R5RenderInterface::occ_visible(sPoly&) { return TRUE; }
 
 void R5RenderInterface::Calculate()
 {
-    const bool controlled_scene_ready = m_impl->created && m_impl->controlled_scene_ready &&
-        m_impl->spatial_space && g_SpatialSpace == m_impl->spatial_space && !g_SpatialSpacePhysic &&
-        m_impl->bootstrap_visual && m_impl->bootstrap_visual_secondary &&
-        m_impl->controlled_renderables[0] && m_impl->controlled_renderables[1];
-    if (!controlled_scene_ready || !m_impl->device.recording_active())
+    if (m_impl->calculate_active)
+    {
+        fail_world_collection();
+        return;
+    }
+    m_impl->calculate_active = true;
+    struct CalculateGuard final
+    {
+        bool& active;
+        ~CalculateGuard() { active = false; }
+    } calculate_guard{ m_impl->calculate_active };
+
+    if (!m_impl->created || !m_impl->device.recording_active())
     {
         bool discarded = true;
         if (m_impl->world_queue_phase == WorldQueuePhase::Collecting)
             discarded = abort_world_queue();
         else if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
             discarded = consume_world_queue();
-        R_ASSERT2(discarded, "R5 inactive or incomplete controlled-scene queue discard failed");
+        R_ASSERT2(discarded, "R5 inactive world queue discard failed");
         return;
     }
 
@@ -917,106 +2848,109 @@ void R5RenderInterface::Calculate()
         stale_queue_discarded = abort_world_queue();
     else if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
         stale_queue_discarded = consume_world_queue();
-    R_ASSERT2(stale_queue_discarded, "R5 stale controlled world queue discard failed");
-    if (!stale_queue_discarded)
+    R_ASSERT2(stale_queue_discarded, "R5 stale world queue discard failed");
+    if (!stale_queue_discarded || !reset_world_queue())
         return;
 
-    const Fmatrix view_snapshot = m_impl->view;
-    const Fmatrix projection_snapshot = m_impl->projection;
+    m_impl->queued_view = m_impl->view;
+    m_impl->queued_projection = m_impl->projection;
+    const CEnvDescriptorMixer* environment =
+        g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv : nullptr;
+    const float far_plane = environment && std::isfinite(environment->far_plane) &&
+            environment->far_plane > R_VIEWPORT_NEAR ?
+        environment->far_plane : 1000.f;
+    const float aspect = std::isfinite(Device.fASPECT) && Device.fASPECT > 0.f ?
+        Device.fASPECT : (16.f / 9.f);
+    m_impl->queued_hud_projection = Device.mProjectHud;
+    if (!finite_matrix(m_impl->queued_hud_projection))
+    {
+        const float hud_fov = std::isfinite(psHUD_FOV) && psHUD_FOV > 0.f ? psHUD_FOV : 0.45f;
+        m_impl->queued_hud_projection.build_projection(
+            deg2rad(hud_fov * 83.f), aspect, R_VIEWPORT_NEAR, far_plane);
+    }
+    m_impl->queued_camera_projection.build_projection(
+        deg2rad(83.f), aspect, R_VIEWPORT_NEAR, far_plane);
+    Matrix4x4 identity = {};
+    identity.elements[0] = 1.f;
+    identity.elements[5] = 1.f;
+    identity.elements[10] = 1.f;
+    identity.elements[15] = 1.f;
     Fmatrix full_transform;
-    full_transform.mul(projection_snapshot, view_snapshot);
-    CFrustum frustum;
-    frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-
-    Fmatrix camera_to_world;
-    camera_to_world.invert(view_snapshot);
-    const Fvector camera_position = camera_to_world.c;
-
-    if (!reset_world_queue())
-        return;
-    m_impl->queued_view = view_snapshot;
-    m_impl->queued_projection = projection_snapshot;
-
-    xr_vector<ISpatial*> spatial_results;
-    m_impl->spatial_space->q_frustum(spatial_results, 0, STYPE_RENDERABLE, frustum);
-
-    struct AdmittedRenderable
+    full_transform.mul(m_impl->projection, m_impl->view);
+    CFrustum world_frustum;
+    world_frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+    for (R5RenderVisual* root : m_impl->level_roots)
     {
-        R5ControlledRenderable* producer = nullptr;
-        IRenderable* renderable = nullptr;
-        float distance_squared = 0.f;
-    };
-    std::vector<AdmittedRenderable> admitted;
-    admitted.reserve(spatial_results.size());
-
-    bool collection_valid = spatial_results.size() <= m_impl->controlled_renderables.size() &&
-        !m_impl->hud && !m_impl->camera_attached && !m_impl->invisible;
-    std::array<bool, 2> producer_seen = {};
-    for (ISpatial* spatial : spatial_results)
-    {
-        R5ControlledRenderable* producer = nullptr;
-        std::size_t producer_index = m_impl->controlled_renderables.size();
-        for (std::size_t index = 0; index < m_impl->controlled_renderables.size(); ++index)
+        if (!root)
         {
-            if (m_impl->controlled_renderables[index].get() == spatial)
-            {
-                producer = m_impl->controlled_renderables[index].get();
-                producer_index = index;
-                break;
-            }
-        }
-        IRenderable* renderable = spatial ? spatial->dcast_Renderable() : nullptr;
-        if (!producer || producer_index >= producer_seen.size() || producer_seen[producer_index] ||
-            !renderable || renderable != producer || !producer->valid())
-        {
-            collection_valid = false;
+            fail_world_collection();
             break;
         }
-        producer_seen[producer_index] = true;
-        admitted.push_back({ producer, renderable,
-            camera_position.distance_to_sqr(producer->spatial.sphere.P) });
-    }
-    std::sort(admitted.begin(), admitted.end(), [](const AdmittedRenderable& left,
-        const AdmittedRenderable& right) {
-        if (left.distance_squared != right.distance_squared)
-            return left.distance_squared < right.distance_squared;
-        return left.producer->ordinal() < right.producer->ordinal();
-    });
-
-    if (!collection_valid)
-    {
-        fail_world_collection();
-        const bool aborted = abort_world_queue();
-        R_ASSERT2(aborted, "R5 controlled spatial collection validation abort failed");
-        return;
-    }
-
-    for (const AdmittedRenderable& entry : admitted)
-    {
-        const std::size_t queue_size_before_callback = m_impl->world_queue_size;
-        entry.renderable->renderable_Render();
-        if (m_impl->world_collection_failed || !m_impl->device.recording_active() ||
-            m_impl->hud || m_impl->camera_attached || m_impl->invisible ||
-            m_impl->world_queue_size != queue_size_before_callback + 1)
+        vis_data& visibility = root->getVisData();
+        if (!world_frustum.testSphere_dirty(visibility.sphere.P, visibility.sphere.R))
+            continue;
+        if (!collect_visual_tree(*root, identity, RenderDomain::World, 0))
         {
             fail_world_collection();
             break;
         }
     }
 
+    if (!m_impl->world_collection_failed && g_SpatialSpace)
+    {
+        xr_vector<ISpatial*> spatial_results;
+        g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
+        std::sort(spatial_results.begin(), spatial_results.end(),
+            [](const ISpatial* left, const ISpatial* right) {
+                return std::less<const ISpatial*>{}(left, right);
+            });
+        ISpatial* previous = nullptr;
+        for (ISpatial* spatial : spatial_results)
+        {
+            if (!spatial || spatial == previous)
+                continue;
+            previous = spatial;
+            IRenderable* renderable = spatial->dcast_Renderable();
+            if (!renderable)
+                continue;
+            renderable->renderable_Render();
+            if (m_impl->world_collection_failed || !m_impl->device.recording_active())
+                break;
+        }
+    }
+
+    const bool pp_menu = g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query();
+    if (!m_impl->world_collection_failed && m_impl->device.recording_active() && !pp_menu && g_hud)
+    {
+        if (m_impl->hud_collection_active)
+            fail_world_collection();
+        else
+        {
+            m_impl->hud_collection_active = true;
+            g_hud->Render_Last();
+            m_impl->hud_collection_active = false;
+            if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
+                !m_impl->device.recording_active())
+            {
+                fail_world_collection();
+            }
+        }
+    }
+
     if (m_impl->world_collection_failed || !m_impl->device.recording_active())
     {
+        m_impl->hud_collection_active = false;
         const bool aborted = abort_world_queue();
-        R_ASSERT2(aborted, "R5 controlled world queue collection abort failed");
+        R_ASSERT2(aborted, "R5 world queue collection abort failed");
         return;
     }
     const bool sealed = seal_world_queue();
     if (!sealed)
     {
         const bool aborted = abort_world_queue();
-        R_ASSERT2(aborted, "R5 controlled world queue seal rollback failed");
+        R_ASSERT2(aborted, "R5 world queue seal rollback failed");
     }
-    R_ASSERT2(sealed, "R5 controlled world queue seal failed");
+    R_ASSERT2(sealed, "R5 world queue seal failed");
 }
 
 void R5RenderInterface::Render()
@@ -1030,36 +2964,140 @@ void R5RenderInterface::Render()
         }
         return;
     }
+    if (g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query())
+    {
+        if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
+        {
+            const bool discarded = consume_world_queue();
+            R_ASSERT2(discarded, "R5 menu-frame sealed queue discard failed");
+        }
+        g_pGamePersistent->OnRenderPPUI_main();
+        return;
+    }
+
     if (m_impl->world_queue_phase != WorldQueuePhase::Sealed)
         return;
 
-    bool recorded = true;
-    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
-    {
+    const auto projection_for = [this](RenderDomain domain) -> const Fmatrix& {
+        if (domain == RenderDomain::Hud)
+            return m_impl->queued_hud_projection;
+        if (domain == RenderDomain::CameraAttachedHud)
+            return m_impl->queued_camera_projection;
+        return m_impl->queued_projection;
+    };
+    const auto dynamic_draw = [&](std::size_t index, const Matrix4x4& mvp) {
         const WorldSubmission& submission = m_impl->world_queue[index];
-        const IndexedDraw draw = { submission.mesh,
-            to_vulkan_mvp(submission.model, m_impl->queued_view, m_impl->queued_projection), submission.first_index,
-            submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
-            submission.topology, submission.material };
-        if (!m_impl->device.validate_indexed_draw(draw))
+        const auto& geometry = m_impl->world_queue_dynamic[index];
+        if (submission.draw_kind == WorldDrawKind::SampledOpaque)
         {
-            recorded = false;
-            break;
+            return xray::render::r5::make_dynamic_indexed_draw(
+                geometry.sampled_vertices.data(), geometry.sampled_vertices.size(),
+                geometry.indices.data(), geometry.indices.size(), mvp, submission.pipeline,
+                submission.material, submission.domain);
         }
-    }
+        return xray::render::r5::make_dynamic_indexed_draw(
+            geometry.color_vertices.data(), geometry.color_vertices.size(),
+            geometry.indices.data(), geometry.indices.size(), mvp, submission.pipeline,
+            submission.domain);
+    };
+
+    bool recorded = true;
     for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
-        const IndexedDraw draw = { submission.mesh,
-            to_vulkan_mvp(submission.model, m_impl->queued_view, m_impl->queued_projection), submission.first_index,
-            submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
-            submission.topology, submission.material };
-        recorded = m_impl->device.record_indexed_draw(draw);
+        if (submission.flags != WorldSubmissionFlags::DeferredStaticLmh)
+            continue;
+        const DeferredStaticLmhDraw draw = {
+            submission.deferred_mesh,
+            submission.material,
+            submission.deferred_slice,
+            deferred_static_transforms(
+                submission.model, m_impl->queued_view, m_impl->queued_projection) };
+        recorded = m_impl->device.record_deferred_static_lmh_draw(draw);
+        if (!recorded)
+            Msg("! R5 deferred-static-lmh recording failed: index=%u indices=%u",
+                static_cast<u32>(index), submission.deferred_slice.index_count);
     }
+    if (recorded)
+        recorded = m_impl->device.begin_forward_subpass();
+    if (!recorded)
+        Msg("! R5 world queue forward-subpass transition failed");
+    for (RenderDomain domain : { RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud })
+    {
+        for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
+        {
+            const WorldSubmission& submission = m_impl->world_queue[index];
+            if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
+                continue;
+            if (submission.domain != domain)
+                continue;
+            const Matrix4x4 mvp = to_vulkan_glsl_mvp(
+                submission.model, m_impl->queued_view, projection_for(domain));
+            if (m_impl->world_queue_is_dynamic[index])
+            {
+                const DynamicIndexedDraw draw = dynamic_draw(index, mvp);
+                const auto packet_validation = validate_dynamic_indexed_draw(draw);
+                recorded = m_impl->device.validate_dynamic_indexed_draw(draw);
+                if (!recorded)
+                    Msg("! R5 world queue validation failed: index=%u domain=%u dynamic=1 "
+                        "indices=%u packet=%u",
+                        static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
+                        static_cast<u32>(packet_validation));
+            }
+            else
+            {
+                const IndexedDraw draw = { submission.mesh, mvp, submission.first_index,
+                    submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
+                    submission.topology, submission.material, submission.domain };
+                recorded = m_impl->device.validate_indexed_draw(draw);
+                if (!recorded)
+                    Msg("! R5 world queue validation failed: index=%u domain=%u dynamic=0 indices=%u kind=%u",
+                        static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
+                        static_cast<u32>(submission.draw_kind));
+            }
+        }
+    }
+    for (RenderDomain domain : { RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud })
+    {
+        for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
+        {
+            const WorldSubmission& submission = m_impl->world_queue[index];
+            if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
+                continue;
+            if (submission.domain != domain)
+                continue;
+            const Matrix4x4 mvp = to_vulkan_glsl_mvp(
+                submission.model, m_impl->queued_view, projection_for(domain));
+            if (m_impl->world_queue_is_dynamic[index])
+            {
+                recorded = m_impl->device.record_dynamic_indexed_draw(dynamic_draw(index, mvp));
+                if (!recorded)
+                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=1 indices=%u",
+                        static_cast<u32>(index), static_cast<u32>(domain), submission.index_count);
+            }
+            else
+            {
+                const IndexedDraw draw = { submission.mesh, mvp, submission.first_index,
+                    submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
+                    submission.topology, submission.material, submission.domain };
+                recorded = m_impl->device.record_indexed_draw(draw);
+                if (!recorded)
+                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=0 indices=%u kind=%u",
+                        static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
+                        static_cast<u32>(submission.draw_kind));
+            }
+        }
+    }
+    const bool depth_restored = m_impl->device.restore_world_depth_range();
+    if (!depth_restored)
+        Msg("! R5 world queue depth-range restore failed");
+    recorded = recorded && depth_restored;
 
     if (!recorded)
     {
+        const bool frame_aborted = m_impl->device.abort_frame();
         const bool discarded = consume_world_queue();
+        R_ASSERT2(frame_aborted, "R5 failed frame abort failed");
         R_ASSERT2(discarded, "R5 failed world queue discard failed");
         R_ASSERT2(recorded, "R5 world queue recording failed");
         return;
@@ -1071,9 +3109,9 @@ void R5RenderInterface::Screenshot(ScreenshotMode mode, LPCSTR name) { Screensho
 void R5RenderInterface::Screenshot(ScreenshotMode mode, CMemoryWriter& writer) { ScreenshotImpl(mode, nullptr, &writer); }
 void R5RenderInterface::ScreenshotAsyncBegin() { unsupported("ScreenshotAsyncBegin"); }
 void R5RenderInterface::ScreenshotAsyncEnd(CMemoryWriter&) { unsupported("ScreenshotAsyncEnd"); }
-void R5RenderInterface::rmNear() { unsupported("rmNear"); }
-void R5RenderInterface::rmFar() { unsupported("rmFar"); }
-void R5RenderInterface::rmNormal() { unsupported("rmNormal"); }
+void R5RenderInterface::rmNear() {}
+void R5RenderInterface::rmFar() {}
+void R5RenderInterface::rmNormal() {}
 u32 R5RenderInterface::memory_usage() { return 0; }
 u32 R5RenderInterface::active_phase() { return 0; }
 void R5RenderInterface::RenderToTarget(RRT) { unsupported("RenderToTarget"); }
@@ -1094,6 +3132,11 @@ void R5RenderInterface::set_previous_view_projection(const Fmatrix& view, const 
 bool R5RenderInterface::ready() const noexcept
 {
     return m_impl->created;
+}
+
+bool R5RenderInterface::drain_released_resources() noexcept
+{
+    return !m_impl->device.recording_active() && m_impl->collect_released_resources();
 }
 
 bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
@@ -1128,7 +3171,7 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     xray::render::r5::SampledOpaqueMaterialHandle backend_material =
-        m_impl->device.create_sampled_opaque_material(texture);
+        m_impl->device.create_sampled_opaque_material(texture, {});
     if (!valid_handle_value(backend_material))
     {
         const bool destroyed = m_impl->device.destroy_sampled_image(texture);
@@ -1137,7 +3180,8 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     const WorldPipelineHandle pipeline = m_impl->device.bootstrap_sampled_opaque_pipeline();
-    auto material = publish_sampled_opaque_material(backend_material, texture, pipeline, uploaded_info);
+    auto material = publish_sampled_opaque_material(
+        backend_material, texture, {}, pipeline, uploaded_info);
     if (!material)
     {
         const bool material_destroyed = m_impl->device.destroy_sampled_opaque_material(backend_material);
@@ -1235,6 +3279,15 @@ MeshHandle R5RenderInterface::create_static_mesh(const StaticMeshData& mesh) noe
     if (!available)
         return {};
 
+    ++m_impl->mesh_upload_count;
+    m_impl->mesh_upload_bytes += mesh.vertex_bytes.size + mesh.index_bytes.size;
+    if (m_impl->mesh_upload_count <= 16 || (m_impl->mesh_upload_count & 255u) == 0)
+    {
+        Msg("* R5 mesh uploads: count=%zu payload_mb=%llu",
+            m_impl->mesh_upload_count,
+            static_cast<unsigned long long>(m_impl->mesh_upload_bytes / (1024 * 1024)));
+        FlushLog();
+    }
     const MeshHandle handle = m_impl->device.create_static_mesh(mesh);
     if (!valid_handle_value(handle))
         return {};
@@ -1258,12 +3311,13 @@ bool R5RenderInterface::destroy_static_mesh(MeshHandle& mesh) noexcept
 }
 
 std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sampled_opaque_material(
-    SampledOpaqueMaterialHandle handle, TextureHandle texture, WorldPipelineHandle pipeline,
-    const SampledImageInfo& image) noexcept
+    SampledOpaqueMaterialHandle handle, TextureHandle texture, TextureHandle lightmap,
+    WorldPipelineHandle pipeline, const SampledImageInfo& image) noexcept
 {
     if (!valid_owner_token(m_impl->owner_token) || !valid_handle_value(handle) ||
         !valid_handle_value(texture) || !valid_handle_value(pipeline) ||
         handle.owner != texture.owner || pipeline.owner != texture.owner ||
+        (valid_handle_value(lightmap) && lightmap.owner != texture.owner) ||
         image.width == 0 || image.height == 0 || image.mip_levels == 0 ||
         image.array_layers != 1 || image.cube || image.srgb != texture_format_srgb(image.format))
     {
@@ -1296,7 +3350,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     for (const auto& entry : m_impl->materials)
     {
         if (entry.record && entry.record->handle() == handle)
-            return !entry.release_requested && entry.record->texture() == texture && entry.record->pipeline() == pipeline &&
+            return !entry.release_requested && entry.record->texture() == texture &&
+                    entry.record->lightmap() == lightmap && entry.record->pipeline() == pipeline &&
                     entry.record->image().format == image.format && entry.record->image().width == image.width &&
                     entry.record->image().height == image.height && entry.record->image().mip_levels == image.mip_levels &&
                     entry.record->image().array_layers == image.array_layers && entry.record->image().cube == image.cube &&
@@ -1306,6 +3361,56 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     if (!m_impl->device.retain_sampled_opaque_material(handle))
         return {};
 
+    std::size_t texture_index = m_impl->world_textures.size();
+    for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
+    {
+        if (m_impl->world_textures[index].handle == texture)
+        {
+            texture_index = index;
+            break;
+        }
+    }
+    const bool new_texture = texture_index == m_impl->world_textures.size();
+    std::size_t lightmap_index = m_impl->world_textures.size() + (new_texture ? 1 : 0);
+    SampledImageInfo lightmap_image;
+    if (valid_handle_value(lightmap))
+    {
+        for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
+        {
+            if (m_impl->world_textures[index].handle == lightmap)
+            {
+                lightmap_index = index;
+                lightmap_image = m_impl->world_textures[index].image;
+                break;
+            }
+        }
+        if (lightmap_index >= m_impl->world_textures.size() &&
+            !m_impl->device.sampled_image_info(lightmap, lightmap_image))
+        {
+            const bool released = m_impl->device.release_sampled_opaque_material(handle);
+            R_ASSERT2(released, "R5 sampled material retain rollback failed");
+            return {};
+        }
+    }
+    const bool new_lightmap = valid_handle_value(lightmap) &&
+        lightmap_index >= m_impl->world_textures.size();
+    try
+    {
+        if (new_texture)
+            m_impl->world_textures.push_back({ {}, texture, image, 0 });
+        if (new_lightmap)
+        {
+            lightmap_index = m_impl->world_textures.size();
+            m_impl->world_textures.push_back({ {}, lightmap, lightmap_image, 0 });
+        }
+    }
+    catch (...)
+    {
+        const bool released = m_impl->device.release_sampled_opaque_material(handle);
+        R_ASSERT2(released, "R5 sampled material retain rollback failed");
+        return {};
+    }
+
     for (auto& entry : m_impl->materials)
     {
         if (entry.record)
@@ -1313,17 +3418,33 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
         try
         {
             entry.record = std::shared_ptr<const SampledOpaqueMaterialRecord>(
-                new SampledOpaqueMaterialRecord(m_impl->owner_token, handle, texture, pipeline, image));
+                new SampledOpaqueMaterialRecord(
+                    m_impl->owner_token, handle, texture, lightmap, pipeline, image));
+            entry.texture_index = texture_index;
+            ++m_impl->world_textures[texture_index].material_count;
+            if (valid_handle_value(lightmap))
+            {
+                entry.lightmap_texture_index = lightmap_index;
+                ++m_impl->world_textures[lightmap_index].material_count;
+            }
             return entry.record;
         }
         catch (...)
         {
             entry = {};
+            if (new_lightmap)
+                m_impl->world_textures.pop_back();
+            if (new_texture)
+                m_impl->world_textures.pop_back();
             const bool released = m_impl->device.release_sampled_opaque_material(handle);
             R_ASSERT2(released, "R5 sampled material retain rollback failed");
             return {};
         }
     }
+    if (new_lightmap)
+        m_impl->world_textures.pop_back();
+    if (new_texture)
+        m_impl->world_textures.pop_back();
     const bool released = m_impl->device.release_sampled_opaque_material(handle);
     R_ASSERT2(released, "R5 sampled material retain rollback failed");
     return {};
@@ -1332,10 +3453,17 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
 bool R5RenderInterface::release_sampled_opaque_material(
     std::shared_ptr<const SampledOpaqueMaterialRecord>& material) noexcept
 {
-    Impl::MaterialEntry* entry = material ? m_impl->material_entry(material.get()) : nullptr;
-    if (!entry || entry->release_requested || material->owner() != m_impl->owner_token)
+    if (!material)
         return false;
-    entry->release_requested = true;
+    Impl::MaterialEntry* entry = m_impl->material_entry(material.get());
+    const bool owned = material->owner() == m_impl->owner_token;
+    if (!entry || !owned)
+    {
+        material.reset();
+        return false;
+    }
+    if (entry->geometry_count == 0)
+        entry->release_requested = true;
     material.reset();
     return m_impl->collect_released_resources();
 }
@@ -1519,6 +3647,39 @@ R5RenderVisual* R5RenderInterface::create_visual(std::shared_ptr<const GeometryR
     return nullptr;
 }
 
+R5RenderVisual* R5RenderInterface::create_hierarchy_visual(u32 type,
+    const xray::render::r5::GeometryBounds& bounds) noexcept
+{
+    if ((type != MT_HIERRARHY && type != MT_LOD && type != MT_PARTICLE_EFFECT &&
+            !is_skeletal_visual_type(type)) ||
+        !valid_owner_token(m_impl->owner_token) ||
+        !valid(validate_geometry_bounds(bounds)))
+    {
+        return nullptr;
+    }
+    for (auto& slot : m_impl->visuals)
+    {
+        if (slot)
+            continue;
+        try
+        {
+            slot = std::unique_ptr<R5RenderVisual>(
+                new R5RenderVisual(*this, m_impl->owner_token, type, bounds));
+        }
+        catch (...)
+        {
+            return nullptr;
+        }
+        if (!slot->belongs_to(*this, m_impl->owner_token))
+        {
+            slot.reset();
+            return nullptr;
+        }
+        return slot.get();
+    }
+    return nullptr;
+}
+
 R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual) noexcept
 {
     if (!m_impl->owns_visual_address(&visual) ||
@@ -1526,17 +3687,138 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     {
         return nullptr;
     }
-    R5RenderVisual* duplicate = create_visual(visual.geometry());
-    if (!duplicate)
-        return nullptr;
+    ++m_impl->visual_duplicate_count;
+    if ((m_impl->visual_duplicate_count & 255u) == 0)
+    {
+        const std::size_t live_visuals = static_cast<std::size_t>(std::count_if(
+            m_impl->visuals.begin(), m_impl->visuals.end(),
+            [](const auto& candidate) { return candidate != nullptr; }));
+        Msg("* R5 visual duplicates: count=%zu live=%zu",
+            m_impl->visual_duplicate_count, live_visuals);
+        FlushLog();
+    }
+    R5RenderVisual* duplicate = nullptr;
+    if (visual.visual_type() == MT_HIERRARHY)
+    {
+        duplicate = create_hierarchy_visual(MT_HIERRARHY, {
+            { visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y, visual.visibility_.sphere.P.z },
+            visual.visibility_.sphere.R,
+            { visual.visibility_.box.min.x, visual.visibility_.box.min.y, visual.visibility_.box.min.z },
+            { visual.visibility_.box.max.x, visual.visibility_.box.max.y, visual.visibility_.box.max.z } });
+        if (!duplicate)
+            return nullptr;
+        duplicate->owns_children_ = true;
+        for (R5RenderVisual* child : visual.children_)
+        {
+            R5RenderVisual* child_copy = child ? duplicate_visual(*child) : nullptr;
+            if (!child_copy)
+            {
+                R5RenderVisual* rollback = duplicate;
+                const bool destroyed = destroy_visual(rollback);
+                R_ASSERT2(destroyed, "R5 hierarchy duplication rollback failed");
+                return nullptr;
+            }
+            try
+            {
+                duplicate->children_.push_back(child_copy);
+            }
+            catch (...)
+            {
+                R5RenderVisual* orphan = child_copy;
+                destroy_visual(orphan);
+                R5RenderVisual* rollback = duplicate;
+                const bool destroyed = destroy_visual(rollback);
+                R_ASSERT2(destroyed, "R5 hierarchy duplication allocation rollback failed");
+                return nullptr;
+            }
+        }
+    }
+    else if (is_skeletal_visual_type(visual.visual_type()))
+    {
+        const R5SkeletalVisual* skeletal = dynamic_cast<const R5SkeletalVisual*>(&visual);
+        if (!skeletal)
+            return nullptr;
+        std::unique_ptr<R5SkeletalVisual> clone =
+            R5SkeletalVisual::Clone(*this, m_impl->owner_token, *skeletal);
+        if (!clone || !clone->belongs_to(*this, m_impl->owner_token))
+            return nullptr;
+        for (auto& slot : m_impl->visuals)
+        {
+            if (slot)
+                continue;
+            duplicate = clone.get();
+            slot = std::move(clone);
+            break;
+        }
+        if (!duplicate)
+            return nullptr;
+
+        duplicate->owns_children_ = !visual.children_.empty();
+        for (R5RenderVisual* child : visual.children_)
+        {
+            R5RenderVisual* child_copy = child ? duplicate_visual(*child) : nullptr;
+            if (!child_copy)
+            {
+                R5RenderVisual* rollback = duplicate;
+                const bool destroyed = destroy_visual(rollback);
+                R_ASSERT2(destroyed, "R5 skeletal duplication rollback failed");
+                return nullptr;
+            }
+            try
+            {
+                duplicate->children_.push_back(child_copy);
+            }
+            catch (...)
+            {
+                R5RenderVisual* orphan = child_copy;
+                destroy_visual(orphan);
+                R5RenderVisual* rollback = duplicate;
+                const bool destroyed = destroy_visual(rollback);
+                R_ASSERT2(destroyed, "R5 skeletal duplication allocation rollback failed");
+                return nullptr;
+            }
+        }
+    }
+    else if (visual.visual_type() == MT_LOD || visual.visual_type() == MT_PARTICLE_EFFECT)
+    {
+        duplicate = create_hierarchy_visual(visual.visual_type(), {
+            { visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y, visual.visibility_.sphere.P.z },
+            visual.visibility_.sphere.R,
+            { visual.visibility_.box.min.x, visual.visibility_.box.min.y, visual.visibility_.box.min.z },
+            { visual.visibility_.box.max.x, visual.visibility_.box.max.y, visual.visibility_.box.max.z } });
+        if (!duplicate)
+            return nullptr;
+    }
+    else
+    {
+        duplicate = create_visual(visual.geometry());
+        if (!duplicate)
+            return nullptr;
+    }
     duplicate->visibility_ = visual.visibility_;
     duplicate->flags = visual.flags;
+    duplicate->type_ = visual.type_;
+    duplicate->deferred_static_lmh_mesh_ = visual.deferred_static_lmh_mesh_;
+    duplicate->deferred_static_lmh_slice_ = visual.deferred_static_lmh_slice_;
+    duplicate->shader_identity_ = visual.shader_identity_;
+    duplicate->texture_identity_ = visual.texture_identity_;
+    duplicate->default_shader_identity_ = visual.default_shader_identity_;
+    duplicate->default_texture_identity_ = visual.default_texture_identity_;
+    duplicate->shader_override_ = visual.shader_override_;
+    duplicate->texture_override_ = visual.texture_override_;
+    duplicate->particle_name_ = visual.particle_name_;
+    duplicate->particle_parent_ = visual.particle_parent_;
+    duplicate->particle_velocity_ = visual.particle_velocity_;
+    duplicate->particle_elapsed_ms_ = visual.particle_elapsed_ms_;
+    duplicate->particle_device_created_ = visual.particle_device_created_;
+    duplicate->particle_playing_ = visual.particle_playing_;
+    duplicate->particle_hud_ = visual.particle_hud_;
     return duplicate;
 }
 
 bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
 {
-    if (!visual || !m_impl->owns_visual_address(visual) || visual->getType() != MT_NORMAL ||
+    if (!visual || !m_impl->owns_visual_address(visual) ||
         !visual->belongs_to(*this, m_impl->owner_token))
     {
         return false;
@@ -1554,7 +3836,28 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
     if (slot == m_impl->visuals.end())
         return false;
 
-    const auto geometry = visual->geometry();
+    if (visual->getType() == MT_HIERRARHY || visual->getType() == MT_LOD ||
+        visual->getType() == MT_PARTICLE_EFFECT || is_skeletal_visual_type(visual->getType()))
+    {
+        if (visual->owns_children_)
+        {
+            for (R5RenderVisual*& child : visual->children_)
+            {
+                if (!child)
+                    continue;
+                if (!destroy_visual(child))
+                    return false;
+            }
+        }
+        if (!visual->release_geometry(*this, m_impl->owner_token))
+            return false;
+        visual->detach_owner();
+        slot->reset();
+        visual = nullptr;
+        return true;
+    }
+
+    auto geometry = visual->geometry();
     Impl::GeometryEntry* entry = geometry ? m_impl->geometry_entry(geometry.get()) : nullptr;
     if (!entry || entry->visual_count == 0)
         return false;
@@ -1582,6 +3885,7 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         if (!m_impl->request_mesh_release_if_unused(entry->mesh_index))
             return false;
     }
+    geometry.reset();
     const bool collected = m_impl->collect_released_resources();
     R_ASSERT2(collected, "R5 released visual resource collection failed");
     return collected;
@@ -1603,7 +3907,232 @@ bool R5RenderInterface::reset_world_queue() noexcept
         return false;
     m_impl->world_queue_size = 0;
     m_impl->world_collection_failed = false;
+    m_impl->hud_collection_active = false;
+    m_impl->hud = FALSE;
+    m_impl->camera_attached = FALSE;
+    m_impl->invisible = FALSE;
     m_impl->world_queue_phase = WorldQueuePhase::Collecting;
+    return true;
+}
+
+bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
+    const Matrix4x4& model, RenderDomain domain, u32 depth) noexcept
+{
+    if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
+        return false;
+    if (visual.visual_type() == MT_HIERRARHY)
+    {
+        if (visual.children_.empty())
+            return false;
+        for (R5RenderVisual* child : visual.children_)
+        {
+            if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
+                return false;
+        }
+        return true;
+    }
+    if (is_skeletal_visual_type(visual.visual_type()))
+        return collect_skeletal_visual(visual, model, domain);
+    if (visual.visual_type() == MT_LOD || visual.visual_type() == MT_PARTICLE_EFFECT)
+        return true;
+    if (visual.visual_type() != MT_NORMAL && visual.visual_type() != MT_PROGRESSIVE &&
+        visual.visual_type() != MT_TREE_ST && visual.visual_type() != MT_TREE_PM)
+    {
+        return false;
+    }
+    const std::size_t before = m_impl->world_queue_size;
+    if (!collect_world_submission(visual, model))
+        return false;
+    m_impl->world_queue[before].domain = domain;
+    if (domain == RenderDomain::World &&
+        valid_handle_value(visual.deferred_static_lmh_mesh_) &&
+        visual.geometry() && visual.geometry()->material())
+    {
+        m_impl->world_queue[before].flags = WorldSubmissionFlags::DeferredStaticLmh;
+        m_impl->world_queue[before].deferred_mesh =
+            visual.deferred_static_lmh_mesh_;
+        m_impl->world_queue[before].deferred_slice =
+            visual.deferred_static_lmh_slice_;
+    }
+    return true;
+}
+
+bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
+    const Matrix4x4& model, RenderDomain domain) noexcept
+{
+    R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
+    if (!skeleton || !skeleton->has_skeleton())
+        return false;
+    skeleton->CalculateBones(TRUE);
+
+    const auto submit_geometry = [&](const R5SkeletalVisual& source_visual) {
+        for (const auto& source : source_visual.source_geometry())
+        {
+            if (m_impl->world_queue_size >= m_impl->world_queue_dynamic.size())
+                return false;
+            Impl::DynamicWorldGeometry& scratch =
+                m_impl->world_queue_dynamic[m_impl->world_queue_size];
+            std::vector<VertexPositionTexcoord> vertices;
+            std::vector<std::uint32_t> indices;
+            vertices.swap(scratch.sampled_vertices);
+            indices.swap(scratch.indices);
+            vertices.clear();
+            indices.clear();
+            if (!skeleton->skin_geometry(source, vertices, indices) ||
+                vertices.empty() || indices.empty())
+            {
+                return false;
+            }
+
+            LPCSTR effective_shader = source_visual.shader_override_ ?
+                source_visual.shader_identity_.c_str() : source.shader.c_str();
+            LPCSTR effective_texture = source_visual.texture_override_ ?
+                source_visual.texture_identity_.c_str() : source.texture.c_str();
+            auto material = acquire_world_material(effective_shader, effective_texture);
+            if (material)
+            {
+                if (!collect_dynamic_world_submission(
+                        std::move(vertices), std::move(indices), std::move(material), model, domain))
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            report_material_fallback_once(effective_shader, effective_texture);
+            std::vector<VertexPositionColor> fallback_vertices;
+            fallback_vertices.swap(scratch.color_vertices);
+            try
+            {
+                fallback_vertices.resize(vertices.size());
+                const u32 color = identity_color(effective_shader, effective_texture);
+                for (std::size_t index = 0; index < vertices.size(); ++index)
+                {
+                    std::memcpy(fallback_vertices[index].position,
+                        vertices[index].position, sizeof(fallback_vertices[index].position));
+                    fallback_vertices[index].color = color;
+                }
+            }
+            catch (...)
+            {
+                return false;
+            }
+            if (!collect_dynamic_world_submission(
+                    std::move(fallback_vertices), std::move(indices), model, domain))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (!skeleton->source_geometry().empty())
+        return submit_geometry(*skeleton);
+    if (visual.children_.empty())
+        return false;
+    for (R5RenderVisual* child : visual.children_)
+    {
+        const R5SkeletalVisual* skeletal_child = dynamic_cast<const R5SkeletalVisual*>(child);
+        if (!skeletal_child || skeletal_child->has_skeleton() || !submit_geometry(*skeletal_child))
+            return false;
+    }
+    return true;
+}
+
+bool R5RenderInterface::collect_dynamic_world_submission(
+    std::vector<VertexPositionColor>&& vertices, std::vector<std::uint32_t>&& indices,
+    const Matrix4x4& model, RenderDomain domain) noexcept
+{
+    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
+        m_impl->world_queue_size >= m_impl->world_queue.size())
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    const WorldPipelineHandle pipeline = m_impl->device.bootstrap_world_pipeline();
+    const DynamicIndexedDraw validation = xray::render::r5::make_dynamic_indexed_draw(
+        vertices.data(), vertices.size(), indices.data(), indices.size(), model, pipeline, domain);
+    if (!m_impl->device.validate_dynamic_indexed_draw(validation))
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+
+    const std::size_t slot = m_impl->world_queue_size;
+    try
+    {
+        m_impl->world_queue_dynamic[slot].color_vertices = std::move(vertices);
+        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
+    }
+    catch (...)
+    {
+        m_impl->world_queue_dynamic[slot] = {};
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    m_impl->world_queue[slot].pipeline = pipeline;
+    m_impl->world_queue[slot].model = model;
+    m_impl->world_queue[slot].index_count =
+        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
+    m_impl->world_queue[slot].draw_kind = WorldDrawKind::PositionColor;
+    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
+    m_impl->world_queue[slot].domain = domain;
+    m_impl->world_queue_is_dynamic[slot] = true;
+    ++m_impl->world_queue_size;
+    return true;
+}
+
+bool R5RenderInterface::collect_dynamic_world_submission(
+    std::vector<VertexPositionTexcoord>&& vertices, std::vector<std::uint32_t>&& indices,
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material,
+    const Matrix4x4& model, RenderDomain domain) noexcept
+{
+    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
+        m_impl->world_queue_size >= m_impl->world_queue.size() || !material)
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    const std::size_t material_index = m_impl->material_entry_index(material.get());
+    if (material_index >= m_impl->materials.size() ||
+        m_impl->materials[material_index].release_requested ||
+        material->owner() != m_impl->owner_token)
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    const DynamicIndexedDraw validation = xray::render::r5::make_dynamic_indexed_draw(
+        vertices.data(), vertices.size(), indices.data(), indices.size(), model,
+        material->pipeline(), material->handle(), domain);
+    if (!m_impl->device.validate_dynamic_indexed_draw(validation))
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+
+    const std::size_t slot = m_impl->world_queue_size;
+    try
+    {
+        m_impl->world_queue_dynamic[slot].sampled_vertices = std::move(vertices);
+        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
+    }
+    catch (...)
+    {
+        m_impl->world_queue_dynamic[slot] = {};
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    m_impl->world_queue[slot].pipeline = material->pipeline();
+    m_impl->world_queue[slot].model = model;
+    m_impl->world_queue[slot].index_count =
+        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
+    m_impl->world_queue[slot].draw_kind = WorldDrawKind::SampledOpaque;
+    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
+    m_impl->world_queue[slot].material = material->handle();
+    m_impl->world_queue[slot].domain = domain;
+    m_impl->world_queue_material[slot] = std::move(material);
+    m_impl->world_queue_is_dynamic[slot] = true;
+    ++m_impl->world_queue_size;
     return true;
 }
 
@@ -1635,7 +4164,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     {
         const auto& material = geometry->material();
         const std::size_t material_index = material ? m_impl->material_entry_index(material.get()) : m_impl->materials.size();
-        if (material_index >= m_impl->materials.size() || m_impl->materials[material_index].release_requested ||
+        if (material_index >= m_impl->materials.size() ||
             m_impl->materials[material_index].record.get() != material.get() ||
             material->owner() != m_impl->owner_token ||
             material->handle().owner != material->texture().owner ||
@@ -1668,6 +4197,8 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     }
 
     m_impl->world_queue[m_impl->world_queue_size] = submission;
+    m_impl->world_queue_dynamic[m_impl->world_queue_size] = {};
+    m_impl->world_queue_is_dynamic[m_impl->world_queue_size] = false;
     m_impl->world_queue_geometry[m_impl->world_queue_size] = geometry;
     m_impl->world_queue_material[m_impl->world_queue_size] = geometry->material();
     ++m_impl->world_queue_size;
@@ -1698,11 +4229,19 @@ bool R5RenderInterface::abort_world_queue() noexcept
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         m_impl->world_queue[index] = {};
+        m_impl->world_queue_dynamic[index].color_vertices.clear();
+        m_impl->world_queue_dynamic[index].sampled_vertices.clear();
+        m_impl->world_queue_dynamic[index].indices.clear();
+        m_impl->world_queue_is_dynamic[index] = false;
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }
     m_impl->world_queue_size = 0;
     m_impl->world_collection_failed = false;
+    m_impl->hud_collection_active = false;
+    m_impl->hud = FALSE;
+    m_impl->camera_attached = FALSE;
+    m_impl->invisible = FALSE;
     m_impl->world_queue_phase = WorldQueuePhase::Consumed;
     return m_impl->collect_released_resources();
 }
@@ -1714,11 +4253,19 @@ bool R5RenderInterface::consume_world_queue() noexcept
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         m_impl->world_queue[index] = {};
+        m_impl->world_queue_dynamic[index].color_vertices.clear();
+        m_impl->world_queue_dynamic[index].sampled_vertices.clear();
+        m_impl->world_queue_dynamic[index].indices.clear();
+        m_impl->world_queue_is_dynamic[index] = false;
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }
     m_impl->world_queue_size = 0;
     m_impl->world_collection_failed = false;
+    m_impl->hud_collection_active = false;
+    m_impl->hud = FALSE;
+    m_impl->camera_attached = FALSE;
+    m_impl->invisible = FALSE;
     m_impl->world_queue_phase = WorldQueuePhase::Consumed;
     return m_impl->collect_released_resources();
 }

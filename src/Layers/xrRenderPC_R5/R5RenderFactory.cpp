@@ -19,7 +19,7 @@ void unsupported(const char* product)
 
 R5RenderFactory::R5RenderFactory(xray::render::r5::VulkanCore& core,
     xray::render::r5::UiState& ui_state, LoadingProgressReader progress_reader) noexcept
-    : core_(core), ui_state_(ui_state), progress_reader_(progress_reader)
+    : core_(core), ui_state_(ui_state), resources_(core), progress_reader_(progress_reader)
 {
     R_ASSERT2(progress_reader_, "R5 render factory requires a loading-progress reader");
 }
@@ -36,27 +36,13 @@ R5RenderFactory::R5RenderFactory(xray::render::r5::VulkanCore& core,
     }
 
 #ifndef _EDITOR
-R5_UNSUPPORTED_FACTORY_PRODUCT(UISequenceVideoItem)
-R5_UNSUPPORTED_FACTORY_PRODUCT(StatGraphRender)
 R5_UNSUPPORTED_FACTORY_PRODUCT(ConsoleRender)
 R5_UNSUPPORTED_FACTORY_PRODUCT(RenderDeviceRender)
-#ifdef DEBUG
-R5_UNSUPPORTED_FACTORY_PRODUCT(ObjectSpaceRender)
-#endif
-R5_UNSUPPORTED_FACTORY_PRODUCT(WallMarkArray)
-R5_UNSUPPORTED_FACTORY_PRODUCT(FlareRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(ThunderboltRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(ThunderboltDescRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(RainRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(LensFlareRender)
 R5_UNSUPPORTED_FACTORY_PRODUCT(ImGuiRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(EnvironmentRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(EnvDescriptorMixerRender)
-R5_UNSUPPORTED_FACTORY_PRODUCT(EnvDescriptorRender)
 
 IUIShader* R5RenderFactory::CreateUIShader()
 {
-    IUIShader* shader = create_r5_ui_shader(core_);
+    IUIShader* shader = create_r5_ui_shader(resources_);
     R_ASSERT2(shader, "R5 UI shader creation failed");
     return shader;
 }
@@ -68,7 +54,7 @@ void R5RenderFactory::DestroyUIShader(IUIShader* object)
 
 IApplicationRender* R5RenderFactory::CreateApplicationRender()
 {
-    IApplicationRender* application = create_r5_application_render(core_, progress_reader_);
+    IApplicationRender* application = create_r5_application_render(resources_, progress_reader_);
     R_ASSERT2(application, "R5 application renderer creation failed");
     return application;
 }
@@ -93,32 +79,9 @@ void R5RenderFactory::DestroyStatsRender(IStatsRender* object)
 }
 #endif
 
-void R5RenderFactory::InstallFontBinding(xray::render::r5::UiPipelineHandle pipeline,
-    xray::render::r5::TextureHandle texture, u32 atlas_width, u32 atlas_height) noexcept
-{
-    R_ASSERT2(xray::render::r5::valid_handle_value(pipeline),
-        "R5 font binding requires an explicit live UI pipeline handle");
-    R_ASSERT2(xray::render::r5::valid_handle_value(texture),
-        "R5 font binding requires an explicit live texture handle");
-    R_ASSERT2(atlas_width != 0 && atlas_height != 0,
-        "R5 font binding requires non-zero atlas dimensions");
-    if (!xray::render::r5::valid_handle_value(pipeline) ||
-        !xray::render::r5::valid_handle_value(texture) || atlas_width == 0 || atlas_height == 0)
-    {
-        return;
-    }
-
-    font_binding_ = { pipeline, texture, atlas_width, atlas_height };
-}
-
-void R5RenderFactory::ClearFontBinding() noexcept
-{
-    font_binding_ = {};
-}
-
 IFontRender* R5RenderFactory::CreateFontRender()
 {
-    return xr_new<R5FontRender>(core_, ui_state_, font_binding_);
+    return xr_new<R5FontRender>(&resources_, &ui_state_);
 }
 
 void R5RenderFactory::DestroyFontRender(IFontRender* object)

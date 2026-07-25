@@ -144,6 +144,11 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 		///////////////////////////////////////////////////////////////////////////////////////////////////
 		if (usr_data_2) material_idx_2 = usr_data_2->material;
 		if (usr_data_1) material_idx_1 = usr_data_1->material;
+		// Restored dynamic geoms may enter the first physics step before their
+		// gameplay material assignment. Keep collision response active using the
+		// same default material index installed by init_geom_data().
+		if (material_idx_1 == GAMEMTL_NONE_IDX) material_idx_1 = 0;
+		if (material_idx_2 == GAMEMTL_NONE_IDX) material_idx_2 = 0;
 		bool is_tri_1 = dTriListClass == dGeomGetClass(g1);
 		bool is_tri_2 = dTriListClass == dGeomGetClass(g2);
 		if (!is_tri_2 && !is_tri_1) surface.mode = 0;

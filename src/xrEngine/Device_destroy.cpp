@@ -25,7 +25,7 @@ void CRenderDevice::_Destroy(BOOL bKeepTextures)
 	m_pRender->OnDeviceDestroy(bKeepTextures);
 #ifdef STATIC_RENDERER_R5
 	R_ASSERT2(!g_SpatialSpace && !g_SpatialSpacePhysic,
-		"R5 spatials must unregister and the bounded database must die before device teardown continues");
+		"R5 spatial databases must be destroyed before render-device teardown continues");
 #endif
 	//Resources->OnDeviceDestroy (bKeepTextures);
 	//RCache.OnDeviceDestroy ();
@@ -89,17 +89,13 @@ extern ENGINE_API u32 psCurrentVidMode[];
 
 void CRenderDevice::Reset(bool precache)
 {
-#ifdef STATIC_RENDERER_R5
-	// XRA-79 owns only swapchain reset; ordinary renderer clients are absent.
-	m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
-	return;
-#else
+#ifndef STATIC_RENDERER_R5
 	if (use_reshade)
 		unregister_reshade();
 
 	use_reshade = false;
-
 	m_imgui.OnDeviceResetBegin();
+#endif
 
 	u32 dwWidth_before = dwWidth;
 	u32 dwHeight_before = dwHeight;
@@ -124,9 +120,7 @@ void CRenderDevice::Reset(bool precache)
 	seqDeviceReset.Process(rp_DeviceReset);
 
 	if (dwWidth_before != dwWidth || dwHeight_before != dwHeight)
-	{
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
-	}
 
 	if (g_screenmode == 1)
 	{
@@ -145,6 +139,7 @@ void CRenderDevice::Reset(bool precache)
 	ShowPlatformCursor(false);
 #endif
 
+#ifndef STATIC_RENDERER_R5
 	m_imgui.OnDeviceResetEnd();
 	use_reshade = init_reshade();
 #endif
@@ -154,7 +149,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 {
 #ifdef STATIC_RENDERER_R5
 	(void)hTargetMon;
-	Msg("* vid_monitor: live monitor switching is unavailable in the R5 Sketch; deferring change to restart");
+	Msg("* vid_monitor: live monitor switching is unavailable in R5; deferring change to restart");
 	return false;
 #else
 	static bool s_swap_in_progress = false;

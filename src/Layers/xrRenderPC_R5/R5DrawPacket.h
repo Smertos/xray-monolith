@@ -240,10 +240,49 @@ struct VertexTL
     float texcoord[2] = {};
 };
 
+// Native level.geom layout consumed by the R4 deffer_base_lmh_* vertex family.
+// Attribute order is the reflected SPIR-V location order, not byte-offset order.
+struct VertexDeferredStaticLmh
+{
+    float position[3] = {};
+    std::uint32_t normal = 0;
+    std::uint32_t tangent = 0;
+    std::uint32_t binormal = 0;
+    std::int16_t texcoord[2] = {};
+    std::int16_t lightmap_hemi[2] = {};
+};
+
+// Reflected set=0, binding=0 ABI for the R4 dynamic_transforms block.
+struct DeferredStaticTransformBlock
+{
+    float world_view_projection[16] = {};
+    float world_view[12] = {};
+    float world[12] = {};
+    float material[4] = {};
+    float hemi_cube_positive_faces[4] = {};
+    float hemi_cube_negative_faces[4] = {};
+    float detail_parameters[4] = {};
+};
+
+struct DeferredStaticResourceBinding
+{
+    static constexpr std::uint32_t DescriptorSet = 0;
+    static constexpr std::uint32_t DynamicTransforms = 0;
+    static constexpr std::uint32_t BaseSampler = 6;
+    static constexpr std::uint32_t BaseTexture = 7;
+    static constexpr std::uint32_t BumpTexture = 9;
+    static constexpr std::uint32_t BumpErrorTexture = 10;
+    static constexpr std::uint32_t GBufferAttachmentCount = 2;
+};
+
 static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");
 static_assert(sizeof(VertexPositionColor) == 16, "R5 position-color vertices must remain 16 bytes");
 static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices must remain 20 bytes");
 static_assert(sizeof(VertexTL) == 28, "R5 transformed-lit vertices must remain 28 bytes");
+static_assert(sizeof(VertexDeferredStaticLmh) == 32,
+    "R5 lightmapped deferred-static vertices must match the packed level.geom ABI");
+static_assert(sizeof(DeferredStaticTransformBlock) == 224,
+    "R5 deferred-static transforms must match the reflected R4 constant-buffer ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -261,6 +300,31 @@ inline VertexLayout vertex_position_texcoord_layout() noexcept
         { VertexSemantic::TexCoord, 0, VertexFormat::Float32x2, 12 },
     };
     return { sizeof(VertexPositionTexcoord), attributes, 2 };
+}
+
+inline VertexLayout vertex_deferred_static_lmh_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Normal, 0, VertexFormat::Rgba8Unorm, 12 },
+        { VertexSemantic::Tangent, 0, VertexFormat::Rgba8Unorm, 16 },
+        { VertexSemantic::Binormal, 0, VertexFormat::Rgba8Unorm, 20 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Sint16x2, 24 },
+        { VertexSemantic::TexCoord, 1, VertexFormat::Sint16x2, 28 },
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+    };
+    return { sizeof(VertexDeferredStaticLmh), attributes, 6 };
+}
+
+inline VertexLayout vertex_deferred_static_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Normal, 0, VertexFormat::Rgba8Unorm, 12 },
+        { VertexSemantic::Tangent, 0, VertexFormat::Rgba8Unorm, 16 },
+        { VertexSemantic::Binormal, 0, VertexFormat::Rgba8Unorm, 20 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Sint16x2, 24 },
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+    };
+    return { sizeof(VertexDeferredStaticLmh), attributes, 5 };
 }
 
 template <typename Vertex, typename Index>
@@ -293,6 +357,14 @@ inline StaticMeshData make_static_mesh_data(const VertexPositionTexcoord* vertic
 {
     return make_typed_static_mesh_data(vertices, vertex_count, indices, index_count,
         vertex_position_texcoord_layout());
+}
+
+template <typename Index>
+inline StaticMeshData make_static_mesh_data(const VertexDeferredStaticLmh* vertices, std::size_t vertex_count,
+    const Index* indices, std::size_t index_count) noexcept
+{
+    return make_typed_static_mesh_data(vertices, vertex_count, indices, index_count,
+        vertex_deferred_static_lmh_layout());
 }
 
 struct MeshHandle
@@ -340,6 +412,14 @@ struct SampledOpaqueMaterialHandle
     std::uint64_t owner = 0;
     std::uint32_t slot = InvalidSlot;
     std::uint32_t generation = 0;
+};
+
+struct DeferredStaticLmhDraw
+{
+    MeshHandle mesh;
+    SampledOpaqueMaterialHandle material;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
 };
 
 struct UiPipelineHandle
@@ -415,6 +495,13 @@ constexpr bool valid_handle_value(UiPipelineHandle handle) noexcept
     return handle.slot != UiPipelineHandle::InvalidSlot && handle.generation != 0;
 }
 
+enum class RenderDomain : std::uint8_t
+{
+    World,
+    Hud,
+    CameraAttachedHud,
+};
+
 struct IndexedDraw
 {
     MeshHandle mesh;
@@ -426,11 +513,55 @@ struct IndexedDraw
     WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
     WorldTopology topology = WorldTopology::TriangleList;
     SampledOpaqueMaterialHandle material;
+    RenderDomain domain = RenderDomain::World;
 };
+
+// Frame-owned typed geometry. The backend copies both arrays into its mapped
+// per-frame upload storage before recording the indexed draw.
+struct DynamicIndexedDraw
+{
+    VertexLayout vertex_layout;
+    ByteView vertex_bytes;
+    std::size_t vertex_count = 0;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0;
+    Matrix4x4 mvp;
+    WorldPipelineHandle pipeline;
+    WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
+    WorldTopology topology = WorldTopology::TriangleList;
+    SampledOpaqueMaterialHandle material;
+    RenderDomain domain = RenderDomain::World;
+};
+
+inline DynamicIndexedDraw make_dynamic_indexed_draw(const VertexPositionColor* vertices,
+    std::size_t vertex_count, const std::uint32_t* indices, std::size_t index_count,
+    const Matrix4x4& mvp, WorldPipelineHandle pipeline, RenderDomain domain = RenderDomain::World) noexcept
+{
+    const std::size_t byte_size = vertex_count <= std::numeric_limits<std::size_t>::max() /
+            sizeof(VertexPositionColor) ? vertex_count * sizeof(VertexPositionColor) : 0;
+    return { vertex_position_color_layout(),
+        { reinterpret_cast<const std::byte*>(vertices), byte_size }, vertex_count,
+        indices, index_count, mvp, pipeline, WorldDrawKind::PositionColor,
+        WorldTopology::TriangleList, {}, domain };
+}
+
+inline DynamicIndexedDraw make_dynamic_indexed_draw(const VertexPositionTexcoord* vertices,
+    std::size_t vertex_count, const std::uint32_t* indices, std::size_t index_count,
+    const Matrix4x4& mvp, WorldPipelineHandle pipeline, SampledOpaqueMaterialHandle material,
+    RenderDomain domain = RenderDomain::World) noexcept
+{
+    const std::size_t byte_size = vertex_count <= std::numeric_limits<std::size_t>::max() /
+            sizeof(VertexPositionTexcoord) ? vertex_count * sizeof(VertexPositionTexcoord) : 0;
+    return { vertex_position_texcoord_layout(),
+        { reinterpret_cast<const std::byte*>(vertices), byte_size }, vertex_count,
+        indices, index_count, mvp, pipeline, WorldDrawKind::SampledOpaque,
+        WorldTopology::TriangleList, material, domain };
+}
 
 enum class WorldSubmissionFlags : std::uint32_t
 {
     None = 0,
+    DeferredStaticLmh = 1u << 0,
 };
 
 // Backend-neutral snapshot copied into the frame queue; callers retain no
@@ -447,6 +578,9 @@ struct WorldSubmission
     WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
     WorldTopology topology = WorldTopology::TriangleList;
     SampledOpaqueMaterialHandle material;
+    MeshHandle deferred_mesh;
+    GeometrySlice deferred_slice;
+    RenderDomain domain = RenderDomain::World;
 };
 
 enum class TextureFormat : std::uint8_t
@@ -455,6 +589,7 @@ enum class TextureFormat : std::uint8_t
     Rgba8Srgb,
     Bgra8Unorm,
     Bgra8Srgb,
+    A8Unorm,
     Bc1Unorm,
     Bc1Srgb,
     Bc2Unorm,
@@ -480,7 +615,7 @@ constexpr bool texture_format_compressed(TextureFormat format) noexcept
 constexpr std::uint32_t texture_format_block_bytes(TextureFormat format) noexcept
 {
     if (!texture_format_compressed(format))
-        return 4;
+        return format == TextureFormat::A8Unorm ? 1u : 4u;
     return format == TextureFormat::Bc1Unorm || format == TextureFormat::Bc1Srgb ||
             format == TextureFormat::Bc4Unorm ?
         8u : 16u;
@@ -595,6 +730,7 @@ enum class DrawPacketValidation : std::uint8_t
     InvalidUiPipelineHandle,
     InvalidWorldSubmissionFlags,
     InvalidWorldDrawKind,
+    InvalidRenderDomain,
     MissingSampledMaterial,
     UnexpectedSampledMaterial,
     InvalidTopology,
@@ -912,6 +1048,11 @@ inline DrawPacketValidation validate_indexed_draw(const IndexedDraw& draw,
     const DrawPacketValidation material = validate_world_material_contract(draw.draw_kind, draw.topology, draw.material);
     if (!valid(material))
         return material;
+    if (static_cast<std::uint8_t>(draw.domain) >
+        static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
+    {
+        return DrawPacketValidation::InvalidRenderDomain;
+    }
     if (draw.index_count == 0)
         return DrawPacketValidation::EmptyDraw;
     if (draw.first_index > std::numeric_limits<std::uint32_t>::max() - draw.index_count)
@@ -938,6 +1079,65 @@ inline DrawPacketValidation validate_indexed_draw(const IndexedDraw& draw,
     return DrawPacketValidation::Valid;
 }
 
+inline DrawPacketValidation validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept
+{
+    if (!valid_handle_value(draw.pipeline))
+        return DrawPacketValidation::InvalidWorldPipelineHandle;
+    const DrawPacketValidation material =
+        validate_world_material_contract(draw.draw_kind, draw.topology, draw.material);
+    if (!valid(material))
+        return material;
+    if (static_cast<std::uint8_t>(draw.domain) >
+        static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
+    {
+        return DrawPacketValidation::InvalidRenderDomain;
+    }
+    const VertexLayout expected_layout = draw.draw_kind == WorldDrawKind::PositionColor ?
+        vertex_position_color_layout() : vertex_position_texcoord_layout();
+    if (!complete_layout_equal(draw.vertex_layout, expected_layout))
+        return DrawPacketValidation::IncompatibleVertexLayout;
+    if (!draw.vertex_bytes.data && draw.vertex_count != 0)
+        return DrawPacketValidation::NullVertices;
+    if (!draw.indices && draw.index_count != 0)
+        return DrawPacketValidation::NullIndices;
+    if (draw.vertex_count == 0)
+        return DrawPacketValidation::EmptyVertices;
+    if (draw.index_count == 0)
+        return DrawPacketValidation::EmptyDraw;
+    if (draw.vertex_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::VertexCountOverflow;
+    if (draw.index_count > std::numeric_limits<std::uint32_t>::max())
+        return DrawPacketValidation::IndexCountOverflow;
+    if (draw.vertex_count > std::numeric_limits<std::size_t>::max() / draw.vertex_layout.stride)
+        return DrawPacketValidation::VertexByteSizeOverflow;
+    const std::size_t expected_vertex_bytes = draw.vertex_count * draw.vertex_layout.stride;
+    if (draw.vertex_bytes.size != expected_vertex_bytes)
+        return DrawPacketValidation::VertexByteSizeMismatch;
+    if (draw.index_count > std::numeric_limits<std::size_t>::max() / sizeof(std::uint32_t))
+        return DrawPacketValidation::IndexByteSizeOverflow;
+    for (std::size_t vertex = 0; vertex < draw.vertex_count; ++vertex)
+    {
+        const std::byte* source = draw.vertex_bytes.data + vertex * draw.vertex_layout.stride;
+        for (std::size_t attribute = 0; attribute < draw.vertex_layout.attribute_count; ++attribute)
+        {
+            const VertexAttribute& declaration = draw.vertex_layout.attributes[attribute];
+            if (!finite_vertex_attribute(declaration.format, source + declaration.offset))
+                return DrawPacketValidation::NonFiniteVertex;
+        }
+    }
+    for (std::size_t index = 0; index < draw.index_count; ++index)
+    {
+        if (draw.indices[index] >= draw.vertex_count)
+            return DrawPacketValidation::IndexOutOfRange;
+    }
+    for (float element : draw.mvp.elements)
+    {
+        if (!std::isfinite(element))
+            return DrawPacketValidation::NonFiniteMatrix;
+    }
+    return DrawPacketValidation::Valid;
+}
+
 inline DrawPacketValidation validate_world_submission(const WorldSubmission& submission) noexcept
 {
     if (!valid_handle_value(submission.mesh))
@@ -950,6 +1150,11 @@ inline DrawPacketValidation validate_world_submission(const WorldSubmission& sub
         return material;
     if (submission.flags != WorldSubmissionFlags::None)
         return DrawPacketValidation::InvalidWorldSubmissionFlags;
+    if (static_cast<std::uint8_t>(submission.domain) >
+        static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
+    {
+        return DrawPacketValidation::InvalidRenderDomain;
+    }
     if (submission.index_count == 0)
         return DrawPacketValidation::EmptyDraw;
     if (submission.first_index > std::numeric_limits<std::uint32_t>::max() - submission.index_count)

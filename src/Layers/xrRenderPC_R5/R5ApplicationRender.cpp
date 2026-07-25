@@ -1,6 +1,8 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5ApplicationRender.h"
 
+#include "../../xrEngine/GameFont.h"
+#include "../../xrEngine/x_ray.h"
 #include "R5VulkanCore.h"
 
 #include <algorithm>
@@ -9,18 +11,59 @@
 
 namespace
 {
-constexpr LPCSTR BootstrapUiShader = "r5_bootstrap/ui";
+constexpr LPCSTR LoadingShader = "hud\\default";
+constexpr LPCSTR LoadingAtlas = "ui\\ui_actor_loadgame_screen";
+constexpr LPCSTR LoadingSidePanels = "ui\\ui_actor_widescreen_sidepanels";
 
-u32 rgba8(u32 red, u32 green, u32 blue, u32 alpha = 255) noexcept
+float normalized(float pixel, u32 dimension) noexcept
 {
-    return red | (green << 8) | (blue << 16) | (alpha << 24);
+    return dimension == 0 ? 0.0f : pixel / static_cast<float>(dimension);
+}
+
+bool loading_text_separator(char value) noexcept
+{
+    return value == ' ' || value == '\t' || value == '\r' || value == '\n' ||
+        value == ',' || value == '.' || value == ':' || value == '!';
+}
+
+void draw_multiline_text(CGameFont& font, float target_width, LPCSTR text)
+{
+    if (!text || !text[0])
+        return;
+
+    std::string line;
+    float line_width = 0.0f;
+    for (LPCSTR cursor = text; *cursor;)
+    {
+        const LPCSTR token_begin = cursor;
+        while (*cursor && !loading_text_separator(*cursor))
+            ++cursor;
+        if (*cursor)
+            ++cursor;
+
+        const std::string token(token_begin, cursor);
+        const float token_width = font.SizeOf_(token.c_str());
+        if (!line.empty() && line_width + token_width > target_width)
+        {
+            font.OutNext(line.c_str());
+            line.clear();
+            line_width = 0.0f;
+        }
+        line.append(token);
+        line_width += token_width;
+    }
+
+    if (!line.empty())
+        font.OutNext(line.c_str());
 }
 } // namespace
 
 R5ApplicationRender::R5ApplicationRender(
-    xray::render::r5::VulkanCore& core, R5LoadingProgressReader progress_reader) noexcept
-    : m_core(&core), m_progress_reader(progress_reader), m_background(core), m_progress(core), m_decoration(core)
+    R5UiResourceStore* resources, R5LoadingProgressReader progress_reader) noexcept
+    : resources_(resources), progress_reader_(progress_reader), loading_atlas_(resources),
+      side_panels_(resources), level_logo_(resources)
 {
+    R_ASSERT2(resources_, "R5 application renderer requires a UI resource store");
 }
 
 R5ApplicationRender::~R5ApplicationRender()
@@ -34,17 +77,16 @@ void R5ApplicationRender::Copy(IApplicationRender& source)
     R_ASSERT2(r5_source, "R5ApplicationRender can only copy another R5ApplicationRender");
     if (!r5_source || r5_source == this)
         return;
-
-    R_ASSERT2(r5_source->m_core == m_core, "R5ApplicationRender cannot copy between Vulkan cores");
-    if (r5_source->m_core != m_core)
+    R_ASSERT2(r5_source->resources_ == resources_, "R5ApplicationRender cannot copy between resource stores");
+    if (r5_source->resources_ != resources_)
     {
         destroy_loading_shaders();
         return;
     }
 
-    m_progress_reader = r5_source->m_progress_reader;
-    m_level_logo_name = r5_source->m_level_logo_name;
-    if (r5_source->m_loading)
+    progress_reader_ = r5_source->progress_reader_;
+    level_logo_name_ = r5_source->level_logo_name_;
+    if (r5_source->loading_)
         LoadBegin();
     else
         destroy_loading_shaders();
@@ -52,74 +94,116 @@ void R5ApplicationRender::Copy(IApplicationRender& source)
 
 void R5ApplicationRender::LoadBegin()
 {
-    destroy_loading_shaders();
-    m_background.create(BootstrapUiShader, "r5_bootstrap/loading_background", true);
-    m_progress.create(BootstrapUiShader, "r5_bootstrap/loading_progress", true);
-    m_decoration.create(BootstrapUiShader, "r5_bootstrap/loading_decoration", true);
-    m_loading = m_background.inited() && m_progress.inited() && m_decoration.inited();
-    R_ASSERT2(m_loading, "R5 bootstrap loading resources failed to initialize");
+    loading_atlas_.release();
+    side_panels_.release();
+    level_logo_.release();
+
+    loading_atlas_.create(LoadingShader, LoadingAtlas, false);
+    side_panels_.create(LoadingShader, LoadingSidePanels, false);
+    loading_ = loading_atlas_.inited() && side_panels_.inited();
+    R_ASSERT2(loading_, "R5 canonical loading resources failed to initialize");
+
+    if (loading_ && !level_logo_name_.empty())
+        level_logo_.create(LoadingShader, level_logo_name_.c_str(), false);
 }
 
 void R5ApplicationRender::destroy_loading_shaders()
 {
-    m_background.release();
-    m_progress.release();
-    m_decoration.release();
-    m_loading = false;
+    level_logo_.release();
+    side_panels_.release();
+    loading_atlas_.release();
+    loading_ = false;
 }
 
 void R5ApplicationRender::setLevelLogo(LPCSTR logo_name)
 {
-    // Canonical content remains owned by the future ResourceStore bridge. Retain the identity so
-    // it survives application lifecycle/copy operations, but do not resolve or substitute it.
-    m_level_logo_name = logo_name ? logo_name : "";
+    level_logo_.release();
+    level_logo_name_ = logo_name ? logo_name : "";
+    if (loading_ && !level_logo_name_.empty())
+    {
+        level_logo_.create(LoadingShader, level_logo_name_.c_str(), false);
+        R_ASSERT2(level_logo_.inited(), "R5 canonical level loading logo failed to initialize");
+    }
 }
 
 void R5ApplicationRender::load_draw_internal(CApplication& owner)
 {
-    if (!m_loading || !m_background.inited() || !m_progress.inited() || !m_decoration.inited())
+    if (!loading_ || !loading_atlas_.inited() || !side_panels_.inited())
         return;
 
-    const auto extent = m_core->extent();
+    const auto extent = resources_->core().extent();
     if (extent.width == 0 || extent.height == 0)
         return;
 
     const float width = static_cast<float>(extent.width);
     const float height = static_cast<float>(extent.height);
-    draw_quad(m_background, 0.0f, 0.0f, width, height);
+    const bool widescreen = width / height > 1.34f;
+    const bool aspect_16x9 = widescreen && width / height > 1.77f;
+    const float widescreen_scale = aspect_16x9 ? 0.75f : 0.8333f;
+    const float side_width = widescreen ? (aspect_16x9 ? 171.0f : 102.6f) : 0.0f;
+    const float scale_x = width / 1024.0f;
+    const float scale_y = height / 768.0f;
+    const float offset_x = widescreen ? side_width * widescreen_scale : 0.0f;
+    constexpr float half_pixel = -0.5f;
 
-    const float safe = std::max(12.0f, std::min(width, height) * 0.035f);
-    const float bar_height = std::max(6.0f, height * 0.012f);
-    const float bar_left = safe;
-    const float bar_right = std::max(bar_left, width - safe);
-    const float bar_bottom = std::max(safe + bar_height, height - safe);
-    const float bar_top = bar_bottom - bar_height;
-
-    draw_quad(m_decoration, bar_left - 3.0f, bar_top - 3.0f, bar_right + 3.0f, bar_bottom + 3.0f,
-        rgba8(75, 151, 165, 150));
-
-    float progress = 0.0f;
-    if (m_progress_reader)
-        progress = m_progress_reader(owner);
-    else
-        Msg("! R5 loading progress reader is not integrated; drawing an honest zero-progress state");
+    float progress = progress_reader_ ? progress_reader_(owner) : 0.0f;
     if (!std::isfinite(progress))
         progress = 0.0f;
     progress = std::clamp(progress, 0.0f, 1.0f);
 
-    if (progress > 0.0f)
+    const float background_left = offset_x * scale_x + half_pixel;
+    const float background_width = (widescreen ? 1024.0f * widescreen_scale : 1024.0f) * scale_x;
+    draw_quad(loading_atlas_, background_left, half_pixel,
+        background_left + background_width, height + half_pixel,
+        0.0f, 0.0f, normalized(1024.0f, loading_atlas_.width()),
+        normalized(768.0f, loading_atlas_.height()));
+
+    if (widescreen)
     {
-        const float progress_right = bar_left + (bar_right - bar_left) * progress;
-        draw_quad(m_progress, bar_left, bar_top, progress_right, bar_bottom,
-            0xffffffffu, 0.0f, 0.0f, progress, 1.0f);
+        const float panel_width = side_width * widescreen_scale * scale_x;
+        draw_quad(side_panels_, half_pixel, half_pixel, panel_width + half_pixel, height + half_pixel,
+            0.0f, 0.0f, normalized(128.0f, side_panels_.width()),
+            normalized(768.0f, side_panels_.height()));
+        draw_quad(side_panels_, width - panel_width + half_pixel, half_pixel,
+            width + half_pixel, height + half_pixel,
+            normalized(128.0f, side_panels_.width()), 0.0f,
+            normalized(256.0f, side_panels_.width()), normalized(768.0f, side_panels_.height()));
     }
 
-    const float mark = std::max(16.0f, std::min(width, height) * 0.045f);
-    draw_quad(m_decoration, safe, safe, safe + mark, safe + mark, rgba8(80, 190, 205, 180));
-    draw_quad(m_decoration, width - safe - mark, safe, width - safe, safe + mark,
-        rgba8(80, 190, 205, 180), 1.0f, 0.0f, 0.0f, 1.0f);
+    const float progress_width = (widescreen ? 506.0f * widescreen_scale : 506.0f) * progress;
+    if (progress_width > 0.0f)
+    {
+        const float left = (widescreen ? 260.0f * widescreen_scale + offset_x : 260.0f) * scale_x;
+        const float top = 599.0f * scale_y;
+        draw_quad(loading_atlas_, left + half_pixel, top + half_pixel,
+            left + progress_width * scale_x + half_pixel, 603.0f * scale_y + half_pixel,
+            0.0f, normalized(772.0f, loading_atlas_.height()),
+            normalized(506.0f * progress, loading_atlas_.width()),
+            normalized(776.0f, loading_atlas_.height()));
+    }
 
-    // Loading header/tip text is intentionally omitted until R5 owns real glyph rendering.
+    if (owner.pFontSystem)
+    {
+        owner.pFontSystem->Clear();
+        owner.pFontSystem->SetColor(color_rgba(103, 103, 103, 255));
+        owner.pFontSystem->SetAligment(CGameFont::alCenter);
+        owner.pFontSystem->OutSet(width * 0.5f, 622.0f * scale_y);
+        owner.pFontSystem->OutNext(owner.ls_header);
+        owner.pFontSystem->OutNext("");
+        owner.pFontSystem->OutNext(owner.ls_tip_number);
+        const float target_width = 600.0f * scale_x * (widescreen ? 0.8f : 1.0f);
+        draw_multiline_text(*owner.pFontSystem, target_width, owner.ls_tip);
+        owner.pFontSystem->OnRender();
+    }
+
+    if (level_logo_.inited())
+    {
+        const float logo_left = offset_x * scale_x + half_pixel;
+        const float logo_top = 173.0f * scale_y + half_pixel;
+        const float logo_width = (widescreen ? 1024.0f * widescreen_scale : 1024.0f) * scale_x;
+        draw_quad(level_logo_, logo_left, logo_top, logo_left + logo_width,
+            logo_top + 399.0f * scale_y, 0.0f, 0.0f, 1.0f, 0.77926f);
+    }
 }
 
 void R5ApplicationRender::KillHW()
@@ -129,11 +213,11 @@ void R5ApplicationRender::KillHW()
 
 LPCSTR R5ApplicationRender::retained_level_logo() const noexcept
 {
-    return m_level_logo_name.c_str();
+    return level_logo_name_.c_str();
 }
 
 bool R5ApplicationRender::draw_quad(R5UIShader& shader, float left, float top, float right, float bottom,
-    u32 color, float u0, float v0, float u1, float v1) noexcept
+    float u0, float v0, float u1, float v1, u32 color) noexcept
 {
     if (!shader.inited() || right <= left || bottom <= top)
         return false;
@@ -145,25 +229,25 @@ bool R5ApplicationRender::draw_quad(R5UIShader& shader, float left, float top, f
         xray::render::r5::VertexTL{ { right, top, 0.0f, 1.0f }, color, { u1, v0 } },
     };
     constexpr std::array<u32, 6> indices = { 0, 1, 2, 2, 1, 3 };
-    const auto extent = m_core->extent();
+    const auto extent = resources_->core().extent();
 
     xray::render::r5::UiDraw draw;
-    draw.pipeline = shader.bootstrap_pipeline(xray::render::r5::UiTopology::TriangleList);
-    draw.texture = shader.texture();
+    draw.pipeline = shader.pipeline(xray::render::r5::UiTopology::TriangleList);
+    draw.texture = shader.texture(Device.dwTimeContinual);
     draw.topology = xray::render::r5::UiTopology::TriangleList;
     draw.scissor = { 0, 0, extent.width, extent.height };
     draw.vertices = vertices.data();
     draw.vertex_count = vertices.size();
     draw.indices = indices.data();
     draw.index_count = indices.size();
-    return m_core->record_ui_draw(draw);
+    return resources_->core().record_ui_draw(draw);
 }
 
 IApplicationRender* create_r5_application_render(
-    xray::render::r5::VulkanCore& core, R5LoadingProgressReader progress_reader)
+    R5UiResourceStore& resources, R5LoadingProgressReader progress_reader)
 {
     R_ASSERT2(progress_reader, "R5 application renderer requires a CApplication progress reader");
-    return xr_new<R5ApplicationRender>(core, progress_reader);
+    return xr_new<R5ApplicationRender>(&resources, progress_reader);
 }
 
 void destroy_r5_application_render(IApplicationRender*& renderer) noexcept

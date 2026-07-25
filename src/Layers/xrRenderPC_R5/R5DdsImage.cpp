@@ -18,6 +18,7 @@ constexpr std::uint32_t fourcc(char a, char b, char c, char d) noexcept
 
 constexpr std::uint32_t DdsMagic = fourcc('D', 'D', 'S', ' ');
 constexpr std::uint32_t DdpfAlphaPixels = 0x1;
+constexpr std::uint32_t DdpfAlpha = 0x2;
 constexpr std::uint32_t DdpfFourCc = 0x4;
 constexpr std::uint32_t DdpfRgb = 0x40;
 constexpr std::uint32_t DdsCaps2Cubemap = 0x00000200;
@@ -69,6 +70,7 @@ bool map_dxgi(std::uint32_t dxgi, TextureFormat& format) noexcept
     {
     case 28: format = TextureFormat::Rgba8Unorm; return true;
     case 29: format = TextureFormat::Rgba8Srgb; return true;
+    case 65: format = TextureFormat::A8Unorm; return true;
     case 87: format = TextureFormat::Bgra8Unorm; return true;
     case 91: format = TextureFormat::Bgra8Srgb; return true;
     case 71: format = TextureFormat::Bc1Unorm; return true;
@@ -188,6 +190,22 @@ DdsParseResult parse_dds(const void* input, std::size_t size, bool srgb_intent) 
         case fourcc('B', 'C', '5', 'U'): format = TextureFormat::Bc5Unorm; break;
         default: return failure(DdsFailure::UnsupportedFormat, 84);
         }
+        if (caps2 & DdsCaps2Cubemap)
+        {
+            if ((caps2 & DdsCaps2CubemapAllFaces) != DdsCaps2CubemapAllFaces)
+                return failure(DdsFailure::UnsupportedDimension, 112);
+            array_layers = 6;
+            cube = true;
+        }
+    }
+    else if (pixel_flags == DdpfAlpha)
+    {
+        if (rgb_bits != 8 || red_mask != 0 || green_mask != 0 || blue_mask != 0 ||
+            alpha_mask != 0x000000ff)
+        {
+            return failure(DdsFailure::UnsupportedFormat, 88);
+        }
+        format = TextureFormat::A8Unorm;
         if (caps2 & DdsCaps2Cubemap)
         {
             if ((caps2 & DdsCaps2CubemapAllFaces) != DdsCaps2CubemapAllFaces)

@@ -14,6 +14,9 @@
 //#define STATIC_RENDERER_R4
 
 extern xr_token* vid_quality_token;
+#ifdef STATIC_RENDERER_R5
+extern void xrRender_initconsole();
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -436,6 +439,7 @@ void CEngineAPI::CreateRendererList()
         _tmp.push_back("renderer_r4");
 #endif
 #ifdef STATIC_RENDERER_R5
+	xrRender_initconsole();
 	_tmp.push_back("renderer_r5");
 #endif
 

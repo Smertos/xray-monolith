@@ -6,30 +6,39 @@ function(xray_resolve_source_path_case_insensitive out_var source_path)
         return()
     endif()
 
-    cmake_path(GET source_path ROOT_PATH _xray_root)
-    cmake_path(GET source_path RELATIVE_PART _xray_relative)
-
-    if(_xray_root)
-        set(_xray_current "${_xray_root}")
-    else()
-        set(_xray_current ".")
-    endif()
-
-    string(REPLACE "/" ";" _xray_parts "${_xray_relative}")
-    foreach(_xray_part IN LISTS _xray_parts)
-        if(_xray_part STREQUAL "")
-            continue()
+    # Keep the longest case-correct prefix and resolve only the missing suffix.
+    # Walking from the filesystem root makes file(GLOB) traverse unrelated
+    # directories and has produced incomplete results on paths containing C++.
+    set(_xray_current "${source_path}")
+    set(_xray_parts)
+    while(NOT EXISTS "${_xray_current}")
+        cmake_path(GET _xray_current FILENAME _xray_part)
+        cmake_path(GET _xray_current PARENT_PATH _xray_parent)
+        if(_xray_part STREQUAL "" OR _xray_parent STREQUAL _xray_current)
+            set(${out_var} "" PARENT_SCOPE)
+            return()
         endif()
+        list(PREPEND _xray_parts "${_xray_part}")
+        set(_xray_current "${_xray_parent}")
+    endwhile()
 
-        file(GLOB _xray_candidates LIST_DIRECTORIES TRUE "${_xray_current}/*")
+    foreach(_xray_part IN LISTS _xray_parts)
+
+        file(GLOB _xray_candidates
+            LIST_DIRECTORIES TRUE
+            RELATIVE "${_xray_current}"
+            "${_xray_current}/*")
         string(TOLOWER "${_xray_part}" _xray_part_lower)
         set(_xray_next)
 
         foreach(_xray_candidate IN LISTS _xray_candidates)
-            cmake_path(GET _xray_candidate FILENAME _xray_candidate_name)
-            string(TOLOWER "${_xray_candidate_name}" _xray_candidate_lower)
+            string(TOLOWER "${_xray_candidate}" _xray_candidate_lower)
             if(_xray_candidate_lower STREQUAL _xray_part_lower)
-                set(_xray_next "${_xray_candidate}")
+                # Rebuild from the current path instead of retaining the glob's
+                # double-leading-slash spelling (//extra/...). CMake treats that
+                # spelling specially and subsequent globs can omit valid entries.
+                cmake_path(APPEND _xray_current "${_xray_candidate}"
+                    OUTPUT_VARIABLE _xray_next)
                 break()
             endif()
         endforeach()

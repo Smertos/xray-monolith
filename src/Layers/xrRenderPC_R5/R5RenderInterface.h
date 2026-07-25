@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 class R5ControlledRenderable;
 class R5RenderDeviceRender;
@@ -96,6 +97,7 @@ public:
     void set_view_projection(const Fmatrix& view, const Fmatrix& projection);
     void set_previous_view_projection(const Fmatrix& view, const Fmatrix& projection);
     bool ready() const noexcept;
+    bool drain_released_resources() noexcept;
     bool install_bootstrap_sampled_opaque(const void* dds_bytes, std::size_t dds_size) noexcept;
 
     xray::render::r5::GeometryOwnerToken geometry_owner_token() const noexcept;
@@ -105,6 +107,7 @@ public:
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> publish_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle handle,
         xray::render::r5::TextureHandle texture,
+        xray::render::r5::TextureHandle lightmap,
         xray::render::r5::WorldPipelineHandle pipeline,
         const xray::render::r5::SampledImageInfo& image) noexcept;
     bool release_sampled_opaque_material(
@@ -139,9 +142,35 @@ protected:
 
 private:
     friend class R5ControlledRenderable;
+    friend class R5RenderVisual;
 
     bool abort_world_queue() noexcept;
     void fail_world_collection() noexcept;
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
+        LPCSTR shader, LPCSTR texture) noexcept;
+    void report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept;
+    bool replace_visual_material(R5RenderVisual& visual,
+        LPCSTR shader, LPCSTR texture) noexcept;
+    R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
+    R5RenderVisual* create_hierarchy_visual(u32 type,
+        const xray::render::r5::GeometryBounds& bounds) noexcept;
+    bool collect_visual_tree(R5RenderVisual& visual,
+        const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain, u32 depth) noexcept;
+    bool collect_skeletal_visual(R5RenderVisual& visual,
+        const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain) noexcept;
+    bool collect_dynamic_world_submission(
+        std::vector<xray::render::r5::VertexPositionColor>&& vertices,
+        std::vector<std::uint32_t>&& indices,
+        const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain) noexcept;
+    bool collect_dynamic_world_submission(
+        std::vector<xray::render::r5::VertexPositionTexcoord>&& vertices,
+        std::vector<std::uint32_t>&& indices,
+        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
+        const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain) noexcept;
 
     struct Impl;
     std::unique_ptr<Impl> m_impl;

@@ -7,6 +7,8 @@
 #include "R5UIRender.h"
 #include "R5UIState.h"
 #include "R5VulkanCore.h"
+#include "../../Include/xrAPI/xrAPI.h"
+#include "../../Include/xrRender/DebugRender.h"
 #include "../../xrEngine/Platform/SdlVulkanBridge.h"
 #include "../../xrEngine/x_ray.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
@@ -19,6 +21,29 @@ using xray::render::r5::FrameWindowState;
 using xray::render::r5::PixelExtent;
 using xray::render::r5::Status;
 using xray::render::r5::VulkanCore;
+
+class R5DebugRender final : public IDebugRender
+{
+public:
+    void Render() override {}
+    void add_lines(const Fvector*, const u32&, const u16*, const u32&, const u32&, bool) override {}
+    void NextSceneMode() override {}
+    void ZEnable(bool) override {}
+    void OnFrameEnd() override {}
+    void SetShader(const debug_shader&) override {}
+    void CacheSetXformWorld(const Fmatrix&) override {}
+    void CacheSetCullMode(CullMode) override {}
+    void SetAmbient(u32) override {}
+    void SetDebugShader(dbgShaderHandle handle) override
+    {
+        R_ASSERT2(handle < dbgShaderCount, "Invalid R5 debug shader handle");
+    }
+    void DestroyDebugShader(dbgShaderHandle handle) override
+    {
+        R_ASSERT2(handle < dbgShaderCount, "Invalid R5 debug shader handle");
+    }
+    void dbg_DrawTRI(Fmatrix&, Fvector&, Fvector&, Fvector&, u32) override {}
+};
 
 void log_diagnostic(const Diagnostic& diagnostic, void*) noexcept
 {
@@ -84,6 +109,14 @@ struct R5RenderDeviceRender::Impl
             ::RenderFactory = factory.get();
     }
 
+    void publish_debug_renderer() noexcept
+    {
+        R_ASSERT2(::DRender == nullptr || ::DRender == &debug_renderer,
+            "Another debug renderer is already published");
+        if (!::DRender || ::DRender == &debug_renderer)
+            ::DRender = &debug_renderer;
+    }
+
     void publish_ui_renderer() noexcept
     {
         R_ASSERT2(core, "R5 UI renderer requires a Vulkan core");
@@ -130,6 +163,7 @@ struct R5RenderDeviceRender::Impl
         {
             ui_renderer->DestroyUIGeom();
             destroy_r5_ui_render(ui_renderer);
+            ui_renderer = nullptr;
         }
     }
 
@@ -142,19 +176,24 @@ struct R5RenderDeviceRender::Impl
             core->shutdown();
     }
 
+    void destroy_debug_renderer() noexcept
+    {
+        if (::DRender == &debug_renderer)
+            ::DRender = nullptr;
+    }
+
     void destroy_factory() noexcept
     {
         R_ASSERT2(!ui_renderer && !renderer, "R5 adapters must be destroyed before the render factory");
         if (::RenderFactory == factory.get())
             ::RenderFactory = nullptr;
-        if (factory)
-            factory->ClearFontBinding();
         factory.reset();
     }
 
     xray::platform::PlatformRuntime& platform;
     std::unique_ptr<xray::render::r5::VulkanSurfaceProvider> surface_provider;
     std::unique_ptr<VulkanCore> core;
+    R5DebugRender debug_renderer;
     R5RenderTarget target;
     xray::render::r5::UiState ui_state;
     std::unique_ptr<R5RenderFactory> factory;
@@ -167,11 +206,13 @@ R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& plat
     : m_impl(std::make_unique<Impl>(*this, platform))
 {
     m_impl->publish_factory();
+    m_impl->publish_debug_renderer();
 }
 
 R5RenderDeviceRender::~R5RenderDeviceRender()
 {
     m_impl->shutdown();
+    m_impl->destroy_debug_renderer();
     m_impl->destroy_factory();
 }
 
@@ -250,10 +291,24 @@ void R5RenderDeviceRender::ResourcesDeferredUnload() {}
 void R5RenderDeviceRender::ResourcesGetMemoryUsage(u32& a, u32& b, u32& c, u32& d) { a = b = c = d = 0; }
 void R5RenderDeviceRender::ResourcesDestroyNecessaryTextures() {}
 void R5RenderDeviceRender::ResourcesStoreNecessaryTextures() {}
-void R5RenderDeviceRender::ResourcesDumpMemoryUsage() { Msg("* R5 Sketch has no resource system"); }
+void R5RenderDeviceRender::ResourcesDumpMemoryUsage() { Msg("* R5 resource memory accounting is unavailable"); }
 void R5RenderDeviceRender::ResourcesPrefetchCreateTexture(LPCSTR) {}
 bool R5RenderDeviceRender::HWSupportsShaderYUV2RGB() { return false; }
-IRenderDeviceRender::DeviceState R5RenderDeviceRender::GetDeviceState() { return dsOK; }
+IRenderDeviceRender::DeviceState R5RenderDeviceRender::GetDeviceState()
+{
+    if (!m_impl->available())
+        return dsLost;
+
+    const FrameWindowState window = m_impl->window_state();
+    if (window.minimized || window.pixel_extent.width == 0 || window.pixel_extent.height == 0)
+        return dsLost;
+
+    const PixelExtent swapchain_extent = m_impl->core->extent();
+    if (swapchain_extent.width != window.pixel_extent.width || swapchain_extent.height != window.pixel_extent.height)
+        return dsNeedReset;
+
+    return dsOK;
+}
 BOOL R5RenderDeviceRender::GetForceGPU_REF() { return FALSE; }
 u32 R5RenderDeviceRender::GetCacheStatPolys() { return 0; }
 void R5RenderDeviceRender::Begin()
@@ -263,6 +318,10 @@ void R5RenderDeviceRender::Begin()
         return;
 
     m_impl->recording = false;
+    const bool drained = !m_impl->renderer || m_impl->renderer->drain_released_resources();
+    R_ASSERT2(drained, "R5 deferred resource drain failed before frame begin");
+    if (!drained)
+        return;
     const Status status = m_impl->core->begin_frame(m_impl->window_state());
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
@@ -276,13 +335,14 @@ void R5RenderDeviceRender::End()
     if (!m_impl->available())
         return;
 
-    if (!m_impl->recording)
-        return;
-
-    const Status status = m_impl->core->end_frame();
+    Status status = Status::Skipped;
+    if (m_impl->recording)
+        status = m_impl->core->end_frame();
     m_impl->recording = false;
+    const bool drained = !m_impl->renderer || m_impl->renderer->drain_released_resources();
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
+    R_ASSERT2(drained, "R5 deferred resource drain failed after frame end");
     R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 end frame failed");
 }
 void R5RenderDeviceRender::ClearTarget() {}
@@ -358,9 +418,9 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
 }
 
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(
-    xray::render::r5::TextureHandle texture) noexcept
+    xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap) noexcept
 {
-    return m_impl->core ? m_impl->core->create_sampled_opaque_material(texture) :
+    return m_impl->core ? m_impl->core->create_sampled_opaque_material(texture, lightmap) :
         xray::render::r5::SampledOpaqueMaterialHandle{};
 }
 
@@ -397,6 +457,44 @@ bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::Indexed
 bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept
 {
     return m_impl->recording && m_impl->core && m_impl->core->record_indexed_draw(draw);
+}
+
+bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
+    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
+{
+    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
+}
+
+bool R5RenderDeviceRender::record_dynamic_indexed_draw(
+    const xray::render::r5::DynamicIndexedDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core && m_impl->core->record_dynamic_indexed_draw(draw);
+}
+
+bool R5RenderDeviceRender::record_deferred_static_lmh_draw(
+    const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_deferred_static_lmh_draw(draw);
+}
+
+bool R5RenderDeviceRender::begin_forward_subpass() noexcept
+{
+    return m_impl->recording && m_impl->core && m_impl->core->begin_forward_subpass();
+}
+
+bool R5RenderDeviceRender::restore_world_depth_range() noexcept
+{
+    return m_impl->recording && m_impl->core && m_impl->core->restore_world_depth_range();
+}
+
+bool R5RenderDeviceRender::abort_frame() noexcept
+{
+    if (!m_impl->recording || !m_impl->core)
+        return false;
+    const Status status = m_impl->core->abort_frame();
+    m_impl->recording = false;
+    return xray::render::r5::is_fatal(status);
 }
 
 bool R5RenderDeviceRender::recording_active() const noexcept

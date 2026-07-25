@@ -121,6 +121,7 @@ public:
     Status initialize(const FrameWindowState& state) noexcept;
     Status begin_frame(const FrameWindowState& state) noexcept;
     Status end_frame() noexcept;
+    Status abort_frame() noexcept;
     Status recreate_swapchain(const FrameWindowState& state) noexcept;
     MeshHandle create_static_mesh(const StaticMeshData& mesh) noexcept;
     bool destroy_mesh(MeshHandle mesh) noexcept;
@@ -132,10 +133,16 @@ public:
     MainPassCompatibility main_pass_compatibility() const noexcept;
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
+    bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
+    bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
+    bool record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& draw) noexcept;
+    bool begin_forward_subpass() noexcept;
+    bool restore_world_depth_range() noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     bool destroy_sampled_image(TextureHandle texture) noexcept;
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
-    SampledOpaqueMaterialHandle create_sampled_opaque_material(TextureHandle texture) noexcept;
+    SampledOpaqueMaterialHandle create_sampled_opaque_material(
+        TextureHandle texture, TextureHandle lightmap = {}) noexcept;
     bool destroy_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool release_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
@@ -185,7 +192,9 @@ private:
     struct SampledOpaqueMaterialResource
     {
         TextureHandle texture;
+        TextureHandle lightmap;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+        VkDescriptorSet deferred_descriptor_set = VK_NULL_HANDLE;
         std::uint32_t retain_count = 0;
         std::uint32_t generation = 1;
         bool occupied = false;
@@ -244,6 +253,7 @@ private:
     bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
         DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
     bool flush_dynamic_upload(const DynamicUploadChunk& chunk, VkDeviceSize offset, VkDeviceSize size) noexcept;
+    bool set_render_domain(RenderDomain domain) noexcept;
     void reset_dynamic_upload(std::uint32_t frame) noexcept;
     void destroy_dynamic_upload() noexcept;
     void destroy_mesh_resource(MeshResource& mesh) noexcept;
@@ -269,9 +279,20 @@ private:
     bool ext_surface_maintenance1_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout gbuffer_compose_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
+    VkSampler wrap_sampler_ = VK_NULL_HANDLE;
+    VkBuffer deferred_transform_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory deferred_transform_memory_ = VK_NULL_HANDLE;
+    void* deferred_transform_mapped_ = nullptr;
+    VkDeviceSize deferred_transform_stride_ = 0;
+    VkMemoryPropertyFlags deferred_transform_memory_properties_ = 0;
+    std::array<std::uint32_t, FramesInFlight> deferred_transform_counts_ = {};
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout gbuffer_compose_pipeline_layout_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
@@ -279,6 +300,7 @@ private:
     std::vector<TextureResource> textures_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
+    std::uint64_t dynamic_upload_reset_count_ = 0;
 
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat swapchain_format_ = VK_FORMAT_UNDEFINED;
@@ -286,6 +308,12 @@ private:
     PixelExtent observed_extent_ = {};
     std::vector<VkImage> images_;
     std::vector<VkImageView> image_views_;
+    std::vector<VkImage> gbuffer_position_images_;
+    std::vector<VkDeviceMemory> gbuffer_position_memories_;
+    std::vector<VkImageView> gbuffer_position_views_;
+    std::vector<VkImage> gbuffer_albedo_images_;
+    std::vector<VkDeviceMemory> gbuffer_albedo_memories_;
+    std::vector<VkImageView> gbuffer_albedo_views_;
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     std::vector<VkImage> depth_images_;
     std::vector<VkDeviceMemory> depth_memories_;
@@ -293,6 +321,10 @@ private:
     VkRenderPass render_pass_ = VK_NULL_HANDLE;
     WorldPipelineResource bootstrap_world_pipeline_;
     WorldPipelineResource bootstrap_sampled_opaque_pipeline_;
+    WorldPipelineResource deferred_static_lmh_flat_pipeline_;
+    WorldPipelineResource deferred_static_flat_pipeline_;
+    VkPipeline gbuffer_compose_pipeline_ = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> gbuffer_compose_descriptor_sets_;
     std::array<UiPipelineResource, 4> ui_pipelines_ = {};
     std::vector<VkFramebuffer> framebuffers_;
     std::vector<VkCommandBuffer> command_buffers_;
@@ -306,12 +338,14 @@ private:
     std::uint32_t image_index_ = 0;
     FrameWindowState frame_window_state_ = {};
     bool frame_acquired_ = false;
+    bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
     bool validation_enabled_ = false;
     std::atomic<bool> validation_failed_ = false;
     std::uint64_t resource_owner_ = 0;
     bool initialized_ = false;
     bool fatal_ = false;
+    bool sampled_image_allocation_exhausted_ = false;
     bool shutdown_failed_ = false;
 };
 } // namespace xray::render::r5

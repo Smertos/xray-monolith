@@ -1,0 +1,19 @@
+{
+  "schema": "xray-r5-embedded-spirv-provenance-v1",
+  "purpose": "Canonical R4 non-lightmapped flat deferred-static pipeline",
+  "source_snapshot": "_build/runtime/unpacked-anomaly-shaders/shaders/r3",
+  "source_wrappers": [
+    "canonical_deffer_base_flat.vert.hlsl",
+    "canonical_deffer_base_flat.frag.hlsl"
+  ],
+  "compiler": "Microsoft DirectXShaderCompiler v1.9.2602.24",
+  "compiler_sha256": "db50584b967fba011f571a6b63e63ae9d14a04418a52d57ff3600750b1c9940d",
+  "flags": "-spirv -fspv-target-env=vulkan1.1 -fspv-reflect -Zpr -HV 2016 -D USE_DX11=1",
+  "module_sha256": {
+    "vertex": "6e19384f77db09b2cee8524bbb775175be9990359fc77ad22d809fa63acd1e30",
+    "fragment": "e466ee817dea534fdaaaaf4bd7b01c5a61abaf065d0705a5a5d4718c7f029ed2"
+  },
+  "descriptor_contract": "set0: dynamic_transforms b0, smp_base b6, s_base b7",
+  "fragment_outputs": "location0 packed position-normal-material; location1 albedo-gloss",
+  "validation_result": "both modules passed spirv-val --target-env vulkan1.1"
+}

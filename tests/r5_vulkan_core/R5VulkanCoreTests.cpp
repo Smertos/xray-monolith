@@ -1,6 +1,7 @@
 #include "R5VulkanCore.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -44,9 +45,51 @@ CapabilityFacts SupportedCapability(const char* name = "supported")
     facts.unified_graphics_present_queue = true;
     facts.surface_formats = true;
     facts.present_modes = true;
-    facts.transfer_destination = true;
+    facts.color_attachment = true;
     facts.device_name = name;
     return facts;
+}
+
+void DeferredStaticContractMatchesReflectedR4Abi()
+{
+    const VertexLayout layout = vertex_deferred_static_lmh_layout();
+    Require(layout.stride == 32 && layout.attribute_count == 6,
+        "lightmapped deferred-static vertex layout shape changed");
+
+    const std::array<VertexAttribute, 6> expected = {{
+        {VertexSemantic::Normal, 0, VertexFormat::Rgba8Unorm, 12},
+        {VertexSemantic::Tangent, 0, VertexFormat::Rgba8Unorm, 16},
+        {VertexSemantic::Binormal, 0, VertexFormat::Rgba8Unorm, 20},
+        {VertexSemantic::TexCoord, 0, VertexFormat::Sint16x2, 24},
+        {VertexSemantic::TexCoord, 1, VertexFormat::Sint16x2, 28},
+        {VertexSemantic::Position, 0, VertexFormat::Float32x3, 0},
+    }};
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        Require(layout.attributes[index].semantic == expected[index].semantic &&
+                layout.attributes[index].semantic_index == expected[index].semantic_index &&
+                layout.attributes[index].format == expected[index].format &&
+                layout.attributes[index].offset == expected[index].offset,
+            "lightmapped deferred-static SPIR-V location mapping changed");
+    }
+
+    Require(offsetof(DeferredStaticTransformBlock, world_view_projection) == 0 &&
+            offsetof(DeferredStaticTransformBlock, world_view) == 64 &&
+            offsetof(DeferredStaticTransformBlock, world) == 112 &&
+            offsetof(DeferredStaticTransformBlock, material) == 160 &&
+            offsetof(DeferredStaticTransformBlock, hemi_cube_positive_faces) == 176 &&
+            offsetof(DeferredStaticTransformBlock, hemi_cube_negative_faces) == 192 &&
+            offsetof(DeferredStaticTransformBlock, detail_parameters) == 208,
+        "deferred-static dynamic_transforms offsets changed");
+
+    Require(DeferredStaticResourceBinding::DescriptorSet == 0 &&
+            DeferredStaticResourceBinding::DynamicTransforms == 0 &&
+            DeferredStaticResourceBinding::BaseSampler == 6 &&
+            DeferredStaticResourceBinding::BaseTexture == 7 &&
+            DeferredStaticResourceBinding::BumpTexture == 9 &&
+            DeferredStaticResourceBinding::BumpErrorTexture == 10 &&
+            DeferredStaticResourceBinding::GBufferAttachmentCount == 2,
+        "deferred-static descriptor or G-buffer contract changed");
 }
 
 void SurfaceMaintenanceDependencyChainSelectionIsDeterministic()
@@ -136,8 +179,8 @@ void CapabilityContractRejectsEveryMissingRequirement()
     }
     {
         auto facts = supported;
-        facts.transfer_destination = false;
-        cases.push_back({"missing transfer-destination usage", facts, CapabilityRejection::TransferDestination});
+        facts.color_attachment = false;
+        cases.push_back({"missing color-attachment usage", facts, CapabilityRejection::ColorAttachment});
     }
 
     for (const Case& test : cases)
@@ -152,11 +195,11 @@ void CapabilityContractRejectsEveryMissingRequirement()
     multiple.swapchain_extension = false;
     multiple.swapchain_maintenance1_khr_extension = false;
     multiple.swapchain_maintenance1_khr_feature = false;
-    multiple.transfer_destination = false;
+    multiple.color_attachment = false;
     const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan11) |
         Rejection(CapabilityRejection::SwapchainExtension) |
         Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
-        Rejection(CapabilityRejection::TransferDestination);
+        Rejection(CapabilityRejection::ColorAttachment);
     Require(capability_rejections(multiple) == expected, "multiple XRAY_R5_V1 failures were not accumulated");
 
     Require(choose_swapchain_maintenance1_flavor(supported) == SwapchainMaintenance1Flavor::Khr,
@@ -374,12 +417,12 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
         Require(classify_present_result(result) == ResultClass::Fatal, "fatal present result was misclassified");
     }
 
-    for (VkResult result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR,
-             VK_ERROR_SURFACE_LOST_KHR})
+    for (VkResult result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR})
     {
         Require(present_result_enqueued(result), "guaranteed-enqueued present result lost its pending fence");
     }
-    for (VkResult result : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+    for (VkResult result : {VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR,
+             VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY,
              VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN})
     {
         Require(!present_result_enqueued(result), "uncertain present result incorrectly claimed a pending fence");
@@ -389,6 +432,7 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
 
 int main()
 {
+    DeferredStaticContractMatchesReflectedR4Abi();
     SurfaceMaintenanceDependencyChainSelectionIsDeterministic();
     CapabilityContractRejectsEveryMissingRequirement();
     CapabilityRankingIsDeterministic();

@@ -5,7 +5,7 @@
 
 #include "../Include/xrRender/UIShader.h"
 
-CUIStatsIcon::TEX_INFO CUIStatsIcon::m_tex_info[MAX_DEF_TEX][2];
+CUIStatsIcon::TEX_INFO (*CUIStatsIcon::m_tex_info)[2] = nullptr;
 
 CUIStatsIcon::CUIStatsIcon()
 {
@@ -15,6 +15,9 @@ CUIStatsIcon::CUIStatsIcon()
 
 void CUIStatsIcon::InitTexInfo()
 {
+	if (!m_tex_info)
+		m_tex_info = new TEX_INFO[MAX_DEF_TEX][2];
+
 	if (m_tex_info[RANK_0][0].sh->inited())
 		return;
 	// ranks
