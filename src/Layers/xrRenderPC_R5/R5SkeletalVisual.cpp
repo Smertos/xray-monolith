@@ -595,6 +595,19 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
             valid = std::visit([bone_count](const auto& geometry) {
                 return geometry_valid(geometry, bone_count);
             }, record.geometry);
+            if (valid)
+            {
+                try
+                {
+                    std::visit([&record](const auto& geometry) {
+                        record.indices32.assign(geometry.indices.begin(), geometry.indices.end());
+                    }, record.geometry);
+                }
+                catch (...)
+                {
+                    valid = false;
+                }
+            }
         }
     }
     if (header_chunk)
@@ -990,23 +1003,32 @@ IRenderVisual* R5SkeletalVisual::GetVisualByBone(LPCSTR bone_name)
 
 void R5SkeletalVisual::CalculateBones(BOOL force_exact)
 {
-    if (calculating_ || (!force_exact && bones_valid_))
+    if (calculating_ ||
+        (bones_valid_ && last_bone_calculation_time_ == Device.dwTimeGlobal))
         return;
     calculating_ = true;
     OnCalculateBones();
+    if (!force_exact && bones_valid_ &&
+        Device.dwTimeGlobal < last_bone_calculation_time_ + UCalc_Interval)
+    {
+        calculating_ = false;
+        return;
+    }
     Fmatrix identity = Fidentity;
     Bone_Calculate(bones_[root_bone_], &identity);
     bones_valid_ = true;
+    bones_dirty_ = false;
+    last_bone_calculation_time_ = Device.dwTimeGlobal;
     calculating_ = false;
     if (update_callback_)
         update_callback_(this);
 }
 
-void R5SkeletalVisual::CalculateBones_Invalidate() { bones_valid_ = false; }
+void R5SkeletalVisual::CalculateBones_Invalidate() { bones_dirty_ = true; }
 void R5SkeletalVisual::Callback(UpdateCallback callback, void* parameter) { update_callback_ = callback; update_callback_parameter_ = parameter; }
 void R5SkeletalVisual::SetUpdateCallback(UpdateCallback callback) { update_callback_ = callback; }
 void R5SkeletalVisual::SetUpdateCallbackParam(void* parameter) { update_callback_parameter_ = parameter; }
-bool R5SkeletalVisual::NeedUCalc() { return !bones_valid_; }
+bool R5SkeletalVisual::NeedUCalc() { return !bones_valid_ || bones_dirty_; }
 UpdateCallback R5SkeletalVisual::GetUpdateCallback() { return update_callback_; }
 void* R5SkeletalVisual::GetUpdateCallbackParam() { return update_callback_parameter_; }
 IRenderVisual* R5SkeletalVisual::dcast_RenderVisual() { return this; }
@@ -1442,8 +1464,7 @@ bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeome
     const std::size_t first_vertex = vertices.size();
     const std::size_t first_index = indices.size();
     const bool skinned = std::visit([&](const auto& geometry) {
-        if (!geometry_valid(geometry, bone_instances_.size()) ||
-            first_vertex > std::numeric_limits<std::uint32_t>::max() ||
+        if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
             geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
         {
             return false;
@@ -1451,7 +1472,7 @@ bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeome
         try
         {
             vertices.reserve(first_vertex + geometry.vertices.size());
-            indices.reserve(first_index + geometry.indices.size());
+            indices.reserve(first_index + source.indices32.size());
             for (const auto& source_vertex : geometry.vertices)
             {
                 Fvector position;
@@ -1466,8 +1487,13 @@ bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeome
                 vertices.push_back(vertex);
             }
             const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
-            for (u16 source_index : geometry.indices)
-                indices.push_back(base_vertex + source_index);
+            if (base_vertex == 0 && first_index == 0)
+                indices = source.indices32;
+            else
+            {
+                for (std::uint32_t source_index : source.indices32)
+                    indices.push_back(base_vertex + source_index);
+            }
             return true;
         }
         catch (...)

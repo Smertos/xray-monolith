@@ -37,6 +37,7 @@ public:
     SampledOpaqueMaterialRecord& operator=(const SampledOpaqueMaterialRecord&) = delete;
 
     GeometryOwnerToken owner() const noexcept;
+    std::size_t registry_index() const noexcept;
     SampledOpaqueMaterialHandle handle() const noexcept;
     TextureHandle texture() const noexcept;
     TextureHandle lightmap() const noexcept;
@@ -46,11 +47,12 @@ public:
 private:
     friend class ::R5RenderInterface;
 
-    SampledOpaqueMaterialRecord(GeometryOwnerToken owner, SampledOpaqueMaterialHandle handle,
-        TextureHandle texture, TextureHandle lightmap, WorldPipelineHandle pipeline,
+    SampledOpaqueMaterialRecord(GeometryOwnerToken owner, std::size_t registry_index,
+        SampledOpaqueMaterialHandle handle, TextureHandle texture, TextureHandle lightmap, WorldPipelineHandle pipeline,
         const SampledImageInfo& image) noexcept;
 
     const GeometryOwnerToken owner_;
+    const std::size_t registry_index_;
     const SampledOpaqueMaterialHandle handle_;
     const TextureHandle texture_;
     const TextureHandle lightmap_;
@@ -65,6 +67,7 @@ public:
     GeometryRecord& operator=(const GeometryRecord&) = delete;
 
     GeometryOwnerToken owner() const noexcept;
+    std::size_t registry_index() const noexcept;
     MeshHandle mesh() const noexcept;
     WorldPipelineHandle pipeline() const noexcept;
     WorldDrawKind draw_kind() const noexcept;
@@ -77,13 +80,15 @@ public:
 private:
     friend class ::R5RenderInterface;
 
-    GeometryRecord(GeometryOwnerToken owner, MeshHandle mesh, WorldPipelineHandle pipeline,
+    GeometryRecord(GeometryOwnerToken owner, std::size_t registry_index,
+        MeshHandle mesh, WorldPipelineHandle pipeline,
         const GeometrySlice& slice, const GeometryBounds& bounds) noexcept;
-    GeometryRecord(GeometryOwnerToken owner, MeshHandle mesh,
+    GeometryRecord(GeometryOwnerToken owner, std::size_t registry_index, MeshHandle mesh,
         std::shared_ptr<const SampledOpaqueMaterialRecord> material,
         const GeometrySlice& slice, const GeometryBounds& bounds) noexcept;
 
     const GeometryOwnerToken owner_;
+    const std::size_t registry_index_;
     const MeshHandle mesh_;
     const WorldPipelineHandle pipeline_;
     const WorldDrawKind draw_kind_;

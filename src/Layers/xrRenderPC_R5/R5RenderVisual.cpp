@@ -10,36 +10,41 @@
 namespace xray::render::r5
 {
 SampledOpaqueMaterialRecord::SampledOpaqueMaterialRecord(GeometryOwnerToken owner,
-    SampledOpaqueMaterialHandle handle, TextureHandle texture, TextureHandle lightmap,
+    std::size_t registry_index, SampledOpaqueMaterialHandle handle, TextureHandle texture, TextureHandle lightmap,
     WorldPipelineHandle pipeline, const SampledImageInfo& image) noexcept
-    : owner_(owner), handle_(handle), texture_(texture), lightmap_(lightmap),
+    : owner_(owner), registry_index_(registry_index), handle_(handle), texture_(texture), lightmap_(lightmap),
       pipeline_(pipeline), image_(image)
 {
 }
 
 GeometryOwnerToken SampledOpaqueMaterialRecord::owner() const noexcept { return owner_; }
+std::size_t SampledOpaqueMaterialRecord::registry_index() const noexcept { return registry_index_; }
 SampledOpaqueMaterialHandle SampledOpaqueMaterialRecord::handle() const noexcept { return handle_; }
 TextureHandle SampledOpaqueMaterialRecord::texture() const noexcept { return texture_; }
 TextureHandle SampledOpaqueMaterialRecord::lightmap() const noexcept { return lightmap_; }
 WorldPipelineHandle SampledOpaqueMaterialRecord::pipeline() const noexcept { return pipeline_; }
 const SampledImageInfo& SampledOpaqueMaterialRecord::image() const noexcept { return image_; }
 
-GeometryRecord::GeometryRecord(GeometryOwnerToken owner, MeshHandle mesh, WorldPipelineHandle pipeline,
+GeometryRecord::GeometryRecord(GeometryOwnerToken owner, std::size_t registry_index,
+    MeshHandle mesh, WorldPipelineHandle pipeline,
     const GeometrySlice& slice, const GeometryBounds& bounds) noexcept
-    : owner_(owner), mesh_(mesh), pipeline_(pipeline), draw_kind_(WorldDrawKind::PositionColor),
+    : owner_(owner), registry_index_(registry_index), mesh_(mesh), pipeline_(pipeline),
+      draw_kind_(WorldDrawKind::PositionColor),
       slice_(slice), bounds_(bounds)
 {
 }
 
-GeometryRecord::GeometryRecord(GeometryOwnerToken owner, MeshHandle mesh,
+GeometryRecord::GeometryRecord(GeometryOwnerToken owner, std::size_t registry_index, MeshHandle mesh,
     std::shared_ptr<const SampledOpaqueMaterialRecord> material,
     const GeometrySlice& slice, const GeometryBounds& bounds) noexcept
-    : owner_(owner), mesh_(mesh), pipeline_(material ? material->pipeline() : WorldPipelineHandle{}),
+    : owner_(owner), registry_index_(registry_index), mesh_(mesh),
+      pipeline_(material ? material->pipeline() : WorldPipelineHandle{}),
       draw_kind_(WorldDrawKind::SampledOpaque), material_(std::move(material)), slice_(slice), bounds_(bounds)
 {
 }
 
 GeometryOwnerToken GeometryRecord::owner() const noexcept { return owner_; }
+std::size_t GeometryRecord::registry_index() const noexcept { return registry_index_; }
 MeshHandle GeometryRecord::mesh() const noexcept { return mesh_; }
 WorldPipelineHandle GeometryRecord::pipeline() const noexcept { return pipeline_; }
 WorldDrawKind GeometryRecord::draw_kind() const noexcept { return draw_kind_; }

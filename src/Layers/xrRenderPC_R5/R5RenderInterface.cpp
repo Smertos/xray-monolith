@@ -13,6 +13,7 @@
 #include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
@@ -28,6 +29,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 
 extern float psHUD_FOV;
@@ -71,6 +73,34 @@ using xray::render::r5::validate_world_submission;
 using xray::render::r5::vertex_position_texcoord_layout;
 
 constexpr std::size_t world_queue_capacity = 65536;
+constexpr float r4_default_visibility_lod = 0.75f;
+constexpr float r4_default_ssa_discard = 3.5f;
+constexpr float r4_default_ssa_lod_b = 48.f;
+constexpr float r4_default_bone_calculation_ssa = 0.006f;
+
+struct R5LevelPortalDisk
+{
+    u16 sector_front;
+    u16 sector_back;
+    svector<Fvector, 6> vertices;
+};
+
+struct R5LevelPortal
+{
+    u16 sector_front = 0;
+    u16 sector_back = 0;
+    svector<Fvector, 6> vertices;
+    Fplane plane;
+    Fsphere sphere;
+    bool dual_render = false;
+};
+
+struct R5LevelSector final : IRender_Sector
+{
+    u32 id = 0;
+    R5RenderVisual* root = nullptr;
+    std::vector<u16> portals;
+};
 
 bool finite_matrix(const Fmatrix& matrix) noexcept
 {
@@ -208,6 +238,57 @@ Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
             result.m[row][column] = matrix.elements[row * 4 + column];
     }
     return result;
+}
+
+struct R4GeometryOptimizationTier
+{
+    float maximum_volume;
+    float maximum_distance;
+};
+
+// R4 defaults r__optimize_static_geom and r__optimize_dynamic_geom to level 2.
+// Preserve those established cutoffs until R5 exposes the matching console controls.
+constexpr std::array<R4GeometryOptimizationTier, 5> r4_default_static_optimization = {{
+    { 25.f, 50.f },
+    { 200.f, 150.f },
+    { 1000.f, 200.f },
+    { 2500.f, 300.f },
+    { 7000.f, 400.f },
+}};
+constexpr std::array<R4GeometryOptimizationTier, 3> r4_default_dynamic_optimization = {{
+    { 1.f, 40.f },
+    { 4.f, 100.f },
+    { 4000.f, 200.f },
+}};
+
+bool r4_default_geometry_is_valuable(const vis_data& visibility, u32 visual_type,
+    const Matrix4x4& model, bool is_static) noexcept
+{
+    if (is_static &&
+        (visual_type == MT_LOD || visual_type == MT_TREE_PM || visual_type == MT_TREE_ST))
+    {
+        return true;
+    }
+
+    Fvector center = visibility.sphere.P;
+    if (!is_static)
+        restore_matrix(model).transform_tiny(center, visibility.sphere.P);
+
+    const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
+    const float adjusted_distance = Device.vCameraPosition.distance_to(center) * (fov / 67.f);
+    const float sphere_volume = visibility.sphere.volume();
+    const auto rejected_by = [sphere_volume, adjusted_distance](const auto& tiers) {
+        return std::any_of(tiers.begin(), tiers.end(),
+            [sphere_volume, adjusted_distance](const R4GeometryOptimizationTier& tier) {
+                return sphere_volume < tier.maximum_volume &&
+                    adjusted_distance > tier.maximum_distance;
+            });
+    };
+    if (is_static)
+    {
+        return !rejected_by(r4_default_static_optimization);
+    }
+    return !rejected_by(r4_default_dynamic_optimization);
 }
 
 Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
@@ -1042,6 +1123,15 @@ struct R5RenderInterface::Impl
     std::vector<std::pair<shared_str, shared_str>> level_materials;
     std::vector<R5RenderVisual*> level_visuals;
     std::vector<R5RenderVisual*> level_roots;
+    std::vector<std::unique_ptr<R5LevelSector>> level_sectors;
+    std::vector<R5LevelPortal> level_portals;
+    std::unique_ptr<CDB::MODEL> level_portal_model;
+    CDB::COLLIDER sector_collider;
+    R5LevelSector* active_sector = nullptr;
+    bool static_collection_active = false;
+    const CFrustum* static_frustum = nullptr;
+    u32 static_frustum_mask = 0;
+    std::unordered_set<const R5RenderVisual*> static_collected;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
     std::size_t model_create_requests = 0;
     std::size_t model_cache_hits = 0;
@@ -1058,6 +1148,7 @@ struct R5RenderInterface::Impl
     bool world_collection_failed = false;
     bool calculate_active = false;
     bool hud_collection_active = false;
+    bool dynamic_force_exact_bones = true;
     GeometryOwnerToken owner_token;
     R5RenderVisual* bootstrap_visual = nullptr;
     R5RenderVisual* bootstrap_visual_secondary = nullptr;
@@ -1191,6 +1282,7 @@ void R5RenderInterface::destroy()
     m_impl->world_collection_failed = false;
     m_impl->calculate_active = false;
     m_impl->hud_collection_active = false;
+    m_impl->dynamic_force_exact_bones = true;
     m_impl->hud = FALSE;
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
@@ -1646,12 +1738,152 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    if (m_impl->level_roots.empty())
+
+    bool sectors_valid = true;
+    try
+    {
+        const u32 portal_bytes = level->find_chunk(fsL_PORTALS);
+        sectors_valid = portal_bytes % sizeof(R5LevelPortalDisk) == 0;
+        if (sectors_valid)
+        {
+            const std::size_t portal_count = portal_bytes / sizeof(R5LevelPortalDisk);
+            m_impl->level_portals.resize(portal_count);
+            for (std::size_t index = 0; index < portal_count; ++index)
+            {
+                R5LevelPortalDisk source = {};
+                level->r(&source, sizeof(source));
+                R5LevelPortal& portal = m_impl->level_portals[index];
+                portal.sector_front = source.sector_front;
+                portal.sector_back = source.sector_back;
+                portal.vertices = source.vertices;
+                sectors_valid = source.vertices.size() >= 3 && source.vertices.size() <= 6;
+                if (!sectors_valid)
+                    break;
+
+                Fbox bounds;
+                bounds.invalidate();
+                for (const Fvector& vertex : portal.vertices)
+                    bounds.modify(vertex);
+                bounds.getsphere(portal.sphere.P, portal.sphere.R);
+
+                Fvector normal;
+                normal.set(0.f, 0.f, 0.f);
+                u32 normal_count = 0;
+                for (u32 vertex = 2; vertex < portal.vertices.size(); ++vertex)
+                {
+                    Fvector triangle_normal;
+                    triangle_normal.mknormal_non_normalized(
+                        portal.vertices[0], portal.vertices[vertex - 1], portal.vertices[vertex]);
+                    const float magnitude = triangle_normal.magnitude();
+                    if (magnitude <= EPS_S)
+                        continue;
+                    normal.add(triangle_normal.div(magnitude));
+                    ++normal_count;
+                }
+                sectors_valid = normal_count != 0;
+                if (!sectors_valid)
+                    break;
+                normal.div(static_cast<float>(normal_count));
+                portal.plane.build(portal.vertices[0], normal);
+            }
+        }
+
+        IReader* sectors = sectors_valid ? level->open_chunk(fsL_SECTORS) : nullptr;
+        sectors_valid = sectors != nullptr;
+        if (sectors)
+        {
+            for (u32 index = 0;; ++index)
+            {
+                IReader* sector_reader = sectors->open_chunk(index);
+                if (!sector_reader)
+                    break;
+                auto sector = std::make_unique<R5LevelSector>();
+                sector->id = index;
+                const u32 root_bytes = sector_reader->find_chunk(fsP_Root);
+                sectors_valid = root_bytes == sizeof(u32);
+                if (sectors_valid)
+                {
+                    const u32 root_id = sector_reader->r_u32();
+                    sectors_valid = root_id < m_impl->level_visuals.size();
+                    if (sectors_valid)
+                        sector->root = m_impl->level_visuals[root_id];
+                }
+                const u32 portal_id_bytes = sectors_valid ? sector_reader->find_chunk(fsP_Portals) : 0;
+                sectors_valid = sectors_valid && (portal_id_bytes & 1u) == 0;
+                if (sectors_valid)
+                {
+                    sector->portals.resize(portal_id_bytes / sizeof(u16));
+                    for (u16& portal_id : sector->portals)
+                    {
+                        portal_id = sector_reader->r_u16();
+                        if (portal_id >= m_impl->level_portals.size())
+                        {
+                            sectors_valid = false;
+                            break;
+                        }
+                    }
+                }
+                sector_reader->close();
+                if (!sectors_valid)
+                    break;
+                m_impl->level_sectors.push_back(std::move(sector));
+            }
+            sectors->close();
+        }
+        sectors_valid = sectors_valid && !m_impl->level_sectors.empty();
+        for (const R5LevelPortal& portal : m_impl->level_portals)
+        {
+            if (portal.sector_front >= m_impl->level_sectors.size() ||
+                portal.sector_back >= m_impl->level_sectors.size())
+            {
+                sectors_valid = false;
+                break;
+            }
+        }
+        if (sectors_valid && !m_impl->level_portals.empty())
+        {
+            CDB::Collector collector;
+            for (u32 portal_id = 0; portal_id < m_impl->level_portals.size(); ++portal_id)
+            {
+                const R5LevelPortal& portal = m_impl->level_portals[portal_id];
+                for (u32 vertex = 2; vertex < portal.vertices.size(); ++vertex)
+                {
+                    collector.add_face_packed_D(portal.vertices[0], portal.vertices[vertex - 1],
+                        portal.vertices[vertex], portal_id);
+                }
+            }
+            if (collector.getTS() < 2)
+            {
+                Fvector first;
+                Fvector second;
+                Fvector third;
+                first.set(-20000.f, -20000.f, -20000.f);
+                second.set(-20001.f, -20001.f, -20001.f);
+                third.set(-20002.f, -20002.f, -20002.f);
+                collector.add_face_packed_D(first, second, third, 0);
+            }
+            m_impl->level_portal_model = std::make_unique<CDB::MODEL>();
+            m_impl->level_portal_model->build(collector.getV(), static_cast<int>(collector.getVS()),
+                collector.getT(), static_cast<int>(collector.getTS()));
+        }
+    }
+    catch (...)
+    {
+        sectors_valid = false;
+    }
+
+    if (m_impl->level_roots.empty() || !sectors_valid)
+    {
+        Msg("! R5 level load: sector/portal parse failed sectors=%zu portals=%zu",
+            m_impl->level_sectors.size(), m_impl->level_portals.size());
+        FlushLog();
         level_Unload();
+    }
     else
     {
-        Msg("* R5 level load: success visuals=%zu roots=%zu meshes=%zu",
+        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu portals=%zu meshes=%zu",
             m_impl->level_visuals.size(), m_impl->level_roots.size(),
+            m_impl->level_sectors.size(), m_impl->level_portals.size(),
             m_impl->level_mesh_cache.size());
         FlushLog();
         // Every level visual now owns a slice of an uploaded cached mesh. The
@@ -1664,6 +1896,13 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->active_sector = nullptr;
+    m_impl->static_collection_active = false;
+    m_impl->static_frustum = nullptr;
+    m_impl->static_collected.clear();
+    m_impl->level_sectors.clear();
+    m_impl->level_portals.clear();
+    m_impl->level_portal_model.reset();
     m_impl->level_roots.clear();
     const auto visuals = m_impl->level_visuals;
     m_impl->level_visuals.clear();
@@ -1729,17 +1968,83 @@ LPCSTR R5RenderInterface::getShaderPath()
     return nullptr;
 }
 
-IRender_Sector* R5RenderInterface::getSector(int)
+IRender_Sector* R5RenderInterface::getSector(int id)
 {
-    return nullptr;
+    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_sectors.size() ?
+        m_impl->level_sectors[static_cast<std::size_t>(id)].get() : nullptr;
 }
 IRenderVisual* R5RenderInterface::getVisual(int id)
 {
     return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_visuals.size() ?
         m_impl->level_visuals[static_cast<std::size_t>(id)] : nullptr;
 }
-IRender_Sector* R5RenderInterface::detectSector(const Fvector&)
+IRender_Sector* R5RenderInterface::detectSector(const Fvector& position)
 {
+    if (!g_pGameLevel || m_impl->level_sectors.empty())
+        return nullptr;
+
+    CDB::MODEL* model = g_pGameLevel->ObjectSpace.GetStaticModel();
+    CDB::TRI* triangles = g_pGameLevel->ObjectSpace.GetStaticTris();
+    if (!model || !triangles || model->get_tris_count() <= 0)
+        return nullptr;
+
+    const auto detect_in_direction = [&](const Fvector& direction) -> R5LevelSector* {
+        int portal_triangle = -1;
+        float portal_range = 500.f;
+        if (m_impl->level_portal_model)
+        {
+            m_impl->sector_collider.ray_options(CDB::OPT_ONLYNEAREST);
+            m_impl->sector_collider.ray_query(
+                m_impl->level_portal_model.get(), position, direction, portal_range);
+            if (m_impl->sector_collider.r_count() != 0)
+            {
+                const CDB::RESULT& result = *m_impl->sector_collider.r_begin();
+                portal_triangle = result.id;
+                portal_range = result.range;
+            }
+        }
+
+        int geometry_triangle = -1;
+        float geometry_range = portal_range;
+        m_impl->sector_collider.ray_options(CDB::OPT_ONLYNEAREST);
+        m_impl->sector_collider.ray_query(model, position, direction, geometry_range);
+        if (m_impl->sector_collider.r_count() != 0)
+        {
+            const CDB::RESULT& result = *m_impl->sector_collider.r_begin();
+            geometry_triangle = result.id;
+            geometry_range = result.range;
+        }
+
+        const bool use_portal = portal_triangle >= 0 &&
+            (geometry_triangle < 0 || portal_range <= geometry_range + EPS);
+        if (use_portal)
+        {
+            const CDB::TRI* portal_triangles = m_impl->level_portal_model->get_tris();
+            if (!portal_triangles || portal_triangle >= m_impl->level_portal_model->get_tris_count())
+                return nullptr;
+            const u32 portal_id = portal_triangles[portal_triangle].dummy;
+            if (portal_id >= m_impl->level_portals.size())
+                return nullptr;
+            const R5LevelPortal& portal = m_impl->level_portals[portal_id];
+            const u32 sector_id = portal.plane.classify(position) > 0.f ?
+                portal.sector_front : portal.sector_back;
+            return sector_id < m_impl->level_sectors.size() ?
+                m_impl->level_sectors[sector_id].get() : nullptr;
+        }
+        if (geometry_triangle < 0 || geometry_triangle >= model->get_tris_count())
+            return nullptr;
+        const u32 sector_id = triangles[geometry_triangle].sector;
+        return sector_id < m_impl->level_sectors.size() ?
+            m_impl->level_sectors[sector_id].get() : nullptr;
+    };
+
+    for (float direction_y : { -1.f, 1.f })
+    {
+        Fvector direction;
+        direction.set(0.f, direction_y, 0.f);
+        if (R5LevelSector* sector = detect_in_direction(direction))
+            return sector;
+    }
     return nullptr;
 }
 
@@ -1780,16 +2085,8 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
         return;
     }
 
-    R5RenderVisual* owned_visual = nullptr;
-    for (const auto& candidate : m_impl->visuals)
-    {
-        if (static_cast<IRenderVisual*>(candidate.get()) == visual)
-        {
-            owned_visual = candidate.get();
-            break;
-        }
-    }
-    if (!owned_visual)
+    R5RenderVisual* owned_visual = dynamic_cast<R5RenderVisual*>(visual);
+    if (!owned_visual || !owned_visual->belongs_to(*this, m_impl->owner_token))
     {
         m_impl->world_collection_failed = true;
         return;
@@ -2879,22 +3176,133 @@ void R5RenderInterface::Calculate()
     full_transform.mul(m_impl->projection, m_impl->view);
     CFrustum world_frustum;
     world_frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-    for (R5RenderVisual* root : m_impl->level_roots)
+    const float visibility_fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ?
+        Device.fFOV : 83.f;
+    const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
+        static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
+        _sqr(90.f / visibility_fov) * (EPS_S + r4_default_visibility_lod);
+    const float portal_ssa_discard = _sqr(r4_default_ssa_discard) / visibility_screen;
+    const float portal_ssa_lod_b = _sqr(r4_default_ssa_lod_b / 3.f) / visibility_screen;
+
+    if (R5LevelSector* detected = static_cast<R5LevelSector*>(detectSector(Device.vCameraPosition)))
+        m_impl->active_sector = detected;
+    for (R5LevelPortal& portal : m_impl->level_portals)
+        portal.dual_render = false;
+    if (m_impl->level_portal_model)
     {
-        if (!root)
+        Fvector portal_probe_radius;
+        const float portal_probe_extent = R_VIEWPORT_NEAR + EPS_L;
+        portal_probe_radius.set(portal_probe_extent, portal_probe_extent, portal_probe_extent);
+        m_impl->sector_collider.box_options(CDB::OPT_FULL_TEST);
+        m_impl->sector_collider.box_query(
+            m_impl->level_portal_model.get(), Device.vCameraPosition, portal_probe_radius);
+        const CDB::TRI* portal_triangles = m_impl->level_portal_model->get_tris();
+        const int result_count = m_impl->sector_collider.r_count();
+        CDB::RESULT* results = result_count != 0 ? m_impl->sector_collider.r_begin() : nullptr;
+        for (int result_index = 0; result_index < result_count; ++result_index)
+        {
+            const CDB::RESULT* result = results + result_index;
+            if (result->id < 0 || result->id >= m_impl->level_portal_model->get_tris_count())
+                continue;
+            const u32 portal_id = portal_triangles[result->id].dummy;
+            if (portal_id < m_impl->level_portals.size())
+                m_impl->level_portals[portal_id].dual_render = true;
+        }
+    }
+
+    struct VisibleSector
+    {
+        R5LevelSector* sector = nullptr;
+        CFrustum frustum;
+    };
+    std::vector<VisibleSector> visible_sectors;
+    if (m_impl->active_sector)
+    {
+        std::vector<bool> traversed_portals(m_impl->level_portals.size(), false);
+        const u32 start_sector = m_impl->active_sector->id;
+        std::function<void(u32, CFrustum, u32)> traverse_sector =
+            [&](u32 sector_id, CFrustum frustum, u32 depth) {
+                if (sector_id >= m_impl->level_sectors.size() ||
+                    depth > m_impl->level_portals.size())
+                {
+                    return;
+                }
+                R5LevelSector* sector = m_impl->level_sectors[sector_id].get();
+                visible_sectors.push_back({ sector, frustum });
+                for (u16 portal_id : sector->portals)
+                {
+                    if (portal_id >= m_impl->level_portals.size() || traversed_portals[portal_id])
+                        continue;
+                    R5LevelPortal& portal = m_impl->level_portals[portal_id];
+                    const float camera_side = portal.plane.classify(Device.vCameraPosition);
+                    u32 next_sector = sector_id;
+                    if (portal.dual_render)
+                    {
+                        next_sector = portal.sector_front == sector_id ?
+                            portal.sector_back : portal.sector_front;
+                    }
+                    else
+                    {
+                        next_sector = camera_side > 0.f ? portal.sector_back : portal.sector_front;
+                    }
+                    if (next_sector == sector_id ||
+                        (!portal.dual_render && next_sector == start_sector) ||
+                        !frustum.testSphere_dirty(portal.sphere.P, portal.sphere.R))
+                    {
+                        continue;
+                    }
+
+                    Fvector direction_to_portal;
+                    direction_to_portal.sub(portal.sphere.P, Device.vCameraPosition);
+                    const float distance_squared = direction_to_portal.square_magnitude();
+                    if (distance_squared > EPS_S)
+                    {
+                        const float inverse_distance = 1.f / _sqrt(distance_squared);
+                        direction_to_portal.mul(inverse_distance);
+                        const float portal_ssa = portal.sphere.R * portal.sphere.R /
+                            distance_squared * _abs(portal.plane.n.dotproduct(direction_to_portal));
+                        if (portal_ssa < portal_ssa_discard || portal_ssa < portal_ssa_lod_b)
+                            continue;
+                    }
+
+                    sPoly source;
+                    sPoly destination;
+                    source.assign(portal.vertices.begin(), portal.vertices.size());
+                    sPoly* clipped = frustum.ClipPoly(source, destination);
+                    if (!clipped)
+                        continue;
+
+                    CFrustum portal_frustum;
+                    portal_frustum.CreateFromPortal(
+                        clipped, portal.plane.n, Device.vCameraPosition, full_transform);
+                    traversed_portals[portal_id] = true;
+                    traverse_sector(next_sector, portal_frustum, depth + 1);
+                }
+            };
+        traverse_sector(start_sector, world_frustum, 0);
+    }
+
+    for (VisibleSector& visible : visible_sectors)
+    {
+        if (!visible.sector || !visible.sector->root)
         {
             fail_world_collection();
             break;
         }
-        vis_data& visibility = root->getVisData();
-        if (!world_frustum.testSphere_dirty(visibility.sphere.P, visibility.sphere.R))
-            continue;
-        if (!collect_visual_tree(*root, identity, RenderDomain::World, 0))
+        m_impl->static_collection_active = true;
+        m_impl->static_frustum = &visible.frustum;
+        m_impl->static_frustum_mask = visible.frustum.getMask();
+        if (!collect_visual_tree(*visible.sector->root, identity, RenderDomain::World, 0))
         {
             fail_world_collection();
             break;
         }
     }
+    m_impl->static_collection_active = false;
+    m_impl->static_frustum = nullptr;
+    std::unordered_set<IRender_Sector*> visible_sector_set;
+    for (const VisibleSector& visible : visible_sectors)
+        visible_sector_set.insert(visible.sector);
 
     if (!m_impl->world_collection_failed && g_SpatialSpace)
     {
@@ -2910,10 +3318,21 @@ void R5RenderInterface::Calculate()
             if (!spatial || spatial == previous)
                 continue;
             previous = spatial;
+            spatial->spatial_updatesector();
+            if (!spatial->spatial.sector ||
+                visible_sector_set.find(spatial->spatial.sector) == visible_sector_set.end())
+            {
+                continue;
+            }
             IRenderable* renderable = spatial->dcast_Renderable();
             if (!renderable)
                 continue;
+            const bool previous_force_exact_bones = m_impl->dynamic_force_exact_bones;
+            m_impl->dynamic_force_exact_bones = !spatial->canOptimizeCalculateBones() ||
+                Device.CalcSSADynamic(spatial->spatial.sphere.P, spatial->spatial.sphere.R) >=
+                    r4_default_bone_calculation_ssa;
             renderable->renderable_Render();
+            m_impl->dynamic_force_exact_bones = previous_force_exact_bones;
             if (m_impl->world_collection_failed || !m_impl->device.recording_active())
                 break;
         }
@@ -3415,11 +3834,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     {
         if (entry.record)
             continue;
+        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->materials.data());
         try
         {
             entry.record = std::shared_ptr<const SampledOpaqueMaterialRecord>(
                 new SampledOpaqueMaterialRecord(
-                    m_impl->owner_token, handle, texture, lightmap, pipeline, image));
+                    m_impl->owner_token, registry_index, handle, texture, lightmap, pipeline, image));
             entry.texture_index = texture_index;
             ++m_impl->world_textures[texture_index].material_count;
             if (valid_handle_value(lightmap))
@@ -3510,10 +3930,11 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
     {
         if (entry.record)
             continue;
+        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->geometries.data());
         try
         {
             entry.record = std::shared_ptr<const GeometryRecord>(
-                new GeometryRecord(m_impl->owner_token, mesh, pipeline, slice, bounds));
+                new GeometryRecord(m_impl->owner_token, registry_index, mesh, pipeline, slice, bounds));
             entry.mesh_index = mesh_index;
             ++m_impl->meshes[mesh_index].geometry_count;
             return entry.record;
@@ -3577,10 +3998,12 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_g
     {
         if (entry.record)
             continue;
+        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->geometries.data());
         try
         {
             entry.record = std::shared_ptr<const GeometryRecord>(
-                new GeometryRecord(m_impl->owner_token, mesh, std::move(material), slice, bounds));
+                new GeometryRecord(
+                    m_impl->owner_token, registry_index, mesh, std::move(material), slice, bounds));
             entry.mesh_index = mesh_index;
             entry.material_index = material_index;
             ++m_impl->meshes[mesh_index].geometry_count;
@@ -3908,6 +4331,10 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->world_queue_size = 0;
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
+    m_impl->dynamic_force_exact_bones = true;
+    m_impl->static_collection_active = false;
+    m_impl->static_frustum = nullptr;
+    m_impl->static_collected.clear();
     m_impl->hud = FALSE;
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
@@ -3920,15 +4347,44 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
 {
     if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
         return false;
+    if (domain == RenderDomain::World &&
+        !visual.flags.is(IRenderVisualFlags::eIgnoreOptimization) &&
+        !r4_default_geometry_is_valuable(visual.getVisData(), visual.visual_type(), model,
+            m_impl->static_collection_active))
+    {
+        return true;
+    }
+    EFC_Visible frustum_visibility = fcvFully;
+    u32 child_frustum_mask = m_impl->static_frustum_mask;
+    if (domain == RenderDomain::World && m_impl->static_collection_active && m_impl->static_frustum)
+    {
+        vis_data& visibility = visual.getVisData();
+        frustum_visibility = m_impl->static_frustum->testSAABB(
+            visibility.sphere.P, visibility.sphere.R, visibility.box.data(), child_frustum_mask);
+        if (frustum_visibility == fcvNone)
+            return true;
+    }
     if (visual.visual_type() == MT_HIERRARHY)
     {
         if (visual.children_.empty())
             return false;
+        const CFrustum* parent_frustum = m_impl->static_frustum;
+        const u32 parent_frustum_mask = m_impl->static_frustum_mask;
+        if (frustum_visibility == fcvFully)
+            m_impl->static_frustum = nullptr;
+        else
+            m_impl->static_frustum_mask = child_frustum_mask;
         for (R5RenderVisual* child : visual.children_)
         {
             if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
+            {
+                m_impl->static_frustum = parent_frustum;
+                m_impl->static_frustum_mask = parent_frustum_mask;
                 return false;
+            }
         }
+        m_impl->static_frustum = parent_frustum;
+        m_impl->static_frustum_mask = parent_frustum_mask;
         return true;
     }
     if (is_skeletal_visual_type(visual.visual_type()))
@@ -3939,6 +4395,11 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
         visual.visual_type() != MT_TREE_ST && visual.visual_type() != MT_TREE_PM)
     {
         return false;
+    }
+    if (domain == RenderDomain::World && m_impl->static_collection_active &&
+        !m_impl->static_collected.insert(&visual).second)
+    {
+        return true;
     }
     const std::size_t before = m_impl->world_queue_size;
     if (!collect_world_submission(visual, model))
@@ -3963,7 +4424,7 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
     R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
     if (!skeleton || !skeleton->has_skeleton())
         return false;
-    skeleton->CalculateBones(TRUE);
+    skeleton->CalculateBones(m_impl->dynamic_force_exact_bones ? TRUE : FALSE);
 
     const auto submit_geometry = [&](const R5SkeletalVisual& source_visual) {
         for (const auto& source : source_visual.source_geometry())
@@ -3978,7 +4439,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
             indices.swap(scratch.indices);
             vertices.clear();
             indices.clear();
-            if (!skeleton->skin_geometry(source, vertices, indices) ||
+            const bool skinned = skeleton->skin_geometry(source, vertices, indices);
+            if (!skinned ||
                 vertices.empty() || indices.empty())
             {
                 return false;
@@ -3988,7 +4450,16 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
                 source_visual.shader_identity_.c_str() : source.shader.c_str();
             LPCSTR effective_texture = source_visual.texture_override_ ?
                 source_visual.texture_identity_.c_str() : source.texture.c_str();
-            auto material = acquire_world_material(effective_shader, effective_texture);
+            const bool cacheable = !source_visual.shader_override_ &&
+                !source_visual.texture_override_;
+            auto material = cacheable ? source.cached_material :
+                std::shared_ptr<const SampledOpaqueMaterialRecord>{};
+            if (!material)
+            {
+                material = acquire_world_material(effective_shader, effective_texture);
+                if (cacheable && material)
+                    source.cached_material = material;
+            }
             if (material)
             {
                 if (!collect_dynamic_world_submission(
@@ -4093,8 +4564,9 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         m_impl->world_collection_failed = true;
         return false;
     }
-    const std::size_t material_index = m_impl->material_entry_index(material.get());
+    const std::size_t material_index = material->registry_index();
     if (material_index >= m_impl->materials.size() ||
+        m_impl->materials[material_index].record.get() != material.get() ||
         m_impl->materials[material_index].release_requested ||
         material->owner() != m_impl->owner_token)
     {
@@ -4146,14 +4618,19 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
         return false;
     };
     if (m_impl->world_queue_size >= m_impl->world_queue.size() ||
-        !m_impl->owns_visual_address(&visual) ||
         !visual.belongs_to(*this, m_impl->owner_token))
     {
         return fail_collection();
     }
 
     const auto& geometry = visual.geometry();
-    Impl::GeometryEntry* entry = geometry ? m_impl->geometry_entry(geometry.get()) : nullptr;
+    Impl::GeometryEntry* entry = nullptr;
+    if (geometry && geometry->registry_index() < m_impl->geometries.size())
+    {
+        Impl::GeometryEntry& candidate = m_impl->geometries[geometry->registry_index()];
+        if (candidate.record.get() == geometry.get())
+            entry = &candidate;
+    }
     if (!entry || entry->pending_release || entry->mesh_index >= m_impl->meshes.size() ||
         m_impl->meshes[entry->mesh_index].handle != geometry->mesh() ||
         m_impl->meshes[entry->mesh_index].release_requested)
@@ -4163,7 +4640,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     if (geometry->draw_kind() == WorldDrawKind::SampledOpaque)
     {
         const auto& material = geometry->material();
-        const std::size_t material_index = material ? m_impl->material_entry_index(material.get()) : m_impl->materials.size();
+        const std::size_t material_index = material ? material->registry_index() : m_impl->materials.size();
         if (material_index >= m_impl->materials.size() ||
             m_impl->materials[material_index].record.get() != material.get() ||
             material->owner() != m_impl->owner_token ||

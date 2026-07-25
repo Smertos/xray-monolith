@@ -52,6 +52,8 @@ struct SkeletalSourceGeometryRecord
     shared_str shader;
     shared_str texture;
     SkeletalSourceGeometry geometry;
+    std::vector<std::uint32_t> indices32;
+    mutable std::shared_ptr<const SampledOpaqueMaterialRecord> cached_material;
 };
 } // namespace xray::render::r5
 
@@ -223,7 +225,9 @@ private:
     u64 visible_bones_ = 0;
     u16 root_bone_ = BI_NONE;
     u32 last_update_time_ = 0;
+    u32 last_bone_calculation_time_ = u32(-1);
     bool bones_valid_ = false;
+    bool bones_dirty_ = true;
     bool calculating_ = false;
     bool has_skeleton_ = false;
     shared_str model_name_;
