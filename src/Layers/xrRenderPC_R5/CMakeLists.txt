@@ -106,6 +106,8 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
             xrRenderPC_R5Core
             xrCore
             xrSdlPlatformRuntime
+        PRIVATE
+            xrImageCodec
     )
     target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
 endif()

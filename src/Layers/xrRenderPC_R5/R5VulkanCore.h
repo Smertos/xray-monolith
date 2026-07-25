@@ -41,6 +41,14 @@ struct PixelExtent { std::uint32_t width = 0; std::uint32_t height = 0; };
 struct FrameWindowState { PixelExtent pixel_extent; bool minimized = false; };
 enum class Status : std::uint8_t { Success, Skipped, SwapchainRecreated, Fatal };
 constexpr bool is_fatal(Status status) noexcept { return status == Status::Fatal; }
+enum class ScreenshotPixelFormat : std::uint8_t { Rgba8, Bgra8 };
+enum class ScreenshotReadbackResult : std::uint8_t { None, Captured, Failed };
+struct ScreenshotImage
+{
+    PixelExtent extent;
+    ScreenshotPixelFormat format = ScreenshotPixelFormat::Rgba8;
+    std::vector<std::uint8_t> pixels;
+};
 
 namespace detail
 {
@@ -150,6 +158,8 @@ public:
         TextureHandle& texture) const noexcept;
     UiPipelineHandle bootstrap_ui_pipeline(UiTopology topology) const noexcept;
     bool record_ui_draw(const UiDraw& draw) noexcept;
+    bool request_screenshot() noexcept;
+    ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
     void shutdown() noexcept;
 
     PixelExtent extent() const noexcept;
@@ -261,6 +271,7 @@ private:
     void invalidate_world_pipelines() noexcept;
     void destroy_ui_pipelines() noexcept;
     void destroy_swapchain() noexcept;
+    void fail_screenshot(const char* reason, VkResult result = VK_SUCCESS) noexcept;
 
     VulkanSurfaceProvider& surface_provider_;
     DiagnosticCallback diagnostic_callback_ = nullptr;
@@ -305,6 +316,7 @@ private:
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat swapchain_format_ = VK_FORMAT_UNDEFINED;
     VkExtent2D swapchain_extent_ = {};
+    bool swapchain_transfer_source_ = false;
     PixelExtent observed_extent_ = {};
     std::vector<VkImage> images_;
     std::vector<VkImageView> image_views_;
@@ -347,5 +359,8 @@ private:
     bool fatal_ = false;
     bool sampled_image_allocation_exhausted_ = false;
     bool shutdown_failed_ = false;
+    bool screenshot_requested_ = false;
+    ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
+    ScreenshotImage screenshot_image_;
 };
 } // namespace xray::render::r5

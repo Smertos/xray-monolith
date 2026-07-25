@@ -106,6 +106,7 @@ public:
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;
     u32 render_target_height() const noexcept;
+    bool queue_screenshot(LPCSTR filename) noexcept;
 
 private:
     struct Impl;

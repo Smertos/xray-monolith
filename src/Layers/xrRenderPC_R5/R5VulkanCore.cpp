@@ -1219,6 +1219,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     const VkSurfaceFormatKHR format = detail::choose_surface_format(formats);
     const VkPresentModeKHR present_mode = detail::choose_present_mode(modes);
     const std::uint32_t image_count = detail::choose_image_count(capabilities);
+    const bool transfer_source_supported =
+        (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
 
     VkFormat depth_format = VK_FORMAT_UNDEFINED;
     constexpr std::array<VkFormat, 3> depth_candidates = {
@@ -1271,7 +1273,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     create_info.imageColorSpace = format.colorSpace;
     create_info.imageExtent = extent;
     create_info.imageArrayLayers = 1;
-    create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        (transfer_source_supported ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     create_info.imageSharingMode = graphics_family_ == present_family_ ?
         VK_SHARING_MODE_EXCLUSIVE : VK_SHARING_MODE_CONCURRENT;
     create_info.queueFamilyIndexCount = graphics_family_ == present_family_ ? 0u : 2u;
@@ -2172,6 +2175,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     new_swapchain = VK_NULL_HANDLE;
     swapchain_format_ = format.format;
     swapchain_extent_ = extent;
+    swapchain_transfer_source_ = transfer_source_supported;
     observed_extent_ = state.pixel_extent;
     images_ = std::move(new_images);
     image_views_ = std::move(new_image_views);
@@ -2260,9 +2264,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     present_fence_pending_ = std::move(new_present_fence_pending);
 
     emit(DiagnosticSeverity::Info, recreation ? "recreate_swapchain" : "create_swapchain", VK_SUCCESS,
-        "Swapchain %ux%u, color format %d, depth format %d, images %u, present mode %d",
+        "Swapchain %ux%u, color format %d, depth format %d, images %u, present mode %d, screenshots %s",
         extent.width, extent.height, static_cast<int>(swapchain_format_), static_cast<int>(depth_format_),
-        static_cast<unsigned>(images_.size()), static_cast<int>(present_mode));
+        static_cast<unsigned>(images_.size()), static_cast<int>(present_mode),
+        swapchain_transfer_source_ ? "supported" : "unsupported");
     return Status::Success;
 }
 
@@ -2343,6 +2348,8 @@ Status VulkanCore::recreate_swapchain_impl(const FrameWindowState& state)
             "Cannot recreate a swapchain while a frame is acquired");
     if (detail::surface_suspended(state))
         return Status::Skipped;
+    if (screenshot_requested_)
+        fail_screenshot("swapchain was recreated before screenshot capture");
     const VkResult idle_result = vkDeviceWaitIdle(device_);
     if (idle_result != VK_SUCCESS)
     {
@@ -3967,10 +3974,155 @@ Status VulkanCore::end_frame_impl()
     FrameSync& frame = frames_[frame_index_];
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdEndRenderPass(command);
+
+    VkBuffer screenshot_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;
+    VkMemoryPropertyFlags screenshot_memory_properties = 0;
+    VkDeviceSize screenshot_allocation_size = 0;
+    std::size_t screenshot_byte_size = 0;
+    ScreenshotPixelFormat screenshot_pixel_format = ScreenshotPixelFormat::Rgba8;
+    bool screenshot_copy_recorded = false;
+    const auto destroy_screenshot_staging = [&]() noexcept
+    {
+        if (screenshot_buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, screenshot_buffer, nullptr);
+        if (screenshot_memory != VK_NULL_HANDLE)
+            vkFreeMemory(device_, screenshot_memory, nullptr);
+        screenshot_buffer = VK_NULL_HANDLE;
+        screenshot_memory = VK_NULL_HANDLE;
+    };
+
+    if (screenshot_requested_)
+    {
+        bool supported_format = true;
+        switch (swapchain_format_)
+        {
+        case VK_FORMAT_R8G8B8A8_UNORM:
+        case VK_FORMAT_R8G8B8A8_SRGB:
+            screenshot_pixel_format = ScreenshotPixelFormat::Rgba8;
+            break;
+        case VK_FORMAT_B8G8R8A8_UNORM:
+        case VK_FORMAT_B8G8R8A8_SRGB:
+            screenshot_pixel_format = ScreenshotPixelFormat::Bgra8;
+            break;
+        default:
+            supported_format = false;
+            break;
+        }
+
+        constexpr std::size_t ImageCodecMaxPixelCount = 64u * 1024u * 1024u;
+        const std::size_t width = swapchain_extent_.width;
+        const std::size_t height = swapchain_extent_.height;
+        if (!swapchain_transfer_source_)
+            fail_screenshot("swapchain images do not support transfer-source readback");
+        else if (!supported_format)
+            fail_screenshot("swapchain pixel format is unsupported for PNG screenshots");
+        else if (width == 0 || height == 0 || width > std::numeric_limits<std::size_t>::max() / height ||
+            width * height > ImageCodecMaxPixelCount ||
+            width * height > std::numeric_limits<std::size_t>::max() / 4)
+        {
+            fail_screenshot("swapchain dimensions are invalid for PNG screenshots");
+        }
+        else
+        {
+            screenshot_byte_size = width * height * 4;
+            VkBufferCreateInfo buffer_info = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+            buffer_info.size = static_cast<VkDeviceSize>(screenshot_byte_size);
+            buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            VkResult screenshot_result =
+                vkCreateBuffer(device_, &buffer_info, nullptr, &screenshot_buffer);
+            if (screenshot_result != VK_SUCCESS)
+            {
+                fail_screenshot("staging buffer creation failed", screenshot_result);
+            }
+            else
+            {
+                VkMemoryRequirements requirements = {};
+                vkGetBufferMemoryRequirements(device_, screenshot_buffer, &requirements);
+                std::uint32_t memory_type = 0;
+                if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type, screenshot_memory_properties))
+                {
+                    fail_screenshot("no host-visible staging memory is available");
+                    destroy_screenshot_staging();
+                }
+                else
+                {
+                    screenshot_allocation_size = requirements.size;
+                    VkMemoryAllocateInfo allocate_info = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+                    allocate_info.allocationSize = requirements.size;
+                    allocate_info.memoryTypeIndex = memory_type;
+                    screenshot_result =
+                        vkAllocateMemory(device_, &allocate_info, nullptr, &screenshot_memory);
+                    if (screenshot_result != VK_SUCCESS)
+                    {
+                        fail_screenshot("staging memory allocation failed", screenshot_result);
+                        destroy_screenshot_staging();
+                    }
+                    else
+                    {
+                        screenshot_result =
+                            vkBindBufferMemory(device_, screenshot_buffer, screenshot_memory, 0);
+                        if (screenshot_result != VK_SUCCESS)
+                        {
+                            fail_screenshot("staging buffer binding failed", screenshot_result);
+                            destroy_screenshot_staging();
+                        }
+                    }
+                }
+            }
+        }
+
+        if (screenshot_requested_ && screenshot_buffer != VK_NULL_HANDLE &&
+            screenshot_memory != VK_NULL_HANDLE)
+        {
+            VkImageMemoryBarrier to_transfer = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            to_transfer.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+            to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            to_transfer.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            to_transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            to_transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            to_transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            to_transfer.image = images_[image_index_];
+            to_transfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            to_transfer.subresourceRange.baseMipLevel = 0;
+            to_transfer.subresourceRange.levelCount = 1;
+            to_transfer.subresourceRange.baseArrayLayer = 0;
+            to_transfer.subresourceRange.layerCount = 1;
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_transfer);
+
+            VkBufferImageCopy copy = {};
+            copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            copy.imageSubresource.mipLevel = 0;
+            copy.imageSubresource.baseArrayLayer = 0;
+            copy.imageSubresource.layerCount = 1;
+            copy.imageExtent = { swapchain_extent_.width, swapchain_extent_.height, 1 };
+            vkCmdCopyImageToBuffer(command, images_[image_index_],
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, screenshot_buffer, 1, &copy);
+
+            VkImageMemoryBarrier to_present = to_transfer;
+            to_present.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            to_present.dstAccessMask = 0;
+            to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_present);
+            screenshot_copy_recorded = true;
+        }
+    }
+
     if (!check(vkEndCommandBuffer(command), "vkEndCommandBuffer"))
+    {
+        destroy_screenshot_staging();
         return Status::Fatal;
+    }
     if (validation_failed_.load(std::memory_order_relaxed))
+    {
+        destroy_screenshot_staging();
         return fail("end_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
+    }
 
     const VkSemaphore present_ready = render_finished_[image_index_];
     const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -3985,10 +4137,14 @@ Status VulkanCore::end_frame_impl()
 
     // Reset only after acquisition, image-fence waiting, and command recording have all succeeded.
     if (!check(vkResetFences(device_, 1, &frame.in_flight), "vkResetFences"))
+    {
+        destroy_screenshot_staging();
         return Status::Fatal;
+    }
     const VkResult submit_result = vkQueueSubmit(graphics_queue_, 1, &submit, frame.in_flight);
     if (submit_result != VK_SUCCESS)
     {
+        destroy_screenshot_staging();
         frame_acquired_ = false;
         forward_subpass_active_ = false;
         char message[96] = {};
@@ -3996,6 +4152,64 @@ Status VulkanCore::end_frame_impl()
         return fail("vkQueueSubmit", submit_result, message);
     }
     image_in_flight_[image_index_] = frame.in_flight;
+
+    if (screenshot_copy_recorded)
+    {
+        const VkResult wait_result = vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE,
+            std::numeric_limits<std::uint64_t>::max());
+        if (wait_result != VK_SUCCESS)
+        {
+            fail_screenshot("GPU wait failed during screenshot readback", wait_result);
+            return fail("vkWaitForFences(screenshot)", wait_result,
+                "GPU wait failed during synchronous screenshot readback");
+        }
+
+        void* mapped = nullptr;
+        VkResult screenshot_result = vkMapMemory(device_, screenshot_memory, 0,
+            screenshot_allocation_size, 0, &mapped);
+        if (screenshot_result != VK_SUCCESS || !mapped)
+        {
+            fail_screenshot("staging memory mapping failed", screenshot_result);
+        }
+        else
+        {
+            if (!(screenshot_memory_properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+            {
+                VkMappedMemoryRange range = { VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE };
+                range.memory = screenshot_memory;
+                range.offset = 0;
+                range.size = VK_WHOLE_SIZE;
+                screenshot_result = vkInvalidateMappedMemoryRanges(device_, 1, &range);
+            }
+
+            if (screenshot_result != VK_SUCCESS)
+            {
+                fail_screenshot("staging memory invalidation failed", screenshot_result);
+            }
+            else
+            {
+                try
+                {
+                    screenshot_image_.pixels.resize(screenshot_byte_size);
+                    std::memcpy(screenshot_image_.pixels.data(), mapped, screenshot_byte_size);
+                    screenshot_image_.extent = { swapchain_extent_.width, swapchain_extent_.height };
+                    screenshot_image_.format = screenshot_pixel_format;
+                    screenshot_requested_ = false;
+                    screenshot_result_ = ScreenshotReadbackResult::Captured;
+                    emit(DiagnosticSeverity::Info, "screenshot", VK_SUCCESS,
+                        "Captured %ux%u swapchain image", swapchain_extent_.width,
+                        swapchain_extent_.height);
+                }
+                catch (...)
+                {
+                    fail_screenshot("host allocation failed while copying screenshot pixels",
+                        VK_ERROR_OUT_OF_HOST_MEMORY);
+                }
+            }
+            vkUnmapMemory(device_, screenshot_memory);
+        }
+        destroy_screenshot_staging();
+    }
 
     const VkFence present_fence = present_fences_[image_index_];
     VkSwapchainPresentFenceInfoKHR present_fence_info = {
@@ -4058,6 +4272,63 @@ Status VulkanCore::abort_frame() noexcept
         return Status::Skipped;
     return fail("abort_frame", VK_ERROR_UNKNOWN,
         "R5 frame recording was aborted before submission");
+}
+
+bool VulkanCore::request_screenshot() noexcept
+{
+    if (!initialized_ || fatal_ || validation_failed_.load(std::memory_order_relaxed) ||
+        swapchain_ == VK_NULL_HANDLE)
+    {
+        emit(DiagnosticSeverity::Warning, "screenshot", VK_ERROR_INITIALIZATION_FAILED,
+            "Screenshot request rejected because the Vulkan swapchain is unavailable");
+        return false;
+    }
+    if (!swapchain_transfer_source_)
+    {
+        emit(DiagnosticSeverity::Warning, "screenshot", VK_ERROR_FEATURE_NOT_PRESENT,
+            "Screenshot request rejected because swapchain transfer-source usage is unsupported");
+        return false;
+    }
+    if (screenshot_requested_ || screenshot_result_ != ScreenshotReadbackResult::None)
+    {
+        emit(DiagnosticSeverity::Warning, "screenshot", VK_NOT_READY,
+            "Screenshot request rejected because another request is pending");
+        return false;
+    }
+
+    screenshot_requested_ = true;
+    screenshot_image_ = {};
+    emit(DiagnosticSeverity::Info, "screenshot", VK_SUCCESS,
+        "Queued synchronous swapchain screenshot");
+    return true;
+}
+
+ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& image) noexcept
+{
+    const ScreenshotReadbackResult result = screenshot_result_;
+    if (result == ScreenshotReadbackResult::Captured)
+        image = std::move(screenshot_image_);
+    else if (result == ScreenshotReadbackResult::Failed)
+        image = {};
+
+    if (result != ScreenshotReadbackResult::None)
+    {
+        screenshot_result_ = ScreenshotReadbackResult::None;
+        screenshot_image_ = {};
+    }
+    return result;
+}
+
+void VulkanCore::fail_screenshot(const char* reason, VkResult result) noexcept
+{
+    if (!screenshot_requested_)
+        return;
+
+    emit(DiagnosticSeverity::Warning, "screenshot", result,
+        "%s", reason ? reason : "Screenshot readback failed");
+    screenshot_requested_ = false;
+    screenshot_result_ = ScreenshotReadbackResult::Failed;
+    screenshot_image_ = {};
 }
 
 VkResult VulkanCore::wait_pending_present_fences(const std::vector<VkFence>& fences,
@@ -4247,6 +4518,7 @@ void VulkanCore::destroy_swapchain() noexcept
     swapchain_ = VK_NULL_HANDLE;
     swapchain_format_ = VK_FORMAT_UNDEFINED;
     swapchain_extent_ = {};
+    swapchain_transfer_source_ = false;
     observed_extent_ = {};
 }
 
@@ -4421,6 +4693,9 @@ void VulkanCore::shutdown() noexcept
     recreate_after_present_ = false;
     validation_enabled_ = false;
     initialized_ = false;
+    screenshot_requested_ = false;
+    screenshot_result_ = ScreenshotReadbackResult::None;
+    screenshot_image_ = {};
 
     if (was_initialized && clean_shutdown && !fatal_ &&
         !validation_failed_.load(std::memory_order_relaxed))

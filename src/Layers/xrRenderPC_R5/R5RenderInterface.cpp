@@ -3534,7 +3534,22 @@ void R5RenderInterface::rmNormal() {}
 u32 R5RenderInterface::memory_usage() { return 0; }
 u32 R5RenderInterface::active_phase() { return 0; }
 void R5RenderInterface::RenderToTarget(RRT) { unsupported("RenderToTarget"); }
-void R5RenderInterface::ScreenshotImpl(ScreenshotMode, LPCSTR, CMemoryWriter*) { unsupported("Screenshot"); }
+void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR, CMemoryWriter* writer)
+{
+    if (mode != SM_NORMAL || writer)
+    {
+        unsupported("this screenshot mode");
+        return;
+    }
+
+    string64 timestamp_buffer;
+    string_path filename;
+    xr_sprintf(filename, sizeof(filename), "ss_%s_%s_(%s).png", Core.UserName,
+        timestamp(timestamp_buffer),
+        g_pGameLevel ? g_pGameLevel->name().c_str() : "mainmenu");
+    if (!m_impl->device.queue_screenshot(filename))
+        Msg("! R5 screenshot request rejected: %s", filename);
+}
 
 void R5RenderInterface::set_view_projection(const Fmatrix& view, const Fmatrix& projection)
 {

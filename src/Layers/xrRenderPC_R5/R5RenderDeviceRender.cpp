@@ -11,7 +11,12 @@
 #include "../../Include/xrRender/DebugRender.h"
 #include "../../xrEngine/Platform/SdlVulkanBridge.h"
 #include "../../xrEngine/x_ray.h"
+#include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
+
+#include <limits>
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -91,6 +96,62 @@ struct R5RenderDeviceRender::Impl
     void publish_device_dimensions() const noexcept
     {
         update_dimensions(Device.dwWidth, Device.dwHeight, Device.fWidth_2, Device.fHeight_2);
+    }
+
+    void complete_screenshot()
+    {
+        if (!core)
+            return;
+
+        xray::render::r5::ScreenshotImage screenshot;
+        const xray::render::r5::ScreenshotReadbackResult result =
+            core->take_screenshot_result(screenshot);
+        if (result == xray::render::r5::ScreenshotReadbackResult::None)
+            return;
+
+        std::string filename = std::move(screenshot_filename);
+        screenshot_filename.clear();
+        if (result == xray::render::r5::ScreenshotReadbackResult::Failed)
+        {
+            Msg("! R5 screenshot retired: %s", filename.empty() ? "(unnamed)" : filename.c_str());
+            return;
+        }
+
+        if (filename.empty() || screenshot.pixels.empty() ||
+            screenshot.extent.width == 0 || screenshot.extent.height == 0)
+        {
+            Msg("! R5 screenshot encode skipped: captured image is incomplete");
+            return;
+        }
+
+        const std::size_t row_pitch = static_cast<std::size_t>(screenshot.extent.width) * 4;
+        const xray::image::PixelFormat pixel_format =
+            screenshot.format == xray::render::r5::ScreenshotPixelFormat::Bgra8 ?
+            xray::image::PixelFormat::B8G8R8A8_UNorm :
+            xray::image::PixelFormat::R8G8B8A8_UNorm;
+        const xray::image::ImageView image = { screenshot.pixels.data(), screenshot.pixels.size(),
+            screenshot.extent.width, screenshot.extent.height, row_pitch, pixel_format,
+            xray::image::RowOrder::TopToBottom };
+        const xray::image::EncodeResult encoded =
+            xray::image::EncodeImage(image, xray::image::ImageFormat::Png);
+        if (encoded.error != xray::image::EncodeError::None || encoded.bytes.empty() ||
+            encoded.bytes.size() > std::numeric_limits<u32>::max())
+        {
+            Msg("! R5 screenshot encode failed: %s",
+                encoded.detail.empty() ? "no PNG payload" : encoded.detail.c_str());
+            return;
+        }
+
+        IWriter* writer = FS.w_open("$screenshots$", filename.c_str());
+        if (!writer)
+        {
+            Msg("! R5 screenshot write failed: %s", filename.c_str());
+            return;
+        }
+        writer->w(encoded.bytes.data(), static_cast<u32>(encoded.bytes.size()));
+        FS.w_close(writer);
+        Msg("* R5 screenshot wrote %s (%u bytes)", filename.c_str(),
+            static_cast<unsigned>(encoded.bytes.size()));
     }
 
     bool available() const noexcept { return core != nullptr; }
@@ -199,6 +260,7 @@ struct R5RenderDeviceRender::Impl
     std::unique_ptr<R5RenderFactory> factory;
     IUIRender* ui_renderer = nullptr;
     std::unique_ptr<R5RenderInterface> renderer;
+    std::string screenshot_filename;
     bool recording = false;
 };
 
@@ -339,6 +401,7 @@ void R5RenderDeviceRender::End()
     if (m_impl->recording)
         status = m_impl->core->end_frame();
     m_impl->recording = false;
+    m_impl->complete_screenshot();
     const bool drained = !m_impl->renderer || m_impl->renderer->drain_released_resources();
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
@@ -515,4 +578,24 @@ u32 R5RenderDeviceRender::render_target_width() const noexcept
 u32 R5RenderDeviceRender::render_target_height() const noexcept
 {
     return m_impl->core ? m_impl->core->extent().height : 0;
+}
+
+bool R5RenderDeviceRender::queue_screenshot(LPCSTR filename) noexcept
+{
+    if (!m_impl->core || !filename || !filename[0] || !m_impl->screenshot_filename.empty())
+        return false;
+
+    try
+    {
+        std::string pending_filename(filename);
+        if (!m_impl->core->request_screenshot())
+            return false;
+        m_impl->screenshot_filename.swap(pending_filename);
+        return true;
+    }
+    catch (...)
+    {
+        Msg("! R5 screenshot request rejected: filename allocation failed");
+        return false;
+    }
 }
