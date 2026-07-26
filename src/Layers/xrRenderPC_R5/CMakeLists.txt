@@ -50,6 +50,11 @@ add_library(xrRenderPC_R5Core STATIC
 )
 
 xray_apply_target_defaults(xrRenderPC_R5Core)
+set_target_properties(xrRenderPC_R5Core PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS YES
+)
 
 target_include_directories(xrRenderPC_R5Core
     PUBLIC
@@ -91,6 +96,11 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
     )
 
     xray_apply_target_defaults(xrRenderPC_R5)
+    set_target_properties(xrRenderPC_R5 PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED YES
+        CXX_EXTENSIONS YES
+    )
 
     target_include_directories(xrRenderPC_R5
         PUBLIC

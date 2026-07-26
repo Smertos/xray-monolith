@@ -11,7 +11,6 @@ function(xray_target_compiler_defaults target)
         )
     elseif(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
         target_compile_options(${target} INTERFACE
-            $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>
             $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>
         )
 
