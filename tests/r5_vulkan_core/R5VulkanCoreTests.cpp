@@ -34,7 +34,7 @@ CapabilityRejections Rejection(CapabilityRejection rejection)
 CapabilityFacts SupportedCapability(const char* name = "supported")
 {
     CapabilityFacts facts;
-    facts.api_version = VK_API_VERSION_1_1;
+    facts.api_version = VK_API_VERSION_1_3;
     facts.device_type = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     facts.max_image_dimension_2d = 8192;
     facts.swapchain_extension = true;
@@ -137,8 +137,8 @@ void CapabilityContractRejectsEveryMissingRequirement()
     std::vector<Case> cases;
     {
         auto facts = supported;
-        facts.api_version = VK_API_VERSION_1_0;
-        cases.push_back({"Vulkan 1.0", facts, CapabilityRejection::Vulkan11});
+        facts.api_version = VK_API_VERSION_1_2;
+        cases.push_back({"Vulkan 1.2", facts, CapabilityRejection::Vulkan13});
     }
     {
         auto facts = supported;
@@ -196,7 +196,7 @@ void CapabilityContractRejectsEveryMissingRequirement()
     multiple.swapchain_maintenance1_khr_extension = false;
     multiple.swapchain_maintenance1_khr_feature = false;
     multiple.color_attachment = false;
-    const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan11) |
+    const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan13) |
         Rejection(CapabilityRejection::SwapchainExtension) |
         Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
         Rejection(CapabilityRejection::ColorAttachment);
@@ -259,9 +259,9 @@ void CapabilityRankingIsDeterministic()
     Require(better_capabilities(baseline, split), "unified queue must outrank split queues");
 
     auto older_api = baseline;
-    older_api.api_version = VK_API_VERSION_1_1;
+    older_api.api_version = VK_API_VERSION_1_3;
     auto newer_api = older_api;
-    newer_api.api_version = VK_API_VERSION_1_3;
+    newer_api.api_version = VK_API_VERSION_1_4;
     Require(better_capabilities(newer_api, older_api), "newer Vulkan API must win an otherwise tied rank");
 
     auto smaller_limit = baseline;

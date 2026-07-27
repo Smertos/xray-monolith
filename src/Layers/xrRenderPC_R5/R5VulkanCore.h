@@ -55,7 +55,7 @@ namespace detail
 {
 enum class CapabilityRejection : std::uint32_t
 {
-    None = 0, Vulkan11 = 1u << 0, SwapchainExtension = 1u << 1, GraphicsQueue = 1u << 2,
+    None = 0, Vulkan13 = 1u << 0, SwapchainExtension = 1u << 1, GraphicsQueue = 1u << 2,
     PresentQueue = 1u << 3, SurfaceFormats = 1u << 4, PresentModes = 1u << 5,
     ColorAttachment = 1u << 6, SwapchainMaintenance1Extension = 1u << 7,
     SwapchainMaintenance1Feature = 1u << 8,

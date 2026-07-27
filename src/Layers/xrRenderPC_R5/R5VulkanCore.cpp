@@ -283,8 +283,8 @@ CapabilityRejections capability_rejections(const CapabilityFacts& facts) noexcep
         rejections |= static_cast<CapabilityRejections>(rejection);
     };
 
-    if (facts.api_version < VK_API_VERSION_1_1)
-        reject(CapabilityRejection::Vulkan11);
+    if (facts.api_version < VK_API_VERSION_1_3)
+        reject(CapabilityRejection::Vulkan13);
     if (!facts.swapchain_extension)
         reject(CapabilityRejection::SwapchainExtension);
     const bool has_maintenance_extension = facts.swapchain_maintenance1_khr_extension ||
@@ -527,10 +527,10 @@ bool VulkanCore::create_instance()
         vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion"));
     if (enumerate_version && !check(enumerate_version(&loader_version), "vkEnumerateInstanceVersion"))
         return false;
-    if (loader_version < VK_API_VERSION_1_1)
+    if (loader_version < VK_API_VERSION_1_3)
     {
         emit(DiagnosticSeverity::Error, "XRAY_R5_V1", VK_ERROR_INCOMPATIBLE_DRIVER,
-            "Vulkan 1.1 is required; loader reports %u.%u",
+            "Vulkan 1.3 is required; loader reports %u.%u",
             VK_VERSION_MAJOR(loader_version), VK_VERSION_MINOR(loader_version));
         fatal_ = true;
         return false;
@@ -634,7 +634,7 @@ bool VulkanCore::create_instance()
         1,
         "Xray-Monolith",
         1,
-        VK_API_VERSION_1_1,
+        VK_API_VERSION_1_3,
     };
 
     VkDebugUtilsMessengerCreateInfoEXT debug_info = { VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT };
@@ -831,7 +831,7 @@ bool VulkanCore::select_physical_device()
     if (selected == facts.size())
     {
         fail("XRAY_R5_V1", VK_ERROR_FEATURE_NOT_PRESENT,
-            "No Vulkan 1.1 device satisfies swapchain maintenance1, graphics/present queue, surface, and color-attachment requirements");
+            "No Vulkan 1.3 device satisfies swapchain maintenance1, graphics/present queue, surface, and color-attachment requirements");
         return false;
     }
 
