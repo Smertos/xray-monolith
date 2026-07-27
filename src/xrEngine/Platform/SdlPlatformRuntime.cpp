@@ -514,6 +514,18 @@ class SdlR5VulkanSurfaceProvider final : public render::r5::VulkanSurfaceProvide
 public:
     explicit SdlR5VulkanSurfaceProvider(PlatformRuntime& runtime) noexcept : m_runtime(runtime) {}
 
+    PFN_vkGetInstanceProcAddr get_instance_proc_addr() noexcept override
+    {
+        SDL_FunctionPointer const loader = SDL_Vulkan_GetVkGetInstanceProcAddr();
+        if (!loader)
+        {
+            fail(SDL_GetError());
+            return nullptr;
+        }
+        clear_error();
+        return reinterpret_cast<PFN_vkGetInstanceProcAddr>(loader);
+    }
+
     bool required_instance_extensions(std::vector<char const*>& extensions) noexcept override
     {
         try

@@ -49,10 +49,10 @@ loader and surface boundary, and keeps ordinary Vulkan calls in R5 source.
 
 Vendor the matching official SDK tags:
 
-- Vulkan-Headers `vulkan-sdk-1.4.341.0`, commit
-  `b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2`;
-- Volk `vulkan-sdk-1.4.341.0`, commit
-  `d979819fd03de3a7606d6e23d6ff4968942599da`.
+- Vulkan-Headers `vulkan-sdk-1.4.350.0`, commit
+  `8864cdc896bbc2a9b6eb36b3218fc9ef57908d77`;
+- Volk `vulkan-sdk-1.4.350.0`, commit
+  `3ca312a4f38baa63d8006b6905abbeeb89c8087d`.
 
 The repository layout is:
 

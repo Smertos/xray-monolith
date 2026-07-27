@@ -14,7 +14,14 @@ if(NOT XRAY_PLATFORM_FAMILY STREQUAL "linux-vulkan")
     message(FATAL_ERROR "Native R5 must use the linux-vulkan platform family; got: ${XRAY_PLATFORM_FAMILY}")
 endif()
 
-foreach(required_target IN ITEMS xrRenderPC_R5Core xrSdlPlatformRuntime xrPlatformRuntime xray_r5_linux_tracer)
+foreach(required_target IN ITEMS
+    xrRenderPC_R5Core
+    xrSdlPlatformRuntime
+    xrPlatformRuntime
+    xray_r5_linux_tracer
+    xray_vulkan_headers
+    xray_volk
+)
     if(NOT TARGET ${required_target})
         message(FATAL_ERROR "Native R5 target is missing: ${required_target}")
     endif()
@@ -289,13 +296,22 @@ while(native_r5_queue)
         if(target_name STREQUAL "xrPlatformRuntime" AND lower_link MATCHES "^vulkan(::|$)")
             message(FATAL_ERROR "Neutral xrPlatformRuntime must not link Vulkan directly: ${link}")
         endif()
+        if(lower_link MATCHES "^(vulkan(-1)?|libvulkan([.]so([.][0-9]+)*|[.]a|[.]lib)?)$")
+            message(FATAL_ERROR "Native R5 closure links a system Vulkan loader: ${link}")
+        endif()
         if(TARGET ${link})
             list(APPEND native_r5_queue "${link}")
         endif()
     endforeach()
 endwhile()
 
-foreach(required_closure_target IN ITEMS xrRenderPC_R5Core xrSdlPlatformRuntime xrPlatformRuntime)
+foreach(required_closure_target IN ITEMS
+    xrRenderPC_R5Core
+    xrSdlPlatformRuntime
+    xrPlatformRuntime
+    xray::vulkan_headers
+    xray::volk
+)
     if(NOT required_closure_target IN_LIST native_r5_visited)
         message(FATAL_ERROR "Native tracer closure does not reach required target: ${required_closure_target}")
     endif()

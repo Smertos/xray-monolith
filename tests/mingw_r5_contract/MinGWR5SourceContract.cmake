@@ -91,9 +91,39 @@ read_required("src/xrR5MinGWTracer/CMakeLists.txt" tracer_cmake)
 read_required("src/xrR5MinGWTracer/main.cpp" tracer_source)
 read_required("src/xrR5LinuxTracer/CMakeLists.txt" native_tracer_cmake)
 read_required("tests/native_r5_contract/CMakeLists.txt" native_contract_cmake)
+read_required("cmake/XRayVulkan.cmake" vulkan_cmake)
+read_required("src/Layers/xrRenderPC_R5/CMakeLists.txt" r5_cmake)
+read_required("src/Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
+read_required("src/Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("src/xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_platform_source)
 
 strip_cmake_comments(tracer_cmake tracer_cmake_code)
 strip_cpp_comments(tracer_source tracer_source_code)
+
+require_regex(vulkan_cmake "3rd party/vulkan-headers/include"
+    "vendored Vulkan-Headers include root")
+require_regex(vulkan_cmake "3rd party/volk"
+    "vendored Volk source root")
+require_regex(vulkan_cmake "VK_NO_PROTOTYPES"
+    "Vulkan prototypes disabled for Volk dispatch")
+forbid_regex(r5_cmake "find_package\\([ \t\r\n]*Vulkan"
+    "system Vulkan package discovery")
+forbid_regex(r5_cmake "Vulkan::Vulkan"
+    "system Vulkan loader target")
+require_regex(r5_cmake "xray::vulkan_headers"
+    "vendored Vulkan-Headers target")
+require_regex(r5_cmake "xray::volk"
+    "vendored Volk target")
+require_regex(core_header "PFN_vkGetInstanceProcAddr[ \t\r\n]+get_instance_proc_addr"
+    "surface provider loader entry-point seam")
+require_regex(sdl_platform_source "SDL_Vulkan_GetVkGetInstanceProcAddr[ \t\r\n]*\\("
+    "SDL-owned Vulkan loader query")
+require_regex(core_source "volkInitializeCustom[ \t\r\n]*\\("
+    "custom Volk initialization")
+require_regex(core_source "volkLoadInstance[ \t\r\n]*\\("
+    "Volk instance dispatch loading")
+require_regex(core_source "volkLoadDevice[ \t\r\n]*\\("
+    "Volk device dispatch loading")
 
 require_exact_executable_source(tracer_cmake_code xray_r5_mingw_tracer)
 require_regex(tracer_cmake_code

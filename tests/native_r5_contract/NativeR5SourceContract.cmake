@@ -119,10 +119,12 @@ read_required("xrR5LinuxTracer/CMakeLists.txt" tracer_cmake)
 read_required("Layers/CMakeLists.txt" layers_cmake)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_platform_source)
 read_required("xrR5LinuxTracer/main.cpp" tracer_source)
 read_required("xrPlatformRuntime/PlatformRuntime.h" platform_header)
 read_required("xrPlatformRuntime/PlatformRuntimeBackend.h" platform_backend_header)
 read_required("xrPlatformRuntime/PlatformRuntime.cpp" platform_source)
+file(READ "${XRAY_REPOSITORY_ROOT}/cmake/XRayVulkan.cmake" vulkan_cmake)
 
 set(core_sources "${core_header}\n${core_source}")
 set(native_sources "${core_sources}\n${tracer_source}")
@@ -152,6 +154,30 @@ forbid_regex(core_sources
 require_regex(core_header
     "VK_HEADER_VERSION[ 	]*<[ 	]*321[ 	\r\n]+#[ 	]*error[ 	]+\"XRAY R5 requires Vulkan headers 1\\.4\\.321 or newer\""
     "Vulkan-Headers 1.4.321 compatibility floor and diagnostic")
+require_regex(vulkan_cmake "3rd party/vulkan-headers/include"
+    "vendored Vulkan-Headers include root")
+require_regex(vulkan_cmake "3rd party/volk"
+    "vendored Volk source root")
+require_regex(vulkan_cmake "VK_NO_PROTOTYPES"
+    "Vulkan prototypes disabled for Volk dispatch")
+forbid_regex(r5_cmake "find_package\\([ \t\r\n]*Vulkan"
+    "system Vulkan package discovery")
+forbid_regex(r5_cmake "Vulkan::Vulkan"
+    "system Vulkan loader target")
+require_regex(r5_cmake "xray::vulkan_headers"
+    "vendored Vulkan-Headers target")
+require_regex(r5_cmake "xray::volk"
+    "vendored Volk target")
+require_regex(core_header "PFN_vkGetInstanceProcAddr[ \t\r\n]+get_instance_proc_addr"
+    "surface provider loader entry-point seam")
+require_regex(sdl_platform_source "SDL_Vulkan_GetVkGetInstanceProcAddr[ \t\r\n]*\\("
+    "SDL-owned Vulkan loader query")
+require_regex(core_source "volkInitializeCustom[ \t\r\n]*\\("
+    "custom Volk initialization")
+require_regex(core_source "volkLoadInstance[ \t\r\n]*\\("
+    "Volk instance dispatch loading")
+require_regex(core_source "volkLoadDevice[ \t\r\n]*\\("
+    "Volk device dispatch loading")
 
 # SDL is owned by the platform adapter. The reusable Vulkan core must remain
 # surface-provider based and contain no SDL include or identifier.
@@ -177,8 +203,52 @@ slice_between(core_target r5_cmake
     "add_library(xrRenderPC_R5Core" "if(" "R5 core target")
 
 require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
+    R5DdsImage.cpp
+    R5DdsImage.h
+    R5DrawPacket.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    Shaders/canonical_deffer_base_flat.frag.hlsl
+    Shaders/canonical_deffer_base_flat.frag.spv
+    Shaders/canonical_deffer_base_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_flat.provenance.json
+    Shaders/canonical_deffer_base_flat.vert.hlsl
+    Shaders/canonical_deffer_base_flat.vert.spv
+    Shaders/canonical_deffer_base_flat.vert.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.frag.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv
+    Shaders/canonical_deffer_base_lmh_flat.frag.spv.inc
+    Shaders/canonical_deffer_base_lmh_flat.provenance.json
+    Shaders/canonical_deffer_base_lmh_flat.vert.hlsl
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv
+    Shaders/canonical_deffer_base_lmh_flat.vert.spv.inc
+    Shaders/gbuffer_compose.frag
+    Shaders/gbuffer_compose.frag.spv
+    Shaders/gbuffer_compose.frag.spv.inc
+    Shaders/gbuffer_compose.vert
+    Shaders/gbuffer_compose.vert.spv
+    Shaders/gbuffer_compose.vert.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.frag.spv.inc
+    Shaders/bootstrap_noncanonical_sampled_opaque.provenance.json
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv
+    Shaders/bootstrap_noncanonical_sampled_opaque.vert.spv.inc
+    Shaders/bootstrap_position_color.frag
+    Shaders/bootstrap_position_color.frag.spv
+    Shaders/bootstrap_position_color.frag.spv.inc
+    Shaders/bootstrap_position_color.provenance.json
+    Shaders/bootstrap_position_color.vert
+    Shaders/bootstrap_position_color.vert.spv
+    Shaders/bootstrap_position_color.vert.spv.inc
+    Shaders/bootstrap_ui.frag
+    Shaders/bootstrap_ui.frag.spv
+    Shaders/bootstrap_ui.frag.spv.inc
+    Shaders/bootstrap_ui.provenance.json
+    Shaders/bootstrap_ui.vert
+    Shaders/bootstrap_ui.vert.spv
+    Shaders/bootstrap_ui.vert.spv.inc
 )
 require_exact_target_sources(sdl_runtime_cmake xrSdlPlatformRuntime STATIC_LIBRARY
     ../xrEngine/Platform/SdlCursorPolicy.h

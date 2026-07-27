@@ -10,6 +10,11 @@ effort continues.
   implementation, state the objective, expected outcome, final artifact, and
   stop condition. Decompose work only when it contains independently
   deliverable or dependency-separated parts.
+* When asking the user to review a plan or specification, use
+  `$plannotator-last`: make the plan or specification the latest rendered
+  assistant response, open it in Plannotator on the next turn, and incorporate
+  the returned annotations. Do not substitute a plain-text approval prompt
+  when Plannotator is available.
 * Serialize builds, `.db*` unpack/pack/rewrite operations, bulk shader-corpus
   compilation, and equivalent sustained CPU/RAM work through
   `tools/run-heavy -- COMMAND`. Run only one such operation at a time. Builds

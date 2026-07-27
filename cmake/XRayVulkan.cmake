@@ -1,0 +1,31 @@
+include_guard(GLOBAL)
+
+function(xray_configure_vulkan)
+    if(TARGET xray_vulkan_headers)
+        return()
+    endif()
+
+    set(_vulkan_headers_dir "${XRAY_SOURCE_DIR}/3rd party/vulkan-headers/include")
+    set(_volk_dir "${XRAY_SOURCE_DIR}/3rd party/volk")
+
+    if(NOT EXISTS "${_vulkan_headers_dir}/vulkan/vulkan.h")
+        message(FATAL_ERROR "Vendored Vulkan headers are missing: ${_vulkan_headers_dir}")
+    endif()
+    if(NOT EXISTS "${_volk_dir}/volk.c" OR NOT EXISTS "${_volk_dir}/volk.h")
+        message(FATAL_ERROR "Vendored Volk sources are missing: ${_volk_dir}")
+    endif()
+
+    add_library(xray_vulkan_headers INTERFACE)
+    add_library(xray::vulkan_headers ALIAS xray_vulkan_headers)
+    target_include_directories(xray_vulkan_headers SYSTEM INTERFACE "${_vulkan_headers_dir}")
+    target_compile_definitions(xray_vulkan_headers INTERFACE VK_NO_PROTOTYPES)
+
+    add_library(xray_volk STATIC "${_volk_dir}/volk.c")
+    add_library(xray::volk ALIAS xray_volk)
+    xray_apply_target_defaults(xray_volk)
+    target_include_directories(xray_volk SYSTEM PUBLIC "${_volk_dir}")
+    target_link_libraries(xray_volk PUBLIC xray::vulkan_headers)
+    if(CMAKE_DL_LIBS)
+        target_link_libraries(xray_volk PRIVATE "${CMAKE_DL_LIBS}")
+    endif()
+endfunction()

@@ -1,5 +1,7 @@
 #include "R5VulkanCore.h"
 
+#include <volk.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
@@ -656,6 +658,7 @@ bool VulkanCore::create_instance()
     create_info.ppEnabledLayerNames = layers.data();
     if (!check(vkCreateInstance(&create_info, nullptr, &instance_), "vkCreateInstance"))
         return false;
+    volkLoadInstance(instance_);
 
     if (validation_enabled_)
     {
@@ -887,6 +890,7 @@ bool VulkanCore::create_device()
     create_info.ppEnabledExtensionNames = extensions.data();
     if (!check(vkCreateDevice(physical_device_, &create_info, nullptr, &device_), "vkCreateDevice"))
         return false;
+    volkLoadDevice(device_);
 
     vkGetDeviceQueue(device_, graphics_family_, 0, &graphics_queue_);
     vkGetDeviceQueue(device_, present_family_, 0, &present_queue_);
@@ -2288,6 +2292,16 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
 
     try
     {
+        PFN_vkGetInstanceProcAddr const get_instance_proc_addr =
+            surface_provider_.get_instance_proc_addr();
+        if (!get_instance_proc_addr)
+        {
+            fail("get_instance_proc_addr", VK_ERROR_INITIALIZATION_FAILED,
+                surface_provider_.error_string());
+            shutdown();
+            return Status::Fatal;
+        }
+        volkInitializeCustom(get_instance_proc_addr);
         if (!create_instance())
         {
             shutdown();

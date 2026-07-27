@@ -21,6 +21,7 @@ class VulkanSurfaceProvider
 {
 public:
     virtual ~VulkanSurfaceProvider() = default;
+    virtual PFN_vkGetInstanceProcAddr get_instance_proc_addr() noexcept = 0;
     virtual bool required_instance_extensions(std::vector<const char*>& extensions) noexcept = 0;
     virtual bool create_surface(VkInstance instance, VkSurfaceKHR& surface) noexcept = 0;
     virtual void destroy_surface(VkInstance instance, VkSurfaceKHR surface) noexcept = 0;

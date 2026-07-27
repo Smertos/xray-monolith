@@ -1,4 +1,5 @@
-find_package(Vulkan 1.4 REQUIRED GLOBAL)
+include(XRayVulkan)
+xray_configure_vulkan()
 
 add_library(xrRenderPC_R5Core STATIC
     R5DdsImage.cpp
@@ -61,7 +62,12 @@ target_include_directories(xrRenderPC_R5Core
         "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(xrRenderPC_R5Core PUBLIC Vulkan::Vulkan)
+target_link_libraries(xrRenderPC_R5Core
+    PUBLIC
+        xray::vulkan_headers
+    PRIVATE
+        xray::volk
+)
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
 
 if(NOT XRAY_BUILD_NATIVE_LINUX)

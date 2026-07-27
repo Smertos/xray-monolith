@@ -14,14 +14,18 @@ if(NOT XRAY_PLATFORM_FAMILY STREQUAL "windows-vulkan")
     message(FATAL_ERROR "MinGW R5 must use the windows-vulkan platform family; got: ${XRAY_PLATFORM_FAMILY}")
 endif()
 
-foreach(required_target IN ITEMS xrRenderPC_R5Core xrSdlPlatformRuntime xrPlatformRuntime xray_r5_mingw_tracer)
+foreach(required_target IN ITEMS
+    xrRenderPC_R5Core
+    xrSdlPlatformRuntime
+    xrPlatformRuntime
+    xray_r5_mingw_tracer
+    xray_vulkan_headers
+    xray_volk
+)
     if(NOT TARGET ${required_target})
         message(FATAL_ERROR "MinGW R5 target is missing: ${required_target}")
     endif()
 endforeach()
-if(NOT TARGET Vulkan::Vulkan)
-    message(FATAL_ERROR "MinGW R5 target is missing: Vulkan::Vulkan")
-endif()
 if(NOT DEFINED XRAY_SDL3_TARGET OR NOT TARGET ${XRAY_SDL3_TARGET})
     message(FATAL_ERROR "MinGW R5 SDL3 target is missing: ${XRAY_SDL3_TARGET}")
 endif()
@@ -154,6 +158,11 @@ set(forbidden_target_pattern
 function(check_closure_values target property values)
     foreach(value IN LISTS values)
         string(TOLOWER "${value}" lower_value)
+        if((property MATCHES "LINK_LIBRARIES$" OR property STREQUAL "IMPORTED_ARTIFACT") AND
+            lower_value MATCHES "(^|[/\\\\])(lib)?vulkan(-1)?([.]dll[.]a|[.]a|[.]lib|[.]dll)?$|^vulkan(-1)?$")
+            message(FATAL_ERROR
+                "MinGW R5 tracer closure links a system Vulkan loader through ${target} ${property}: ${value}")
+        endif()
         if(property MATCHES "INCLUDE_DIRECTORIES$" AND
             lower_value MATCHES "[/\\\\](xrrenderpc_r5|xrengine[/\\\\]platform)[/\\\\]?$")
             continue()
@@ -239,7 +248,7 @@ endforeach()
 
 string(PREPEND closure_test_script
     "set(closure_targets [==[${closure_targets}]==])\n"
-    "set(required_closure_targets [==[xrRenderPC_R5Core;xrSdlPlatformRuntime;xrPlatformRuntime;Vulkan::Vulkan;${XRAY_SDL3_TARGET}]==])\n"
+    "set(required_closure_targets [==[xrRenderPC_R5Core;xrSdlPlatformRuntime;xrPlatformRuntime;xray::vulkan_headers;xray::volk;${XRAY_SDL3_TARGET}]==])\n"
     "${closure_test_data}")
 
 set(closure_test_path "${CMAKE_CURRENT_BINARY_DIR}/MinGWR5TargetClosure-$<CONFIG>.cmake")
