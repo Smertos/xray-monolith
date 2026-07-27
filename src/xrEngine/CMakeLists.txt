@@ -101,6 +101,7 @@ target_link_libraries(xrEngine
 if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5")
     target_link_libraries(xrEngine PRIVATE xrRenderPC_R5)
+    xray_stage_dxc_runtime(xrEngine)
 else()
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4")
     target_link_libraries(xrEngine PRIVATE

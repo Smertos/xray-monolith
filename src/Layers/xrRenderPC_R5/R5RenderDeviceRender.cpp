@@ -3,6 +3,7 @@
 
 #include "R5RenderFactory.h"
 #include "R5RenderInterface.h"
+#include "R5ShaderRuntime.h"
 #include "R5RenderTarget.h"
 #include "R5UIRender.h"
 #include "R5UIState.h"
@@ -70,7 +71,8 @@ struct R5RenderDeviceRender::Impl
           target(owner)
     {
         if (surface_provider)
-            core = std::make_unique<VulkanCore>(*surface_provider, log_diagnostic, nullptr);
+            core = std::make_unique<VulkanCore>(
+                *surface_provider, log_diagnostic, nullptr, &shader_runtime);
     }
 
     FrameWindowState window_state() const noexcept
@@ -253,6 +255,7 @@ struct R5RenderDeviceRender::Impl
 
     xray::platform::PlatformRuntime& platform;
     std::unique_ptr<xray::render::r5::VulkanSurfaceProvider> surface_provider;
+    xray::render::r5::R5ShaderRuntime shader_runtime;
     std::unique_ptr<VulkanCore> core;
     R5DebugRender debug_renderer;
     R5RenderTarget target;
@@ -481,9 +484,10 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
 }
 
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(
-    xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap) noexcept
+    xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap,
+    xray::render::r5::R4MaterialRecipe recipe) noexcept
 {
-    return m_impl->core ? m_impl->core->create_sampled_opaque_material(texture, lightmap) :
+    return m_impl->core ? m_impl->core->create_sampled_opaque_material(texture, lightmap, recipe) :
         xray::render::r5::SampledOpaqueMaterialHandle{};
 }
 

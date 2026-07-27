@@ -17,6 +17,7 @@
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
+#include "../xrRender/blenders/Blender_CLSID.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -46,6 +48,7 @@ using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
 using xray::render::r5::RenderDomain;
+using xray::render::r5::R4MaterialRecipe;
 using xray::render::r5::SampledImageInfo;
 using xray::render::r5::SampledOpaqueMaterialHandle;
 using xray::render::r5::SampledOpaqueMaterialRecord;
@@ -73,6 +76,73 @@ using xray::render::r5::validate_world_submission;
 using xray::render::r5::vertex_position_texcoord_layout;
 
 constexpr std::size_t world_queue_capacity = 65536;
+
+#pragma pack(push, 4)
+struct R4BlenderDescription
+{
+    CLASS_ID class_id = {};
+    char name[128] = {};
+    char computer[32] = {};
+    u32 time = 0;
+    u16 version = 0;
+};
+#pragma pack(pop)
+
+static_assert(sizeof(R4BlenderDescription) == 176,
+    "R5 must read the exact R4 CBlender_DESC archive ABI");
+
+bool load_r4_material_recipes(
+    std::unordered_map<std::string, R4MaterialRecipe>& recipes) noexcept
+{
+    recipes.clear();
+    IReader* library = FS.r_open("$game_data$", "shaders.xr");
+    if (!library)
+        return false;
+    IReader* blender_chunk = library->open_chunk(2);
+    if (!blender_chunk)
+    {
+        FS.r_close(library);
+        return false;
+    }
+
+    bool loaded = true;
+    try
+    {
+        for (u32 index = 0;; ++index)
+        {
+            IReader* record = blender_chunk->open_chunk(index);
+            if (!record)
+                break;
+            if (record->length() < sizeof(R4BlenderDescription))
+            {
+                record->close();
+                loaded = false;
+                break;
+            }
+            R4BlenderDescription description;
+            record->r(&description, sizeof(description));
+            record->close();
+            description.name[sizeof(description.name) - 1] = '\0';
+
+            R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
+            if (description.class_id == B_DEFAULT_AREF ||
+                description.class_id == B_VERT_AREF)
+            {
+                recipe = R4MaterialRecipe::AlphaTest;
+            }
+            recipes.emplace(description.name, recipe);
+        }
+    }
+    catch (...)
+    {
+        loaded = false;
+    }
+    blender_chunk->close();
+    FS.r_close(library);
+    if (!loaded)
+        recipes.clear();
+    return loaded;
+}
 constexpr float r4_default_visibility_lod = 0.75f;
 constexpr float r4_default_ssa_discard = 3.5f;
 constexpr float r4_default_ssa_lod_b = 48.f;
@@ -1115,6 +1185,7 @@ struct R5RenderInterface::Impl
     std::array<MeshEntry, world_queue_capacity> meshes = {};
     std::vector<WorldTextureEntry> world_textures;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
+    std::unordered_map<std::string, R4MaterialRecipe> r4_material_recipes;
     std::vector<LevelVertexBuffer> level_vertex_buffers;
     std::vector<LevelIndexBuffer> level_index_buffers;
     std::vector<LevelMeshCacheEntry> level_mesh_cache;
@@ -1339,6 +1410,18 @@ void R5RenderInterface::level_Load(IReader* level)
     ++m_impl->level_generation;
     if (m_impl->level_generation == 0)
         ++m_impl->level_generation;
+    if (m_impl->r4_material_recipes.empty())
+    {
+        if (!load_r4_material_recipes(m_impl->r4_material_recipes))
+        {
+            Msg("! R5 level load: R4 shaders.xr blender recipes unavailable");
+            FlushLog();
+            return;
+        }
+        Msg("* R5 level load: R4 blender recipes=%zu",
+            m_impl->r4_material_recipes.size());
+        FlushLog();
+    }
 
     IReader* shaders = level->open_chunk(fsL_SHADERS);
     if (!shaders || shaders->elapsed() < static_cast<int>(sizeof(u32)))
@@ -2139,6 +2222,10 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     if (!secondary_texture.empty() &&
         !canonical_world_name(secondary_texture.c_str(), canonical_lightmap, true))
         canonical_lightmap.clear();
+    R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
+    const auto recipe_entry = m_impl->r4_material_recipes.find(canonical_shader);
+    if (recipe_entry != m_impl->r4_material_recipes.end())
+        recipe = recipe_entry->second;
     string_path resolved_path;
     bool level_local = false;
     if (!resolve_world_texture_path(canonical_texture, resolved_path, level_local))
@@ -2264,7 +2351,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
 
     const SampledOpaqueMaterialHandle handle =
-        m_impl->device.create_sampled_opaque_material(texture_handle, lightmap_handle);
+        m_impl->device.create_sampled_opaque_material(
+            texture_handle, lightmap_handle, recipe);
     if (!valid_handle_value(handle))
     {
         if (new_lightmap)
@@ -3605,7 +3693,8 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     xray::render::r5::SampledOpaqueMaterialHandle backend_material =
-        m_impl->device.create_sampled_opaque_material(texture, {});
+        m_impl->device.create_sampled_opaque_material(
+            texture, {}, R4MaterialRecipe::Opaque);
     if (!valid_handle_value(backend_material))
     {
         const bool destroyed = m_impl->device.destroy_sampled_image(texture);

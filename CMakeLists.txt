@@ -47,6 +47,7 @@ if(BUILD_TESTING)
 
     if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
         add_subdirectory(tests/shader_compiler)
+        add_subdirectory(tests/r5_shader_runtime)
     endif()
 
     if(XRAY_BUILD_NATIVE_LINUX)

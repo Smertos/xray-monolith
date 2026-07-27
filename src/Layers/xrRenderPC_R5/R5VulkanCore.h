@@ -1,6 +1,7 @@
 #pragma once
 
 #include "R5DrawPacket.h"
+#include "R5ShaderProgramProvider.h"
 
 #include <vulkan/vulkan.h>
 
@@ -122,7 +123,8 @@ public:
     static constexpr std::uint32_t FramesInFlight = 2;
 
     explicit VulkanCore(VulkanSurfaceProvider& surface_provider,
-        DiagnosticCallback diagnostic_callback = nullptr, void* diagnostic_user = nullptr) noexcept;
+        DiagnosticCallback diagnostic_callback = nullptr, void* diagnostic_user = nullptr,
+        R5ShaderProgramProvider* shader_program_provider = nullptr) noexcept;
     ~VulkanCore();
     VulkanCore(const VulkanCore&) = delete;
     VulkanCore& operator=(const VulkanCore&) = delete;
@@ -151,7 +153,8 @@ public:
     bool destroy_sampled_image(TextureHandle texture) noexcept;
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
-        TextureHandle texture, TextureHandle lightmap = {}) noexcept;
+        TextureHandle texture, TextureHandle lightmap = {},
+        R4MaterialRecipe recipe = R4MaterialRecipe::Opaque) noexcept;
     bool destroy_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool release_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
@@ -204,6 +207,7 @@ private:
     {
         TextureHandle texture;
         TextureHandle lightmap;
+        R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
         VkDescriptorSet deferred_descriptor_set = VK_NULL_HANDLE;
         std::uint32_t retain_count = 0;
@@ -223,6 +227,7 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+        VkDescriptorSet ui_descriptor_set = VK_NULL_HANDLE;
         SampledImageInfo info;
         std::uint32_t material_ref_count = 0;
         std::uint32_t generation = 1;
@@ -244,6 +249,9 @@ private:
     void emit(DiagnosticSeverity severity, const char* operation, VkResult result, const char* format, ...) const noexcept;
     Status fail(const char* operation, VkResult result, const char* message) noexcept;
     bool check(VkResult result, const char* operation) noexcept;
+    bool create_shader_module(std::string_view shader_name, R5ShaderStage stage,
+        const std::uint32_t* embedded_spirv, std::size_t embedded_size,
+        const char* operation, VkShaderModule& shader_module) noexcept;
     bool create_instance();
     bool select_physical_device();
     bool create_device();
@@ -275,6 +283,7 @@ private:
     void fail_screenshot(const char* reason, VkResult result = VK_SUCCESS) noexcept;
 
     VulkanSurfaceProvider& surface_provider_;
+    R5ShaderProgramProvider* shader_program_provider_ = nullptr;
     DiagnosticCallback diagnostic_callback_ = nullptr;
     void* diagnostic_user_ = nullptr;
     VkInstance instance_ = VK_NULL_HANDLE;
@@ -291,6 +300,7 @@ private:
     bool ext_surface_maintenance1_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout gbuffer_compose_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
@@ -302,7 +312,12 @@ private:
     VkDeviceSize deferred_transform_stride_ = 0;
     VkMemoryPropertyFlags deferred_transform_memory_properties_ = 0;
     std::array<std::uint32_t, FramesInFlight> deferred_transform_counts_ = {};
+    VkBuffer ui_constants_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory ui_constants_memory_ = VK_NULL_HANDLE;
+    void* ui_constants_mapped_ = nullptr;
+    VkMemoryPropertyFlags ui_constants_memory_properties_ = 0;
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout ui_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout gbuffer_compose_pipeline_layout_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
@@ -336,6 +351,8 @@ private:
     WorldPipelineResource bootstrap_sampled_opaque_pipeline_;
     WorldPipelineResource deferred_static_lmh_flat_pipeline_;
     WorldPipelineResource deferred_static_flat_pipeline_;
+    WorldPipelineResource deferred_static_lmh_aref_flat_pipeline_;
+    WorldPipelineResource deferred_static_aref_flat_pipeline_;
     VkPipeline gbuffer_compose_pipeline_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> gbuffer_compose_descriptor_sets_;
     std::array<UiPipelineResource, 4> ui_pipelines_ = {};

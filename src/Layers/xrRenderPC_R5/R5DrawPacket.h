@@ -275,6 +275,12 @@ struct DeferredStaticResourceBinding
     static constexpr std::uint32_t GBufferAttachmentCount = 2;
 };
 
+enum class R4MaterialRecipe : std::uint8_t
+{
+    Opaque,
+    AlphaTest,
+};
+
 static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");
 static_assert(sizeof(VertexPositionColor) == 16, "R5 position-color vertices must remain 16 bytes");
 static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices must remain 20 bytes");

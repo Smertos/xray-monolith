@@ -1,6 +1,26 @@
 include(XRayVulkan)
 xray_configure_vulkan()
 
+add_library(xrRenderPC_R5ShaderRuntime STATIC
+    R5ShaderCache.cpp
+    R5ShaderCache.h
+    R5ShaderProgramProvider.h
+    R5ShaderSourceProvider.cpp
+    R5ShaderSourceProvider.h
+)
+
+xray_apply_target_defaults(xrRenderPC_R5ShaderRuntime)
+set_target_properties(xrRenderPC_R5ShaderRuntime PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS YES
+)
+target_include_directories(xrRenderPC_R5ShaderRuntime
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_link_libraries(xrRenderPC_R5ShaderRuntime PUBLIC xrShaderCompiler)
+
 add_library(xrRenderPC_R5Core STATIC
     R5DdsImage.cpp
     R5DdsImage.h
@@ -92,6 +112,8 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5SkeletalVisual.h
         R5RenderTarget.cpp
         R5RenderTarget.h
+        R5ShaderRuntime.cpp
+        R5ShaderRuntime.h
         R5StatsRender.cpp
         R5StatsRender.h
         R5UIRender.cpp
@@ -120,6 +142,7 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
     target_link_libraries(xrRenderPC_R5
         PUBLIC
             xrRenderPC_R5Core
+            xrRenderPC_R5ShaderRuntime
             xrCore
             xrSdlPlatformRuntime
         PRIVATE

@@ -2,6 +2,7 @@
 
 #include "../../Include/xrRender/RenderDeviceRender.h"
 
+#include <cstdint>
 #include <memory>
 
 class IRender_Target;
@@ -11,6 +12,7 @@ namespace xray
 namespace platform { class PlatformRuntime; }
 namespace render::r5
 {
+enum class R4MaterialRecipe : std::uint8_t;
 struct DynamicIndexedDraw;
 struct DeferredStaticLmhDraw;
 struct IndexedDraw;
@@ -84,7 +86,8 @@ public:
         xray::render::r5::SampledImageInfo& info) const noexcept;
     xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
         xray::render::r5::TextureHandle texture,
-        xray::render::r5::TextureHandle lightmap) noexcept;
+        xray::render::r5::TextureHandle lightmap,
+        xray::render::r5::R4MaterialRecipe recipe) noexcept;
     bool destroy_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(
