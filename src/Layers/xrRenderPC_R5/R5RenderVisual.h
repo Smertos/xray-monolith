@@ -5,11 +5,27 @@
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 class R5RenderInterface;
+
+struct R5LodVertex
+{
+    Fvector position;
+    Fvector2 texcoord;
+    u32 rgb_hemi = 0;
+    u8 sun = 0;
+    u8 padding[3] = {};
+};
+
+struct R5LodFacet
+{
+    std::array<R5LodVertex, 4> vertices;
+    Fvector normal;
+};
 
 namespace xray::render::r5
 {
@@ -157,6 +173,17 @@ private:
     std::shared_ptr<const xray::render::r5::GeometryRecord> geometry_;
     xray::render::r5::MeshHandle deferred_static_lmh_mesh_;
     xray::render::r5::GeometrySlice deferred_static_lmh_slice_;
+    xray::render::r5::MeshHandle tree_mesh_;
+    xray::render::r5::GeometrySlice tree_slice_;
+    std::vector<xray::render::r5::GeometrySlice> tree_lods_;
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> tree_material_;
+    Fmatrix tree_transform_ = {};
+    float tree_color_scale_[5] = {};
+    float tree_color_bias_[5] = {};
+    std::array<R5LodFacet, 8> lod_facets_ = {};
+    float lod_factor_ = 0.f;
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord>
+        lod_material_;
     std::vector<R5RenderVisual*> children_;
     std::vector<u32> linked_child_ids_;
     shared_str shader_identity_;

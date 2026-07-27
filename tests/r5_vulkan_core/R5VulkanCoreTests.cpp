@@ -92,6 +92,88 @@ void DeferredStaticContractMatchesReflectedR4Abi()
         "deferred-static descriptor or G-buffer contract changed");
 }
 
+void TreeContractMatchesReflectedR4Abi()
+{
+    const VertexLayout layout = vertex_tree_layout();
+    Require(layout.stride == 32 && layout.attribute_count == 5,
+        "tree vertex layout shape changed");
+    const std::array<VertexAttribute, 5> expected = {{
+        {VertexSemantic::Position, 0, VertexFormat::Float32x3, 0},
+        {VertexSemantic::Normal, 0, VertexFormat::Rgba8Unorm, 12},
+        {VertexSemantic::Tangent, 0, VertexFormat::Rgba8Unorm, 16},
+        {VertexSemantic::Binormal, 0, VertexFormat::Rgba8Unorm, 20},
+        {VertexSemantic::TexCoord, 0, VertexFormat::Sint16x4, 24},
+    }};
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        Require(layout.attributes[index].semantic == expected[index].semantic &&
+                layout.attributes[index].semantic_index == expected[index].semantic_index &&
+                layout.attributes[index].format == expected[index].format &&
+                layout.attributes[index].offset == expected[index].offset,
+            "tree SPIR-V location mapping changed");
+    }
+    Require(offsetof(R4StaticGlobalsBlock, view) == 0 &&
+            offsetof(R4StaticGlobalsBlock, inverse_view) == 48 &&
+            offsetof(R4StaticGlobalsBlock, projection) == 96 &&
+            offsetof(R4StaticGlobalsBlock, view_projection) == 160 &&
+            sizeof(R4StaticGlobalsBlock) == 496,
+        "tree static_globals offsets changed");
+    Require(offsetof(TreeConstantsBlock, transform) == 160 &&
+            offsetof(TreeConstantsBlock, view_transform) == 208 &&
+            offsetof(TreeConstantsBlock, constants) == 256 &&
+            offsetof(TreeConstantsBlock, color_scale) == 272 &&
+            offsetof(TreeConstantsBlock, color_bias) == 288 &&
+            offsetof(TreeConstantsBlock, wind) == 304 &&
+            offsetof(TreeConstantsBlock, wave) == 320 &&
+            offsetof(TreeConstantsBlock, sun) == 336 &&
+            sizeof(TreeConstantsBlock) == 352,
+        "tree $Globals offsets changed");
+    Require(DeferredStaticResourceBinding::DynamicTransforms == 0 &&
+            DeferredStaticResourceBinding::StaticGlobals == 2 &&
+            DeferredStaticResourceBinding::BaseSampler == 6 &&
+            DeferredStaticResourceBinding::BaseTexture == 7 &&
+            DeferredStaticResourceBinding::TreeConstants == 42,
+        "tree descriptor contract changed");
+
+    const VertexLayout lod_layout = vertex_lod_layout();
+    Require(lod_layout.stride == 76 && lod_layout.attribute_count == 9,
+        "R4 LOD impostor vertex layout shape changed");
+    const std::array<std::uint32_t, 9> lod_offsets = {
+        0, 12, 24, 36, 52, 60, 68, 72, 48};
+    for (std::size_t index = 0; index < lod_offsets.size(); ++index)
+    {
+        Require(lod_layout.attributes[index].offset == lod_offsets[index],
+            "R4 LOD reflected input-location mapping changed");
+    }
+
+    const float engine_matrix[16] = {
+        1.f, 2.f, 3.f, 0.f,
+        4.f, 5.f, 6.f, 0.f,
+        7.f, 8.f, 9.f, 0.f,
+        10.f, 11.f, 12.f, 1.f,
+    };
+    float packed_matrix[12] = {};
+    r4_pack_matrix_3x4(engine_matrix, packed_matrix);
+    const float expected_matrix[12] = {
+        1.f, 4.f, 7.f, 10.f,
+        2.f, 5.f, 8.f, 11.f,
+        3.f, 6.f, 9.f, 12.f,
+    };
+    Require(std::equal(std::begin(packed_matrix), std::end(packed_matrix),
+                std::begin(expected_matrix)),
+        "R4 tree matrix packing dropped or misplaced translation");
+
+    Require(r4_progressive_lod(1.0f, 1.0f, 0.0f) == 1.0f &&
+            r4_progressive_lod(0.0f, 1.0f, 0.0f) == 0.0f &&
+            std::abs(r4_progressive_lod(0.25f, 1.0f, 0.0f) -
+                0.5f) < 0.0001f,
+        "R4 progressive LOD curve changed");
+    Require(r4_slide_window_index(1.0f, 4) == 0 &&
+            r4_slide_window_index(0.0f, 4) == 3 &&
+            r4_slide_window_index(0.5f, 4) == 2,
+        "R4 progressive tree slide-window selection changed");
+}
+
 void SurfaceMaintenanceDependencyChainSelectionIsDeterministic()
 {
     SurfaceMaintenance1ExtensionFacts facts;
@@ -447,6 +529,7 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
 int main()
 {
     DeferredStaticContractMatchesReflectedR4Abi();
+    TreeContractMatchesReflectedR4Abi();
     SurfaceMaintenanceDependencyChainSelectionIsDeterministic();
     CapabilityContractRejectsEveryMissingRequirement();
     CapabilityRankingIsDeterministic();

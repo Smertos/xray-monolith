@@ -485,9 +485,12 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
 
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(
     xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap,
-    xray::render::r5::R4MaterialRecipe recipe) noexcept
+    xray::render::r5::R4MaterialRecipe recipe,
+    const xray::render::r5::R4TerrainMaterialTextures& terrain_textures) noexcept
 {
-    return m_impl->core ? m_impl->core->create_sampled_opaque_material(texture, lightmap, recipe) :
+    return m_impl->core ?
+        m_impl->core->create_sampled_opaque_material(
+            texture, lightmap, recipe, terrain_textures) :
         xray::render::r5::SampledOpaqueMaterialHandle{};
 }
 
@@ -543,6 +546,20 @@ bool R5RenderDeviceRender::record_deferred_static_lmh_draw(
 {
     return m_impl->recording && m_impl->core &&
         m_impl->core->record_deferred_static_lmh_draw(draw);
+}
+
+bool R5RenderDeviceRender::record_tree_draw(
+    const xray::render::r5::TreeDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_tree_draw(draw);
+}
+
+bool R5RenderDeviceRender::record_lod_draw(
+    const xray::render::r5::LodDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_lod_draw(draw);
 }
 
 bool R5RenderDeviceRender::begin_forward_subpass() noexcept

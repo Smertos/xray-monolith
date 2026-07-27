@@ -154,6 +154,8 @@ private:
     R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
     R5RenderVisual* create_hierarchy_visual(u32 type,
         const xray::render::r5::GeometryBounds& bounds) noexcept;
+    R5RenderVisual* create_tree_visual(u32 type,
+        const xray::render::r5::GeometryBounds& bounds) noexcept;
     bool collect_visual_tree(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;

@@ -223,6 +223,12 @@ bool R5RenderVisual::belongs_to(const R5RenderInterface& owner,
     }
     if (geometry_)
         return geometry_->owner() == owner_token_;
+    if ((type_ == MT_TREE_ST || type_ == MT_TREE_PM) &&
+        xray::render::r5::valid_handle_value(tree_mesh_) && tree_material_)
+    {
+        return tree_mesh_.owner == tree_material_->handle().owner &&
+            tree_material_->owner() == owner_token_;
+    }
     return type_ == MT_HIERRARHY || type_ == MT_LOD || type_ == MT_PARTICLE_EFFECT ||
         type_ == MT_SKELETON_ANIM || type_ == MT_SKELETON_GEOMDEF_PM ||
         type_ == MT_SKELETON_GEOMDEF_ST || type_ == MT_SKELETON_RIGID;
@@ -235,6 +241,8 @@ bool R5RenderVisual::release_geometry(const R5RenderInterface& owner,
         return false;
 
     geometry_.reset();
+    tree_material_.reset();
+    lod_material_.reset();
     children_.clear();
     linked_child_ids_.clear();
     particle_name_ = nullptr;

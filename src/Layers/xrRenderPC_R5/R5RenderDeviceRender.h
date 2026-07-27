@@ -13,8 +13,11 @@ namespace platform { class PlatformRuntime; }
 namespace render::r5
 {
 enum class R4MaterialRecipe : std::uint8_t;
+struct R4TerrainMaterialTextures;
 struct DynamicIndexedDraw;
 struct DeferredStaticLmhDraw;
+struct TreeDraw;
+struct LodDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct MainPassCompatibility;
@@ -87,7 +90,8 @@ public:
     xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
         xray::render::r5::TextureHandle texture,
         xray::render::r5::TextureHandle lightmap,
-        xray::render::r5::R4MaterialRecipe recipe) noexcept;
+        xray::render::r5::R4MaterialRecipe recipe,
+        const xray::render::r5::R4TerrainMaterialTextures& terrain_textures) noexcept;
     bool destroy_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(
@@ -102,6 +106,8 @@ public:
     bool record_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) noexcept;
     bool record_deferred_static_lmh_draw(
         const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept;
+    bool record_tree_draw(const xray::render::r5::TreeDraw& draw) noexcept;
+    bool record_lod_draw(const xray::render::r5::LodDraw& draw) noexcept;
     bool begin_forward_subpass() noexcept;
     bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;

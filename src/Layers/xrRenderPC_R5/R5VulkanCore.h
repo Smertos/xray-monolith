@@ -149,6 +149,8 @@ public:
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
     bool record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& draw) noexcept;
+    bool record_tree_draw(const TreeDraw& draw) noexcept;
+    bool record_lod_draw(const LodDraw& draw) noexcept;
     bool begin_forward_subpass() noexcept;
     bool restore_world_depth_range() noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
@@ -156,7 +158,8 @@ public:
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
-        R4MaterialRecipe recipe = R4MaterialRecipe::Opaque) noexcept;
+        R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,
+        const R4TerrainMaterialTextures& terrain_textures = {}) noexcept;
     bool destroy_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool release_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
@@ -209,6 +212,7 @@ private:
     {
         TextureHandle texture;
         TextureHandle lightmap;
+        R4TerrainMaterialTextures terrain_textures;
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
         VkDescriptorSet deferred_descriptor_set = VK_NULL_HANDLE;
@@ -316,6 +320,17 @@ private:
     VkDeviceSize deferred_transform_stride_ = 0;
     VkMemoryPropertyFlags deferred_transform_memory_properties_ = 0;
     std::array<std::uint32_t, FramesInFlight> deferred_transform_counts_ = {};
+    VkBuffer tree_static_globals_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory tree_static_globals_memory_ = VK_NULL_HANDLE;
+    void* tree_static_globals_mapped_ = nullptr;
+    VkDeviceSize tree_static_globals_stride_ = 0;
+    VkMemoryPropertyFlags tree_static_globals_memory_properties_ = 0;
+    VkBuffer tree_constants_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory tree_constants_memory_ = VK_NULL_HANDLE;
+    void* tree_constants_mapped_ = nullptr;
+    VkDeviceSize tree_constants_stride_ = 0;
+    VkMemoryPropertyFlags tree_constants_memory_properties_ = 0;
+    std::array<std::uint32_t, FramesInFlight> tree_constant_counts_ = {};
     VkBuffer ui_constants_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory ui_constants_memory_ = VK_NULL_HANDLE;
     void* ui_constants_mapped_ = nullptr;
@@ -357,6 +372,12 @@ private:
     WorldPipelineResource deferred_static_flat_pipeline_;
     WorldPipelineResource deferred_static_lmh_aref_flat_pipeline_;
     WorldPipelineResource deferred_static_aref_flat_pipeline_;
+    WorldPipelineResource deferred_static_terrain_flat_pipeline_;
+    WorldPipelineResource deferred_tree_wind_flat_pipeline_;
+    WorldPipelineResource deferred_tree_static_flat_pipeline_;
+    WorldPipelineResource deferred_tree_wind_blend_flat_pipeline_;
+    WorldPipelineResource deferred_tree_static_blend_flat_pipeline_;
+    WorldPipelineResource deferred_lod_pipeline_;
     VkPipeline gbuffer_compose_pipeline_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> gbuffer_compose_descriptor_sets_;
     std::array<UiPipelineResource, 4> ui_pipelines_ = {};

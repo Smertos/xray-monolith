@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -252,6 +253,30 @@ struct VertexDeferredStaticLmh
     std::int16_t lightmap_hemi[2] = {};
 };
 
+// Native level.geom layout consumed by the R4 deffer_tree_* vertex family.
+struct VertexTree
+{
+    float position[3] = {};
+    std::uint32_t normal_hemi = 0;
+    std::uint32_t tangent = 0;
+    std::uint32_t binormal = 0;
+    std::int16_t texcoord[4] = {};
+};
+
+// Native dynamic layout consumed by the archived R4 lod vertex shader.
+struct VertexLod
+{
+    float position0[3] = {};
+    float position1[3] = {};
+    float normal0[3] = {};
+    float normal1[3] = {};
+    std::uint32_t sun_alpha_factor = 0;
+    float texcoord0[2] = {};
+    float texcoord1[2] = {};
+    std::uint32_t rgb_hemi0 = 0;
+    std::uint32_t rgb_hemi1 = 0;
+};
+
 // Reflected set=0, binding=0 ABI for the R4 dynamic_transforms block.
 struct DeferredStaticTransformBlock
 {
@@ -264,14 +289,44 @@ struct DeferredStaticTransformBlock
     float detail_parameters[4] = {};
 };
 
+// Reflected set=0, binding=2 ABI for the R4 static_globals block.
+struct R4StaticGlobalsBlock
+{
+    float view[12] = {};
+    float inverse_view[12] = {};
+    float projection[16] = {};
+    float view_projection[16] = {};
+    float tail[17][4] = {};
+};
+
+// Reflected set=0, binding=42 ABI for deffer_tree_*'s $Globals block.
+struct TreeConstantsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float transform[12] = {};
+    float view_transform[12] = {};
+    float constants[4] = {};
+    float color_scale[4] = {};
+    float color_bias[4] = {};
+    float wind[4] = {};
+    float wave[4] = {};
+    float sun[4] = {};
+};
+
 struct DeferredStaticResourceBinding
 {
     static constexpr std::uint32_t DescriptorSet = 0;
     static constexpr std::uint32_t DynamicTransforms = 0;
+    static constexpr std::uint32_t StaticGlobals = 2;
     static constexpr std::uint32_t BaseSampler = 6;
     static constexpr std::uint32_t BaseTexture = 7;
     static constexpr std::uint32_t BumpTexture = 9;
     static constexpr std::uint32_t BumpErrorTexture = 10;
+    static constexpr std::uint32_t LightmapTexture = 14;
+    static constexpr std::uint32_t TerrainMaskTexture = 15;
+    static constexpr std::uint32_t TerrainDetailTextureFirst = 16;
+    static constexpr std::uint32_t TerrainNormalTextureFirst = 20;
+    static constexpr std::uint32_t TreeConstants = 42;
     static constexpr std::uint32_t GBufferAttachmentCount = 2;
 };
 
@@ -279,6 +334,11 @@ enum class R4MaterialRecipe : std::uint8_t
 {
     Opaque,
     AlphaTest,
+    Terrain,
+    TreeWind,
+    TreeStatic,
+    TreeWindBlend,
+    TreeStaticBlend,
 };
 
 static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");
@@ -287,8 +347,16 @@ static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices mus
 static_assert(sizeof(VertexTL) == 28, "R5 transformed-lit vertices must remain 28 bytes");
 static_assert(sizeof(VertexDeferredStaticLmh) == 32,
     "R5 lightmapped deferred-static vertices must match the packed level.geom ABI");
+static_assert(sizeof(VertexLod) == 76,
+    "R5 LOD impostor vertices must match the archived R4 shader ABI");
+static_assert(sizeof(VertexTree) == 32,
+    "R5 tree vertices must match the packed level.geom ABI");
 static_assert(sizeof(DeferredStaticTransformBlock) == 224,
     "R5 deferred-static transforms must match the reflected R4 constant-buffer ABI");
+static_assert(sizeof(R4StaticGlobalsBlock) == 496,
+    "R5 static globals must match the reflected R4 constant-buffer ABI");
+static_assert(sizeof(TreeConstantsBlock) == 352,
+    "R5 tree constants must match the reflected R4 $Globals ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -331,6 +399,70 @@ inline VertexLayout vertex_deferred_static_layout() noexcept
         { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
     };
     return { sizeof(VertexDeferredStaticLmh), attributes, 5 };
+}
+
+inline VertexLayout vertex_tree_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+        { VertexSemantic::Normal, 0, VertexFormat::Rgba8Unorm, 12 },
+        { VertexSemantic::Tangent, 0, VertexFormat::Rgba8Unorm, 16 },
+        { VertexSemantic::Binormal, 0, VertexFormat::Rgba8Unorm, 20 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Sint16x4, 24 },
+    };
+    return { sizeof(VertexTree), attributes, 5 };
+}
+
+inline VertexLayout vertex_lod_layout() noexcept
+{
+    // The archived shader optimizes NORMAL0/1 out, but retaining locations 2
+    // and 3 keeps the following R4 semantic locations exact.
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
+        { VertexSemantic::Position, 1, VertexFormat::Float32x3, 12 },
+        { VertexSemantic::Normal, 0, VertexFormat::Float32x3, 24 },
+        { VertexSemantic::Normal, 1, VertexFormat::Float32x3, 36 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Float32x2, 52 },
+        { VertexSemantic::TexCoord, 1, VertexFormat::Float32x2, 60 },
+        { VertexSemantic::TexCoord, 2, VertexFormat::Rgba8Unorm, 68 },
+        { VertexSemantic::TexCoord, 3, VertexFormat::Rgba8Unorm, 72 },
+        { VertexSemantic::Color, 0, VertexFormat::Rgba8Unorm, 48 },
+    };
+    return { sizeof(VertexLod), attributes, 9 };
+}
+
+inline void r4_pack_matrix_3x4(
+    const float* engine_rows, float (&destination)[12]) noexcept
+{
+    // X-Ray transforms row vectors and keeps translation in row 3. DXC lowers
+    // R4's mul(float3x4, position) to OpVectorTimesMatrix, so each SPIR-V
+    // matrix column must contain one engine column.
+    for (std::size_t row = 0; row != 3; ++row)
+    {
+        for (std::size_t column = 0; column != 4; ++column)
+            destination[row * 4 + column] =
+                engine_rows[column * 4 + row];
+    }
+}
+
+inline float r4_progressive_lod(float ssa, float start, float end) noexcept
+{
+    if (!std::isfinite(ssa) || !std::isfinite(start) ||
+        !std::isfinite(end) || start <= end)
+        return 0.0f;
+    return std::sqrt(std::clamp(
+        (ssa - end) / (start - end), 0.0f, 1.0f));
+}
+
+inline std::size_t r4_slide_window_index(
+    float lod, std::size_t count) noexcept
+{
+    if (count <= 1)
+        return 0;
+    const float clamped = std::clamp(lod, 0.0f, 1.0f);
+    const float selected =
+        (1.0f - clamped) * static_cast<float>(count - 1) + 0.5f;
+    return std::min(static_cast<std::size_t>(selected), count - 1);
 }
 
 template <typename Vertex, typename Index>
@@ -391,6 +523,14 @@ struct TextureHandle
     std::uint32_t generation = 0;
 };
 
+constexpr std::size_t R4TerrainTextureCount = 9;
+
+struct R4TerrainMaterialTextures
+{
+    std::array<TextureHandle, R4TerrainTextureCount> handles = {};
+    float detail_scale = 1.0f;
+};
+
 struct WorldPipelineHandle
 {
     static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
@@ -426,6 +566,23 @@ struct DeferredStaticLmhDraw
     SampledOpaqueMaterialHandle material;
     GeometrySlice slice;
     DeferredStaticTransformBlock transforms;
+};
+
+struct TreeDraw
+{
+    MeshHandle mesh;
+    SampledOpaqueMaterialHandle material;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
+    R4StaticGlobalsBlock static_globals;
+    TreeConstantsBlock constants;
+};
+
+struct LodDraw
+{
+    std::array<VertexLod, 4> vertices;
+    SampledOpaqueMaterialHandle material;
+    R4StaticGlobalsBlock static_globals;
 };
 
 struct UiPipelineHandle
@@ -568,6 +725,7 @@ enum class WorldSubmissionFlags : std::uint32_t
 {
     None = 0,
     DeferredStaticLmh = 1u << 0,
+    Tree = 1u << 1,
 };
 
 // Backend-neutral snapshot copied into the frame queue; callers retain no
