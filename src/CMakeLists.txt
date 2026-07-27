@@ -1,6 +1,10 @@
 add_subdirectory(xrInputContract)
 add_subdirectory(xrPlatformRuntime)
 
+if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+    add_subdirectory(xrShaderCompiler)
+endif()
+
 if(XRAY_BUILD_VARIANT STREQUAL "linux-gcc")
     return()
 endif()
