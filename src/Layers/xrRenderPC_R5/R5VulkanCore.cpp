@@ -356,6 +356,15 @@ std::size_t select_best_capability(const std::vector<CapabilityFacts>& candidate
     return selected;
 }
 
+float select_base_sampler_anisotropy(
+    bool supported, float device_limit, float requested) noexcept
+{
+    if (!supported)
+        return 1.0f;
+    const float capped_limit = std::max(1.0f, device_limit);
+    return std::min(std::max(1.0f, requested), capped_limit);
+}
+
 bool surface_suspended(const FrameWindowState& state) noexcept
 {
   return state.minimized || state.pixel_extent.width == 0 ||
@@ -969,13 +978,24 @@ bool VulkanCore::create_device()
             "R4 alpha-tested shaders require Vulkan 1.3 shaderDemoteToHelperInvocation");
         return false;
     }
+    base_sampler_anisotropy_enabled_ =
+        supported_features.features.samplerAnisotropy == VK_TRUE;
+    base_sampler_anisotropy_ = detail::select_base_sampler_anisotropy(
+        base_sampler_anisotropy_enabled_,
+        physical_device_properties_.limits.maxSamplerAnisotropy);
     VkPhysicalDeviceVulkan13Features enabled_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &maintenance_features,
         .shaderDemoteToHelperInvocation = VK_TRUE};
+    VkPhysicalDeviceFeatures2 enabled_features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+        .pNext = &enabled_vulkan13,
+        .features = {
+            .samplerAnisotropy =
+                base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE}};
     VkDeviceCreateInfo create_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .pNext = &enabled_vulkan13,
+        .pNext = &enabled_features,
         .queueCreateInfoCount = queue_count,
         .pQueueCreateInfos = queue_infos.data(),
         .enabledExtensionCount = static_cast<std::uint32_t>(extensions.size()),
@@ -984,6 +1004,13 @@ bool VulkanCore::create_device()
     if (!check(vkCreateDevice(physical_device_, &create_info, nullptr, &device_), "vkCreateDevice"))
         return false;
     volkLoadDevice(device_);
+    emit(base_sampler_anisotropy_enabled_ ? DiagnosticSeverity::Info :
+                                           DiagnosticSeverity::Warning,
+        "XRAY_R5_SAMPLER", VK_SUCCESS,
+        base_sampler_anisotropy_enabled_ ?
+            "R5 smp_base anisotropy enabled at %.1fx" :
+            "Vulkan samplerAnisotropy is unavailable; R5 smp_base uses linear filtering",
+        base_sampler_anisotropy_);
 
     vkGetDeviceQueue(device_, graphics_family_, 0, &graphics_queue_);
     vkGetDeviceQueue(device_, present_family_, 0, &present_queue_);
@@ -1135,6 +1162,9 @@ bool VulkanCore::create_descriptor_resources()
     sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampler_info.anisotropyEnable =
+        base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE;
+    sampler_info.maxAnisotropy = base_sampler_anisotropy_;
     if (!check(vkCreateSampler(device_, &sampler_info, nullptr, &wrap_sampler_),
             "vkCreateSampler(wrap)"))
         return false;

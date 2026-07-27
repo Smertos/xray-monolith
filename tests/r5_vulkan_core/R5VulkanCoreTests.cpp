@@ -302,6 +302,20 @@ VkSurfaceCapabilitiesKHR VariableExtentCapabilities()
     return capabilities;
 }
 
+void BaseSamplerAnisotropyMatchesR4AndDeviceLimits()
+{
+    Require(select_base_sampler_anisotropy(false, 16.0f) == 1.0f,
+        "unsupported sampler anisotropy did not fall back to linear filtering");
+    Require(select_base_sampler_anisotropy(true, 16.0f) == 8.0f,
+        "R4's default 8x base-sampler anisotropy was not selected");
+    Require(select_base_sampler_anisotropy(true, 4.0f) == 4.0f,
+        "base-sampler anisotropy exceeded the device limit");
+    Require(select_base_sampler_anisotropy(true, 16.0f, 2.0f) == 2.0f,
+        "an explicit lower anisotropy request was not preserved");
+    Require(select_base_sampler_anisotropy(true, 0.0f) == 1.0f,
+        "invalid device anisotropy limit did not clamp to one");
+}
+
 void ExtentSelectionHonorsSurfaceRules()
 {
     auto capabilities = VariableExtentCapabilities();
@@ -436,6 +450,7 @@ int main()
     SurfaceMaintenanceDependencyChainSelectionIsDeterministic();
     CapabilityContractRejectsEveryMissingRequirement();
     CapabilityRankingIsDeterministic();
+    BaseSamplerAnisotropyMatchesR4AndDeviceLimits();
     ExtentSelectionHonorsSurfaceRules();
     SurfaceFormatAndPresentModeSelectionAreStable();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();

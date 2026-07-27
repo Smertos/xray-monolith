@@ -105,6 +105,8 @@ bool capability_supported(const CapabilityFacts& facts) noexcept;
 CapabilityRank rank_capabilities(const CapabilityFacts& facts) noexcept;
 bool better_capabilities(const CapabilityFacts& candidate, const CapabilityFacts& incumbent) noexcept;
 std::size_t select_best_capability(const std::vector<CapabilityFacts>& candidates) noexcept;
+float select_base_sampler_anisotropy(
+    bool supported, float device_limit, float requested = 8.0f) noexcept;
 bool surface_suspended(const FrameWindowState& state) noexcept;
 VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR& capabilities, PixelExtent pixels) noexcept;
 VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& formats) noexcept;
@@ -306,6 +308,8 @@ private:
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
+    bool base_sampler_anisotropy_enabled_ = false;
+    float base_sampler_anisotropy_ = 1.0f;
     VkBuffer deferred_transform_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory deferred_transform_memory_ = VK_NULL_HANDLE;
     void* deferred_transform_mapped_ = nullptr;
