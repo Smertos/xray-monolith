@@ -1,39 +1,32 @@
 # Xray-Monolith
 
 This project is a fork of game engine Xray that powers legendary game series
-"S.T.A.L.K.E.R.". In this fork it has seen it's fair share of modernization,
-but the effort keep on going.
+"S.T.A.L.K.E.R.". This fork has seen its fair share of modernization, and the
+effort continues.
 
 ## Guidelines
 
-* Every task has to be managed via Linear MCP.
-* All work has to be planned. And it has to be planned thoroughly.
-  Every big task needs to be turned into an epic and broken down into subtasks,
-        that are tracked within new epic.
-  Every big subtask needs to be broken down into more subtasks that are tracked
-        within that big subtask.
-  Every task needs to be prioritized. Feel free to scope out to evaluate needed
-        priority properly.
-* Use subagents proactively.
-  Use them to split work within tasks, to multi-task, to review work done
-    by subagents, to plan or update tasks, etc.
-* Route resource-intensive commands through one dedicated heavy-operations
-  subagent whose canonical task name is `heavy_ops`. The root orchestrator may
-  have at most one `heavy_ops` subagent across all of its active worktrees and
-  must queue every build, `.db*` unpack/pack/rewrite, bulk shader-corpus compile,
-  and equivalent sustained CPU/RAM operation through it. `heavy_ops` runs one
-  command at a time using `tools/run-heavy -- COMMAND`; builds use at most two
-  compiler jobs, while archive and bulk-shader tools use at most two workers and
-  default to one until their peak memory is bounded. Builds, archive operations,
-  and bulk shader compilation therefore never overlap. Other subagents may do
-  lightweight source inspection. Do not add admission classes, a Git-common-dir
-  flock, an inspection-command registry, nested lease state, a contention exit
-  status of 75, bypass detection, or repository scheduler machinery for this
-  policy.
+* Plan work in proportion to its scope, uncertainty, and risk. Before
+  implementation, state the objective, expected outcome, final artifact, and
+  stop condition. Decompose work only when it contains independently
+  deliverable or dependency-separated parts.
+* Serialize builds, `.db*` unpack/pack/rewrite operations, bulk shader-corpus
+  compilation, and equivalent sustained CPU/RAM work through
+  `tools/run-heavy -- COMMAND`. Run only one such operation at a time. Builds
+  use at most four compiler jobs. Archive and bulk-shader tools use at most two
+  workers and default to one until their peak memory is bounded.
+* Before starting a new build, close any test game launched for an earlier
+  iteration. Never terminate a game the user may be actively using without
+  confirmation.
+* Do not add admission classes, a Git-common-dir flock, an inspection-command
+  registry, nested lease state, a contention exit status of 75, bypass
+  detection, or repository scheduler machinery for the heavy-operation policy.
 * Default to the smallest standard-library script or existing tool, and require explicit user approval before adding dependencies, vendoring libraries, or building reusable infrastructure. For scripting use Bun or Python. Do not use C++ for scripting.
-* Figure out workflows for iteration.
-  Every piece of work needs some sort of validation, like unit tests,
-    automated game testing with screenshots, etc.
+* Every completed artifact needs validation proportional to its type and risk:
+  tests, builds, or static checks for code; logs, screenshots, or runtime smoke
+  for runtime behavior; and source-backed consistency checks for documentation
+  or research. If validation cannot be performed, report the limitation
+  explicitly.
 * For crash or bug diagnosis, use debugger evidence when practical. If Wine or
     debugger limitations make that insufficient, add temporary instrumentation
     to engine source, build a new exe, test with that instrumentation, and remove
@@ -44,8 +37,8 @@ but the effort keep on going.
 Before implementation, classify the work as a bounded investigation, one-off
 automation, or an explicitly mandated production feature. State the original
 question or objective, expected outcome, final artifact, and stop condition. A
-bounded task defaults to one Linear issue with at most three child issues;
-exceeding either limit requires explicit user approval.
+bounded task defaults to at most one primary artifact and at most one disposable
+script. Exceeding either limit requires explicit user approval.
 
 For bounded work, use an existing tool or the smallest standard-library Bun or
 Python script that can answer the question. Dependencies, vendoring, C++
@@ -54,16 +47,18 @@ approval. Produce real evidence before designing infrastructure. Record
 nonessential ambiguity as a limitation rather than turning it into more work.
 
 If the work expands beyond the stated artifact, stop condition, one script, or
-approved issue hierarchy, stop and request re-scoping approval. Prior effort is
-sunk cost and never justifies continuing work that no longer serves the original
-objective. Subagents must optimize for the shortest path to that objective, and
-the root agent must reject scope-expanding recommendations. An explicit
-production mandate relaxes only the limits necessary for that product work; it
-does not authorize adjacent frameworks or infrastructure.
+approved task decomposition, stop and request re-scoping approval. Prior effort
+is sunk cost and never justifies continuing work that no longer serves the
+original objective. Scope-expanding recommendations must be rejected. An
+explicit production mandate relaxes only the limits necessary for that product
+work; it does not authorize adjacent frameworks or infrastructure.
 
 ## Progressive Fidelity
 
-Work breadth-first through observable passes:
+Use progressive fidelity for uncertain, experimental, or end-to-end work.
+Passes may be combined or skipped for bounded deterministic work when existing
+evidence is sufficient. When the workflow applies, work breadth-first through
+observable passes:
 
 1. **Sketch:** prove the end-to-end path with the roughest useful attempt.
 2. **Block-in:** exercise the complete path with representative real inputs.
@@ -78,71 +73,27 @@ polish internal architecture before the current pass shows they are needed.
 Prototypes are disposable; replacing one after it answers its question is a
 successful outcome.
 
-Fidelity layers are comments or status updates within the same Linear issue,
-not tasks, subtasks, milestones, or epics. Keep discoveries as comment checklists
-unless they are independently deliverable and explicit scope expansion has been
-approved. After every layer, handoff, or context compaction, restore and restate
-the original question or objective, final artifact, current layer, evidence, and
-stop condition, and the remaining work strictly necessary to meet it. Never
-promote the newest detail into the top-level objective. Stop when the original
-question or acceptance condition is answered.
+Keep discoveries within the current task unless they are independently
+deliverable and explicit scope expansion has been approved. After a handoff,
+context compaction, resumption, or scope change, restore and restate the
+original question or objective, final artifact, current layer, evidence, stop
+condition, and remaining work strictly necessary to meet it. Ordinary pass
+updates need only record evidence and remaining work. Never promote the newest
+detail into the top-level objective. Stop when the original question or
+acceptance condition is answered.
 
-## Linear Workflow
+## Anomaly Test Environment
 
-Use the lifecycle `Backlog -> Planning -> Ready to Implement -> In Progress -> Validation ->
-In Review -> Done`.
-
-* **Backlog**: recognized work that has not been prioritized or shaped.
-* **Planning**: investigation or design is active; the acceptance contract is
-  not yet approved.
-* **Ready to Implement**: planned work with satisfied dependencies that an agent may claim.
-* **In Progress**: implementation or active execution is underway.
-* **Validation**: implementation is complete and its tests, builds, scans, or
-  runtime smoke are being run and assessed.
-* **In Review**: validation evidence is complete and adversarial or human
-  approval is pending.
-* **Done**: the acceptance contract is met and the required evidence is
-  recorded.
-
-Do not use workflow statuses to represent iterations. Track independently
-deliverable production iterations through milestones and child issues only when
-their decomposition is explicitly approved; fidelity layers remain comments or
-status updates as required above. Use Linear's native blocking edges rather than
-a generic `Blocked` status, leaving an issue in its actual lifecycle phase.
-Apply the `Needs Human Input` label only for a genuine human decision or action
-gate.
-
-## Info
-
-* You can find an installation of Stalker Anomaly
-    (merged version of all 3 games, works with latest upstream
-    version of this engine) at `/extra/Games/Anomaly/`.
-    Avoid modifying it, copy entire game if testing with modified files is needed
-    It's okay to keep a single copy of the gamedir purely for testing purposes.
-    Avoid keeping too many copies of the gamedir (17 GB).
-* For CMake MinGW smoke tests, use the staged Call of Pripyat runtime root
-    produced by the `xray_stage_cop_smoke_root` target. Configure it with
-    `-DXRAY_COP_ROOT=/extra/SteamLibrary/steamapps/common/Stalker Call of Pripyat`
-    and leave the default `XRAY_SMOKE_ROOT` under `_build/runtime/cop-smoke`
-    unless the task requires another disposable path. The Steam install is a
-    read-only source for this workflow and must not be used as the smoke output.
-    If working on fixing errors, do not moify gamedir, besides copying built exes to it.
-* Do not modify game scripts, including loose `gamedata` files or script
-    archives, unless the user explicitly asks for script changes.
-* For Anomaly smoke tests, keep Anomaly's original loose `gamedata` as-is.
-    When repo `gamedata/` changes must be tested, rebuild
-    `00_modded_exes_gamedata.db0` from repo `gamedata/` and copy it to
-    `db/mods/00_modded_exes_gamedata.db0` in the smoke game directory. That
-    file is the only archive that may be replaced for this workflow; no other
-    archive or loose game-data override in the smoke root should be changed.
-
-
-## dynamic workflows
-
-* Use dynamic workflows proactively: for research, for planning, for implementation, for testing/review, etc.
-* Use biggger model `gpt-5.6-sol` for most tasks.
-  Usually `medium` effort is enough for serious tasks, but you can use `high` detailed reviews. `xhigh` is too verbose/slow, so don't use it.
-* Use smaller & faster model `gpt-5.6-luna` for simpler tasks, like exploring project. Best to use it with `high`/`xhigh` effort.
-* Parallelize tasks more. E.g. if you got 100 files to summarize, you can make an array of these files names and map them into agent() calls with prompt template.
-  Those agent() calls as array then passed to parallel().
-  The more you parallelize, the faster task will be done.
+* `/extra/Games/Anomaly/` is the canonical Anomaly source and is strictly
+  read-only.
+* Create at most one disposable repository-local copy at
+  `_build/runtime/anomaly-smoke/`. The `_build/` tree is Git-ignored. All
+  launches and experiments must use this copy; never launch modified binaries
+  from or write outputs into the canonical source.
+* For engine-only iteration, copy newly built `.exe` files only into
+  `_build/runtime/anomaly-smoke/bin/`.
+* When repository `gamedata/` changes must be tested, rebuild
+  `00_modded_exes_gamedata.db0` and replace only
+  `_build/runtime/anomaly-smoke/db/mods/00_modded_exes_gamedata.db0`. Do not
+  modify loose game scripts or loose `gamedata` in either the canonical source
+  or smoke copy. Do not replace any other archive.
