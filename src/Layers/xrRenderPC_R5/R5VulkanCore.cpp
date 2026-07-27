@@ -147,11 +147,6 @@ bool main_depth_format(VkFormat format, MainDepthFormat& result) noexcept
     }
 }
 
-std::size_t topology_index(UiTopology topology) noexcept
-{
-    return static_cast<std::size_t>(topology);
-}
-
 VkPrimitiveTopology vk_topology(UiTopology topology) noexcept
 {
     switch (topology)
@@ -261,6 +256,42 @@ bool less_name(const std::string& left, const std::string& right) noexcept
 
 namespace detail
 {
+UiTopologyClass ui_topology_class(UiTopology topology) noexcept
+{
+    switch (topology)
+    {
+    case UiTopology::TriangleList:
+    case UiTopology::TriangleStrip:
+        return UiTopologyClass::Triangle;
+    case UiTopology::LineList:
+    case UiTopology::LineStrip:
+        return UiTopologyClass::Line;
+    }
+    return UiTopologyClass::Triangle;
+}
+
+std::size_t ui_topology_class_index(UiTopology topology) noexcept
+{
+    if (static_cast<std::uint8_t>(topology) >
+        static_cast<std::uint8_t>(UiTopology::LineStrip))
+    {
+        return std::numeric_limits<std::size_t>::max();
+    }
+    return static_cast<std::size_t>(ui_topology_class(topology));
+}
+
+UiTopology canonical_ui_topology(UiTopologyClass topology_class) noexcept
+{
+    switch (topology_class)
+    {
+    case UiTopologyClass::Triangle:
+        return UiTopology::TriangleList;
+    case UiTopologyClass::Line:
+        return UiTopology::LineList;
+    }
+    return UiTopology::TriangleList;
+}
+
 SurfaceMaintenance1Availability surface_maintenance1_availability(
     const SurfaceMaintenance1ExtensionFacts& facts) noexcept
 {
@@ -1700,7 +1731,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     VkPipeline new_deferred_lod_pipeline = VK_NULL_HANDLE;
     VkPipeline new_gbuffer_compose_pipeline = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> new_gbuffer_compose_descriptor_sets;
-    std::array<VkPipeline, 4> new_ui_pipelines = {};
+    std::array<VkPipeline, 2> new_ui_pipelines = {};
     std::vector<VkFramebuffer> new_framebuffers;
     std::vector<VkCommandBuffer> new_commands;
     std::vector<VkFence> new_image_in_flight;
@@ -2716,11 +2747,27 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
         blend_attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         blend_attachment.alphaBlendOp = VK_BLEND_OP_ADD;
-        for (std::size_t topology = 0; topology < new_ui_pipelines.size(); ++topology)
+        const std::array<VkDynamicState, 3> ui_dynamic_states = {
+            VK_DYNAMIC_STATE_VIEWPORT,
+            VK_DYNAMIC_STATE_SCISSOR,
+            VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
+        };
+        const VkPipelineDynamicStateCreateInfo ui_dynamic = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .dynamicStateCount =
+                static_cast<std::uint32_t>(ui_dynamic_states.size()),
+            .pDynamicStates = ui_dynamic_states.data(),
+        };
+        pipeline_info.pDynamicState = &ui_dynamic;
+        for (std::size_t topology_class = 0;
+             topology_class < new_ui_pipelines.size(); ++topology_class)
         {
-            input_assembly.topology = vk_topology(static_cast<UiTopology>(topology));
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
-                &new_ui_pipelines[topology]);
+            input_assembly.topology = vk_topology(
+                detail::canonical_ui_topology(
+                    static_cast<detail::UiTopologyClass>(topology_class)));
+            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+                &pipeline_info, nullptr,
+                &new_ui_pipelines[topology_class]);
             if (result != VK_SUCCESS)
                 break;
         }
@@ -2941,13 +2988,15 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     new_gbuffer_compose_pipeline = VK_NULL_HANDLE;
     gbuffer_compose_descriptor_sets_ =
         std::move(new_gbuffer_compose_descriptor_sets);
-    for (std::size_t topology = 0; topology < new_ui_pipelines.size(); ++topology)
+    for (std::size_t topology_class = 0;
+         topology_class < new_ui_pipelines.size(); ++topology_class)
     {
-        UiPipelineResource& resource = ui_pipelines_[topology];
-        resource.pipeline = new_ui_pipelines[topology];
-        resource.topology = static_cast<UiTopology>(topology);
+        UiPipelineResource& resource = ui_pipelines_[topology_class];
+        resource.pipeline = new_ui_pipelines[topology_class];
+        resource.topology_class =
+            static_cast<detail::UiTopologyClass>(topology_class);
         resource.occupied = resource.pipeline != VK_NULL_HANDLE;
-        new_ui_pipelines[topology] = VK_NULL_HANDLE;
+        new_ui_pipelines[topology_class] = VK_NULL_HANDLE;
     }
     framebuffers_ = std::move(new_framebuffers);
     command_buffers_ = std::move(new_commands);
@@ -5285,11 +5334,12 @@ void VulkanCore::destroy_dynamic_upload() noexcept
 
 UiPipelineHandle VulkanCore::bootstrap_ui_pipeline(UiTopology topology) const noexcept
 {
-    const std::size_t slot = topology_index(topology);
+    const std::size_t slot = detail::ui_topology_class_index(topology);
     if (slot >= ui_pipelines_.size())
         return {};
     const UiPipelineResource& resource = ui_pipelines_[slot];
-    if (!resource.occupied || resource.pipeline == VK_NULL_HANDLE || resource.topology != topology)
+    if (!resource.occupied || resource.pipeline == VK_NULL_HANDLE ||
+        resource.topology_class != detail::ui_topology_class(topology))
         return {};
     return { static_cast<std::uint32_t>(slot), resource.generation };
 }
@@ -5305,7 +5355,8 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
     if (!texture.occupied || texture.generation != draw.texture.generation ||
         texture.ui_descriptor_set == VK_NULL_HANDLE ||
         !pipeline.occupied || pipeline.generation != draw.pipeline.generation ||
-        pipeline.topology != draw.topology || pipeline.pipeline == VK_NULL_HANDLE)
+        pipeline.topology_class != detail::ui_topology_class(draw.topology) ||
+        pipeline.pipeline == VK_NULL_HANDLE)
         return false;
     if (!forward_subpass_active_ && !begin_forward_subpass())
         return false;
@@ -5343,6 +5394,7 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
             .width = static_cast<std::uint32_t>(right - left),
                    .height = static_cast<std::uint32_t>(bottom - top)}};
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipeline);
+    vkCmdSetPrimitiveTopology(command, vk_topology(draw.topology));
     vkCmdSetScissor(command, 0, 1, &scissor);
     const VkPipelineLayout layout = shader_program_provider_ ?
         ui_pipeline_layout_ : pipeline_layout_;

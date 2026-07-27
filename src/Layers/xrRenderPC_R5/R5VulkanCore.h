@@ -113,6 +113,10 @@ VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& 
 VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes) noexcept;
 std::uint32_t choose_image_count(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
 VkCompositeAlphaFlagBitsKHR choose_composite_alpha(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
+enum class UiTopologyClass : std::uint8_t { Triangle, Line };
+UiTopologyClass ui_topology_class(UiTopology topology) noexcept;
+std::size_t ui_topology_class_index(UiTopology topology) noexcept;
+UiTopology canonical_ui_topology(UiTopologyClass topology_class) noexcept;
 enum class ResultClass : std::uint8_t { Success, Recoverable, Fatal };
 ResultClass classify_acquire_result(VkResult result) noexcept;
 ResultClass classify_present_result(VkResult result) noexcept;
@@ -223,7 +227,8 @@ private:
     struct UiPipelineResource
     {
         VkPipeline pipeline = VK_NULL_HANDLE;
-        UiTopology topology = UiTopology::TriangleList;
+        detail::UiTopologyClass topology_class =
+            detail::UiTopologyClass::Triangle;
         std::uint32_t generation = 1;
         bool occupied = false;
     };
@@ -380,7 +385,7 @@ private:
     WorldPipelineResource deferred_lod_pipeline_;
     VkPipeline gbuffer_compose_pipeline_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> gbuffer_compose_descriptor_sets_;
-    std::array<UiPipelineResource, 4> ui_pipelines_ = {};
+    std::array<UiPipelineResource, 2> ui_pipelines_ = {};
     std::vector<VkFramebuffer> framebuffers_;
     std::vector<VkCommandBuffer> command_buffers_;
     std::vector<VkFence> image_in_flight_;

@@ -444,6 +444,33 @@ void SurfaceFormatAndPresentModeSelectionAreStable()
     Require(choose_present_mode({}) == VK_PRESENT_MODE_FIFO_KHR, "empty present-mode fallback is not FIFO");
 }
 
+void UiTopologyClassesPreserveVulkanPortability()
+{
+    Require(ui_topology_class(UiTopology::TriangleList) ==
+                UiTopologyClass::Triangle &&
+            ui_topology_class(UiTopology::TriangleStrip) ==
+                UiTopologyClass::Triangle,
+        "triangle UI topologies did not share one Vulkan topology class");
+    Require(ui_topology_class(UiTopology::LineList) ==
+                UiTopologyClass::Line &&
+            ui_topology_class(UiTopology::LineStrip) ==
+                UiTopologyClass::Line,
+        "line UI topologies did not share one Vulkan topology class");
+    Require(ui_topology_class_index(UiTopology::TriangleList) == 0 &&
+            ui_topology_class_index(UiTopology::TriangleStrip) == 0 &&
+            ui_topology_class_index(UiTopology::LineList) == 1 &&
+            ui_topology_class_index(UiTopology::LineStrip) == 1,
+        "UI topology-class pipeline slots changed");
+    Require(ui_topology_class_index(static_cast<UiTopology>(255)) ==
+                std::numeric_limits<std::size_t>::max(),
+        "invalid UI topology selected a Vulkan pipeline class");
+    Require(canonical_ui_topology(UiTopologyClass::Triangle) ==
+                UiTopology::TriangleList &&
+            canonical_ui_topology(UiTopologyClass::Line) ==
+                UiTopology::LineList,
+        "UI topology-class canonical pipeline topology changed");
+}
+
 void ImageCountAndCompositeAlphaSelectionRespectCapabilities()
 {
     VkSurfaceCapabilitiesKHR capabilities = {};
@@ -536,6 +563,7 @@ int main()
     BaseSamplerAnisotropyMatchesR4AndDeviceLimits();
     ExtentSelectionHonorsSurfaceRules();
     SurfaceFormatAndPresentModeSelectionAreStable();
+    UiTopologyClassesPreserveVulkanPortability();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
     return EXIT_SUCCESS;
