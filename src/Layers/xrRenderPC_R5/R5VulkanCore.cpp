@@ -609,14 +609,14 @@ bool VulkanCore::create_shader_module(std::string_view shader_name,
     VkShaderModule& shader_module) noexcept
 {
     shader_module = VK_NULL_HANDLE;
-    std::vector<std::byte> runtime_spirv;
+    R5ShaderProgramArtifact runtime_program;
     std::string diagnostics;
     const void* code = embedded_spirv;
     std::size_t code_size = embedded_size;
     if (shader_program_provider_)
     {
-        if (!shader_program_provider_->load_spirv(
-                shader_name, stage, runtime_spirv, diagnostics))
+        if (!shader_program_provider_->load_program(
+                shader_name, stage, runtime_program, diagnostics))
         {
             emit(DiagnosticSeverity::Error, operation,
                 VK_ERROR_INITIALIZATION_FAILED, "%s",
@@ -624,16 +624,25 @@ bool VulkanCore::create_shader_module(std::string_view shader_name,
                                       diagnostics.c_str());
             return false;
         }
-        if (runtime_spirv.empty() ||
-            runtime_spirv.size() % sizeof(std::uint32_t) != 0)
+        code = runtime_program.spirv.data();
+        code_size = runtime_program.spirv.size();
+    }
+    else
+    {
+        R5SpirvMetadata metadata;
+        if (!reflect_r5_spirv(
+                std::span{ embedded_spirv,
+                    embedded_size / sizeof(std::uint32_t) },
+                metadata, diagnostics) ||
+            metadata.stage != stage || metadata.entry_point != "main")
         {
             emit(DiagnosticSeverity::Error, operation,
                 VK_ERROR_INVALID_SHADER_NV,
-                "Runtime compiler returned malformed SPIR-V");
+                diagnostics.empty() ?
+                    "Embedded SPIR-V entry point does not match its R5 stage" :
+                    diagnostics.c_str());
             return false;
         }
-        code = runtime_spirv.data();
-        code_size = runtime_spirv.size();
     }
 
     VkShaderModuleCreateInfo create_info = {

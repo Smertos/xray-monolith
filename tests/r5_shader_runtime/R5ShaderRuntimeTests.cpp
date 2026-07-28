@@ -102,10 +102,15 @@ struct CensusProgramProvider final : R5ShaderProgramProvider
                 "missing $game_shaders$/r3/shadow_direct_base.vs";
             return false;
         }
-        spirv = {
-            std::byte{ 0x03 }, std::byte{ 0x02 },
-            std::byte{ 0x23 }, std::byte{ 0x07 },
+        const std::uint32_t execution_model =
+            static_cast<std::uint32_t>(program.stage);
+        const std::uint32_t words[] = {
+            0x07230203u, 0x00010600u, 0u, 2u, 0u,
+            (5u << 16u) | 15u, execution_model, 1u,
+            0x6e69616du, 0u,
         };
+        const auto* begin = reinterpret_cast<const std::byte*>(words);
+        spirv.assign(begin, begin + sizeof(words));
         return true;
     }
 

@@ -173,9 +173,10 @@ std::vector<R5LightingShaderCensusEntry> run_r5_lighting_shader_census(
     {
         R5LightingShaderCensusEntry result;
         result.program = std::move(program);
-        std::vector<std::byte> spirv;
-        result.compiled =
-            provider.load_spirv(result.program, spirv, result.diagnostics);
+        R5ShaderProgramArtifact artifact;
+        result.compiled = provider.load_program(
+            result.program, artifact, result.diagnostics);
+        result.metadata = std::move(artifact.metadata);
         results.push_back(std::move(result));
     }
     return results;

@@ -4,6 +4,8 @@ xray_configure_vulkan()
 add_library(xrRenderPC_R5ShaderRuntime STATIC
     R5LightingShaderCorpus.cpp
     R5LightingShaderCorpus.h
+    R5ProgramLayout.cpp
+    R5ProgramLayout.h
     R5ShaderCache.cpp
     R5ShaderCache.h
     R5ShaderProgram.cpp
@@ -11,6 +13,8 @@ add_library(xrRenderPC_R5ShaderRuntime STATIC
     R5ShaderProgramProvider.h
     R5ShaderSourceProvider.cpp
     R5ShaderSourceProvider.h
+    R5SpirvMetadata.cpp
+    R5SpirvMetadata.h
 )
 
 xray_apply_target_defaults(xrRenderPC_R5ShaderRuntime)
@@ -84,6 +88,7 @@ target_link_libraries(xrRenderPC_R5Core
     PUBLIC
         xray::vulkan_headers
     PRIVATE
+        xrRenderPC_R5ShaderRuntime
         xray::volk
 )
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)

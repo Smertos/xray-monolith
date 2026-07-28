@@ -25,6 +25,7 @@ struct R5LightingShaderCensusEntry
 {
     R5ShaderProgramKey program;
     bool compiled = false;
+    R5SpirvMetadata metadata;
     std::string diagnostics;
 };
 
