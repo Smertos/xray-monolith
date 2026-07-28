@@ -3,6 +3,7 @@
 
 #include "R5RenderFactory.h"
 #include "R5RenderInterface.h"
+#include "R5LightingShaderCorpus.h"
 #include "R5ShaderRuntime.h"
 #include "R5RenderTarget.h"
 #include "R5UIRender.h"
@@ -61,6 +62,25 @@ void log_diagnostic(const Diagnostic& diagnostic, void*) noexcept
         Msg("%s R5 Vulkan %s: %s", marker, operation, message);
     else
         Msg("%s R5 Vulkan %s: %s (VkResult %d)", marker, operation, message, static_cast<int>(diagnostic.result));
+}
+
+std::string census_diagnostic_summary(std::string_view diagnostics)
+{
+    std::size_t begin = diagnostics.find("error:");
+    if (begin == std::string_view::npos)
+        begin = 0;
+    else
+    {
+        const std::size_t line_begin = diagnostics.rfind('\n', begin);
+        begin = line_begin == std::string_view::npos ? 0 : line_begin + 1;
+    }
+
+    std::size_t end = diagnostics.find('\n', begin);
+    if (end == std::string_view::npos)
+        end = diagnostics.size();
+    if (end > begin && diagnostics[end - 1] == '\r')
+        --end;
+    return std::string(diagnostics.substr(begin, end - begin));
 }
 }
 
@@ -239,6 +259,48 @@ struct R5RenderDeviceRender::Impl
             core->shutdown();
     }
 
+    void run_shader_census()
+    {
+        if (shader_census_ran ||
+            !strstr(Core.Params, "-r5-shader-census"))
+        {
+            return;
+        }
+        shader_census_ran = true;
+
+        const auto results =
+            xray::render::r5::run_r5_lighting_shader_census(shader_runtime);
+        std::size_t compiled = 0;
+        Msg("* R5 lighting shader census: %zu programs", results.size());
+        for (const auto& result : results)
+        {
+            const auto stage =
+                xray::render::r5::r5_shader_stage_name(result.program.stage);
+            if (result.compiled)
+            {
+                ++compiled;
+                Msg("* R5 census compiled: %s [%s] %s%s",
+                    result.program.recipe_identity.c_str(), stage.data(),
+                    result.program.source_identity.c_str(),
+                    xray::render::r5::r5_shader_stage_suffix(
+                        result.program.stage).data());
+            }
+            else
+            {
+                const std::string summary =
+                    census_diagnostic_summary(result.diagnostics);
+                Msg("! R5 census rejected: %s [%s] %s%s: %s",
+                    result.program.recipe_identity.c_str(), stage.data(),
+                    result.program.source_identity.c_str(),
+                    xray::render::r5::r5_shader_stage_suffix(
+                        result.program.stage).data(),
+                    summary.c_str());
+            }
+        }
+        Msg("* R5 lighting shader census complete: %zu compiled, %zu rejected",
+            compiled, results.size() - compiled);
+    }
+
     void destroy_debug_renderer() noexcept
     {
         if (::DRender == &debug_renderer)
@@ -265,6 +327,7 @@ struct R5RenderDeviceRender::Impl
     std::unique_ptr<R5RenderInterface> renderer;
     std::string screenshot_filename;
     bool recording = false;
+    bool shader_census_ran = false;
 };
 
 R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& platform)
@@ -337,6 +400,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
     if (!m_impl->available())
         return;
 
+    m_impl->run_shader_census();
     const Status status = m_impl->core->initialize(m_impl->window_state());
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     R_ASSERT2(!xray::render::r5::is_fatal(status),

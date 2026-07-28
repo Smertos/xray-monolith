@@ -114,6 +114,18 @@ std::string narrow_argument(const std::wstring& argument)
         result.push_back(character <= 0x7f ? static_cast<char>(character) : '?');
     return result;
 }
+
+std::string hexadecimal(std::uint32_t value)
+{
+    constexpr char digits[] = "0123456789abcdef";
+    std::string result(8, '0');
+    for (std::size_t index = result.size(); index-- > 0;)
+    {
+        result[index] = digits[value & 0xfu];
+        value >>= 4u;
+    }
+    return result;
+}
 }
 
 R5ShaderCache::R5ShaderCache(
@@ -126,14 +138,29 @@ R5ShaderCacheKey R5ShaderCache::key(std::string_view shader_name,
     R5ShaderStage stage, const xray::shader::CompileRequest& request,
     std::string_view compiler_identity) const
 {
-    R5ShaderCacheKey result;
-    result.storage_identity.assign(shader_name);
-    result.storage_identity += stage == R5ShaderStage::Vertex ? ".vs" : ".ps";
+    R5ShaderProgramKey program;
+    program.source_identity = shader_name;
+    program.stage = stage;
+    return key(program, request, compiler_identity);
+}
 
+R5ShaderCacheKey R5ShaderCache::key(const R5ShaderProgramKey& program,
+    const xray::shader::CompileRequest& request,
+    std::string_view compiler_identity) const
+{
     std::vector<std::byte> framed;
     append_u32(framed, CacheSchema);
-    append_string(framed, shader_name);
-    append_u32(framed, stage == R5ShaderStage::Vertex ? 0u : 1u);
+    append_string(framed, program.source_identity);
+    append_u32(framed, static_cast<std::uint32_t>(program.stage));
+    append_string(framed, program.entry_point);
+    append_string(framed, program.target_profile);
+    append_u32(framed, static_cast<std::uint32_t>(program.defines.size()));
+    for (const R5ShaderDefine& define : program.defines)
+    {
+        append_string(framed, define.name);
+        append_string(framed, define.value);
+    }
+    append_string(framed, program.recipe_identity);
     append_string(framed, request.source_name);
     append_u64(framed, request.source.size());
     append_data(framed, request.source.data(), request.source.size());
@@ -141,7 +168,13 @@ R5ShaderCacheKey R5ShaderCache::key(std::string_view shader_name,
     for (const std::wstring& argument : request.arguments)
         append_string(framed, narrow_argument(argument));
     append_string(framed, compiler_identity);
+
+    R5ShaderCacheKey result;
     result.configuration_crc = crc(framed.data(), framed.size());
+    result.storage_identity = program.source_identity;
+    result.storage_identity += r5_shader_stage_suffix(program.stage);
+    result.storage_identity += '.';
+    result.storage_identity += hexadecimal(result.configuration_crc);
     return result;
 }
 

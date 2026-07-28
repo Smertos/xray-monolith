@@ -19,7 +19,8 @@ public:
     R5ShaderRuntime& operator=(const R5ShaderRuntime&) = delete;
 
     bool available() const noexcept;
-    bool load_spirv(std::string_view shader_name, R5ShaderStage stage,
+    using R5ShaderProgramProvider::load_spirv;
+    bool load_spirv(const R5ShaderProgramKey& program,
         std::vector<std::byte>& spirv, std::string& diagnostics) override;
 
 private:
@@ -27,8 +28,6 @@ private:
 
     static bool read_shader(void* context, std::string_view path,
         std::vector<std::byte>& bytes);
-    xray::shader::CompileRequest make_request(std::string_view shader_name,
-        R5ShaderStage stage, std::vector<std::byte> source) const;
 
     std::unique_ptr<Storage> storage_;
     xray::shader::DxcCompiler compiler_;

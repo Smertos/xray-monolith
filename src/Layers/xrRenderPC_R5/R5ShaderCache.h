@@ -1,5 +1,6 @@
 #pragma once
 
+#include "R5ShaderProgram.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
 
@@ -40,6 +41,9 @@ public:
     R5ShaderCache(R5ShaderCacheStorage& storage, R5ShaderCrc32 crc32) noexcept;
 
     R5ShaderCacheKey key(std::string_view shader_name, R5ShaderStage stage,
+        const xray::shader::CompileRequest& request,
+        std::string_view compiler_identity) const;
+    R5ShaderCacheKey key(const R5ShaderProgramKey& program,
         const xray::shader::CompileRequest& request,
         std::string_view compiler_identity) const;
 

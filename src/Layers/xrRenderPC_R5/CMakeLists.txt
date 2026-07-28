@@ -2,8 +2,12 @@ include(XRayVulkan)
 xray_configure_vulkan()
 
 add_library(xrRenderPC_R5ShaderRuntime STATIC
+    R5LightingShaderCorpus.cpp
+    R5LightingShaderCorpus.h
     R5ShaderCache.cpp
     R5ShaderCache.h
+    R5ShaderProgram.cpp
+    R5ShaderProgram.h
     R5ShaderProgramProvider.h
     R5ShaderSourceProvider.cpp
     R5ShaderSourceProvider.h

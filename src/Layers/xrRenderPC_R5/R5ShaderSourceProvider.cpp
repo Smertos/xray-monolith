@@ -1,4 +1,5 @@
 #include "R5ShaderSourceProvider.h"
+#include "R5ShaderProgram.h"
 
 #include <algorithm>
 
@@ -40,7 +41,7 @@ bool R5ShaderSourceProvider::load_stage(std::string_view shader_name,
 
     std::string path = "r3/";
     path += canonical_name;
-    path += stage == R5ShaderStage::Vertex ? ".vs" : ".ps";
+    path += r5_shader_stage_suffix(stage);
     return try_path(std::move(path), bytes);
 }
 

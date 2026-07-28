@@ -1,4 +1,7 @@
 #include "R5ShaderCache.h"
+#include "R5LightingShaderCorpus.h"
+#include "R5ShaderProgram.h"
+#include "R5ShaderProgramProvider.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
 
@@ -8,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -18,7 +22,17 @@ using xray::render::r5::R5ShaderCache;
 using xray::render::r5::R5ShaderCacheKey;
 using xray::render::r5::R5ShaderCacheLookup;
 using xray::render::r5::R5ShaderCacheStorage;
+using xray::render::r5::R5ShaderDefine;
+using xray::render::r5::R5ShaderProgramKey;
+using xray::render::r5::R5ShaderProgramProvider;
 using xray::render::r5::R5ShaderStage;
+using xray::render::r5::r5_lighting_shader_programs;
+using xray::render::r5::r5_lighting_shader_recipes;
+using xray::render::r5::run_r5_lighting_shader_census;
+using xray::render::r5::make_r5_shader_compile_request;
+using xray::render::r5::r5_default_r4_shader_defines;
+using xray::render::r5::r5_shader_stage_profile;
+using xray::render::r5::r5_shader_stage_suffix;
 using xray::shader::CompileRequest;
 using xray::shader::SourceDependency;
 
@@ -64,6 +78,40 @@ struct MemoryCacheStorage final : R5ShaderCacheStorage
     unsigned replace_count = 0;
 };
 
+struct CapturingProgramProvider final : R5ShaderProgramProvider
+{
+    bool load_spirv(const R5ShaderProgramKey& program,
+        std::vector<std::byte>&, std::string&) override
+    {
+        captured = program;
+        return true;
+    }
+
+    R5ShaderProgramKey captured;
+};
+
+struct CensusProgramProvider final : R5ShaderProgramProvider
+{
+    bool load_spirv(const R5ShaderProgramKey& program,
+        std::vector<std::byte>& spirv, std::string& diagnostics) override
+    {
+        requested.push_back(program.recipe_identity);
+        if (program.source_identity == "shadow_direct_base")
+        {
+            diagnostics =
+                "missing $game_shaders$/r3/shadow_direct_base.vs";
+            return false;
+        }
+        spirv = {
+            std::byte{ 0x03 }, std::byte{ 0x02 },
+            std::byte{ 0x23 }, std::byte{ 0x07 },
+        };
+        return true;
+    }
+
+    std::vector<std::string> requested;
+};
+
 std::uint32_t test_crc32(const void* data, std::uint32_t size, std::uint32_t initial)
 {
     std::uint32_t value = initial ? initial : 2166136261u;
@@ -99,6 +147,203 @@ std::vector<std::byte> valid_spirv(std::byte marker = std::byte{ 0x00 })
     };
 }
 
+bool preserves_r4_program_identity()
+{
+    const struct
+    {
+        R5ShaderStage stage;
+        std::string_view suffix;
+        std::string_view profile;
+    } stages[] = {
+        { R5ShaderStage::Vertex, ".vs", "vs_6_0" },
+        { R5ShaderStage::TessellationControl, ".hs", "hs_6_0" },
+        { R5ShaderStage::TessellationEvaluation, ".ds", "ds_6_0" },
+        { R5ShaderStage::Geometry, ".gs", "gs_6_0" },
+        { R5ShaderStage::Fragment, ".ps", "ps_6_0" },
+        { R5ShaderStage::Compute, ".cs", "cs_6_0" },
+    };
+    for (const auto& expected : stages)
+    {
+        if (!expect(r5_shader_stage_suffix(expected.stage) == expected.suffix,
+                "R5 shader stage must retain the R4 source suffix") ||
+            !expect(r5_shader_stage_profile(expected.stage) == expected.profile,
+                "R5 shader stage must map to its DXC profile"))
+        {
+            return false;
+        }
+    }
+
+    R5ShaderProgramKey program;
+    program.source_identity = "accum_sun";
+    program.stage = R5ShaderStage::Fragment;
+    program.entry_point = "main_shadowed";
+    program.target_profile = "ps_6_0";
+    program.defines = {
+        R5ShaderDefine{ "USE_DX11", "1" },
+        R5ShaderDefine{ "SUN_QUALITY", "2" },
+    };
+    program.recipe_identity = "accum_direct_cascade";
+
+    const CompileRequest request =
+        make_r5_shader_compile_request(program, as_bytes("shader source"));
+    return expect(request.source_name == "accum_sun.ps",
+               "compile request must retain source and stage identity") &&
+        expect(request.arguments == std::vector<std::wstring>{
+                   L"-E", L"main_shadowed", L"-T", L"ps_6_0", L"-spirv",
+                   L"-fspv-target-env=vulkan1.3", L"-Zpr", L"-HV", L"2016",
+                   L"-D", L"USE_DX11=1", L"-D", L"SUN_QUALITY=2" },
+            "compile request must preserve entry point and ordered R4 defines");
+}
+
+bool separates_program_permutations_in_cache()
+{
+    MemoryCacheStorage storage;
+    R5ShaderCache cache(storage, test_crc32);
+
+    R5ShaderProgramKey base;
+    base.source_identity = "accum_sun";
+    base.stage = R5ShaderStage::Fragment;
+    base.entry_point = "main";
+    base.target_profile = "ps_6_0";
+    base.defines = { R5ShaderDefine{ "USE_DX11", "1" } };
+    base.recipe_identity = "accum_direct_near";
+    const CompileRequest base_request =
+        make_r5_shader_compile_request(base, as_bytes("shader source"));
+    const R5ShaderCacheKey base_key =
+        cache.key(base, base_request, "DXC test");
+
+    R5ShaderProgramKey changed_define = base;
+    changed_define.defines.emplace_back("USE_SJITTER", "1");
+    const CompileRequest changed_define_request =
+        make_r5_shader_compile_request(changed_define, as_bytes("shader source"));
+    const R5ShaderCacheKey changed_define_key =
+        cache.key(changed_define, changed_define_request, "DXC test");
+
+    R5ShaderProgramKey changed_recipe = base;
+    changed_recipe.recipe_identity = "accum_direct_far";
+    const R5ShaderCacheKey changed_recipe_key =
+        cache.key(changed_recipe, base_request, "DXC test");
+
+    return expect(base_key.configuration_crc != changed_define_key.configuration_crc,
+               "ordered shader defines must participate in cache identity") &&
+        expect(base_key.storage_identity != changed_define_key.storage_identity,
+            "define permutations must coexist in cache storage") &&
+        expect(base_key.configuration_crc != changed_recipe_key.configuration_crc,
+            "R4 recipe identity must participate in cache identity") &&
+        expect(base_key.storage_identity != changed_recipe_key.storage_identity,
+            "R4 recipes must coexist in cache storage");
+}
+
+bool routes_legacy_requests_through_typed_identity()
+{
+    CapturingProgramProvider provider;
+    R5ShaderProgramProvider& interface = provider;
+    std::vector<std::byte> spirv;
+    std::string diagnostics;
+    return expect(interface.load_spirv(
+                      "deffer_base_flat", R5ShaderStage::Vertex,
+                      spirv, diagnostics),
+               "legacy shader requests must route through the typed provider") &&
+        expect(provider.captured.source_identity == "deffer_base_flat",
+            "compatibility requests must retain source identity") &&
+        expect(provider.captured.stage == R5ShaderStage::Vertex,
+            "compatibility requests must retain shader stage") &&
+        expect(provider.captured.entry_point == "main",
+            "compatibility requests must use the R4 default entry point") &&
+        expect(provider.captured.target_profile == "vs_6_0",
+            "compatibility requests must receive the mapped target profile") &&
+        expect(provider.captured.defines == r5_default_r4_shader_defines(),
+            "compatibility requests must retain the ordered R4 default defines");
+}
+
+bool inventories_unique_r4_lighting_recipes()
+{
+    const auto recipes = r5_lighting_shader_recipes();
+    std::unordered_set<std::string_view> identities;
+    bool has_shadow = false;
+    bool has_sun = false;
+    bool has_local = false;
+    bool has_luminance = false;
+    bool has_volumetric = false;
+    bool has_combine = false;
+    for (const auto& recipe : recipes)
+    {
+        if (!expect(identities.emplace(recipe.identity).second,
+                "R4 lighting recipe identities must be unique"))
+        {
+            return false;
+        }
+        has_shadow |= recipe.identity.starts_with("shadow.");
+        has_sun |= recipe.identity.starts_with("sun.");
+        has_local |= recipe.identity.starts_with("local.");
+        has_luminance |= recipe.identity.starts_with("luminance.");
+        has_volumetric |= recipe.identity.starts_with("volumetric.");
+        has_combine |= recipe.identity.starts_with("combine.");
+    }
+    if (!expect(has_shadow && has_sun && has_local && has_luminance &&
+                has_volumetric && has_combine,
+            "census must cover every R4 lighting-ledger program family"))
+    {
+        return false;
+    }
+
+    const std::vector<R5ShaderProgramKey> programs =
+        r5_lighting_shader_programs();
+    std::unordered_set<std::string> program_identities;
+    bool has_last_msaa_sample = false;
+    bool has_last_skinning_mode = false;
+    for (const R5ShaderProgramKey& program : programs)
+    {
+        std::string identity = program.recipe_identity;
+        identity += ':';
+        identity += r5_shader_stage_suffix(program.stage);
+        if (!expect(program_identities.emplace(std::move(identity)).second,
+                "expanded lighting program identities must be unique"))
+        {
+            return false;
+        }
+        has_last_msaa_sample |=
+            program.recipe_identity == "sun.near.msaa/sample-7" &&
+            program.defines.back() == R5ShaderDefine{ "ISAMPLE", "7" };
+        has_last_skinning_mode |=
+            program.recipe_identity == "shadow.model_aref/skin-4" &&
+            program.stage == R5ShaderStage::Vertex &&
+            program.defines.back() == R5ShaderDefine{ "SKIN_4", "1" };
+    }
+    return expect(has_last_msaa_sample,
+               "MSAA lighting recipes must expand through ISAMPLE=7") &&
+        expect(has_last_skinning_mode,
+            "model shadow recipes must expand through SKIN_4");
+}
+
+bool reports_census_failures_with_recipe_provenance()
+{
+    CensusProgramProvider provider;
+    const auto expected_programs = r5_lighting_shader_programs();
+    const auto results = run_r5_lighting_shader_census(provider);
+    if (!expect(results.size() == expected_programs.size(),
+            "census must report exactly one result per expanded program") ||
+        !expect(provider.requested.size() == expected_programs.size(),
+            "census must request every expanded R4 lighting program"))
+    {
+        return false;
+    }
+
+    for (const auto& result : results)
+    {
+        if (result.program.recipe_identity == "shadow.static" &&
+            result.program.stage == R5ShaderStage::Vertex)
+        {
+            return expect(!result.compiled,
+                       "missing archived sources must fail their census row") &&
+                expect(result.diagnostics ==
+                        "missing $game_shaders$/r3/shadow_direct_base.vs",
+                    "census must retain exact source diagnostics");
+        }
+    }
+    return expect(false, "census must retain the failing recipe identity");
+}
+
 bool loads_top_level_r4_stage()
 {
     MemoryFiles files;
@@ -111,6 +356,23 @@ bool loads_top_level_r4_stage()
         expect(as_string(source) == "vertex source", "top-level source bytes must be retained") &&
         expect(files.requests == std::vector<std::string>{ "r3/deffer_base_flat.vs" },
             "top-level vertex stage must use the R4 shader path");
+}
+
+bool loads_non_vertex_r4_stage()
+{
+    MemoryFiles files;
+    files.files.emplace("r3/accum_volume.gs", "geometry source");
+    R5ShaderSourceProvider provider(MemoryFiles::read, &files);
+
+    std::vector<std::byte> source;
+    return expect(provider.load_stage(
+                      "accum_volume", R5ShaderStage::Geometry, source),
+               "R5 must load non-vertex R4 graphics stages") &&
+        expect(as_string(source) == "geometry source",
+            "non-vertex source bytes must be retained") &&
+        expect(files.requests ==
+                std::vector<std::string>{ "r3/accum_volume.gs" },
+            "top-level source lookup must use the stage-specific R4 suffix");
 }
 
 bool prefers_r5_include_override()
@@ -285,7 +547,13 @@ bool replaces_entry_after_a_miss()
 int main()
 {
     const bool passed =
+        preserves_r4_program_identity() &&
+        separates_program_permutations_in_cache() &&
+        routes_legacy_requests_through_typed_identity() &&
+        inventories_unique_r4_lighting_recipes() &&
+        reports_census_failures_with_recipe_provenance() &&
         loads_top_level_r4_stage() &&
+        loads_non_vertex_r4_stage() &&
         prefers_r5_include_override() &&
         falls_back_through_r4_and_shared_roots() &&
         reports_all_missing_include_attempts() &&

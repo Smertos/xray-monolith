@@ -18,10 +18,6 @@ std::string cache_path(std::string_view identity)
     return "shaders_cache\\r5\\" + filename + ".spv-cache";
 }
 
-const char* stage_name(R5ShaderStage stage) noexcept
-{
-    return stage == R5ShaderStage::Vertex ? "vertex" : "fragment";
-}
 }
 
 class R5ShaderRuntime::Storage final : public R5ShaderCacheStorage
@@ -107,36 +103,8 @@ bool R5ShaderRuntime::read_shader(void*, std::string_view path,
     return true;
 }
 
-xray::shader::CompileRequest R5ShaderRuntime::make_request(
-    std::string_view shader_name, R5ShaderStage stage,
-    std::vector<std::byte> source) const
-{
-    xray::shader::CompileRequest request;
-    request.source_name.assign(shader_name);
-    request.source_name +=
-        stage == R5ShaderStage::Vertex ? ".vs" : ".ps";
-    request.source = std::move(source);
-    request.arguments = {
-        L"-E",
-        L"main",
-        L"-T",
-        stage == R5ShaderStage::Vertex ? L"vs_6_0" : L"ps_6_0",
-        L"-spirv",
-        L"-fspv-target-env=vulkan1.3",
-        L"-Zpr",
-        L"-HV",
-        L"2016",
-        L"-D",
-        L"USE_DX11=1",
-    };
-    if (stage == R5ShaderStage::Vertex &&
-        shader_name == "stub_notransform_t")
-        request.arguments.emplace_back(L"-fvk-invert-y");
-    return request;
-}
-
-bool R5ShaderRuntime::load_spirv(std::string_view shader_name,
-    R5ShaderStage stage, std::vector<std::byte>& spirv,
+bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
+    std::vector<std::byte>& spirv,
     std::string& diagnostics)
 {
     spirv.clear();
@@ -149,30 +117,38 @@ bool R5ShaderRuntime::load_spirv(std::string_view shader_name,
     }
 
     std::vector<std::byte> source;
-    if (!source_provider_.load_stage(shader_name, stage, source))
+    if (!source_provider_.load_stage(
+            program.source_identity, program.stage, source))
     {
         diagnostics = "missing $game_shaders$/r3/";
-        diagnostics.append(shader_name);
-        diagnostics += stage == R5ShaderStage::Vertex ? ".vs" : ".ps";
+        diagnostics.append(program.source_identity);
+        diagnostics += r5_shader_stage_suffix(program.stage);
         return false;
     }
 
     xray::shader::CompileRequest request =
-        make_request(shader_name, stage, std::move(source));
+        make_r5_shader_compile_request(program, std::move(source));
+    if (program.stage == R5ShaderStage::Vertex &&
+        program.source_identity == "stub_notransform_t")
+    {
+        request.arguments.emplace_back(L"-fvk-invert-y");
+    }
     const R5ShaderCacheKey key =
-        cache_->key(shader_name, stage, request, compiler_.identity());
+        cache_->key(program, request, compiler_.identity());
     if (cache_->restore(key, source_provider_, spirv) ==
         R5ShaderCacheLookup::Hit)
     {
         Msg("* R5 shader cache hit: %.*s (%s)",
-            static_cast<int>(shader_name.size()), shader_name.data(),
-            stage_name(stage));
+            static_cast<int>(program.source_identity.size()),
+            program.source_identity.data(),
+            r5_shader_stage_name(program.stage).data());
         return true;
     }
 
     Msg("* R5 shader compile: %.*s (%s)",
-        static_cast<int>(shader_name.size()), shader_name.data(),
-        stage_name(stage));
+        static_cast<int>(program.source_identity.size()),
+        program.source_identity.data(),
+        r5_shader_stage_name(program.stage).data());
     xray::shader::CompileResult result =
         compiler_.compile(request, source_provider_);
     diagnostics = std::move(result.diagnostics);
@@ -194,8 +170,9 @@ bool R5ShaderRuntime::load_spirv(std::string_view shader_name,
     if (!cache_->save(key, result.dependencies, spirv))
     {
         Msg("! R5 shader cache write failed: %.*s (%s)",
-            static_cast<int>(shader_name.size()), shader_name.data(),
-            stage_name(stage));
+            static_cast<int>(program.source_identity.size()),
+            program.source_identity.data(),
+            r5_shader_stage_name(program.stage).data());
     }
     return true;
 }
