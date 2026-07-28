@@ -612,6 +612,13 @@ bool R5RenderDeviceRender::record_deferred_static_lmh_draw(
         m_impl->core->record_deferred_static_lmh_draw(draw);
 }
 
+bool R5RenderDeviceRender::record_deferred_dynamic_draw(
+    const xray::render::r5::DeferredDynamicDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_deferred_dynamic_draw(draw);
+}
+
 bool R5RenderDeviceRender::record_tree_draw(
     const xray::render::r5::TreeDraw& draw) noexcept
 {

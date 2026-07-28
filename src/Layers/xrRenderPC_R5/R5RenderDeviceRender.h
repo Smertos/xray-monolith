@@ -16,6 +16,7 @@ enum class R4MaterialRecipe : std::uint8_t;
 struct R4TerrainMaterialTextures;
 struct DynamicIndexedDraw;
 struct DeferredStaticLmhDraw;
+struct DeferredDynamicDraw;
 struct TreeDraw;
 struct LodDraw;
 struct IndexedDraw;
@@ -106,6 +107,8 @@ public:
     bool record_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) noexcept;
     bool record_deferred_static_lmh_draw(
         const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept;
+    bool record_deferred_dynamic_draw(
+        const xray::render::r5::DeferredDynamicDraw& draw) noexcept;
     bool record_tree_draw(const xray::render::r5::TreeDraw& draw) noexcept;
     bool record_lod_draw(const xray::render::r5::LodDraw& draw) noexcept;
     bool begin_forward_subpass() noexcept;

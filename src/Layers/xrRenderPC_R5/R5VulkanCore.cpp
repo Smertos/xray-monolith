@@ -1,4 +1,5 @@
 #include "R5VulkanCore.h"
+#include "R5SurfaceContract.h"
 
 #include <volk.h>
 
@@ -1253,6 +1254,31 @@ bool VulkanCore::create_descriptor_resources()
              "vkCreateDescriptorSetLayout(deferred static)"))
     return false;
 
+  const std::array<VkDescriptorSetLayoutBinding, 3> surface_copy_bindings = {{
+      {.binding = 2,
+       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 3,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 8,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+  }};
+  layout_info.bindingCount =
+      static_cast<std::uint32_t>(surface_copy_bindings.size());
+  layout_info.pBindings = surface_copy_bindings.data();
+  if (!check(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr,
+                                         &surface_copy_layout_),
+             "vkCreateDescriptorSetLayout(R4 surface copy)"))
+    return false;
+
   const std::array<VkDescriptorPoolSize, 5> pool_sizes = {{
       {.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
        .descriptorCount = DescriptorCapacity},
@@ -1292,6 +1318,16 @@ bool VulkanCore::create_descriptor_resources()
   if (!check(vkCreateSampler(device_, &sampler_info, nullptr, &clamp_sampler_),
              "vkCreateSampler(clamp)"))
     return false;
+  sampler_info.magFilter = VK_FILTER_NEAREST;
+  sampler_info.minFilter = VK_FILTER_NEAREST;
+  sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  if (!check(vkCreateSampler(
+          device_, &sampler_info, nullptr, &point_clamp_sampler_),
+          "vkCreateSampler(point clamp)"))
+    return false;
+  sampler_info.magFilter = VK_FILTER_LINEAR;
+  sampler_info.minFilter = VK_FILTER_LINEAR;
+  sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
   sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
   sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
   sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -1449,6 +1485,11 @@ bool VulkanCore::create_pipeline_layout()
   if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
                                     &deferred_static_pipeline_layout_),
              "vkCreatePipelineLayout(deferred static)"))
+    return false;
+  create_info.pSetLayouts = &surface_copy_layout_;
+  if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
+                                    &surface_copy_pipeline_layout_),
+             "vkCreatePipelineLayout(R4 surface copy)"))
     return false;
   return true;
 }
@@ -1685,24 +1726,18 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     const bool transfer_source_supported =
         (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
 
-    VkFormat depth_format = VK_FORMAT_UNDEFINED;
-    constexpr std::array<VkFormat, 3> depth_candidates = {
-        VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM };
-    for (VkFormat candidate : depth_candidates)
-    {
-        VkFormatProperties properties = {};
-        vkGetPhysicalDeviceFormatProperties(physical_device_, candidate, &properties);
-        if (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
-        {
-            depth_format = candidate;
-            break;
-        }
-    }
-    if (depth_format == VK_FORMAT_UNDEFINED)
+    constexpr R5SurfaceContract surface_contract = r5_r4_surface_contract();
+    const VkFormat depth_format = surface_contract.depth_coverage_format;
+    VkFormatProperties depth_properties = {};
+    vkGetPhysicalDeviceFormatProperties(
+        physical_device_, depth_format, &depth_properties);
+    if (!(depth_properties.optimalTilingFeatures &
+            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
         return fail("vkGetPhysicalDeviceFormatProperties", VK_ERROR_FORMAT_NOT_SUPPORTED,
-            "No deterministic R5 depth-attachment format is supported");
+            "R5 requires the R4 D24S8 depth/coverage surface");
 
-    constexpr VkFormat gbuffer_position_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    constexpr VkFormat gbuffer_position_format =
+        surface_contract.position_normal_material_format;
     VkFormatProperties gbuffer_position_properties = {};
     vkGetPhysicalDeviceFormatProperties(physical_device_,
         gbuffer_position_format, &gbuffer_position_properties);
@@ -1715,6 +1750,21 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         return fail("vkGetPhysicalDeviceFormatProperties",
             VK_ERROR_FORMAT_NOT_SUPPORTED,
             "The R5 position G-buffer format lacks color-attachment or sampled-image support");
+    }
+    constexpr VkFormat gbuffer_albedo_format =
+        surface_contract.albedo_gloss_format;
+    VkFormatProperties gbuffer_albedo_properties = {};
+    vkGetPhysicalDeviceFormatProperties(
+        physical_device_, gbuffer_albedo_format, &gbuffer_albedo_properties);
+    const VkFormatFeatureFlags gbuffer_albedo_required =
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((gbuffer_albedo_properties.optimalTilingFeatures &
+            gbuffer_albedo_required) != gbuffer_albedo_required)
+    {
+        return fail("vkGetPhysicalDeviceFormatProperties",
+            VK_ERROR_FORMAT_NOT_SUPPORTED,
+            "The R4 albedo/gloss format lacks color-attachment or sampled-image support");
     }
 
     MainPassCompatibility new_main_pass;
@@ -1763,10 +1813,17 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     std::vector<VkImage> new_gbuffer_position_images;
     std::vector<VkDeviceMemory> new_gbuffer_position_memories;
     std::vector<VkImageView> new_gbuffer_position_views;
+    std::vector<VkImage> new_gbuffer_albedo_images;
+    std::vector<VkDeviceMemory> new_gbuffer_albedo_memories;
+    std::vector<VkImageView> new_gbuffer_albedo_views;
     std::vector<VkImage> new_depth_images;
     std::vector<VkDeviceMemory> new_depth_memories;
     std::vector<VkImageView> new_depth_views;
     VkRenderPass new_render_pass = VK_NULL_HANDLE;
+    VkPipeline new_surface_copy_pipeline = VK_NULL_HANDLE;
+    VkBuffer new_surface_copy_vertex_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory new_surface_copy_vertex_memory = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> new_surface_copy_descriptor_sets;
     VkPipeline new_pipeline = VK_NULL_HANDLE;
     VkPipeline new_sampled_opaque_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_static_lmh_flat_pipeline = VK_NULL_HANDLE;
@@ -1774,6 +1831,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     VkPipeline new_deferred_static_lmh_aref_flat_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_static_aref_flat_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_static_terrain_flat_pipeline = VK_NULL_HANDLE;
+    VkPipeline new_deferred_model_flat_pipeline = VK_NULL_HANDLE;
+    VkPipeline new_deferred_model_aref_flat_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_tree_wind_flat_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_tree_static_flat_pipeline = VK_NULL_HANDLE;
     VkPipeline new_deferred_tree_wind_blend_flat_pipeline = VK_NULL_HANDLE;
@@ -1821,6 +1880,30 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyPipeline(device_, ui_pipeline, nullptr);
             ui_pipeline = VK_NULL_HANDLE;
         }
+        if (new_surface_copy_pipeline != VK_NULL_HANDLE)
+        {
+            vkDestroyPipeline(device_, new_surface_copy_pipeline, nullptr);
+            new_surface_copy_pipeline = VK_NULL_HANDLE;
+        }
+        if (!new_surface_copy_descriptor_sets.empty())
+        {
+            vkFreeDescriptorSets(device_, descriptor_pool_,
+                static_cast<std::uint32_t>(
+                    new_surface_copy_descriptor_sets.size()),
+                new_surface_copy_descriptor_sets.data());
+            new_surface_copy_descriptor_sets.clear();
+        }
+        if (new_surface_copy_vertex_buffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(
+                device_, new_surface_copy_vertex_buffer, nullptr);
+            new_surface_copy_vertex_buffer = VK_NULL_HANDLE;
+        }
+        if (new_surface_copy_vertex_memory != VK_NULL_HANDLE)
+        {
+            vkFreeMemory(device_, new_surface_copy_vertex_memory, nullptr);
+            new_surface_copy_vertex_memory = VK_NULL_HANDLE;
+        }
         if (new_sampled_opaque_pipeline != VK_NULL_HANDLE)
         {
             vkDestroyPipeline(device_, new_sampled_opaque_pipeline, nullptr);
@@ -1850,6 +1933,17 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         {
             vkDestroyPipeline(device_, new_deferred_static_terrain_flat_pipeline, nullptr);
             new_deferred_static_terrain_flat_pipeline = VK_NULL_HANDLE;
+        }
+        if (new_deferred_model_flat_pipeline != VK_NULL_HANDLE)
+        {
+            vkDestroyPipeline(device_, new_deferred_model_flat_pipeline, nullptr);
+            new_deferred_model_flat_pipeline = VK_NULL_HANDLE;
+        }
+        if (new_deferred_model_aref_flat_pipeline != VK_NULL_HANDLE)
+        {
+            vkDestroyPipeline(
+                device_, new_deferred_model_aref_flat_pipeline, nullptr);
+            new_deferred_model_aref_flat_pipeline = VK_NULL_HANDLE;
         }
         for (VkPipeline* tree_pipeline : {
                  &new_deferred_tree_wind_flat_pipeline,
@@ -1894,6 +1988,24 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkFreeMemory(device_, memory, nullptr);
         }
         new_gbuffer_position_memories.clear();
+        for (VkImageView view : new_gbuffer_albedo_views)
+        {
+            if (view != VK_NULL_HANDLE)
+                vkDestroyImageView(device_, view, nullptr);
+        }
+        new_gbuffer_albedo_views.clear();
+        for (VkImage image : new_gbuffer_albedo_images)
+        {
+            if (image != VK_NULL_HANDLE)
+                vkDestroyImage(device_, image, nullptr);
+        }
+        new_gbuffer_albedo_images.clear();
+        for (VkDeviceMemory memory : new_gbuffer_albedo_memories)
+        {
+            if (memory != VK_NULL_HANDLE)
+                vkFreeMemory(device_, memory, nullptr);
+        }
+        new_gbuffer_albedo_memories.clear();
         for (VkImageView view : new_depth_views)
         {
             if (view != VK_NULL_HANDLE)
@@ -1949,6 +2061,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         new_gbuffer_position_images.resize(new_images.size(), VK_NULL_HANDLE);
         new_gbuffer_position_memories.resize(new_images.size(), VK_NULL_HANDLE);
         new_gbuffer_position_views.resize(new_images.size(), VK_NULL_HANDLE);
+        new_gbuffer_albedo_images.resize(new_images.size(), VK_NULL_HANDLE);
+        new_gbuffer_albedo_memories.resize(new_images.size(), VK_NULL_HANDLE);
+        new_gbuffer_albedo_views.resize(new_images.size(), VK_NULL_HANDLE);
         new_depth_images.resize(new_images.size(), VK_NULL_HANDLE);
         new_depth_memories.resize(new_images.size(), VK_NULL_HANDLE);
         new_depth_views.resize(new_images.size(), VK_NULL_HANDLE);
@@ -2051,6 +2166,14 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             clean_new_swapchain();
             return Status::Fatal;
           }
+          if (!create_gbuffer_attachment(
+                  gbuffer_albedo_format, new_gbuffer_albedo_images[index],
+                  new_gbuffer_albedo_memories[index],
+                  new_gbuffer_albedo_views[index],
+                  "create R4 G-buffer albedo/gloss attachment")) {
+            clean_new_swapchain();
+            return Status::Fatal;
+          }
 
           VkImageCreateInfo image_info = {
               .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -2115,17 +2238,21 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             }
         }
 
-        std::array<VkAttachmentDescription, 3> attachments = {};
+        std::array<VkAttachmentDescription, 4> attachments = {};
         const R5FrameResourceDeclaration* final_sdr_resource =
             find_r5_frame_resource(new_frame_recipe_description,
                 R5FrameResource::FinalSdr);
         const R5FrameResourceDeclaration* position_resource =
             find_r5_frame_resource(new_frame_recipe_description,
                 R5FrameResource::PositionNormalMaterial);
+        const R5FrameResourceDeclaration* albedo_resource =
+            find_r5_frame_resource(new_frame_recipe_description,
+                R5FrameResource::AlbedoGloss);
         const R5FrameResourceDeclaration* depth_resource =
             find_r5_frame_resource(new_frame_recipe_description,
                 R5FrameResource::DepthCoverage);
-        if (!final_sdr_resource || !position_resource || !depth_resource)
+        if (!final_sdr_resource || !position_resource || !albedo_resource ||
+            !depth_resource)
         {
             clean_new_swapchain();
             return fail("create_swapchain", VK_ERROR_INITIALIZATION_FAILED,
@@ -2147,26 +2274,37 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[1].initialLayout = position_resource->initial_layout;
         attachments[1].finalLayout = position_resource->final_layout;
-        attachments[2].format = depth_format;
+        attachments[2].format = gbuffer_albedo_format;
         attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[2].initialLayout = depth_resource->initial_layout;
-        attachments[2].finalLayout = depth_resource->final_layout;
+        attachments[2].initialLayout = albedo_resource->initial_layout;
+        attachments[2].finalLayout = albedo_resource->final_layout;
+        attachments[3].format = depth_format;
+        attachments[3].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[3].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[3].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[3].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[3].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachments[3].initialLayout = depth_resource->initial_layout;
+        attachments[3].finalLayout = depth_resource->final_layout;
         const std::array<VkAttachmentReference, 2> gbuffer_references = {{
             {.attachment = 1,
              .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
-            {.attachment = 0,
+            {.attachment = 2,
              .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
         }};
         const VkAttachmentReference main_color_reference = {
             .attachment = 0,
             .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
         const VkAttachmentReference depth_reference = {
-            .attachment = 2,
+            .attachment = 3,
             .layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        const VkAttachmentReference albedo_input_reference = {
+            .attachment = 2,
+            .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         std::array<VkSubpassDescription, 2> subpasses = {};
         subpasses[0].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpasses[0].colorAttachmentCount = static_cast<std::uint32_t>(gbuffer_references.size());
@@ -2175,6 +2313,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         subpasses[1].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpasses[1].colorAttachmentCount = 1;
         subpasses[1].pColorAttachments = &main_color_reference;
+        subpasses[1].inputAttachmentCount = 1;
+        subpasses[1].pInputAttachments = &albedo_input_reference;
         subpasses[1].pDepthStencilAttachment = &depth_reference;
         std::array<VkSubpassDependency, 3> dependencies = {};
         dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -2190,14 +2330,16 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
         dependencies[1].dstStageMask =
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         dependencies[1].dstAccessMask =
             VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+            VK_ACCESS_SHADER_READ_BIT;
         dependencies[2].srcSubpass = 1;
         dependencies[2].dstSubpass = VK_SUBPASS_EXTERNAL;
         dependencies[2].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -2443,6 +2585,18 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }};
         blend.attachmentCount = static_cast<std::uint32_t>(deferred_blend_attachments.size());
         blend.pAttachments = deferred_blend_attachments.data();
+        const VkStencilOpState geometry_coverage = {
+            .failOp = VK_STENCIL_OP_KEEP,
+            .passOp = VK_STENCIL_OP_REPLACE,
+            .depthFailOp = VK_STENCIL_OP_KEEP,
+            .compareOp = VK_COMPARE_OP_ALWAYS,
+            .compareMask = surface_contract.geometry_stencil_compare_mask,
+            .writeMask = surface_contract.geometry_stencil_write_mask,
+            .reference = surface_contract.geometry_stencil_reference,
+        };
+        depth_stencil.stencilTestEnable = VK_TRUE;
+        depth_stencil.front = geometry_coverage;
+        depth_stencil.back = geometry_coverage;
         pipeline_info.layout = deferred_static_pipeline_layout_;
         pipeline_info.subpass = 0;
         result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
@@ -2602,6 +2756,14 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 "deffer_impl_flat_d", flat_layout,
                 new_deferred_static_terrain_flat_pipeline,
                 "vkCreateGraphicsPipelines(R4 B_BmmD terrain recipe)") ||
+            !create_r4_deferred_pipeline("deffer_model_flat",
+                "deffer_base_flat", vertex_deferred_model_layout(),
+                new_deferred_model_flat_pipeline,
+                "vkCreateGraphicsPipelines(R4 deferred model recipe)") ||
+            !create_r4_deferred_pipeline("deffer_model_flat",
+                "deffer_base_aref_flat", vertex_deferred_model_layout(),
+                new_deferred_model_aref_flat_pipeline,
+                "vkCreateGraphicsPipelines(R4 alpha-test deferred model recipe)") ||
             !create_r4_tree_pipeline(R4MaterialRecipe::TreeWind,
                 new_deferred_tree_wind_flat_pipeline,
                 "vkCreateGraphicsPipelines(R4 wind tree recipe)") ||
@@ -2622,6 +2784,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             return Status::Fatal;
         }
 
+        depth_stencil.stencilTestEnable = VK_FALSE;
+        depth_stencil.front = {};
+        depth_stencil.back = {};
         blend.attachmentCount = 1;
         blend.pAttachments = &blend_attachment;
         pipeline_info.layout = shader_program_provider_ ?
@@ -2718,11 +2883,132 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             return Status::Fatal;
         }
 
+        VkShaderModule surface_copy_vertex_shader = VK_NULL_HANDLE;
+        VkShaderModule surface_copy_fragment_shader = VK_NULL_HANDLE;
+        if (!create_shader_module("stub_notransform_t",
+                R5ShaderStage::Vertex, nullptr, 0,
+                "vkCreateShaderModule(R4 surface copy vertex)",
+                surface_copy_vertex_shader) ||
+            !create_shader_module("copy_nomsaa",
+                R5ShaderStage::Fragment, nullptr, 0,
+                "vkCreateShaderModule(R4 surface copy fragment)",
+                surface_copy_fragment_shader))
+        {
+            if (surface_copy_vertex_shader != VK_NULL_HANDLE)
+                vkDestroyShaderModule(
+                    device_, surface_copy_vertex_shader, nullptr);
+            if (surface_copy_fragment_shader != VK_NULL_HANDLE)
+                vkDestroyShaderModule(
+                    device_, surface_copy_fragment_shader, nullptr);
+            clean_new_swapchain();
+            return Status::Fatal;
+        }
+        shader_stages[0].module = surface_copy_vertex_shader;
+        shader_stages[1].module = surface_copy_fragment_shader;
+        input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+        blend_attachment.blendEnable = VK_FALSE;
+        pipeline_info.layout = surface_copy_pipeline_layout_;
+        pipeline_info.pDynamicState = &dynamic;
+        pipeline_info.subpass = 1;
+        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            &pipeline_info, nullptr, &new_surface_copy_pipeline);
+        vkDestroyShaderModule(
+            device_, surface_copy_fragment_shader, nullptr);
+        vkDestroyShaderModule(device_, surface_copy_vertex_shader, nullptr);
+        if (result != VK_SUCCESS)
+        {
+            clean_new_swapchain();
+            check(result, "vkCreateGraphicsPipelines(R4 surface copy)");
+            return Status::Fatal;
+        }
+
+        const std::array<VertexTL, 4> surface_copy_vertices = {{
+            {{-0.5f, static_cast<float>(extent.height) - 0.5f, 0.0f, 1.0f},
+             0xffffffffu, {0.0f, 1.0f}},
+            {{-0.5f, -0.5f, 0.0f, 1.0f},
+             0xffffffffu, {0.0f, 0.0f}},
+            {{static_cast<float>(extent.width) - 0.5f,
+                 static_cast<float>(extent.height) - 0.5f, 0.0f, 1.0f},
+             0xffffffffu, {1.0f, 1.0f}},
+            {{static_cast<float>(extent.width) - 0.5f, -0.5f, 0.0f, 1.0f},
+             0xffffffffu, {1.0f, 0.0f}},
+        }};
+        if (!create_uploaded_buffer(surface_copy_vertices.data(),
+                sizeof(surface_copy_vertices),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                "R4 surface copy quad", new_surface_copy_vertex_buffer,
+                new_surface_copy_vertex_memory))
+        {
+            clean_new_swapchain();
+            return Status::Fatal;
+        }
+
+        new_surface_copy_descriptor_sets.resize(
+            new_images.size(), VK_NULL_HANDLE);
+        const std::vector<VkDescriptorSetLayout> surface_copy_layouts(
+            new_images.size(), surface_copy_layout_);
+        const VkDescriptorSetAllocateInfo surface_copy_descriptor_info = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = descriptor_pool_,
+            .descriptorSetCount =
+                static_cast<std::uint32_t>(surface_copy_layouts.size()),
+            .pSetLayouts = surface_copy_layouts.data(),
+        };
+        if (!check(vkAllocateDescriptorSets(device_,
+                &surface_copy_descriptor_info,
+                new_surface_copy_descriptor_sets.data()),
+                "vkAllocateDescriptorSets(R4 surface copy)"))
+        {
+            new_surface_copy_descriptor_sets.clear();
+            clean_new_swapchain();
+            return Status::Fatal;
+        }
+        const VkDescriptorBufferInfo surface_copy_constants = {
+            .buffer = ui_constants_buffer_,
+            .offset = 0,
+            .range = R4StaticGlobalsSize,
+        };
+        const VkDescriptorImageInfo surface_copy_sampler = {
+            .sampler = point_clamp_sampler_,
+        };
+        for (std::size_t index = 0;
+             index < new_surface_copy_descriptor_sets.size(); ++index)
+        {
+            const VkDescriptorImageInfo surface_copy_image = {
+                .imageView = new_gbuffer_albedo_views[index],
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+            const std::array<VkWriteDescriptorSet, 3> writes = {{
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 2,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 .pBufferInfo = &surface_copy_constants},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 3,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                 .pImageInfo = &surface_copy_sampler},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 8,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &surface_copy_image},
+            }};
+            vkUpdateDescriptorSets(device_,
+                static_cast<std::uint32_t>(writes.size()), writes.data(),
+                0, nullptr);
+        }
+
         for (std::size_t index = 0; index < new_images.size(); ++index)
         {
-            const std::array<VkImageView, 3> framebuffer_attachments = {
+            const std::array<VkImageView, 4> framebuffer_attachments = {
                 new_image_views[index],
                 new_gbuffer_position_views[index],
+                new_gbuffer_albedo_views[index],
                 new_depth_views[index],
             };
             VkFramebufferCreateInfo framebuffer_info = {
@@ -2791,6 +3077,11 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             std::move(new_gbuffer_position_images),
             std::move(new_gbuffer_position_memories),
             std::move(new_gbuffer_position_views)) ||
+        !new_frame_resources.adopt_owned(
+            R5FrameResource::AlbedoGloss, gbuffer_albedo_format,
+            std::move(new_gbuffer_albedo_images),
+            std::move(new_gbuffer_albedo_memories),
+            std::move(new_gbuffer_albedo_views)) ||
         !new_frame_resources.adopt_owned(R5FrameResource::DepthCoverage,
             depth_format, std::move(new_depth_images),
             std::move(new_depth_memories), std::move(new_depth_views)) ||
@@ -2832,6 +3123,14 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     frame_recipe_ = std::move(new_frame_recipe);
     render_pass_ = new_render_pass;
     new_render_pass = VK_NULL_HANDLE;
+    surface_copy_pipeline_ = new_surface_copy_pipeline;
+    new_surface_copy_pipeline = VK_NULL_HANDLE;
+    surface_copy_vertex_buffer_ = new_surface_copy_vertex_buffer;
+    new_surface_copy_vertex_buffer = VK_NULL_HANDLE;
+    surface_copy_vertex_memory_ = new_surface_copy_vertex_memory;
+    new_surface_copy_vertex_memory = VK_NULL_HANDLE;
+    surface_copy_descriptor_sets_ =
+        std::move(new_surface_copy_descriptor_sets);
     // Swapchain creation is transactional above. Publish the replacement payload
     // into the same logical bootstrap slot only after every new object succeeded.
     bootstrap_world_pipeline_.pipeline = new_pipeline;
@@ -2903,6 +3202,23 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     deferred_static_terrain_flat_pipeline_.occupied =
         new_deferred_static_terrain_flat_pipeline != VK_NULL_HANDLE;
     new_deferred_static_terrain_flat_pipeline = VK_NULL_HANDLE;
+    const auto publish_model_pipeline =
+        [&](WorldPipelineResource& resource, VkPipeline& pipeline) {
+            resource = deferred_static_flat_pipeline_;
+            resource.pipeline = pipeline;
+            const VertexLayout model_layout = vertex_deferred_model_layout();
+            resource.vertex_stride = model_layout.stride;
+            resource.attribute_count =
+                static_cast<std::uint32_t>(model_layout.attribute_count);
+            std::copy_n(model_layout.attributes, model_layout.attribute_count,
+                resource.attributes.begin());
+            resource.occupied = pipeline != VK_NULL_HANDLE;
+            pipeline = VK_NULL_HANDLE;
+        };
+    publish_model_pipeline(
+        deferred_model_flat_pipeline_, new_deferred_model_flat_pipeline);
+    publish_model_pipeline(
+        deferred_model_aref_flat_pipeline_, new_deferred_model_aref_flat_pipeline);
     const auto publish_tree_pipeline =
         [&](WorldPipelineResource& resource, VkPipeline& pipeline) {
             resource = deferred_static_flat_pipeline_;
@@ -3171,13 +3487,14 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     if (!check(vkBeginCommandBuffer(command, &begin_info), "vkBeginCommandBuffer"))
         return Status::Fatal;
 
-    std::array<VkClearValue, 3> clear_values = {};
+    std::array<VkClearValue, 4> clear_values = {};
     clear_values[0].color = { { 0.035f, 0.075f, 0.12f, 1.0f } };
     clear_values[1].color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
-    clear_values[2]
+    clear_values[2].color = { { 0.035f, 0.075f, 0.12f, 1.0f } };
+    clear_values[3]
         .depthStencil = {
-        .depth = 1.0f,
-        .stencil = 0};
+        .depth = r5_r4_surface_contract().depth_clear,
+        .stencil = r5_r4_surface_contract().stencil_clear};
     VkRenderPassBeginInfo render_pass_info = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .renderPass = render_pass_,
@@ -3932,6 +4249,127 @@ bool VulkanCore::record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& dr
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
+bool VulkanCore::record_deferred_dynamic_draw(
+    const DeferredDynamicDraw& draw) noexcept
+{
+    if (!frame_acquired_ || forward_subpass_active_ ||
+        image_index_ >= command_buffers_.size() ||
+        draw.vertices == nullptr || draw.vertex_count == 0 ||
+        draw.indices == nullptr || draw.index_count == 0 ||
+        draw.vertex_count > std::numeric_limits<std::uint32_t>::max() ||
+        draw.index_count > std::numeric_limits<std::uint32_t>::max() ||
+        !std::all_of(draw.indices, draw.indices + draw.index_count,
+            [&](std::uint32_t index) { return index < draw.vertex_count; }) ||
+        !valid_handle_value(draw.material) ||
+        draw.material.owner != resource_owner_ ||
+        draw.material.slot >= sampled_opaque_materials_.size() ||
+        deferred_transform_mapped_ == nullptr)
+    {
+        return false;
+    }
+
+    const SampledOpaqueMaterialResource& material =
+        sampled_opaque_materials_[draw.material.slot];
+    if (!material.occupied ||
+        material.generation != draw.material.generation ||
+        material.retain_count == 0 ||
+        material.deferred_descriptor_set == VK_NULL_HANDLE)
+    {
+        return false;
+    }
+    const WorldPipelineResource* pipeline = nullptr;
+    if (material.recipe == R4MaterialRecipe::Opaque)
+        pipeline = &deferred_model_flat_pipeline_;
+    else if (material.recipe == R4MaterialRecipe::AlphaTest)
+        pipeline = &deferred_model_aref_flat_pipeline_;
+    else
+        return false;
+    if (!pipeline->occupied || pipeline->pipeline == VK_NULL_HANDLE ||
+        deferred_transform_counts_[frame_index_] >= DeferredTransformsPerFrame)
+    {
+        return false;
+    }
+
+    const VkDeviceSize vertex_size =
+        static_cast<VkDeviceSize>(draw.vertex_count) * sizeof(VertexDeferredModel);
+    const VkDeviceSize index_size =
+        static_cast<VkDeviceSize>(draw.index_count) * sizeof(std::uint32_t);
+    DynamicUploadChunk* chunk = nullptr;
+    VkDeviceSize vertex_offset = 0;
+    VkDeviceSize index_offset = 0;
+    if (!allocate_dynamic_upload(
+            vertex_size, index_size, chunk, vertex_offset, index_offset))
+    {
+        return false;
+    }
+    std::memcpy(static_cast<std::byte*>(chunk->mapped) + vertex_offset,
+        draw.vertices, static_cast<std::size_t>(vertex_size));
+    std::memcpy(static_cast<std::byte*>(chunk->mapped) + index_offset,
+        draw.indices, static_cast<std::size_t>(index_size));
+    if (!flush_dynamic_upload(
+            *chunk, vertex_offset, index_offset + index_size - vertex_offset))
+    {
+        return false;
+    }
+
+    const VkDeviceSize transform_index =
+        static_cast<VkDeviceSize>(frame_index_) * DeferredTransformsPerFrame +
+        deferred_transform_counts_[frame_index_]++;
+    const VkDeviceSize transform_offset =
+        deferred_transform_stride_ * transform_index;
+    std::memcpy(static_cast<std::byte*>(deferred_transform_mapped_) +
+            transform_offset,
+        &draw.transforms, sizeof(draw.transforms));
+    if (!(deferred_transform_memory_properties_ &
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+    {
+        const VkMappedMemoryRange range = {
+            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .pNext = nullptr,
+            .memory = deferred_transform_memory_,
+            .offset = 0,
+            .size = VK_WHOLE_SIZE};
+        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
+                "vkFlushMappedMemoryRanges(deferred dynamic transforms)"))
+        {
+            return false;
+        }
+    }
+
+    const VkCommandBuffer command = command_buffers_[image_index_];
+    const VkViewport viewport = {
+        .x = 0.0f,
+        .y = 0.0f,
+        .width = static_cast<float>(swapchain_extent_.width),
+        .height = static_cast<float>(swapchain_extent_.height),
+        .minDepth = 0.0f,
+        .maxDepth = 1.0f};
+    const VkRect2D scissor = {
+        .offset = {.x = 0, .y = 0},
+        .extent = swapchain_extent_};
+    const std::array<std::uint32_t, 3> dynamic_offsets = {{
+        static_cast<std::uint32_t>(transform_offset),
+        static_cast<std::uint32_t>(
+            tree_static_globals_stride_ * frame_index_),
+        0,
+    }};
+    vkCmdBindPipeline(
+        command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline);
+    vkCmdSetViewport(command, 0, 1, &viewport);
+    vkCmdSetScissor(command, 0, 1, &scissor);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        deferred_static_pipeline_layout_, 0, 1,
+        &material.deferred_descriptor_set,
+        static_cast<std::uint32_t>(dynamic_offsets.size()),
+        dynamic_offsets.data());
+    vkCmdBindVertexBuffers(command, 0, 1, &chunk->buffer, &vertex_offset);
+    vkCmdBindIndexBuffer(
+        command, chunk->buffer, index_offset, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(command,
+        static_cast<std::uint32_t>(draw.index_count), 1, 0, 0, 0);
+    return !validation_failed_.load(std::memory_order_relaxed);
+}
+
 bool VulkanCore::record_tree_draw(const TreeDraw& draw) noexcept
 {
     if (!frame_acquired_ || forward_subpass_active_ ||
@@ -4186,10 +4624,23 @@ bool VulkanCore::record_lod_draw(const LodDraw& draw) noexcept
 
 bool VulkanCore::begin_forward_subpass() noexcept
 {
-    if (!frame_acquired_ || forward_subpass_active_ || image_index_ >= command_buffers_.size())
+    if (!frame_acquired_ || forward_subpass_active_ ||
+        image_index_ >= command_buffers_.size() ||
+        image_index_ >= surface_copy_descriptor_sets_.size() ||
+        surface_copy_pipeline_ == VK_NULL_HANDLE ||
+        surface_copy_vertex_buffer_ == VK_NULL_HANDLE)
         return false;
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdNextSubpass(command, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(
+        command, VK_PIPELINE_BIND_POINT_GRAPHICS, surface_copy_pipeline_);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        surface_copy_pipeline_layout_, 0, 1,
+        &surface_copy_descriptor_sets_[image_index_], 0, nullptr);
+    constexpr VkDeviceSize vertex_offset = 0;
+    vkCmdBindVertexBuffers(
+        command, 0, 1, &surface_copy_vertex_buffer_, &vertex_offset);
+    vkCmdDraw(command, 4, 1, 0, 0);
     forward_subpass_active_ = true;
     return !validation_failed_.load(std::memory_order_relaxed);
 }
@@ -5782,6 +6233,14 @@ void VulkanCore::invalidate_world_pipelines() noexcept
     deferred_static_terrain_flat_pipeline_.occupied = false;
     if (++deferred_static_terrain_flat_pipeline_.generation == 0)
         deferred_static_terrain_flat_pipeline_.generation = 1;
+    for (WorldPipelineResource* model_pipeline : {
+             &deferred_model_flat_pipeline_,
+             &deferred_model_aref_flat_pipeline_})
+    {
+        model_pipeline->occupied = false;
+        if (++model_pipeline->generation == 0)
+            model_pipeline->generation = 1;
+    }
     for (WorldPipelineResource* tree_pipeline : {
              &deferred_tree_wind_flat_pipeline_,
              &deferred_tree_static_flat_pipeline_,
@@ -5858,6 +6317,14 @@ void VulkanCore::destroy_swapchain() noexcept
             vkDestroyPipeline(device_, deferred_static_aref_flat_pipeline_.pipeline, nullptr);
         if (deferred_static_terrain_flat_pipeline_.pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(device_, deferred_static_terrain_flat_pipeline_.pipeline, nullptr);
+        for (WorldPipelineResource* model_pipeline : {
+                 &deferred_model_flat_pipeline_,
+                 &deferred_model_aref_flat_pipeline_})
+        {
+            if (model_pipeline->pipeline != VK_NULL_HANDLE)
+                vkDestroyPipeline(device_, model_pipeline->pipeline, nullptr);
+            model_pipeline->pipeline = VK_NULL_HANDLE;
+        }
         for (WorldPipelineResource* tree_pipeline : {
                  &deferred_tree_wind_flat_pipeline_,
                  &deferred_tree_static_flat_pipeline_,
@@ -5872,8 +6339,27 @@ void VulkanCore::destroy_swapchain() noexcept
             vkDestroyPipeline(
                 device_, deferred_lod_pipeline_.pipeline, nullptr);
         deferred_lod_pipeline_.pipeline = VK_NULL_HANDLE;
+        if (surface_copy_pipeline_ != VK_NULL_HANDLE)
+            vkDestroyPipeline(device_, surface_copy_pipeline_, nullptr);
+        surface_copy_pipeline_ = VK_NULL_HANDLE;
         if (render_pass_ != VK_NULL_HANDLE)
             vkDestroyRenderPass(device_, render_pass_, nullptr);
+        if (!surface_copy_descriptor_sets_.empty() &&
+            descriptor_pool_ != VK_NULL_HANDLE)
+        {
+            vkFreeDescriptorSets(device_, descriptor_pool_,
+                static_cast<std::uint32_t>(
+                    surface_copy_descriptor_sets_.size()),
+                surface_copy_descriptor_sets_.data());
+        }
+        surface_copy_descriptor_sets_.clear();
+        if (surface_copy_vertex_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(
+                device_, surface_copy_vertex_buffer_, nullptr);
+        surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
+        if (surface_copy_vertex_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(device_, surface_copy_vertex_memory_, nullptr);
+        surface_copy_vertex_memory_ = VK_NULL_HANDLE;
         frame_resources_.reset();
     }
     framebuffers_.clear();
@@ -5884,6 +6370,8 @@ void VulkanCore::destroy_swapchain() noexcept
              &deferred_static_aref_flat_pipeline_,
              &deferred_static_lmh_aref_flat_pipeline_,
              &deferred_static_terrain_flat_pipeline_,
+             &deferred_model_flat_pipeline_,
+             &deferred_model_aref_flat_pipeline_,
              &deferred_tree_wind_flat_pipeline_,
              &deferred_tree_static_flat_pipeline_,
              &deferred_tree_wind_blend_flat_pipeline_,
@@ -5900,6 +6388,10 @@ void VulkanCore::destroy_swapchain() noexcept
         resource->occupied = false;
     }
     render_pass_ = VK_NULL_HANDLE;
+    surface_copy_pipeline_ = VK_NULL_HANDLE;
+    surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
+    surface_copy_vertex_memory_ = VK_NULL_HANDLE;
+    surface_copy_descriptor_sets_.clear();
     frame_recipe_ = {};
     images_.clear();
     image_in_flight_.clear();
@@ -6020,9 +6512,15 @@ void VulkanCore::shutdown() noexcept
         if (deferred_static_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, deferred_static_pipeline_layout_, nullptr);
         deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
+        if (surface_copy_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(device_, surface_copy_pipeline_layout_, nullptr);
+        surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
         if (clamp_sampler_ != VK_NULL_HANDLE)
             vkDestroySampler(device_, clamp_sampler_, nullptr);
         clamp_sampler_ = VK_NULL_HANDLE;
+        if (point_clamp_sampler_ != VK_NULL_HANDLE)
+            vkDestroySampler(device_, point_clamp_sampler_, nullptr);
+        point_clamp_sampler_ = VK_NULL_HANDLE;
         if (wrap_sampler_ != VK_NULL_HANDLE)
             vkDestroySampler(device_, wrap_sampler_, nullptr);
         wrap_sampler_ = VK_NULL_HANDLE;
@@ -6083,6 +6581,9 @@ void VulkanCore::shutdown() noexcept
         if (deferred_static_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, deferred_static_layout_, nullptr);
         deferred_static_layout_ = VK_NULL_HANDLE;
+        if (surface_copy_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(device_, surface_copy_layout_, nullptr);
+        surface_copy_layout_ = VK_NULL_HANDLE;
         for (FrameSync& frame : frames_)
         {
             if (frame.in_flight != VK_NULL_HANDLE)

@@ -173,6 +173,10 @@ public:
     bool skin_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
         std::vector<xray::render::r5::VertexPositionTexcoord>& vertices,
         std::vector<std::uint32_t>& indices) const noexcept;
+    bool skin_surface_geometry(
+        const xray::render::r5::SkeletalSourceGeometryRecord& source,
+        std::vector<xray::render::r5::VertexDeferredModel>& vertices,
+        std::vector<std::uint32_t>& indices) const noexcept;
 
 private:
     struct MotionsSlot

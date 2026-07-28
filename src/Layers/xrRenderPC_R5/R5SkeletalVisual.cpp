@@ -211,6 +211,111 @@ bool skin_vertex(const vertBoned4W& vertex,
     return true;
 }
 
+bool skin_surface_vertex(const Fvector& source_position,
+    const Fvector& source_normal, const Fvector& source_tangent,
+    const Fvector& source_binormal, const std::uint32_t* bone_ids,
+    const float* weights, std::size_t influence_count,
+    const std::vector<CBoneInstance>& instances,
+    xray::render::r5::VertexDeferredModel& result)
+{
+    Fvector position;
+    Fvector normal;
+    Fvector tangent;
+    Fvector binormal;
+    position.set(0.f, 0.f, 0.f);
+    normal.set(0.f, 0.f, 0.f);
+    tangent.set(0.f, 0.f, 0.f);
+    binormal.set(0.f, 0.f, 0.f);
+    for (std::size_t influence = 0; influence < influence_count; ++influence)
+    {
+        if (bone_ids[influence] >= instances.size() ||
+            !std::isfinite(weights[influence]))
+        {
+            return false;
+        }
+        const Fmatrix& transform =
+            instances[bone_ids[influence]].mRenderTransform;
+        Fvector weighted;
+        transform.transform_tiny(weighted, source_position);
+        weighted.mul(weights[influence]);
+        position.add(weighted);
+        transform.transform_dir(weighted, source_normal);
+        weighted.mul(weights[influence]);
+        normal.add(weighted);
+        transform.transform_dir(weighted, source_tangent);
+        weighted.mul(weights[influence]);
+        tangent.add(weighted);
+        transform.transform_dir(weighted, source_binormal);
+        weighted.mul(weights[influence]);
+        binormal.add(weighted);
+    }
+    if (!valid_position(position) || !valid_position(normal) ||
+        !valid_position(tangent) || !valid_position(binormal))
+    {
+        return false;
+    }
+    normal.normalize_safe();
+    tangent.normalize_safe();
+    binormal.normalize_safe();
+    result.position[0] = position.x;
+    result.position[1] = position.y;
+    result.position[2] = position.z;
+    result.position[3] = 1.f;
+    result.normal[0] = normal.x;
+    result.normal[1] = normal.y;
+    result.normal[2] = normal.z;
+    result.tangent[0] = tangent.x;
+    result.tangent[1] = tangent.y;
+    result.tangent[2] = tangent.z;
+    result.binormal[0] = binormal.x;
+    result.binormal[1] = binormal.y;
+    result.binormal[2] = binormal.z;
+    return true;
+}
+
+bool skin_surface_vertex(const vertBoned1W& vertex,
+    const std::vector<CBoneInstance>& instances,
+    xray::render::r5::VertexDeferredModel& result)
+{
+    const std::uint32_t bones[] = {vertex.matrix};
+    const float weights[] = {1.f};
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
+        bones, weights, 1, instances, result);
+}
+
+bool skin_surface_vertex(const vertBoned2W& vertex,
+    const std::vector<CBoneInstance>& instances,
+    xray::render::r5::VertexDeferredModel& result)
+{
+    const std::uint32_t bones[] = {vertex.matrix0, vertex.matrix1};
+    const float weights[] = {1.f - vertex.w, vertex.w};
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
+        bones, weights, 2, instances, result);
+}
+
+bool skin_surface_vertex(const vertBoned3W& vertex,
+    const std::vector<CBoneInstance>& instances,
+    xray::render::r5::VertexDeferredModel& result)
+{
+    const std::uint32_t bones[] = {vertex.m[0], vertex.m[1], vertex.m[2]};
+    const float weights[] = {
+        vertex.w[0], vertex.w[1], 1.f - vertex.w[0] - vertex.w[1]};
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
+        bones, weights, 3, instances, result);
+}
+
+bool skin_surface_vertex(const vertBoned4W& vertex,
+    const std::vector<CBoneInstance>& instances,
+    xray::render::r5::VertexDeferredModel& result)
+{
+    const std::uint32_t bones[] = {
+        vertex.m[0], vertex.m[1], vertex.m[2], vertex.m[3]};
+    const float weights[] = {vertex.w[0], vertex.w[1], vertex.w[2],
+        1.f - vertex.w[0] - vertex.w[1] - vertex.w[2]};
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
+        bones, weights, 4, instances, result);
+}
+
 void calculate_bind_m2b(CBoneData& bone, const Fmatrix& parent)
 {
     Fmatrix transform;
@@ -1487,6 +1592,63 @@ bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeome
                 vertices.push_back(vertex);
             }
             const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
+            if (base_vertex == 0 && first_index == 0)
+                indices = source.indices32;
+            else
+            {
+                for (std::uint32_t source_index : source.indices32)
+                    indices.push_back(base_vertex + source_index);
+            }
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }, source.geometry);
+    if (!skinned)
+    {
+        vertices.resize(first_vertex);
+        indices.resize(first_index);
+    }
+    return skinned;
+}
+
+bool R5SkeletalVisual::skin_surface_geometry(
+    const xray::render::r5::SkeletalSourceGeometryRecord& source,
+    std::vector<xray::render::r5::VertexDeferredModel>& vertices,
+    std::vector<std::uint32_t>& indices) const noexcept
+{
+    if (!has_skeleton_ || !bones_valid_)
+        return false;
+
+    const std::size_t first_vertex = vertices.size();
+    const std::size_t first_index = indices.size();
+    const bool skinned = std::visit([&](const auto& geometry) {
+        if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
+            geometry.vertices.size() >
+                std::numeric_limits<std::uint32_t>::max() - first_vertex)
+        {
+            return false;
+        }
+        try
+        {
+            vertices.reserve(first_vertex + geometry.vertices.size());
+            indices.reserve(first_index + source.indices32.size());
+            for (const auto& source_vertex : geometry.vertices)
+            {
+                xray::render::r5::VertexDeferredModel vertex = {};
+                if (!skin_surface_vertex(
+                        source_vertex, bone_instances_, vertex))
+                {
+                    return false;
+                }
+                vertex.texcoord[0] = source_vertex.u;
+                vertex.texcoord[1] = source_vertex.v;
+                vertices.push_back(vertex);
+            }
+            const std::uint32_t base_vertex =
+                static_cast<std::uint32_t>(first_vertex);
             if (base_vertex == 0 && first_index == 0)
                 indices = source.indices32;
             else

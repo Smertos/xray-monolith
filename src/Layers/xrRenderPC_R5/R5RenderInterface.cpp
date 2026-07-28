@@ -49,6 +49,7 @@ float ps_r__GLOD_ssa_end = 64.f;
 namespace
 {
 using xray::render::r5::DynamicIndexedDraw;
+using xray::render::r5::DeferredDynamicDraw;
 using xray::render::r5::DeferredStaticLmhDraw;
 using xray::render::r5::GeometryOwnerToken;
 using xray::render::r5::GeometryRecord;
@@ -70,6 +71,7 @@ using xray::render::r5::TextureHandle;
 using xray::render::r5::TreeDraw;
 using xray::render::r5::TreeConstantsBlock;
 using xray::render::r5::VertexDeferredStaticLmh;
+using xray::render::r5::VertexDeferredModel;
 using xray::render::r5::VertexLod;
 using xray::render::r5::VertexPositionColor;
 using xray::render::r5::VertexPositionTexcoord;
@@ -1151,6 +1153,7 @@ struct R5RenderInterface::Impl
     {
         std::vector<VertexPositionColor> color_vertices;
         std::vector<VertexPositionTexcoord> sampled_vertices;
+        std::vector<VertexDeferredModel> deferred_vertices;
         std::vector<std::uint32_t> indices;
     };
 
@@ -4371,6 +4374,26 @@ void R5RenderInterface::Render()
                     submission.deferred_slice.index_count);
             continue;
         }
+        if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
+        {
+            const Impl::DynamicWorldGeometry& geometry =
+                m_impl->world_queue_dynamic[index];
+            const DeferredDynamicDraw draw = {
+                geometry.deferred_vertices.data(),
+                geometry.deferred_vertices.size(),
+                geometry.indices.data(),
+                geometry.indices.size(),
+                submission.material,
+                deferred_static_transforms(submission.model,
+                    m_impl->queued_view, m_impl->queued_projection),
+            };
+            recorded =
+                m_impl->device.record_deferred_dynamic_draw(draw);
+            if (!recorded)
+                Msg("! R5 deferred-dynamic recording failed: index=%u indices=%u",
+                    static_cast<u32>(index), submission.index_count);
+            continue;
+        }
         if (submission.flags == WorldSubmissionFlags::Tree)
         {
             const Impl::TreeWorldSubmission& source =
@@ -5755,13 +5778,14 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
                 return false;
             Impl::DynamicWorldGeometry& scratch =
                 m_impl->world_queue_dynamic[m_impl->world_queue_size];
-            std::vector<VertexPositionTexcoord> vertices;
+            std::vector<VertexDeferredModel> vertices;
             std::vector<std::uint32_t> indices;
-            vertices.swap(scratch.sampled_vertices);
+            vertices.swap(scratch.deferred_vertices);
             indices.swap(scratch.indices);
             vertices.clear();
             indices.clear();
-            const bool skinned = skeleton->skin_geometry(source, vertices, indices);
+            const bool skinned =
+                skeleton->skin_surface_geometry(source, vertices, indices);
             if (!skinned ||
                 vertices.empty() || indices.empty())
             {
@@ -5782,10 +5806,38 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
                 if (cacheable && material)
                     source.cached_material = material;
             }
+            if (material && domain == RenderDomain::World)
+            {
+                if (!collect_deferred_dynamic_world_submission(
+                        std::move(vertices), std::move(indices),
+                        std::move(material), model))
+                {
+                    return false;
+                }
+                continue;
+            }
+
             if (material)
             {
-                if (!collect_dynamic_world_submission(
-                        std::move(vertices), std::move(indices), std::move(material), model, domain))
+                std::vector<VertexPositionTexcoord> sampled_vertices;
+                sampled_vertices.swap(scratch.sampled_vertices);
+                try
+                {
+                    sampled_vertices.resize(vertices.size());
+                    for (std::size_t index = 0; index < vertices.size(); ++index)
+                    {
+                        std::copy_n(vertices[index].position, 3,
+                            sampled_vertices[index].position);
+                        std::copy_n(vertices[index].texcoord, 2,
+                            sampled_vertices[index].texcoord);
+                    }
+                }
+                catch (...)
+                {
+                    return false;
+                }
+                if (!collect_dynamic_world_submission(std::move(sampled_vertices),
+                        std::move(indices), std::move(material), model, domain))
                 {
                     return false;
                 }
@@ -5930,6 +5982,57 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     return true;
 }
 
+bool R5RenderInterface::collect_deferred_dynamic_world_submission(
+    std::vector<VertexDeferredModel>&& vertices,
+    std::vector<std::uint32_t>&& indices,
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material,
+    const Matrix4x4& model) noexcept
+{
+    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
+        m_impl->world_queue_size >= m_impl->world_queue.size() || !material ||
+        vertices.empty() || indices.empty())
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    const std::size_t material_index = material->registry_index();
+    if (material_index >= m_impl->materials.size() ||
+        m_impl->materials[material_index].record.get() != material.get() ||
+        m_impl->materials[material_index].release_requested ||
+        material->owner() != m_impl->owner_token)
+    {
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+
+    const std::size_t slot = m_impl->world_queue_size;
+    try
+    {
+        m_impl->world_queue_dynamic[slot].deferred_vertices =
+            std::move(vertices);
+        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
+    }
+    catch (...)
+    {
+        m_impl->world_queue_dynamic[slot] = {};
+        m_impl->world_collection_failed = true;
+        return false;
+    }
+    m_impl->world_queue[slot].model = model;
+    m_impl->world_queue[slot].index_count =
+        static_cast<std::uint32_t>(
+            m_impl->world_queue_dynamic[slot].indices.size());
+    m_impl->world_queue[slot].draw_kind = WorldDrawKind::SampledOpaque;
+    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
+    m_impl->world_queue[slot].material = material->handle();
+    m_impl->world_queue[slot].domain = RenderDomain::World;
+    m_impl->world_queue[slot].flags = WorldSubmissionFlags::DeferredDynamic;
+    m_impl->world_queue_material[slot] = std::move(material);
+    m_impl->world_queue_is_dynamic[slot] = true;
+    ++m_impl->world_queue_size;
+    return true;
+}
+
 bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     const Matrix4x4& model) noexcept
 {
@@ -6031,6 +6134,7 @@ bool R5RenderInterface::abort_world_queue() noexcept
         m_impl->world_queue_tree[index] = {};
         m_impl->world_queue_dynamic[index].color_vertices.clear();
         m_impl->world_queue_dynamic[index].sampled_vertices.clear();
+        m_impl->world_queue_dynamic[index].deferred_vertices.clear();
         m_impl->world_queue_dynamic[index].indices.clear();
         m_impl->world_queue_is_dynamic[index] = false;
         m_impl->world_queue_geometry[index].reset();
@@ -6057,6 +6161,7 @@ bool R5RenderInterface::consume_world_queue() noexcept
         m_impl->world_queue_tree[index] = {};
         m_impl->world_queue_dynamic[index].color_vertices.clear();
         m_impl->world_queue_dynamic[index].sampled_vertices.clear();
+        m_impl->world_queue_dynamic[index].deferred_vertices.clear();
         m_impl->world_queue_dynamic[index].indices.clear();
         m_impl->world_queue_is_dynamic[index] = false;
         m_impl->world_queue_geometry[index].reset();

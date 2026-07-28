@@ -253,6 +253,16 @@ struct VertexDeferredStaticLmh
     std::int16_t lightmap_hemi[2] = {};
 };
 
+// CPU-skinned R4 v_model input used by the deferred model shader family.
+struct VertexDeferredModel
+{
+    float position[4] = {};
+    float normal[3] = {};
+    float tangent[3] = {};
+    float binormal[3] = {};
+    float texcoord[2] = {};
+};
+
 // Native level.geom layout consumed by the R4 deffer_tree_* vertex family.
 struct VertexTree
 {
@@ -347,6 +357,8 @@ static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices mus
 static_assert(sizeof(VertexTL) == 28, "R5 transformed-lit vertices must remain 28 bytes");
 static_assert(sizeof(VertexDeferredStaticLmh) == 32,
     "R5 lightmapped deferred-static vertices must match the packed level.geom ABI");
+static_assert(sizeof(VertexDeferredModel) == 60,
+    "R5 deferred model vertices must match the archived R4 v_model ABI");
 static_assert(sizeof(VertexLod) == 76,
     "R5 LOD impostor vertices must match the archived R4 shader ABI");
 static_assert(sizeof(VertexTree) == 32,
@@ -399,6 +411,18 @@ inline VertexLayout vertex_deferred_static_layout() noexcept
         { VertexSemantic::Position, 0, VertexFormat::Float32x3, 0 },
     };
     return { sizeof(VertexDeferredStaticLmh), attributes, 5 };
+}
+
+inline VertexLayout vertex_deferred_model_layout() noexcept
+{
+    static constexpr VertexAttribute attributes[] = {
+        { VertexSemantic::Position, 0, VertexFormat::Float32x4, 0 },
+        { VertexSemantic::Normal, 0, VertexFormat::Float32x3, 16 },
+        { VertexSemantic::Tangent, 0, VertexFormat::Float32x3, 28 },
+        { VertexSemantic::Binormal, 0, VertexFormat::Float32x3, 40 },
+        { VertexSemantic::TexCoord, 0, VertexFormat::Float32x2, 52 },
+    };
+    return { sizeof(VertexDeferredModel), attributes, 5 };
 }
 
 inline VertexLayout vertex_tree_layout() noexcept
@@ -568,6 +592,16 @@ struct DeferredStaticLmhDraw
     DeferredStaticTransformBlock transforms;
 };
 
+struct DeferredDynamicDraw
+{
+    const VertexDeferredModel* vertices = nullptr;
+    std::size_t vertex_count = 0;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0;
+    SampledOpaqueMaterialHandle material;
+    DeferredStaticTransformBlock transforms;
+};
+
 struct TreeDraw
 {
     MeshHandle mesh;
@@ -726,6 +760,7 @@ enum class WorldSubmissionFlags : std::uint32_t
     None = 0,
     DeferredStaticLmh = 1u << 0,
     Tree = 1u << 1,
+    DeferredDynamic = 1u << 2,
 };
 
 // Backend-neutral snapshot copied into the frame queue; callers retain no

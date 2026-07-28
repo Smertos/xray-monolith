@@ -75,6 +75,28 @@ void DeferredStaticContractMatchesReflectedR4Abi()
             "lightmapped deferred-static SPIR-V location mapping changed");
     }
 
+    const VertexLayout model_layout = vertex_deferred_model_layout();
+    Require(model_layout.stride == 60 &&
+            model_layout.attribute_count == 5,
+        "deferred-model vertex layout shape changed");
+    const std::array<VertexAttribute, 5> expected_model = {{
+        {VertexSemantic::Position, 0, VertexFormat::Float32x4, 0},
+        {VertexSemantic::Normal, 0, VertexFormat::Float32x3, 16},
+        {VertexSemantic::Tangent, 0, VertexFormat::Float32x3, 28},
+        {VertexSemantic::Binormal, 0, VertexFormat::Float32x3, 40},
+        {VertexSemantic::TexCoord, 0, VertexFormat::Float32x2, 52},
+    }};
+    for (std::size_t index = 0; index < expected_model.size(); ++index)
+    {
+        Require(model_layout.attributes[index].semantic ==
+                    expected_model[index].semantic &&
+                model_layout.attributes[index].format ==
+                    expected_model[index].format &&
+                model_layout.attributes[index].offset ==
+                    expected_model[index].offset,
+            "deferred-model SPIR-V location mapping changed");
+    }
+
     Require(offsetof(DeferredStaticTransformBlock, world_view_projection) == 0 &&
             offsetof(DeferredStaticTransformBlock, world_view) == 64 &&
             offsetof(DeferredStaticTransformBlock, world) == 112 &&

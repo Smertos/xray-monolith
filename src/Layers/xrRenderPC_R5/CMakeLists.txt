@@ -37,6 +37,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5FrameRecipe.h
     R5FrameResources.cpp
     R5FrameResources.h
+    R5SurfaceContract.cpp
+    R5SurfaceContract.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl

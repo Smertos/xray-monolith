@@ -122,7 +122,8 @@ R5FrameRecipe r5_unlit_frame_recipe()
          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
         {R5FrameResource::PositionNormalMaterial, R5FrameResourceLifetime::Extent,
          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {R5FrameResource::AlbedoGloss},
+        {R5FrameResource::AlbedoGloss, R5FrameResourceLifetime::Extent,
+         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {R5FrameResource::LightAccumulator},
         {R5FrameResource::VolumetricContribution},
         {R5FrameResource::SceneColor},
@@ -157,6 +158,20 @@ R5FrameRecipe r5_unlit_frame_recipe()
                         .access_mask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                     },
                     color_write(R5FrameResource::PositionNormalMaterial),
+                    color_write(R5FrameResource::AlbedoGloss),
+                },
+        },
+        {
+            .name = "surface-preview",
+            .uses =
+                {
+                    {
+                        .resource = R5FrameResource::AlbedoGloss,
+                        .access = R5FrameAccess::Read,
+                        .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        .stage_mask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        .access_mask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                    },
                     color_write(R5FrameResource::FinalSdr),
                 },
         },

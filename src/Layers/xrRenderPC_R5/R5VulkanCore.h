@@ -167,6 +167,7 @@ public:
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
     bool record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& draw) noexcept;
+    bool record_deferred_dynamic_draw(const DeferredDynamicDraw& draw) noexcept;
     bool record_tree_draw(const TreeDraw& draw) noexcept;
     bool record_lod_draw(const LodDraw& draw) noexcept;
     bool begin_forward_subpass() noexcept;
@@ -327,8 +328,10 @@ private:
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout surface_copy_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
+    VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
     bool base_sampler_anisotropy_enabled_ = false;
     float base_sampler_anisotropy_ = 1.0f;
@@ -356,6 +359,7 @@ private:
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
@@ -374,6 +378,10 @@ private:
     R5FrameResources frame_resources_;
     R5CompiledFrameRecipe frame_recipe_;
     VkRenderPass render_pass_ = VK_NULL_HANDLE;
+    VkPipeline surface_copy_pipeline_ = VK_NULL_HANDLE;
+    VkBuffer surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory surface_copy_vertex_memory_ = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> surface_copy_descriptor_sets_;
     WorldPipelineResource bootstrap_world_pipeline_;
     WorldPipelineResource bootstrap_sampled_opaque_pipeline_;
     WorldPipelineResource deferred_static_lmh_flat_pipeline_;
@@ -381,6 +389,8 @@ private:
     WorldPipelineResource deferred_static_lmh_aref_flat_pipeline_;
     WorldPipelineResource deferred_static_aref_flat_pipeline_;
     WorldPipelineResource deferred_static_terrain_flat_pipeline_;
+    WorldPipelineResource deferred_model_flat_pipeline_;
+    WorldPipelineResource deferred_model_aref_flat_pipeline_;
     WorldPipelineResource deferred_tree_wind_flat_pipeline_;
     WorldPipelineResource deferred_tree_static_flat_pipeline_;
     WorldPipelineResource deferred_tree_wind_blend_flat_pipeline_;

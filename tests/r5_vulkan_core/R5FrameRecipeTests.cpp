@@ -62,7 +62,9 @@ bool accepts_the_current_unlit_recipe()
                   "every ordered pass must produce a compiled synchronization step") &&
            expect(
                compiled.passes[0].barriers.size() == 3 && compiled.passes[1].barriers.size() == 2 &&
-                   compiled.passes[2].barriers.size() == 1 && compiled.final_barriers.size() == 1 &&
+                   compiled.passes[2].barriers.size() == 2 &&
+                   compiled.passes[3].barriers.size() == 1 &&
+                   compiled.final_barriers.size() == 1 &&
                    compiled.final_barriers[0].resource == R5FrameResource::PositionNormalMaterial,
                "the unlit recipe must compile its exact attachment transitions") &&
            expect(compiled.passes.back().name == "present",
@@ -162,6 +164,9 @@ bool publishes_extent_resources_transactionally()
         !candidate.adopt_owned(R5FrameResource::PositionNormalMaterial,
                                VK_FORMAT_R16G16B16A16_SFLOAT, owned_images, owned_memories,
                                owned_views) ||
+        !candidate.adopt_owned(R5FrameResource::AlbedoGloss,
+                               VK_FORMAT_R8G8B8A8_UNORM, owned_images,
+                               owned_memories, owned_views) ||
         !candidate.adopt_owned(R5FrameResource::DepthCoverage, VK_FORMAT_D32_SFLOAT, owned_images,
                                owned_memories, owned_views))
     {

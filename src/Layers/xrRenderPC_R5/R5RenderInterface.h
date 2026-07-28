@@ -173,6 +173,11 @@ private:
         std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain) noexcept;
+    bool collect_deferred_dynamic_world_submission(
+        std::vector<xray::render::r5::VertexDeferredModel>&& vertices,
+        std::vector<std::uint32_t>&& indices,
+        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
+        const xray::render::r5::Matrix4x4& model) noexcept;
 
     struct Impl;
     std::unique_ptr<Impl> m_impl;

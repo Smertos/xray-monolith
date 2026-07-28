@@ -210,6 +210,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5FrameRecipe.h
     R5FrameResources.cpp
     R5FrameResources.h
+    R5SurfaceContract.cpp
+    R5SurfaceContract.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
