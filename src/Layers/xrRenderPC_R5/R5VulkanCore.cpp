@@ -65,6 +65,7 @@ constexpr std::uint32_t DescriptorCapacity = 4096;
 constexpr std::uint32_t DeferredTransformsPerFrame = 65536;
 constexpr std::uint32_t TreeConstantsPerFrame = 65536;
 constexpr std::uint32_t LightConstantsPerFrame = 65536;
+constexpr std::uint32_t SpotShadowLightsPerFrame = DescriptorCapacity;
 constexpr std::uint32_t LocalLightStencilMarker = 2;
 constexpr std::uint32_t LocalShadowMapExtent = 2048;
 constexpr VkDeviceSize R4StaticGlobalsSize = 496;
@@ -1688,7 +1689,9 @@ bool VulkanCore::create_descriptor_resources()
       tree_constants_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       dynamic_light_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       !create_mapped_uniform_buffer(
-          tree_static_globals_stride_ * FramesInFlight,
+          tree_static_globals_stride_ *
+              (FramesInFlight +
+                  SpotShadowLightsPerFrame * FramesInFlight),
           "create R4 tree static globals", tree_static_globals_buffer_,
           tree_static_globals_memory_, tree_static_globals_mapped_,
           tree_static_globals_memory_properties_) ||
@@ -2826,6 +2829,72 @@ bool VulkanCore::create_spot_shadow_resources()
             &static_aref_pipeline_info, nullptr,
             &spot_shadow_static_aref_pipeline_) :
         static_pipeline_result;
+    const VertexLayout tree_layout = vertex_tree_layout();
+    const VkVertexInputBindingDescription tree_vertex_binding = {
+        .binding = 0,
+        .stride = tree_layout.stride,
+        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+    };
+    std::array<VkVertexInputAttributeDescription,
+        VertexLayout::MaxAttributes> tree_vertex_attributes = {};
+    for (std::uint32_t index = 0;
+         index < tree_layout.attribute_count; ++index)
+    {
+        tree_vertex_attributes[index] = {
+            .location = index,
+            .binding = 0,
+            .format = vertex_format(
+                tree_layout.attributes[index].format),
+            .offset = tree_layout.attributes[index].offset,
+        };
+    }
+    VkPipelineVertexInputStateCreateInfo tree_vertex_input =
+        static_vertex_input;
+    tree_vertex_input.pVertexBindingDescriptions =
+        &tree_vertex_binding;
+    tree_vertex_input.vertexAttributeDescriptionCount =
+        static_cast<std::uint32_t>(tree_layout.attribute_count);
+    tree_vertex_input.pVertexAttributeDescriptions =
+        tree_vertex_attributes.data();
+    VkGraphicsPipelineCreateInfo tree_pipeline_info =
+        static_pipeline_info;
+    tree_pipeline_info.pVertexInputState = &tree_vertex_input;
+    tree_pipeline_info.layout = deferred_static_pipeline_layout_;
+    const auto create_tree_shadow_pipeline =
+        [&](std::string_view vertex_name, VkShaderModule tree_fragment,
+            VkPipeline& destination, const char* operation) {
+            VkShaderModule tree_vertex = VK_NULL_HANDLE;
+            if (!create_shader_module(vertex_name,
+                    R5ShaderStage::Vertex, nullptr, 0,
+                    operation, tree_vertex))
+            {
+                return false;
+            }
+            shader_stages[0].module = tree_vertex;
+            shader_stages[1].module = tree_fragment;
+            tree_pipeline_info.pStages = shader_stages.data();
+            const VkResult result = vkCreateGraphicsPipelines(
+                device_, VK_NULL_HANDLE, 1, &tree_pipeline_info,
+                nullptr, &destination);
+            vkDestroyShaderModule(device_, tree_vertex, nullptr);
+            return result == VK_SUCCESS || check(result, operation);
+        };
+    const bool tree_pipelines_created =
+        static_aref_pipeline_result == VK_SUCCESS &&
+        create_tree_shadow_pipeline("shadow_direct_tree",
+            fragment_shader, spot_shadow_tree_pipelines_[0],
+            "vkCreateGraphicsPipelines(R4 wind tree local shadow)") &&
+        create_tree_shadow_pipeline("shadow_direct_tree_s",
+            fragment_shader, spot_shadow_tree_pipelines_[1],
+            "vkCreateGraphicsPipelines(R4 static tree local shadow)") &&
+        create_tree_shadow_pipeline("shadow_direct_tree_aref",
+            static_aref_fragment_shader,
+            spot_shadow_tree_pipelines_[2],
+            "vkCreateGraphicsPipelines(R4 alpha-tested wind tree local shadow)") &&
+        create_tree_shadow_pipeline("shadow_direct_tree_s_aref",
+            static_aref_fragment_shader,
+            spot_shadow_tree_pipelines_[3],
+            "vkCreateGraphicsPipelines(R4 alpha-tested static tree local shadow)");
     vkDestroyShaderModule(
         device_, static_aref_fragment_shader, nullptr);
     vkDestroyShaderModule(
@@ -2838,7 +2907,8 @@ bool VulkanCore::create_spot_shadow_resources()
         !check(static_pipeline_result,
             "vkCreateGraphicsPipelines(R4 static local shadow)") ||
         !check(static_aref_pipeline_result,
-            "vkCreateGraphicsPipelines(R4 alpha-tested static local shadow)"))
+            "vkCreateGraphicsPipelines(R4 alpha-tested static local shadow)") ||
+        !tree_pipelines_created)
     {
         return false;
     }
@@ -7294,11 +7364,14 @@ bool VulkanCore::render_spot_shadow(
 {
     if (!frame_acquired_ || lighting_subpass_active_ ||
         forward_subpass_active_ || pass.light_count == 0 ||
+        pass.light_count > SpotShadowLightsPerFrame ||
         pass.page_count == 0 || pass.lights == nullptr ||
         (pass.model_caster_count != 0 &&
             pass.model_casters == nullptr) ||
         (pass.static_caster_count != 0 &&
             pass.static_casters == nullptr) ||
+        (pass.tree_caster_count != 0 &&
+            pass.tree_casters == nullptr) ||
         image_index_ >= emissive_descriptor_sets_.size() ||
         emissive_descriptor_sets_[image_index_] == VK_NULL_HANDLE ||
         frame_index_ >= spot_shadow_command_buffers_.size() ||
@@ -7307,7 +7380,15 @@ bool VulkanCore::render_spot_shadow(
         spot_shadow_pipeline_ == VK_NULL_HANDLE ||
         spot_shadow_static_pipeline_ == VK_NULL_HANDLE ||
         spot_shadow_static_aref_pipeline_ == VK_NULL_HANDLE ||
-        deferred_transform_mapped_ == nullptr)
+        (pass.tree_caster_count != 0 &&
+            std::any_of(spot_shadow_tree_pipelines_.begin(),
+                spot_shadow_tree_pipelines_.end(),
+                [](VkPipeline pipeline) {
+                    return pipeline == VK_NULL_HANDLE;
+                })) ||
+        deferred_transform_mapped_ == nullptr ||
+        (pass.tree_caster_count != 0 &&
+            tree_static_globals_mapped_ == nullptr))
     {
         return false;
     }
@@ -7328,8 +7409,14 @@ bool VulkanCore::render_spot_shadow(
             light.static_caster_count >
                 pass.static_caster_count -
                     light.static_caster_first ||
+            light.tree_caster_first >
+                pass.tree_caster_count ||
+            light.tree_caster_count >
+                pass.tree_caster_count -
+                    light.tree_caster_first ||
             (light.model_caster_count == 0 &&
-                light.static_caster_count == 0))
+                light.static_caster_count == 0 &&
+                light.tree_caster_count == 0))
         {
             return false;
         }
@@ -7366,8 +7453,8 @@ bool VulkanCore::render_spot_shadow(
     if (!spot_shadow_query_reported_)
     {
         emit(DiagnosticSeverity::Info, "local shadow", VK_SUCCESS,
-            "R4 shadow atlas scheduled %zu alpha-tested static caster draws",
-            alpha_tested_static_casters);
+            "R4 shadow atlas scheduled %zu alpha-tested static and %zu tree caster draws",
+            alpha_tested_static_casters, pass.tree_caster_count);
     }
 
     VkFence& fence = spot_shadow_fences_[frame_index_];
@@ -7615,6 +7702,114 @@ bool VulkanCore::render_spot_shadow(
                 caster.slice.first_vertex), 0);
         return true;
     };
+    const auto record_tree = [&](const ShadowTreeDraw& caster,
+                                 std::uint32_t static_globals_offset) {
+        if (!valid_handle_value(caster.mesh) ||
+            caster.mesh.owner != resource_owner_ ||
+            caster.mesh.slot >= meshes_.size() ||
+            !valid_handle_value(caster.material) ||
+            caster.material.owner != resource_owner_ ||
+            caster.material.slot >= sampled_opaque_materials_.size() ||
+            !validate_geometry_slice(caster.mesh, caster.slice) ||
+            deferred_transform_counts_[frame_index_] >=
+                DeferredTransformsPerFrame ||
+            tree_constant_counts_[frame_index_] >=
+                TreeConstantsPerFrame)
+        {
+            return false;
+        }
+        const MeshResource& mesh = meshes_[caster.mesh.slot];
+        const VertexLayout mesh_layout = {
+            mesh.vertex_stride, mesh.attributes.data(),
+            mesh.attribute_count};
+        if (!complete_layout_equal(mesh_layout, vertex_tree_layout()))
+            return false;
+        const SampledOpaqueMaterialResource& material =
+            sampled_opaque_materials_[caster.material.slot];
+        if (!material.occupied ||
+            material.generation != caster.material.generation ||
+            material.retain_count == 0 ||
+            material.deferred_descriptor_set == VK_NULL_HANDLE)
+        {
+            return false;
+        }
+        std::size_t pipeline_index = 0;
+        switch (material.recipe)
+        {
+        case R4MaterialRecipe::TreeWind:
+            pipeline_index = 0;
+            break;
+        case R4MaterialRecipe::TreeStatic:
+            pipeline_index = 1;
+            break;
+        case R4MaterialRecipe::TreeWindBlend:
+            pipeline_index = 2;
+            break;
+        case R4MaterialRecipe::TreeStaticBlend:
+            pipeline_index = 3;
+            break;
+        default:
+            return false;
+        }
+        VkIndexType index_type = VK_INDEX_TYPE_MAX_ENUM;
+        if (mesh.index_format == IndexFormat::Uint16)
+            index_type = VK_INDEX_TYPE_UINT16;
+        else if (mesh.index_format == IndexFormat::Uint32)
+            index_type = VK_INDEX_TYPE_UINT32;
+        else
+            return false;
+        const VkDeviceSize transform_index =
+            static_cast<VkDeviceSize>(frame_index_) *
+                DeferredTransformsPerFrame +
+            deferred_transform_counts_[frame_index_]++;
+        const VkDeviceSize transform_offset =
+            deferred_transform_stride_ * transform_index;
+        const VkDeviceSize constants_index =
+            static_cast<VkDeviceSize>(frame_index_) *
+                TreeConstantsPerFrame +
+            tree_constant_counts_[frame_index_]++;
+        const VkDeviceSize constants_offset =
+            tree_constants_stride_ * constants_index;
+        if (transform_offset >
+                std::numeric_limits<std::uint32_t>::max() ||
+            constants_offset >
+                std::numeric_limits<std::uint32_t>::max())
+        {
+            return false;
+        }
+        std::memcpy(
+            static_cast<std::byte*>(deferred_transform_mapped_) +
+                transform_offset,
+            &caster.transforms, sizeof(caster.transforms));
+        std::memcpy(
+            static_cast<std::byte*>(tree_constants_mapped_) +
+                constants_offset,
+            &caster.constants, sizeof(caster.constants));
+        const std::array<std::uint32_t, 3> offsets = {{
+            static_cast<std::uint32_t>(transform_offset),
+            static_globals_offset,
+            static_cast<std::uint32_t>(constants_offset),
+        }};
+        vkCmdBindPipeline(command,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            spot_shadow_tree_pipelines_[pipeline_index]);
+        vkCmdBindDescriptorSets(command,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            deferred_static_pipeline_layout_, 0, 1,
+            &material.deferred_descriptor_set,
+            static_cast<std::uint32_t>(offsets.size()),
+            offsets.data());
+        constexpr VkDeviceSize vertex_offset = 0;
+        vkCmdBindVertexBuffers(command, 0, 1,
+            &mesh.vertex_buffer, &vertex_offset);
+        vkCmdBindIndexBuffer(command, mesh.index_buffer,
+            0, index_type);
+        vkCmdDrawIndexed(command, caster.slice.index_count, 1,
+            caster.slice.first_index,
+            static_cast<std::int32_t>(
+                caster.slice.first_vertex), 0);
+        return true;
+    };
 
     auto& page_casters =
         spot_shadow_query_casters_[frame_index_];
@@ -7699,6 +7894,27 @@ bool VulkanCore::render_spot_shadow(
             };
             vkCmdSetViewport(command, 0, 1, &viewport);
             vkCmdSetScissor(command, 0, 1, &scissor);
+            const VkDeviceSize static_globals_index =
+                FramesInFlight +
+                static_cast<VkDeviceSize>(frame_index_) *
+                    SpotShadowLightsPerFrame +
+                light_index;
+            const VkDeviceSize static_globals_offset =
+                tree_static_globals_stride_ * static_globals_index;
+            if (static_globals_offset >
+                std::numeric_limits<std::uint32_t>::max())
+            {
+                vkCmdEndQuery(command, page.query_pool,
+                    frame_index_);
+                vkCmdEndRendering(command);
+                return false;
+            }
+            std::memcpy(
+                static_cast<std::byte*>(
+                    tree_static_globals_mapped_) +
+                    static_globals_offset,
+                &light.static_globals,
+                sizeof(light.static_globals));
             vkCmdBindPipeline(command,
                 VK_PIPELINE_BIND_POINT_GRAPHICS,
                 spot_shadow_pipeline_);
@@ -7730,9 +7946,26 @@ bool VulkanCore::render_spot_shadow(
                     return false;
                 }
             }
+            for (std::size_t caster_index =
+                    light.tree_caster_first;
+                 caster_index < light.tree_caster_first +
+                    light.tree_caster_count; ++caster_index)
+            {
+                if (!record_tree(
+                        pass.tree_casters[caster_index],
+                        static_cast<std::uint32_t>(
+                            static_globals_offset)))
+                {
+                    vkCmdEndQuery(command, page.query_pool,
+                        frame_index_);
+                    vkCmdEndRendering(command);
+                    return false;
+                }
+            }
             page_casters[page_index] +=
                 light.model_caster_count +
-                light.static_caster_count;
+                light.static_caster_count +
+                light.tree_caster_count;
         }
         vkCmdEndQuery(command, page.query_pool, frame_index_);
         vkCmdEndRendering(command);
@@ -7761,6 +7994,38 @@ bool VulkanCore::render_spot_shadow(
         if (!check(vkFlushMappedMemoryRanges(
                 device_, 1, &range),
                 "vkFlushMappedMemoryRanges(R4 shadow atlas transforms)"))
+        {
+            return false;
+        }
+    }
+    if (pass.tree_caster_count != 0 &&
+        !(tree_static_globals_memory_properties_ &
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+    {
+        const VkMappedMemoryRange range = {
+            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory = tree_static_globals_memory_,
+            .offset = 0, .size = VK_WHOLE_SIZE,
+        };
+        if (!check(vkFlushMappedMemoryRanges(
+                device_, 1, &range),
+                "vkFlushMappedMemoryRanges(R4 tree shadow globals)"))
+        {
+            return false;
+        }
+    }
+    if (pass.tree_caster_count != 0 &&
+        !(tree_constants_memory_properties_ &
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+    {
+        const VkMappedMemoryRange range = {
+            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory = tree_constants_memory_,
+            .offset = 0, .size = VK_WHOLE_SIZE,
+        };
+        if (!check(vkFlushMappedMemoryRanges(
+                device_, 1, &range),
+                "vkFlushMappedMemoryRanges(R4 tree shadow constants)"))
         {
             return false;
         }
@@ -10576,6 +10841,12 @@ void VulkanCore::shutdown() noexcept
             vkDestroyPipeline(
                 device_, spot_shadow_static_aref_pipeline_, nullptr);
         spot_shadow_static_aref_pipeline_ = VK_NULL_HANDLE;
+        for (VkPipeline& pipeline : spot_shadow_tree_pipelines_)
+        {
+            if (pipeline != VK_NULL_HANDLE)
+                vkDestroyPipeline(device_, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
         for (SpotShadowPageResource& page : spot_shadow_pages_)
         {
             if (page.query_pool != VK_NULL_HANDLE)

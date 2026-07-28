@@ -14,6 +14,10 @@ constexpr R5LightingShaderRecipe Recipes[] = {
     { "shadow.static_aref", "shadow_direct_base_aref", "shadow_direct_base_aref" },
     { "shadow.model", "shadow_direct_model", "dumb", {}, {}, false, true },
     { "shadow.model_aref", "shadow_direct_model_aref", "shadow_direct_base_aref", {}, {}, false, true },
+    { "shadow.tree_wind", "shadow_direct_tree", "dumb" },
+    { "shadow.tree_static", "shadow_direct_tree_s", "dumb" },
+    { "shadow.tree_wind_aref", "shadow_direct_tree_aref", "shadow_direct_base_aref" },
+    { "shadow.tree_static_aref", "shadow_direct_tree_s_aref", "shadow_direct_base_aref" },
     { "shadow.tessellated", "deffer_base_bump", "dumb", "DX11/tess", "DX11/tess_shadow" },
     { "shadow.minmax", "stub_notransform_2uv", "create_minmax_sm" },
 

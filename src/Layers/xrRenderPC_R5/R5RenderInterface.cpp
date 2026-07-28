@@ -247,6 +247,7 @@ using xray::render::r5::SampledOpaqueMaterialHandle;
 using xray::render::r5::SampledOpaqueMaterialRecord;
 using xray::render::r5::ShadowModelDraw;
 using xray::render::r5::ShadowStaticDraw;
+using xray::render::r5::ShadowTreeDraw;
 using xray::render::r5::SpotShadowLightDraw;
 using xray::render::r5::SpotShadowPass;
 using xray::render::r5::StaticMeshData;
@@ -1637,6 +1638,8 @@ struct R5RenderInterface::Impl
         std::array<float, 5> color_scale = {};
         std::array<float, 5> color_bias = {};
         GeometrySlice slice;
+        Fvector sphere_center = {};
+        float sphere_radius = 0.f;
     };
 
     struct LodWorldSubmission
@@ -1944,6 +1947,7 @@ struct R5RenderInterface::Impl
     std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
     std::vector<ShadowModelDraw> spot_shadow_casters;
     std::vector<ShadowStaticDraw> spot_shadow_static_casters;
+    std::vector<ShadowTreeDraw> spot_shadow_tree_casters;
     std::vector<SpotShadowLightDraw> spot_shadow_lights;
     std::unordered_map<std::uint64_t, std::uint32_t>
         spot_shadow_cached_sizes;
@@ -5164,19 +5168,28 @@ void R5RenderInterface::Render()
         xray::render::r5::SpotShadowTile> rendered_shadow_tiles;
     std::uint32_t rendered_shadow_pages = 0;
     std::size_t rendered_shadow_casters = 0;
-    const auto shadow_static_sphere =
+    const auto shadow_caster_sphere =
         [this](std::size_t index, Fvector& center,
             float& radius) noexcept {
             if (index >= m_impl->world_queue_size)
                 return false;
             const WorldSubmission& submission =
                 m_impl->world_queue[index];
-            if (submission.flags !=
-                    WorldSubmissionFlags::DeferredStaticLmh ||
-                submission.domain != RenderDomain::World)
+            if (submission.domain != RenderDomain::World)
             {
                 return false;
             }
+            if (submission.flags == WorldSubmissionFlags::Tree)
+            {
+                const Impl::TreeWorldSubmission& tree =
+                    m_impl->world_queue_tree[index];
+                center = tree.sphere_center;
+                radius = tree.sphere_radius;
+                return _valid(radius) && radius >= 0.f;
+            }
+            if (submission.flags !=
+                WorldSubmissionFlags::DeferredStaticLmh)
+                return false;
             const auto& geometry =
                 m_impl->world_queue_geometry[index];
             if (!geometry)
@@ -5196,7 +5209,7 @@ void R5RenderInterface::Render()
             return _valid(radius) && radius >= 0.f;
         };
     const auto shadow_overlap_count =
-        [this, &shadow_static_sphere](
+        [this, &shadow_caster_sphere](
             const xray::render::r5::FrameLight& light) noexcept {
             Fmatrix light_view;
             Fmatrix light_projection;
@@ -5213,7 +5226,7 @@ void R5RenderInterface::Render()
             {
                 Fvector center;
                 float radius = 0.f;
-                if (shadow_static_sphere(index, center, radius) &&
+                if (shadow_caster_sphere(index, center, radius) &&
                     light_frustum.testSphere_dirty(center, radius))
                 {
                     ++count;
@@ -5281,6 +5294,7 @@ void R5RenderInterface::Render()
     }
     m_impl->spot_shadow_casters.clear();
     m_impl->spot_shadow_static_casters.clear();
+    m_impl->spot_shadow_tree_casters.clear();
     m_impl->spot_shadow_lights.clear();
     for (const xray::render::r5::SpotShadowTile& tile :
          shadow_tiles)
@@ -5307,6 +5321,8 @@ void R5RenderInterface::Render()
             m_impl->spot_shadow_casters.size();
         const std::size_t static_first =
             m_impl->spot_shadow_static_casters.size();
+        const std::size_t tree_first =
+            m_impl->spot_shadow_tree_casters.size();
         for (std::size_t index = 0;
              index < m_impl->world_queue_size; ++index)
         {
@@ -5318,7 +5334,7 @@ void R5RenderInterface::Render()
             {
                 Fvector center;
                 float radius = 0.f;
-                if (!shadow_static_sphere(index, center, radius) ||
+                if (!shadow_caster_sphere(index, center, radius) ||
                     !light_frustum.testSphere_dirty(center, radius))
                 {
                     continue;
@@ -5329,6 +5345,36 @@ void R5RenderInterface::Render()
                     submission.deferred_slice,
                     deferred_static_transforms(submission.model,
                         light_view, light_projection),
+                });
+                continue;
+            }
+            if (submission.flags == WorldSubmissionFlags::Tree &&
+                submission.domain == RenderDomain::World)
+            {
+                Fvector center;
+                float radius = 0.f;
+                if (!shadow_caster_sphere(index, center, radius) ||
+                    !light_frustum.testSphere_dirty(center, radius))
+                {
+                    continue;
+                }
+                const Impl::TreeWorldSubmission& source =
+                    m_impl->world_queue_tree[index];
+                Matrix4x4 identity = {};
+                identity.elements[0] = 1.f;
+                identity.elements[5] = 1.f;
+                identity.elements[10] = 1.f;
+                identity.elements[15] = 1.f;
+                m_impl->spot_shadow_tree_casters.push_back({
+                    submission.mesh,
+                    submission.material,
+                    source.slice,
+                    deferred_static_transforms(
+                        identity, light_view, light_projection),
+                    tree_constants(source.transform,
+                        source.color_scale, source.color_bias,
+                        light_view, m_impl->tree_wind,
+                        m_impl->tree_wave),
                 });
                 continue;
             }
@@ -5358,17 +5404,46 @@ void R5RenderInterface::Render()
             m_impl->spot_shadow_casters.size() - model_first;
         const std::size_t static_count =
             m_impl->spot_shadow_static_casters.size() - static_first;
-        if (model_count != 0 || static_count != 0)
+        const std::size_t tree_count =
+            m_impl->spot_shadow_tree_casters.size() - tree_first;
+        if (model_count != 0 || static_count != 0 ||
+            tree_count != 0)
         {
             m_impl->spot_shadow_lights.push_back({
                 tile.page, tile.x, tile.y, tile.size,
+                tree_static_globals(light_view, light_projection,
+                    m_impl->frame_environment),
                 model_first, model_count,
                 static_first, static_count,
+                tree_first, tree_count,
             });
             rendered_shadow_tiles.emplace(
                 tile.light_identity, tile);
-            rendered_shadow_casters += model_count + static_count;
+            rendered_shadow_casters +=
+                model_count + static_count + tree_count;
         }
+    }
+    const std::size_t tree_submission_count =
+        static_cast<std::size_t>(std::count_if(
+            m_impl->world_queue.begin(),
+            m_impl->world_queue.begin() +
+                m_impl->world_queue_size,
+            [](const WorldSubmission& submission) {
+                return submission.domain == RenderDomain::World &&
+                    submission.flags ==
+                        WorldSubmissionFlags::Tree;
+            }));
+    static std::size_t reported_tree_caster_count =
+        std::numeric_limits<std::size_t>::max();
+    if (m_impl->spot_shadow_tree_casters.size() !=
+            reported_tree_caster_count)
+    {
+        Msg("* R5 local shadow tree collection: submissions=%u casters=%u",
+            static_cast<u32>(tree_submission_count),
+            static_cast<u32>(
+                m_impl->spot_shadow_tree_casters.size()));
+        reported_tree_caster_count =
+            m_impl->spot_shadow_tree_casters.size();
     }
     if (recorded && !m_impl->spot_shadow_lights.empty())
     {
@@ -5377,6 +5452,8 @@ void R5RenderInterface::Render()
             m_impl->spot_shadow_casters.size(),
             m_impl->spot_shadow_static_casters.data(),
             m_impl->spot_shadow_static_casters.size(),
+            m_impl->spot_shadow_tree_casters.data(),
+            m_impl->spot_shadow_tree_casters.size(),
             m_impl->spot_shadow_lights.data(),
             m_impl->spot_shadow_lights.size(),
             rendered_shadow_pages,
@@ -6886,6 +6963,14 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
         std::copy(std::begin(visual.tree_color_bias_),
             std::end(visual.tree_color_bias_), tree.color_bias.begin());
         tree.slice = slice;
+        tree.sphere_center = visual.visibility_data().sphere.P;
+        visual.tree_transform_.transform_tiny(tree.sphere_center);
+        const float tree_scale = std::max({
+            visual.tree_transform_.i.magnitude(),
+            visual.tree_transform_.j.magnitude(),
+            visual.tree_transform_.k.magnitude()});
+        tree.sphere_radius =
+            visual.visibility_data().sphere.R * tree_scale;
         m_impl->world_queue_dynamic[slot] = {};
         m_impl->world_queue_is_dynamic[slot] = false;
         m_impl->world_queue_geometry[slot].reset();

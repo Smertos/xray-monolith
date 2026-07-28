@@ -700,16 +700,28 @@ struct ShadowStaticDraw
     DeferredStaticTransformBlock transforms;
 };
 
+struct ShadowTreeDraw
+{
+    MeshHandle mesh;
+    SampledOpaqueMaterialHandle material;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
+    TreeConstantsBlock constants;
+};
+
 struct SpotShadowLightDraw
 {
     std::uint32_t page = 0;
     std::uint32_t tile_x = 0;
     std::uint32_t tile_y = 0;
     std::uint32_t tile_size = 0;
+    R4StaticGlobalsBlock static_globals;
     std::size_t model_caster_first = 0;
     std::size_t model_caster_count = 0;
     std::size_t static_caster_first = 0;
     std::size_t static_caster_count = 0;
+    std::size_t tree_caster_first = 0;
+    std::size_t tree_caster_count = 0;
 };
 
 struct SpotShadowPass
@@ -718,6 +730,8 @@ struct SpotShadowPass
     std::size_t model_caster_count = 0;
     const ShadowStaticDraw* static_casters = nullptr;
     std::size_t static_caster_count = 0;
+    const ShadowTreeDraw* tree_casters = nullptr;
+    std::size_t tree_caster_count = 0;
     const SpotShadowLightDraw* lights = nullptr;
     std::size_t light_count = 0;
     std::uint32_t page_count = 0;
