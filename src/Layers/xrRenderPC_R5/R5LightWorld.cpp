@@ -17,13 +17,18 @@ bool finite_values(const float* values, std::size_t count) noexcept
 
 bool valid_frame_light(const FrameLight& light) noexcept
 {
+    const bool cone_valid =
+        std::isfinite(light.cone) && light.cone >= 0.f &&
+        ((light.type == FrameLightType::Reflected &&
+             light.cone <= 3.1415926536f) ||
+            (light.type != FrameLightType::Reflected &&
+                light.cone < 2.1118483949f));
     return finite_values(light.position, 3) &&
         finite_values(light.direction, 3) &&
         finite_values(light.right, 3) &&
         finite_values(light.color, 4) &&
         std::isfinite(light.range) && light.range >= 0.f &&
-        std::isfinite(light.cone) && light.cone >= 0.f &&
-        light.cone < 2.1118483949f &&
+        cone_valid &&
         std::isfinite(light.virtual_size) && light.virtual_size >= 0.f &&
         std::isfinite(light.volumetric_quality) &&
         light.volumetric_quality >= 0.f &&

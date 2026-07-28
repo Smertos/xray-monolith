@@ -24,6 +24,14 @@ int main()
     hud.texture = "internal/internal_light_att";
     assert(valid_frame_light(hud));
 
+    FrameLight reflected;
+    reflected.type = FrameLightType::Reflected;
+    reflected.cone = 3.1415926536f;
+    assert(valid_frame_light(reflected));
+    FrameLight invalid_spot_cone = hud;
+    invalid_spot_cone.cone = reflected.cone;
+    assert(!valid_frame_light(invalid_spot_cone));
+
     FrameLightSet lights;
     assert(lights.replace({point, hud}));
     assert(lights.lights().size() == 2);

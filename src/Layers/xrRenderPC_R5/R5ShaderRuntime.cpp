@@ -18,6 +18,31 @@ std::string cache_path(std::string_view identity)
     return "shaders_cache\\r5\\" + filename + ".spv-cache";
 }
 
+void apply_spirv_compatibility_rewrites(
+    std::string_view identity, std::vector<std::byte>& bytes)
+{
+    std::string canonical(identity);
+    std::replace(canonical.begin(), canonical.end(), '\\', '/');
+    if (canonical != "r3/shadow.h")
+        return;
+
+    // SPIR-V requires Texture2D.Load's optional offset operand to be an
+    // immediate constant. R4 computes the same texel address with loop
+    // variables, so fold that offset into the integer coordinate instead.
+    constexpr std::string_view r4_load =
+        "s_smap.Load( uv, int2( col, row ) ).x";
+    constexpr std::string_view spirv_load =
+        "s_smap.Load( uv + int3( col, row, 0 ) ).x";
+    std::string source(
+        reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    const std::size_t position = source.find(r4_load);
+    if (position == std::string::npos)
+        return;
+    source.replace(position, r4_load.size(), spirv_load);
+    bytes.assign(reinterpret_cast<const std::byte*>(source.data()),
+        reinterpret_cast<const std::byte*>(source.data() + source.size()));
+}
+
 }
 
 class R5ShaderRuntime::Storage final : public R5ShaderCacheStorage
@@ -100,6 +125,7 @@ bool R5ShaderRuntime::read_shader(void*, std::string_view path,
     const auto* begin = static_cast<const std::byte*>(reader->pointer());
     bytes.assign(begin, begin + reader->length());
     FS.r_close(reader);
+    apply_spirv_compatibility_rewrites(path, bytes);
     return true;
 }
 
@@ -132,6 +158,38 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
         program.source_identity == "stub_notransform_t")
     {
         request.arguments.emplace_back(L"-fvk-invert-y");
+    }
+    if (program.stage == R5ShaderStage::Vertex &&
+        program.source_identity == "accum_volume")
+    {
+        // R4 supplies the vertex-stage screen texgen independently from the
+        // fragment-stage light constants. DXC otherwise aliases both
+        // stage-local $Globals blocks at binding 42.
+        request.arguments.emplace_back(L"-fvk-bind-globals");
+        request.arguments.emplace_back(L"60");
+        request.arguments.emplace_back(L"0");
+    }
+    if (program.stage == R5ShaderStage::Vertex &&
+        program.source_identity == "accum_sun")
+    {
+        // The R4 HLSL registers vertex transforms at b0 while the sun
+        // fragment stage registers its shadow texture at t0. Vulkan uses one
+        // binding namespace, so move the two vertex buffers out of that range.
+        request.arguments.emplace_back(L"-fvk-b-shift");
+        request.arguments.emplace_back(L"60");
+        request.arguments.emplace_back(L"0");
+        request.arguments.emplace_back(L"-fvk-bind-globals");
+        request.arguments.emplace_back(L"61");
+        request.arguments.emplace_back(L"0");
+    }
+    if (program.stage == R5ShaderStage::Vertex &&
+        program.source_identity == "shadow_direct_model")
+    {
+        // Scripted emissive fragments use their own $Globals block at b0.
+        // Move the model transform so both stages share one Vulkan set.
+        request.arguments.emplace_back(L"-fvk-b-shift");
+        request.arguments.emplace_back(L"60");
+        request.arguments.emplace_back(L"0");
     }
     const R5ShaderCacheKey key =
         cache_->key(program, request, compiler_.identity());

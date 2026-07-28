@@ -19,6 +19,10 @@ struct DeferredStaticLmhDraw;
 struct DeferredDynamicDraw;
 struct TreeDraw;
 struct LodDraw;
+struct PointLightDraw;
+struct SpotLightDraw;
+struct SunLightDraw;
+struct EmissiveDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct MainPassCompatibility;
@@ -111,6 +115,15 @@ public:
         const xray::render::r5::DeferredDynamicDraw& draw) noexcept;
     bool record_tree_draw(const xray::render::r5::TreeDraw& draw) noexcept;
     bool record_lod_draw(const xray::render::r5::LodDraw& draw) noexcept;
+    bool begin_lighting_subpass() noexcept;
+    bool record_point_light(
+        const xray::render::r5::PointLightDraw& draw) noexcept;
+    bool record_spot_light(
+        const xray::render::r5::SpotLightDraw& draw) noexcept;
+    bool record_sun_light(
+        const xray::render::r5::SunLightDraw& draw) noexcept;
+    bool record_emissive(
+        const xray::render::r5::EmissiveDraw& draw) noexcept;
     bool begin_forward_subpass() noexcept;
     bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;

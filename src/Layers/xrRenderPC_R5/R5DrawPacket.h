@@ -323,6 +323,38 @@ struct TreeConstantsBlock
     float sun[4] = {};
 };
 
+// Reflected set=0, binding=41 ABI for the R4 point/reflected light programs.
+struct DynamicLightBlock
+{
+    float color[4] = {};
+    float position[4] = {};
+    float direction[4] = {};
+};
+
+// Reflected set=0, binding=42 ABI for accum_volume's $Globals block.
+struct LightVolumeGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float texgen[16] = {};
+};
+
+// Reflected set=0, binding=43 ABI for accum_spot's $Globals block.
+struct SpotLightGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float sunmask[12] = {};
+    float shadow[16] = {};
+    float lightmap[2][4] = {};
+};
+
+// Reflected set=0, binding=43 ABI for accum_sun_near's $Globals block.
+struct SunLightGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float sunmask[12] = {};
+    float shadow[16] = {};
+};
+
 struct DeferredStaticResourceBinding
 {
     static constexpr std::uint32_t DescriptorSet = 0;
@@ -369,6 +401,14 @@ static_assert(sizeof(R4StaticGlobalsBlock) == 496,
     "R5 static globals must match the reflected R4 constant-buffer ABI");
 static_assert(sizeof(TreeConstantsBlock) == 352,
     "R5 tree constants must match the reflected R4 $Globals ABI");
+static_assert(sizeof(DynamicLightBlock) == 48,
+    "R5 dynamic-light constants must match the reflected R4 ABI");
+static_assert(sizeof(LightVolumeGlobalsBlock) == 224,
+    "R5 light-volume globals must match accum_volume's reflected ABI");
+static_assert(sizeof(SpotLightGlobalsBlock) == 304,
+    "R5 spot-light globals must match accum_spot's reflected ABI");
+static_assert(sizeof(SunLightGlobalsBlock) == 272,
+    "R5 sun-light globals must match accum_sun_near's reflected ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -619,6 +659,37 @@ struct LodDraw
     R4StaticGlobalsBlock static_globals;
 };
 
+struct PointLightDraw
+{
+    MeshHandle sphere;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
+    R4StaticGlobalsBlock static_globals;
+    LightVolumeGlobalsBlock volume_globals;
+    DynamicLightBlock light;
+    bool reflected = false;
+};
+
+struct SpotLightDraw
+{
+    MeshHandle cone;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
+    R4StaticGlobalsBlock static_globals;
+    LightVolumeGlobalsBlock volume_globals;
+    SpotLightGlobalsBlock spot_globals;
+    DynamicLightBlock light;
+};
+
+struct SunLightDraw
+{
+    DeferredStaticTransformBlock transforms;
+    R4StaticGlobalsBlock static_globals;
+    LightVolumeGlobalsBlock vertex_globals;
+    SunLightGlobalsBlock sun_globals;
+    DynamicLightBlock light;
+};
+
 struct UiPipelineHandle
 {
     static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
@@ -697,6 +768,25 @@ enum class RenderDomain : std::uint8_t
     World,
     Hud,
     CameraAttachedHud,
+};
+
+enum class R4EmissiveRecipe : std::uint8_t
+{
+    Constant,
+    Pda,
+    Luma,
+};
+
+struct EmissiveDraw
+{
+    const VertexDeferredModel* vertices = nullptr;
+    std::size_t vertex_count = 0;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0;
+    DeferredStaticTransformBlock transforms;
+    float pda_params[4] = {};
+    R4EmissiveRecipe recipe = R4EmissiveRecipe::Constant;
+    RenderDomain domain = RenderDomain::World;
 };
 
 struct IndexedDraw

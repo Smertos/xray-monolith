@@ -112,6 +112,7 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5EnvironmentAdapters.cpp
         R5LightAdapters.cpp
         R5LightAdapters.h
+        R5LightVolumeGeometry.cpp
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h
         R5FontRender.cpp
@@ -138,6 +139,7 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5UIShader.cpp
         R5UIShader.h
         R5UIState.h
+        ../xrRender/du_sphere.h
     )
 
     xray_apply_target_defaults(xrRenderPC_R5)

@@ -53,6 +53,11 @@ constexpr R5LightingShaderRecipe Recipes[] = {
     { "local.reflected.nomsaa", "accum_volume", "accum_indirect_nomsaa" },
     { "local.reflected.msaa", "accum_volume", "accum_indirect_msaa", {}, {}, true },
 
+    // Scripted R4 self-light special elements, rendered after direct sun.
+    { "emissive.model.constant", "shadow_direct_model", "accum_emissive", {}, {}, false, true },
+    { "emissive.model.pda", "shadow_direct_model", "accum_emissive_det", {}, {}, false, true },
+    { "emissive.model.luma", "shadow_direct_model", "accum_emissivel", {}, {}, false, true },
+
     // Volumetric contributions.
     { "volumetric.local.nomsaa", "accum_volumetric", "accum_volumetric" },
     { "volumetric.local.msaa", "accum_volumetric", "accum_volumetric_msaa", {}, {}, true },

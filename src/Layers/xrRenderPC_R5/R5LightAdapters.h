@@ -5,6 +5,8 @@
 #include "../../xrCDB/ISpatial.h"
 #include "../../xrEngine/Render.h"
 
+#include <cstdint>
+
 class R5Light final : public IRender_Light, public ISpatial
 {
 public:
@@ -14,7 +16,7 @@ public:
     void set_type(LT type) override;
     void set_active(bool active) override;
     bool get_active() override { return active_; }
-    void set_shadow(bool shadow) override { light_.shadow = shadow; }
+    void set_shadow(bool shadow) override;
     void set_volumetric(bool volumetric) override
     {
         light_.volumetric = volumetric;
@@ -22,7 +24,7 @@ public:
     void set_volumetric_quality(float quality) override;
     void set_volumetric_intensity(float intensity) override;
     void set_volumetric_distance(float distance) override;
-    void set_indirect(bool indirect) override { light_.indirect = indirect; }
+    void set_indirect(bool indirect) override;
     void set_position(const Fvector& position, float eps = EPS) override;
     void set_rotation(const Fvector& direction, const Fvector& right,
         float eps = EPS) override;
@@ -45,11 +47,14 @@ public:
     {
         return light_;
     }
+    std::uint64_t revision() const noexcept { return revision_; }
 
 private:
+    void mark_changed() noexcept { ++revision_; }
     void update_spatial_bounds();
 
     xray::render::r5::FrameLight light_;
+    std::uint64_t revision_ = 1;
     bool active_ = false;
 };
 

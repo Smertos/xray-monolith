@@ -31,6 +31,29 @@ Fvector4 ps_ssfx_grass_interactive = { 0.0f, 0.0f, 2000.0f, 1.0f };
 Fvector4 ps_ssfx_int_grass_params_1 = { 1.0f, 1.0f, 1.0f, 25.0f };
 Fvector4 ps_ssfx_int_grass_params_2 = { 1.0f, 5.0f, 1.0f, 1.0f };
 
+Flags32 ps_r2_ls_flags = {
+    R2FLAG_SUN |
+    R2FLAG_EXP_DONT_TEST_UNSHADOWED |
+    R2FLAG_USE_NVSTENCIL |
+    R2FLAG_EXP_SPLIT_SCENE |
+    R2FLAG_EXP_MT_CALC |
+    R3FLAG_DYN_WET_SURF |
+    R3FLAG_VOLUMETRIC_SMOKE |
+    R2FLAG_DETAIL_BUMP |
+    R2FLAG_DOF |
+    R2FLAG_SOFT_PARTICLES |
+    R2FLAG_SOFT_WATER |
+    R2FLAG_STEEP_PARALLAX |
+    R2FLAG_SUN_FOCUS |
+    R2FLAG_SUN_TSM |
+    R2FLAG_TONEMAP |
+    R2FLAG_VOLUMETRIC_LIGHTS
+};
+int ps_r2_GI_depth = 1;
+int ps_r2_GI_photons = 16;
+float ps_r2_GI_clip = EPS_L;
+float ps_r2_GI_refl = .9f;
+
 Flags32 psDeviceFlags2 = { 0 };
 Flags32 ps_actor_shadow_flags = { 0 };
 
@@ -47,4 +70,9 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
     CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
+    CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
+    CMD4(CCC_Float, "r2_gi_clip", &ps_r2_GI_clip, EPS, 0.1f);
+    CMD4(CCC_Integer, "r2_gi_depth", &ps_r2_GI_depth, 1, 5);
+    CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
+    CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
 }

@@ -633,6 +633,40 @@ bool R5RenderDeviceRender::record_lod_draw(
         m_impl->core->record_lod_draw(draw);
 }
 
+bool R5RenderDeviceRender::begin_lighting_subpass() noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->begin_lighting_subpass();
+}
+
+bool R5RenderDeviceRender::record_point_light(
+    const xray::render::r5::PointLightDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_point_light(draw);
+}
+
+bool R5RenderDeviceRender::record_spot_light(
+    const xray::render::r5::SpotLightDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_spot_light(draw);
+}
+
+bool R5RenderDeviceRender::record_sun_light(
+    const xray::render::r5::SunLightDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_sun_light(draw);
+}
+
+bool R5RenderDeviceRender::record_emissive(
+    const xray::render::r5::EmissiveDraw& draw) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->record_emissive(draw);
+}
+
 bool R5RenderDeviceRender::begin_forward_subpass() noexcept
 {
     return m_impl->recording && m_impl->core && m_impl->core->begin_forward_subpass();

@@ -23,6 +23,8 @@
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../xrRender/blenders/Blender_CLSID.h"
+#include "../xrRender/du_cone.h"
+#include "../xrRender/du_sphere.h"
 #include "../xrRender/xrRender_console.h"
 
 #include <algorithm>
@@ -41,6 +43,11 @@
 #include <vector>
 
 extern float psHUD_FOV;
+float ps_r2_gloss_factor = 4.0f;
+float ps_r2_gloss_min = 0.0f;
+int ps_ssfx_gloss_method = 0;
+float ps_ssfx_gloss_factor = 0.5f;
+Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};
 
 float ps_r__Tree_w_rot = 10.0f;
 float ps_r__Tree_w_speed = 1.0f;
@@ -71,9 +78,153 @@ struct R5LevelLightRecord
 static_assert(sizeof(R5LevelLightRecord) == 104,
     "R5 level lights must match R4's serialized Flight ABI");
 
+struct R5IndirectLightCache
+{
+    std::uint64_t source_revision = 0;
+    const CDB::MODEL* static_model = nullptr;
+    int photons = 0;
+    float clip = 0.f;
+    float reflection = 0.f;
+    std::vector<xray::render::r5::FrameLight> lights;
+};
+
+bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
+    const xray::render::r5::FrameLight& source,
+    std::uint64_t source_revision, CDB::COLLIDER& collider,
+    const CDB::MODEL* model, const CDB::TRI* triangles,
+    const Fvector* vertices)
+{
+    cache.source_revision = source_revision;
+    cache.static_model = model;
+    cache.photons = ps_r2_GI_photons;
+    cache.clip = ps_r2_GI_clip;
+    cache.reflection = ps_r2_GI_refl;
+    cache.lights.clear();
+    if (!model || !triangles || !vertices || source.range <= EPS_S ||
+        ps_r2_GI_photons <= 0)
+    {
+        return true;
+    }
+
+    struct Photon
+    {
+        Fvector position;
+        Fvector direction;
+        float energy = 0.f;
+    };
+    std::vector<Photon> photons;
+    photons.reserve(static_cast<std::size_t>(ps_r2_GI_photons));
+    CRandom random;
+    random.seed(0x12071980);
+    const Fvector position = {
+        source.position[0], source.position[1], source.position[2]};
+    const Fvector direction = {
+        source.direction[0], source.direction[1], source.direction[2]};
+    collider.ray_options(CDB::OPT_CULL | CDB::OPT_ONLYNEAREST);
+    for (int iteration = 0;
+         iteration < ps_r2_GI_photons * 8; ++iteration)
+    {
+        Fvector ray_direction;
+        switch (source.type)
+        {
+        case xray::render::r5::FrameLightType::Point:
+            ray_direction.random_dir(random);
+            break;
+        case xray::render::r5::FrameLightType::Spot:
+        case xray::render::r5::FrameLightType::OmniPart:
+            ray_direction.random_dir(direction, source.cone, random);
+            break;
+        default:
+            return true;
+        }
+        ray_direction.normalize();
+        collider.ray_query(
+            model, position, ray_direction, source.range);
+        if (collider.r_count() == 0)
+            continue;
+        const CDB::RESULT& result = *collider.r_begin();
+        if (result.id < 0 || result.id >= model->get_tris_count())
+            continue;
+        const CDB::TRI& triangle = triangles[result.id];
+        const Fvector triangle_vertices[3] = {
+            vertices[triangle.verts[0]],
+            vertices[triangle.verts[1]],
+            vertices[triangle.verts[2]],
+        };
+        Fvector normal;
+        normal.mknormal(triangle_vertices[0],
+            triangle_vertices[1], triangle_vertices[2]);
+        Fvector inverse_direction;
+        inverse_direction.invert(ray_direction);
+        Photon photon;
+        photon.position.mad(
+            position, ray_direction, result.range);
+        photon.direction.reflect(ray_direction, normal);
+        photon.energy = normal.dotproduct(inverse_direction) *
+            (1.f - result.range / source.range);
+        if (photon.energy >= ps_r2_GI_clip)
+            photons.push_back(photon);
+    }
+    std::sort(photons.begin(), photons.end(),
+        [](const Photon& left, const Photon& right) {
+            return left.energy > right.energy;
+        });
+    if (photons.size() >
+        static_cast<std::size_t>(ps_r2_GI_photons))
+    {
+        photons.resize(static_cast<std::size_t>(ps_r2_GI_photons));
+    }
+    float total_energy = 0.f;
+    for (const Photon& photon : photons)
+        total_energy += photon.energy;
+    if (total_energy <= EPS_S)
+        return true;
+    const float energy_scale = ps_r2_GI_refl / total_energy;
+    const float source_energy =
+        (source.color[0] + source.color[1] + source.color[2]) / 3.f;
+    cache.lights.reserve(photons.size());
+    for (const Photon& photon : photons)
+    {
+        const float reflected_energy =
+            photon.energy * energy_scale;
+        const float light_energy =
+            source_energy * reflected_energy;
+        if (light_energy < ps_r2_GI_clip)
+            continue;
+        constexpr float minimum_energy = 1.f / 255.f;
+        const float range =
+            (light_energy - minimum_energy) / minimum_energy;
+        if (range < 0.1f)
+            continue;
+        xray::render::r5::FrameLight reflected;
+        reflected.type =
+            xray::render::r5::FrameLightType::Reflected;
+        reflected.shadow = false;
+        reflected.position[0] = photon.position.x;
+        reflected.position[1] = photon.position.y;
+        reflected.position[2] = photon.position.z;
+        reflected.direction[0] = photon.direction.x;
+        reflected.direction[1] = photon.direction.y;
+        reflected.direction[2] = photon.direction.z;
+        reflected.color[0] =
+            source.color[0] * reflected_energy;
+        reflected.color[1] =
+            source.color[1] * reflected_energy;
+        reflected.color[2] =
+            source.color[2] * reflected_energy;
+        reflected.color[3] = source.color[3];
+        reflected.range = range;
+        reflected.cone = PI;
+        cache.lights.push_back(std::move(reflected));
+    }
+    return true;
+}
+
 using xray::render::r5::DynamicIndexedDraw;
 using xray::render::r5::DeferredDynamicDraw;
 using xray::render::r5::DeferredStaticLmhDraw;
+using xray::render::r5::DeferredStaticTransformBlock;
+using xray::render::r5::EmissiveDraw;
 using xray::render::r5::GeometryOwnerToken;
 using xray::render::r5::GeometryRecord;
 using xray::render::r5::IndexedDraw;
@@ -82,8 +233,12 @@ using xray::render::r5::GeometrySlice;
 using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
+using xray::render::r5::PointLightDraw;
+using xray::render::r5::SpotLightDraw;
+using xray::render::r5::SunLightDraw;
 using xray::render::r5::RenderDomain;
 using xray::render::r5::R4MaterialRecipe;
+using xray::render::r5::R4EmissiveRecipe;
 using xray::render::r5::R4TerrainMaterialTextures;
 using xray::render::r5::R4TerrainTextureCount;
 using xray::render::r5::SampledImageInfo;
@@ -106,6 +261,10 @@ using xray::render::r5::WorldSubmission;
 using xray::render::r5::WorldSubmissionFlags;
 using xray::render::r5::WorldTopology;
 using xray::render::r5::R4StaticGlobalsBlock;
+using xray::render::r5::DynamicLightBlock;
+using xray::render::r5::LightVolumeGlobalsBlock;
+using xray::render::r5::SpotLightGlobalsBlock;
+using xray::render::r5::SunLightGlobalsBlock;
 using xray::render::r5::complete_layout_equal;
 using xray::render::r5::texture_format_srgb;
 using xray::render::r5::valid;
@@ -600,13 +759,18 @@ xray::render::r5::FrameEnvironment frame_environment(
         source->volumetric_intensity_factor;
     result.volumetric_distance_factor =
         source->volumetric_distance_factor;
-    result.sky_texture = source->sky_texture_name.c_str();
-    result.environment_texture = source->sky_texture_env_name.c_str();
+    const LPCSTR sky_texture = source->sky_texture_name.c_str();
+    const LPCSTR environment_texture =
+        source->sky_texture_env_name.c_str();
+    result.sky_texture = sky_texture ? sky_texture : "";
+    result.environment_texture =
+        environment_texture ? environment_texture : "";
     return result;
 }
 
 R4StaticGlobalsBlock tree_static_globals(
-    const Fmatrix& view, const Fmatrix& projection) noexcept
+    const Fmatrix& view, const Fmatrix& projection,
+    const xray::render::r5::FrameEnvironment& environment) noexcept
 {
     R4StaticGlobalsBlock result;
     store_r4_matrix_3x4(view, result.view);
@@ -622,15 +786,40 @@ R4StaticGlobalsBlock tree_static_globals(
     store_r4_matrix_4x4(
         to_vulkan_r4_mvp(identity, view, projection),
         result.view_projection);
+    std::copy_n(environment.fog_color, 3, result.tail[3]);
+    std::copy_n(environment.ambient, 3, result.tail[4]);
+    result.tail[4][3] = 1.f;
+    std::copy_n(environment.sun_color, 3, result.tail[5]);
+    std::copy_n(environment.sun_direction, 3, result.tail[6]);
+    std::copy_n(environment.hemi_color, 4, result.tail[7]);
     result.tail[8][0] = Device.vCameraPosition.x;
     result.tail[8][1] = Device.vCameraPosition.y;
     result.tail[8][2] = Device.vCameraPosition.z;
+    const float vertical_tangent =
+        -std::tan(deg2rad(Device.fFOV * .5f));
+    const float horizontal_tangent =
+        -vertical_tangent / Device.fASPECT;
+    result.tail[9][0] = horizontal_tangent;
+    result.tail[9][1] = vertical_tangent;
+    result.tail[9][2] = 2.f * horizontal_tangent /
+        static_cast<float>(std::max<u32>(Device.dwWidth, 1u));
+    result.tail[9][3] = 2.f * vertical_tangent /
+        static_cast<float>(std::max<u32>(Device.dwHeight, 1u));
     result.tail[10][0] = static_cast<float>(
         std::max<u32>(Device.dwWidth, 1u));
     result.tail[10][1] = static_cast<float>(
         std::max<u32>(Device.dwHeight, 1u));
     result.tail[10][2] = 1.f / result.tail[10][0];
     result.tail[10][3] = 1.f / result.tail[10][1];
+    Fvector sun_direction = {
+        environment.sun_direction[0],
+        environment.sun_direction[1],
+        environment.sun_direction[2]};
+    view.transform_dir(sun_direction);
+    sun_direction.normalize_safe();
+    result.tail[11][0] = sun_direction.x;
+    result.tail[11][1] = sun_direction.y;
+    result.tail[11][2] = sun_direction.z;
     return result;
 }
 
@@ -658,6 +847,268 @@ TreeConstantsBlock tree_constants(
     std::memcpy(result.wave, &wave, sizeof(wave));
     result.sun[0] = scale_bias_correction * color_scale[4];
     result.sun[1] = scale_bias_correction * color_bias[4];
+    return result;
+}
+
+float r4_diffuse_to_specular(const float (&color)[4]) noexcept
+{
+    if (ps_ssfx_gloss_method == 0)
+    {
+        const float value = (color[0] + color[1] + color[2]) / 3.f;
+        return ps_r2_gloss_min + ps_r2_gloss_factor *
+            (value < 1.f ? std::pow(value, 2.f / 3.f) : value);
+    }
+    return ps_ssfx_gloss_minmax.x +
+        std::clamp(ps_ssfx_gloss_minmax.y -
+                ps_ssfx_gloss_minmax.x,
+            0.f, 1.f) *
+        ps_ssfx_gloss_factor;
+}
+
+Fmatrix point_light_model(
+    const xray::render::r5::FrameLight& light) noexcept
+{
+    Fmatrix scale;
+    scale.scale(light.range, light.range, light.range);
+    Fmatrix transform;
+    transform.identity();
+    transform.c.set(
+        light.position[0], light.position[1], light.position[2]);
+    Fmatrix result;
+    result.mul_43(transform, scale);
+    return result;
+}
+
+Fmatrix spot_light_model(
+    const xray::render::r5::FrameLight& light) noexcept
+{
+    Fvector direction = {
+        light.direction[0], light.direction[1], light.direction[2]};
+    const float direction_magnitude = direction.magnitude();
+    if (_valid(direction_magnitude) && direction_magnitude > EPS_S)
+        direction.div(direction_magnitude);
+    else
+        direction.set(0.f, 0.f, 1.f);
+    Fvector right;
+    Fvector up;
+    const Fvector specified_right = {
+        light.right[0], light.right[1], light.right[2]};
+    if (specified_right.square_magnitude() > EPS)
+    {
+        right = specified_right;
+        right.normalize();
+        up.crossproduct(direction, right);
+        up.normalize();
+        right.crossproduct(up, direction);
+        right.normalize();
+    }
+    else
+    {
+        up.set(0.f, 1.f, 0.f);
+        if (_abs(up.dotproduct(direction)) > .99f)
+            up.set(0.f, 0.f, 1.f);
+        right.crossproduct(up, direction);
+        right.normalize();
+        up.crossproduct(direction, right);
+        up.normalize();
+    }
+    Fmatrix rotation;
+    rotation.i = right;
+    rotation._14 = 0.f;
+    rotation.j = up;
+    rotation._24 = 0.f;
+    rotation.k = direction;
+    rotation._34 = 0.f;
+    rotation.c.set(
+        light.position[0], light.position[1], light.position[2]);
+    rotation._44 = 1.f;
+    const float radius =
+        2.f * light.range * std::tan(light.cone * .5f);
+    Fmatrix scale;
+    scale.scale(radius, radius, light.range);
+    Fmatrix result;
+    result.mul_43(rotation, scale);
+    return result;
+}
+
+LightVolumeGlobalsBlock light_volume_globals(
+    const Matrix4x4& model, const Fmatrix& view,
+    const Fmatrix& projection) noexcept
+{
+    Fmatrix world_view;
+    world_view.mul(view, restore_matrix(model));
+    Fmatrix world_view_projection;
+    world_view_projection.mul(projection, world_view);
+    const Fmatrix texel_adjust = {
+        0.5f, 0.f, 0.f, 0.f,
+        0.f, -0.5f, 0.f, 0.f,
+        0.f, 0.f, 1.f, 0.f,
+        0.5f, 0.5f, 0.f, 1.f,
+    };
+    Fmatrix texgen;
+    texgen.mul(texel_adjust, world_view_projection);
+    LightVolumeGlobalsBlock result;
+    store_r4_matrix_4x4(snapshot_matrix(texgen), result.texgen);
+    return result;
+}
+
+SpotLightGlobalsBlock spot_light_globals(
+    const xray::render::r5::FrameLight& light,
+    const Fmatrix& inverse_view) noexcept
+{
+    Fvector direction = {
+        light.direction[0], light.direction[1], light.direction[2]};
+    const float direction_magnitude = direction.magnitude();
+    if (_valid(direction_magnitude) && direction_magnitude > EPS_S)
+        direction.div(direction_magnitude);
+    else
+        direction.set(0.f, 0.f, 1.f);
+    Fvector up;
+    const Fvector specified_right = {
+        light.right[0], light.right[1], light.right[2]};
+    if (specified_right.square_magnitude() > EPS)
+    {
+        Fvector right = specified_right;
+        right.normalize();
+        up.crossproduct(direction, right);
+        up.normalize();
+    }
+    else
+    {
+        up.set(0.f, 1.f, 0.f);
+        if (_abs(up.dotproduct(direction)) > .99f)
+            up.set(0.f, 0.f, 1.f);
+        Fvector right;
+        right.crossproduct(up, direction);
+        right.normalize();
+        up.crossproduct(direction, right);
+        up.normalize();
+    }
+    Fmatrix light_view;
+    const Fvector position = {
+        light.position[0], light.position[1], light.position[2]};
+    light_view.build_camera_dir(position, direction, up);
+    Fmatrix light_projection;
+    light_projection.build_projection(
+        light.cone + 0.0610865f, 1.f,
+        light.virtual_size, light.range + EPS_S);
+    constexpr float texel_offset = .5f / 2048.f;
+    const Fmatrix texel_adjust = {
+        .5f, 0.f, 0.f, 0.f,
+        0.f, -.5f, 0.f, 0.f,
+        0.f, 0.f, 1.f, 0.f,
+        .5f + texel_offset, .5f + texel_offset, 0.f, 1.f,
+    };
+    Fmatrix adjusted_projection;
+    adjusted_projection.mul(texel_adjust, light_projection);
+    Fmatrix lightmap;
+    lightmap.mul(light_view, inverse_view);
+    lightmap.mulA_44(adjusted_projection);
+
+    SpotLightGlobalsBlock result;
+    store_r4_matrix_4x4(snapshot_matrix(lightmap), result.shadow);
+    result.lightmap[0][0] = lightmap._11;
+    result.lightmap[0][1] = lightmap._21;
+    result.lightmap[0][2] = lightmap._31;
+    result.lightmap[0][3] = lightmap._41;
+    result.lightmap[1][0] = lightmap._12;
+    result.lightmap[1][1] = lightmap._22;
+    result.lightmap[1][2] = lightmap._32;
+    result.lightmap[1][3] = lightmap._42;
+    return result;
+}
+
+DynamicLightBlock dynamic_light(
+    const xray::render::r5::FrameLight& light,
+    const Fmatrix& view) noexcept
+{
+    DynamicLightBlock result;
+    std::copy_n(light.color, 3, result.color);
+    result.color[3] = r4_diffuse_to_specular(light.color);
+    Fvector position = {
+        light.position[0], light.position[1], light.position[2]};
+    view.transform_tiny(position);
+    result.position[0] = position.x;
+    result.position[1] = position.y;
+    result.position[2] = position.z;
+    const float attenuation_range = light.range * 0.95f;
+    result.position[3] =
+        1.f / (attenuation_range * attenuation_range);
+    Fvector direction = {
+        light.direction[0], light.direction[1], light.direction[2]};
+    view.transform_dir(direction);
+    direction.normalize_safe();
+    result.direction[0] = direction.x;
+    result.direction[1] = direction.y;
+    result.direction[2] = direction.z;
+    return result;
+}
+
+DynamicLightBlock sun_dynamic_light(
+    const xray::render::r5::FrameEnvironment& environment,
+    const Fmatrix& view) noexcept
+{
+    DynamicLightBlock result;
+    std::copy_n(environment.sun_color, 3, result.color);
+    const float color[4] = {
+        environment.sun_color[0],
+        environment.sun_color[1],
+        environment.sun_color[2],
+        1.f,
+    };
+    result.color[3] = r4_diffuse_to_specular(color);
+    Fvector direction = {
+        environment.sun_direction[0],
+        environment.sun_direction[1],
+        environment.sun_direction[2],
+    };
+    view.transform_dir(direction);
+    direction.normalize_safe();
+    result.direction[0] = direction.x;
+    result.direction[1] = direction.y;
+    result.direction[2] = direction.z;
+    return result;
+}
+
+DeferredStaticTransformBlock sun_transforms() noexcept
+{
+    Matrix4x4 identity = {};
+    identity.elements[0] = 1.f;
+    identity.elements[5] = 1.f;
+    identity.elements[10] = 1.f;
+    identity.elements[15] = 1.f;
+    Fmatrix identity_view;
+    identity_view.identity();
+    Fmatrix identity_projection;
+    identity_projection.identity();
+    return deferred_static_transforms(
+        identity, identity_view, identity_projection);
+}
+
+LightVolumeGlobalsBlock sun_vertex_globals() noexcept
+{
+    Matrix4x4 identity = {};
+    identity.elements[0] = 1.f;
+    identity.elements[5] = 1.f;
+    identity.elements[10] = 1.f;
+    identity.elements[15] = 1.f;
+    Fmatrix identity_view;
+    identity_view.identity();
+    Fmatrix identity_projection;
+    identity_projection.identity();
+    return light_volume_globals(
+        identity, identity_view, identity_projection);
+}
+
+SunLightGlobalsBlock neutral_sun_globals() noexcept
+{
+    SunLightGlobalsBlock result;
+    // Slice 6 proves the exact R4 direct-light program and accumulator path.
+    // Slice 7 replaces these neutral transforms with R4 cascade/cloud matrices.
+    result.sunmask[0] = 1.f;
+    result.sunmask[5] = 1.f;
+    result.sunmask[10] = 1.f;
+    result.shadow[15] = 1.f;
     return result;
 }
 
@@ -743,6 +1194,27 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
         result.clear();
         return false;
     }
+}
+
+bool r4_emissive_recipe(
+    std::string_view shader, R4EmissiveRecipe& recipe) noexcept
+{
+    if (shader == "models\\selflight")
+    {
+        recipe = R4EmissiveRecipe::Constant;
+        return true;
+    }
+    if (shader == "models\\selflight_det")
+    {
+        recipe = R4EmissiveRecipe::Pda;
+        return true;
+    }
+    if (shader == "models\\selflightl")
+    {
+        recipe = R4EmissiveRecipe::Luma;
+        return true;
+    }
+    return false;
 }
 
 bool canonical_model_name(LPCSTR identity, std::string& result) noexcept
@@ -1454,6 +1926,10 @@ struct R5RenderInterface::Impl
     std::vector<LevelMeshCacheEntry> level_mesh_cache;
     MeshHandle level_sampled_mesh;
     MeshHandle level_deferred_static_lmh_mesh;
+    MeshHandle light_sphere_mesh;
+    GeometrySlice light_sphere_slice;
+    MeshHandle light_cone_mesh;
+    GeometrySlice light_cone_slice;
     std::vector<std::pair<shared_str, shared_str>> level_materials;
     std::vector<R5RenderVisual*> level_visuals;
     std::vector<R5RenderVisual*> level_roots;
@@ -1468,10 +1944,14 @@ struct R5RenderInterface::Impl
     std::unordered_set<const R5RenderVisual*> static_collected;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
     std::unordered_set<R5Light*> light_adapters;
+    std::unordered_map<const R5Light*, R5IndirectLightCache>
+        indirect_light_cache;
+    CDB::COLLIDER indirect_light_collider;
     xr_vector<ref_light> level_static_lights;
     xr_vector<ISpatial*> visible_light_spatials;
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
+    bool light_accumulation_reported = false;
     std::size_t model_create_requests = 0;
     std::size_t model_cache_hits = 0;
     std::size_t model_cache_misses = 0;
@@ -1633,7 +2113,9 @@ void R5RenderInterface::destroy()
         if (light)
             light->set_active(false);
     }
+    m_impl->indirect_light_cache.clear();
     m_impl->frame_lights.clear();
+    m_impl->light_accumulation_reported = false;
     m_impl->controlled_scene_ready = false;
     m_impl->sampled_bootstrap_installed = false;
     for (auto& producer : m_impl->controlled_renderables)
@@ -2004,6 +2486,64 @@ void R5RenderInterface::level_Load(IReader* level)
         Msg("* R5 level load: deferred-static-lmh vertices=%zu mesh_slot=%u",
             shared_deferred_vertices.size(), m_impl->level_deferred_static_lmh_mesh.slot);
     }
+    std::array<VertexPositionColor, DU_SPHERE_NUMVERTEX>
+        light_sphere_vertices = {};
+    for (std::size_t index = 0; index < light_sphere_vertices.size();
+         ++index)
+    {
+        light_sphere_vertices[index].position[0] =
+            du_sphere_vertices[index].x;
+        light_sphere_vertices[index].position[1] =
+            du_sphere_vertices[index].y;
+        light_sphere_vertices[index].position[2] =
+            du_sphere_vertices[index].z;
+    }
+    m_impl->light_sphere_mesh = create_static_mesh(
+        xray::render::r5::make_static_mesh_data(
+            light_sphere_vertices.data(), light_sphere_vertices.size(),
+            du_sphere_faces, DU_SPHERE_NUMFACES * 3));
+    if (!valid_handle_value(m_impl->light_sphere_mesh))
+    {
+        Msg("! R5 level load: R4 light sphere upload failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    m_impl->light_sphere_slice = {
+        0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES * 3};
+    Msg("* R5 level load: R4 light sphere vertices=%u faces=%u mesh_slot=%u",
+        static_cast<u32>(DU_SPHERE_NUMVERTEX),
+        static_cast<u32>(DU_SPHERE_NUMFACES),
+        m_impl->light_sphere_mesh.slot);
+    std::array<VertexPositionColor, DU_CONE_NUMVERTEX>
+        light_cone_vertices = {};
+    for (std::size_t index = 0; index < light_cone_vertices.size();
+         ++index)
+    {
+        light_cone_vertices[index].position[0] =
+            du_cone_vertices[index].x;
+        light_cone_vertices[index].position[1] =
+            du_cone_vertices[index].y;
+        light_cone_vertices[index].position[2] =
+            du_cone_vertices[index].z;
+    }
+    m_impl->light_cone_mesh = create_static_mesh(
+        xray::render::r5::make_static_mesh_data(
+            light_cone_vertices.data(), light_cone_vertices.size(),
+            du_cone_faces, DU_CONE_NUMFACES * 3));
+    if (!valid_handle_value(m_impl->light_cone_mesh))
+    {
+        Msg("! R5 level load: R4 light cone upload failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    m_impl->light_cone_slice = {
+        0, DU_CONE_NUMVERTEX, 0, DU_CONE_NUMFACES * 3};
+    Msg("* R5 level load: R4 light cone vertices=%u faces=%u mesh_slot=%u",
+        static_cast<u32>(DU_CONE_NUMVERTEX),
+        static_cast<u32>(DU_CONE_NUMFACES),
+        m_impl->light_cone_mesh.slot);
     FlushLog();
 
     IReader* visuals = level->open_chunk(fsL_VISUALS);
@@ -2385,6 +2925,22 @@ void R5RenderInterface::level_Unload()
             R_ASSERT2(destroyed, "R5 unused deferred-static shared level mesh destruction failed");
         }
         m_impl->level_deferred_static_lmh_mesh = {};
+    }
+    if (valid_handle_value(m_impl->light_sphere_mesh))
+    {
+        MeshHandle sphere = m_impl->light_sphere_mesh;
+        const bool destroyed = destroy_static_mesh(sphere);
+        R_ASSERT2(destroyed, "R5 light sphere destruction failed");
+        m_impl->light_sphere_mesh = {};
+        m_impl->light_sphere_slice = {};
+    }
+    if (valid_handle_value(m_impl->light_cone_mesh))
+    {
+        MeshHandle cone = m_impl->light_cone_mesh;
+        const bool destroyed = destroy_static_mesh(cone);
+        R_ASSERT2(destroyed, "R5 light cone destruction failed");
+        m_impl->light_cone_mesh = {};
+        m_impl->light_cone_slice = {};
     }
     m_impl->level_vertex_buffers.clear();
     m_impl->level_index_buffers.clear();
@@ -3061,7 +3617,10 @@ void R5RenderInterface::light_destroy(IRender_Light* light)
             return static_cast<IRender_Light*>(candidate) == light;
         });
     if (found != m_impl->light_adapters.end())
+    {
+        m_impl->indirect_light_cache.erase(*found);
         m_impl->light_adapters.erase(found);
+    }
 }
 
 IRender_Glow* R5RenderInterface::glow_create()
@@ -4147,6 +4706,33 @@ void R5RenderInterface::Calculate()
     visible_lights.reserve(
         m_impl->visible_light_spatials.size() +
         m_impl->light_adapters.size());
+    const CDB::MODEL* static_model = g_pGameLevel ?
+        g_pGameLevel->ObjectSpace.GetStaticModel() : nullptr;
+    const CDB::TRI* static_triangles = g_pGameLevel ?
+        g_pGameLevel->ObjectSpace.GetStaticTris() : nullptr;
+    const Fvector* static_vertices = g_pGameLevel ?
+        g_pGameLevel->ObjectSpace.GetStaticVerts() : nullptr;
+    const auto append_frame_light = [&](R5Light& light) {
+        const xray::render::r5::FrameLight& source =
+            light.frame_light();
+        visible_lights.push_back(source);
+        if (!ps_r2_ls_flags.test(R2FLAG_GI) || source.hud)
+            return;
+        R5IndirectLightCache& cache =
+            m_impl->indirect_light_cache[&light];
+        if (cache.source_revision != light.revision() ||
+            cache.static_model != static_model ||
+            cache.photons != ps_r2_GI_photons ||
+            cache.clip != ps_r2_GI_clip ||
+            cache.reflection != ps_r2_GI_refl)
+        {
+            rebuild_r4_indirect_lights(cache, source,
+                light.revision(), m_impl->indirect_light_collider,
+                static_model, static_triangles, static_vertices);
+        }
+        visible_lights.insert(visible_lights.end(),
+            cache.lights.begin(), cache.lights.end());
+    };
     for (ISpatial* spatial : m_impl->visible_light_spatials)
     {
         R5Light* light = spatial ?
@@ -4156,7 +4742,7 @@ void R5RenderInterface::Calculate()
         {
             continue;
         }
-        visible_lights.push_back(light->frame_light());
+        append_frame_light(*light);
     }
     for (R5Light* light : m_impl->light_adapters)
     {
@@ -4166,7 +4752,7 @@ void R5RenderInterface::Calculate()
         {
             continue;
         }
-        visible_lights.push_back(light->frame_light());
+        append_frame_light(*light);
     }
     if (!m_impl->frame_lights.replace(std::move(visible_lights)))
     {
@@ -4498,7 +5084,8 @@ void R5RenderInterface::Render()
                 deferred_static_transforms(identity,
                     m_impl->queued_view, m_impl->queued_projection),
                 tree_static_globals(
-                    m_impl->queued_view, m_impl->queued_projection),
+                    m_impl->queued_view, m_impl->queued_projection,
+                    m_impl->frame_environment),
                 tree_constants(source.transform, source.color_scale,
                     source.color_bias, m_impl->queued_view,
                     m_impl->tree_wind, m_impl->tree_wave),
@@ -4511,7 +5098,8 @@ void R5RenderInterface::Render()
     }
     const R4StaticGlobalsBlock lod_static_globals =
         tree_static_globals(
-            m_impl->queued_view, m_impl->queued_projection);
+            m_impl->queued_view, m_impl->queued_projection,
+            m_impl->frame_environment);
     for (std::size_t index = 0;
          recorded && index < m_impl->world_queue_lods.size(); ++index)
     {
@@ -4531,6 +5119,196 @@ void R5RenderInterface::Render()
         if (!recorded)
             Msg("! R5 LOD recording failed: index=%u",
                 static_cast<u32>(index));
+    }
+    if (recorded)
+        recorded = m_impl->device.begin_lighting_subpass();
+    std::size_t recorded_point_lights = 0;
+    std::size_t recorded_spot_lights = 0;
+    std::size_t recorded_emissive_draws = 0;
+    std::size_t skipped_lights = 0;
+    bool recorded_sun = false;
+    const R4StaticGlobalsBlock light_static_globals =
+        tree_static_globals(
+            m_impl->queued_view, m_impl->queued_projection,
+            m_impl->frame_environment);
+    const float sun_energy =
+        m_impl->frame_environment.sun_color[0] +
+        m_impl->frame_environment.sun_color[1] +
+        m_impl->frame_environment.sun_color[2];
+    if (recorded && sun_energy > EPS_S)
+    {
+        const SunLightDraw draw = {
+            sun_transforms(),
+            light_static_globals,
+            sun_vertex_globals(),
+            neutral_sun_globals(),
+            sun_dynamic_light(
+                m_impl->frame_environment, m_impl->queued_view),
+        };
+        recorded = m_impl->device.record_sun_light(draw);
+        recorded_sun = recorded;
+    }
+    for (RenderDomain domain :
+         {RenderDomain::World, RenderDomain::Hud,
+             RenderDomain::CameraAttachedHud})
+    {
+        for (std::size_t index = 0;
+             recorded && index < m_impl->world_queue_size; ++index)
+        {
+            const WorldSubmission& submission =
+                m_impl->world_queue[index];
+            if (submission.flags !=
+                    WorldSubmissionFlags::DeferredDynamic ||
+                submission.domain != domain)
+            {
+                continue;
+            }
+            const auto& material =
+                m_impl->world_queue_material[index];
+            if (!material ||
+                material->registry_index() >= m_impl->materials.size())
+            {
+                continue;
+            }
+            const Impl::MaterialEntry& material_entry =
+                m_impl->materials[material->registry_index()];
+            R4EmissiveRecipe emissive_recipe;
+            if (material_entry.record.get() != material.get() ||
+                !r4_emissive_recipe(
+                    material_entry.shader_identity, emissive_recipe))
+            {
+                continue;
+            }
+            const Impl::DynamicWorldGeometry& source =
+                m_impl->world_queue_dynamic[index];
+            if (source.deferred_vertices.empty() ||
+                source.indices.empty())
+            {
+                recorded = false;
+                break;
+            }
+            EmissiveDraw draw = {
+                source.deferred_vertices.data(),
+                source.deferred_vertices.size(),
+                source.indices.data(),
+                source.indices.size(),
+                deferred_static_transforms(submission.model,
+                    m_impl->queued_view, projection_for(domain)),
+                {},
+                emissive_recipe,
+                domain,
+            };
+            if (g_pGamePersistent)
+            {
+                draw.pda_params[0] =
+                    g_pGamePersistent->pda_shader_data.pda_display_factor;
+                draw.pda_params[1] =
+                    g_pGamePersistent->pda_shader_data.pda_psy_influence;
+                draw.pda_params[2] =
+                    g_pGamePersistent->pda_shader_data.pda_displaybrightness;
+            }
+            recorded = m_impl->device.record_emissive(draw);
+            if (recorded)
+                ++recorded_emissive_draws;
+        }
+    }
+    for (const xray::render::r5::FrameLight& light :
+        m_impl->frame_lights.lights())
+    {
+        xray::render::r5::FrameLight hud_light;
+        const xray::render::r5::FrameLight* render_light = &light;
+        if (light.hud)
+        {
+            hud_light = light;
+            Fvector position = {
+                hud_light.position[0],
+                hud_light.position[1],
+                hud_light.position[2],
+            };
+            Fvector direction = {
+                hud_light.direction[0],
+                hud_light.direction[1],
+                hud_light.direction[2],
+            };
+            Device.hud_to_world(position);
+            Device.hud_to_world_dir(direction);
+            std::copy_n(&position.x, 3, hud_light.position);
+            std::copy_n(&direction.x, 3, hud_light.direction);
+            render_light = &hud_light;
+        }
+        const bool point =
+            render_light->type == xray::render::r5::FrameLightType::Point;
+        const bool reflected =
+            render_light->type ==
+            xray::render::r5::FrameLightType::Reflected;
+        const bool spot =
+            render_light->type == xray::render::r5::FrameLightType::Spot;
+        if (!point && !reflected && !spot)
+        {
+            ++skipped_lights;
+            continue;
+        }
+        if (spot)
+        {
+            if (!recorded ||
+                !valid_handle_value(m_impl->light_cone_mesh))
+            {
+                recorded = false;
+                break;
+            }
+            const Fmatrix model = spot_light_model(*render_light);
+            const Matrix4x4 model_snapshot = snapshot_matrix(model);
+            Fmatrix inverse_view;
+            inverse_view.invert(m_impl->queued_view);
+            const SpotLightDraw draw = {
+                m_impl->light_cone_mesh,
+                m_impl->light_cone_slice,
+                deferred_static_transforms(model_snapshot,
+                    m_impl->queued_view, m_impl->queued_projection),
+                light_static_globals,
+                light_volume_globals(model_snapshot,
+                    m_impl->queued_view, m_impl->queued_projection),
+                spot_light_globals(*render_light, inverse_view),
+                dynamic_light(*render_light, m_impl->queued_view),
+            };
+            recorded = m_impl->device.record_spot_light(draw);
+            if (recorded)
+                ++recorded_spot_lights;
+            continue;
+        }
+        if (!recorded ||
+            !valid_handle_value(m_impl->light_sphere_mesh))
+        {
+            recorded = false;
+            break;
+        }
+        const Fmatrix model = point_light_model(*render_light);
+        const Matrix4x4 model_snapshot = snapshot_matrix(model);
+        const PointLightDraw draw = {
+            m_impl->light_sphere_mesh,
+            m_impl->light_sphere_slice,
+            deferred_static_transforms(model_snapshot,
+                m_impl->queued_view, m_impl->queued_projection),
+            light_static_globals,
+            light_volume_globals(model_snapshot,
+                m_impl->queued_view, m_impl->queued_projection),
+            dynamic_light(*render_light, m_impl->queued_view),
+            reflected,
+        };
+        recorded = m_impl->device.record_point_light(draw);
+        if (recorded)
+            ++recorded_point_lights;
+    }
+    if (!m_impl->light_accumulation_reported)
+    {
+        Msg("* R5 FP16 lighting accumulation: sun=%u point=%zu spot=%zu "
+            "emissive=%zu skipped=%zu shadowed_neutral=%zu",
+            recorded_sun ? 1u : 0u,
+            recorded_point_lights, recorded_spot_lights,
+            recorded_emissive_draws, skipped_lights,
+            m_impl->frame_lights.shadowed_count());
+        FlushLog();
+        m_impl->light_accumulation_reported = true;
     }
     if (recorded)
         recorded = m_impl->device.begin_forward_subpass();

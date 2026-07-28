@@ -36,7 +36,12 @@ R5Light::~R5Light()
 
 void R5Light::set_type(LT type)
 {
-    light_.type = static_cast<xray::render::r5::FrameLightType>(type);
+    const auto converted =
+        static_cast<xray::render::r5::FrameLightType>(type);
+    if (light_.type == converted)
+        return;
+    light_.type = converted;
+    mark_changed();
     update_spatial_bounds();
 }
 
@@ -54,6 +59,22 @@ void R5Light::set_active(bool active)
     {
         spatial_unregister();
     }
+}
+
+void R5Light::set_shadow(bool shadow)
+{
+    if (light_.shadow == shadow)
+        return;
+    light_.shadow = shadow;
+    mark_changed();
+}
+
+void R5Light::set_indirect(bool indirect)
+{
+    if (light_.indirect == indirect)
+        return;
+    light_.indirect = indirect;
+    mark_changed();
 }
 
 void R5Light::set_volumetric_quality(float quality)
@@ -77,6 +98,7 @@ void R5Light::set_position(const Fvector& position, float eps)
     if (previous.similar(position, eps))
         return;
     store_vector(position, light_.position);
+    mark_changed();
     update_spatial_bounds();
 }
 
@@ -88,24 +110,37 @@ void R5Light::set_rotation(
     normalized_direction.normalize_safe(direction);
     normalized_right.normalize_safe(right);
     const Fvector previous = load_vector(light_.direction);
+    const Fvector previous_right = load_vector(light_.right);
     store_vector(normalized_direction, light_.direction);
     store_vector(normalized_right, light_.right);
-    if (!previous.similar(normalized_direction, eps))
+    if (!previous.similar(normalized_direction, eps) ||
+        !previous_right.similar(normalized_right, eps))
+    {
+        mark_changed();
         update_spatial_bounds();
+    }
 }
 
 void R5Light::set_cone(float cone)
 {
     R_ASSERT2(cone >= 0.f && cone < R5MaximumSpotCone,
         "R5 light cone exceeds R4's 120-degree contract");
-    light_.cone = std::clamp(cone, 0.f,
+    const float converted = std::clamp(cone, 0.f,
         std::nextafter(R5MaximumSpotCone, 0.f));
+    if (light_.cone == converted)
+        return;
+    light_.cone = converted;
+    mark_changed();
     update_spatial_bounds();
 }
 
 void R5Light::set_range(float range)
 {
-    light_.range = std::max(range, 0.f);
+    const float converted = std::max(range, 0.f);
+    if (light_.range == converted)
+        return;
+    light_.range = converted;
+    mark_changed();
     update_spatial_bounds();
 }
 
@@ -121,18 +156,26 @@ void R5Light::set_texture(LPCSTR texture)
 
 void R5Light::set_color(const Fcolor& color)
 {
+    if (light_.color[0] == color.r && light_.color[1] == color.g &&
+        light_.color[2] == color.b && light_.color[3] == color.a)
+        return;
     light_.color[0] = color.r;
     light_.color[1] = color.g;
     light_.color[2] = color.b;
     light_.color[3] = color.a;
+    mark_changed();
 }
 
 void R5Light::set_color(float red, float green, float blue)
 {
+    if (light_.color[0] == red && light_.color[1] == green &&
+        light_.color[2] == blue && light_.color[3] == 1.f)
+        return;
     light_.color[0] = red;
     light_.color[1] = green;
     light_.color[2] = blue;
     light_.color[3] = 1.f;
+    mark_changed();
 }
 
 Fvector R5Light::spatial_sector_point()
