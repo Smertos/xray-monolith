@@ -41,12 +41,6 @@ add_library(xrRenderPC_R5Core STATIC
     Shaders/canonical_deffer_base_lmh_flat.vert.hlsl
     Shaders/canonical_deffer_base_lmh_flat.vert.spv
     Shaders/canonical_deffer_base_lmh_flat.vert.spv.inc
-    Shaders/gbuffer_compose.frag
-    Shaders/gbuffer_compose.frag.spv
-    Shaders/gbuffer_compose.frag.spv.inc
-    Shaders/gbuffer_compose.vert
-    Shaders/gbuffer_compose.vert.spv
-    Shaders/gbuffer_compose.vert.spv.inc
     Shaders/bootstrap_position_color.frag
     Shaders/bootstrap_position_color.frag.spv
     Shaders/bootstrap_position_color.frag.spv.inc

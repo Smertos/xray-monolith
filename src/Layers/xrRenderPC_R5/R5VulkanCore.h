@@ -117,6 +117,16 @@ enum class UiTopologyClass : std::uint8_t { Triangle, Line };
 UiTopologyClass ui_topology_class(UiTopology topology) noexcept;
 std::size_t ui_topology_class_index(UiTopology topology) noexcept;
 UiTopology canonical_ui_topology(UiTopologyClass topology_class) noexcept;
+enum class R4TreeVertexFamily : std::uint8_t { Wind, Static };
+enum class R4TreeFragmentFamily : std::uint8_t { Opaque, AlphaTest };
+struct R4TreePipelineContract
+{
+    R4TreeVertexFamily vertex = R4TreeVertexFamily::Wind;
+    R4TreeFragmentFamily fragment = R4TreeFragmentFamily::Opaque;
+    bool color_blend = false;
+};
+bool r4_tree_pipeline_contract(R4MaterialRecipe recipe,
+    R4TreePipelineContract& contract) noexcept;
 enum class ResultClass : std::uint8_t { Success, Recoverable, Fatal };
 ResultClass classify_acquire_result(VkResult result) noexcept;
 ResultClass classify_present_result(VkResult result) noexcept;
@@ -313,7 +323,6 @@ private:
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout gbuffer_compose_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
@@ -343,7 +352,6 @@ private:
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout gbuffer_compose_pipeline_layout_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
@@ -363,9 +371,6 @@ private:
     std::vector<VkImage> gbuffer_position_images_;
     std::vector<VkDeviceMemory> gbuffer_position_memories_;
     std::vector<VkImageView> gbuffer_position_views_;
-    std::vector<VkImage> gbuffer_albedo_images_;
-    std::vector<VkDeviceMemory> gbuffer_albedo_memories_;
-    std::vector<VkImageView> gbuffer_albedo_views_;
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     std::vector<VkImage> depth_images_;
     std::vector<VkDeviceMemory> depth_memories_;
@@ -383,8 +388,6 @@ private:
     WorldPipelineResource deferred_tree_wind_blend_flat_pipeline_;
     WorldPipelineResource deferred_tree_static_blend_flat_pipeline_;
     WorldPipelineResource deferred_lod_pipeline_;
-    VkPipeline gbuffer_compose_pipeline_ = VK_NULL_HANDLE;
-    std::vector<VkDescriptorSet> gbuffer_compose_descriptor_sets_;
     std::array<UiPipelineResource, 2> ui_pipelines_ = {};
     std::vector<VkFramebuffer> framebuffers_;
     std::vector<VkCommandBuffer> command_buffers_;

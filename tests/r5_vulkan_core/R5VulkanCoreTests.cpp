@@ -471,6 +471,35 @@ void UiTopologyClassesPreserveVulkanPortability()
         "UI topology-class canonical pipeline topology changed");
 }
 
+void TreeRecipesPreserveR4DeferredState()
+{
+    R4TreePipelineContract contract;
+    Require(r4_tree_pipeline_contract(R4MaterialRecipe::TreeWind, contract) &&
+            contract.vertex == R4TreeVertexFamily::Wind &&
+            contract.fragment == R4TreeFragmentFamily::Opaque &&
+            !contract.color_blend,
+        "wind tree recipe diverged from the R4 opaque deferred pass");
+    Require(r4_tree_pipeline_contract(R4MaterialRecipe::TreeStatic, contract) &&
+            contract.vertex == R4TreeVertexFamily::Static &&
+            contract.fragment == R4TreeFragmentFamily::Opaque &&
+            !contract.color_blend,
+        "static tree recipe diverged from the R4 opaque deferred pass");
+    Require(r4_tree_pipeline_contract(
+                R4MaterialRecipe::TreeWindBlend, contract) &&
+            contract.vertex == R4TreeVertexFamily::Wind &&
+            contract.fragment == R4TreeFragmentFamily::AlphaTest &&
+            !contract.color_blend,
+        "wind alpha-test tree recipe enabled G-buffer blending");
+    Require(r4_tree_pipeline_contract(
+                R4MaterialRecipe::TreeStaticBlend, contract) &&
+            contract.vertex == R4TreeVertexFamily::Static &&
+            contract.fragment == R4TreeFragmentFamily::AlphaTest &&
+            !contract.color_blend,
+        "static alpha-test tree recipe enabled G-buffer blending");
+    Require(!r4_tree_pipeline_contract(R4MaterialRecipe::Terrain, contract),
+        "non-tree recipe selected a tree pipeline contract");
+}
+
 void ImageCountAndCompositeAlphaSelectionRespectCapabilities()
 {
     VkSurfaceCapabilitiesKHR capabilities = {};
@@ -564,6 +593,7 @@ int main()
     ExtentSelectionHonorsSurfaceRules();
     SurfaceFormatAndPresentModeSelectionAreStable();
     UiTopologyClassesPreserveVulkanPortability();
+    TreeRecipesPreserveR4DeferredState();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
     return EXIT_SUCCESS;
