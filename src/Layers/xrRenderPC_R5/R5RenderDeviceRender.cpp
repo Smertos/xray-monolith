@@ -639,6 +639,13 @@ bool R5RenderDeviceRender::begin_lighting_subpass() noexcept
         m_impl->core->begin_lighting_subpass();
 }
 
+bool R5RenderDeviceRender::render_spot_shadow(
+    const xray::render::r5::SpotShadowPass& pass) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->render_spot_shadow(pass);
+}
+
 bool R5RenderDeviceRender::record_point_light(
     const xray::render::r5::PointLightDraw& draw) noexcept
 {

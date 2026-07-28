@@ -21,6 +21,7 @@ struct TreeDraw;
 struct LodDraw;
 struct PointLightDraw;
 struct SpotLightDraw;
+struct SpotShadowPass;
 struct SunLightDraw;
 struct EmissiveDraw;
 struct IndexedDraw;
@@ -115,6 +116,8 @@ public:
         const xray::render::r5::DeferredDynamicDraw& draw) noexcept;
     bool record_tree_draw(const xray::render::r5::TreeDraw& draw) noexcept;
     bool record_lod_draw(const xray::render::r5::LodDraw& draw) noexcept;
+    bool render_spot_shadow(
+        const xray::render::r5::SpotShadowPass& pass) noexcept;
     bool begin_lighting_subpass() noexcept;
     bool record_point_light(
         const xray::render::r5::PointLightDraw& draw) noexcept;

@@ -2,6 +2,7 @@
 #include "R5ShaderRuntime.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <utility>
@@ -41,6 +42,100 @@ void apply_spirv_compatibility_rewrites(
     source.replace(position, r4_load.size(), spirv_load);
     bytes.assign(reinterpret_cast<const std::byte*>(source.data()),
         reinterpret_cast<const std::byte*>(source.data() + source.size()));
+}
+
+bool remap_spirv_binding(std::vector<std::byte>& spirv,
+    std::string_view resource_name, std::uint32_t binding)
+{
+    constexpr std::uint32_t SpirvMagic = 0x07230203u;
+    constexpr std::uint16_t OpName = 5;
+    constexpr std::uint16_t OpDecorate = 71;
+    constexpr std::uint32_t DecorationBinding = 33;
+    if (spirv.size() < 5 * sizeof(std::uint32_t) ||
+        spirv.size() % sizeof(std::uint32_t) != 0)
+    {
+        return false;
+    }
+    std::vector<std::uint32_t> words(
+        spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), spirv.size());
+    if (words.front() != SpirvMagic)
+        return false;
+
+    std::uint32_t resource_id = 0;
+    for (std::size_t offset = 5; offset < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[offset] >> 16u);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[offset] & 0xffffu);
+        if (word_count == 0 || offset + word_count > words.size())
+            return false;
+        if (opcode == OpName && word_count >= 3)
+        {
+            const char* name = reinterpret_cast<const char*>(
+                words.data() + offset + 2);
+            const std::size_t capacity =
+                static_cast<std::size_t>(word_count - 2) *
+                sizeof(std::uint32_t);
+            const std::size_t length = strnlen(name, capacity);
+            if (length == resource_name.size() &&
+                std::memcmp(name, resource_name.data(), length) == 0)
+            {
+                resource_id = words[offset + 1];
+                break;
+            }
+        }
+        offset += word_count;
+    }
+    if (resource_id == 0)
+        return false;
+    for (std::size_t offset = 5; offset < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[offset] >> 16u);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[offset] & 0xffffu);
+        if (word_count == 0 || offset + word_count > words.size())
+            return false;
+        if (opcode == OpDecorate && word_count >= 4 &&
+            words[offset + 1] == resource_id &&
+            words[offset + 2] == DecorationBinding)
+        {
+            words[offset + 3] = binding;
+            std::memcpy(spirv.data(), words.data(), spirv.size());
+            return true;
+        }
+        offset += word_count;
+    }
+    return false;
+}
+
+bool apply_program_binding_compatibility(
+    const R5ShaderProgramKey& program, std::vector<std::byte>& spirv)
+{
+    if (program.stage != R5ShaderStage::Vertex)
+        return true;
+    std::uint32_t binding = 0;
+    if (program.source_identity == "accum_volume" &&
+        (program.recipe_identity.starts_with("local.spot.normal.") ||
+            program.recipe_identity.starts_with(
+                "local.spot.fullsize.")))
+    {
+        binding = 61;
+    }
+    else if (program.source_identity == "accum_sun" ||
+        program.source_identity == "shadow_direct_model" ||
+        program.source_identity == "shadow_direct_base")
+    {
+        binding = 60;
+    }
+    else
+    {
+        return true;
+    }
+    return remap_spirv_binding(
+        spirv, "dynamic_transforms", binding);
 }
 
 }
@@ -172,23 +267,9 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
     if (program.stage == R5ShaderStage::Vertex &&
         program.source_identity == "accum_sun")
     {
-        // The R4 HLSL registers vertex transforms at b0 while the sun
-        // fragment stage registers its shadow texture at t0. Vulkan uses one
-        // binding namespace, so move the two vertex buffers out of that range.
-        request.arguments.emplace_back(L"-fvk-b-shift");
-        request.arguments.emplace_back(L"60");
-        request.arguments.emplace_back(L"0");
+        // The implicit transform binding is remapped after compilation.
         request.arguments.emplace_back(L"-fvk-bind-globals");
         request.arguments.emplace_back(L"61");
-        request.arguments.emplace_back(L"0");
-    }
-    if (program.stage == R5ShaderStage::Vertex &&
-        program.source_identity == "shadow_direct_model")
-    {
-        // Scripted emissive fragments use their own $Globals block at b0.
-        // Move the model transform so both stages share one Vulkan set.
-        request.arguments.emplace_back(L"-fvk-b-shift");
-        request.arguments.emplace_back(L"60");
         request.arguments.emplace_back(L"0");
     }
     const R5ShaderCacheKey key =
@@ -196,6 +277,13 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
     if (cache_->restore(key, source_provider_, spirv) ==
         R5ShaderCacheLookup::Hit)
     {
+        if (!apply_program_binding_compatibility(program, spirv))
+        {
+            diagnostics =
+                "Failed to remap the R4 dynamic_transforms SPIR-V binding";
+            spirv.clear();
+            return false;
+        }
         Msg("* R5 shader cache hit: %.*s (%s)",
             static_cast<int>(program.source_identity.size()),
             program.source_identity.data(),
@@ -225,6 +313,13 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
     }
 
     spirv = std::move(result.object);
+    if (!apply_program_binding_compatibility(program, spirv))
+    {
+        diagnostics =
+            "Failed to remap the R4 dynamic_transforms SPIR-V binding";
+        spirv.clear();
+        return false;
+    }
     if (!cache_->save(key, result.dependencies, spirv))
     {
         Msg("! R5 shader cache write failed: %.*s (%s)",

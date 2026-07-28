@@ -244,6 +244,9 @@ using xray::render::r5::R4TerrainTextureCount;
 using xray::render::r5::SampledImageInfo;
 using xray::render::r5::SampledOpaqueMaterialHandle;
 using xray::render::r5::SampledOpaqueMaterialRecord;
+using xray::render::r5::ShadowModelDraw;
+using xray::render::r5::ShadowStaticDraw;
+using xray::render::r5::SpotShadowPass;
 using xray::render::r5::StaticMeshData;
 using xray::render::r5::TextureHandle;
 using xray::render::r5::TreeDraw;
@@ -952,9 +955,9 @@ LightVolumeGlobalsBlock light_volume_globals(
     return result;
 }
 
-SpotLightGlobalsBlock spot_light_globals(
+void spot_light_view_projection(
     const xray::render::r5::FrameLight& light,
-    const Fmatrix& inverse_view) noexcept
+    Fmatrix& light_view, Fmatrix& light_projection) noexcept
 {
     Fvector direction = {
         light.direction[0], light.direction[1], light.direction[2]};
@@ -984,14 +987,21 @@ SpotLightGlobalsBlock spot_light_globals(
         up.crossproduct(direction, right);
         up.normalize();
     }
-    Fmatrix light_view;
     const Fvector position = {
         light.position[0], light.position[1], light.position[2]};
     light_view.build_camera_dir(position, direction, up);
-    Fmatrix light_projection;
     light_projection.build_projection(
         light.cone + 0.0610865f, 1.f,
         light.virtual_size, light.range + EPS_S);
+}
+
+SpotLightGlobalsBlock spot_light_globals(
+    const xray::render::r5::FrameLight& light,
+    const Fmatrix& inverse_view) noexcept
+{
+    Fmatrix light_view;
+    Fmatrix light_projection;
+    spot_light_view_projection(light, light_view, light_projection);
     constexpr float texel_offset = .5f / 2048.f;
     const Fmatrix texel_adjust = {
         .5f, 0.f, 0.f, 0.f,
@@ -1907,6 +1917,8 @@ struct R5RenderInterface::Impl
     float tree_lod_end = 0.f;
     std::array<WorldSubmission, world_queue_capacity> world_queue = {};
     std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
+    std::vector<ShadowModelDraw> spot_shadow_casters;
+    std::vector<ShadowStaticDraw> spot_shadow_static_casters;
     std::array<TreeWorldSubmission, world_queue_capacity> world_queue_tree = {};
     std::vector<LodWorldSubmission> world_queue_lods;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
@@ -5120,6 +5132,200 @@ void R5RenderInterface::Render()
             Msg("! R5 LOD recording failed: index=%u",
                 static_cast<u32>(index));
     }
+    const xray::render::r5::FrameLight* rendered_shadow_light = nullptr;
+    std::size_t rendered_shadow_casters = 0;
+    const auto shadow_static_sphere =
+        [this](std::size_t index, Fvector& center,
+            float& radius) noexcept {
+            if (index >= m_impl->world_queue_size)
+                return false;
+            const WorldSubmission& submission =
+                m_impl->world_queue[index];
+            if (submission.flags !=
+                    WorldSubmissionFlags::DeferredStaticLmh ||
+                submission.domain != RenderDomain::World)
+            {
+                return false;
+            }
+            const auto& geometry =
+                m_impl->world_queue_geometry[index];
+            if (!geometry)
+                return false;
+            const auto& bounds = geometry->bounds();
+            center.set(bounds.sphere_center[0],
+                bounds.sphere_center[1],
+                bounds.sphere_center[2]);
+            const Fmatrix world =
+                restore_matrix(submission.model);
+            world.transform_tiny(center);
+            const float scale = std::max({
+                world.i.magnitude(),
+                world.j.magnitude(),
+                world.k.magnitude()});
+            radius = bounds.sphere_radius * scale;
+            return _valid(radius) && radius >= 0.f;
+        };
+    const auto shadow_overlap_count =
+        [this, &shadow_static_sphere](
+            const xray::render::r5::FrameLight& light) noexcept {
+            Fmatrix light_view;
+            Fmatrix light_projection;
+            spot_light_view_projection(
+                light, light_view, light_projection);
+            Fmatrix light_transform;
+            light_transform.mul(light_projection, light_view);
+            CFrustum light_frustum;
+            light_frustum.CreateFromMatrix(light_transform,
+                FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
+            std::size_t count = 0;
+            for (std::size_t index = 0;
+                 index < m_impl->world_queue_size; ++index)
+            {
+                Fvector center;
+                float radius = 0.f;
+                if (shadow_static_sphere(index, center, radius) &&
+                    light_frustum.testSphere_dirty(center, radius))
+                {
+                    ++count;
+                }
+            }
+            return count;
+        };
+    if (recorded)
+    {
+        std::size_t selected_shadow_overlap = 0;
+        float selected_shadow_range = -1.f;
+        float selected_shadow_distance = flt_max;
+        for (const xray::render::r5::FrameLight& light :
+             m_impl->frame_lights.lights())
+        {
+            if (light.type ==
+                    xray::render::r5::FrameLightType::Spot &&
+                light.shadow && !light.hud)
+            {
+                const Fvector position = {
+                    light.position[0],
+                    light.position[1],
+                    light.position[2],
+                };
+                const float distance =
+                    Device.vCameraPosition.distance_to_sqr(position);
+                const std::size_t overlap =
+                    shadow_overlap_count(light);
+                if (overlap == 0)
+                    continue;
+                const bool replaces_non_player =
+                    light.player_light &&
+                    (!rendered_shadow_light ||
+                        !rendered_shadow_light->player_light);
+                const bool same_priority =
+                    !rendered_shadow_light ||
+                    light.player_light ==
+                        rendered_shadow_light->player_light;
+                if (replaces_non_player ||
+                    (same_priority &&
+                        (overlap > selected_shadow_overlap ||
+                            (overlap == selected_shadow_overlap &&
+                                (light.range >
+                                        selected_shadow_range ||
+                                    (light.range ==
+                                            selected_shadow_range &&
+                                        distance <
+                                            selected_shadow_distance))))))
+                {
+                    selected_shadow_overlap = overlap;
+                    selected_shadow_range = light.range;
+                    selected_shadow_distance = distance;
+                    rendered_shadow_light = &light;
+                }
+            }
+        }
+    }
+    if (rendered_shadow_light)
+    {
+        Fmatrix light_view;
+        Fmatrix light_projection;
+        spot_light_view_projection(*rendered_shadow_light,
+            light_view, light_projection);
+        Fmatrix light_transform;
+        light_transform.mul(light_projection, light_view);
+        CFrustum light_frustum;
+        light_frustum.CreateFromMatrix(light_transform,
+            FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
+        m_impl->spot_shadow_casters.clear();
+        m_impl->spot_shadow_static_casters.clear();
+        for (std::size_t index = 0;
+             index < m_impl->world_queue_size; ++index)
+        {
+            const WorldSubmission& submission =
+                m_impl->world_queue[index];
+            if (submission.flags ==
+                    WorldSubmissionFlags::DeferredStaticLmh &&
+                submission.domain == RenderDomain::World)
+            {
+                Fvector center;
+                float radius = 0.f;
+                if (!shadow_static_sphere(index, center, radius) ||
+                    !light_frustum.testSphere_dirty(center, radius))
+                {
+                    continue;
+                }
+                m_impl->spot_shadow_static_casters.push_back({
+                    submission.deferred_mesh,
+                    submission.deferred_slice,
+                    deferred_static_transforms(submission.model,
+                        light_view, light_projection),
+                });
+                continue;
+            }
+            if (submission.flags !=
+                    WorldSubmissionFlags::DeferredDynamic ||
+                submission.domain != RenderDomain::World)
+            {
+                continue;
+            }
+            const Impl::DynamicWorldGeometry& geometry =
+                m_impl->world_queue_dynamic[index];
+            if (geometry.deferred_vertices.empty() ||
+                geometry.indices.empty())
+            {
+                continue;
+            }
+            m_impl->spot_shadow_casters.push_back({
+                geometry.deferred_vertices.data(),
+                geometry.deferred_vertices.size(),
+                geometry.indices.data(),
+                geometry.indices.size(),
+                deferred_static_transforms(submission.model,
+                    light_view, light_projection),
+            });
+        }
+        if (!m_impl->spot_shadow_casters.empty() ||
+            !m_impl->spot_shadow_static_casters.empty())
+        {
+            const SpotShadowPass shadow_pass = {
+                m_impl->spot_shadow_casters.data(),
+                m_impl->spot_shadow_casters.size(),
+                m_impl->spot_shadow_static_casters.data(),
+                m_impl->spot_shadow_static_casters.size(),
+            };
+            recorded =
+                m_impl->device.render_spot_shadow(shadow_pass);
+            if (recorded)
+                rendered_shadow_casters =
+                    m_impl->spot_shadow_casters.size() +
+                    m_impl->spot_shadow_static_casters.size();
+            else
+                Msg("! R5 local spot shadow recording failed: casters=%u",
+                    static_cast<u32>(
+                        m_impl->spot_shadow_casters.size() +
+                        m_impl->spot_shadow_static_casters.size()));
+        }
+        else
+        {
+            rendered_shadow_light = nullptr;
+        }
+    }
     if (recorded)
         recorded = m_impl->device.begin_lighting_subpass();
     std::size_t recorded_point_lights = 0;
@@ -5270,6 +5476,7 @@ void R5RenderInterface::Render()
                     m_impl->queued_view, m_impl->queued_projection),
                 spot_light_globals(*render_light, inverse_view),
                 dynamic_light(*render_light, m_impl->queued_view),
+                &light == rendered_shadow_light,
             };
             recorded = m_impl->device.record_spot_light(draw);
             if (recorded)
@@ -5302,11 +5509,15 @@ void R5RenderInterface::Render()
     if (!m_impl->light_accumulation_reported)
     {
         Msg("* R5 FP16 lighting accumulation: sun=%u point=%zu spot=%zu "
-            "emissive=%zu skipped=%zu shadowed_neutral=%zu",
+            "emissive=%zu skipped=%zu shadowed_spot=%u "
+            "shadow_casters=%zu unsupported_shadowed=%zu",
             recorded_sun ? 1u : 0u,
             recorded_point_lights, recorded_spot_lights,
             recorded_emissive_draws, skipped_lights,
-            m_impl->frame_lights.shadowed_count());
+            rendered_shadow_light ? 1u : 0u,
+            rendered_shadow_casters,
+            m_impl->frame_lights.shadowed_count() -
+                (rendered_shadow_light ? 1u : 0u));
         FlushLog();
         m_impl->light_accumulation_reported = true;
     }

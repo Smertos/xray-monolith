@@ -679,6 +679,31 @@ struct SpotLightDraw
     LightVolumeGlobalsBlock volume_globals;
     SpotLightGlobalsBlock spot_globals;
     DynamicLightBlock light;
+    bool shadowed = false;
+};
+
+struct ShadowModelDraw
+{
+    const VertexDeferredModel* vertices = nullptr;
+    std::size_t vertex_count = 0;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0;
+    DeferredStaticTransformBlock transforms;
+};
+
+struct ShadowStaticDraw
+{
+    MeshHandle mesh;
+    GeometrySlice slice;
+    DeferredStaticTransformBlock transforms;
+};
+
+struct SpotShadowPass
+{
+    const ShadowModelDraw* model_casters = nullptr;
+    std::size_t model_caster_count = 0;
+    const ShadowStaticDraw* static_casters = nullptr;
+    std::size_t static_caster_count = 0;
 };
 
 struct SunLightDraw

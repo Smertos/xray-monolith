@@ -171,6 +171,7 @@ public:
     bool record_tree_draw(const TreeDraw& draw) noexcept;
     bool record_lod_draw(const LodDraw& draw) noexcept;
     bool begin_lighting_subpass() noexcept;
+    bool render_spot_shadow(const SpotShadowPass& pass) noexcept;
     bool record_point_light(const PointLightDraw& draw) noexcept;
     bool record_spot_light(const SpotLightDraw& draw) noexcept;
     bool record_sun_light(const SunLightDraw& draw) noexcept;
@@ -282,13 +283,15 @@ private:
     bool check(VkResult result, const char* operation) noexcept;
     bool create_shader_module(std::string_view shader_name, R5ShaderStage stage,
         const std::uint32_t* embedded_spirv, std::size_t embedded_size,
-        const char* operation, VkShaderModule& shader_module) noexcept;
+        const char* operation, VkShaderModule& shader_module,
+        std::string_view recipe_identity = {}) noexcept;
     bool create_instance();
     bool select_physical_device();
     bool create_device();
     bool create_descriptor_resources();
     bool create_material_lut();
     bool create_neutral_light_texture();
+    bool create_spot_shadow_resources();
     bool create_pipeline_layout();
     bool create_sync_objects();
     Status create_swapchain(const FrameWindowState& state, bool recreation);
@@ -338,6 +341,7 @@ private:
     VkDescriptorSetLayout surface_copy_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout point_light_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout spot_light_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout shadowed_spot_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sun_mask_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sun_light_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout emissive_layout_ = VK_NULL_HANDLE;
@@ -381,6 +385,7 @@ private:
     VkPipelineLayout surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout point_light_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout spot_light_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout shadowed_spot_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout sun_mask_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout sun_light_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout emissive_pipeline_layout_ = VK_NULL_HANDLE;
@@ -393,6 +398,22 @@ private:
     VkImage neutral_shadow_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_shadow_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;
+    VkImage spot_shadow_image_ = VK_NULL_HANDLE;
+    VkDeviceMemory spot_shadow_memory_ = VK_NULL_HANDLE;
+    VkImageView spot_shadow_view_ = VK_NULL_HANDLE;
+    VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
+    VkQueryPool spot_shadow_query_pool_ = VK_NULL_HANDLE;
+    std::array<VkCommandBuffer, FramesInFlight>
+        spot_shadow_command_buffers_ = {};
+    std::array<VkFence, FramesInFlight> spot_shadow_fences_ = {};
+    std::array<bool, FramesInFlight>
+        spot_shadow_submission_pending_ = {};
+    std::array<bool, FramesInFlight> spot_shadow_query_pending_ = {};
+    std::array<std::size_t, FramesInFlight>
+        spot_shadow_query_casters_ = {};
+    bool spot_shadow_query_reported_ = false;
+    bool spot_shadow_initialized_ = false;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
@@ -415,6 +436,7 @@ private:
     VkPipeline point_light_pipeline_ = VK_NULL_HANDLE;
     VkPipeline reflected_light_pipeline_ = VK_NULL_HANDLE;
     VkPipeline spot_light_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline shadowed_spot_light_pipeline_ = VK_NULL_HANDLE;
     VkPipeline light_mask_back_pipeline_ = VK_NULL_HANDLE;
     VkPipeline light_mask_front_pipeline_ = VK_NULL_HANDLE;
     VkPipeline sun_mask_pipeline_ = VK_NULL_HANDLE;
@@ -427,6 +449,7 @@ private:
     std::vector<VkDescriptorSet> surface_copy_descriptor_sets_;
     std::vector<VkDescriptorSet> point_light_descriptor_sets_;
     std::vector<VkDescriptorSet> spot_light_descriptor_sets_;
+    std::vector<VkDescriptorSet> shadowed_spot_descriptor_sets_;
     std::vector<VkDescriptorSet> sun_mask_descriptor_sets_;
     std::vector<VkDescriptorSet> sun_light_descriptor_sets_;
     std::vector<VkDescriptorSet> emissive_descriptor_sets_;
