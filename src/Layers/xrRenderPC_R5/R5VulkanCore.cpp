@@ -367,6 +367,10 @@ CapabilityRejections capability_rejections(const CapabilityFacts& facts) noexcep
         reject(CapabilityRejection::PresentModes);
     if (!facts.color_attachment)
         reject(CapabilityRejection::ColorAttachment);
+    if (!facts.dynamic_rendering)
+        reject(CapabilityRejection::DynamicRendering);
+    if (!facts.synchronization2)
+        reject(CapabilityRejection::Synchronization2);
     return rejections;
 }
 
@@ -861,6 +865,20 @@ bool VulkanCore::select_physical_device()
         std::copy_n(id_properties.deviceUUID, VK_UUID_SIZE, candidate.facts.device_uuid.begin());
         candidate.facts.device_name = properties.properties.deviceName;
 
+        VkPhysicalDeviceVulkan13Features vulkan13_features = {
+            .sType =
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        };
+        VkPhysicalDeviceFeatures2 device_features = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &vulkan13_features,
+        };
+        vkGetPhysicalDeviceFeatures2(device, &device_features);
+        candidate.facts.dynamic_rendering =
+            vulkan13_features.dynamicRendering == VK_TRUE;
+        candidate.facts.synchronization2 =
+            vulkan13_features.synchronization2 == VK_TRUE;
+
         std::vector<VkExtensionProperties> extensions;
         result = enumerate<VkExtensionProperties>(
             [device](std::uint32_t* count, VkExtensionProperties* values)
@@ -1043,10 +1061,12 @@ bool VulkanCore::create_device()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &supported_vulkan13};
     vkGetPhysicalDeviceFeatures2(physical_device_, &supported_features);
-    if (!supported_vulkan13.shaderDemoteToHelperInvocation)
+    if (!supported_vulkan13.shaderDemoteToHelperInvocation ||
+        !supported_vulkan13.dynamicRendering ||
+        !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R4 alpha-tested shaders require Vulkan 1.3 shaderDemoteToHelperInvocation");
+            "R5 requires Vulkan 1.3 dynamicRendering, synchronization2, and shaderDemoteToHelperInvocation");
         return false;
     }
     base_sampler_anisotropy_enabled_ =
@@ -1057,7 +1077,9 @@ bool VulkanCore::create_device()
     VkPhysicalDeviceVulkan13Features enabled_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &maintenance_features,
-        .shaderDemoteToHelperInvocation = VK_TRUE};
+        .shaderDemoteToHelperInvocation = VK_TRUE,
+        .synchronization2 = VK_TRUE,
+        .dynamicRendering = VK_TRUE};
     VkPhysicalDeviceFeatures2 enabled_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &enabled_vulkan13,
@@ -1620,6 +1642,16 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     const VkExtent2D extent = detail::choose_extent(capabilities, state.pixel_extent);
     if (extent.width == 0 || extent.height == 0)
       return Status::Skipped;
+    const R5FrameRecipe new_frame_recipe_description =
+        r5_unlit_frame_recipe();
+    R5CompiledFrameRecipe new_frame_recipe;
+    std::string frame_recipe_diagnostics;
+    if (!compile_r5_frame_recipe(new_frame_recipe_description,
+            new_frame_recipe, frame_recipe_diagnostics))
+    {
+        return fail("create_swapchain", VK_ERROR_INITIALIZATION_FAILED,
+            frame_recipe_diagnostics.c_str());
+    }
     if (!ui_constants_mapped_)
         return fail("create_swapchain", VK_ERROR_INITIALIZATION_FAILED,
             "R4 UI constants are not mapped");
@@ -2084,30 +2116,45 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
 
         std::array<VkAttachmentDescription, 3> attachments = {};
+        const R5FrameResourceDeclaration* final_sdr_resource =
+            find_r5_frame_resource(new_frame_recipe_description,
+                R5FrameResource::FinalSdr);
+        const R5FrameResourceDeclaration* position_resource =
+            find_r5_frame_resource(new_frame_recipe_description,
+                R5FrameResource::PositionNormalMaterial);
+        const R5FrameResourceDeclaration* depth_resource =
+            find_r5_frame_resource(new_frame_recipe_description,
+                R5FrameResource::DepthCoverage);
+        if (!final_sdr_resource || !position_resource || !depth_resource)
+        {
+            clean_new_swapchain();
+            return fail("create_swapchain", VK_ERROR_INITIALIZATION_FAILED,
+                "The R5 frame recipe omits a current unlit attachment");
+        }
         attachments[0].format = format.format;
         attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        attachments[0].initialLayout = final_sdr_resource->initial_layout;
+        attachments[0].finalLayout = final_sdr_resource->final_layout;
         attachments[1].format = gbuffer_position_format;
         attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[1].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        attachments[1].initialLayout = position_resource->initial_layout;
+        attachments[1].finalLayout = position_resource->final_layout;
         attachments[2].format = depth_format;
         attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachments[2].initialLayout = depth_resource->initial_layout;
+        attachments[2].finalLayout = depth_resource->final_layout;
         const std::array<VkAttachmentReference, 2> gbuffer_references = {{
             {.attachment = 1,
              .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
@@ -2734,6 +2781,29 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         throw;
     }
 
+    R5FrameResources new_frame_resources(
+        device_, extent, new_images.size());
+    if (!new_frame_resources.adopt_external(R5FrameResource::FinalSdr,
+            format.format, new_images, std::move(new_image_views)) ||
+        !new_frame_resources.adopt_owned(
+            R5FrameResource::PositionNormalMaterial,
+            gbuffer_position_format,
+            std::move(new_gbuffer_position_images),
+            std::move(new_gbuffer_position_memories),
+            std::move(new_gbuffer_position_views)) ||
+        !new_frame_resources.adopt_owned(R5FrameResource::DepthCoverage,
+            depth_format, std::move(new_depth_images),
+            std::move(new_depth_memories), std::move(new_depth_views)) ||
+        !new_frame_resources.complete_for(
+            new_frame_recipe_description, frame_recipe_diagnostics))
+    {
+        clean_new_swapchain();
+        return fail("create_swapchain", VK_ERROR_INITIALIZATION_FAILED,
+            frame_recipe_diagnostics.empty() ?
+                "Failed to adopt the R5 frame-resource candidate" :
+                frame_recipe_diagnostics.c_str());
+    }
+
     const VkResult retired_wait = wait_pending_present_fences(present_fences_, present_fence_pending_);
     if (retired_wait != VK_SUCCESS && retired_wait != VK_ERROR_DEVICE_LOST)
     {
@@ -2758,14 +2828,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     swapchain_transfer_source_ = transfer_source_supported;
     observed_extent_ = state.pixel_extent;
     images_ = std::move(new_images);
-    image_views_ = std::move(new_image_views);
-    gbuffer_position_images_ = std::move(new_gbuffer_position_images);
-    gbuffer_position_memories_ = std::move(new_gbuffer_position_memories);
-    gbuffer_position_views_ = std::move(new_gbuffer_position_views);
-    depth_format_ = depth_format;
-    depth_images_ = std::move(new_depth_images);
-    depth_memories_ = std::move(new_depth_memories);
-    depth_views_ = std::move(new_depth_views);
+    frame_resources_ = std::move(new_frame_resources);
+    frame_recipe_ = std::move(new_frame_recipe);
     render_pass_ = new_render_pass;
     new_render_pass = VK_NULL_HANDLE;
     // Swapchain creation is transactional above. Publish the replacement payload
@@ -2890,7 +2954,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
 
     emit(DiagnosticSeverity::Info, recreation ? "recreate_swapchain" : "create_swapchain", VK_SUCCESS,
         "Swapchain %ux%u, color format %d, depth format %d, images %u, present mode %d, screenshots %s",
-        extent.width, extent.height, static_cast<int>(swapchain_format_), static_cast<int>(depth_format_),
+        extent.width, extent.height, static_cast<int>(swapchain_format_),
+        static_cast<int>(frame_resources_.format(
+            R5FrameResource::DepthCoverage)),
         static_cast<unsigned>(images_.size()), static_cast<int>(present_mode),
         swapchain_transfer_source_ ? "supported" : "unsupported");
     return Status::Success;
@@ -5808,41 +5874,7 @@ void VulkanCore::destroy_swapchain() noexcept
         deferred_lod_pipeline_.pipeline = VK_NULL_HANDLE;
         if (render_pass_ != VK_NULL_HANDLE)
             vkDestroyRenderPass(device_, render_pass_, nullptr);
-        for (VkImageView view : depth_views_)
-        {
-            if (view != VK_NULL_HANDLE)
-                vkDestroyImageView(device_, view, nullptr);
-        }
-        for (VkImage image : depth_images_)
-        {
-            if (image != VK_NULL_HANDLE)
-                vkDestroyImage(device_, image, nullptr);
-        }
-        for (VkDeviceMemory memory : depth_memories_)
-        {
-            if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
-        }
-        for (VkImageView view : gbuffer_position_views_)
-        {
-            if (view != VK_NULL_HANDLE)
-                vkDestroyImageView(device_, view, nullptr);
-        }
-        for (VkImage image : gbuffer_position_images_)
-        {
-            if (image != VK_NULL_HANDLE)
-                vkDestroyImage(device_, image, nullptr);
-        }
-        for (VkDeviceMemory memory : gbuffer_position_memories_)
-        {
-            if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
-        }
-        for (VkImageView view : image_views_)
-        {
-            if (view != VK_NULL_HANDLE)
-                vkDestroyImageView(device_, view, nullptr);
-        }
+        frame_resources_.reset();
     }
     framebuffers_.clear();
     // Swapchain retirement removes only the Vulkan payload. The logical slot
@@ -5868,14 +5900,7 @@ void VulkanCore::destroy_swapchain() noexcept
         resource->occupied = false;
     }
     render_pass_ = VK_NULL_HANDLE;
-    depth_views_.clear();
-    depth_images_.clear();
-    depth_memories_.clear();
-    gbuffer_position_views_.clear();
-    gbuffer_position_images_.clear();
-    gbuffer_position_memories_.clear();
-    image_views_.clear();
-    depth_format_ = VK_FORMAT_UNDEFINED;
+    frame_recipe_ = {};
     images_.clear();
     image_in_flight_.clear();
 

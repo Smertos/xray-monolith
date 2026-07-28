@@ -1,6 +1,7 @@
 #pragma once
 
 #include "R5DrawPacket.h"
+#include "R5FrameResources.h"
 #include "R5ShaderProgramProvider.h"
 
 #include <vulkan/vulkan.h>
@@ -60,6 +61,7 @@ enum class CapabilityRejection : std::uint32_t
     PresentQueue = 1u << 3, SurfaceFormats = 1u << 4, PresentModes = 1u << 5,
     ColorAttachment = 1u << 6, SwapchainMaintenance1Extension = 1u << 7,
     SwapchainMaintenance1Feature = 1u << 8,
+    DynamicRendering = 1u << 9, Synchronization2 = 1u << 10,
 };
 using CapabilityRejections = std::uint32_t;
 enum class SwapchainMaintenance1Flavor : std::uint8_t { None, Khr, Ext };
@@ -86,6 +88,8 @@ struct CapabilityFacts
     bool surface_formats = false;
     bool present_modes = false;
     bool color_attachment = false;
+    bool dynamic_rendering = false;
+    bool synchronization2 = false;
     std::array<std::uint8_t, VK_UUID_SIZE> device_uuid = {};
     std::string device_name;
 };
@@ -367,14 +371,8 @@ private:
     bool swapchain_transfer_source_ = false;
     PixelExtent observed_extent_ = {};
     std::vector<VkImage> images_;
-    std::vector<VkImageView> image_views_;
-    std::vector<VkImage> gbuffer_position_images_;
-    std::vector<VkDeviceMemory> gbuffer_position_memories_;
-    std::vector<VkImageView> gbuffer_position_views_;
-    VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
-    std::vector<VkImage> depth_images_;
-    std::vector<VkDeviceMemory> depth_memories_;
-    std::vector<VkImageView> depth_views_;
+    R5FrameResources frame_resources_;
+    R5CompiledFrameRecipe frame_recipe_;
     VkRenderPass render_pass_ = VK_NULL_HANDLE;
     WorldPipelineResource bootstrap_world_pipeline_;
     WorldPipelineResource bootstrap_sampled_opaque_pipeline_;

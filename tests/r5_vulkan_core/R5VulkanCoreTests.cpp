@@ -46,6 +46,8 @@ CapabilityFacts SupportedCapability(const char* name = "supported")
     facts.surface_formats = true;
     facts.present_modes = true;
     facts.color_attachment = true;
+    facts.dynamic_rendering = true;
+    facts.synchronization2 = true;
     facts.device_name = name;
     return facts;
 }
@@ -264,6 +266,18 @@ void CapabilityContractRejectsEveryMissingRequirement()
         facts.color_attachment = false;
         cases.push_back({"missing color-attachment usage", facts, CapabilityRejection::ColorAttachment});
     }
+    {
+        auto facts = supported;
+        facts.dynamic_rendering = false;
+        cases.push_back({"missing Vulkan 1.3 dynamic rendering", facts,
+            CapabilityRejection::DynamicRendering});
+    }
+    {
+        auto facts = supported;
+        facts.synchronization2 = false;
+        cases.push_back({"missing Vulkan 1.3 synchronization2", facts,
+            CapabilityRejection::Synchronization2});
+    }
 
     for (const Case& test : cases)
     {
@@ -278,10 +292,14 @@ void CapabilityContractRejectsEveryMissingRequirement()
     multiple.swapchain_maintenance1_khr_extension = false;
     multiple.swapchain_maintenance1_khr_feature = false;
     multiple.color_attachment = false;
+    multiple.dynamic_rendering = false;
+    multiple.synchronization2 = false;
     const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan13) |
         Rejection(CapabilityRejection::SwapchainExtension) |
         Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
-        Rejection(CapabilityRejection::ColorAttachment);
+        Rejection(CapabilityRejection::ColorAttachment) |
+        Rejection(CapabilityRejection::DynamicRendering) |
+        Rejection(CapabilityRejection::Synchronization2);
     Require(capability_rejections(multiple) == expected, "multiple XRAY_R5_V1 failures were not accumulated");
 
     Require(choose_swapchain_maintenance1_flavor(supported) == SwapchainMaintenance1Flavor::Khr,
