@@ -605,6 +605,11 @@ struct CombineDraw
     R4StaticGlobalsBlock static_globals;
     CombineGlobalsBlock globals;
     TextureHandle environment[2];
+    float frame_delta = 0.f;
+    float tonemap_middle_gray = 1.f;
+    float tonemap_adaptation = 1.f;
+    float tonemap_low_luminance = 0.4f;
+    float tonemap_amount = 0.7f;
 };
 
 constexpr std::size_t R4TerrainTextureCount = 9;

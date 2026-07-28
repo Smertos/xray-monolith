@@ -57,6 +57,10 @@ float ps_r2_ls_depth_scale = 1.00001f;
 float ps_r2_ls_depth_bias = -0.001f;
 float ps_r2_ls_squality = 1.0f;
 Fvector3 ps_ssfx_shadows = { 256.f, 1536.f, 0.f };
+float ps_r2_tonemap_middlegray = 1.f;
+float ps_r2_tonemap_adaptation = 1.f;
+float ps_r2_tonemap_low_lum = .4f;
+float ps_r2_tonemap_amount = .7f;
 
 Flags32 psDeviceFlags2 = { 0 };
 Flags32 ps_actor_shadow_flags = { 0 };
@@ -80,6 +84,11 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
+    CMD3(CCC_Mask, "r2_tonemap", &ps_r2_ls_flags, R2FLAG_TONEMAP);
+    CMD4(CCC_Float, "r2_tonemap_middlegray", &ps_r2_tonemap_middlegray, 0.f, 2.f);
+    CMD4(CCC_Float, "r2_tonemap_adaptation", &ps_r2_tonemap_adaptation, .01f, 10.f);
+    CMD4(CCC_Float, "r2_tonemap_lowlum", &ps_r2_tonemap_low_lum, .0001f, 1.f);
+    CMD4(CCC_Float, "r2_tonemap_amount", &ps_r2_tonemap_amount, 0.f, 1.f);
     CMD4(CCC_Float, "r2_ls_depth_scale",
         &ps_r2_ls_depth_scale, .5f, 1.5f);
     CMD4(CCC_Float, "r2_ls_depth_bias",

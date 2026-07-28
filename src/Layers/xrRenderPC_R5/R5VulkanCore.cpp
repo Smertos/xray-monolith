@@ -70,7 +70,16 @@ constexpr std::uint32_t LocalLightStencilMarker = 2;
 constexpr std::uint32_t LocalShadowMapExtent = 2048;
 constexpr VkDeviceSize R4StaticGlobalsSize = 496;
 constexpr VkDeviceSize R4ScreenResolutionOffset = 384;
+constexpr std::uint32_t LuminancePassCount = 3;
+constexpr VkDeviceSize LuminanceGlobalsSize = 176;
 std::atomic<std::uint64_t> NextResourceOwner = 1;
+
+struct LuminanceGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float middle_gray[4] = {};
+};
+static_assert(sizeof(LuminanceGlobalsBlock) == LuminanceGlobalsSize);
 
 std::uint64_t allocate_resource_owner() noexcept
 {
@@ -1347,6 +1356,40 @@ bool VulkanCore::create_descriptor_resources()
              "vkCreateDescriptorSetLayout(R4 combine)"))
     return false;
 
+  const std::array<VkDescriptorSetLayoutBinding, 6> luminance_bindings = {{
+      {.binding = 2,
+       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
+      {.binding = 3,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+      {.binding = 4,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+      {.binding = 32,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+      {.binding = 33,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+      {.binding = 42,
+       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+  }};
+  layout_info.bindingCount =
+      static_cast<std::uint32_t>(luminance_bindings.size());
+  layout_info.pBindings = luminance_bindings.data();
+  if (!check(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr,
+                                         &luminance_layout_),
+             "vkCreateDescriptorSetLayout(R4 luminance)"))
+    return false;
+
   const std::array<VkDescriptorSetLayoutBinding, 9> point_light_bindings = {{
       {.binding = 0,
        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
@@ -1741,11 +1784,19 @@ bool VulkanCore::create_descriptor_resources()
       align_up(sizeof(DynamicLightBlock), alignment);
   combine_globals_stride_ =
       align_up(sizeof(CombineGlobalsBlock), alignment);
+  luminance_vertex_globals_stride_ =
+      align_up(R4StaticGlobalsSize, alignment);
+  luminance_globals_stride_ =
+      align_up(LuminanceGlobalsSize, alignment);
   if (tree_static_globals_stride_ ==
           std::numeric_limits<VkDeviceSize>::max() ||
       tree_constants_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       dynamic_light_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       combine_globals_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
+      luminance_vertex_globals_stride_ ==
+          std::numeric_limits<VkDeviceSize>::max() ||
+      luminance_globals_stride_ ==
+          std::numeric_limits<VkDeviceSize>::max() ||
       !create_mapped_uniform_buffer(
           tree_static_globals_stride_ *
               (FramesInFlight +
@@ -1767,7 +1818,20 @@ bool VulkanCore::create_descriptor_resources()
           combine_globals_stride_ * FramesInFlight,
           "create R4 combine globals", combine_globals_buffer_,
           combine_globals_memory_, combine_globals_mapped_,
-          combine_globals_memory_properties_))
+          combine_globals_memory_properties_) ||
+      !create_mapped_uniform_buffer(
+          luminance_vertex_globals_stride_ * LuminancePassCount *
+              FramesInFlight,
+          "create R4 luminance vertex globals",
+          luminance_vertex_globals_buffer_,
+          luminance_vertex_globals_memory_,
+          luminance_vertex_globals_mapped_,
+          luminance_vertex_globals_memory_properties_) ||
+      !create_mapped_uniform_buffer(
+          luminance_globals_stride_ * FramesInFlight,
+          "create R4 luminance globals", luminance_globals_buffer_,
+          luminance_globals_memory_, luminance_globals_mapped_,
+          luminance_globals_memory_properties_))
     return false;
 
   buffer_info.size = R4StaticGlobalsSize;
@@ -2489,6 +2553,11 @@ bool VulkanCore::create_pipeline_layout()
   if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
                                     &surface_copy_pipeline_layout_),
              "vkCreatePipelineLayout(R4 combine)"))
+    return false;
+  create_info.pSetLayouts = &luminance_layout_;
+  if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
+                                    &luminance_pipeline_layout_),
+             "vkCreatePipelineLayout(R4 luminance)"))
     return false;
   create_info.pSetLayouts = &point_light_layout_;
   if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
@@ -3318,6 +3387,471 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
     mesh.occupied = false;
 }
 
+bool VulkanCore::create_luminance_resources()
+{
+    destroy_luminance_resources();
+    if (!luminance_supported_ || images_.empty() ||
+        luminance_layout_ == VK_NULL_HANDLE ||
+        luminance_pipeline_layout_ == VK_NULL_HANDLE)
+        return !luminance_supported_;
+
+    const auto create_image = [&](std::uint32_t width, std::uint32_t height,
+                                  VkFormat format,
+                                  LuminanceImage& target) noexcept {
+        const VkImageCreateInfo image_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = format,
+            .extent = {width, height, 1},
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                VK_IMAGE_USAGE_SAMPLED_BIT |
+                VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        if (!check(vkCreateImage(
+                device_, &image_info, nullptr, &target.image),
+                "vkCreateImage(R4 luminance)"))
+            return false;
+        VkMemoryRequirements requirements = {};
+        vkGetImageMemoryRequirements(device_, target.image, &requirements);
+        std::uint32_t memory_type = 0;
+        VkMemoryPropertyFlags properties = 0;
+        if (!find_memory_type(requirements.memoryTypeBits,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                memory_type, properties))
+            return false;
+        const VkMemoryAllocateInfo allocation = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = requirements.size,
+            .memoryTypeIndex = memory_type,
+        };
+        if (!check(vkAllocateMemory(
+                device_, &allocation, nullptr, &target.memory),
+                "vkAllocateMemory(R4 luminance)") ||
+            !check(vkBindImageMemory(
+                device_, target.image, target.memory, 0),
+                "vkBindImageMemory(R4 luminance)"))
+            return false;
+        const VkImageViewCreateInfo view_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = target.image,
+            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = format,
+            .components = {
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY},
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .levelCount = 1,
+                .layerCount = 1},
+        };
+        return check(vkCreateImageView(
+            device_, &view_info, nullptr, &target.view),
+            "vkCreateImageView(R4 luminance)");
+    };
+
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+    {
+        if (!create_image(64, 64, VK_FORMAT_R16G16B16A16_SFLOAT,
+                luminance_64_[frame]) ||
+            !create_image(8, 8, VK_FORMAT_R16G16B16A16_SFLOAT,
+                luminance_8_[frame]) ||
+            !create_image(1, 1, VK_FORMAT_R32_SFLOAT,
+                luminance_history_[frame][0]) ||
+            !create_image(1, 1, VK_FORMAT_R32_SFLOAT,
+                luminance_history_[frame][1]))
+            return false;
+    }
+
+    VkCommandBuffer init_command = VK_NULL_HANDLE;
+    const VkCommandBufferAllocateInfo command_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = command_pool_,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1,
+    };
+    const VkCommandBufferBeginInfo begin_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    if (!check(vkAllocateCommandBuffers(
+            device_, &command_info, &init_command),
+            "vkAllocateCommandBuffers(R4 luminance init)") ||
+        !check(vkBeginCommandBuffer(init_command, &begin_info),
+            "vkBeginCommandBuffer(R4 luminance init)"))
+        return false;
+    std::array<VkImageMemoryBarrier, FramesInFlight * 4> barriers = {};
+    std::size_t barrier_count = 0;
+    const auto append_barrier = [&](VkImage image) {
+        barriers[barrier_count++] = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .levelCount = 1,
+                .layerCount = 1},
+        };
+    };
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+    {
+        append_barrier(luminance_64_[frame].image);
+        append_barrier(luminance_8_[frame].image);
+        append_barrier(luminance_history_[frame][0].image);
+        append_barrier(luminance_history_[frame][1].image);
+    }
+    vkCmdPipelineBarrier(init_command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+        static_cast<std::uint32_t>(barrier_count), barriers.data());
+    const VkClearColorValue zero = {{0.f, 0.f, 0.f, 0.f}};
+    const VkClearColorValue half = {{0.5f, 0.5f, 0.5f, 0.5f}};
+    const VkImageSubresourceRange range = {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .levelCount = 1,
+        .layerCount = 1,
+    };
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+    {
+        vkCmdClearColorImage(init_command, luminance_64_[frame].image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+        vkCmdClearColorImage(init_command, luminance_8_[frame].image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+        for (const LuminanceImage& history : luminance_history_[frame])
+            vkCmdClearColorImage(init_command, history.image,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &half, 1, &range);
+    }
+    for (VkImageMemoryBarrier& barrier : barriers)
+    {
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    vkCmdPipelineBarrier(init_command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+        static_cast<std::uint32_t>(barrier_count), barriers.data());
+    const bool initialized = immediate_submit(init_command);
+    vkFreeCommandBuffers(device_, command_pool_, 1, &init_command);
+    if (!initialized)
+        return false;
+
+    struct BuildVertex
+    {
+        float position[4];
+        float uv[4][2];
+    };
+    struct FilterVertex
+    {
+        float position[4];
+        float uv[8][4];
+    };
+    const auto build_vertices = []() {
+        std::array<BuildVertex, 4> vertices = {};
+        const std::array<std::array<float, 2>, 4> corners = {{
+            {{-0.5f, 63.5f}}, {{-0.5f, -0.5f}},
+            {{63.5f, 63.5f}}, {{63.5f, -0.5f}},
+        }};
+        const std::array<std::array<float, 2>, 4> offsets = {{
+            {{0.25f / 64.f, 0.25f / 64.f}},
+            {{0.75f / 64.f, 0.25f / 64.f}},
+            {{0.25f / 64.f, 0.75f / 64.f}},
+            {{0.75f / 64.f, 0.75f / 64.f}},
+        }};
+        for (std::size_t vertex = 0; vertex < vertices.size(); ++vertex)
+        {
+            const bool right = vertex >= 2;
+            const bool bottom = vertex == 0 || vertex == 2;
+            vertices[vertex].position[0] = corners[vertex][0];
+            vertices[vertex].position[1] = corners[vertex][1];
+            vertices[vertex].position[3] = 1.f;
+            for (std::size_t sample = 0; sample < offsets.size(); ++sample)
+            {
+                vertices[vertex].uv[sample][0] =
+                    offsets[sample][0] + (right ? 1.f : 0.f);
+                vertices[vertex].uv[sample][1] =
+                    offsets[sample][1] + (bottom ? 1.f : 0.f);
+            }
+        }
+        return vertices;
+    };
+    const auto filter_vertices = [](float source, float target) {
+        std::array<FilterVertex, 4> vertices = {};
+        std::array<std::array<float, 2>, 16> offsets = {};
+        for (int sample = 0; sample < 16; ++sample)
+        {
+            offsets[sample] = {
+                static_cast<float>((sample * 2 + 1) % 8) / source,
+                static_cast<float>((sample / 4) * 2 + 1) / source,
+            };
+        }
+        for (std::size_t vertex = 0; vertex < vertices.size(); ++vertex)
+        {
+            const bool right = vertex >= 2;
+            const bool bottom = vertex == 0 || vertex == 2;
+            vertices[vertex].position[0] =
+                (right ? target : 0.f) - 0.5f;
+            vertices[vertex].position[1] =
+                (bottom ? target : 0.f) - 0.5f;
+            vertices[vertex].position[3] = 1.f;
+            for (std::size_t sample = 0; sample < 8; ++sample)
+            {
+                vertices[vertex].uv[sample][0] =
+                    offsets[sample][0] + (right ? 1.f : 0.f);
+                vertices[vertex].uv[sample][1] =
+                    offsets[sample][1] + (bottom ? 1.f : 0.f);
+                vertices[vertex].uv[sample][2] =
+                    offsets[sample + 8][1] + (bottom ? 1.f : 0.f);
+                vertices[vertex].uv[sample][3] =
+                    offsets[sample + 8][0] + (right ? 1.f : 0.f);
+            }
+        }
+        return vertices;
+    };
+    const auto build = build_vertices();
+    const std::array<std::array<FilterVertex, 4>, 2> filters = {{
+        filter_vertices(64.f, 8.f),
+        filter_vertices(8.f, 1.f),
+    }};
+    if (!create_uploaded_buffer(build.data(), sizeof(build),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "R4 luminance build quad",
+            luminance_build_vertex_buffer_,
+            luminance_build_vertex_memory_) ||
+        !create_uploaded_buffer(filters.data(), sizeof(filters),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "R4 luminance filter quads",
+            luminance_filter_vertex_buffer_,
+            luminance_filter_vertex_memory_))
+        return false;
+
+    VkShaderModule build_vs = VK_NULL_HANDLE;
+    VkShaderModule filter_vs = VK_NULL_HANDLE;
+    std::array<VkShaderModule, 3> fragments = {};
+    if (!create_shader_module("stub_notransform_build",
+            R5ShaderStage::Vertex, nullptr, 0,
+            "vkCreateShaderModule(R4 luminance build vertex)", build_vs) ||
+        !create_shader_module("stub_notransform_filter",
+            R5ShaderStage::Vertex, nullptr, 0,
+            "vkCreateShaderModule(R4 luminance filter vertex)", filter_vs) ||
+        !create_shader_module("bloom_luminance_1",
+            R5ShaderStage::Fragment, nullptr, 0,
+            "vkCreateShaderModule(R4 luminance 64 fragment)", fragments[0]) ||
+        !create_shader_module("bloom_luminance_2",
+            R5ShaderStage::Fragment, nullptr, 0,
+            "vkCreateShaderModule(R4 luminance 8 fragment)", fragments[1]) ||
+        !create_shader_module("bloom_luminance_3",
+            R5ShaderStage::Fragment, nullptr, 0,
+            "vkCreateShaderModule(R4 luminance adapt fragment)", fragments[2]))
+    {
+        if (build_vs) vkDestroyShaderModule(device_, build_vs, nullptr);
+        if (filter_vs) vkDestroyShaderModule(device_, filter_vs, nullptr);
+        for (VkShaderModule fragment : fragments)
+            if (fragment) vkDestroyShaderModule(device_, fragment, nullptr);
+        return false;
+    }
+
+    std::array<VkPipelineShaderStageCreateInfo, 2> stages = {{
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = build_vs,
+         .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fragments[0],
+         .pName = "main"},
+    }};
+    const VkVertexInputBindingDescription build_binding = {
+        .binding = 0, .stride = sizeof(BuildVertex),
+        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
+    std::array<VkVertexInputAttributeDescription, 9> attributes = {};
+    attributes[0] = {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0};
+    for (std::uint32_t index = 0; index < 4; ++index)
+        attributes[index + 1] = {
+            index + 1, 0, VK_FORMAT_R32G32_SFLOAT,
+            static_cast<std::uint32_t>(
+                offsetof(BuildVertex, uv) + index * sizeof(float) * 2)};
+    VkPipelineVertexInputStateCreateInfo vertex_input = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        .vertexBindingDescriptionCount = 1,
+        .pVertexBindingDescriptions = &build_binding,
+        .vertexAttributeDescriptionCount = 5,
+        .pVertexAttributeDescriptions = attributes.data(),
+    };
+    const VkPipelineInputAssemblyStateCreateInfo input_assembly = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
+    const VkPipelineViewportStateCreateInfo viewport_state = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1, .scissorCount = 1};
+    const VkPipelineRasterizationStateCreateInfo rasterization = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL,
+        .cullMode = VK_CULL_MODE_NONE,
+        .frontFace = VK_FRONT_FACE_CLOCKWISE,
+        .lineWidth = 1.f};
+    const VkPipelineMultisampleStateCreateInfo multisample = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    const VkPipelineColorBlendAttachmentState blend_attachment = {
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
+            VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+            VK_COLOR_COMPONENT_A_BIT};
+    const VkPipelineColorBlendStateCreateInfo blend = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = 1, .pAttachments = &blend_attachment};
+    const std::array<VkDynamicState, 2> dynamic_states = {
+        VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkPipelineDynamicStateCreateInfo dynamic = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount =
+            static_cast<std::uint32_t>(dynamic_states.size()),
+        .pDynamicStates = dynamic_states.data()};
+    VkFormat color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    VkPipelineRenderingCreateInfo rendering = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        .colorAttachmentCount = 1,
+        .pColorAttachmentFormats = &color_format};
+    VkGraphicsPipelineCreateInfo pipeline = {
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .pNext = &rendering,
+        .stageCount = static_cast<std::uint32_t>(stages.size()),
+        .pStages = stages.data(),
+        .pVertexInputState = &vertex_input,
+        .pInputAssemblyState = &input_assembly,
+        .pViewportState = &viewport_state,
+        .pRasterizationState = &rasterization,
+        .pMultisampleState = &multisample,
+        .pColorBlendState = &blend,
+        .pDynamicState = &dynamic,
+        .layout = luminance_pipeline_layout_};
+    VkResult result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        &pipeline, nullptr, &luminance_64_pipeline_);
+    const VkVertexInputBindingDescription filter_binding = {
+        .binding = 0, .stride = sizeof(FilterVertex),
+        .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
+    for (std::uint32_t index = 0; index < 8; ++index)
+        attributes[index + 1] = {
+            index + 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+            static_cast<std::uint32_t>(
+                offsetof(FilterVertex, uv) + index * sizeof(float) * 4)};
+    vertex_input.pVertexBindingDescriptions = &filter_binding;
+    vertex_input.vertexAttributeDescriptionCount = 9;
+    stages[0].module = filter_vs;
+    stages[1].module = fragments[1];
+    if (result == VK_SUCCESS)
+        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            &pipeline, nullptr, &luminance_8_pipeline_);
+    stages[1].module = fragments[2];
+    color_format = VK_FORMAT_R32_SFLOAT;
+    if (result == VK_SUCCESS)
+        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            &pipeline, nullptr, &luminance_adapt_pipeline_);
+    vkDestroyShaderModule(device_, build_vs, nullptr);
+    vkDestroyShaderModule(device_, filter_vs, nullptr);
+    for (VkShaderModule fragment : fragments)
+        vkDestroyShaderModule(device_, fragment, nullptr);
+    if (result != VK_SUCCESS)
+        return check(result, "vkCreateGraphicsPipelines(R4 luminance)");
+
+    const std::size_t descriptor_count =
+        images_.size() + FramesInFlight * 2;
+    std::vector<VkDescriptorSetLayout> layouts(
+        descriptor_count, luminance_layout_);
+    std::vector<VkDescriptorSet> sets(descriptor_count, VK_NULL_HANDLE);
+    const VkDescriptorSetAllocateInfo allocation = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = descriptor_pool_,
+        .descriptorSetCount = static_cast<std::uint32_t>(sets.size()),
+        .pSetLayouts = layouts.data(),
+    };
+    if (!check(vkAllocateDescriptorSets(
+            device_, &allocation, sets.data()),
+            "vkAllocateDescriptorSets(R4 luminance)"))
+        return false;
+    luminance_64_descriptor_sets_.assign(
+        sets.begin(), sets.begin() + images_.size());
+    auto set = sets.begin() + images_.size();
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+        luminance_8_descriptor_sets_[frame] = *set++;
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+        luminance_adapt_descriptor_sets_[frame] = *set++;
+
+    const VkDescriptorBufferInfo vertex_globals = {
+        .buffer = luminance_vertex_globals_buffer_,
+        .range = R4StaticGlobalsSize};
+    const VkDescriptorBufferInfo globals = {
+        .buffer = luminance_globals_buffer_,
+        .range = LuminanceGlobalsSize};
+    const VkDescriptorImageInfo nofilter = {.sampler = point_clamp_sampler_};
+    const VkDescriptorImageInfo linear = {.sampler = clamp_sampler_};
+    const auto write_set = [&](VkDescriptorSet descriptor,
+                               VkImageView source,
+                               VkImageView history) {
+        const VkDescriptorImageInfo source_info = {
+            .imageView = source,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo history_info = {
+            .imageView = history,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const std::array<VkWriteDescriptorSet, 6> writes = {{
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 2, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &vertex_globals},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 3, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &nofilter},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 4, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &linear},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 32, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &source_info},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 33, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &history_info},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor, .dstBinding = 42, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &globals},
+        }};
+        vkUpdateDescriptorSets(device_,
+            static_cast<std::uint32_t>(writes.size()), writes.data(),
+            0, nullptr);
+    };
+    const auto& swapchain_views =
+        frame_resources_.views(R5FrameResource::FinalSdr);
+    for (std::size_t index = 0; index < swapchain_views.size(); ++index)
+        write_set(luminance_64_descriptor_sets_[index],
+            swapchain_views[index], luminance_history_[0][0].view);
+    for (std::uint32_t frame = 0; frame < FramesInFlight; ++frame)
+    {
+        write_set(luminance_8_descriptor_sets_[frame],
+            luminance_64_[frame].view,
+            luminance_history_[frame][0].view);
+        write_set(luminance_adapt_descriptor_sets_[frame],
+            luminance_8_[frame].view,
+            luminance_history_[frame][0].view);
+    }
+    luminance_history_source_.fill(0);
+    luminance_adapt_factor_ = 0.5f;
+    emit(DiagnosticSeverity::Info, "XRAY_R5_LUMINANCE", VK_SUCCESS,
+        "R4 luminance chain enabled: composed scene -> 64x64 -> 8x8 -> 1x1");
+    return true;
+}
+
 Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreation)
 {
     if (detail::surface_suspended(state))
@@ -3397,6 +3931,22 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     const std::uint32_t image_count = detail::choose_image_count(capabilities);
     const bool transfer_source_supported =
         (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    VkFormatProperties swapchain_format_properties = {};
+    vkGetPhysicalDeviceFormatProperties(
+        physical_device_, format.format, &swapchain_format_properties);
+    VkFormatProperties luminance_history_properties = {};
+    vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32_SFLOAT,
+        &luminance_history_properties);
+    const VkFormatFeatureFlags luminance_history_required =
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    const bool luminance_supported =
+        (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT) != 0 &&
+        (swapchain_format_properties.optimalTilingFeatures &
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0 &&
+        (luminance_history_properties.optimalTilingFeatures &
+            luminance_history_required) == luminance_history_required;
 
     constexpr R5SurfaceContract surface_contract = r5_r4_surface_contract();
     const VkFormat depth_format = surface_contract.depth_coverage_format;
@@ -3463,6 +4013,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         .imageArrayLayers = 1,
         .imageUsage =
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+            (luminance_supported ? VK_IMAGE_USAGE_SAMPLED_BIT
+                                 : VkImageUsageFlags{0}) |
             (transfer_source_supported ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                                        : VkImageUsageFlags{0}),
         .imageSharingMode = graphics_family_ == present_family_
@@ -4106,7 +4658,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[0].initialLayout = final_sdr_resource->initial_layout;
-        attachments[0].finalLayout = final_sdr_resource->final_layout;
+        attachments[0].finalLayout = luminance_supported ?
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL :
+            final_sdr_resource->final_layout;
         attachments[1].format = gbuffer_position_format;
         attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -6152,6 +6706,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     swapchain_format_ = format.format;
     swapchain_extent_ = extent;
     swapchain_transfer_source_ = transfer_source_supported;
+    luminance_supported_ = luminance_supported;
     observed_extent_ = state.pixel_extent;
     images_ = std::move(new_images);
     frame_resources_ = std::move(new_frame_resources);
@@ -6338,13 +6893,19 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     present_fences_ = std::move(new_present_fences);
     present_fence_pending_ = std::move(new_present_fence_pending);
 
+    if (luminance_supported_ && !create_luminance_resources())
+        return fail("create_luminance_resources",
+            VK_ERROR_INITIALIZATION_FAILED,
+            "R4 adaptive luminance resources could not be created");
+
     emit(DiagnosticSeverity::Info, recreation ? "recreate_swapchain" : "create_swapchain", VK_SUCCESS,
-        "Swapchain %ux%u, color format %d, depth format %d, images %u, present mode %d, screenshots %s",
+        "Swapchain %ux%u, color format %d, depth format %d, images %u, present mode %d, screenshots %s, adaptive luminance %s",
         extent.width, extent.height, static_cast<int>(swapchain_format_),
         static_cast<int>(frame_resources_.format(
             R5FrameResource::DepthCoverage)),
         static_cast<unsigned>(images_.size()), static_cast<int>(present_mode),
-        swapchain_transfer_source_ ? "supported" : "unsupported");
+        swapchain_transfer_source_ ? "supported" : "unsupported",
+        luminance_supported_ ? "supported" : "unsupported");
     return Status::Success;
 }
 
@@ -9207,7 +9768,22 @@ bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         },
     }};
-    const std::array<VkWriteDescriptorSet, 2> environment_writes = {{
+    const VkDescriptorImageInfo exposure = {
+        .imageView = luminance_supported_ ?
+            luminance_history_[frame_index_]
+                [luminance_history_source_[frame_index_]].view :
+            neutral_light_view_,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const std::array<VkWriteDescriptorSet, 3> environment_writes = {{
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = surface_copy_descriptor_sets_[image_index_],
+            .dstBinding = 33,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .pImageInfo = &exposure,
+        },
         {
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
             .dstSet = surface_copy_descriptor_sets_[image_index_],
@@ -9228,6 +9804,7 @@ bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
     vkUpdateDescriptorSets(device_,
         static_cast<std::uint32_t>(environment_writes.size()),
         environment_writes.data(), 0, nullptr);
+    luminance_parameters_ = constants;
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdNextSubpass(command, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(
@@ -10401,6 +10978,199 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
+bool VulkanCore::record_luminance_passes(VkCommandBuffer command)
+{
+    if (!luminance_supported_)
+        return true;
+    if (image_index_ >= luminance_64_descriptor_sets_.size() ||
+        frame_index_ >= FramesInFlight ||
+        luminance_vertex_globals_mapped_ == nullptr ||
+        luminance_globals_mapped_ == nullptr)
+        return false;
+
+    const std::array<std::array<float, 4>, 3> screen_resolutions = {{
+        {{64.f, 64.f, 1.f / 64.f, 1.f / 64.f}},
+        {{8.f, 8.f, 1.f / 8.f, 1.f / 8.f}},
+        {{1.f, 1.f, 1.f, 1.f}},
+    }};
+    for (std::uint32_t pass = 0; pass < LuminancePassCount; ++pass)
+    {
+        const VkDeviceSize offset =
+            (frame_index_ * LuminancePassCount + pass) *
+            luminance_vertex_globals_stride_;
+        std::memset(static_cast<std::byte*>(
+                luminance_vertex_globals_mapped_) + offset,
+            0, static_cast<std::size_t>(R4StaticGlobalsSize));
+        std::memcpy(static_cast<std::byte*>(
+                luminance_vertex_globals_mapped_) + offset +
+                R4ScreenResolutionOffset,
+            screen_resolutions[pass].data(),
+            sizeof(screen_resolutions[pass]));
+    }
+    luminance_adapt_factor_ =
+        0.9f * luminance_adapt_factor_ +
+        0.1f * luminance_parameters_.frame_delta *
+            luminance_parameters_.tonemap_adaptation;
+    const float amount = luminance_parameters_.tonemap_amount;
+    LuminanceGlobalsBlock globals = {};
+    globals.middle_gray[0] = 1.f +
+        (luminance_parameters_.tonemap_middle_gray - 1.f) * amount;
+    globals.middle_gray[1] = amount;
+    globals.middle_gray[2] = 1.f +
+        (luminance_parameters_.tonemap_low_luminance - 1.f) * amount;
+    globals.middle_gray[3] = luminance_adapt_factor_;
+    const VkDeviceSize globals_offset =
+        frame_index_ * luminance_globals_stride_;
+    std::memcpy(static_cast<std::byte*>(luminance_globals_mapped_) +
+            globals_offset, &globals, sizeof(globals));
+    const auto flush = [&](VkDeviceMemory memory,
+                           VkMemoryPropertyFlags properties,
+                           const char* operation) {
+        if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+            return true;
+        const VkMappedMemoryRange range = {
+            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory = memory,
+            .offset = 0,
+            .size = VK_WHOLE_SIZE,
+        };
+        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
+            operation);
+    };
+    if (!flush(luminance_vertex_globals_memory_,
+            luminance_vertex_globals_memory_properties_,
+            "vkFlushMappedMemoryRanges(luminance vertex globals)") ||
+        !flush(luminance_globals_memory_,
+            luminance_globals_memory_properties_,
+            "vkFlushMappedMemoryRanges(luminance globals)"))
+        return false;
+
+    const std::uint32_t source_history =
+        luminance_history_source_[frame_index_];
+    const std::uint32_t destination_history = 1u - source_history;
+    const VkDescriptorImageInfo history = {
+        .imageView =
+            luminance_history_[frame_index_][source_history].view,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const VkWriteDescriptorSet history_write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = luminance_adapt_descriptor_sets_[frame_index_],
+        .dstBinding = 33,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        .pImageInfo = &history,
+    };
+    vkUpdateDescriptorSets(device_, 1, &history_write, 0, nullptr);
+
+    const auto draw_pass = [&](VkPipeline pipeline, VkDescriptorSet descriptor,
+                               VkBuffer vertex_buffer,
+                               VkDeviceSize vertex_offset,
+                               LuminanceImage& target,
+                               VkExtent2D extent,
+                               std::uint32_t pass) {
+        VkImageMemoryBarrier to_attachment = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
+            .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = target.image,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .levelCount = 1,
+                .layerCount = 1},
+        };
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+            0, nullptr, 0, nullptr, 1, &to_attachment);
+        const VkRenderingAttachmentInfo attachment = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = target.view,
+            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        };
+        const VkRenderingInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = {.extent = extent},
+            .layerCount = 1,
+            .colorAttachmentCount = 1,
+            .pColorAttachments = &attachment,
+        };
+        vkCmdBeginRendering(command, &rendering);
+        const VkViewport viewport = {
+            .width = static_cast<float>(extent.width),
+            .height = static_cast<float>(extent.height),
+            .minDepth = 0.f,
+            .maxDepth = 1.f,
+        };
+        const VkRect2D scissor = {.extent = extent};
+        vkCmdSetViewport(command, 0, 1, &viewport);
+        vkCmdSetScissor(command, 0, 1, &scissor);
+        vkCmdBindPipeline(
+            command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        const std::array<std::uint32_t, 2> offsets = {{
+            static_cast<std::uint32_t>(
+                (frame_index_ * LuminancePassCount + pass) *
+                luminance_vertex_globals_stride_),
+            static_cast<std::uint32_t>(globals_offset),
+        }};
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            luminance_pipeline_layout_, 0, 1, &descriptor,
+            static_cast<std::uint32_t>(offsets.size()), offsets.data());
+        vkCmdBindVertexBuffers(
+            command, 0, 1, &vertex_buffer, &vertex_offset);
+        vkCmdDraw(command, 4, 1, 0, 0);
+        vkCmdEndRendering(command);
+        VkImageMemoryBarrier to_sample = to_attachment;
+        to_sample.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        to_sample.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        to_sample.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        to_sample.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        vkCmdPipelineBarrier(command,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+            0, nullptr, 0, nullptr, 1, &to_sample);
+    };
+    draw_pass(luminance_64_pipeline_,
+        luminance_64_descriptor_sets_[image_index_],
+        luminance_build_vertex_buffer_, 0,
+        luminance_64_[frame_index_], {64, 64}, 0);
+    draw_pass(luminance_8_pipeline_,
+        luminance_8_descriptor_sets_[frame_index_],
+        luminance_filter_vertex_buffer_, 0,
+        luminance_8_[frame_index_], {8, 8}, 1);
+    constexpr VkDeviceSize AdaptVertexOffset =
+        sizeof(float) * (4 + 8 * 4) * 4;
+    draw_pass(luminance_adapt_pipeline_,
+        luminance_adapt_descriptor_sets_[frame_index_],
+        luminance_filter_vertex_buffer_, AdaptVertexOffset,
+        luminance_history_[frame_index_][destination_history],
+        {1, 1}, 2);
+    luminance_history_source_[frame_index_] = destination_history;
+
+    const VkImageMemoryBarrier to_present = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        .newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = images_[image_index_],
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = 1,
+            .layerCount = 1},
+    };
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0,
+        0, nullptr, 0, nullptr, 1, &to_present);
+    return true;
+}
+
 Status VulkanCore::end_frame_impl()
 {
     if (!initialized_)
@@ -10421,6 +11191,10 @@ Status VulkanCore::end_frame_impl()
     FrameSync& frame = frames_[frame_index_];
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdEndRenderPass(command);
+    if (!record_luminance_passes(command))
+        return fail("record_luminance_passes",
+            VK_ERROR_INITIALIZATION_FAILED,
+            "Failed to record R4 adaptive luminance");
 
     VkBuffer screenshot_buffer = VK_NULL_HANDLE;
     VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;
@@ -10880,8 +11654,75 @@ void VulkanCore::destroy_ui_pipelines() noexcept
     }
 }
 
+void VulkanCore::destroy_luminance_resources() noexcept
+{
+    if (device_ != VK_NULL_HANDLE)
+    {
+        std::vector<VkDescriptorSet> descriptors =
+            luminance_64_descriptor_sets_;
+        for (VkDescriptorSet descriptor : luminance_8_descriptor_sets_)
+            if (descriptor != VK_NULL_HANDLE)
+                descriptors.push_back(descriptor);
+        for (VkDescriptorSet descriptor : luminance_adapt_descriptor_sets_)
+            if (descriptor != VK_NULL_HANDLE)
+                descriptors.push_back(descriptor);
+        if (!descriptors.empty() && descriptor_pool_ != VK_NULL_HANDLE)
+            vkFreeDescriptorSets(device_, descriptor_pool_,
+                static_cast<std::uint32_t>(descriptors.size()),
+                descriptors.data());
+        for (VkPipeline* pipeline : {
+                 &luminance_64_pipeline_,
+                 &luminance_8_pipeline_,
+                 &luminance_adapt_pipeline_})
+        {
+            if (*pipeline != VK_NULL_HANDLE)
+                vkDestroyPipeline(device_, *pipeline, nullptr);
+            *pipeline = VK_NULL_HANDLE;
+        }
+        const auto destroy_image = [&](LuminanceImage& image) {
+            if (image.view != VK_NULL_HANDLE)
+                vkDestroyImageView(device_, image.view, nullptr);
+            if (image.image != VK_NULL_HANDLE)
+                vkDestroyImage(device_, image.image, nullptr);
+            if (image.memory != VK_NULL_HANDLE)
+                vkFreeMemory(device_, image.memory, nullptr);
+            image = {};
+        };
+        for (LuminanceImage& image : luminance_64_)
+            destroy_image(image);
+        for (LuminanceImage& image : luminance_8_)
+            destroy_image(image);
+        for (auto& history : luminance_history_)
+            for (LuminanceImage& image : history)
+                destroy_image(image);
+        if (luminance_build_vertex_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(
+                device_, luminance_build_vertex_buffer_, nullptr);
+        if (luminance_build_vertex_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(
+                device_, luminance_build_vertex_memory_, nullptr);
+        if (luminance_filter_vertex_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(
+                device_, luminance_filter_vertex_buffer_, nullptr);
+        if (luminance_filter_vertex_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(
+                device_, luminance_filter_vertex_memory_, nullptr);
+    }
+    luminance_64_descriptor_sets_.clear();
+    luminance_8_descriptor_sets_.fill(VK_NULL_HANDLE);
+    luminance_adapt_descriptor_sets_.fill(VK_NULL_HANDLE);
+    luminance_build_vertex_buffer_ = VK_NULL_HANDLE;
+    luminance_build_vertex_memory_ = VK_NULL_HANDLE;
+    luminance_filter_vertex_buffer_ = VK_NULL_HANDLE;
+    luminance_filter_vertex_memory_ = VK_NULL_HANDLE;
+    luminance_history_source_.fill(0);
+    luminance_parameters_ = {};
+    luminance_adapt_factor_ = 0.5f;
+}
+
 void VulkanCore::destroy_swapchain() noexcept
 {
+    destroy_luminance_resources();
     if (device_ != VK_NULL_HANDLE)
     {
         for (VkSemaphore semaphore : render_finished_)
@@ -11122,6 +11963,7 @@ void VulkanCore::destroy_swapchain() noexcept
     swapchain_format_ = VK_FORMAT_UNDEFINED;
     swapchain_extent_ = {};
     swapchain_transfer_source_ = false;
+    luminance_supported_ = false;
     observed_extent_ = {};
 }
 
@@ -11235,6 +12077,10 @@ void VulkanCore::shutdown() noexcept
         if (surface_copy_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device_, surface_copy_pipeline_layout_, nullptr);
         surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
+        if (luminance_pipeline_layout_ != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(
+                device_, luminance_pipeline_layout_, nullptr);
+        luminance_pipeline_layout_ = VK_NULL_HANDLE;
         if (point_light_pipeline_layout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(
                 device_, point_light_pipeline_layout_, nullptr);
@@ -11330,6 +12176,30 @@ void VulkanCore::shutdown() noexcept
         combine_globals_memory_ = VK_NULL_HANDLE;
         combine_globals_stride_ = 0;
         combine_globals_memory_properties_ = 0;
+        if (luminance_vertex_globals_mapped_)
+            vkUnmapMemory(device_, luminance_vertex_globals_memory_);
+        luminance_vertex_globals_mapped_ = nullptr;
+        if (luminance_vertex_globals_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(
+                device_, luminance_vertex_globals_buffer_, nullptr);
+        luminance_vertex_globals_buffer_ = VK_NULL_HANDLE;
+        if (luminance_vertex_globals_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(
+                device_, luminance_vertex_globals_memory_, nullptr);
+        luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
+        luminance_vertex_globals_stride_ = 0;
+        luminance_vertex_globals_memory_properties_ = 0;
+        if (luminance_globals_mapped_)
+            vkUnmapMemory(device_, luminance_globals_memory_);
+        luminance_globals_mapped_ = nullptr;
+        if (luminance_globals_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, luminance_globals_buffer_, nullptr);
+        luminance_globals_buffer_ = VK_NULL_HANDLE;
+        if (luminance_globals_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(device_, luminance_globals_memory_, nullptr);
+        luminance_globals_memory_ = VK_NULL_HANDLE;
+        luminance_globals_stride_ = 0;
+        luminance_globals_memory_properties_ = 0;
         if (material_lut_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, material_lut_view_, nullptr);
         material_lut_view_ = VK_NULL_HANDLE;
@@ -11442,6 +12312,10 @@ void VulkanCore::shutdown() noexcept
         if (surface_copy_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(device_, surface_copy_layout_, nullptr);
         surface_copy_layout_ = VK_NULL_HANDLE;
+        if (luminance_layout_ != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(
+                device_, luminance_layout_, nullptr);
+        luminance_layout_ = VK_NULL_HANDLE;
         if (point_light_layout_ != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(
                 device_, point_light_layout_, nullptr);

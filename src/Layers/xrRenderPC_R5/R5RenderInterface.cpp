@@ -5994,6 +5994,12 @@ void R5RenderInterface::Render()
                 m_impl->frame_environment_textures[0],
                 m_impl->frame_environment_textures[1],
             },
+            Device.fTimeDelta,
+            ps_r2_tonemap_middlegray,
+            ps_r2_tonemap_adaptation,
+            ps_r2_tonemap_low_lum,
+            ps_r2_ls_flags.test(R2FLAG_TONEMAP) ?
+                ps_r2_tonemap_amount : 0.f,
         };
         recorded = m_impl->device.begin_forward_subpass(&combine);
     }
