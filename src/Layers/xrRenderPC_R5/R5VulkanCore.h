@@ -275,6 +275,14 @@ private:
         VkMemoryPropertyFlags properties = 0;
     };
     struct DynamicUploadFrame { std::vector<DynamicUploadChunk> chunks; };
+    struct SpotShadowPageResource
+    {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkQueryPool query_pool = VK_NULL_HANDLE;
+        bool initialized = false;
+    };
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
         VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept;
@@ -292,6 +300,10 @@ private:
     bool create_material_lut();
     bool create_neutral_light_texture();
     bool create_spot_shadow_resources();
+    bool ensure_spot_shadow_pages(std::uint32_t page_count);
+    bool allocate_spot_shadow_page_descriptors(
+        VkImageView page_view,
+        std::vector<VkDescriptorSet>& descriptor_sets);
     bool create_pipeline_layout();
     bool create_sync_objects();
     Status create_swapchain(const FrameWindowState& state, bool recreation);
@@ -398,22 +410,17 @@ private:
     VkImage neutral_shadow_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_shadow_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;
-    VkImage spot_shadow_image_ = VK_NULL_HANDLE;
-    VkDeviceMemory spot_shadow_memory_ = VK_NULL_HANDLE;
-    VkImageView spot_shadow_view_ = VK_NULL_HANDLE;
+    std::vector<SpotShadowPageResource> spot_shadow_pages_;
     VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
     VkPipeline spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
-    VkQueryPool spot_shadow_query_pool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, FramesInFlight>
         spot_shadow_command_buffers_ = {};
     std::array<VkFence, FramesInFlight> spot_shadow_fences_ = {};
     std::array<bool, FramesInFlight>
         spot_shadow_submission_pending_ = {};
-    std::array<bool, FramesInFlight> spot_shadow_query_pending_ = {};
-    std::array<std::size_t, FramesInFlight>
-        spot_shadow_query_casters_ = {};
+    std::array<std::vector<std::size_t>, FramesInFlight>
+        spot_shadow_query_casters_;
     bool spot_shadow_query_reported_ = false;
-    bool spot_shadow_initialized_ = false;
     VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;

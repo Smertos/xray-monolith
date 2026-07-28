@@ -10,6 +10,7 @@
 #include "R5ObjectSpecific.h"
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
+#include "R5SpotShadowAtlas.h"
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
@@ -246,6 +247,7 @@ using xray::render::r5::SampledOpaqueMaterialHandle;
 using xray::render::r5::SampledOpaqueMaterialRecord;
 using xray::render::r5::ShadowModelDraw;
 using xray::render::r5::ShadowStaticDraw;
+using xray::render::r5::SpotShadowLightDraw;
 using xray::render::r5::SpotShadowPass;
 using xray::render::r5::StaticMeshData;
 using xray::render::r5::TextureHandle;
@@ -997,26 +999,49 @@ void spot_light_view_projection(
 
 SpotLightGlobalsBlock spot_light_globals(
     const xray::render::r5::FrameLight& light,
-    const Fmatrix& inverse_view) noexcept
+    const Fmatrix& inverse_view,
+    const xray::render::r5::SpotShadowTile* shadow_tile) noexcept
 {
     Fmatrix light_view;
     Fmatrix light_projection;
     spot_light_view_projection(light, light_view, light_projection);
-    constexpr float texel_offset = .5f / 2048.f;
-    const Fmatrix texel_adjust = {
+    constexpr float atlas_extent =
+        static_cast<float>(
+            xray::render::r5::R5SpotShadowAtlasExtent);
+    constexpr float texel_offset = .5f / atlas_extent;
+    const float view_dimension = shadow_tile ?
+        static_cast<float>(shadow_tile->size - 2) / atlas_extent : 1.f;
+    const float view_x = shadow_tile ?
+        static_cast<float>(shadow_tile->x + 1) / atlas_extent : 0.f;
+    const float view_y = shadow_tile ?
+        static_cast<float>(shadow_tile->y + 1) / atlas_extent : 0.f;
+    const Fmatrix shadow_adjust = {
+        view_dimension * .5f, 0.f, 0.f, 0.f,
+        0.f, -view_dimension * .5f, 0.f, 0.f,
+        0.f, 0.f, ps_r2_ls_depth_scale, 0.f,
+        view_dimension * .5f + view_x + texel_offset,
+        view_dimension * .5f + view_y + texel_offset,
+        ps_r2_ls_depth_bias, 1.f,
+    };
+    const Fmatrix lightmap_adjust = {
         .5f, 0.f, 0.f, 0.f,
         0.f, -.5f, 0.f, 0.f,
-        0.f, 0.f, 1.f, 0.f,
-        .5f + texel_offset, .5f + texel_offset, 0.f, 1.f,
+        0.f, 0.f, ps_r2_ls_depth_scale, 0.f,
+        .5f + texel_offset, .5f + texel_offset,
+        ps_r2_ls_depth_bias, 1.f,
     };
     Fmatrix adjusted_projection;
-    adjusted_projection.mul(texel_adjust, light_projection);
-    Fmatrix lightmap;
-    lightmap.mul(light_view, inverse_view);
+    adjusted_projection.mul(shadow_adjust, light_projection);
+    Fmatrix view_to_light;
+    view_to_light.mul(light_view, inverse_view);
+    Fmatrix shadow = view_to_light;
+    shadow.mulA_44(adjusted_projection);
+    adjusted_projection.mul(lightmap_adjust, light_projection);
+    Fmatrix lightmap = view_to_light;
     lightmap.mulA_44(adjusted_projection);
 
     SpotLightGlobalsBlock result;
-    store_r4_matrix_4x4(snapshot_matrix(lightmap), result.shadow);
+    store_r4_matrix_4x4(snapshot_matrix(shadow), result.shadow);
     result.lightmap[0][0] = lightmap._11;
     result.lightmap[0][1] = lightmap._21;
     result.lightmap[0][2] = lightmap._31;
@@ -1919,6 +1944,9 @@ struct R5RenderInterface::Impl
     std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
     std::vector<ShadowModelDraw> spot_shadow_casters;
     std::vector<ShadowStaticDraw> spot_shadow_static_casters;
+    std::vector<SpotShadowLightDraw> spot_shadow_lights;
+    std::unordered_map<std::uint64_t, std::uint32_t>
+        spot_shadow_cached_sizes;
     std::array<TreeWorldSubmission, world_queue_capacity> world_queue_tree = {};
     std::vector<LodWorldSubmission> world_queue_lods;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
@@ -5132,7 +5160,9 @@ void R5RenderInterface::Render()
             Msg("! R5 LOD recording failed: index=%u",
                 static_cast<u32>(index));
     }
-    const xray::render::r5::FrameLight* rendered_shadow_light = nullptr;
+    std::unordered_map<std::uint64_t,
+        xray::render::r5::SpotShadowTile> rendered_shadow_tiles;
+    std::uint32_t rendered_shadow_pages = 0;
     std::size_t rendered_shadow_casters = 0;
     const auto shadow_static_sphere =
         [this](std::size_t index, Fvector& center,
@@ -5191,69 +5221,92 @@ void R5RenderInterface::Render()
             }
             return count;
         };
+    std::vector<xray::render::r5::SpotShadowTileRequest>
+        shadow_requests;
+    std::unordered_map<std::uint64_t,
+        const xray::render::r5::FrameLight*> shadow_candidates;
     if (recorded)
     {
-        std::size_t selected_shadow_overlap = 0;
-        float selected_shadow_range = -1.f;
-        float selected_shadow_distance = flt_max;
         for (const xray::render::r5::FrameLight& light :
              m_impl->frame_lights.lights())
         {
-            if (light.type ==
-                    xray::render::r5::FrameLightType::Spot &&
-                light.shadow && !light.hud)
+            if (light.identity == 0 ||
+                light.type !=
+                    xray::render::r5::FrameLightType::Spot ||
+                !light.shadow || light.hud ||
+                shadow_overlap_count(light) == 0)
             {
-                const Fvector position = {
-                    light.position[0],
-                    light.position[1],
-                    light.position[2],
-                };
-                const float distance =
-                    Device.vCameraPosition.distance_to_sqr(position);
-                const std::size_t overlap =
-                    shadow_overlap_count(light);
-                if (overlap == 0)
-                    continue;
-                const bool replaces_non_player =
-                    light.player_light &&
-                    (!rendered_shadow_light ||
-                        !rendered_shadow_light->player_light);
-                const bool same_priority =
-                    !rendered_shadow_light ||
-                    light.player_light ==
-                        rendered_shadow_light->player_light;
-                if (replaces_non_player ||
-                    (same_priority &&
-                        (overlap > selected_shadow_overlap ||
-                            (overlap == selected_shadow_overlap &&
-                                (light.range >
-                                        selected_shadow_range ||
-                                    (light.range ==
-                                            selected_shadow_range &&
-                                        distance <
-                                            selected_shadow_distance))))))
-                {
-                    selected_shadow_overlap = overlap;
-                    selected_shadow_range = light.range;
-                    selected_shadow_distance = distance;
-                    rendered_shadow_light = &light;
-                }
+                continue;
             }
+            xray::render::r5::SpotShadowSizeInput size_input;
+            std::copy_n(&Device.vCameraPosition.x, 3,
+                size_input.camera_position);
+            std::copy_n(light.position, 3,
+                size_input.light_position);
+            std::copy_n(light.direction, 3,
+                size_input.light_direction);
+            std::copy_n(light.color, 3, size_input.color);
+            size_input.range = light.range;
+            size_input.cone = light.cone;
+            const auto cached =
+                m_impl->spot_shadow_cached_sizes.try_emplace(
+                    light.identity,
+                    xray::render::r5::R5SpotShadowInitialSize);
+            const xray::render::r5::SpotShadowSizeSettings settings = {
+                ps_r2_ls_squality,
+                static_cast<std::uint32_t>(
+                    std::max(ps_ssfx_shadows.x, 5.f)),
+                static_cast<std::uint32_t>(
+                    std::min(ps_ssfx_shadows.y,
+                        static_cast<float>(
+                            xray::render::r5::
+                                R5SpotShadowAtlasExtent))),
+            };
+            cached.first->second =
+                xray::render::r5::r4_spot_shadow_size(
+                    size_input, settings, cached.first->second);
+            shadow_requests.push_back(
+                {light.identity, cached.first->second});
+            shadow_candidates.emplace(light.identity, &light);
         }
     }
-    if (rendered_shadow_light)
+    std::vector<xray::render::r5::SpotShadowTile> shadow_tiles;
+    if (recorded && !shadow_requests.empty() &&
+        !xray::render::r5::pack_r4_spot_shadow_tiles(
+            shadow_requests, shadow_tiles, rendered_shadow_pages))
     {
+        recorded = false;
+        Msg("! R5 local spot shadow atlas packing failed: lights=%u",
+            static_cast<u32>(shadow_requests.size()));
+    }
+    m_impl->spot_shadow_casters.clear();
+    m_impl->spot_shadow_static_casters.clear();
+    m_impl->spot_shadow_lights.clear();
+    for (const xray::render::r5::SpotShadowTile& tile :
+         shadow_tiles)
+    {
+        const auto candidate =
+            shadow_candidates.find(tile.light_identity);
+        if (candidate == shadow_candidates.end())
+        {
+            recorded = false;
+            break;
+        }
+        const xray::render::r5::FrameLight& light =
+            *candidate->second;
         Fmatrix light_view;
         Fmatrix light_projection;
-        spot_light_view_projection(*rendered_shadow_light,
+        spot_light_view_projection(light,
             light_view, light_projection);
         Fmatrix light_transform;
         light_transform.mul(light_projection, light_view);
         CFrustum light_frustum;
         light_frustum.CreateFromMatrix(light_transform,
             FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
-        m_impl->spot_shadow_casters.clear();
-        m_impl->spot_shadow_static_casters.clear();
+        const std::size_t model_first =
+            m_impl->spot_shadow_casters.size();
+        const std::size_t static_first =
+            m_impl->spot_shadow_static_casters.size();
         for (std::size_t index = 0;
              index < m_impl->world_queue_size; ++index)
         {
@@ -5300,31 +5353,39 @@ void R5RenderInterface::Render()
                     light_view, light_projection),
             });
         }
-        if (!m_impl->spot_shadow_casters.empty() ||
-            !m_impl->spot_shadow_static_casters.empty())
+        const std::size_t model_count =
+            m_impl->spot_shadow_casters.size() - model_first;
+        const std::size_t static_count =
+            m_impl->spot_shadow_static_casters.size() - static_first;
+        if (model_count != 0 || static_count != 0)
         {
-            const SpotShadowPass shadow_pass = {
-                m_impl->spot_shadow_casters.data(),
-                m_impl->spot_shadow_casters.size(),
-                m_impl->spot_shadow_static_casters.data(),
-                m_impl->spot_shadow_static_casters.size(),
-            };
-            recorded =
-                m_impl->device.render_spot_shadow(shadow_pass);
-            if (recorded)
-                rendered_shadow_casters =
-                    m_impl->spot_shadow_casters.size() +
-                    m_impl->spot_shadow_static_casters.size();
-            else
-                Msg("! R5 local spot shadow recording failed: casters=%u",
-                    static_cast<u32>(
-                        m_impl->spot_shadow_casters.size() +
-                        m_impl->spot_shadow_static_casters.size()));
+            m_impl->spot_shadow_lights.push_back({
+                tile.page, tile.x, tile.y, tile.size,
+                model_first, model_count,
+                static_first, static_count,
+            });
+            rendered_shadow_tiles.emplace(
+                tile.light_identity, tile);
+            rendered_shadow_casters += model_count + static_count;
         }
-        else
-        {
-            rendered_shadow_light = nullptr;
-        }
+    }
+    if (recorded && !m_impl->spot_shadow_lights.empty())
+    {
+        const SpotShadowPass shadow_pass = {
+            m_impl->spot_shadow_casters.data(),
+            m_impl->spot_shadow_casters.size(),
+            m_impl->spot_shadow_static_casters.data(),
+            m_impl->spot_shadow_static_casters.size(),
+            m_impl->spot_shadow_lights.data(),
+            m_impl->spot_shadow_lights.size(),
+            rendered_shadow_pages,
+        };
+        recorded = m_impl->device.render_spot_shadow(shadow_pass);
+        if (!recorded)
+            Msg("! R5 local spot shadow recording failed: lights=%u pages=%u casters=%u",
+                static_cast<u32>(m_impl->spot_shadow_lights.size()),
+                rendered_shadow_pages,
+                static_cast<u32>(rendered_shadow_casters));
     }
     if (recorded)
         recorded = m_impl->device.begin_lighting_subpass();
@@ -5466,6 +5527,11 @@ void R5RenderInterface::Render()
             const Matrix4x4 model_snapshot = snapshot_matrix(model);
             Fmatrix inverse_view;
             inverse_view.invert(m_impl->queued_view);
+            const auto shadow_tile =
+                rendered_shadow_tiles.find(light.identity);
+            const xray::render::r5::SpotShadowTile* tile =
+                shadow_tile != rendered_shadow_tiles.end() ?
+                &shadow_tile->second : nullptr;
             const SpotLightDraw draw = {
                 m_impl->light_cone_mesh,
                 m_impl->light_cone_slice,
@@ -5474,9 +5540,11 @@ void R5RenderInterface::Render()
                 light_static_globals,
                 light_volume_globals(model_snapshot,
                     m_impl->queued_view, m_impl->queued_projection),
-                spot_light_globals(*render_light, inverse_view),
+                spot_light_globals(
+                    *render_light, inverse_view, tile),
                 dynamic_light(*render_light, m_impl->queued_view),
-                &light == rendered_shadow_light,
+                tile ? tile->page :
+                    std::numeric_limits<std::uint32_t>::max(),
             };
             recorded = m_impl->device.record_spot_light(draw);
             if (recorded)
@@ -5509,15 +5577,16 @@ void R5RenderInterface::Render()
     if (!m_impl->light_accumulation_reported)
     {
         Msg("* R5 FP16 lighting accumulation: sun=%u point=%zu spot=%zu "
-            "emissive=%zu skipped=%zu shadowed_spot=%u "
-            "shadow_casters=%zu unsupported_shadowed=%zu",
+            "emissive=%zu skipped=%zu shadowed_spot=%zu "
+            "shadow_pages=%u shadow_casters=%zu unsupported_shadowed=%zu",
             recorded_sun ? 1u : 0u,
             recorded_point_lights, recorded_spot_lights,
             recorded_emissive_draws, skipped_lights,
-            rendered_shadow_light ? 1u : 0u,
+            rendered_shadow_tiles.size(),
+            rendered_shadow_pages,
             rendered_shadow_casters,
             m_impl->frame_lights.shadowed_count() -
-                (rendered_shadow_light ? 1u : 0u));
+                rendered_shadow_tiles.size());
         FlushLog();
         m_impl->light_accumulation_reported = true;
     }

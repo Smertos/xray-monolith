@@ -679,7 +679,8 @@ struct SpotLightDraw
     LightVolumeGlobalsBlock volume_globals;
     SpotLightGlobalsBlock spot_globals;
     DynamicLightBlock light;
-    bool shadowed = false;
+    std::uint32_t shadow_page =
+        std::numeric_limits<std::uint32_t>::max();
 };
 
 struct ShadowModelDraw
@@ -698,12 +699,27 @@ struct ShadowStaticDraw
     DeferredStaticTransformBlock transforms;
 };
 
+struct SpotShadowLightDraw
+{
+    std::uint32_t page = 0;
+    std::uint32_t tile_x = 0;
+    std::uint32_t tile_y = 0;
+    std::uint32_t tile_size = 0;
+    std::size_t model_caster_first = 0;
+    std::size_t model_caster_count = 0;
+    std::size_t static_caster_first = 0;
+    std::size_t static_caster_count = 0;
+};
+
 struct SpotShadowPass
 {
     const ShadowModelDraw* model_casters = nullptr;
     std::size_t model_caster_count = 0;
     const ShadowStaticDraw* static_casters = nullptr;
     std::size_t static_caster_count = 0;
+    const SpotShadowLightDraw* lights = nullptr;
+    std::size_t light_count = 0;
+    std::uint32_t page_count = 0;
 };
 
 struct SunLightDraw

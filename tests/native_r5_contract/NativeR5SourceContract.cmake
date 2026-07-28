@@ -216,6 +216,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5SurfaceContract.h
     R5LightWorld.cpp
     R5LightWorld.h
+    R5SpotShadowAtlas.cpp
+    R5SpotShadowAtlas.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl

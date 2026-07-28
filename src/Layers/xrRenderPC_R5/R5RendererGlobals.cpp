@@ -53,6 +53,10 @@ int ps_r2_GI_depth = 1;
 int ps_r2_GI_photons = 16;
 float ps_r2_GI_clip = EPS_L;
 float ps_r2_GI_refl = .9f;
+float ps_r2_ls_depth_scale = 1.00001f;
+float ps_r2_ls_depth_bias = -0.001f;
+float ps_r2_ls_squality = 1.0f;
+Fvector3 ps_ssfx_shadows = { 256.f, 1536.f, 0.f };
 
 Flags32 psDeviceFlags2 = { 0 };
 Flags32 ps_actor_shadow_flags = { 0 };
@@ -75,4 +79,12 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r2_gi_depth", &ps_r2_GI_depth, 1, 5);
     CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
+    CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
+    CMD4(CCC_Float, "r2_ls_depth_scale",
+        &ps_r2_ls_depth_scale, .5f, 1.5f);
+    CMD4(CCC_Float, "r2_ls_depth_bias",
+        &ps_r2_ls_depth_bias, -.5f, .5f);
+    CMD4(CCC_Vector3, "ssfx_shadows", &ps_ssfx_shadows,
+        Fvector3().set(128.f, 1536.f, 0.f),
+        Fvector3().set(1536.f, 4096.f, 0.f));
 }

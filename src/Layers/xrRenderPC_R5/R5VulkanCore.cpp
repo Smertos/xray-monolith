@@ -2320,6 +2320,282 @@ bool VulkanCore::create_pipeline_layout()
   return true;
 }
 
+bool VulkanCore::allocate_spot_shadow_page_descriptors(
+    VkImageView page_view,
+    std::vector<VkDescriptorSet>& descriptor_sets)
+{
+    descriptor_sets.clear();
+    if (images_.empty())
+        return true;
+    const auto& position_views = frame_resources_.views(
+        R5FrameResource::PositionNormalMaterial);
+    if (page_view == VK_NULL_HANDLE ||
+        position_views.size() != images_.size())
+    {
+        return false;
+    }
+    descriptor_sets.resize(images_.size(), VK_NULL_HANDLE);
+    const std::vector<VkDescriptorSetLayout> layouts(
+        images_.size(), shadowed_spot_layout_);
+    const VkDescriptorSetAllocateInfo allocation = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = descriptor_pool_,
+        .descriptorSetCount =
+            static_cast<std::uint32_t>(layouts.size()),
+        .pSetLayouts = layouts.data(),
+    };
+    if (!check(vkAllocateDescriptorSets(device_, &allocation,
+            descriptor_sets.data()),
+            "vkAllocateDescriptorSets(R4 shadow atlas page)"))
+    {
+        descriptor_sets.clear();
+        return false;
+    }
+    const VkDescriptorBufferInfo light_transforms = {
+        .buffer = deferred_transform_buffer_,
+        .range = sizeof(DeferredStaticTransformBlock),
+    };
+    const VkDescriptorBufferInfo light_static_globals = {
+        .buffer = tree_static_globals_buffer_,
+        .range = sizeof(R4StaticGlobalsBlock),
+    };
+    const VkDescriptorBufferInfo dynamic_light = {
+        .buffer = dynamic_light_buffer_,
+        .range = sizeof(DynamicLightBlock),
+    };
+    const VkDescriptorBufferInfo spot_globals = {
+        .buffer = tree_constants_buffer_,
+        .range = sizeof(SpotLightGlobalsBlock),
+    };
+    const VkDescriptorBufferInfo light_volume_globals = {
+        .buffer = tree_constants_buffer_,
+        .range = sizeof(LightVolumeGlobalsBlock),
+    };
+    const VkDescriptorImageInfo shadow = {
+        .imageView = page_view,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const VkDescriptorImageInfo nofilter_sampler = {
+        .sampler = point_clamp_sampler_,
+    };
+    const VkDescriptorImageInfo rtlinear_sampler = {
+        .sampler = clamp_sampler_,
+    };
+    const VkDescriptorImageInfo material_sampler = {
+        .sampler = clamp_sampler_,
+    };
+    const VkDescriptorImageInfo neutral_light = {
+        .imageView = neutral_light_view_,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const VkDescriptorImageInfo material_lut = {
+        .imageView = material_lut_view_,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const VkDescriptorImageInfo shadow_sampler = {
+        .sampler = shadow_compare_sampler_,
+    };
+    for (std::size_t index = 0; index < descriptor_sets.size(); ++index)
+    {
+        const VkDescriptorImageInfo position = {
+            .imageView = position_views[index],
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        };
+        const std::array<VkWriteDescriptorSet, 13> writes = {{
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 0,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &shadow},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 3,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &light_static_globals},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 4,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &nofilter_sampler},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 5,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &rtlinear_sampler},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 25,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &material_sampler},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 26,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &position},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 30,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &neutral_light},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 31,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .pImageInfo = &material_lut},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 42,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &dynamic_light},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 43,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &spot_globals},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 45,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+             .pImageInfo = &shadow_sampler},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 60,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &light_volume_globals},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+             .dstSet = descriptor_sets[index], .dstBinding = 61,
+             .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+             .pBufferInfo = &light_transforms},
+        }};
+        vkUpdateDescriptorSets(device_,
+            static_cast<std::uint32_t>(writes.size()), writes.data(),
+            0, nullptr);
+    }
+    return true;
+}
+
+bool VulkanCore::ensure_spot_shadow_pages(std::uint32_t page_count)
+{
+    if (page_count <= spot_shadow_pages_.size())
+        return true;
+    std::vector<SpotShadowPageResource> new_pages;
+    std::vector<VkDescriptorSet> new_descriptors;
+    const auto destroy_page = [this](SpotShadowPageResource& page) {
+        if (page.query_pool != VK_NULL_HANDLE)
+            vkDestroyQueryPool(device_, page.query_pool, nullptr);
+        if (page.view != VK_NULL_HANDLE)
+            vkDestroyImageView(device_, page.view, nullptr);
+        if (page.image != VK_NULL_HANDLE)
+            vkDestroyImage(device_, page.image, nullptr);
+        if (page.memory != VK_NULL_HANDLE)
+            vkFreeMemory(device_, page.memory, nullptr);
+        page = {};
+    };
+    const VkImageCreateInfo image_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_D32_SFLOAT,
+        .extent = {LocalShadowMapExtent, LocalShadowMapExtent, 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_SAMPLED_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    const VkQueryPoolCreateInfo query_info = {
+        .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_OCCLUSION,
+        .queryCount = FramesInFlight,
+    };
+    while (spot_shadow_pages_.size() + new_pages.size() < page_count)
+    {
+        SpotShadowPageResource page;
+        if (!check(vkCreateImage(device_, &image_info, nullptr,
+                &page.image), "vkCreateImage(R4 shadow atlas page)"))
+            break;
+        VkMemoryRequirements requirements = {};
+        vkGetImageMemoryRequirements(
+            device_, page.image, &requirements);
+        std::uint32_t memory_type = 0;
+        VkMemoryPropertyFlags properties = 0;
+        if (!find_memory_type(requirements.memoryTypeBits,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                memory_type, properties))
+        {
+            destroy_page(page);
+            break;
+        }
+        const VkMemoryAllocateInfo memory_info = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = requirements.size,
+            .memoryTypeIndex = memory_type,
+        };
+        if (!check(vkAllocateMemory(device_, &memory_info, nullptr,
+                &page.memory),
+                "vkAllocateMemory(R4 shadow atlas page)") ||
+            !check(vkBindImageMemory(
+                device_, page.image, page.memory, 0),
+                "vkBindImageMemory(R4 shadow atlas page)"))
+        {
+            destroy_page(page);
+            break;
+        }
+        const VkImageViewCreateInfo view_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = page.image,
+            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = VK_FORMAT_D32_SFLOAT,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+                .levelCount = 1,
+                .layerCount = 1,
+            },
+        };
+        if (!check(vkCreateImageView(device_, &view_info, nullptr,
+                &page.view),
+                "vkCreateImageView(R4 shadow atlas page)") ||
+            !check(vkCreateQueryPool(device_, &query_info, nullptr,
+                &page.query_pool),
+                "vkCreateQueryPool(R4 shadow atlas page)"))
+        {
+            destroy_page(page);
+            break;
+        }
+        std::vector<VkDescriptorSet> page_descriptors;
+        if (!allocate_spot_shadow_page_descriptors(
+                page.view, page_descriptors))
+        {
+            destroy_page(page);
+            break;
+        }
+        new_descriptors.insert(new_descriptors.end(),
+            page_descriptors.begin(), page_descriptors.end());
+        new_pages.push_back(page);
+    }
+    if (spot_shadow_pages_.size() + new_pages.size() != page_count)
+    {
+        if (!new_descriptors.empty())
+            vkFreeDescriptorSets(device_, descriptor_pool_,
+                static_cast<std::uint32_t>(new_descriptors.size()),
+                new_descriptors.data());
+        for (SpotShadowPageResource& page : new_pages)
+            destroy_page(page);
+        return false;
+    }
+    spot_shadow_pages_.insert(spot_shadow_pages_.end(),
+        new_pages.begin(), new_pages.end());
+    shadowed_spot_descriptor_sets_.insert(
+        shadowed_spot_descriptor_sets_.end(),
+        new_descriptors.begin(), new_descriptors.end());
+    spot_shadow_query_reported_ = false;
+    return true;
+}
+
 bool VulkanCore::create_spot_shadow_resources()
 {
     VkFormatProperties properties = {};
@@ -2337,71 +2613,8 @@ bool VulkanCore::create_spot_shadow_resources()
         return false;
     }
 
-    const VkImageCreateInfo image_info = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = VK_FORMAT_D32_SFLOAT,
-        .extent = {
-            .width = LocalShadowMapExtent,
-            .height = LocalShadowMapExtent,
-            .depth = 1,
-        },
-        .mipLevels = 1,
-        .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-            VK_IMAGE_USAGE_SAMPLED_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    if (!check(vkCreateImage(device_, &image_info, nullptr,
-            &spot_shadow_image_), "vkCreateImage(R4 local shadow)"))
-    {
+    if (!ensure_spot_shadow_pages(1))
         return false;
-    }
-    VkMemoryRequirements requirements = {};
-    vkGetImageMemoryRequirements(
-        device_, spot_shadow_image_, &requirements);
-    std::uint32_t memory_type = 0;
-    VkMemoryPropertyFlags memory_properties = 0;
-    if (!find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            memory_type, memory_properties))
-    {
-        return false;
-    }
-    const VkMemoryAllocateInfo allocation = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &allocation, nullptr,
-            &spot_shadow_memory_),
-            "vkAllocateMemory(R4 local shadow)") ||
-        !check(vkBindImageMemory(device_, spot_shadow_image_,
-            spot_shadow_memory_, 0),
-            "vkBindImageMemory(R4 local shadow)"))
-    {
-        return false;
-    }
-    const VkImageViewCreateInfo view_info = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = spot_shadow_image_,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = VK_FORMAT_D32_SFLOAT,
-        .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-            .levelCount = 1,
-            .layerCount = 1,
-        },
-    };
-    if (!check(vkCreateImageView(device_, &view_info, nullptr,
-            &spot_shadow_view_), "vkCreateImageView(R4 local shadow)"))
-    {
-        return false;
-    }
 
     VkShaderModule vertex_shader = VK_NULL_HANDLE;
     VkShaderModule static_vertex_shader = VK_NULL_HANDLE;
@@ -2578,18 +2791,6 @@ bool VulkanCore::create_spot_shadow_resources()
     {
         return false;
     }
-    const VkQueryPoolCreateInfo query_info = {
-        .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-        .queryType = VK_QUERY_TYPE_OCCLUSION,
-        .queryCount = FramesInFlight,
-    };
-    if (!check(vkCreateQueryPool(device_, &query_info, nullptr,
-            &spot_shadow_query_pool_),
-            "vkCreateQueryPool(R4 local shadow)"))
-    {
-        return false;
-    }
-
     const VkCommandBufferAllocateInfo command_info = {
         .sType =
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -4993,10 +5194,12 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
 
         new_shadowed_spot_descriptor_sets.resize(
-            new_images.size(), VK_NULL_HANDLE);
+            new_images.size() * spot_shadow_pages_.size(),
+            VK_NULL_HANDLE);
         const std::vector<VkDescriptorSetLayout>
             shadowed_spot_layouts(
-                new_images.size(), shadowed_spot_layout_);
+                new_shadowed_spot_descriptor_sets.size(),
+                shadowed_spot_layout_);
         const VkDescriptorSetAllocateInfo
             shadowed_spot_descriptor_info = {
                 .sType =
@@ -5015,18 +5218,24 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             clean_new_swapchain();
             return Status::Fatal;
         }
-        const VkDescriptorImageInfo shadowed_spot_shadow = {
-            .imageView = spot_shadow_view_,
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        };
         const VkDescriptorImageInfo shadowed_spot_sampler = {
             .sampler = shadow_compare_sampler_,
         };
         for (std::size_t index = 0;
              index < new_shadowed_spot_descriptor_sets.size(); ++index)
         {
+            const std::size_t image_index =
+                index % new_images.size();
+            const std::size_t page_index =
+                index / new_images.size();
+            const VkDescriptorImageInfo shadowed_spot_shadow = {
+                .imageView = spot_shadow_pages_[page_index].view,
+                .imageLayout =
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
             const VkDescriptorImageInfo position_image = {
-                .imageView = new_gbuffer_position_views[index],
+                .imageView =
+                    new_gbuffer_position_views[image_index],
                 .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             };
             const std::array<VkWriteDescriptorSet, 13> writes = {{
@@ -7033,9 +7242,8 @@ bool VulkanCore::render_spot_shadow(
     const SpotShadowPass& pass) noexcept
 {
     if (!frame_acquired_ || lighting_subpass_active_ ||
-        forward_subpass_active_ ||
-        (pass.model_caster_count == 0 &&
-            pass.static_caster_count == 0) ||
+        forward_subpass_active_ || pass.light_count == 0 ||
+        pass.page_count == 0 || pass.lights == nullptr ||
         (pass.model_caster_count != 0 &&
             pass.model_casters == nullptr) ||
         (pass.static_caster_count != 0 &&
@@ -7047,9 +7255,36 @@ bool VulkanCore::render_spot_shadow(
         spot_shadow_fences_[frame_index_] == VK_NULL_HANDLE ||
         spot_shadow_pipeline_ == VK_NULL_HANDLE ||
         spot_shadow_static_pipeline_ == VK_NULL_HANDLE ||
-        spot_shadow_image_ == VK_NULL_HANDLE ||
-        spot_shadow_view_ == VK_NULL_HANDLE ||
         deferred_transform_mapped_ == nullptr)
+    {
+        return false;
+    }
+    for (std::size_t index = 0; index < pass.light_count; ++index)
+    {
+        const SpotShadowLightDraw& light = pass.lights[index];
+        if (light.page >= pass.page_count ||
+            light.tile_size <= 4 ||
+            light.tile_x + light.tile_size > LocalShadowMapExtent ||
+            light.tile_y + light.tile_size > LocalShadowMapExtent ||
+            light.model_caster_first > pass.model_caster_count ||
+            light.model_caster_count >
+                pass.model_caster_count -
+                    light.model_caster_first ||
+            light.static_caster_first >
+                pass.static_caster_count ||
+            light.static_caster_count >
+                pass.static_caster_count -
+                    light.static_caster_first ||
+            (light.model_caster_count == 0 &&
+                light.static_caster_count == 0))
+        {
+            return false;
+        }
+    }
+    if (!ensure_spot_shadow_pages(pass.page_count) ||
+        spot_shadow_pages_.size() < pass.page_count ||
+        shadowed_spot_descriptor_sets_.size() <
+            spot_shadow_pages_.size() * images_.size())
     {
         return false;
     }
@@ -7059,39 +7294,60 @@ bool VulkanCore::render_spot_shadow(
     {
         if (!check(vkWaitForFences(device_, 1, &fence, VK_TRUE,
                 std::numeric_limits<std::uint64_t>::max()),
-                "vkWaitForFences(R4 local shadow)"))
+                "vkWaitForFences(R4 shadow atlas)"))
         {
             return false;
         }
         spot_shadow_submission_pending_[frame_index_] = false;
-    }
-    if (spot_shadow_query_pending_[frame_index_])
-    {
-        std::uint64_t passed_samples = 0;
-        const VkResult query_result = vkGetQueryPoolResults(device_,
-            spot_shadow_query_pool_, frame_index_, 1,
-            sizeof(passed_samples), &passed_samples,
-            sizeof(passed_samples),
-            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-        if (!check(query_result,
-                "vkGetQueryPoolResults(R4 local shadow)"))
+        const auto& previous_casters =
+            spot_shadow_query_casters_[frame_index_];
+        bool all_pages_nonzero = !previous_casters.empty();
+        for (std::size_t page_index = 0;
+             page_index < previous_casters.size(); ++page_index)
         {
-            return false;
+            std::uint64_t passed_samples = 0;
+            const VkResult query_result = vkGetQueryPoolResults(
+                device_,
+                spot_shadow_pages_[page_index].query_pool,
+                frame_index_, 1, sizeof(passed_samples),
+                &passed_samples, sizeof(passed_samples),
+                VK_QUERY_RESULT_64_BIT |
+                    VK_QUERY_RESULT_WAIT_BIT);
+            if (!check(query_result,
+                    "vkGetQueryPoolResults(R4 shadow atlas page)"))
+            {
+                return false;
+            }
+            all_pages_nonzero =
+                all_pages_nonzero && passed_samples != 0;
+            if (!spot_shadow_query_reported_)
+            {
+                emit(DiagnosticSeverity::Info, "local shadow",
+                    VK_SUCCESS,
+                    "R4 shadow atlas page %zu wrote %llu depth samples from %zu casters",
+                    page_index,
+                    static_cast<unsigned long long>(
+                        passed_samples),
+                    previous_casters[page_index]);
+            }
         }
         if (!spot_shadow_query_reported_)
         {
-            emit(DiagnosticSeverity::Info, "local shadow", VK_SUCCESS,
-                "R4 caster pass wrote %llu depth samples from %zu casters",
-                static_cast<unsigned long long>(passed_samples),
-                spot_shadow_query_casters_[frame_index_]);
+            emit(all_pages_nonzero ? DiagnosticSeverity::Info :
+                    DiagnosticSeverity::Warning,
+                "local shadow", VK_SUCCESS,
+                "R4 shadow atlas validation: pages=%zu all_nonzero=%u",
+                previous_casters.size(),
+                all_pages_nonzero ? 1u : 0u);
             spot_shadow_query_reported_ = true;
         }
-        spot_shadow_query_pending_[frame_index_] = false;
+        spot_shadow_query_casters_[frame_index_].clear();
     }
+
     const VkCommandBuffer command =
         spot_shadow_command_buffers_[frame_index_];
     if (!check(vkResetCommandBuffer(command, 0),
-            "vkResetCommandBuffer(R4 local shadow)"))
+            "vkResetCommandBuffer(R4 shadow atlas)"))
     {
         return false;
     }
@@ -7100,96 +7356,15 @@ bool VulkanCore::render_spot_shadow(
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     if (!check(vkBeginCommandBuffer(command, &begin_info),
-            "vkBeginCommandBuffer(R4 local shadow)"))
+            "vkBeginCommandBuffer(R4 shadow atlas)"))
     {
         return false;
     }
-
-    VkImageMemoryBarrier shadow_barrier = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .srcAccessMask = spot_shadow_initialized_ ?
-            VK_ACCESS_SHADER_READ_BIT : VkAccessFlags{0},
-        .dstAccessMask =
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-        .oldLayout = spot_shadow_initialized_ ?
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL :
-            VK_IMAGE_LAYOUT_UNDEFINED,
-        .newLayout =
-            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = spot_shadow_image_,
-        .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-            .levelCount = 1,
-            .layerCount = 1,
-        },
-    };
-    vkCmdPipelineBarrier(command,
-        spot_shadow_initialized_ ?
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT :
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &shadow_barrier);
-
-    const VkRenderingAttachmentInfo depth_attachment = {
-        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = spot_shadow_view_,
-        .imageLayout =
-            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = {
-            .depthStencil = {
-                .depth = 1.f,
-                .stencil = 0,
-            },
-        },
-    };
-    const VkRenderingInfo rendering = {
-        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .renderArea = {
-            .offset = {.x = 0, .y = 0},
-            .extent = {
-                .width = LocalShadowMapExtent,
-                .height = LocalShadowMapExtent,
-            },
-        },
-        .layerCount = 1,
-        .pDepthAttachment = &depth_attachment,
-    };
-    vkCmdResetQueryPool(
-        command, spot_shadow_query_pool_, frame_index_, 1);
-    vkCmdBeginRendering(command, &rendering);
-    vkCmdBeginQuery(
-        command, spot_shadow_query_pool_, frame_index_, 0);
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        spot_shadow_pipeline_);
-    const VkViewport viewport = {
-        .x = 0.f,
-        .y = 0.f,
-        .width = static_cast<float>(LocalShadowMapExtent),
-        .height = static_cast<float>(LocalShadowMapExtent),
-        .minDepth = 0.f,
-        .maxDepth = 1.f,
-    };
-    const VkRect2D scissor = {
-        .offset = {.x = 0, .y = 0},
-        .extent = {
-            .width = LocalShadowMapExtent,
-            .height = LocalShadowMapExtent,
-        },
-    };
-    vkCmdSetViewport(command, 0, 1, &viewport);
-    vkCmdSetScissor(command, 0, 1, &scissor);
-
-    for (std::size_t index = 0;
-         index < pass.model_caster_count; ++index)
-    {
-        const ShadowModelDraw& caster = pass.model_casters[index];
-        if (caster.vertices == nullptr || caster.vertex_count == 0 ||
-            caster.indices == nullptr || caster.index_count == 0 ||
+    const auto record_model = [&](const ShadowModelDraw& caster) {
+        if (caster.vertices == nullptr ||
+            caster.vertex_count == 0 ||
+            caster.indices == nullptr ||
+            caster.index_count == 0 ||
             caster.vertex_count >
                 std::numeric_limits<std::uint32_t>::max() ||
             caster.index_count >
@@ -7197,9 +7372,6 @@ bool VulkanCore::render_spot_shadow(
             deferred_transform_counts_[frame_index_] >=
                 DeferredTransformsPerFrame)
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         const VkDeviceSize vertex_size =
@@ -7211,29 +7383,24 @@ bool VulkanCore::render_spot_shadow(
         DynamicUploadChunk* chunk = nullptr;
         VkDeviceSize vertex_offset = 0;
         VkDeviceSize index_offset = 0;
-        if (!allocate_dynamic_upload(vertex_size, index_size, chunk,
-                vertex_offset, index_offset))
+        if (!allocate_dynamic_upload(vertex_size, index_size,
+                chunk, vertex_offset, index_offset))
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         std::memcpy(
-            static_cast<std::byte*>(chunk->mapped) + vertex_offset,
+            static_cast<std::byte*>(chunk->mapped) +
+                vertex_offset,
             caster.vertices, static_cast<std::size_t>(vertex_size));
         std::memcpy(
-            static_cast<std::byte*>(chunk->mapped) + index_offset,
+            static_cast<std::byte*>(chunk->mapped) +
+                index_offset,
             caster.indices, static_cast<std::size_t>(index_size));
         if (!flush_dynamic_upload(*chunk, vertex_offset,
                 index_offset + index_size - vertex_offset))
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
-
         const VkDeviceSize transform_index =
             static_cast<VkDeviceSize>(frame_index_) *
                 DeferredTransformsPerFrame +
@@ -7243,41 +7410,30 @@ bool VulkanCore::render_spot_shadow(
         if (transform_offset >
             std::numeric_limits<std::uint32_t>::max())
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         std::memcpy(
             static_cast<std::byte*>(deferred_transform_mapped_) +
                 transform_offset,
             &caster.transforms, sizeof(caster.transforms));
-        const std::array<std::uint32_t, 2> dynamic_offsets = {{
-            0,
-            static_cast<std::uint32_t>(transform_offset),
-        }};
+        const std::array<std::uint32_t, 2> offsets = {{
+            0, static_cast<std::uint32_t>(transform_offset)}};
         vkCmdBindDescriptorSets(command,
             VK_PIPELINE_BIND_POINT_GRAPHICS,
             emissive_pipeline_layout_, 0, 1,
             &emissive_descriptor_sets_[image_index_],
-            static_cast<std::uint32_t>(dynamic_offsets.size()),
-            dynamic_offsets.data());
+            static_cast<std::uint32_t>(offsets.size()),
+            offsets.data());
         vkCmdBindVertexBuffers(
             command, 0, 1, &chunk->buffer, &vertex_offset);
-        vkCmdBindIndexBuffer(
-            command, chunk->buffer, index_offset,
-            VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(command, chunk->buffer,
+            index_offset, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(command,
             static_cast<std::uint32_t>(caster.index_count),
             1, 0, 0, 0);
-    }
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        spot_shadow_static_pipeline_);
-    for (std::size_t index = 0;
-         index < pass.static_caster_count; ++index)
-    {
-        const ShadowStaticDraw& caster =
-            pass.static_casters[index];
+        return true;
+    };
+    const auto record_static = [&](const ShadowStaticDraw& caster) {
         if (!valid_handle_value(caster.mesh) ||
             caster.mesh.owner != resource_owner_ ||
             caster.mesh.slot >= meshes_.size() ||
@@ -7285,23 +7441,15 @@ bool VulkanCore::render_spot_shadow(
             deferred_transform_counts_[frame_index_] >=
                 DeferredTransformsPerFrame)
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         const MeshResource& mesh = meshes_[caster.mesh.slot];
         const VertexLayout mesh_layout = {
-            mesh.vertex_stride,
-            mesh.attributes.data(),
-            mesh.attribute_count,
-        };
+            mesh.vertex_stride, mesh.attributes.data(),
+            mesh.attribute_count};
         if (!complete_layout_equal(mesh_layout,
                 vertex_deferred_static_lmh_layout()))
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         VkIndexType index_type = VK_INDEX_TYPE_MAX_ENUM;
@@ -7310,12 +7458,7 @@ bool VulkanCore::render_spot_shadow(
         else if (mesh.index_format == IndexFormat::Uint32)
             index_type = VK_INDEX_TYPE_UINT32;
         else
-        {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
-        }
         const VkDeviceSize transform_index =
             static_cast<VkDeviceSize>(frame_index_) *
                 DeferredTransformsPerFrame +
@@ -7325,35 +7468,168 @@ bool VulkanCore::render_spot_shadow(
         if (transform_offset >
             std::numeric_limits<std::uint32_t>::max())
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
         std::memcpy(
             static_cast<std::byte*>(deferred_transform_mapped_) +
                 transform_offset,
             &caster.transforms, sizeof(caster.transforms));
-        const std::array<std::uint32_t, 2> dynamic_offsets = {{
-            0,
-            static_cast<std::uint32_t>(transform_offset),
-        }};
+        const std::array<std::uint32_t, 2> offsets = {{
+            0, static_cast<std::uint32_t>(transform_offset)}};
         vkCmdBindDescriptorSets(command,
             VK_PIPELINE_BIND_POINT_GRAPHICS,
             emissive_pipeline_layout_, 0, 1,
             &emissive_descriptor_sets_[image_index_],
-            static_cast<std::uint32_t>(dynamic_offsets.size()),
-            dynamic_offsets.data());
+            static_cast<std::uint32_t>(offsets.size()),
+            offsets.data());
         constexpr VkDeviceSize vertex_offset = 0;
-        vkCmdBindVertexBuffers(
-            command, 0, 1, &mesh.vertex_buffer, &vertex_offset);
-        vkCmdBindIndexBuffer(
-            command, mesh.index_buffer, 0, index_type);
+        vkCmdBindVertexBuffers(command, 0, 1,
+            &mesh.vertex_buffer, &vertex_offset);
+        vkCmdBindIndexBuffer(command, mesh.index_buffer,
+            0, index_type);
         vkCmdDrawIndexed(command, caster.slice.index_count, 1,
             caster.slice.first_index,
             static_cast<std::int32_t>(
-                caster.slice.first_vertex),
-            0);
+                caster.slice.first_vertex), 0);
+        return true;
+    };
+
+    auto& page_casters =
+        spot_shadow_query_casters_[frame_index_];
+    page_casters.assign(pass.page_count, 0);
+    for (std::uint32_t page_index = 0;
+         page_index < pass.page_count; ++page_index)
+    {
+        SpotShadowPageResource& page =
+            spot_shadow_pages_[page_index];
+        VkImageMemoryBarrier barrier = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .srcAccessMask = page.initialized ?
+                VK_ACCESS_SHADER_READ_BIT : VkAccessFlags{0},
+            .dstAccessMask =
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            .oldLayout = page.initialized ?
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL :
+                VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout =
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = page.image,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+                .levelCount = 1, .layerCount = 1,
+            },
+        };
+        vkCmdPipelineBarrier(command,
+            page.initialized ?
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT :
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+        const VkRenderingAttachmentInfo depth = {
+            .sType =
+                VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = page.view,
+            .imageLayout =
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .clearValue = {
+                .depthStencil = {1.f, 0},
+            },
+        };
+        const VkRenderingInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = {
+                .offset = {0, 0},
+                .extent = {
+                    LocalShadowMapExtent,
+                    LocalShadowMapExtent},
+            },
+            .layerCount = 1,
+            .pDepthAttachment = &depth,
+        };
+        vkCmdResetQueryPool(
+            command, page.query_pool, frame_index_, 1);
+        vkCmdBeginRendering(command, &rendering);
+        vkCmdBeginQuery(
+            command, page.query_pool, frame_index_, 0);
+        for (std::size_t light_index = 0;
+             light_index < pass.light_count; ++light_index)
+        {
+            const SpotShadowLightDraw& light =
+                pass.lights[light_index];
+            if (light.page != page_index)
+                continue;
+            const VkViewport viewport = {
+                static_cast<float>(light.tile_x),
+                static_cast<float>(light.tile_y),
+                static_cast<float>(light.tile_size),
+                static_cast<float>(light.tile_size),
+                0.f, 1.f,
+            };
+            const VkRect2D scissor = {
+                {static_cast<std::int32_t>(light.tile_x),
+                    static_cast<std::int32_t>(light.tile_y)},
+                {light.tile_size, light.tile_size},
+            };
+            vkCmdSetViewport(command, 0, 1, &viewport);
+            vkCmdSetScissor(command, 0, 1, &scissor);
+            vkCmdBindPipeline(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                spot_shadow_pipeline_);
+            for (std::size_t caster_index =
+                    light.model_caster_first;
+                 caster_index < light.model_caster_first +
+                    light.model_caster_count; ++caster_index)
+            {
+                if (!record_model(
+                        pass.model_casters[caster_index]))
+                {
+                    vkCmdEndQuery(command, page.query_pool,
+                        frame_index_);
+                    vkCmdEndRendering(command);
+                    return false;
+                }
+            }
+            vkCmdBindPipeline(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                spot_shadow_static_pipeline_);
+            for (std::size_t caster_index =
+                    light.static_caster_first;
+                 caster_index < light.static_caster_first +
+                    light.static_caster_count; ++caster_index)
+            {
+                if (!record_static(
+                        pass.static_casters[caster_index]))
+                {
+                    vkCmdEndQuery(command, page.query_pool,
+                        frame_index_);
+                    vkCmdEndRendering(command);
+                    return false;
+                }
+            }
+            page_casters[page_index] +=
+                light.model_caster_count +
+                light.static_caster_count;
+        }
+        vkCmdEndQuery(command, page.query_pool, frame_index_);
+        vkCmdEndRendering(command);
+        barrier.srcAccessMask =
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        barrier.oldLayout =
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        barrier.newLayout =
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        vkCmdPipelineBarrier(command,
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+        page.initialized = true;
     }
     if (!(deferred_transform_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
@@ -7361,37 +7637,19 @@ bool VulkanCore::render_spot_shadow(
         const VkMappedMemoryRange range = {
             .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
             .memory = deferred_transform_memory_,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
+            .offset = 0, .size = VK_WHOLE_SIZE,
         };
-        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 local shadow transforms)"))
+        if (!check(vkFlushMappedMemoryRanges(
+                device_, 1, &range),
+                "vkFlushMappedMemoryRanges(R4 shadow atlas transforms)"))
         {
-            vkCmdEndQuery(
-                command, spot_shadow_query_pool_, frame_index_);
-            vkCmdEndRendering(command);
             return false;
         }
     }
-    vkCmdEndQuery(command, spot_shadow_query_pool_, frame_index_);
-    vkCmdEndRendering(command);
-
-    shadow_barrier.srcAccessMask =
-        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    shadow_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    shadow_barrier.oldLayout =
-        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    shadow_barrier.newLayout =
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    vkCmdPipelineBarrier(command,
-        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &shadow_barrier);
     if (!check(vkEndCommandBuffer(command),
-            "vkEndCommandBuffer(R4 local shadow)") ||
+            "vkEndCommandBuffer(R4 shadow atlas)") ||
         !check(vkResetFences(device_, 1, &fence),
-            "vkResetFences(R4 local shadow)"))
+            "vkResetFences(R4 shadow atlas)"))
     {
         return false;
     }
@@ -7400,15 +7658,13 @@ bool VulkanCore::render_spot_shadow(
         .commandBufferCount = 1,
         .pCommandBuffers = &command,
     };
-    const VkResult result =
-        vkQueueSubmit(graphics_queue_, 1, &submit, fence);
-    if (!check(result, "vkQueueSubmit(R4 local shadow)"))
+    if (!check(vkQueueSubmit(
+            graphics_queue_, 1, &submit, fence),
+            "vkQueueSubmit(R4 shadow atlas)"))
+    {
         return false;
+    }
     spot_shadow_submission_pending_[frame_index_] = true;
-    spot_shadow_query_pending_[frame_index_] = true;
-    spot_shadow_query_casters_[frame_index_] =
-        pass.model_caster_count + pass.static_caster_count;
-    spot_shadow_initialized_ = true;
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
@@ -7696,19 +7952,28 @@ bool VulkanCore::record_point_light(const PointLightDraw& draw) noexcept
 
 bool VulkanCore::record_spot_light(const SpotLightDraw& draw) noexcept
 {
+    const bool shadowed =
+        draw.shadow_page !=
+        std::numeric_limits<std::uint32_t>::max();
+    const std::size_t shadow_descriptor_index = shadowed ?
+        static_cast<std::size_t>(draw.shadow_page) *
+            images_.size() + image_index_ : 0;
     if (!frame_acquired_ || !lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         image_index_ >= spot_light_descriptor_sets_.size() ||
         spot_light_descriptor_sets_[image_index_] == VK_NULL_HANDLE ||
-        (draw.shadowed &&
-            (image_index_ >= shadowed_spot_descriptor_sets_.size() ||
-                shadowed_spot_descriptor_sets_[image_index_] ==
+        (shadowed &&
+            (draw.shadow_page >= spot_shadow_pages_.size() ||
+                shadow_descriptor_index >=
+                    shadowed_spot_descriptor_sets_.size() ||
+                shadowed_spot_descriptor_sets_[
+                    shadow_descriptor_index] ==
                     VK_NULL_HANDLE ||
                 shadowed_spot_light_pipeline_ == VK_NULL_HANDLE)) ||
         image_index_ >= point_light_descriptor_sets_.size() ||
         point_light_descriptor_sets_[image_index_] == VK_NULL_HANDLE ||
-        (!draw.shadowed && spot_light_pipeline_ == VK_NULL_HANDLE) ||
+        (!shadowed && spot_light_pipeline_ == VK_NULL_HANDLE) ||
         light_mask_back_pipeline_ == VK_NULL_HANDLE ||
         light_mask_front_pipeline_ == VK_NULL_HANDLE ||
         deferred_transform_mapped_ == nullptr ||
@@ -7873,14 +8138,15 @@ bool VulkanCore::record_spot_light(const SpotLightDraw& draw) noexcept
     };
     draw_mask(light_mask_back_pipeline_);
     draw_mask(light_mask_front_pipeline_);
-    const VkPipeline light_pipeline = draw.shadowed ?
+    const VkPipeline light_pipeline = shadowed ?
         shadowed_spot_light_pipeline_ : spot_light_pipeline_;
-    const VkPipelineLayout light_layout = draw.shadowed ?
+    const VkPipelineLayout light_layout = shadowed ?
         shadowed_spot_pipeline_layout_ : spot_light_pipeline_layout_;
-    const VkDescriptorSet light_descriptor_set = draw.shadowed ?
-        shadowed_spot_descriptor_sets_[image_index_] :
+    const VkDescriptorSet light_descriptor_set = shadowed ?
+        shadowed_spot_descriptor_sets_[
+            shadow_descriptor_index] :
         spot_light_descriptor_sets_[image_index_];
-    const std::uint32_t* light_dynamic_offsets = draw.shadowed ?
+    const std::uint32_t* light_dynamic_offsets = shadowed ?
         shadowed_dynamic_offsets.data() : dynamic_offsets.data();
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
         light_pipeline);
@@ -10187,19 +10453,19 @@ void VulkanCore::shutdown() noexcept
             vkDestroyPipeline(
                 device_, spot_shadow_static_pipeline_, nullptr);
         spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
-        if (spot_shadow_query_pool_ != VK_NULL_HANDLE)
-            vkDestroyQueryPool(
-                device_, spot_shadow_query_pool_, nullptr);
-        spot_shadow_query_pool_ = VK_NULL_HANDLE;
-        if (spot_shadow_view_ != VK_NULL_HANDLE)
-            vkDestroyImageView(device_, spot_shadow_view_, nullptr);
-        spot_shadow_view_ = VK_NULL_HANDLE;
-        if (spot_shadow_image_ != VK_NULL_HANDLE)
-            vkDestroyImage(device_, spot_shadow_image_, nullptr);
-        spot_shadow_image_ = VK_NULL_HANDLE;
-        if (spot_shadow_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, spot_shadow_memory_, nullptr);
-        spot_shadow_memory_ = VK_NULL_HANDLE;
+        for (SpotShadowPageResource& page : spot_shadow_pages_)
+        {
+            if (page.query_pool != VK_NULL_HANDLE)
+                vkDestroyQueryPool(
+                    device_, page.query_pool, nullptr);
+            if (page.view != VK_NULL_HANDLE)
+                vkDestroyImageView(device_, page.view, nullptr);
+            if (page.image != VK_NULL_HANDLE)
+                vkDestroyImage(device_, page.image, nullptr);
+            if (page.memory != VK_NULL_HANDLE)
+                vkFreeMemory(device_, page.memory, nullptr);
+        }
+        spot_shadow_pages_.clear();
         for (VkFence& fence : spot_shadow_fences_)
         {
             if (fence != VK_NULL_HANDLE)
@@ -10208,10 +10474,9 @@ void VulkanCore::shutdown() noexcept
         }
         spot_shadow_command_buffers_.fill(VK_NULL_HANDLE);
         spot_shadow_submission_pending_.fill(false);
-        spot_shadow_query_pending_.fill(false);
-        spot_shadow_query_casters_.fill(0);
+        for (auto& casters : spot_shadow_query_casters_)
+            casters.clear();
         spot_shadow_query_reported_ = false;
-        spot_shadow_initialized_ = false;
         if (ui_constants_mapped_)
             vkUnmapMemory(device_, ui_constants_memory_);
         ui_constants_mapped_ = nullptr;

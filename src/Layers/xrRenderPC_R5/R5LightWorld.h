@@ -18,6 +18,7 @@ enum class FrameLightType : std::uint8_t
 
 struct FrameLight
 {
+    std::uint64_t identity = 0;
     FrameLightType type = FrameLightType::Point;
     bool shadow = false;
     bool volumetric = false;

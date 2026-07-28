@@ -2,11 +2,22 @@
 #include "R5LightAdapters.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace
 {
 constexpr float R5MaximumSpotCone = 2.1118483949f;
+
+std::uint64_t allocate_light_identity() noexcept
+{
+    static std::atomic<std::uint64_t> next_identity{1};
+    std::uint64_t identity =
+        next_identity.fetch_add(1, std::memory_order_relaxed);
+    if (identity == 0)
+        identity = next_identity.fetch_add(1, std::memory_order_relaxed);
+    return identity;
+}
 
 Fvector load_vector(const float (&source)[3])
 {
@@ -25,6 +36,7 @@ void store_vector(const Fvector& source, float (&destination)[3])
 
 R5Light::R5Light() : ISpatial(g_SpatialSpace)
 {
+    light_.identity = allocate_light_identity();
     spatial.type = STYPE_LIGHTSOURCE;
     update_spatial_bounds();
 }

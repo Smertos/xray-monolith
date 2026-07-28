@@ -70,6 +70,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5SurfaceContract.h
     R5LightWorld.cpp
     R5LightWorld.h
+    R5SpotShadowAtlas.cpp
+    R5SpotShadowAtlas.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
