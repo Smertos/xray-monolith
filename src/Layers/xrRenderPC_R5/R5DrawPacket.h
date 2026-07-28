@@ -689,6 +689,7 @@ struct ShadowModelDraw
     std::size_t vertex_count = 0;
     const std::uint32_t* indices = nullptr;
     std::size_t index_count = 0;
+    SampledOpaqueMaterialHandle material;
     DeferredStaticTransformBlock transforms;
 };
 

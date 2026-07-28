@@ -5396,6 +5396,7 @@ void R5RenderInterface::Render()
                 geometry.deferred_vertices.size(),
                 geometry.indices.data(),
                 geometry.indices.size(),
+                submission.material,
                 deferred_static_transforms(submission.model,
                     light_view, light_projection),
             });

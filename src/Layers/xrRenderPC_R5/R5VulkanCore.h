@@ -412,6 +412,7 @@ private:
     VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;
     std::vector<SpotShadowPageResource> spot_shadow_pages_;
     VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline spot_shadow_model_aref_pipeline_ = VK_NULL_HANDLE;
     VkPipeline spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
     VkPipeline spot_shadow_static_aref_pipeline_ = VK_NULL_HANDLE;
     std::array<VkPipeline, 4> spot_shadow_tree_pipelines_ = {};
