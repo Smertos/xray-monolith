@@ -1136,15 +1136,63 @@ LightVolumeGlobalsBlock sun_vertex_globals() noexcept
         identity, identity_view, identity_projection);
 }
 
-SunLightGlobalsBlock neutral_sun_globals() noexcept
+void sun_shadow_view_projection(
+    const xray::render::r5::FrameEnvironment& environment,
+    Fmatrix& light_view, Fmatrix& light_projection) noexcept
 {
+    constexpr float cascade_size = 20.f;
+    Fvector direction = {
+        environment.sun_direction[0],
+        environment.sun_direction[1],
+        environment.sun_direction[2],
+    };
+    const float direction_magnitude = direction.magnitude();
+    if (_valid(direction_magnitude) && direction_magnitude > EPS_S)
+        direction.div(direction_magnitude);
+    else
+        direction.set(0.f, -1.f, 0.f);
+    Fvector center;
+    center.mad(Device.vCameraPosition, Device.vCameraDirection,
+        cascade_size * .5f);
+    Fvector position;
+    position.mad(center, direction, -(cascade_size + 100.f));
+    Fvector up = {0.f, 1.f, 0.f};
+    if (_abs(up.dotproduct(direction)) > .99f)
+        up.set(0.f, 0.f, 1.f);
+    light_view.build_camera_dir(position, direction, up);
+    light_projection.build_projection_ortho(
+        cascade_size, cascade_size, .1f,
+        cascade_size * 2.f + 200.f);
+}
+
+SunLightGlobalsBlock sun_light_globals(
+    const Fmatrix& light_view, const Fmatrix& light_projection,
+    const Fmatrix& inverse_view) noexcept
+{
+    constexpr float shadow_map_extent =
+        static_cast<float>(
+            xray::render::r5::R5SpotShadowAtlasExtent);
+    const float texel_offset = .5f / shadow_map_extent;
+    constexpr float cascade_bias = -20.f * .0000025f;
+    const Fmatrix texel_adjust = {
+        .5f, 0.f, 0.f, 0.f,
+        0.f, -.5f, 0.f, 0.f,
+        0.f, 0.f, 1.f, 0.f,
+        .5f + texel_offset, .5f + texel_offset,
+        cascade_bias, 1.f,
+    };
+    Fmatrix light_transform;
+    light_transform.mul(light_projection, light_view);
+    Fmatrix adjusted;
+    adjusted.mul(texel_adjust, light_transform);
+    Fmatrix shadow;
+    shadow.mul(adjusted, inverse_view);
+
     SunLightGlobalsBlock result;
-    // Slice 6 proves the exact R4 direct-light program and accumulator path.
-    // Slice 7 replaces these neutral transforms with R4 cascade/cloud matrices.
     result.sunmask[0] = 1.f;
     result.sunmask[5] = 1.f;
     result.sunmask[10] = 1.f;
-    result.shadow[15] = 1.f;
+    store_r4_matrix_4x4(snapshot_matrix(shadow), result.shadow);
     return result;
 }
 
@@ -5168,6 +5216,10 @@ void R5RenderInterface::Render()
         xray::render::r5::SpotShadowTile> rendered_shadow_tiles;
     std::uint32_t rendered_shadow_pages = 0;
     std::size_t rendered_shadow_casters = 0;
+    Fmatrix sun_shadow_view;
+    Fmatrix sun_shadow_projection;
+    sun_shadow_view_projection(m_impl->frame_environment,
+        sun_shadow_view, sun_shadow_projection);
     const auto shadow_caster_sphere =
         [this](std::size_t index, Fvector& center,
             float& radius) noexcept {
@@ -5296,6 +5348,110 @@ void R5RenderInterface::Render()
     m_impl->spot_shadow_static_casters.clear();
     m_impl->spot_shadow_tree_casters.clear();
     m_impl->spot_shadow_lights.clear();
+    if (recorded)
+    {
+        Fmatrix sun_transform;
+        sun_transform.mul(
+            sun_shadow_projection, sun_shadow_view);
+        CFrustum sun_frustum;
+        sun_frustum.CreateFromMatrix(sun_transform, FRUSTUM_P_ALL);
+        const std::size_t model_first =
+            m_impl->spot_shadow_casters.size();
+        const std::size_t static_first =
+            m_impl->spot_shadow_static_casters.size();
+        const std::size_t tree_first =
+            m_impl->spot_shadow_tree_casters.size();
+        for (std::size_t index = 0;
+             index < m_impl->world_queue_size; ++index)
+        {
+            Fvector center;
+            float radius = 0.f;
+            if (!shadow_caster_sphere(index, center, radius) ||
+                !sun_frustum.testSphere_dirty(center, radius))
+            {
+                continue;
+            }
+            const WorldSubmission& submission =
+                m_impl->world_queue[index];
+            if (submission.flags ==
+                WorldSubmissionFlags::DeferredStaticLmh)
+            {
+                m_impl->spot_shadow_static_casters.push_back({
+                    submission.deferred_mesh,
+                    submission.material,
+                    submission.deferred_slice,
+                    deferred_static_transforms(submission.model,
+                        sun_shadow_view, sun_shadow_projection),
+                });
+                continue;
+            }
+            if (submission.flags == WorldSubmissionFlags::Tree)
+            {
+                const Impl::TreeWorldSubmission& source =
+                    m_impl->world_queue_tree[index];
+                Matrix4x4 identity = {};
+                identity.elements[0] = 1.f;
+                identity.elements[5] = 1.f;
+                identity.elements[10] = 1.f;
+                identity.elements[15] = 1.f;
+                m_impl->spot_shadow_tree_casters.push_back({
+                    submission.mesh,
+                    submission.material,
+                    source.slice,
+                    deferred_static_transforms(identity,
+                        sun_shadow_view, sun_shadow_projection),
+                    tree_constants(source.transform,
+                        source.color_scale, source.color_bias,
+                        sun_shadow_view, m_impl->tree_wind,
+                        m_impl->tree_wave),
+                });
+                continue;
+            }
+            if (submission.flags !=
+                WorldSubmissionFlags::DeferredDynamic)
+            {
+                continue;
+            }
+            const Impl::DynamicWorldGeometry& geometry =
+                m_impl->world_queue_dynamic[index];
+            if (geometry.deferred_vertices.empty() ||
+                geometry.indices.empty())
+            {
+                continue;
+            }
+            m_impl->spot_shadow_casters.push_back({
+                geometry.deferred_vertices.data(),
+                geometry.deferred_vertices.size(),
+                geometry.indices.data(),
+                geometry.indices.size(),
+                submission.material,
+                deferred_static_transforms(submission.model,
+                    sun_shadow_view, sun_shadow_projection),
+            });
+        }
+        const std::size_t model_count =
+            m_impl->spot_shadow_casters.size() - model_first;
+        const std::size_t static_count =
+            m_impl->spot_shadow_static_casters.size() - static_first;
+        const std::size_t tree_count =
+            m_impl->spot_shadow_tree_casters.size() - tree_first;
+        if (model_count != 0 || static_count != 0 ||
+            tree_count != 0)
+        {
+            m_impl->spot_shadow_lights.push_back({
+                0, 0, 0,
+                xray::render::r5::R5SpotShadowAtlasExtent,
+                tree_static_globals(sun_shadow_view,
+                    sun_shadow_projection,
+                    m_impl->frame_environment),
+                model_first, model_count,
+                static_first, static_count,
+                tree_first, tree_count,
+            });
+            rendered_shadow_casters +=
+                model_count + static_count + tree_count;
+        }
+    }
     for (const xray::render::r5::SpotShadowTile& tile :
          shadow_tiles)
     {
@@ -5410,8 +5566,12 @@ void R5RenderInterface::Render()
         if (model_count != 0 || static_count != 0 ||
             tree_count != 0)
         {
+            xray::render::r5::SpotShadowTile adjusted_tile =
+                tile;
+            ++adjusted_tile.page;
             m_impl->spot_shadow_lights.push_back({
-                tile.page, tile.x, tile.y, tile.size,
+                adjusted_tile.page, adjusted_tile.x,
+                adjusted_tile.y, adjusted_tile.size,
                 tree_static_globals(light_view, light_projection,
                     m_impl->frame_environment),
                 model_first, model_count,
@@ -5419,7 +5579,7 @@ void R5RenderInterface::Render()
                 tree_first, tree_count,
             });
             rendered_shadow_tiles.emplace(
-                tile.light_identity, tile);
+                adjusted_tile.light_identity, adjusted_tile);
             rendered_shadow_casters +=
                 model_count + static_count + tree_count;
         }
@@ -5457,13 +5617,13 @@ void R5RenderInterface::Render()
             m_impl->spot_shadow_tree_casters.size(),
             m_impl->spot_shadow_lights.data(),
             m_impl->spot_shadow_lights.size(),
-            rendered_shadow_pages,
+            rendered_shadow_pages + 1,
         };
         recorded = m_impl->device.render_spot_shadow(shadow_pass);
         if (!recorded)
             Msg("! R5 local spot shadow recording failed: lights=%u pages=%u casters=%u",
                 static_cast<u32>(m_impl->spot_shadow_lights.size()),
-                rendered_shadow_pages,
+                rendered_shadow_pages + 1,
                 static_cast<u32>(rendered_shadow_casters));
     }
     if (recorded)
@@ -5483,11 +5643,14 @@ void R5RenderInterface::Render()
         m_impl->frame_environment.sun_color[2];
     if (recorded && sun_energy > EPS_S)
     {
+        Fmatrix inverse_view;
+        inverse_view.invert(m_impl->queued_view);
         const SunLightDraw draw = {
             sun_transforms(),
             light_static_globals,
             sun_vertex_globals(),
-            neutral_sun_globals(),
+            sun_light_globals(sun_shadow_view,
+                sun_shadow_projection, inverse_view),
             sun_dynamic_light(
                 m_impl->frame_environment, m_impl->queued_view),
         };

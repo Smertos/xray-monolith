@@ -5555,8 +5555,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             .buffer = tree_constants_buffer_,
             .range = sizeof(SunLightGlobalsBlock),
         };
-        const VkDescriptorImageInfo neutral_shadow = {
-            .imageView = neutral_shadow_view_,
+        const VkDescriptorImageInfo sun_shadow = {
+            .imageView = spot_shadow_pages_.front().view,
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
         const VkDescriptorImageInfo shadow_sampler = {
@@ -5575,7 +5575,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                  .dstBinding = 0,
                  .descriptorCount = 1,
                  .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                 .pImageInfo = &neutral_shadow},
+                 .pImageInfo = &sun_shadow},
                 {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                  .dstSet = new_sun_light_descriptor_sets[index],
                  .dstBinding = 3,
