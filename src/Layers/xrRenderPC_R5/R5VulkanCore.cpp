@@ -2619,6 +2619,8 @@ bool VulkanCore::create_spot_shadow_resources()
     VkShaderModule vertex_shader = VK_NULL_HANDLE;
     VkShaderModule static_vertex_shader = VK_NULL_HANDLE;
     VkShaderModule fragment_shader = VK_NULL_HANDLE;
+    VkShaderModule static_aref_vertex_shader = VK_NULL_HANDLE;
+    VkShaderModule static_aref_fragment_shader = VK_NULL_HANDLE;
     if (!create_shader_module("shadow_direct_model",
             R5ShaderStage::Vertex, nullptr, 0,
             "vkCreateShaderModule(R4 local shadow vertex)",
@@ -2630,7 +2632,15 @@ bool VulkanCore::create_spot_shadow_resources()
         !create_shader_module("dumb", R5ShaderStage::Fragment,
             nullptr, 0,
             "vkCreateShaderModule(R4 local shadow fragment)",
-            fragment_shader))
+            fragment_shader) ||
+        !create_shader_module("shadow_direct_base_aref",
+            R5ShaderStage::Vertex, nullptr, 0,
+            "vkCreateShaderModule(R4 alpha-tested static local shadow vertex)",
+            static_aref_vertex_shader) ||
+        !create_shader_module("shadow_direct_base_aref",
+            R5ShaderStage::Fragment, nullptr, 0,
+            "vkCreateShaderModule(R4 alpha-tested static local shadow fragment)",
+            static_aref_fragment_shader))
     {
         if (vertex_shader != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, vertex_shader, nullptr);
@@ -2639,6 +2649,12 @@ bool VulkanCore::create_spot_shadow_resources()
                 device_, static_vertex_shader, nullptr);
         if (fragment_shader != VK_NULL_HANDLE)
             vkDestroyShaderModule(device_, fragment_shader, nullptr);
+        if (static_aref_vertex_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(
+                device_, static_aref_vertex_shader, nullptr);
+        if (static_aref_fragment_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(
+                device_, static_aref_fragment_shader, nullptr);
         return false;
     }
     std::array<VkPipelineShaderStageCreateInfo, 2> shader_stages = {{
@@ -2781,13 +2797,48 @@ bool VulkanCore::create_spot_shadow_resources()
             &static_pipeline_info, nullptr,
             &spot_shadow_static_pipeline_) :
         pipeline_result;
+    shader_stages[0].module = static_aref_vertex_shader;
+    shader_stages[1].module = static_aref_fragment_shader;
+    const std::array<VkVertexInputAttributeDescription, 4>
+        static_aref_vertex_attributes = {{
+            {1, 0, VK_FORMAT_R8G8B8A8_UNORM, 16},
+            {2, 0, VK_FORMAT_R8G8B8A8_UNORM, 20},
+            {3, 0, VK_FORMAT_R16G16_SINT, 24},
+            {4, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+        }};
+    VkPipelineVertexInputStateCreateInfo static_aref_vertex_input =
+        static_vertex_input;
+    static_aref_vertex_input.vertexAttributeDescriptionCount =
+        static_cast<std::uint32_t>(
+            static_aref_vertex_attributes.size());
+    static_aref_vertex_input.pVertexAttributeDescriptions =
+        static_aref_vertex_attributes.data();
+    VkGraphicsPipelineCreateInfo static_aref_pipeline_info =
+        static_pipeline_info;
+    static_aref_pipeline_info.pStages = shader_stages.data();
+    static_aref_pipeline_info.pVertexInputState =
+        &static_aref_vertex_input;
+    static_aref_pipeline_info.layout =
+        deferred_static_pipeline_layout_;
+    const VkResult static_aref_pipeline_result =
+        static_pipeline_result == VK_SUCCESS ?
+        vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            &static_aref_pipeline_info, nullptr,
+            &spot_shadow_static_aref_pipeline_) :
+        static_pipeline_result;
+    vkDestroyShaderModule(
+        device_, static_aref_fragment_shader, nullptr);
+    vkDestroyShaderModule(
+        device_, static_aref_vertex_shader, nullptr);
     vkDestroyShaderModule(device_, fragment_shader, nullptr);
     vkDestroyShaderModule(device_, static_vertex_shader, nullptr);
     vkDestroyShaderModule(device_, vertex_shader, nullptr);
     if (!check(pipeline_result,
             "vkCreateGraphicsPipelines(R4 model local shadow)") ||
         !check(static_pipeline_result,
-            "vkCreateGraphicsPipelines(R4 static local shadow)"))
+            "vkCreateGraphicsPipelines(R4 static local shadow)") ||
+        !check(static_aref_pipeline_result,
+            "vkCreateGraphicsPipelines(R4 alpha-tested static local shadow)"))
     {
         return false;
     }
@@ -7255,10 +7306,12 @@ bool VulkanCore::render_spot_shadow(
         spot_shadow_fences_[frame_index_] == VK_NULL_HANDLE ||
         spot_shadow_pipeline_ == VK_NULL_HANDLE ||
         spot_shadow_static_pipeline_ == VK_NULL_HANDLE ||
+        spot_shadow_static_aref_pipeline_ == VK_NULL_HANDLE ||
         deferred_transform_mapped_ == nullptr)
     {
         return false;
     }
+    std::size_t alpha_tested_static_casters = 0;
     for (std::size_t index = 0; index < pass.light_count; ++index)
     {
         const SpotShadowLightDraw& light = pass.lights[index];
@@ -7280,6 +7333,28 @@ bool VulkanCore::render_spot_shadow(
         {
             return false;
         }
+        for (std::size_t caster_index = light.static_caster_first;
+             caster_index < light.static_caster_first +
+                 light.static_caster_count; ++caster_index)
+        {
+            const ShadowStaticDraw& caster =
+                pass.static_casters[caster_index];
+            if (!valid_handle_value(caster.material) ||
+                caster.material.owner != resource_owner_ ||
+                caster.material.slot >=
+                    sampled_opaque_materials_.size())
+            {
+                return false;
+            }
+            const SampledOpaqueMaterialResource& material =
+                sampled_opaque_materials_[caster.material.slot];
+            if (material.occupied &&
+                material.generation == caster.material.generation &&
+                material.recipe == R4MaterialRecipe::AlphaTest)
+            {
+                ++alpha_tested_static_casters;
+            }
+        }
     }
     if (!ensure_spot_shadow_pages(pass.page_count) ||
         spot_shadow_pages_.size() < pass.page_count ||
@@ -7287,6 +7362,12 @@ bool VulkanCore::render_spot_shadow(
             spot_shadow_pages_.size() * images_.size())
     {
         return false;
+    }
+    if (!spot_shadow_query_reported_)
+    {
+        emit(DiagnosticSeverity::Info, "local shadow", VK_SUCCESS,
+            "R4 shadow atlas scheduled %zu alpha-tested static caster draws",
+            alpha_tested_static_casters);
     }
 
     VkFence& fence = spot_shadow_fences_[frame_index_];
@@ -7437,6 +7518,9 @@ bool VulkanCore::render_spot_shadow(
         if (!valid_handle_value(caster.mesh) ||
             caster.mesh.owner != resource_owner_ ||
             caster.mesh.slot >= meshes_.size() ||
+            !valid_handle_value(caster.material) ||
+            caster.material.owner != resource_owner_ ||
+            caster.material.slot >= sampled_opaque_materials_.size() ||
             !validate_geometry_slice(caster.mesh, caster.slice) ||
             deferred_transform_counts_[frame_index_] >=
                 DeferredTransformsPerFrame)
@@ -7452,6 +7536,20 @@ bool VulkanCore::render_spot_shadow(
         {
             return false;
         }
+        const SampledOpaqueMaterialResource& material =
+            sampled_opaque_materials_[caster.material.slot];
+        if (!material.occupied ||
+            material.generation != caster.material.generation ||
+            material.retain_count == 0 ||
+            material.deferred_descriptor_set == VK_NULL_HANDLE ||
+            (material.recipe != R4MaterialRecipe::Opaque &&
+                material.recipe != R4MaterialRecipe::AlphaTest &&
+                material.recipe != R4MaterialRecipe::Terrain))
+        {
+            return false;
+        }
+        const bool alpha_test =
+            material.recipe == R4MaterialRecipe::AlphaTest;
         VkIndexType index_type = VK_INDEX_TYPE_MAX_ENUM;
         if (mesh.index_format == IndexFormat::Uint16)
             index_type = VK_INDEX_TYPE_UINT16;
@@ -7474,14 +7572,38 @@ bool VulkanCore::render_spot_shadow(
             static_cast<std::byte*>(deferred_transform_mapped_) +
                 transform_offset,
             &caster.transforms, sizeof(caster.transforms));
-        const std::array<std::uint32_t, 2> offsets = {{
-            0, static_cast<std::uint32_t>(transform_offset)}};
-        vkCmdBindDescriptorSets(command,
-            VK_PIPELINE_BIND_POINT_GRAPHICS,
-            emissive_pipeline_layout_, 0, 1,
-            &emissive_descriptor_sets_[image_index_],
-            static_cast<std::uint32_t>(offsets.size()),
-            offsets.data());
+        if (alpha_test)
+        {
+            const std::array<std::uint32_t, 3> offsets = {{
+                static_cast<std::uint32_t>(transform_offset),
+                static_cast<std::uint32_t>(
+                    tree_static_globals_stride_ * frame_index_),
+                0,
+            }};
+            vkCmdBindPipeline(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                spot_shadow_static_aref_pipeline_);
+            vkCmdBindDescriptorSets(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                deferred_static_pipeline_layout_, 0, 1,
+                &material.deferred_descriptor_set,
+                static_cast<std::uint32_t>(offsets.size()),
+                offsets.data());
+        }
+        else
+        {
+            const std::array<std::uint32_t, 2> offsets = {{
+                0, static_cast<std::uint32_t>(transform_offset)}};
+            vkCmdBindPipeline(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                spot_shadow_static_pipeline_);
+            vkCmdBindDescriptorSets(command,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                emissive_pipeline_layout_, 0, 1,
+                &emissive_descriptor_sets_[image_index_],
+                static_cast<std::uint32_t>(offsets.size()),
+                offsets.data());
+        }
         constexpr VkDeviceSize vertex_offset = 0;
         vkCmdBindVertexBuffers(command, 0, 1,
             &mesh.vertex_buffer, &vertex_offset);
@@ -7594,9 +7716,6 @@ bool VulkanCore::render_spot_shadow(
                     return false;
                 }
             }
-            vkCmdBindPipeline(command,
-                VK_PIPELINE_BIND_POINT_GRAPHICS,
-                spot_shadow_static_pipeline_);
             for (std::size_t caster_index =
                     light.static_caster_first;
                  caster_index < light.static_caster_first +
@@ -10453,6 +10572,10 @@ void VulkanCore::shutdown() noexcept
             vkDestroyPipeline(
                 device_, spot_shadow_static_pipeline_, nullptr);
         spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
+        if (spot_shadow_static_aref_pipeline_ != VK_NULL_HANDLE)
+            vkDestroyPipeline(
+                device_, spot_shadow_static_aref_pipeline_, nullptr);
+        spot_shadow_static_aref_pipeline_ = VK_NULL_HANDLE;
         for (SpotShadowPageResource& page : spot_shadow_pages_)
         {
             if (page.query_pool != VK_NULL_HANDLE)

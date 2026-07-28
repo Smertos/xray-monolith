@@ -695,6 +695,7 @@ struct ShadowModelDraw
 struct ShadowStaticDraw
 {
     MeshHandle mesh;
+    SampledOpaqueMaterialHandle material;
     GeometrySlice slice;
     DeferredStaticTransformBlock transforms;
 };

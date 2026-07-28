@@ -413,6 +413,7 @@ private:
     std::vector<SpotShadowPageResource> spot_shadow_pages_;
     VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
     VkPipeline spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline spot_shadow_static_aref_pipeline_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, FramesInFlight>
         spot_shadow_command_buffers_ = {};
     std::array<VkFence, FramesInFlight> spot_shadow_fences_ = {};

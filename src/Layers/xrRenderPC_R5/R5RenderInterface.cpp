@@ -5325,6 +5325,7 @@ void R5RenderInterface::Render()
                 }
                 m_impl->spot_shadow_static_casters.push_back({
                     submission.deferred_mesh,
+                    submission.material,
                     submission.deferred_slice,
                     deferred_static_transforms(submission.model,
                         light_view, light_projection),
