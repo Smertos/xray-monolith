@@ -271,6 +271,8 @@ using xray::render::r5::DynamicLightBlock;
 using xray::render::r5::LightVolumeGlobalsBlock;
 using xray::render::r5::SpotLightGlobalsBlock;
 using xray::render::r5::SunLightGlobalsBlock;
+using xray::render::r5::CombineDraw;
+using xray::render::r5::CombineGlobalsBlock;
 using xray::render::r5::complete_layout_equal;
 using xray::render::r5::texture_format_srgb;
 using xray::render::r5::valid;
@@ -742,9 +744,11 @@ xray::render::r5::DeferredStaticTransformBlock deferred_static_transforms(
 }
 
 xray::render::r5::FrameEnvironment frame_environment(
-    const CEnvDescriptorMixer* source) noexcept
+    const CEnvironment* environment) noexcept
 {
     xray::render::r5::FrameEnvironment result;
+    const CEnvDescriptorMixer* source =
+        environment ? environment->CurrentEnv : nullptr;
     if (!source)
         return result;
     std::copy_n(&source->sun_dir.x, 3, result.sun_direction);
@@ -766,11 +770,16 @@ xray::render::r5::FrameEnvironment frame_environment(
     result.volumetric_distance_factor =
         source->volumetric_distance_factor;
     const LPCSTR sky_texture = source->sky_texture_name.c_str();
-    const LPCSTR environment_texture =
-        source->sky_texture_env_name.c_str();
     result.sky_texture = sky_texture ? sky_texture : "";
-    result.environment_texture =
-        environment_texture ? environment_texture : "";
+    for (std::size_t index = 0; index != 2; ++index)
+    {
+        const CEnvDescriptor* descriptor =
+            environment ? environment->Current[index] : nullptr;
+        const LPCSTR texture = descriptor ?
+            descriptor->sky_texture_env_name.c_str() : nullptr;
+        result.environment_textures[index] = texture ? texture : "";
+    }
+    result.environment_weight = std::clamp(source->weight, 0.f, 1.f);
     return result;
 }
 
@@ -793,7 +802,25 @@ R4StaticGlobalsBlock tree_static_globals(
         to_vulkan_r4_mvp(identity, view, projection),
         result.view_projection);
     std::copy_n(environment.fog_color, 3, result.tail[3]);
-    std::copy_n(environment.ambient, 3, result.tail[4]);
+    result.tail[3][3] = environment.fog_density;
+    const float fog_range =
+        std::max(environment.fog_far - environment.fog_near, EPS_S);
+    const float inverse_fog_range = 1.f / fog_range;
+    result.tail[2][0] = -environment.fog_near * inverse_fog_range;
+    result.tail[2][1] = environment.fog_near;
+    result.tail[2][2] = environment.fog_far;
+    result.tail[2][3] = inverse_fog_range;
+    constexpr float minimum_ambient = .001f;
+    constexpr float r4_ambient_luminance_scale = 1.f;
+    const float ambient_scale = 2.f *
+        (r4_ambient_luminance_scale +
+            g_pGamePersistent->nv_shader_data.lum_factor);
+    for (std::size_t component = 0; component != 3; ++component)
+    {
+        result.tail[4][component] = std::max(
+            environment.ambient[component] * ambient_scale,
+            minimum_ambient);
+    }
     result.tail[4][3] = 1.f;
     std::copy_n(environment.sun_color, 3, result.tail[5]);
     std::copy_n(environment.sun_direction, 3, result.tail[6]);
@@ -826,6 +853,27 @@ R4StaticGlobalsBlock tree_static_globals(
     result.tail[11][0] = sun_direction.x;
     result.tail[11][1] = sun_direction.y;
     result.tail[11][2] = sun_direction.z;
+    return result;
+}
+
+CombineGlobalsBlock combine_globals(
+    const xray::render::r5::FrameEnvironment& environment) noexcept
+{
+    CombineGlobalsBlock result;
+    constexpr float r4_hemisphere_luminance_scale = 1.f;
+    for (std::size_t component = 0; component != 3; ++component)
+    {
+        result.environment_color[component] =
+            environment.hemi_color[component] *
+            (4.f * r4_hemisphere_luminance_scale);
+    }
+    result.environment_color[3] = environment.environment_weight;
+    constexpr float reference_fov = 67.5f;
+    const float fov_scale =
+        std::tan(deg2rad(reference_fov * .5f)) /
+        std::max(std::tan(deg2rad(Device.fFOV * .5f)), EPS_S);
+    result.ssao_noise_tile_factor = 2.f * fov_scale;
+    result.ssao_kernel_size = 150.f * fov_scale;
     return result;
 }
 
@@ -1176,18 +1224,22 @@ SunLightGlobalsBlock sun_light_globals(
     constexpr float cascade_bias = -20.f * .0000025f;
     const Fmatrix texel_adjust = {
         .5f, 0.f, 0.f, 0.f,
-        0.f, -.5f, 0.f, 0.f,
+        0.f, .5f, 0.f, 0.f,
         0.f, 0.f, 1.f, 0.f,
         .5f + texel_offset, .5f + texel_offset,
         cascade_bias, 1.f,
     };
     Fmatrix light_transform;
     light_transform.mul(light_projection, light_view);
+    // Shadow casters use the Vulkan-adjusted R4 clip transform. Apply the
+    // same adjustment to receiver coordinates before mapping them into the
+    // positive-height Vulkan shadow viewport.
+    for (u32 row = 0; row != 4; ++row)
+        light_transform.m[row][1] = -light_transform.m[row][1];
     Fmatrix adjusted;
     adjusted.mul(texel_adjust, light_transform);
     Fmatrix shadow;
     shadow.mul(adjusted, inverse_view);
-
     SunLightGlobalsBlock result;
     result.sunmask[0] = 1.f;
     result.sunmask[5] = 1.f;
@@ -1599,6 +1651,12 @@ struct R5RenderInterface::Impl
         std::size_t material_count = 0;
     };
 
+    struct EnvironmentTextureEntry
+    {
+        std::string canonical_name;
+        TextureHandle handle;
+    };
+
     struct MaterialEntry
     {
         std::shared_ptr<const SampledOpaqueMaterialRecord> record;
@@ -1975,6 +2033,78 @@ struct R5RenderInterface::Impl
         return destroy_released_meshes();
     }
 
+    TextureHandle environment_texture(
+        const std::string& identity) noexcept
+    {
+        std::string canonical_name;
+        if (!canonical_world_name(
+                identity.c_str(), canonical_name, true))
+        {
+            return {};
+        }
+        const auto cached = std::find_if(
+            environment_textures.begin(), environment_textures.end(),
+            [&canonical_name](const EnvironmentTextureEntry& entry) {
+                return entry.canonical_name == canonical_name;
+            });
+        if (cached != environment_textures.end())
+            return cached->handle;
+        try
+        {
+            environment_textures.push_back({canonical_name, {}});
+        }
+        catch (...)
+        {
+            return {};
+        }
+        EnvironmentTextureEntry& entry = environment_textures.back();
+        string_path resolved_path;
+        bool level_local = false;
+        if (!resolve_world_texture_path(
+                canonical_name, resolved_path, level_local))
+        {
+            Msg("! R5 environment cubemap unavailable: '%s'",
+                canonical_name.c_str());
+            return {};
+        }
+        std::vector<std::byte> bytes;
+        if (!read_world_texture_bytes(resolved_path, bytes))
+        {
+            Msg("! R5 environment cubemap read failed: '%s'",
+                canonical_name.c_str());
+            return {};
+        }
+        const xray::render::r5::DdsParseResult parsed =
+            xray::render::r5::parse_dds(
+                bytes.data(), bytes.size(), true);
+        if (!parsed || !parsed.info.cube ||
+            parsed.info.array_layers != 6)
+        {
+            Msg("! R5 environment cubemap invalid: '%s' failure=%s "
+                "layers=%u cube=%u",
+                canonical_name.c_str(),
+                xray::render::r5::dds_failure_string(parsed.failure),
+                parsed.info.array_layers, parsed.info.cube ? 1u : 0u);
+            return {};
+        }
+        entry.handle =
+            device.create_sampled_image(parsed.image_description());
+        SampledImageInfo uploaded;
+        if (!valid_handle_value(entry.handle) ||
+            !device.sampled_image_info(entry.handle, uploaded) ||
+            !uploaded.cube || uploaded.array_layers != 6)
+        {
+            Msg("! R5 environment cubemap upload failed: '%s'",
+                canonical_name.c_str());
+            return {};
+        }
+        Msg("* R5 environment cubemap: '%s' %ux%u mips=%u",
+            canonical_name.c_str(), uploaded.width, uploaded.height,
+            uploaded.mip_levels);
+        FlushLog();
+        return entry.handle;
+    }
+
     R5RenderDeviceRender& device;
     Fmatrix model;
     Fmatrix view;
@@ -2009,6 +2139,8 @@ struct R5RenderInterface::Impl
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
     std::vector<WorldTextureEntry> world_textures;
+    std::vector<EnvironmentTextureEntry> environment_textures;
+    std::array<TextureHandle, 2> frame_environment_textures = {};
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
     std::vector<LevelVertexBuffer> level_vertex_buffers;
@@ -2200,6 +2332,17 @@ void R5RenderInterface::destroy()
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
     level_Unload();
+    for (auto& entry : m_impl->environment_textures)
+    {
+        if (!valid_handle_value(entry.handle))
+            continue;
+        const bool destroyed =
+            m_impl->device.destroy_sampled_image(entry.handle);
+        R_ASSERT2(destroyed,
+            "R5 environment cubemap destruction failed");
+    }
+    m_impl->environment_textures.clear();
+    m_impl->frame_environment_textures = {};
     for (R5Light* light : m_impl->light_adapters)
     {
         if (light)
@@ -4756,8 +4899,10 @@ void R5RenderInterface::Calculate()
 
     m_impl->queued_view = m_impl->view;
     m_impl->queued_projection = m_impl->projection;
+    const CEnvironment* environment_state =
+        g_pGamePersistent ? &g_pGamePersistent->Environment() : nullptr;
     const CEnvDescriptorMixer* environment =
-        g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv : nullptr;
+        environment_state ? environment_state->CurrentEnv : nullptr;
     const float far_plane = environment && std::isfinite(environment->far_plane) &&
             environment->far_plane > R_VIEWPORT_NEAR ?
         environment->far_plane : 1000.f;
@@ -4781,11 +4926,19 @@ void R5RenderInterface::Calculate()
     full_transform.mul(m_impl->projection, m_impl->view);
     CFrustum world_frustum;
     world_frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-    m_impl->frame_environment = frame_environment(environment);
+    m_impl->frame_environment = frame_environment(environment_state);
     if (!xray::render::r5::valid_frame_environment(
             m_impl->frame_environment))
     {
         m_impl->frame_environment = {};
+    }
+    for (std::size_t index = 0; index !=
+            m_impl->frame_environment_textures.size(); ++index)
+    {
+        m_impl->frame_environment_textures[index] =
+            m_impl->environment_texture(
+                m_impl->frame_environment
+                    .environment_textures[index]);
     }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
@@ -5833,7 +5986,17 @@ void R5RenderInterface::Render()
         m_impl->light_accumulation_reported = true;
     }
     if (recorded)
-        recorded = m_impl->device.begin_forward_subpass();
+    {
+        const CombineDraw combine = {
+            light_static_globals,
+            combine_globals(m_impl->frame_environment),
+            {
+                m_impl->frame_environment_textures[0],
+                m_impl->frame_environment_textures[1],
+            },
+        };
+        recorded = m_impl->device.begin_forward_subpass(&combine);
+    }
     if (!recorded)
         Msg("! R5 world queue forward-subpass transition failed");
     for (RenderDomain domain : { RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud })

@@ -355,6 +355,17 @@ struct SunLightGlobalsBlock
     float shadow[16] = {};
 };
 
+// Reflected set=0, binding=42 ABI for combine_1_nomsaa's $Globals block.
+struct CombineGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float environment_color[4] = {};
+    float hemisphere_parameters[4] = {};
+    float ssao_noise_tile_factor = 0.f;
+    float ssao_kernel_size = 0.f;
+    float padding[2] = {};
+};
+
 struct DeferredStaticResourceBinding
 {
     static constexpr std::uint32_t DescriptorSet = 0;
@@ -409,6 +420,8 @@ static_assert(sizeof(SpotLightGlobalsBlock) == 304,
     "R5 spot-light globals must match accum_spot's reflected ABI");
 static_assert(sizeof(SunLightGlobalsBlock) == 272,
     "R5 sun-light globals must match accum_sun_near's reflected ABI");
+static_assert(sizeof(CombineGlobalsBlock) == 208,
+    "R5 combine globals must match combine_1_nomsaa's reflected ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -585,6 +598,13 @@ struct TextureHandle
     std::uint64_t owner = 0;
     std::uint32_t slot = InvalidSlot;
     std::uint32_t generation = 0;
+};
+
+struct CombineDraw
+{
+    R4StaticGlobalsBlock static_globals;
+    CombineGlobalsBlock globals;
+    TextureHandle environment[2];
 };
 
 constexpr std::size_t R4TerrainTextureCount = 9;

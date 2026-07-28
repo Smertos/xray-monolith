@@ -52,9 +52,16 @@ int main()
     environment.fog_distance = 300.f;
     environment.far_plane = 350.f;
     environment.sky_texture = "sky/sky_13_cube";
-    environment.environment_texture = "sky/sky_13_cube#small";
+    environment.environment_textures[0] =
+        "sky/sky_13_cube#small";
+    environment.environment_textures[1] =
+        "sky/sky_14_cube#small";
+    environment.environment_weight = 0.25f;
     assert(valid_frame_environment(environment));
 
+    environment.environment_weight = 1.25f;
+    assert(!valid_frame_environment(environment));
+    environment.environment_weight = 0.25f;
     environment.fog_far = 5.f;
     assert(!valid_frame_environment(environment));
     environment.fog_far = 300.f;

@@ -35,6 +35,9 @@ bool valid_frame_environment(const FrameEnvironment& environment) noexcept
         std::isfinite(environment.wind_velocity) &&
         std::isfinite(environment.wind_direction) &&
         std::isfinite(environment.volumetric_intensity_factor) &&
-        std::isfinite(environment.volumetric_distance_factor);
+        std::isfinite(environment.volumetric_distance_factor) &&
+        std::isfinite(environment.environment_weight) &&
+        environment.environment_weight >= 0.f &&
+        environment.environment_weight <= 1.f;
 }
 } // namespace xray::render::r5

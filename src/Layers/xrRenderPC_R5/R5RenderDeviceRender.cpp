@@ -674,9 +674,11 @@ bool R5RenderDeviceRender::record_emissive(
         m_impl->core->record_emissive(draw);
 }
 
-bool R5RenderDeviceRender::begin_forward_subpass() noexcept
+bool R5RenderDeviceRender::begin_forward_subpass(
+    const xray::render::r5::CombineDraw* combine) noexcept
 {
-    return m_impl->recording && m_impl->core && m_impl->core->begin_forward_subpass();
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->begin_forward_subpass(combine);
 }
 
 bool R5RenderDeviceRender::restore_world_depth_range() noexcept

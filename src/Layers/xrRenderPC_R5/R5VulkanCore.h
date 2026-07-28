@@ -176,7 +176,7 @@ public:
     bool record_spot_light(const SpotLightDraw& draw) noexcept;
     bool record_sun_light(const SunLightDraw& draw) noexcept;
     bool record_emissive(const EmissiveDraw& draw) noexcept;
-    bool begin_forward_subpass() noexcept;
+    bool begin_forward_subpass(const CombineDraw* combine = nullptr) noexcept;
     bool restore_world_depth_range() noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     bool destroy_sampled_image(TextureHandle texture) noexcept;
@@ -299,6 +299,7 @@ private:
     bool create_descriptor_resources();
     bool create_material_lut();
     bool create_neutral_light_texture();
+    bool create_neutral_environment_texture();
     bool create_spot_shadow_resources();
     bool ensure_spot_shadow_pages(std::uint32_t page_count);
     bool allocate_spot_shadow_page_descriptors(
@@ -391,6 +392,11 @@ private:
     VkDeviceMemory ui_constants_memory_ = VK_NULL_HANDLE;
     void* ui_constants_mapped_ = nullptr;
     VkMemoryPropertyFlags ui_constants_memory_properties_ = 0;
+    VkBuffer combine_globals_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory combine_globals_memory_ = VK_NULL_HANDLE;
+    void* combine_globals_mapped_ = nullptr;
+    VkDeviceSize combine_globals_stride_ = 0;
+    VkMemoryPropertyFlags combine_globals_memory_properties_ = 0;
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
@@ -407,6 +413,9 @@ private:
     VkImage neutral_light_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
+    VkImage neutral_environment_image_ = VK_NULL_HANDLE;
+    VkDeviceMemory neutral_environment_memory_ = VK_NULL_HANDLE;
+    VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
     VkImage neutral_shadow_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_shadow_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;

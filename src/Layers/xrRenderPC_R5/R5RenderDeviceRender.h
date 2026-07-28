@@ -24,6 +24,7 @@ struct SpotLightDraw;
 struct SpotShadowPass;
 struct SunLightDraw;
 struct EmissiveDraw;
+struct CombineDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct MainPassCompatibility;
@@ -127,7 +128,8 @@ public:
         const xray::render::r5::SunLightDraw& draw) noexcept;
     bool record_emissive(
         const xray::render::r5::EmissiveDraw& draw) noexcept;
-    bool begin_forward_subpass() noexcept;
+    bool begin_forward_subpass(
+        const xray::render::r5::CombineDraw* combine = nullptr) noexcept;
     bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;
     bool recording_active() const noexcept;

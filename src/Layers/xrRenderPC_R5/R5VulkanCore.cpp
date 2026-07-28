@@ -1267,19 +1267,74 @@ bool VulkanCore::create_descriptor_resources()
              "vkCreateDescriptorSetLayout(deferred static)"))
     return false;
 
-  const std::array<VkDescriptorSetLayoutBinding, 3> surface_copy_bindings = {{
+  const std::array<VkDescriptorSetLayoutBinding, 14> surface_copy_bindings = {{
       {.binding = 2,
-       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
        .descriptorCount = 1,
-       .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
        .pImmutableSamplers = nullptr},
       {.binding = 3,
        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
        .descriptorCount = 1,
        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
        .pImmutableSamplers = nullptr},
-      {.binding = 8,
+      {.binding = 4,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 24,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 25,
        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 27,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 28,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 30,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 33,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 42,
+       .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 43,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 44,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 46,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+       .descriptorCount = 1,
+       .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+       .pImmutableSamplers = nullptr},
+      {.binding = 47,
+       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
        .descriptorCount = 1,
        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
        .pImmutableSamplers = nullptr},
@@ -1289,7 +1344,7 @@ bool VulkanCore::create_descriptor_resources()
   layout_info.pBindings = surface_copy_bindings.data();
   if (!check(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr,
                                          &surface_copy_layout_),
-             "vkCreateDescriptorSetLayout(R4 surface copy)"))
+             "vkCreateDescriptorSetLayout(R4 combine)"))
     return false;
 
   const std::array<VkDescriptorSetLayoutBinding, 9> point_light_bindings = {{
@@ -1684,10 +1739,13 @@ bool VulkanCore::create_descriptor_resources()
       align_up(sizeof(TreeConstantsBlock), alignment);
   dynamic_light_stride_ =
       align_up(sizeof(DynamicLightBlock), alignment);
+  combine_globals_stride_ =
+      align_up(sizeof(CombineGlobalsBlock), alignment);
   if (tree_static_globals_stride_ ==
           std::numeric_limits<VkDeviceSize>::max() ||
       tree_constants_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       dynamic_light_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
+      combine_globals_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
       !create_mapped_uniform_buffer(
           tree_static_globals_stride_ *
               (FramesInFlight +
@@ -1704,7 +1762,12 @@ bool VulkanCore::create_descriptor_resources()
           dynamic_light_stride_ * LightConstantsPerFrame * FramesInFlight,
           "create R4 dynamic-light constants", dynamic_light_buffer_,
           dynamic_light_memory_, dynamic_light_mapped_,
-          dynamic_light_memory_properties_))
+          dynamic_light_memory_properties_) ||
+      !create_mapped_uniform_buffer(
+          combine_globals_stride_ * FramesInFlight,
+          "create R4 combine globals", combine_globals_buffer_,
+          combine_globals_memory_, combine_globals_mapped_,
+          combine_globals_memory_properties_))
     return false;
 
   buffer_info.size = R4StaticGlobalsSize;
@@ -1732,7 +1795,8 @@ bool VulkanCore::create_descriptor_resources()
   {
     return false;
   }
-  return create_material_lut() && create_neutral_light_texture();
+  return create_material_lut() && create_neutral_light_texture() &&
+      create_neutral_environment_texture();
 }
 
 bool VulkanCore::create_material_lut()
@@ -1800,7 +1864,6 @@ bool VulkanCore::create_material_lut()
             }
         }
     }
-
     VkBuffer staging = VK_NULL_HANDLE;
     VkDeviceMemory staging_memory = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
@@ -2254,6 +2317,143 @@ bool VulkanCore::create_neutral_light_texture()
     return true;
 }
 
+bool VulkanCore::create_neutral_environment_texture()
+{
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    const auto cleanup = [&]() noexcept {
+        if (command != VK_NULL_HANDLE)
+            vkFreeCommandBuffers(device_, command_pool_, 1, &command);
+        if (view != VK_NULL_HANDLE)
+            vkDestroyImageView(device_, view, nullptr);
+        if (image != VK_NULL_HANDLE)
+            vkDestroyImage(device_, image, nullptr);
+        if (memory != VK_NULL_HANDLE)
+            vkFreeMemory(device_, memory, nullptr);
+    };
+    const VkImageCreateInfo image_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8G8B8A8_UNORM,
+        .extent = {.width = 1, .height = 1, .depth = 1},
+        .mipLevels = 1,
+        .arrayLayers = 6,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+            VK_IMAGE_USAGE_SAMPLED_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if (!check(vkCreateImage(device_, &image_info, nullptr, &image),
+            "vkCreateImage(R4 neutral environment)"))
+        return false;
+    VkMemoryRequirements requirements = {};
+    vkGetImageMemoryRequirements(device_, image, &requirements);
+    std::uint32_t memory_type = 0;
+    VkMemoryPropertyFlags memory_flags = 0;
+    if (!find_memory_type(requirements.memoryTypeBits,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
+    {
+        cleanup();
+        return false;
+    }
+    const VkMemoryAllocateInfo allocation = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = requirements.size,
+        .memoryTypeIndex = memory_type,
+    };
+    if (!check(vkAllocateMemory(device_, &allocation, nullptr, &memory),
+            "vkAllocateMemory(R4 neutral environment)") ||
+        !check(vkBindImageMemory(device_, image, memory, 0),
+            "vkBindImageMemory(R4 neutral environment)"))
+    {
+        cleanup();
+        return false;
+    }
+    const VkCommandBufferAllocateInfo command_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = command_pool_,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1,
+    };
+    const VkCommandBufferBeginInfo begin_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    if (!check(vkAllocateCommandBuffers(
+            device_, &command_info, &command),
+            "vkAllocateCommandBuffers(R4 neutral environment)") ||
+        !check(vkBeginCommandBuffer(command, &begin_info),
+            "vkBeginCommandBuffer(R4 neutral environment)"))
+    {
+        cleanup();
+        return false;
+    }
+    VkImageMemoryBarrier barrier = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = image,
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = 1,
+            .layerCount = 6,
+        },
+    };
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1,
+        &barrier);
+    const VkClearColorValue neutral = {
+        .float32 = {1.f, 1.f, 1.f, 1.f},
+    };
+    vkCmdClearColorImage(command, image,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &neutral, 1,
+        &barrier.subresourceRange);
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+        1, &barrier);
+    if (!immediate_submit(command))
+    {
+        cleanup();
+        return false;
+    }
+    vkFreeCommandBuffers(device_, command_pool_, 1, &command);
+    command = VK_NULL_HANDLE;
+    const VkImageViewCreateInfo view_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = image,
+        .viewType = VK_IMAGE_VIEW_TYPE_CUBE,
+        .format = VK_FORMAT_R8G8B8A8_UNORM,
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = 1,
+            .layerCount = 6,
+        },
+    };
+    if (!check(vkCreateImageView(device_, &view_info, nullptr, &view),
+            "vkCreateImageView(R4 neutral environment)"))
+    {
+        cleanup();
+        return false;
+    }
+    neutral_environment_image_ = image;
+    neutral_environment_memory_ = memory;
+    neutral_environment_view_ = view;
+    return true;
+}
+
 bool VulkanCore::create_pipeline_layout()
 {
   VkPushConstantRange push_constant = {
@@ -2288,7 +2488,7 @@ bool VulkanCore::create_pipeline_layout()
   create_info.pSetLayouts = &surface_copy_layout_;
   if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
                                     &surface_copy_pipeline_layout_),
-             "vkCreatePipelineLayout(R4 surface copy)"))
+             "vkCreatePipelineLayout(R4 combine)"))
     return false;
   create_info.pSetLayouts = &point_light_layout_;
   if (!check(vkCreatePipelineLayout(device_, &create_info, nullptr,
@@ -3953,9 +4153,6 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         const VkAttachmentReference depth_reference = {
             .attachment = 3,
             .layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
-        const VkAttachmentReference albedo_input_reference = {
-            .attachment = 2,
-            .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkAttachmentReference light_accumulator_reference = {
             .attachment = 4,
             .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
@@ -3964,6 +4161,15 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 {.attachment = 1,
                  .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                 {.attachment = 2,
+                 .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+            }};
+        const std::array<VkAttachmentReference, 3>
+            combine_input_references = {{
+                {.attachment = 1,
+                 .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                {.attachment = 2,
+                 .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                {.attachment = 4,
                  .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             }};
         std::array<VkSubpassDescription, 3> subpasses = {};
@@ -3981,8 +4187,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         subpasses[2].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpasses[2].colorAttachmentCount = 1;
         subpasses[2].pColorAttachments = &main_color_reference;
-        subpasses[2].inputAttachmentCount = 1;
-        subpasses[2].pInputAttachments = &albedo_input_reference;
+        subpasses[2].inputAttachmentCount =
+            static_cast<std::uint32_t>(combine_input_references.size());
+        subpasses[2].pInputAttachments = combine_input_references.data();
         subpasses[2].pDepthStencilAttachment = &depth_reference;
         std::array<VkSubpassDependency, 4> dependencies = {};
         dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -4558,13 +4765,13 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
 
         VkShaderModule surface_copy_vertex_shader = VK_NULL_HANDLE;
         VkShaderModule surface_copy_fragment_shader = VK_NULL_HANDLE;
-        if (!create_shader_module("stub_notransform_t",
+        if (!create_shader_module("combine_1",
                 R5ShaderStage::Vertex, nullptr, 0,
-                "vkCreateShaderModule(R4 surface copy vertex)",
+                "vkCreateShaderModule(R4 combine vertex)",
                 surface_copy_vertex_shader) ||
-            !create_shader_module("copy_nomsaa",
+            !create_shader_module("combine_1_nomsaa",
                 R5ShaderStage::Fragment, nullptr, 0,
-                "vkCreateShaderModule(R4 surface copy fragment)",
+                "vkCreateShaderModule(R4 combine fragment)",
                 surface_copy_fragment_shader))
         {
             if (surface_copy_vertex_shader != VK_NULL_HANDLE)
@@ -4578,6 +4785,21 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
         shader_stages[0].module = surface_copy_vertex_shader;
         shader_stages[1].module = surface_copy_fragment_shader;
+        const std::array<VkVertexInputAttributeDescription, 2>
+            combine_attributes = {{
+                {.location = 0,
+                 .binding = 0,
+                 .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+                 .offset = 0},
+                {.location = 1,
+                 .binding = 0,
+                 .format = VK_FORMAT_R32G32_SFLOAT,
+                 .offset = 20},
+            }};
+        vertex_input.vertexAttributeDescriptionCount =
+            static_cast<std::uint32_t>(combine_attributes.size());
+        vertex_input.pVertexAttributeDescriptions =
+            combine_attributes.data();
         input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         blend_attachment.blendEnable = VK_FALSE;
         pipeline_info.layout = surface_copy_pipeline_layout_;
@@ -4591,7 +4813,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         if (result != VK_SUCCESS)
         {
             clean_new_swapchain();
-            check(result, "vkCreateGraphicsPipelines(R4 surface copy)");
+            check(result, "vkCreateGraphicsPipelines(R4 combine)");
             return Status::Fatal;
         }
 
@@ -5009,21 +5231,24 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             check(result, "vkCreateGraphicsPipelines(R4 emissive)");
             return Status::Fatal;
         }
+        constexpr float jitter_extent = 64.f;
+        const float jitter_scale_x =
+            static_cast<float>(extent.width) / jitter_extent;
+        const float jitter_scale_y =
+            static_cast<float>(extent.height) / jitter_extent;
         const std::array<VertexTL, 4> surface_copy_vertices = {{
-            {{-0.5f, static_cast<float>(extent.height) - 0.5f, 0.0f, 1.0f},
-             0xffffffffu, {0.0f, 1.0f}},
-            {{-0.5f, -0.5f, 0.0f, 1.0f},
-             0xffffffffu, {0.0f, 0.0f}},
-            {{static_cast<float>(extent.width) - 0.5f,
-                 static_cast<float>(extent.height) - 0.5f, 0.0f, 1.0f},
-             0xffffffffu, {1.0f, 1.0f}},
-            {{static_cast<float>(extent.width) - 0.5f, -0.5f, 0.0f, 1.0f},
-             0xffffffffu, {1.0f, 0.0f}},
+            {{-1.f, -1.f, 0.f, 1.f}, 0xffffffffu,
+             {0.f, jitter_scale_y}},
+            {{-1.f, 1.f, 0.f, 0.f}, 0xffffffffu, {0.f, 0.f}},
+            {{1.f, -1.f, 1.f, 1.f}, 0xffffffffu,
+             {jitter_scale_x, jitter_scale_y}},
+            {{1.f, 1.f, 1.f, 0.f}, 0xffffffffu,
+             {jitter_scale_x, 0.f}},
         }};
         if (!create_uploaded_buffer(surface_copy_vertices.data(),
                 sizeof(surface_copy_vertices),
                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                "R4 surface copy quad", new_surface_copy_vertex_buffer,
+                "R4 combine quad", new_surface_copy_vertex_buffer,
                 new_surface_copy_vertex_memory))
         {
             clean_new_swapchain();
@@ -5059,46 +5284,145 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         if (!check(vkAllocateDescriptorSets(device_,
                 &surface_copy_descriptor_info,
                 new_surface_copy_descriptor_sets.data()),
-                "vkAllocateDescriptorSets(R4 surface copy)"))
+                "vkAllocateDescriptorSets(R4 combine)"))
         {
             new_surface_copy_descriptor_sets.clear();
             clean_new_swapchain();
             return Status::Fatal;
         }
         const VkDescriptorBufferInfo surface_copy_constants = {
-            .buffer = ui_constants_buffer_,
+            .buffer = tree_static_globals_buffer_,
             .offset = 0,
-            .range = R4StaticGlobalsSize,
+            .range = sizeof(R4StaticGlobalsBlock),
         };
-        const VkDescriptorImageInfo surface_copy_sampler = {
+        const VkDescriptorBufferInfo combine_globals = {
+            .buffer = combine_globals_buffer_,
+            .offset = 0,
+            .range = sizeof(CombineGlobalsBlock),
+        };
+        const VkDescriptorImageInfo combine_nofilter_sampler = {
             .sampler = point_clamp_sampler_,
+        };
+        const VkDescriptorImageInfo combine_rtlinear_sampler = {
+            .sampler = clamp_sampler_,
+        };
+        const VkDescriptorImageInfo combine_material_sampler = {
+            .sampler = clamp_sampler_,
+        };
+        const VkDescriptorImageInfo combine_material_lut = {
+            .imageView = material_lut_view_,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        };
+        const VkDescriptorImageInfo neutral_2d = {
+            .imageView = neutral_light_view_,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        };
+        const VkDescriptorImageInfo neutral_environment = {
+            .imageView = neutral_environment_view_,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
         for (std::size_t index = 0;
              index < new_surface_copy_descriptor_sets.size(); ++index)
         {
-            const VkDescriptorImageInfo surface_copy_image = {
+            const VkDescriptorImageInfo position = {
+                .imageView = new_gbuffer_position_views[index],
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+            const VkDescriptorImageInfo albedo = {
                 .imageView = new_gbuffer_albedo_views[index],
                 .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             };
-            const std::array<VkWriteDescriptorSet, 3> writes = {{
+            const VkDescriptorImageInfo accumulator = {
+                .imageView = new_light_accumulator_views[index],
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+            const std::array<VkWriteDescriptorSet, 14> writes = {{
                 {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                  .dstSet = new_surface_copy_descriptor_sets[index],
                  .dstBinding = 2,
                  .descriptorCount = 1,
-                 .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 .descriptorType =
+                     VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
                  .pBufferInfo = &surface_copy_constants},
                 {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                  .dstSet = new_surface_copy_descriptor_sets[index],
                  .dstBinding = 3,
                  .descriptorCount = 1,
                  .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
-                 .pImageInfo = &surface_copy_sampler},
+                 .pImageInfo = &combine_nofilter_sampler},
                 {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                  .dstSet = new_surface_copy_descriptor_sets[index],
-                 .dstBinding = 8,
+                 .dstBinding = 4,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                 .pImageInfo = &combine_rtlinear_sampler},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 24,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                 .pImageInfo = &combine_material_sampler},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 25,
                  .descriptorCount = 1,
                  .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                 .pImageInfo = &surface_copy_image},
+                 .pImageInfo = &position},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 27,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &albedo},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 28,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &accumulator},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 30,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &combine_material_lut},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 33,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &neutral_2d},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 42,
+                 .descriptorCount = 1,
+                 .descriptorType =
+                     VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                 .pBufferInfo = &combine_globals},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 43,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &neutral_environment},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 44,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &neutral_environment},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 46,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                 .pImageInfo = &neutral_2d},
+                {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                 .dstSet = new_surface_copy_descriptor_sets[index],
+                 .dstBinding = 47,
+                 .descriptorCount = 1,
+                 .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                 .pImageInfo = &combine_nofilter_sampler},
             }};
             vkUpdateDescriptorSets(device_,
                 static_cast<std::uint32_t>(writes.size()), writes.data(),
@@ -8801,22 +9125,122 @@ bool VulkanCore::record_sun_light(const SunLightDraw& draw) noexcept
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
-bool VulkanCore::begin_forward_subpass() noexcept
+bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
 {
     if (!frame_acquired_ || !lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         image_index_ >= surface_copy_descriptor_sets_.size() ||
         surface_copy_pipeline_ == VK_NULL_HANDLE ||
-        surface_copy_vertex_buffer_ == VK_NULL_HANDLE)
+        surface_copy_vertex_buffer_ == VK_NULL_HANDLE ||
+        tree_static_globals_mapped_ == nullptr ||
+        combine_globals_mapped_ == nullptr)
         return false;
+    const CombineDraw empty = {};
+    const CombineDraw& constants = combine ? *combine : empty;
+    const VkDeviceSize static_globals_offset =
+        tree_static_globals_stride_ * frame_index_;
+    const VkDeviceSize combine_globals_offset =
+        combine_globals_stride_ * frame_index_;
+    if (static_globals_offset >
+            std::numeric_limits<std::uint32_t>::max() ||
+        combine_globals_offset >
+            std::numeric_limits<std::uint32_t>::max())
+    {
+        return false;
+    }
+    std::memcpy(static_cast<std::byte*>(tree_static_globals_mapped_) +
+            static_globals_offset,
+        &constants.static_globals, sizeof(constants.static_globals));
+    std::memcpy(static_cast<std::byte*>(combine_globals_mapped_) +
+            combine_globals_offset,
+        &constants.globals, sizeof(constants.globals));
+    const auto flush_memory = [&](VkDeviceMemory memory,
+                                  VkMemoryPropertyFlags properties,
+                                  const char* operation) noexcept {
+        if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+            return true;
+        const VkMappedMemoryRange range = {
+            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory = memory,
+            .offset = 0,
+            .size = VK_WHOLE_SIZE,
+        };
+        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
+            operation);
+    };
+    if (!flush_memory(tree_static_globals_memory_,
+            tree_static_globals_memory_properties_,
+            "vkFlushMappedMemoryRanges(combine static globals)") ||
+        !flush_memory(combine_globals_memory_,
+            combine_globals_memory_properties_,
+            "vkFlushMappedMemoryRanges(combine globals)"))
+    {
+        return false;
+    }
+    const auto environment_view =
+        [this](TextureHandle handle) noexcept {
+            if (!valid_handle_value(handle) ||
+                handle.owner != resource_owner_ ||
+                handle.slot >= textures_.size())
+            {
+                return neutral_environment_view_;
+            }
+            const TextureResource& texture = textures_[handle.slot];
+            if (!texture.occupied ||
+                texture.generation != handle.generation ||
+                !texture.info.cube ||
+                texture.info.array_layers != 6 ||
+                texture.view == VK_NULL_HANDLE)
+            {
+                return neutral_environment_view_;
+            }
+            return texture.view;
+        };
+    const std::array<VkDescriptorImageInfo, 2> environments = {{
+        {
+            .imageView = environment_view(constants.environment[0]),
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        },
+        {
+            .imageView = environment_view(constants.environment[1]),
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        },
+    }};
+    const std::array<VkWriteDescriptorSet, 2> environment_writes = {{
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = surface_copy_descriptor_sets_[image_index_],
+            .dstBinding = 43,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .pImageInfo = &environments[0],
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = surface_copy_descriptor_sets_[image_index_],
+            .dstBinding = 44,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .pImageInfo = &environments[1],
+        },
+    }};
+    vkUpdateDescriptorSets(device_,
+        static_cast<std::uint32_t>(environment_writes.size()),
+        environment_writes.data(), 0, nullptr);
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdNextSubpass(command, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(
         command, VK_PIPELINE_BIND_POINT_GRAPHICS, surface_copy_pipeline_);
+    const std::array<std::uint32_t, 2> dynamic_offsets = {{
+        static_cast<std::uint32_t>(static_globals_offset),
+        static_cast<std::uint32_t>(combine_globals_offset),
+    }};
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
         surface_copy_pipeline_layout_, 0, 1,
-        &surface_copy_descriptor_sets_[image_index_], 0, nullptr);
+        &surface_copy_descriptor_sets_[image_index_],
+        static_cast<std::uint32_t>(dynamic_offsets.size()),
+        dynamic_offsets.data());
     constexpr VkDeviceSize vertex_offset = 0;
     vkCmdBindVertexBuffers(
         command, 0, 1, &surface_copy_vertex_buffer_, &vertex_offset);
@@ -10895,6 +11319,17 @@ void VulkanCore::shutdown() noexcept
         dynamic_light_stride_ = 0;
         dynamic_light_memory_properties_ = 0;
         light_constant_counts_.fill(0);
+        if (combine_globals_mapped_)
+            vkUnmapMemory(device_, combine_globals_memory_);
+        combine_globals_mapped_ = nullptr;
+        if (combine_globals_buffer_ != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, combine_globals_buffer_, nullptr);
+        combine_globals_buffer_ = VK_NULL_HANDLE;
+        if (combine_globals_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(device_, combine_globals_memory_, nullptr);
+        combine_globals_memory_ = VK_NULL_HANDLE;
+        combine_globals_stride_ = 0;
+        combine_globals_memory_properties_ = 0;
         if (material_lut_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, material_lut_view_, nullptr);
         material_lut_view_ = VK_NULL_HANDLE;
@@ -10913,6 +11348,18 @@ void VulkanCore::shutdown() noexcept
         if (neutral_light_memory_ != VK_NULL_HANDLE)
             vkFreeMemory(device_, neutral_light_memory_, nullptr);
         neutral_light_memory_ = VK_NULL_HANDLE;
+        if (neutral_environment_view_ != VK_NULL_HANDLE)
+            vkDestroyImageView(
+                device_, neutral_environment_view_, nullptr);
+        neutral_environment_view_ = VK_NULL_HANDLE;
+        if (neutral_environment_image_ != VK_NULL_HANDLE)
+            vkDestroyImage(
+                device_, neutral_environment_image_, nullptr);
+        neutral_environment_image_ = VK_NULL_HANDLE;
+        if (neutral_environment_memory_ != VK_NULL_HANDLE)
+            vkFreeMemory(
+                device_, neutral_environment_memory_, nullptr);
+        neutral_environment_memory_ = VK_NULL_HANDLE;
         if (neutral_shadow_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(
                 device_, neutral_shadow_view_, nullptr);
