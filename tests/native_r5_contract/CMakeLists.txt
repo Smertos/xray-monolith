@@ -60,12 +60,16 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h
+    R5FrameEnvironment.cpp
+    R5FrameEnvironment.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
     R5FrameResources.cpp
     R5FrameResources.h
     R5SurfaceContract.cpp
     R5SurfaceContract.h
+    R5LightWorld.cpp
+    R5LightWorld.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl

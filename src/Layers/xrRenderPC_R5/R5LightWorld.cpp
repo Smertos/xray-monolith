@@ -1,0 +1,67 @@
+#include "R5LightWorld.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace xray::render::r5
+{
+namespace
+{
+bool finite_values(const float* values, std::size_t count) noexcept
+{
+    return std::all_of(values, values + count,
+        [](float value) { return std::isfinite(value); });
+}
+}
+
+bool valid_frame_light(const FrameLight& light) noexcept
+{
+    return finite_values(light.position, 3) &&
+        finite_values(light.direction, 3) &&
+        finite_values(light.right, 3) &&
+        finite_values(light.color, 4) &&
+        std::isfinite(light.range) && light.range >= 0.f &&
+        std::isfinite(light.cone) && light.cone >= 0.f &&
+        light.cone < 2.1118483949f &&
+        std::isfinite(light.virtual_size) && light.virtual_size >= 0.f &&
+        std::isfinite(light.volumetric_quality) &&
+        light.volumetric_quality >= 0.f &&
+        std::isfinite(light.volumetric_intensity) &&
+        light.volumetric_intensity >= 0.f &&
+        std::isfinite(light.volumetric_distance) &&
+        light.volumetric_distance >= 0.f;
+}
+
+bool FrameLightSet::replace(std::vector<FrameLight> lights) noexcept
+{
+    if (!std::all_of(lights.begin(), lights.end(), valid_frame_light))
+        return false;
+    std::size_t shadowed = 0;
+    std::size_t volumetric = 0;
+    std::size_t hud = 0;
+    std::size_t player = 0;
+    for (const FrameLight& light : lights)
+    {
+        shadowed += light.shadow ? 1u : 0u;
+        volumetric += light.volumetric ? 1u : 0u;
+        hud += light.hud ? 1u : 0u;
+        player += light.player_light ? 1u : 0u;
+    }
+    lights_ = std::move(lights);
+    shadowed_count_ = shadowed;
+    volumetric_count_ = volumetric;
+    hud_count_ = hud;
+    player_light_count_ = player;
+    return true;
+}
+
+void FrameLightSet::clear() noexcept
+{
+    lights_.clear();
+    shadowed_count_ = 0;
+    volumetric_count_ = 0;
+    hud_count_ = 0;
+    player_light_count_ = 0;
+}
+} // namespace xray::render::r5

@@ -4,6 +4,10 @@
 #include "R5ControlledRenderable.h"
 #include "R5DdsImage.h"
 #include "R5DrawPacket.h"
+#include "R5FrameEnvironment.h"
+#include "R5LightAdapters.h"
+#include "R5LightWorld.h"
+#include "R5ObjectSpecific.h"
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
 
@@ -48,6 +52,25 @@ float ps_r__GLOD_ssa_end = 64.f;
 
 namespace
 {
+struct R5LevelLightRecord
+{
+    u32 type;
+    Fcolor diffuse;
+    Fcolor specular;
+    Fcolor ambient;
+    Fvector position;
+    Fvector direction;
+    float range;
+    float falloff;
+    float attenuation0;
+    float attenuation1;
+    float attenuation2;
+    float theta;
+    float phi;
+};
+static_assert(sizeof(R5LevelLightRecord) == 104,
+    "R5 level lights must match R4's serialized Flight ABI");
+
 using xray::render::r5::DynamicIndexedDraw;
 using xray::render::r5::DeferredDynamicDraw;
 using xray::render::r5::DeferredStaticLmhDraw;
@@ -553,6 +576,35 @@ xray::render::r5::DeferredStaticTransformBlock deferred_static_transforms(
     return result;
 }
 
+xray::render::r5::FrameEnvironment frame_environment(
+    const CEnvDescriptorMixer* source) noexcept
+{
+    xray::render::r5::FrameEnvironment result;
+    if (!source)
+        return result;
+    std::copy_n(&source->sun_dir.x, 3, result.sun_direction);
+    std::copy_n(&source->sun_color.x, 3, result.sun_color);
+    std::copy_n(&source->ambient.x, 3, result.ambient);
+    std::copy_n(&source->hemi_color.x, 4, result.hemi_color);
+    std::copy_n(&source->fog_color.x, 3, result.fog_color);
+    std::copy_n(&source->sky_color.x, 3, result.sky_color);
+    result.fog_density = source->fog_density;
+    result.fog_near = source->fog_near;
+    result.fog_far = source->fog_far;
+    result.fog_distance = source->fog_distance;
+    result.far_plane = source->far_plane;
+    result.sky_rotation = source->sky_rotation;
+    result.wind_velocity = source->wind_velocity;
+    result.wind_direction = source->wind_direction;
+    result.volumetric_intensity_factor =
+        source->volumetric_intensity_factor;
+    result.volumetric_distance_factor =
+        source->volumetric_distance_factor;
+    result.sky_texture = source->sky_texture_name.c_str();
+    result.environment_texture = source->sky_texture_env_name.c_str();
+    return result;
+}
+
 R4StaticGlobalsBlock tree_static_globals(
     const Fmatrix& view, const Fmatrix& projection) noexcept
 {
@@ -964,91 +1016,6 @@ bool declaration_tree(const std::vector<D3DVERTEXELEMENT9>& declaration) noexcep
                 return std::memcmp(&left, &right, sizeof(left)) == 0;
             });
 }
-
-class R5ObjectSpecific final : public IRender_ObjectSpecific
-{
-public:
-    void force_mode(u32 mode) override { mode_ = mode; }
-    float get_luminocity() override { return luminance_; }
-    float get_luminocity_hemi() override { return hemi_; }
-    float* get_luminocity_hemi_cube() override { return hemi_cube_; }
-
-private:
-    u32 mode_ = TRACE_ALL;
-    float luminance_ = 1.f;
-    float hemi_ = 1.f;
-    float hemi_cube_[6] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
-};
-
-class R5Light final : public IRender_Light
-{
-public:
-    void set_type(LT type) override { type_ = type; }
-    void set_active(bool active) override { active_ = active; }
-    bool get_active() override { return active_; }
-    void set_shadow(bool shadow) override { shadow_ = shadow; }
-    void set_volumetric(bool volumetric) override { volumetric_ = volumetric; }
-    void set_volumetric_quality(float quality) override { volumetric_quality_ = quality; }
-    void set_volumetric_intensity(float intensity) override { volumetric_intensity_ = intensity; }
-    void set_volumetric_distance(float distance) override { volumetric_distance_ = distance; }
-    void set_indirect(bool indirect) override { indirect_ = indirect; }
-    void set_position(const Fvector& position, const float) override { position_ = position; }
-    void set_rotation(const Fvector& direction, const Fvector& right, const float) override
-    {
-        direction_ = direction;
-        right_ = right;
-    }
-    void set_cone(float cone) override { cone_ = cone; }
-    void set_range(float range) override { range_ = range; }
-    void set_virtual_size(float size) override { virtual_size_ = size; }
-    void set_texture(LPCSTR texture) override { texture_ = texture; }
-    void set_color(const Fcolor& color) override { color_ = color; }
-    void set_color(float red, float green, float blue) override { color_.set(red, green, blue, 1.f); }
-    void set_hud_mode(bool hud) override { hud_ = hud; }
-    bool get_hud_mode() override { return hud_; }
-    void set_is_playerlight(bool player_light) override { player_light_ = player_light; }
-
-private:
-    LT type_ = POINT;
-    bool active_ = false;
-    bool shadow_ = false;
-    bool volumetric_ = false;
-    bool indirect_ = false;
-    bool hud_ = false;
-    bool player_light_ = false;
-    float volumetric_quality_ = 0.f;
-    float volumetric_intensity_ = 0.f;
-    float volumetric_distance_ = 0.f;
-    float cone_ = 0.f;
-    float range_ = 0.f;
-    float virtual_size_ = 0.f;
-    Fvector position_ = {};
-    Fvector direction_ = {};
-    Fvector right_ = {};
-    Fcolor color_ = {};
-    shared_str texture_;
-};
-
-class R5Glow final : public IRender_Glow
-{
-public:
-    void set_active(bool active) override { active_ = active; }
-    bool get_active() override { return active_; }
-    void set_position(const Fvector& position, const float) override { position_ = position; }
-    void set_direction(const Fvector& direction) override { direction_ = direction; }
-    void set_radius(float radius) override { radius_ = radius; }
-    void set_texture(LPCSTR texture) override { texture_ = texture; }
-    void set_color(const Fcolor& color) override { color_ = color; }
-    void set_color(float red, float green, float blue) override { color_.set(red, green, blue, 1.f); }
-
-private:
-    bool active_ = false;
-    float radius_ = 0.f;
-    Fvector position_ = {};
-    Fvector direction_ = {};
-    Fcolor color_ = {};
-    shared_str texture_;
-};
 
 void unsupported(const char* operation)
 {
@@ -1500,6 +1467,11 @@ struct R5RenderInterface::Impl
     u32 static_frustum_mask = 0;
     std::unordered_set<const R5RenderVisual*> static_collected;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
+    std::unordered_set<R5Light*> light_adapters;
+    xr_vector<ref_light> level_static_lights;
+    xr_vector<ISpatial*> visible_light_spatials;
+    xray::render::r5::FrameLightSet frame_lights;
+    xray::render::r5::FrameEnvironment frame_environment;
     std::size_t model_create_requests = 0;
     std::size_t model_cache_hits = 0;
     std::size_t model_cache_misses = 0;
@@ -1656,6 +1628,12 @@ void R5RenderInterface::destroy()
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
     level_Unload();
+    for (R5Light* light : m_impl->light_adapters)
+    {
+        if (light)
+            light->set_active(false);
+    }
+    m_impl->frame_lights.clear();
     m_impl->controlled_scene_ready = false;
     m_impl->sampled_bootstrap_installed = false;
     for (auto& producer : m_impl->controlled_renderables)
@@ -2295,10 +2273,53 @@ void R5RenderInterface::level_Load(IReader* level)
     }
     else
     {
-        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu portals=%zu meshes=%zu",
+        std::size_t static_light_count = 0;
+        IReader* lights = level->open_chunk(fsL_LIGHT_DYNAMIC);
+        if (lights)
+        {
+            const u32 element_size =
+                sizeof(u32) + sizeof(R5LevelLightRecord);
+            if (lights->length() % element_size == 0)
+            {
+                const u32 light_count = lights->length() / element_size;
+                m_impl->level_static_lights.reserve(light_count);
+                for (u32 index = 0; index < light_count; ++index)
+                {
+                    const u32 controller = lights->r_u32();
+                    R5LevelLightRecord source;
+                    lights->r(&source, sizeof(source));
+                    (void)controller;
+                    if (source.type == D3DLIGHT_DIRECTIONAL)
+                        continue;
+                    ref_light light = light_create();
+                    if (!light)
+                        continue;
+                    Fvector direction;
+                    Fvector right;
+                    direction.set(0.f, 0.f, -1.f);
+                    right.set(1.f, 0.f, 0.f);
+                    light->set_type(IRender_Light::POINT);
+                    light->set_shadow(true);
+                    light->set_position(source.position);
+                    light->set_rotation(direction, right);
+                    light->set_range(source.range);
+                    light->set_color(source.diffuse);
+                    light->set_active(true);
+                    m_impl->level_static_lights.push_back(light);
+                    ++static_light_count;
+                }
+            }
+            else
+            {
+                Msg("! R5 level load: dynamic-light chunk has invalid size=%u",
+                    lights->length());
+            }
+            lights->close();
+        }
+        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu portals=%zu meshes=%zu static_lights=%zu",
             m_impl->level_visuals.size(), m_impl->level_roots.size(),
             m_impl->level_sectors.size(), m_impl->level_portals.size(),
-            m_impl->level_mesh_cache.size());
+            m_impl->level_mesh_cache.size(), static_light_count);
         FlushLog();
         // Every level visual now owns a slice of an uploaded cached mesh. The
         // raw level.geom buffers are only an upload source and otherwise keep
@@ -2310,6 +2331,9 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->level_static_lights.clear();
+    m_impl->visible_light_spatials.clear();
+    m_impl->frame_lights.clear();
     m_impl->active_sector = nullptr;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
@@ -3017,7 +3041,27 @@ void R5RenderInterface::ros_destroy(IRender_ObjectSpecific*& object)
 
 IRender_Light* R5RenderInterface::light_create()
 {
-    return xr_new<R5Light>();
+    R5Light* light = xr_new<R5Light>();
+    try
+    {
+        m_impl->light_adapters.insert(light);
+    }
+    catch (...)
+    {
+        xr_delete(light);
+        return nullptr;
+    }
+    return light;
+}
+
+void R5RenderInterface::light_destroy(IRender_Light* light)
+{
+    const auto found = std::find_if(m_impl->light_adapters.begin(),
+        m_impl->light_adapters.end(), [light](R5Light* candidate) {
+            return static_cast<IRender_Light*>(candidate) == light;
+        });
+    if (found != m_impl->light_adapters.end())
+        m_impl->light_adapters.erase(found);
 }
 
 IRender_Glow* R5RenderInterface::glow_create()
@@ -4086,6 +4130,50 @@ void R5RenderInterface::Calculate()
     full_transform.mul(m_impl->projection, m_impl->view);
     CFrustum world_frustum;
     world_frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+    m_impl->frame_environment = frame_environment(environment);
+    if (!xray::render::r5::valid_frame_environment(
+            m_impl->frame_environment))
+    {
+        m_impl->frame_environment = {};
+    }
+    m_impl->visible_light_spatials.clear();
+    if (g_SpatialSpace)
+    {
+        g_SpatialSpace->q_frustum(m_impl->visible_light_spatials, 0,
+            STYPE_LIGHTSOURCE, world_frustum);
+    }
+    std::vector<xray::render::r5::FrameLight> visible_lights;
+    std::unordered_set<const R5Light*> collected_lights;
+    visible_lights.reserve(
+        m_impl->visible_light_spatials.size() +
+        m_impl->light_adapters.size());
+    for (ISpatial* spatial : m_impl->visible_light_spatials)
+    {
+        R5Light* light = spatial ?
+            dynamic_cast<R5Light*>(spatial->dcast_Light()) : nullptr;
+        if (!light || !light->get_active() ||
+            !collected_lights.insert(light).second)
+        {
+            continue;
+        }
+        visible_lights.push_back(light->frame_light());
+    }
+    for (R5Light* light : m_impl->light_adapters)
+    {
+        if (!light || !light->get_active() ||
+            !light->get_hud_mode() ||
+            !collected_lights.insert(light).second)
+        {
+            continue;
+        }
+        visible_lights.push_back(light->frame_light());
+    }
+    if (!m_impl->frame_lights.replace(std::move(visible_lights)))
+    {
+        m_impl->frame_lights.clear();
+        fail_world_collection();
+        return;
+    }
     const float visibility_fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ?
         Device.fFOV : 83.f;
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *

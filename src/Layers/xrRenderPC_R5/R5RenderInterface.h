@@ -66,6 +66,7 @@ public:
     IRender_ObjectSpecific* ros_create(IRenderable*) override;
     void ros_destroy(IRender_ObjectSpecific*&) override;
     IRender_Light* light_create() override;
+    void light_destroy(IRender_Light* light) override;
     IRender_Glow* glow_create() override;
     IRenderVisual* model_CreateParticles(LPCSTR) override;
     IRenderVisual* model_Create(LPCSTR, IReader*) override;

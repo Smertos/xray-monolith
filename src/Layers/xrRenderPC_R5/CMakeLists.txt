@@ -35,10 +35,14 @@ add_library(xrRenderPC_R5Core STATIC
     R5DrawPacket.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
+    R5FrameEnvironment.cpp
+    R5FrameEnvironment.h
     R5FrameResources.cpp
     R5FrameResources.h
     R5SurfaceContract.cpp
     R5SurfaceContract.h
+    R5LightWorld.cpp
+    R5LightWorld.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
@@ -106,6 +110,10 @@ if(NOT XRAY_BUILD_NATIVE_LINUX)
         R5ControlledRenderable.cpp
         R5ControlledRenderable.h
         R5EnvironmentAdapters.cpp
+        R5LightAdapters.cpp
+        R5LightAdapters.h
+        R5ObjectSpecific.cpp
+        R5ObjectSpecific.h
         R5FontRender.cpp
         R5FontRender.h
         R5RenderDeviceRender.cpp

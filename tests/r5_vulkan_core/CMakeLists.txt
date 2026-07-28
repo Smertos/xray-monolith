@@ -36,3 +36,16 @@ set_target_properties(xray_r5_surface_contract_tests PROPERTIES
 )
 
 add_test(NAME xray.r5_surface_contract COMMAND xray_r5_surface_contract_tests)
+
+add_executable(xray_r5_light_world_tests
+    R5LightWorldTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_light_world_tests)
+target_link_libraries(xray_r5_light_world_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_light_world_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_light_world COMMAND xray_r5_light_world_tests)

@@ -1,0 +1,40 @@
+#include "R5FrameEnvironment.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace xray::render::r5
+{
+namespace
+{
+bool finite_values(const float* values, std::size_t count) noexcept
+{
+    return std::all_of(values, values + count,
+        [](float value) { return std::isfinite(value); });
+}
+}
+
+bool valid_frame_environment(const FrameEnvironment& environment) noexcept
+{
+    return finite_values(environment.sun_direction, 3) &&
+        finite_values(environment.sun_color, 3) &&
+        finite_values(environment.ambient, 3) &&
+        finite_values(environment.hemi_color, 4) &&
+        finite_values(environment.fog_color, 3) &&
+        finite_values(environment.sky_color, 3) &&
+        std::isfinite(environment.fog_density) &&
+        environment.fog_density >= 0.f &&
+        std::isfinite(environment.fog_near) &&
+        std::isfinite(environment.fog_far) &&
+        environment.fog_far >= environment.fog_near &&
+        std::isfinite(environment.fog_distance) &&
+        environment.fog_distance >= 0.f &&
+        std::isfinite(environment.far_plane) &&
+        environment.far_plane > 0.f &&
+        std::isfinite(environment.sky_rotation) &&
+        std::isfinite(environment.wind_velocity) &&
+        std::isfinite(environment.wind_direction) &&
+        std::isfinite(environment.volumetric_intensity_factor) &&
+        std::isfinite(environment.volumetric_distance_factor);
+}
+} // namespace xray::render::r5

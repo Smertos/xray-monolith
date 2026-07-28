@@ -1,0 +1,56 @@
+#include "R5FrameEnvironment.h"
+#include "R5LightWorld.h"
+
+#include <cassert>
+#include <limits>
+#include <vector>
+
+using namespace xray::render::r5;
+
+int main()
+{
+    FrameLight point;
+    point.shadow = true;
+    point.volumetric = true;
+    point.player_light = true;
+    point.position[0] = 4.f;
+    point.range = 12.f;
+    assert(valid_frame_light(point));
+
+    FrameLight hud;
+    hud.type = FrameLightType::Spot;
+    hud.hud = true;
+    hud.cone = 0.8f;
+    hud.texture = "internal/internal_light_att";
+    assert(valid_frame_light(hud));
+
+    FrameLightSet lights;
+    assert(lights.replace({point, hud}));
+    assert(lights.lights().size() == 2);
+    assert(lights.shadowed_count() == 1);
+    assert(lights.volumetric_count() == 1);
+    assert(lights.hud_count() == 1);
+    assert(lights.player_light_count() == 1);
+
+    FrameLight invalid = point;
+    invalid.range = -1.f;
+    assert(!lights.replace({invalid}));
+    assert(lights.lights().size() == 2);
+
+    FrameEnvironment environment;
+    environment.sun_color[0] = 1.f;
+    environment.fog_near = 10.f;
+    environment.fog_far = 300.f;
+    environment.fog_distance = 300.f;
+    environment.far_plane = 350.f;
+    environment.sky_texture = "sky/sky_13_cube";
+    environment.environment_texture = "sky/sky_13_cube#small";
+    assert(valid_frame_environment(environment));
+
+    environment.fog_far = 5.f;
+    assert(!valid_frame_environment(environment));
+    environment.fog_far = 300.f;
+    environment.wind_velocity = std::numeric_limits<float>::quiet_NaN();
+    assert(!valid_frame_environment(environment));
+    return 0;
+}
