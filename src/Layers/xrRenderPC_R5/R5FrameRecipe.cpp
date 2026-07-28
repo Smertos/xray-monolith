@@ -129,7 +129,8 @@ R5FrameRecipe r5_unlit_frame_recipe()
          VK_IMAGE_LAYOUT_UNDEFINED,
          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {R5FrameResource::VolumetricContribution},
-        {R5FrameResource::SceneColor},
+        {R5FrameResource::SceneColor, R5FrameResourceLifetime::Extent,
+         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {R5FrameResource::LuminancePyramid},
         {R5FrameResource::LuminanceHistory, R5FrameResourceLifetime::History,
          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -197,7 +198,7 @@ R5FrameRecipe r5_unlit_frame_recipe()
                         .stage_mask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                         .access_mask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     },
-                    color_write(R5FrameResource::FinalSdr),
+                    color_write(R5FrameResource::SceneColor),
                 },
         },
         {
@@ -214,13 +215,28 @@ R5FrameRecipe r5_unlit_frame_recipe()
                                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                     },
                     {
-                        .resource = R5FrameResource::FinalSdr,
+                        .resource = R5FrameResource::SceneColor,
                         .access = R5FrameAccess::ReadWrite,
                         .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         .stage_mask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                         .access_mask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
                                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     },
+                },
+        },
+        {
+            .name = "post-combine-naa",
+            .dynamic_rendering = true,
+            .uses =
+                {
+                    {
+                        .resource = R5FrameResource::SceneColor,
+                        .access = R5FrameAccess::Read,
+                        .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        .stage_mask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        .access_mask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                    },
+                    color_write(R5FrameResource::FinalSdr),
                 },
         },
         {

@@ -114,6 +114,14 @@ bool remap_spirv_binding(std::vector<std::byte>& spirv,
 bool apply_program_binding_compatibility(
     const R5ShaderProgramKey& program, std::vector<std::byte>& spirv)
 {
+    if (program.stage == R5ShaderStage::Fragment &&
+        program.source_identity == "accum_emissive_det")
+    {
+        // The emissive descriptor set already reserves binding 0 for the
+        // per-draw PDA globals. Keep the complete reflected block there so
+        // the shadow pipelines can continue sharing this pipeline layout.
+        return remap_spirv_binding(spirv, "$Globals", 0);
+    }
     if (program.stage != R5ShaderStage::Vertex)
         return true;
     std::uint32_t binding = 0;

@@ -201,6 +201,7 @@ enum class MainColorFormat : std::uint8_t
 {
     Bgra8Unorm,
     Bgra8Srgb,
+    Rgba16Float,
 };
 
 enum class MainDepthFormat : std::uint8_t
@@ -355,6 +356,15 @@ struct SunLightGlobalsBlock
     float shadow[16] = {};
 };
 
+// Reflected $Globals ABI for accum_emissive_det. The R4 PDA parameters follow
+// the shared HDR constant prefix even when the SDR path leaves that prefix at
+// its neutral zero value.
+struct EmissiveGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float pda_params[4] = {};
+};
+
 // Reflected set=0, binding=42 ABI for combine_1_nomsaa's $Globals block.
 struct CombineGlobalsBlock
 {
@@ -364,6 +374,26 @@ struct CombineGlobalsBlock
     float ssao_noise_tile_factor = 0.f;
     float ssao_kernel_size = 0.f;
     float padding[2] = {};
+};
+
+// Reflected set=0, binding=42 ABI for combine_2_NAA's $Globals block.
+struct PostCombineGlobalsBlock
+{
+    float hdr10_parameters[10][4] = {};
+    float edge_barrier[4] = {};
+    float edge_weights[4] = {};
+    float edge_kernel[4] = {};
+    float vignette_control[4] = {};
+    float tonemap_a = 0.f;
+    float tonemap_b = 0.f;
+    float tonemap_c = 0.f;
+    float tonemap_d = 0.f;
+    float tonemap_e = 0.f;
+    float tonemap_f = 0.f;
+    float tonemap_w = 0.f;
+    float tonemap_exposure = 0.f;
+    float tonemap_gamma = 0.f;
+    float tonemap_enabled = 0.f;
 };
 
 struct DeferredStaticResourceBinding
@@ -422,6 +452,8 @@ static_assert(sizeof(SunLightGlobalsBlock) == 272,
     "R5 sun-light globals must match accum_sun_near's reflected ABI");
 static_assert(sizeof(CombineGlobalsBlock) == 208,
     "R5 combine globals must match combine_1_nomsaa's reflected ABI");
+static_assert(sizeof(PostCombineGlobalsBlock) == 264,
+    "R5 post-combine globals must match combine_2_NAA's reflected ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -604,6 +636,7 @@ struct CombineDraw
 {
     R4StaticGlobalsBlock static_globals;
     CombineGlobalsBlock globals;
+    PostCombineGlobalsBlock post_globals;
     TextureHandle environment[2];
     float frame_delta = 0.f;
     float tonemap_middle_gray = 1.f;
@@ -1238,7 +1271,7 @@ inline DrawPacketValidation validate_geometry_bounds(const GeometryBounds& bound
 inline DrawPacketValidation validate_main_pass_compatibility(MainPassCompatibility compatibility) noexcept
 {
     if (static_cast<std::uint8_t>(compatibility.color_format) >
-            static_cast<std::uint8_t>(MainColorFormat::Bgra8Srgb) ||
+            static_cast<std::uint8_t>(MainColorFormat::Rgba16Float) ||
         static_cast<std::uint8_t>(compatibility.depth_format) >
             static_cast<std::uint8_t>(MainDepthFormat::D16Unorm) ||
         compatibility.samples != SampleCount::One)

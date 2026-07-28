@@ -44,6 +44,7 @@
 #include <vector>
 
 extern float psHUD_FOV;
+extern Fvector4 ps_vignette_control;
 float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
@@ -273,6 +274,7 @@ using xray::render::r5::SpotLightGlobalsBlock;
 using xray::render::r5::SunLightGlobalsBlock;
 using xray::render::r5::CombineDraw;
 using xray::render::r5::CombineGlobalsBlock;
+using xray::render::r5::PostCombineGlobalsBlock;
 using xray::render::r5::complete_layout_equal;
 using xray::render::r5::texture_format_srgb;
 using xray::render::r5::valid;
@@ -853,6 +855,14 @@ R4StaticGlobalsBlock tree_static_globals(
     result.tail[11][0] = sun_direction.x;
     result.tail[11][1] = sun_direction.y;
     result.tail[11][2] = sun_direction.z;
+    result.tail[14][0] = ps_r2_img_exposure;
+    result.tail[14][1] = ps_r2_img_gamma;
+    result.tail[14][2] = ps_r2_img_saturation;
+    result.tail[14][3] = 1.f;
+    result.tail[15][0] = ps_r2_img_cg.x;
+    result.tail[15][1] = ps_r2_img_cg.y;
+    result.tail[15][2] = ps_r2_img_cg.z;
+    result.tail[15][3] = 1.f;
     return result;
 }
 
@@ -874,6 +884,26 @@ CombineGlobalsBlock combine_globals(
         std::max(std::tan(deg2rad(Device.fFOV * .5f)), EPS_S);
     result.ssao_noise_tile_factor = 2.f * fov_scale;
     result.ssao_kernel_size = 150.f * fov_scale;
+    return result;
+}
+
+PostCombineGlobalsBlock post_combine_globals() noexcept
+{
+    PostCombineGlobalsBlock result;
+    result.vignette_control[0] = ps_vignette_control.x;
+    result.vignette_control[1] = ps_vignette_control.y;
+    result.vignette_control[2] = ps_vignette_control.z;
+    result.vignette_control[3] = ps_vignette_control.w;
+    result.tonemap_a = ps_r2_tnmp_a;
+    result.tonemap_b = ps_r2_tnmp_b;
+    result.tonemap_c = ps_r2_tnmp_c;
+    result.tonemap_d = ps_r2_tnmp_d;
+    result.tonemap_e = ps_r2_tnmp_e;
+    result.tonemap_f = ps_r2_tnmp_f;
+    result.tonemap_w = ps_r2_tnmp_w;
+    result.tonemap_exposure = ps_r2_tnmp_exposure;
+    result.tonemap_gamma = ps_r2_tnmp_gamma;
+    result.tonemap_enabled = ps_r2_tnmp_onoff;
     return result;
 }
 
@@ -5990,6 +6020,7 @@ void R5RenderInterface::Render()
         const CombineDraw combine = {
             light_static_globals,
             combine_globals(m_impl->frame_environment),
+            post_combine_globals(),
             {
                 m_impl->frame_environment_textures[0],
                 m_impl->frame_environment_textures[1],

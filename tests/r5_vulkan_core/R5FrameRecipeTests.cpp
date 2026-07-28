@@ -65,11 +65,15 @@ bool accepts_the_current_unlit_recipe()
                    compiled.passes[1].barriers.size() == 3 &&
                    compiled.passes[2].barriers.size() == 1 &&
                    compiled.passes[3].barriers.size() == 2 &&
-                   compiled.passes[4].barriers.size() == 1 &&
+                   compiled.passes[4].barriers.size() == 2 &&
+                   compiled.passes[4].dynamic_rendering &&
+                   compiled.passes[5].barriers.size() == 1 &&
                    compiled.final_barriers.size() == 1 &&
                    compiled.final_barriers[0].resource ==
                        R5FrameResource::LightAccumulator,
                "the unlit recipe must compile its exact attachment transitions") &&
+           expect(compiled.passes[4].name == "post-combine-naa",
+                  "the frame recipe must route scene color through R4 combine_2_NAA") &&
            expect(compiled.passes.back().name == "present",
                   "the current recipe must terminate in presentation");
 }
@@ -164,6 +168,9 @@ bool publishes_extent_resources_transactionally()
 
     if (!candidate.adopt_external(R5FrameResource::FinalSdr, VK_FORMAT_B8G8R8A8_SRGB,
                                   external_images, external_views) ||
+        !candidate.adopt_owned(R5FrameResource::SceneColor,
+                               VK_FORMAT_R16G16B16A16_SFLOAT, owned_images,
+                               owned_memories, owned_views) ||
         !candidate.adopt_owned(R5FrameResource::PositionNormalMaterial,
                                VK_FORMAT_R16G16B16A16_SFLOAT, owned_images, owned_memories,
                                owned_views) ||

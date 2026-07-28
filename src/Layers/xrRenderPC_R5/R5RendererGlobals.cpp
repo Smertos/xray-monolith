@@ -61,6 +61,21 @@ float ps_r2_tonemap_middlegray = 1.f;
 float ps_r2_tonemap_adaptation = 1.f;
 float ps_r2_tonemap_low_lum = .4f;
 float ps_r2_tonemap_amount = .7f;
+float ps_r2_tnmp_a = .205f;
+float ps_r2_tnmp_b = .35f;
+float ps_r2_tnmp_c = .55f;
+float ps_r2_tnmp_d = .20f;
+float ps_r2_tnmp_e = .02f;
+float ps_r2_tnmp_f = .15f;
+float ps_r2_tnmp_w = 7.5f;
+float ps_r2_tnmp_exposure = 7.f;
+float ps_r2_tnmp_gamma = .25f;
+float ps_r2_tnmp_onoff = 0.f;
+Fvector4 ps_vignette_control = {0.f, 0.f, 0.f, 0.f};
+float ps_r2_img_exposure = 1.f;
+float ps_r2_img_gamma = 1.f;
+float ps_r2_img_saturation = 1.f;
+Fvector ps_r2_img_cg = {0.f, 0.f, 0.f};
 
 Flags32 psDeviceFlags2 = { 0 };
 Flags32 ps_actor_shadow_flags = { 0 };
@@ -89,6 +104,27 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_tonemap_adaptation", &ps_r2_tonemap_adaptation, .01f, 10.f);
     CMD4(CCC_Float, "r2_tonemap_lowlum", &ps_r2_tonemap_low_lum, .0001f, 1.f);
     CMD4(CCC_Float, "r2_tonemap_amount", &ps_r2_tonemap_amount, 0.f, 1.f);
+    CMD4(CCC_Float, "r2_tnmp_a", &ps_r2_tnmp_a, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_b", &ps_r2_tnmp_b, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_c", &ps_r2_tnmp_c, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_d", &ps_r2_tnmp_d, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_e", &ps_r2_tnmp_e, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_f", &ps_r2_tnmp_f, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_w", &ps_r2_tnmp_w, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_exposure", &ps_r2_tnmp_exposure, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_gamma", &ps_r2_tnmp_gamma, 0.f, 20.f);
+    CMD4(CCC_Float, "r2_tnmp_onoff", &ps_r2_tnmp_onoff, 0.f, 1.f);
+    Fvector4 vignette_min = {0.f, 0.f, 0.f, 0.f};
+    Fvector4 vignette_max = {1.f, 1.f, 1.f, 1.f};
+    CMD4(CCC_Vector4, "vignette_control", &ps_vignette_control,
+        vignette_min, vignette_max);
+    CMD4(CCC_Float, "r__exposure", &ps_r2_img_exposure, .5f, 4.f);
+    CMD4(CCC_Float, "r__gamma", &ps_r2_img_gamma, .5f, 2.2f);
+    CMD4(CCC_Float, "r__saturation", &ps_r2_img_saturation, 0.f, 2.f);
+    Fvector color_grading_min = {0.f, 0.f, 0.f};
+    Fvector color_grading_max = {1.f, 1.f, 1.f};
+    CMD4(CCC_Vector3, "r__color_grading", &ps_r2_img_cg,
+        color_grading_min, color_grading_max);
     CMD4(CCC_Float, "r2_ls_depth_scale",
         &ps_r2_ls_depth_scale, .5f, 1.5f);
     CMD4(CCC_Float, "r2_ls_depth_bias",

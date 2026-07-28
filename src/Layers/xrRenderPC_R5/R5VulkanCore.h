@@ -302,6 +302,7 @@ private:
     bool create_neutral_environment_texture();
     bool create_luminance_resources();
     bool record_luminance_passes(VkCommandBuffer command);
+    bool record_post_combine_pass(VkCommandBuffer command);
     void destroy_luminance_resources() noexcept;
     bool create_spot_shadow_resources();
     bool ensure_spot_shadow_pages(std::uint32_t page_count);
@@ -356,6 +357,7 @@ private:
     VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout surface_copy_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout luminance_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout post_combine_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout point_light_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout spot_light_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout shadowed_spot_layout_ = VK_NULL_HANDLE;
@@ -401,6 +403,11 @@ private:
     void* combine_globals_mapped_ = nullptr;
     VkDeviceSize combine_globals_stride_ = 0;
     VkMemoryPropertyFlags combine_globals_memory_properties_ = 0;
+    VkBuffer post_combine_globals_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory post_combine_globals_memory_ = VK_NULL_HANDLE;
+    void* post_combine_globals_mapped_ = nullptr;
+    VkDeviceSize post_combine_globals_stride_ = 0;
+    VkMemoryPropertyFlags post_combine_globals_memory_properties_ = 0;
     VkBuffer luminance_vertex_globals_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
     void* luminance_vertex_globals_mapped_ = nullptr;
@@ -416,6 +423,7 @@ private:
     VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout luminance_pipeline_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout post_combine_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout point_light_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout spot_light_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout shadowed_spot_pipeline_layout_ = VK_NULL_HANDLE;
@@ -428,6 +436,7 @@ private:
     VkImage neutral_light_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
+    VkImageView neutral_black_view_ = VK_NULL_HANDLE;
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
     VkDeviceMemory neutral_environment_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
@@ -467,6 +476,7 @@ private:
     R5CompiledFrameRecipe frame_recipe_;
     VkRenderPass render_pass_ = VK_NULL_HANDLE;
     VkPipeline surface_copy_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline post_combine_pipeline_ = VK_NULL_HANDLE;
     struct LuminanceImage
     {
         VkImage image = VK_NULL_HANDLE;
@@ -505,9 +515,12 @@ private:
     std::array<VkPipeline, 3> emissive_pipelines_ = {};
     VkBuffer surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory surface_copy_vertex_memory_ = VK_NULL_HANDLE;
+    VkBuffer post_combine_vertex_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory post_combine_vertex_memory_ = VK_NULL_HANDLE;
     VkBuffer sun_volume_vertex_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory sun_volume_vertex_memory_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> surface_copy_descriptor_sets_;
+    std::vector<VkDescriptorSet> post_combine_descriptor_sets_;
     std::vector<VkDescriptorSet> point_light_descriptor_sets_;
     std::vector<VkDescriptorSet> spot_light_descriptor_sets_;
     std::vector<VkDescriptorSet> shadowed_spot_descriptor_sets_;
