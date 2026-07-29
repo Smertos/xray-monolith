@@ -255,6 +255,9 @@ IC bool IsUTF8(const char* string)
 
 IC xr_string UTF8_to_CP1251(xr_string const& utf8)
 {
+#if defined(XR_PLATFORM_POSIX)
+	return utf8;
+#else
 	if (!utf8.empty() && IsUTF8(utf8.data()))
 	{
 		int wchlen = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), utf8.size(), nullptr, 0);
@@ -270,6 +273,7 @@ IC xr_string UTF8_to_CP1251(xr_string const& utf8)
 	}
 
 	return utf8;
+#endif
 }
 
 #pragma pack(pop)

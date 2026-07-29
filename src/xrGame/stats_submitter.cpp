@@ -341,8 +341,7 @@ namespace gamespy_profile
 
 	bool stats_submitter::create_award_inc_report()
 	{
-		__time32_t tmp_time = 0;
-		_time32(&tmp_time);
+		const std::time_t tmp_time = std::time(nullptr);
 
 		//SCResult tmp_res = m_atlas_obj->ReportAddIntValue(
 		//	m_atlas_report,

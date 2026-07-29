@@ -12,8 +12,11 @@ target_compile_definitions(ode
         dSINGLE
     PRIVATE
         dNODEBUG
-        MSVC
 )
+
+if(XRAY_BUILD_WINDOWS_DX11)
+    target_compile_definitions(ode PRIVATE MSVC)
+endif()
 
 target_include_directories(ode
     PUBLIC

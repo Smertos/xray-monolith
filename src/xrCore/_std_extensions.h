@@ -117,6 +117,9 @@ IC float _sin(float x) { return sinf(x); }
 IC float _cos(float x) { return cosf(x); }
 IC BOOL _valid(const float x)
 {
+#if defined(XR_PLATFORM_POSIX)
+	return std::isfinite(x);
+#else
 	// check for: Signaling NaN, Quiet NaN, Negative infinity ( –INF), Positive infinity (+INF), Negative denormalized, Positive denormalized
 	int cls = _fpclass(double(x));
 	if (cls & (_FPCLASS_SNAN + _FPCLASS_QNAN + _FPCLASS_NINF + _FPCLASS_PINF + _FPCLASS_ND + _FPCLASS_PD))
@@ -129,6 +132,7 @@ IC BOOL _valid(const float x)
 	_FPCLASS_PN Positive normalized non-zero
 	*/
 	return true;
+#endif
 }
 
 
@@ -139,6 +143,9 @@ IC double _sin(double x) { return sin(x); }
 IC double _cos(double x) { return cos(x); }
 IC BOOL _valid(const double x)
 {
+#if defined(XR_PLATFORM_POSIX)
+	return std::isfinite(x);
+#else
 	// check for: Signaling NaN, Quiet NaN, Negative infinity ( –INF), Positive infinity (+INF), Negative denormalized, Positive denormalized
 	int cls = _fpclass(x);
 	if (cls & (_FPCLASS_SNAN + _FPCLASS_QNAN + _FPCLASS_NINF + _FPCLASS_PINF + _FPCLASS_ND + _FPCLASS_PD))
@@ -151,6 +158,7 @@ IC BOOL _valid(const double x)
 	_FPCLASS_PN Positive normalized non-zero
 	*/
 	return true;
+#endif
 }
 
 // int8

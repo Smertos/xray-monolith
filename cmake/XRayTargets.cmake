@@ -23,16 +23,19 @@ function(xray_target_windows_library_definitions target export_define)
         message(FATAL_ERROR "xray_target_windows_library_definitions target does not exist: ${target}")
     endif()
 
-    if(XRAY_BUILD_WINDOWS_DX11)
-        target_compile_definitions(${target} PRIVATE ${export_define})
+    # The export define also selects the library's internal header paths and
+    # implementation declarations. It is required while compiling the target
+    # even when the native build produces a static library.
+    target_compile_definitions(${target} PRIVATE ${export_define})
 
+    if(XRAY_BUILD_WINDOWS_DX11)
         if(ARGC GREATER 2 AND ARGV2)
             target_compile_definitions(${target} PRIVATE _USRDLL)
         endif()
+    endif()
 
-        if(XRAY_ENABLE_PROFILER)
-            target_compile_definitions(${target} PRIVATE XRCORE_PROFILER)
-        endif()
+    if(XRAY_ENABLE_PROFILER)
+        target_compile_definitions(${target} PRIVATE XRCORE_PROFILER)
     endif()
 endfunction()
 

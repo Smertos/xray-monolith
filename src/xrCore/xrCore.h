@@ -158,7 +158,11 @@
 #define _RC_NEAR RC_NEAR
 #define _MCW_EM MCW_EM
 #else
+#if defined(_WIN32)
 #include <sys/utime.h>
+#else
+#include <utime.h>
+#endif
 #define MODULE_NAME "xrCore.dll"
 #endif
 

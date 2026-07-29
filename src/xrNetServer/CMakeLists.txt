@@ -3,6 +3,18 @@ xray_collect_vcxproj_sources(xrNetServer_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
+if(NOT WIN32)
+    list(REMOVE_ITEM xrNetServer_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/guids.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/NET_Client.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/NET_Server.cpp"
+    )
+    list(APPEND xrNetServer_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/NET_Client_posix.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/NET_Server_posix.cpp"
+    )
+endif()
+
 add_library(xrNetServer STATIC ${xrNetServer_sources})
 
 xray_apply_target_defaults(xrNetServer)

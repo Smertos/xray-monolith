@@ -4,7 +4,6 @@
 #include "../xrEngine/xr_collide_form.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/cl_intersect.h"
-#include "d3d9types.h"
 //#include "igame_level.h"
 //#include "x_ray.h"
 //#include "GameFont.h"
@@ -17,6 +16,14 @@ bool bDebug()
 }
 #endif
 using namespace collide;
+
+namespace
+{
+constexpr u32 debug_color(u32 red, u32 green, u32 blue)
+{
+	return 0xff000000u | (red << 16u) | (green << 8u) | blue;
+}
+}
 
 //--------------------------------------------------------------------------------
 // RayTest - Occluded/No
@@ -184,11 +191,11 @@ BOOL CObjectSpace::_RayPick(const Fvector& start, const Fvector& dir, float rang
 			ECollisionFormType tp = collidable->collidable.model->Type();
 			if (((tgt & (rqtObject | rqtObstacle)) && (tp == cftObject)) || ((tgt & rqtShape) && (tp == cftShape)))
 			{
-				u32 C = D3DCOLOR_XRGB(64, 64, 64);
+				u32 C = debug_color(64, 64, 64);
 				Q.range = R.range;
 				if (collidable->collidable.model->_RayQuery(Q, r_temp))
 				{
-					C = D3DCOLOR_XRGB(128, 128, 196);
+					C = debug_color(128, 128, 196);
 					R.set_if_less(r_temp.r_begin());
 				}
 #ifdef DEBUG

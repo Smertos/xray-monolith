@@ -241,7 +241,9 @@ PROTECT_API void CRenderDevice::Create()
 		true
 	);
 
+#if defined(_WIN32)
 	DisableProcessWindowsGhosting();
+#endif
 
 	SetCursorMode(xray::platform::CursorMode::ConfinedToWindow);
 

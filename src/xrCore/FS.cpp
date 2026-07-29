@@ -4,8 +4,10 @@
 #include "FS_internal.h"
 
 #pragma warning(disable:4995)
+#if defined(_WIN32)
 #include <io.h>
 #include <direct.h>
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 #pragma warning(default:4995)
@@ -108,6 +110,12 @@ bool file_handle_internal(LPCSTR file_name, u32& size, int& hFile)
 #else // EDITOR
 static errno_t open_internal(LPCSTR fn, int& handle)
 {
+	#if !defined(_WIN32)
+	string_path normalized;
+	xr_strcpy(normalized, sizeof(normalized), fn);
+	convert_path_separators(normalized);
+	fn = normalized;
+	#endif
 	return (
 		_sopen_s(
 			&handle,

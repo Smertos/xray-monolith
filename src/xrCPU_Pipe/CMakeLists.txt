@@ -1,12 +1,17 @@
 add_library(xrCPU_Pipe STATIC
     PLC.cpp
     StdAfx.cpp
-    ttapi.cpp
     xrCPU_Pipe.cpp
     xrSkin2W.cpp
     xrSkin2W_SSE.cpp
     xrSkin2W_thread.cpp
 )
+
+if(XRAY_BUILD_NATIVE_LINUX)
+    target_sources(xrCPU_Pipe PRIVATE ttapi_posix.cpp)
+else()
+    target_sources(xrCPU_Pipe PRIVATE ttapi.cpp)
+endif()
 
 xray_apply_target_defaults(xrCPU_Pipe)
 xray_target_windows_library_definitions(xrCPU_Pipe XRCPU_PIPE_EXPORTS TRUE)

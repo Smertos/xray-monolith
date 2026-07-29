@@ -10,6 +10,7 @@
 #include "../Level.h"
 #include "../game_cl_mp.h"
 #include "xrInputContract/InputCodes.h"
+#define CXIMAGE_XRAY_PLATFORM_TYPES
 #include "ximage.h"
 #include "xmemfile.h"
 

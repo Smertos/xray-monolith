@@ -70,6 +70,7 @@ CUIMapList::~CUIMapList()
 
 void CUIMapList::StartDedicatedServer()
 {
+#ifdef _WIN32
 	string_path ModuleFileName;
 	GetModuleFileName(NULL, ModuleFileName, sizeof(ModuleFileName));
 
@@ -88,6 +89,9 @@ void CUIMapList::StartDedicatedServer()
 	Msg("Working folder is:%s", g_sLaunchWorkingFolder);
 	Msg("%s %s", g_sLaunchOnExit_app, g_sLaunchOnExit_params);
 	Console->Execute("quit");
+#else
+	Msg("! Native dedicated-server launch is not available in the main-menu tracer");
+#endif
 }
 
 

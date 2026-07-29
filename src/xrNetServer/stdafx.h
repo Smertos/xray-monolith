@@ -11,6 +11,7 @@
 
 #include "../xrCore/xrCore.h"
 
+#ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
 #if defined(__MINGW32__)
@@ -19,6 +20,7 @@
 #include <DPlay/dplay8.h>
 #endif
 #pragma warning(pop)
+#endif
 
 #include "NET_Shared.h"
 

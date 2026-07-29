@@ -862,9 +862,8 @@ public:
 		HMONITOR h = ResolveSelectedMonitor();
 		if (!h)
 		{
-			POINT p;
-			GetCursorPos(&p);
-			h = MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY);
+			ResetStartupMonitor();
+			h = GetStartupMonitor();
 		}
 
 		if (!Device.ChangeOutputMonitor(h))

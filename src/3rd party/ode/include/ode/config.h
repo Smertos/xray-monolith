@@ -47,6 +47,16 @@ extern "C" {
 
 #include <math.h>
 
+#include <stdint.h>
+
+#if !defined(_WIN32) && !defined(_cdecl)
+#define _cdecl
+#endif
+
+#if !defined(_WIN32) && !defined(__forceinline)
+#define __forceinline inline __attribute__((always_inline))
+#endif
+
 #if defined(WIN32) && (defined(MSVC) || defined(MINGW))
 
 static union { unsigned char __c[4]; float __f; } __ode_huge_valf =
@@ -196,4 +206,3 @@ typedef uintptr_t intP;
 
 
 #endif
-

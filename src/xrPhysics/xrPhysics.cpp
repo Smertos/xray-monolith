@@ -29,6 +29,7 @@ static void ode_free(void* ptr, size_t size) { return xr_free(ptr); }
 #endif // DEBUG_MEMORY_MANAGER
 
 
+#ifdef _WIN32
 //BOOL APIENTRY DllMain( HMODULE hModule,
 BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
 {
@@ -47,6 +48,7 @@ BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserve
 	}
 	return TRUE;
 }
+#endif
 
 #ifdef _MANAGED
 #pragma managed(pop)

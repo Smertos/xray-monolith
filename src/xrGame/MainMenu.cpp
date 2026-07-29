@@ -21,7 +21,11 @@
 
 #include "ui/UICDkey.h"
 
+#ifdef _WIN32
 #include <shellapi.h>
+#else
+#include <SDL3/SDL.h>
+#endif
 #pragma comment(lib, "shell32.lib")
 
 #include "object_broker.h"
@@ -434,7 +438,9 @@ bool CMainMenu::OnRenderPPUI_query()
 
 extern void draw_wnds_rects();
 extern bool use_reshade;
+#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
 extern void render_reshade_effects();
+#endif
 
 void CMainMenu::OnRender()
 {
@@ -444,8 +450,10 @@ void CMainMenu::OnRender()
 	if (g_pGameLevel)
 		Render->Calculate();
 
+#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
 	if (use_reshade)
 		render_reshade_effects();
+#endif
 
 	Render->Render();
 
@@ -464,8 +472,10 @@ void CMainMenu::OnRenderPPUI_main()
 	if (m_Flags.test(flGameSaveScreenshot))
 		return;
 
+#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
 	if (use_reshade)
 		render_reshade_effects();
+#endif
 
 	UI().pp_start();
 
@@ -930,6 +940,10 @@ demo_info const* CMainMenu::GetDemoInfo(LPCSTR file_name)
 
 void open_originals_link()
 {
+#ifdef _WIN32
 	LPCSTR params = "/C start https://www.stalker-game.com/en/available-on";
 	ShellExecute(0, "open", "cmd.exe", params, NULL, SW_SHOW);
+#else
+	SDL_OpenURL("https://www.stalker-game.com/en/available-on");
+#endif
 }

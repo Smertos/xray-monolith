@@ -797,9 +797,18 @@ bool VulkanCore::create_instance()
         return false;
     }
     if (has_validation)
-    {
         layers.push_back(ValidationLayer);
+#if !defined(_WIN32)
+    else
+    {
+        validation_enabled_ = false;
+        emit(DiagnosticSeverity::Error, "Vulkan validation",
+            VK_ERROR_LAYER_NOT_PRESENT,
+            "VK_LAYER_KHRONOS_validation is required for R5");
+        fatal_ = true;
+        return false;
     }
+#endif
     if (!has_name(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, extensions))
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     validation_enabled_ = true;
@@ -7313,6 +7322,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
 
     try
     {
+#if defined(_WIN32)
         if (!force_validation_layer_environment())
         {
             fail("Vulkan validation", VK_ERROR_INITIALIZATION_FAILED,
@@ -7320,6 +7330,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
             shutdown();
             return Status::Fatal;
         }
+#endif
         PFN_vkGetInstanceProcAddr const get_instance_proc_addr =
             surface_provider_.get_instance_proc_addr();
         if (!get_instance_proc_addr)
@@ -10095,8 +10106,26 @@ bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
         tree_static_globals_mapped_ == nullptr ||
         combine_globals_mapped_ == nullptr)
         return false;
-    const CombineDraw empty = {};
-    const CombineDraw& constants = combine ? *combine : empty;
+    CombineDraw ui_only = {};
+    if (!combine)
+    {
+        // R4's render_menu path copies its LDR UI target directly to the
+        // backbuffer. R5 still routes that target through combine_2_NAA, so
+        // its shared image-correction constants must be neutral rather than
+        // zero (zero exposure turns every UI-only frame black).
+        ui_only.static_globals.tail[10][0] =
+            static_cast<float>(swapchain_extent_.width);
+        ui_only.static_globals.tail[10][1] =
+            static_cast<float>(swapchain_extent_.height);
+        ui_only.static_globals.tail[10][2] =
+            1.f / static_cast<float>(swapchain_extent_.width);
+        ui_only.static_globals.tail[10][3] =
+            1.f / static_cast<float>(swapchain_extent_.height);
+        ui_only.static_globals.tail[14][0] = 1.f;
+        ui_only.static_globals.tail[14][1] = 1.f;
+        ui_only.static_globals.tail[14][2] = 1.f;
+    }
+    const CombineDraw& constants = combine ? *combine : ui_only;
     const VkDeviceSize static_globals_offset =
         tree_static_globals_stride_ * frame_index_;
     const VkDeviceSize combine_globals_offset =

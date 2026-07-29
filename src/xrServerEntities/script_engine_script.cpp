@@ -9,7 +9,9 @@
 #include "pch_script.h"
 #include "script_engine.h"
 #include "ai_space.h"
+#if defined(USE_DEBUGGER) && !defined(USE_LUA_STUDIO)
 #include "script_debugger.h"
+#endif
 #include "new_sds.h"
 
 using namespace luabind;

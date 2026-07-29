@@ -2,7 +2,9 @@
 #pragma hdrstop
 
 #include "cpuid.h"
+#if defined(_WIN32)
 #include <intrin.h>
+#endif
 
 #if defined(__GNUC__) && !defined(_MSC_VER)
 static inline void __cpuidex(int cpu_info[4], int function_id, int subfunction_id)
@@ -20,6 +22,13 @@ static inline void __cpuidex(int cpu_info[4], int function_id, int subfunction_i
 	cpu_info[2] = static_cast<int>(ecx);
 	cpu_info[3] = static_cast<int>(edx);
 }
+
+static inline void xray_cpuid(int cpu_info[4], int function_id)
+{
+	__cpuidex(cpu_info, function_id, 0);
+}
+#else
+#define xray_cpuid __cpuid
 #endif
 
 #include <array>
@@ -81,7 +90,7 @@ int _cpuid(_processor_info* pinfo)
 	xr_vector<std::array<int, 4>> data;
 	std::array<int, 4> cpui;
 
-	__cpuid(cpui.data(), 0);
+	xray_cpuid(cpui.data(), 0);
 	const int nIds = cpui[0];
 
 	for (int i = 0; i <= nIds; ++i)
@@ -112,7 +121,7 @@ int _cpuid(_processor_info* pinfo)
 	f_7_ECX = data[7][2];
 	}*/
 
-	__cpuid(cpui.data(), 0x80000000);
+	xray_cpuid(cpui.data(), 0x80000000);
 	const int nExIds_ = cpui[0];
 	data.clear();
 
@@ -149,7 +158,7 @@ int _cpuid(_processor_info* pinfo)
 	if (f_1_ECX[19]) pinfo->feature |= static_cast<u32>(_CPU_FEATURE_SSE4_1);
 	if (f_1_ECX[20]) pinfo->feature |= static_cast<u32>(_CPU_FEATURE_SSE4_2);
 
-	__cpuid(cpui.data(), 1);
+	xray_cpuid(cpui.data(), 1);
 
 	const bool hasMWait = (cpui[2] & 0x8) > 0;
 	if (hasMWait) pinfo->feature |= static_cast<u32>(_CPU_FEATURE_MWAIT);
@@ -159,6 +168,13 @@ int _cpuid(_processor_info* pinfo)
 	pinfo->stepping = cpui[0] & 0xf;
 
 	// Calculate available processors
+#if defined(XR_PLATFORM_POSIX)
+	const unsigned logicalProcessorCount = std::max(1u, std::thread::hardware_concurrency());
+	const unsigned processorCoreCount = logicalProcessorCount;
+	pinfo->n_threads = logicalProcessorCount;
+	pinfo->n_cores = processorCoreCount;
+	pinfo->affinity_mask = logicalProcessorCount >= 32 ? 0xffffffffu : ((1u << logicalProcessorCount) - 1u);
+#else
 	ULONG_PTR pa_mask_save, sa_mask_stub = 0;
 	GetProcessAffinityMask(GetCurrentProcess(), &pa_mask_save, &sa_mask_stub);
 
@@ -198,6 +214,7 @@ int _cpuid(_processor_info* pinfo)
 	pinfo->n_threads = logicalProcessorCount;
 	pinfo->affinity_mask = pa_mask_save;
 	pinfo->n_cores = processorCoreCount;
+#endif
 
 	return pinfo->feature;
 }

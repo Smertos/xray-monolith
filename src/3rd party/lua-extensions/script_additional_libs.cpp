@@ -1,6 +1,7 @@
 //RvP, 11.05.2014	Функционал из xrLuaFix
 //#include "StdAfx.h"
 #include "script_additional_libs.h"
+#include <charconv>
 #include <random>
 #include "../../build_config_defines.h"
 
@@ -25,20 +26,18 @@ int ROR(int a, int n)
 int bit_tobit(lua_State *L)
 {
     LUA_INTEGER n = luaL_checkinteger(L, 1);
-    BYTE len = sizeof(n) * 8;
-    char *s = new char[len + 1];
-    _itoa(n, s, 2);
-    lua_pushfstring(L, s);
+    char value[sizeof(n) * 8 + 2] = {};
+    const auto result = std::to_chars(value, value + sizeof(value) - 1, n, 2);
+    lua_pushlstring(L, value, result.ptr - value);
     return 1;
 }
 
 int bit_tohex(lua_State *L)
 {
     LUA_INTEGER n = luaL_checkinteger(L, 1);
-    BYTE len = sizeof(n) * 2;
-    char *s = new char[len + 1];
-    _itoa(n, s, 16);
-    lua_pushfstring(L, s);
+    char value[sizeof(n) * 2 + 2] = {};
+    const auto result = std::to_chars(value, value + sizeof(value) - 1, n, 16);
+    lua_pushlstring(L, value, result.ptr - value);
     return 1;
 }
 

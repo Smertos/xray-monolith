@@ -6,6 +6,18 @@
 
 #include "xrMemory_align.h"
 
+namespace
+{
+size_t xr_allocation_size(void* allocation)
+{
+#if defined(XR_PLATFORM_POSIX)
+	return malloc_usable_size(allocation);
+#else
+	return _msize(allocation);
+#endif
+}
+}
+
 /***
 *align.c - Aligned allocation, reallocation or freeing of memory in the heap
 *
@@ -207,7 +219,7 @@ void* __stdcall xr_aligned_offset_realloc(void* memblock, size_t size, size_t al
 	diff = (uintptr_t)memblock - stptr;
 	/* Mov size is min of the size of data available and sizw requested.
 	*/
-	movsz = _msize((void*)stptr) - ((uintptr_t)memblock - stptr);
+	movsz = xr_allocation_size((void*)stptr) - ((uintptr_t)memblock - stptr);
 	movsz = movsz > size ? size : movsz;
 	reqsz = PTR_SZ + gap + align + size;
 
@@ -228,6 +240,11 @@ void* __stdcall xr_aligned_offset_realloc(void* memblock, size_t size, size_t al
 	}
 	else
 	{
+#if defined(XR_PLATFORM_POSIX)
+		if ((ptr = (uintptr_t)malloc(reqsz)) == (uintptr_t)NULL)
+			return NULL;
+		bFree = 1;
+#else
 		if ((ptr = (uintptr_t)_expand((void*)stptr, reqsz)) == (uintptr_t)NULL)
 		{
 			if ((ptr = (uintptr_t)malloc(reqsz)) == (uintptr_t)NULL)
@@ -236,6 +253,7 @@ void* __stdcall xr_aligned_offset_realloc(void* memblock, size_t size, size_t al
 		}
 		else
 			stptr = ptr;
+#endif
 	}
 
 
@@ -301,5 +319,5 @@ u32 __stdcall xr_aligned_msize(void* memblock)
 
 	/* ptr is the pointer to the start of memory block*/
 	ptr = *((uintptr_t*)ptr);
-	return (u32)_msize((void*)ptr);
+	return (u32)xr_allocation_size((void*)ptr);
 }

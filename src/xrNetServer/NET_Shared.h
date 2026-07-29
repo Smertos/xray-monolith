@@ -12,10 +12,32 @@
 #endif
 
 #include "../xrCore/net_utils.h"
+#ifdef _WIN32
 #if defined(__MINGW32__)
 #include <dplay8.h>
 #else
 #include <DPlay/dplay8.h>
+#endif
+#else
+struct DPN_APPLICATION_DESC { u32 dwSize = sizeof(DPN_APPLICATION_DESC); };
+struct DPN_CONNECTION_INFO
+{
+	u32 dwSize = sizeof(DPN_CONNECTION_INFO);
+	u32 dwRoundTripLatencyMS = 0;
+	u32 dwThroughputBPS = 0;
+	u32 dwPeakThroughputBPS = 0;
+	u32 dwPacketsDropped = 0;
+	u32 dwPacketsRetried = 0;
+};
+struct IDirectPlay8Address;
+struct IDirectPlay8Client;
+struct IDirectPlay8Server;
+#ifndef DPNSEND_NOCOMPLETE
+#define DPNSEND_NOCOMPLETE 0x0001
+#define DPNSEND_NONSEQUENTIAL 0x0002
+#define DPNSEND_PRIORITY_HIGH 0x0004
+#define DPNSEND_GUARANTEED 0x0008
+#endif
 #endif
 #ifndef DPNA_TRAVERSALMODE_NONE
 #define DPNA_TRAVERSALMODE_NONE 0
@@ -41,6 +63,7 @@ XRNETSERVER_API extern BOOL psNET_direct_connect;
 // work around for GUID symbol conflicts
 #define XR_GUID(x) xrInternalGuid_ ## x
 
+#ifdef _WIN32
 // externs
 extern const GUID XR_GUID(CLSID_DirectPlay8Client);
 
@@ -111,6 +134,7 @@ extern const GUID XR_GUID(CLSID_DP8SP_BLUETOOTH);
 extern const GUID XR_GUID(CLSID_DirectPlay8Address);
 
 extern const GUID XR_GUID(IID_IDirectPlay8Address);
+#endif
 
 
 enum

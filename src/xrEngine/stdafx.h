@@ -23,11 +23,15 @@
 # define D3D_DEBUG_INFO
 #endif
 
+#ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <d3d9.h>
 //#include <dplay8.h>
 #pragma warning(pop)
+#else
+#include "LegacyD3D9Formats.h"
+#endif
 
 // you must define ENGINE_BUILD then building the engine itself
 // and not define it if you are about to build DLL

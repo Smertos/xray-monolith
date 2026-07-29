@@ -70,6 +70,13 @@ public:
             return false;
         }
 
+#if !defined(_WIN32)
+        // Prefer native Wayland when the session exposes it, while preserving
+        // an explicit user-selected SDL driver and an automatic X11 fallback.
+        if (SDL_getenv("WAYLAND_DISPLAY") && !SDL_getenv("SDL_VIDEO_DRIVER"))
+            SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
+
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
         {
             log_error("! SDL video init failed: %s", SDL_GetError());
@@ -77,8 +84,6 @@ public:
         }
 
         SDL_WindowFlags flags = kBaseWindowFlags;
-        if (desc.topmost)
-            flags |= SDL_WINDOW_ALWAYS_ON_TOP;
 #ifdef STATIC_RENDERER_R5
         if (desc.graphics == WindowGraphicsCapability::Vulkan)
             flags |= SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
@@ -123,7 +128,8 @@ public:
 
         bool success = SDL_SetWindowFullscreen(m_window, false);
         success = SDL_SetWindowBordered(m_window, request.mode == WindowMode::Windowed) && success;
-        success = SDL_SetWindowPosition(m_window, request.position.x, request.position.y) && success;
+        if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
+            success = SDL_SetWindowPosition(m_window, request.position.x, request.position.y) && success;
         success = SDL_SetWindowSize(
             m_window,
             static_cast<int>(request.logical_size.width),

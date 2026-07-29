@@ -1,15 +1,19 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#if defined(_WIN32)
 #include <process.h>
-
-// mmsystem.h
 #define MMNOSOUND
 #define MMNOMIDI
 #define MMNOAUX
 #define MMNOMIXER
 #define MMNOJOY
 #include <mmsystem.h>
+#else
+#include <chrono>
+#include <cfenv>
+#include <thread>
+#endif
 
 #include "profiler.h"
 
@@ -18,7 +22,20 @@ XRCORE_API Fmatrix Fidentity;
 XRCORE_API Dmatrix Didentity;
 XRCORE_API CRandom Random;
 
-#ifdef _M_AMD64
+#if defined(XR_PLATFORM_POSIX)
+u16 getFPUsw() { return 0; }
+
+namespace FPU
+{
+	XRCORE_API void m24() { std::fesetround(FE_TOWARDZERO); }
+	XRCORE_API void m24r() { std::fesetround(FE_TONEAREST); }
+	XRCORE_API void m53() { std::fesetround(FE_TOWARDZERO); }
+	XRCORE_API void m53r() { std::fesetround(FE_TONEAREST); }
+	XRCORE_API void m64() { std::fesetround(FE_TOWARDZERO); }
+	XRCORE_API void m64r() { std::fesetround(FE_TONEAREST); }
+	void initialize() { m64r(); }
+};
+#elif defined(_M_AMD64)
 u16 getFPUsw() { return 0; }
 
 namespace FPU
@@ -161,8 +178,13 @@ namespace CPU
 
 	XRCORE_API u64 QPC()
 	{
+		#if defined(XR_PLATFORM_POSIX)
+		const auto now = std::chrono::steady_clock::now().time_since_epoch();
+		u64 _dest = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+		#else
 		u64 _dest;
 		QueryPerformanceCounter((PLARGE_INTEGER)&_dest);
+		#endif
 		qpc_counter++;
 		return _dest;
 	}
@@ -185,7 +207,11 @@ void Detect()
 
 	// 2. Use QueryPerformanceFrequency as the stable frequency reference
 	// QPC is constant even if the CPU frequency boosts or throttles.
+	#if defined(XR_PLATFORM_POSIX)
+	qpc_freq = 1000000000ull;
+	#else
 	QueryPerformanceFrequency((PLARGE_INTEGER)&qpc_freq);
+	#endif
 
 	// 3. Detect clk_per_second (RDTSC Frequency)
 	// We time this for 100ms instead of 1000ms to avoid long startup hangs
@@ -240,7 +266,9 @@ void Detect()
 	clk_to_microsec = float(a / b);
 
 	// Ensure the OS timer resolution is set to 1ms globally for the engine
+	#if defined(_WIN32)
 	timeBeginPeriod(1);
+	#endif
 }
 };
 
@@ -301,6 +329,8 @@ void _initialize_cpu_thread()
 #else
 // per-thread initialization
 #include <xmmintrin.h>
+#undef _MM_SET_FLUSH_ZERO_MODE
+#undef _MM_SET_DENORMALS_ZERO_MODE
 #define _MM_DENORMALS_ZERO_MASK 0x0040
 #define _MM_DENORMALS_ZERO_ON 0x0040
 #define _MM_FLUSH_ZERO_MASK 0x8000
@@ -405,7 +435,12 @@ void thread_spawn(thread_t* entry, const char* name, unsigned stack, void* argli
 	startup->entry = entry;
 	startup->name = (char*)name;
 	startup->args = arglist;
+	#if defined(XR_PLATFORM_POSIX)
+	(void)stack;
+	std::thread(thread_entry, startup).detach();
+	#else
 	_beginthread(thread_entry, stack, startup);
+	#endif
 }
 
 //void spline1(float t, Fvector* p, Fvector* ret)

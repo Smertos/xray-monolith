@@ -112,18 +112,26 @@ typedef struct tagcomplex {
 
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 
+#ifndef CXIMAGE_XRAY_PLATFORM_TYPES
 typedef unsigned char  BYTE;
 typedef unsigned short WORD;
-typedef unsigned long  DWORD;
+typedef unsigned int   DWORD;
 typedef unsigned int   UINT;
+typedef unsigned int   HANDLE;
+typedef void*          HDC;
+typedef const char*    LPCTSTR;
+#endif
 
 typedef DWORD          COLORREF;
-typedef unsigned int   HANDLE;
 typedef void*          HRGN;
 
-#ifndef BOOL
+#define _tfopen fopen
+#define _tcsnicmp strncasecmp
+
+#if !defined(BOOL) && !defined(CXIMAGE_XRAY_PLATFORM_TYPES)
 #define	BOOL bool
 #endif
 
@@ -140,6 +148,7 @@ typedef void*          HRGN;
 #define _T
 #endif
 
+#ifndef CXIMAGE_XRAY_PLATFORM_TYPES
 typedef struct tagRECT
 {
 	long    left;
@@ -153,6 +162,7 @@ typedef struct tagPOINT
 	long  x;
 	long  y;
 } POINT;
+#endif
 
 typedef struct tagRGBQUAD {
 	BYTE    rgbBlue;
@@ -209,7 +219,9 @@ typedef struct tagRGBTRIPLE {
 #define GetRValue(rgb)      ((BYTE)(rgb))
 #define GetGValue(rgb)      ((BYTE)(((WORD)(rgb)) >> 8))
 #define GetBValue(rgb)      ((BYTE)((rgb)>>16))
+#ifndef RGB
 #define RGB(r,g,b)          ((COLORREF)(((BYTE)(r)|((WORD)((BYTE)(g))<<8))|(((DWORD)(BYTE)(b))<<16)))
+#endif
 
 #ifndef _COMPLEX_DEFINED
 

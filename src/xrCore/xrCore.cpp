@@ -3,8 +3,14 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#if defined(_WIN32)
 #include <mmsystem.h>
 #include <objbase.h>
+#else
+#include <pwd.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 #include "xrCore.h"
 
 #pragma comment(lib,"winmm.lib")
@@ -16,6 +22,23 @@
 #include<fstream>
 #include <iostream>
 #include <string>
+
+#if defined(XR_PLATFORM_POSIX)
+namespace
+{
+xr_string posix_command_line()
+{
+	std::ifstream stream("/proc/self/cmdline", std::ios::binary);
+	xr_string result((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+	for (char& character : result)
+	{
+		if (character == '\0')
+			character = ' ';
+	}
+	return result;
+}
+}
+#endif
 
 XRCORE_API xrCore Core;
 extern XRCORE_API u32 build_id;
@@ -52,17 +75,38 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 #endif
 		// Init COM so we can use CoCreateInstance
 		// HRESULT co_res =
+		#if defined(XR_PLATFORM_POSIX)
+		const xr_string command_line = posix_command_line();
+		Params = xr_strdup(command_line.c_str());
+		#else
 		Params = xr_strdup(GetCommandLine());
+		#endif
 		xr_strlwr(Params);
+		#if defined(_WIN32)
 		if (!strstr(Params, "-editor"))
 			CoInitializeEx(NULL, COINIT_MULTITHREADED);
+		#endif
 
 		string_path fn, dr, di;
 
 		// application path
+		#if defined(XR_PLATFORM_POSIX)
+		const ssize_t path_length = readlink("/proc/self/exe", fn, sizeof(fn) - 1);
+		if (path_length > 0)
+		{
+			fn[path_length] = '\0';
+			char* separator = strrchr(fn, '/');
+			if (separator)
+				separator[1] = '\0';
+			xr_strcpy(ApplicationPath, fn);
+		}
+		else
+			xr_strcpy(ApplicationPath, "./");
+		#else
 		GetModuleFileName(GetModuleHandle(MODULE_NAME), fn, sizeof(fn));
 		_splitpath(fn, dr, di, 0, 0);
 		strconcat(sizeof(ApplicationPath), ApplicationPath, dr, di);
+		#endif
 
 #ifndef _EDITOR
 		//        xr_strcpy(g_application_path, sizeof(g_application_path), ApplicationPath);
@@ -78,14 +122,29 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
         }
 #endif
 
+		#if defined(XR_PLATFORM_POSIX)
+		if (!getcwd(WorkingPath, sizeof(WorkingPath)))
+			xr_strcpy(WorkingPath, ".");
+		#else
 		GetCurrentDirectory(sizeof(WorkingPath), WorkingPath);
+		#endif
 
 		// User/Comp Name
+		#if defined(XR_PLATFORM_POSIX)
+		if (const passwd* user = getpwuid(geteuid()))
+			xr_strcpy(UserName, user->pw_name);
+		else
+			xr_strcpy(UserName, "unknown");
+		if (gethostname(CompName, sizeof(CompName)) != 0)
+			xr_strcpy(CompName, "unknown");
+		CompName[sizeof(CompName) - 1] = '\0';
+		#else
 		DWORD sz_user = sizeof(UserName);
 		GetUserName(UserName, &sz_user);
 
 		DWORD sz_comp = sizeof(CompName);
 		GetComputerName(CompName, &sz_comp);
+		#endif
 
 		// Mathematics & PSI detection
 		CPU::Detect();
@@ -114,14 +173,22 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 		std::ifstream cmdlineTxt;
 		char path_A[MAX_PATH];
 		strcpy(path_A, Core.ApplicationPath);
+		#if defined(XR_PLATFORM_POSIX)
+		strcat(path_A, "../commandline.txt");
+		#else
 		strcat(path_A, "\\..\\commandline.txt");
+		#endif
 		cmdlineTxt.open(path_A);
 		
 		if (!cmdlineTxt)
 		{
 			cmdlineTxt.close();
 			strcpy(path_A, Core.WorkingPath);
+			#if defined(XR_PLATFORM_POSIX)
+			strcat(path_A, "/commandline.txt");
+			#else
 			strcat(path_A, "\\commandline.txt");
+			#endif
 			cmdlineTxt.open(path_A);
 		}
 
@@ -204,7 +271,7 @@ void xrCore::_destroy()
 	}
 }
 
-#ifndef XRCORE_STATIC
+#if !defined(XRCORE_STATIC) && defined(_WIN32)
 
 //. why ???
 #ifdef _EDITOR
@@ -241,4 +308,4 @@ BOOL DllMainXrCore(HANDLE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved
 	}
 	return TRUE;
 }
-#endif // XRCORE_STATIC
+#endif // !XRCORE_STATIC && _WIN32

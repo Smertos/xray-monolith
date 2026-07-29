@@ -15,19 +15,31 @@ void _STDCALL PrintInfo(_PPMD_FILE* DecodedFile, _PPMD_FILE* EncodedFile)
 }
 
 
+#if defined(XR_PLATFORM_POSIX)
+static std::mutex PPMd_Mutex;
+#else
 static LONG PPMd_Locked = 0;
+#endif
 
 static inline void
 PPMd_Lock()
 {
+#if defined(XR_PLATFORM_POSIX)
+	PPMd_Mutex.lock();
+#else
 	while (::InterlockedExchange(&PPMd_Locked, 1))
 		::Sleep(0);
+#endif
 }
 
 static inline void
 PPMd_Unlock()
 {
+#if defined(XR_PLATFORM_POSIX)
+	PPMd_Mutex.unlock();
+#else
 	::InterlockedExchange(&PPMd_Locked, 0);
+#endif
 }
 
 

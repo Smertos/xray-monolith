@@ -6,7 +6,9 @@
 #pragma hdrstop
 
 #pragma warning(disable:4995)
+#if defined(_WIN32)
 #include <direct.h>
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 #define _SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING
@@ -36,6 +38,23 @@ CLocatorAPI* xr_FS = NULL;
 #endif
 
 std::experimental::filesystem::path fsRoot;
+
+static void canonicalize_locator_key(char* path)
+{
+#if defined(_WIN32)
+	xr_strlwr(path);
+#else
+	const std::string root = fsRoot.generic_string();
+	const size_t root_length = root.size();
+	if (root_length && _strnicmp(path, root.c_str(), root_length) == 0)
+	{
+		std::memcpy(path, root.c_str(), root_length);
+		xr_strlwr(path + root_length);
+	}
+	else if (path[0] != '/')
+		xr_strlwr(path);
+#endif
+}
 
 struct _open_file
 {
@@ -226,7 +245,7 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 	//Msg("Register[%d] [%s]",vfs,name);
 	string256 temp_file_name;
 	xr_strcpy(temp_file_name, sizeof(temp_file_name), name);
-	xr_strlwr(temp_file_name);
+	canonicalize_locator_key(temp_file_name);
 
 	// Register file
 	file desc;
@@ -540,7 +559,9 @@ void CLocatorAPI::ProcessOne(LPCSTR path, const _finddata_t& entry)
 	string_path N;
 	xr_strcpy(N, sizeof(N), path);
 	xr_strcat(N, entry.name);
+#if defined(_WIN32)
 	xr_strlwr(N);
+#endif
 
 	if (entry.attrib & _A_HIDDEN) return;
 
@@ -584,6 +605,9 @@ bool ignore_name(const char* _name)
 
 bool ignore_path(const char* _path)
 {
+#if defined(XR_PLATFORM_POSIX)
+	return access(_path, F_OK) != 0;
+#else
 	HANDLE h = CreateFile(_path, 0, 0, NULL, OPEN_EXISTING,
 	                      FILE_ATTRIBUTE_READONLY | FILE_FLAG_NO_BUFFERING, NULL);
 
@@ -594,6 +618,7 @@ bool ignore_path(const char* _path)
 	}
 	else
 		return true;
+#endif
 }
 
 bool CLocatorAPI::Recurse(const char* path)
@@ -718,7 +743,9 @@ IReader* CLocatorAPI::setup_fs_ltx(LPCSTR fs_name)
 	searchForFsltx(fs_name, fs_path);
 	CHECK_OR_EXIT(fs_path[0] != 0,
 	              make_string("Cannot find fsltx file: \"%s\"\nCheck your working directory", fs_name));
+#if defined(_WIN32)
 	xr_strlwr(fs_path);
+#endif
 	fsRoot = fs_path;
 	fsRoot = std::experimental::filesystem::absolute(fsRoot);
 	fsRoot = fsRoot.parent_path();
@@ -732,7 +759,7 @@ IReader* CLocatorAPI::setup_fs_ltx(LPCSTR fs_name)
 	              make_string("Cannot open file \"%s\".\nCheck your working folder.", fs_name));
 
 	void* buffer = FileDownload(fs_path, file_handle, file_size);
-	result = new CTempReader(buffer, (int)file_size, 0);
+	result = xr_new<CTempReader>(buffer, (int)file_size, 0);
 
 #ifdef DEBUG
 	if (result && m_Flags.is(flBuildCopy | flReady))
@@ -822,12 +849,12 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 				//Old good fsltx
 				//replace root with predefined path
 				//xr_strcpy(root, fsRoot.generic_string().c_str());
-				FS_Path* P = new FS_Path(xr_strdup(fsRoot.generic_string().c_str()), nullptr, nullptr, nullptr, 0);
+				FS_Path* P = xr_new<FS_Path>(xr_strdup(fsRoot.generic_string().c_str()), nullptr, nullptr, nullptr, 0);
 				pathes.insert(std::make_pair(xr_strdup("$fs_root$"), P));
 				p_it = pathes.find(root);
 			}
 
-			FS_Path* P = new FS_Path((p_it != pathes.end()) ? p_it->second->m_Path : root, lp_add, lp_def, lp_capt, fl);
+			FS_Path* P = xr_new<FS_Path>((p_it != pathes.end()) ? p_it->second->m_Path : root, lp_add, lp_def, lp_capt, fl);
 			bNoRecurse = !(fl & FS_Path::flRecurse);
 			Recurse(P->m_Path);
 			auto I = pathes.insert(std::make_pair(xr_strdup(id), P));
@@ -1322,9 +1349,9 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 
 	// correct path
 	xr_strcpy(fname, _fname);
-	xr_strlwr(fname);
 	if (path && path[0])
 		update_path(fname, path, fname);
+	canonicalize_locator_key(fname);
 
 	// Search entry
 	file desc_f;
@@ -1403,8 +1430,8 @@ IWriter* CLocatorAPI::w_open(LPCSTR path, LPCSTR _fname)
 {
 	string_path fname;
 	xr_strcpy(fname, _fname);
-	xr_strlwr(fname); //,".$");
 	if (path && path[0]) update_path(fname, path, fname);
+	canonicalize_locator_key(fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, false);
 #ifdef _EDITOR
     if (!W->valid()) xr_delete(W);
@@ -1416,8 +1443,8 @@ IWriter* CLocatorAPI::w_open_ex(LPCSTR path, LPCSTR _fname)
 {
 	string_path fname;
 	xr_strcpy(fname, _fname);
-	xr_strlwr(fname); //,".$");
 	if (path && path[0]) update_path(fname, path, fname);
+	canonicalize_locator_key(fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, true);
 #ifdef _EDITOR
     if (!W->valid()) xr_delete(W);
@@ -1453,6 +1480,7 @@ CLocatorAPI::files_it CLocatorAPI::file_find_it(LPCSTR fname)
 	string_path file_name;
 	VERIFY(xr_strlen(fname)*sizeof(char) < sizeof(file_name));
 	xr_strcpy(file_name, sizeof(file_name), fname);
+	canonicalize_locator_key(file_name);
 	desc_f.name = file_name;
 	// desc_f.name = xr_strlwr(xr_strdup(fname));
 	files_it I = m_files.find(desc_f);
@@ -1564,7 +1592,8 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		xr_free(str);
 		m_files.erase(S);
 		// insert updated item
-		new_desc.name = xr_strlwr(xr_strdup(dest));
+		new_desc.name = xr_strdup(dest);
+		canonicalize_locator_key(LPSTR(new_desc.name));
 		m_files.insert(new_desc);
 
 		// physically rename file
@@ -1635,7 +1664,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 	int res = _utime(nm, &tm);
 	if (0 != res)
 	{
-		Msg("!Can't set file age: '%s'. Error: '%s'", nm, _sys_errlist[errno]);
+		Msg("!Can't set file age: '%s'. Error: '%s'", nm, strerror(errno));
 	}
 	else
 	{

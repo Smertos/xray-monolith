@@ -6,11 +6,15 @@
 
 #define WIN32_LEAN_AND_MEAN
 
+#if defined(_WIN32)
 #include <windows.h>
+#include <intrin.h>
+#else
+#include <x86intrin.h>
+#endif
 #include <stdio.h>
 
 #pragma warning(disable:4995)
-#include <intrin.h>
 #pragma warning(default:4995)
 
 #define ENGINE_API

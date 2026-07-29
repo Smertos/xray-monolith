@@ -21,13 +21,19 @@
 #include "resource.h"
 #include "LightAnimLibrary.h"
 #include "../xrCDB/ISpatial.h"
+#if defined(DEDICATED_SERVER) && defined(_WIN32)
 #include "Text_Console.h"
+#endif
+#if defined(_WIN32)
 #include <process.h>
+#endif
 #include <locale.h>
 #include <algorithm>
 #include <cmath>
 
+#if defined(_WIN32)
 #include <discord/discord.h>
+#endif
 #include "../xrCore/profiler.h"
 
 #include "xrSASH.h"
@@ -44,7 +50,9 @@ ENGINE_API CInifile* pGameIni = NULL;
 BOOL g_bIntroFinished = FALSE;
 extern void Intro(void* fn);
 extern void Intro_DSHOW(void* fn);
+#if defined(_WIN32)
 extern int PASCAL IntroDSHOW_wnd(HINSTANCE hInstC, HINSTANCE hInstP, LPSTR lpCmdLine, int nCmdShow);
+#endif
 //int max_load_stage = 0;
 
 // computing build id
@@ -57,11 +65,13 @@ XRCORE_API u32 build_id;
 
 
 //Discord
+#if defined(_WIN32)
 discord::Core* discord_core{};
 discord::Activity discordPresence{};
 static int64_t StartTime;
 bool use_discord = true;
 #pragma comment(lib, "discord_game_sdk.lib")
+#endif
 rpc_info discord_gameinfo;
 rpc_strings discord_strings;
 float discord_update_rate = .5f;
@@ -293,7 +303,7 @@ PROTECT_API void InitConsole()
 {
 	////SECUROM_MARKER_SECURITY_ON(5)
 
-#ifdef DEDICATED_SERVER
+#if defined(DEDICATED_SERVER) && defined(_WIN32)
     {
         Console = xr_new<CTextConsole>();
     }
@@ -406,6 +416,7 @@ LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 	static std::string g;
 	g.clear();
 
+#if defined(_WIN32)
 	const int input_length = static_cast<int>(strlen(input));
 	const int wide_length = MultiByteToWideChar(1251, 0, input, input_length, nullptr, 0);
 	if (wide_length <= 0)
@@ -437,12 +448,19 @@ LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 
 	if (static_cast<int>(g.size()) > max_length)
 		g.resize(max_length);
+#else
+	// This conversion feeds Discord presence only, which is unavailable in the
+	// native tracer. Preserve a bounded copy for engine callers that populate
+	// the shared presence state.
+	g.assign(input, std::min(strlen(input), static_cast<size_t>(max_length)));
+#endif
 
 	return g.data();
 }
 
 //Discord Rich Presence - Rezy ------------------------------------------------
 
+#if defined(_WIN32)
 void DiscordLog(discord::LogLevel level, std::string message)
 {
 	Msg("[Discord RPC]: %s", message.c_str());
@@ -633,6 +651,11 @@ void clearDiscordPresence()
 	if (discord_core)
 		discord_core->ActivityManager().ClearActivity([](discord::Result result) {});
 }
+#else
+void updateDiscordPresence() {}
+void Init_Discord() {}
+void clearDiscordPresence() {}
+#endif
 
 void Startup()
 {
@@ -702,7 +725,9 @@ void Startup()
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
 	// Destroy LOGO
+#if defined(_WIN32)
 	DestroyWindow(logoWindow);
+#endif
 	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
@@ -765,6 +790,7 @@ void Startup()
 	destroyEngine();
 }
 
+#if defined(_WIN32)
 static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch (msg)
@@ -783,6 +809,7 @@ static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 	}
 	return TRUE;
 }
+#endif
 
 // Always request high performance GPU
 extern "C"
@@ -861,6 +888,7 @@ IntroDSHOW_wnd (g_hInstance,g_hPrevInstance,"GameData\\Stalker_Intro.avi",g_nCmd
 g_bIntroFinished = TRUE ;
 }
 */
+#if defined(_WIN32)
 #define dwStickyKeysStructSize sizeof( STICKYKEYS )
 #define dwFilterKeysStructSize sizeof( FILTERKEYS )
 #define dwToggleKeysStructSize sizeof( TOGGLEKEYS )
@@ -967,6 +995,11 @@ struct damn_keys_filter
 #undef dwStickyKeysStructSize
 #undef dwFilterKeysStructSize
 #undef dwToggleKeysStructSize
+#else
+struct damn_keys_filter
+{
+};
+#endif
 
 #include "xr_ioc_cmd.h"
 
@@ -1029,6 +1062,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	Debug._initialize(false);
 #endif // DEDICATED_SERVER
 
+#if defined(_WIN32)
 	if (!IsDebuggerPresent())
 	{
 		HMODULE const kernel32 = LoadLibrary("kernel32.dll");
@@ -1054,12 +1088,13 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 		}
 	}
+#endif
 
 	// foo();
 #ifndef DEDICATED_SERVER
 
 	// Check for another instance
-#ifdef NO_MULTI_INSTANCES
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
 #define STALKER_PRESENCE_MUTEX "Local\\STALKER-COP"
 	char exePath[MAX_PATH] = {};
 	DWORD bytes = GetModuleFileNameA(NULL, exePath, MAX_PATH);
@@ -1097,6 +1132,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif // DEDICATED_SERVER
 
 	// Title window
+#if defined(_WIN32)
 	HINSTANCE const applicationModule = GetModuleHandle(NULL);
 	Debug.record_win32_resource_context("CreateDialog", "xrEngine", "DIALOG", IDD_STARTUP);
 	logoWindow = CreateDialog(applicationModule, MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
@@ -1141,6 +1177,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	);
 
 	UpdateWindow(logoWindow);
+#endif
 
 	// AVI
 	g_bIntroFinished = TRUE;
@@ -1272,6 +1309,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		// check for need to execute something external
 		if (/*xr_strlen(g_sLaunchOnExit_params) && */xr_strlen(g_sLaunchOnExit_app))
 		{
+#if defined(_WIN32)
 			//CreateProcess need to return results to next two structures
 			STARTUPINFO si;
 			PROCESS_INFORMATION pi;
@@ -1282,9 +1320,12 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 			char const* temp_wf = (xr_strlen(g_sLaunchWorkingFolder) > 0) ? g_sLaunchWorkingFolder : NULL;
 			CreateProcess(g_sLaunchOnExit_app, g_sLaunchOnExit_params, NULL, NULL, FALSE, 0, NULL,
 			              temp_wf, &si, &pi);
+#else
+			Msg("! launch-on-exit is unavailable in the native Linux tracer: %s", g_sLaunchOnExit_app);
+#endif
 		}
 #ifndef DEDICATED_SERVER
-#ifdef NO_MULTI_INSTANCES
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
 		// Delete application presence mutex
 		CloseHandle(hCheckPresenceMutex);
 #endif
@@ -1295,6 +1336,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	return 0;
 }
 
+#if defined(_WIN32)
 int stack_overflow_exception_filter(int exception_code)
 {
 	if (exception_code == EXCEPTION_STACK_OVERFLOW)
@@ -1308,6 +1350,7 @@ int stack_overflow_exception_filter(int exception_code)
 	else
 		return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 
 //extern BOOL DllMainOpenAL32(HANDLE module, DWORD reason, LPVOID reserved);
 extern BOOL DllMainXrCore(HANDLE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved);
@@ -1325,15 +1368,18 @@ int APIENTRY WinMain(HINSTANCE hInstance,
                      char* lpCmdLine,
                      int nCmdShow)
 {
-  // Initialize LuaJIT low-memory pool FIRST, before any DLLs load and fragment
+	// Initialize LuaJIT low-memory pool FIRST, before any DLLs load and fragment
 	// the lower 2GB address space.
+#if defined(_WIN32)
 	XR_EARLY_INIT();
+#endif
   
 	// Enable per-monitor DPI awareness so GetMonitorInfo returns real pixel sizes.
 	// Without this, monitors with different DPI scaling report wrong resolutions
 	// (e.g. a 1920x1080 secondary monitor reports 2400x1290 when primary is at 125%).
 	// Uses dynamic loading since _WIN32_WINNT is too old for these APIs.
 	// Try Win10 1703+ API first, fall back to Win 8.1+ API, silently skip on Win 7 or older.
+#if defined(_WIN32)
 	{
 		bool dpi_set = false;
 		HMODULE user32 = GetModuleHandleA("user32.dll");
@@ -1357,12 +1403,17 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			}
 		}
 	}
+#endif
   
+#if defined(_WIN32)
 	//DllMainOpenAL32(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrPhysics(NULL, DLL_PROCESS_ATTACH, NULL);
 
+#if defined(_WIN32)
 	DllMainXrCore(NULL, DLL_THREAD_ATTACH, NULL);
+#endif
+#endif
 
 #if defined(_MSC_VER)
 	__try
@@ -1378,12 +1429,36 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	WinMain_impl(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
 #endif
 
+#if defined(_WIN32)
 	DllMainXrPhysics(NULL, DLL_PROCESS_DETACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_DETACH, NULL);
 	//DllMainOpenAL32(NULL, DLL_PROCESS_DETACH, NULL);
+#endif
 
 	return (0);
 }
+
+#if !defined(_WIN32)
+int main(int argc, char** argv)
+{
+	std::string command_line;
+	for (int index = 1; index < argc; ++index)
+	{
+		if (!command_line.empty())
+			command_line.push_back(' ');
+
+		const std::string_view argument = argv[index];
+		const bool quote = argument.find_first_of(" \t\"") != std::string_view::npos;
+		if (quote)
+			command_line.push_back('"');
+		command_line.append(argument);
+		if (quote)
+			command_line.push_back('"');
+	}
+
+	return WinMain(nullptr, nullptr, command_line.data(), 0);
+}
+#endif
 
 LPCSTR _GetFontTexName(LPCSTR section)
 {
@@ -1932,6 +2007,7 @@ LauncherFunc* pLauncher = NULL;
 
 void InitLauncher()
 {
+#if defined(_WIN32)
 	if (hLauncher)
 		return;
 	hLauncher = LoadLibrary("xrLauncher.dll");
@@ -1941,16 +2017,21 @@ void InitLauncher()
 
 	pLauncher = (LauncherFunc*)GetProcAddress(hLauncher, "RunXRLauncher");
 	R_ASSERT2(pLauncher, "Cannot obtain RunXRLauncher function from xrLauncher.dll");
+#else
+	Msg("! xrLauncher is unavailable in the native Linux tracer");
+#endif
 };
 
 void FreeLauncher()
 {
+#if defined(_WIN32)
 	if (hLauncher)
 	{
 		FreeLibrary(hLauncher);
 		hLauncher = NULL;
 		pLauncher = NULL;
 	};
+#endif
 }
 
 int doLauncher()

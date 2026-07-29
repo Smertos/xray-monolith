@@ -3,8 +3,10 @@
 
 #include "LocatorAPI_defs.h"
 #pragma warning(disable:4995)
+#if defined(_WIN32)
 #include <io.h>
 #include <direct.h>
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 #pragma warning(default:4995)
@@ -40,11 +42,16 @@ FS_Path::FS_Path(LPCSTR _Root, LPCSTR _Add, LPCSTR _DefExt, LPCSTR _FilterCaptio
 	xr_strcpy(temp, sizeof(temp), _Root);
 	if (_Add) xr_strcat(temp, _Add);
 	if (temp[0] && temp[xr_strlen(temp) - 1] != '\\') xr_strcat(temp, "\\");
-	m_Path = xr_strlwr(xr_strdup(temp));
+	m_Path = xr_strdup(temp);
 	m_DefExt = _DefExt ? xr_strlwr(xr_strdup(_DefExt)) : 0;
 	m_FilterCaption = _FilterCaption ? xr_strlwr(xr_strdup(_FilterCaption)) : 0;
-	m_Add = _Add ? xr_strlwr(xr_strdup(_Add)) : 0;
-	m_Root = _Root ? xr_strlwr(xr_strdup(_Root)) : 0;
+	m_Add = _Add ? xr_strdup(_Add) : 0;
+	m_Root = _Root ? xr_strdup(_Root) : 0;
+#if defined(_WIN32)
+	xr_strlwr(m_Path);
+	if (m_Add) xr_strlwr(m_Add);
+	if (m_Root) xr_strlwr(m_Root);
+#endif
 	m_Flags.assign(flags);
 #ifdef _EDITOR
     // Editor(s)/User(s) wants pathes already created in "real" file system :)
@@ -66,14 +73,20 @@ void FS_Path::_set(LPCSTR add)
 	// m_Add
 	R_ASSERT(add);
 	xr_free(m_Add);
-	m_Add = xr_strlwr(xr_strdup(add));
+	m_Add = xr_strdup(add);
+#if defined(_WIN32)
+	xr_strlwr(m_Add);
+#endif
 
 	// m_Path
 	string_path temp;
 	strconcat(sizeof(temp), temp, m_Root, m_Add);
 	if (temp[xr_strlen(temp) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Path);
-	m_Path = xr_strlwr(xr_strdup(temp));
+	m_Path = xr_strdup(temp);
+#if defined(_WIN32)
+	xr_strlwr(m_Path);
+#endif
 }
 
 void FS_Path::_set_root(LPCSTR root)
@@ -82,13 +95,19 @@ void FS_Path::_set_root(LPCSTR root)
 	xr_strcpy(temp, root);
 	if (m_Root[0] && m_Root[xr_strlen(m_Root) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Root);
-	m_Root = xr_strlwr(xr_strdup(temp));
+	m_Root = xr_strdup(temp);
+#if defined(_WIN32)
+	xr_strlwr(m_Root);
+#endif
 
 	// m_Path
 	strconcat(sizeof(temp), temp, m_Root, m_Add ? m_Add : "");
 	if (*temp && temp[xr_strlen(temp) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Path);
-	m_Path = xr_strlwr(xr_strdup(temp));
+	m_Path = xr_strdup(temp);
+#if defined(_WIN32)
+	xr_strlwr(m_Path);
+#endif
 }
 
 LPCSTR FS_Path::_update(string_path& dest, LPCSTR src) const
@@ -98,7 +117,11 @@ LPCSTR FS_Path::_update(string_path& dest, LPCSTR src) const
 	string_path temp;
 	xr_strcpy(temp, sizeof(temp), src);
 	strconcat(sizeof(dest), dest, m_Path, temp);
+#if defined(_WIN32)
 	return xr_strlwr(dest);
+#else
+	return dest;
+#endif
 }
 
 /*

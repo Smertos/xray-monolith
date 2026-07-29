@@ -493,12 +493,16 @@ void CGamePersistent::start_logo_intro()
 		if (!g_dedicated_server && 0 == xr_strlen(m_game_params.m_game_or_spawn) && NULL == g_pGameLevel)
 		{
 			VERIFY(NULL == m_intro);
-			m_intro = xr_new<CUISequencer>();
-			if (allow_logo()) // AVO: skip NVIDIA and other logos at load time
+			if (!allow_logo())
 			{
-				m_intro->Start("intro_logo");
-				Msg("intro_start intro_logo");
+				m_intro_event = 0;
+				Console->Execute("main_menu on");
+				return;
 			}
+
+			m_intro = xr_new<CUISequencer>();
+			m_intro->Start("intro_logo");
+			Msg("intro_start intro_logo");
 			Console->Hide();
 		}
 	}

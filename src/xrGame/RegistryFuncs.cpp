@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "RegistryFuncs.h"
 
+#ifdef _WIN32
 #define REGISTRY_BASE	HKEY_LOCAL_MACHINE
 #define REGISTRY_PATH	"Software\\GSC Game World\\STALKER-Anomaly\\"
 
@@ -176,3 +177,46 @@ void WriteRegistry_BinaryValue(LPCSTR rKeyName, u8 const* buffer_src, u32 const 
 
 	RegCloseKey(hKey);
 }
+#else
+// Native builds have no Windows registry. Callers already treat a missing
+// value as the first-run/default state; persistence will move to the native
+// preferences store after the main-menu tracer is established.
+bool ReadRegistryValue(LPCSTR, DWORD, void*)
+{
+	return false;
+}
+
+bool WriteRegistryValue(LPCSTR, DWORD, const void*)
+{
+	return false;
+}
+
+bool ReadRegistry_StrValue(LPCSTR key, char* value)
+{
+	return ReadRegistryValue(key, 0, value);
+}
+
+void WriteRegistry_StrValue(LPCSTR key, const char* value)
+{
+	WriteRegistryValue(key, 0, value);
+}
+
+void ReadRegistry_DWValue(LPCSTR key, DWORD& value)
+{
+	ReadRegistryValue(key, 0, &value);
+}
+
+void WriteRegistry_DWValue(LPCSTR key, const DWORD& value)
+{
+	WriteRegistryValue(key, 0, &value);
+}
+
+u32 const ReadRegistry_BinaryValue(LPCSTR, u8*, u32 const)
+{
+	return 0;
+}
+
+void WriteRegistry_BinaryValue(LPCSTR, u8 const*, u32 const)
+{
+}
+#endif

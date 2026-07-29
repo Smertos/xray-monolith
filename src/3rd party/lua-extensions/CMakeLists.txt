@@ -3,6 +3,11 @@ xray_collect_vcxproj_sources(lua_extensions_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
+if(NOT WIN32)
+    list(FILTER lua_extensions_sources EXCLUDE REGEX "[/\\\\]luasocket[/\\\\]wsocket\\.c$")
+    list(APPEND lua_extensions_sources "${CMAKE_CURRENT_SOURCE_DIR}/luasocket/usocket.c")
+endif()
+
 add_library(lua_extensions STATIC ${lua_extensions_sources})
 
 xray_apply_target_defaults(lua_extensions)
@@ -19,8 +24,7 @@ target_include_directories(lua_extensions
         "${XRAY_SOURCE_DIR}/3rd party/luajit-2/src"
 )
 
-target_link_libraries(lua_extensions
-    PUBLIC
-        lua51
-        ws2_32
-)
+target_link_libraries(lua_extensions PUBLIC lua51)
+if(WIN32)
+    target_link_libraries(lua_extensions PUBLIC ws2_32)
+endif()

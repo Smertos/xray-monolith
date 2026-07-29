@@ -15,7 +15,25 @@ list(REMOVE_ITEM xrEngine_sources
     "${XRAY_SOURCE_DIR}/xrEngine/Platform/SdlKeyboardTranslation.cpp"
 )
 
-add_executable(xrEngine WIN32 ${xrEngine_sources})
+if(XRAY_BUILD_NATIVE_LINUX)
+    # Discord's checked-in SDK wrapper exposes Win32 message and DXGI types and
+    # is paired with a Windows-only prebuilt library. Native builds keep the
+    # engine-facing presence state but compile no Discord SDK implementation.
+    list(FILTER xrEngine_sources EXCLUDE REGEX "/3rd party/discord/")
+    list(REMOVE_ITEM xrEngine_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/Device_wndproc.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/MonitorList.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Text_Console.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Text_Console_WndProc.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tntQAVI.cpp"
+    )
+    list(APPEND xrEngine_sources "${CMAKE_CURRENT_SOURCE_DIR}/MonitorList_posix.cpp")
+endif()
+
+add_executable(xrEngine ${xrEngine_sources})
+if(WIN32)
+    set_target_properties(xrEngine PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 xray_apply_target_defaults(xrEngine)
 xray_set_output_name_for_variant(xrEngine)
@@ -46,19 +64,24 @@ target_include_directories(xrEngine
         "${XRAY_SOURCE_DIR}/xrGame"
         "${XRAY_SOURCE_DIR}/Layers/xrAPI"
         "${XRAY_SOURCE_DIR}/Layers/xrRender"
-        "${XRAY_SOURCE_DIR}/Layers/xrRenderDX10"
         "${XRAY_SOURCE_DIR}/3rd party/imgui"
         "${XRAY_SOURCE_DIR}/3rd party/luajit-2/src"
         "${XRAY_SOURCE_DIR}/3rd party/luabind"
         "${XRAY_SOURCE_DIR}/3rd party/giflib"
         "${XRAY_SOURCE_DIR}/3rd party/OpenAL-new/include"
         "${XRAY_SDK_DIR}/include"
-        "${XRAY_SDK_DIR}/include/OpenAutomate"
         "${XRAY_SDK_DIR}/include/ogg"
         "${XRAY_SDK_DIR}/include/theora"
         "${XRAY_SDK_DIR}/include/vorbis"
-        "${XRAY_SDK_DIR}/include/dxsdk"
 )
+
+if(NOT XRAY_BUILD_NATIVE_LINUX)
+    target_include_directories(xrEngine PRIVATE
+        "${XRAY_SOURCE_DIR}/Layers/xrRenderDX10"
+        "${XRAY_SDK_DIR}/include/OpenAutomate"
+        "${XRAY_SDK_DIR}/include/dxsdk"
+    )
+endif()
 
 target_link_libraries(xrEngine
     PRIVATE
@@ -75,12 +98,6 @@ target_link_libraries(xrEngine
         xrCDB
         xrAPI
         xrCore
-        ${XRAY_DEFAULT_IMPORT_TARGETS}
-        xray_import_d3d10
-        d3dx11
-        "${XRAY_SDK_DIR}/libraries/x64/DxErr.lib"
-        "${XRAY_SDK_DIR}/libraries/x64/discord_game_sdk.lib"
-        ReShadeCompat
         lua_extensions
         crypto
         CxImage
@@ -95,8 +112,19 @@ target_link_libraries(xrEngine
         libtheora_static
         giflib
         stdc++fs
-        cfgmgr32
 )
+
+if(NOT XRAY_BUILD_NATIVE_LINUX)
+    target_link_libraries(xrEngine PRIVATE
+        ${XRAY_DEFAULT_IMPORT_TARGETS}
+        xray_import_d3d10
+        d3dx11
+        "${XRAY_SDK_DIR}/libraries/x64/DxErr.lib"
+        "${XRAY_SDK_DIR}/libraries/x64/discord_game_sdk.lib"
+        ReShadeCompat
+        cfgmgr32
+    )
+endif()
 
 if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5")

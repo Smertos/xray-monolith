@@ -280,6 +280,7 @@ void CEngineAPI::Initialize(void)
 	tune_enabled = FALSE;
 	if (strstr(Core.Params, "-tune"))
 	{
+#if defined(_WIN32)
 		LPCSTR g_name = "vTuneAPI.dll";
 		Log("Loading DLL:", g_name);
 		hTuner = LoadLibrary(g_name);
@@ -291,6 +292,9 @@ void CEngineAPI::Initialize(void)
 		R_ASSERT(tune_pause);
 		tune_resume = (VTResume*)GetProcAddress(hTuner, "VTResume");
 		R_ASSERT(tune_resume);
+#else
+		Msg("! Intel vTune integration is unavailable in the native Linux build");
+#endif
 	}
 }
 

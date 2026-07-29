@@ -2,6 +2,7 @@
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
+#include "MonitorList.h"
 #include "../xrCore/profiler.h"
 
 #pragma warning(disable:4995)
@@ -11,7 +12,9 @@
 #define MMNOAUX
 #define MMNOMIXER
 #define MMNOJOY
+#if defined(_WIN32)
 #include <mmsystem.h>
+#endif
 #ifndef STATIC_RENDERER_R5
 // d3dx9.h
 #include <d3dx9.h>
@@ -19,12 +22,39 @@
 #pragma warning(default:4995)
 
 #include "x_ray.h"
+#if defined(_WIN32)
 #include "discord/discord.h"
+#endif
 #include "Render.h"
 #ifdef STATIC_RENDERER_R5
 #include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
 #endif
 #include <chrono>
+#if !defined(_WIN32)
+#include <SDL3/SDL.h>
+#endif
+
+namespace
+{
+u32 device_time_get_time() noexcept
+{
+#if defined(_WIN32)
+	return timeGetTime();
+#else
+	using namespace std::chrono;
+	return static_cast<u32>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+#endif
+}
+
+long monitor_dirty_exchange(long value) noexcept
+{
+#if defined(_WIN32)
+	return InterlockedExchange(&g_monitor_list_dirty, value);
+#else
+	return __atomic_exchange_n(&g_monitor_list_dirty, value, __ATOMIC_SEQ_CST);
+#endif
+}
+} // namespace
 
 // must be defined before include of FS_impl.h
 #define INCLUDE_FROM_ENGINE
@@ -114,8 +144,10 @@ BOOL psLua_ParallelGC = TRUE;
 BOOL psLua_ParallelGC_debug = FALSE;
 int psLua_ParallelGC_CallAmount = 25;
 
+#if defined(_WIN32)
 extern discord::Core* discord_core;
 extern bool use_discord;
+#endif
 
 extern Fvector4 ps_ssfx_grass_interactive;
 
@@ -218,10 +250,15 @@ void CRenderDevice::End(void)
 
 			if (g_pGamePersistent->GameType() == 1) //haCk
 			{
+#if defined(_WIN32)
 				WINDOWINFO wi;
 				GetWindowInfo(m_hWnd, &wi);
 				if (wi.dwWindowStatus != WS_ACTIVECAPTION)
 					Pause(TRUE, TRUE, TRUE, "application start");
+#else
+				if (!b_is_Active)
+					Pause(TRUE, TRUE, TRUE, "application start");
+#endif
 			}
 		}
 	}
@@ -356,6 +393,7 @@ static void InitMonitor()
 		return;
 
 	HMONITOR chosen = ResolveSelectedMonitor();
+#if defined(_WIN32)
 	if (chosen)
 	{
 		MONITORINFO mi;
@@ -371,6 +409,12 @@ static void InitMonitor()
 	POINT cursorPos;
 	GetCursorPos(&cursorPos);
 	g_StartupMonitor = MonitorFromPoint(cursorPos, MONITOR_DEFAULTTOPRIMARY);
+#else
+	const SDL_DisplayID display = chosen
+		? static_cast<SDL_DisplayID>(reinterpret_cast<uintptr_t>(chosen))
+		: SDL_GetPrimaryDisplay();
+	g_StartupMonitor = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(display));
+#endif
 }
 
 ENGINE_API void ResetStartupMonitor()
@@ -393,6 +437,7 @@ void GetMonitorResolution(u32& horizontal, u32& vertical)
 {
 	InitMonitor();
 
+#if defined(_WIN32)
 	MONITORINFO mi;
 	mi.cbSize = sizeof(mi);
 	if (GetMonitorInfoA(g_StartupMonitor, &mi))
@@ -408,12 +453,28 @@ void GetMonitorResolution(u32& horizontal, u32& vertical)
 		horizontal = desktop.right - desktop.left;
 		vertical = desktop.bottom - desktop.top;
 	}
+#else
+	SDL_Rect bounds{};
+	const SDL_DisplayID display = static_cast<SDL_DisplayID>(reinterpret_cast<uintptr_t>(g_StartupMonitor));
+	if (display && SDL_GetDisplayBounds(display, &bounds))
+	{
+		horizontal = static_cast<u32>(bounds.w);
+		vertical = static_cast<u32>(bounds.h);
+	}
+	else
+	{
+		Msg("! vid_monitor: SDL_GetDisplayBounds failed: %s", SDL_GetError());
+		horizontal = 1920;
+		vertical = 1080;
+	}
+#endif
 }
 
 void GetMonitorPosition(int& x, int& y)
 {
 	InitMonitor();
 
+#if defined(_WIN32)
 	MONITORINFO mi;
 	mi.cbSize = sizeof(mi);
 	if (GetMonitorInfoA(g_StartupMonitor, &mi))
@@ -426,10 +487,25 @@ void GetMonitorPosition(int& x, int& y)
 		x = 0;
 		y = 0;
 	}
+#else
+	SDL_Rect bounds{};
+	const SDL_DisplayID display = static_cast<SDL_DisplayID>(reinterpret_cast<uintptr_t>(g_StartupMonitor));
+	if (display && SDL_GetDisplayBounds(display, &bounds))
+	{
+		x = bounds.x;
+		y = bounds.y;
+	}
+	else
+	{
+		x = 0;
+		y = 0;
+	}
+#endif
 }
 
 float GetMonitorRefresh()
 {
+#if defined(_WIN32)
 	DEVMODE lpDevMode;
 	memset(&lpDevMode, 0, sizeof(DEVMODE));
 	lpDevMode.dmSize = sizeof(DEVMODE);
@@ -441,6 +517,12 @@ float GetMonitorRefresh()
 	}
 	else
 		return 1.f / lpDevMode.dmDisplayFrequency;
+#else
+	InitMonitor();
+	const SDL_DisplayID display = static_cast<SDL_DisplayID>(reinterpret_cast<uintptr_t>(g_StartupMonitor));
+	const SDL_DisplayMode* mode = display ? SDL_GetCurrentDisplayMode(display) : nullptr;
+	return mode && mode->refresh_rate > 0.0f ? 1.0f / mode->refresh_rate : 1.0f / 60.0f;
+#endif
 }
 
 extern int ps_framelimiter;
@@ -774,7 +856,7 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 		}
 		break;
 	case xray::platform::PlatformEventType::DisplayChanged:
-		InterlockedExchange(&g_monitor_list_dirty, 1);
+		monitor_dirty_exchange(1);
 		break;
 	case xray::platform::PlatformEventType::Input:
 		if (pInput) pInput->QueuePlatformInput(event.input);
@@ -782,6 +864,7 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 	}
 }
 
+#if defined(_WIN32)
 void mt_DiscordThread(void*)
 {
 	while (true)
@@ -807,6 +890,7 @@ void mt_DiscordThread(void*)
 		}
 	}
 }
+#endif
 
 void CRenderDevice::Run()
 {
@@ -818,9 +902,9 @@ void CRenderDevice::Run()
 	dwTimeGlobal = 0;
 	Timer_MM_Delta = 0;
 	{
-		u32 time_mm = timeGetTime();
-		while (timeGetTime() == time_mm); // wait for next tick
-		u32 time_system = timeGetTime();
+		u32 time_mm = device_time_get_time();
+		while (device_time_get_time() == time_mm); // wait for next tick
+		u32 time_system = device_time_get_time();
 		u32 time_local = TimerAsync();
 		Timer_MM_Delta = time_system - time_local;
 	}
@@ -831,7 +915,9 @@ void CRenderDevice::Run()
 	mt_bMustExit = FALSE;
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
+#if defined(_WIN32)
 	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
+#endif
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
@@ -852,7 +938,7 @@ void CRenderDevice::FrameMove()
 {
 	PROF_EVENT();
 
-	if (InterlockedExchange(&g_monitor_list_dirty, 0))
+	if (monitor_dirty_exchange(0))
 		refresh_vid_monitor_list();
 
 	dwFrame++;
@@ -985,11 +1071,15 @@ bool CRenderDevice::Paused()
 
 void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 {
+#if defined(_WIN32)
 	u16 fActive = LOWORD(wParam);
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;
 
 	OnPlatformActivate(bActive != FALSE);
+#else
+	OnPlatformActivate(wParam != 0);
+#endif
 }
 
 void CRenderDevice::OnPlatformActivate(bool active)

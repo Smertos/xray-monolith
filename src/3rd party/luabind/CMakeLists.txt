@@ -15,6 +15,10 @@ target_compile_definitions(luabind
         _HAS_ITERATOR_DEBUGGING=0
 )
 
+if(NOT WIN32)
+    target_compile_definitions(luabind PRIVATE __cdecl=)
+endif()
+
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     target_compile_options(luabind PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring -include limits>

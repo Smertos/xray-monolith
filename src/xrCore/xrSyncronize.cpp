@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "profiler.h"
+#if defined(_WIN32)
 #include <synchapi.h>
+#endif
 
 #ifdef PROFILE_CRITICAL_SECTIONS
 static add_profile_portion_callback add_profile_portion = 0;
@@ -40,14 +42,22 @@ xrCriticalSection::xrCriticalSection(LPCSTR id) : m_id(id)
 xrCriticalSection::xrCriticalSection()
 #endif // PROFILE_CRITICAL_SECTIONS
 {
+#if defined(XR_PLATFORM_POSIX)
+	pmutex = xr_new<std::recursive_mutex>();
+#else
 	pmutex = xr_alloc<CRITICAL_SECTION>(1);
 	InitializeCriticalSection((CRITICAL_SECTION*)pmutex);
+#endif
 }
 
 xrCriticalSection::~xrCriticalSection()
 {
+#if defined(XR_PLATFORM_POSIX)
+	xr_delete(static_cast<std::recursive_mutex*>(pmutex));
+#else
 	DeleteCriticalSection((CRITICAL_SECTION*)pmutex);
 	xr_free(pmutex);
+#endif
 }
 
 #ifdef DEBUG
@@ -64,17 +74,29 @@ void xrCriticalSection::Enter()
 # endif // DEBUG
     profiler temp(m_id);
 #endif // PROFILE_CRITICAL_SECTIONS
+#if defined(XR_PLATFORM_POSIX)
+	static_cast<std::recursive_mutex*>(pmutex)->lock();
+#else
 	EnterCriticalSection((CRITICAL_SECTION*)pmutex);
+#endif
 }
 
 void xrCriticalSection::Leave()
 {
+#if defined(XR_PLATFORM_POSIX)
+	static_cast<std::recursive_mutex*>(pmutex)->unlock();
+#else
 	LeaveCriticalSection((CRITICAL_SECTION*)pmutex);
+#endif
 }
 
 BOOL xrCriticalSection::TryEnter()
 {
+#if defined(XR_PLATFORM_POSIX)
+	return static_cast<std::recursive_mutex*>(pmutex)->try_lock();
+#else
 	return TryEnterCriticalSection((CRITICAL_SECTION*)pmutex);
+#endif
 }
 
 xrCriticalSection::raii::raii(xrCriticalSection* critical_section)
@@ -91,41 +113,67 @@ xrCriticalSection::raii::~raii()
 
 xrSRWLock::xrSRWLock()
 {
+#if !defined(XR_PLATFORM_POSIX)
     InitializeSRWLock(&smutex);
+#endif
 }
 
 void xrSRWLock::AcquireExclusive()
 {
 	PROF_EVENT("xrSRWLock::AcquireExclusive");
+#if defined(XR_PLATFORM_POSIX)
+    smutex.lock();
+#else
     AcquireSRWLockExclusive(&smutex);
+#endif
 }
 
 void xrSRWLock::ReleaseExclusive()
 {
 	PROF_EVENT("xrSRWLock::ReleaseExclusive");
+#if defined(XR_PLATFORM_POSIX)
+    smutex.unlock();
+#else
     ReleaseSRWLockExclusive(&smutex);
+#endif
 }
 
 void xrSRWLock::AcquireShared()
 {
 	PROF_EVENT("xrSRWLock::AcquireShared");
+#if defined(XR_PLATFORM_POSIX)
+    smutex.lock_shared();
+#else
     AcquireSRWLockShared(&smutex);
+#endif
 }
 
 void xrSRWLock::ReleaseShared()
 {
 	PROF_EVENT("xrSRWLock::ReleaseShared");
+#if defined(XR_PLATFORM_POSIX)
+    smutex.unlock_shared();
+#else
     ReleaseSRWLockShared(&smutex);
+#endif
 }
 
 BOOL xrSRWLock::TryAcquireExclusive()
 {
+#if defined(XR_PLATFORM_POSIX)
+    return smutex.try_lock();
+#else
     return TryAcquireSRWLockExclusive(&smutex);
+#endif
 }
 
 BOOL xrSRWLock::TryAcquireShared()
 {
+#if defined(XR_PLATFORM_POSIX)
+    return smutex.try_lock_shared();
+#else
     return TryAcquireSRWLockShared(&smutex);
+#endif
 }
 
 

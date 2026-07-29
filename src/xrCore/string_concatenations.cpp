@@ -60,6 +60,7 @@ namespace xray
 
 			int stack_overflow_exception_filter(int exception_code)
 			{
+#if defined(_WIN32)
 				if (exception_code == EXCEPTION_STACK_OVERFLOW)
 				{
 					// Do not call _resetstkoflw here, because
@@ -70,6 +71,10 @@ namespace xray
 				}
 				else
 					return EXCEPTION_CONTINUE_SEARCH;
+#else
+				(void)exception_code;
+				return 0;
+#endif
 			}
 
 			void check_stack_overflow(u32 stack_increment)

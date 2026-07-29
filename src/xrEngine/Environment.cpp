@@ -497,6 +497,7 @@ void CEnvironment::SelectEnvs(float gt)
 	}
 }
 
+#if defined(_WIN32)
 int get_ref_count(IUnknown* ii)
 {
 	if (ii)
@@ -507,6 +508,7 @@ int get_ref_count(IUnknown* ii)
 	else
 		return 0;
 }
+#endif
 
 void CEnvironment::lerp(float& current_weight)
 {

@@ -1287,7 +1287,9 @@ extern Flags32 dbg_net_Draw_Flags;
 
 extern void draw_wnds_rects();
 extern bool use_reshade;
+#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
 extern void render_reshade_effects();
+#endif
 
 extern int ps_r4_hdr10_pda; // NOTE: this is a hack to avoid double HDR tonemapping the PDA
 
@@ -1360,8 +1362,10 @@ void CLevel::OnRender()
 	if (Device.m_SecondViewport.IsSVPFrame())
 		Render->RenderToTarget(Render->rtSVP);
 
+#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
 	if (use_reshade)
 		render_reshade_effects();
+#endif
 
 	HUD().RenderUI();
 

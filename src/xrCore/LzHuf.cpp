@@ -4,7 +4,9 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#if defined(_WIN32)
 #include <io.h>
+#endif
 #include <fcntl.h>
 #include <sys/stat.h>
 

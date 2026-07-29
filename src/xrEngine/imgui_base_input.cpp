@@ -23,11 +23,17 @@ namespace xr_imgui
 
     static void ImGui_UpdateKeyboardCodePage(UINT32& keyboard_code_page)
     {
+#if defined(_WIN32)
         // Retrieve keyboard code page, required for handling of non-Unicode Windows.
         HKL keyboard_layout = ::GetKeyboardLayout(0);
         LCID keyboard_lcid = MAKELCID(HIWORD(keyboard_layout), SORT_DEFAULT);
         if (::GetLocaleInfoA(keyboard_lcid, (LOCALE_RETURN_NUMBER | LOCALE_IDEFAULTANSICODEPAGE), (LPSTR)&keyboard_code_page, sizeof(keyboard_code_page)) == 0)
             keyboard_code_page = CP_ACP; // Fallback to default ANSI code page when fails.
+#else
+        // SDL delivers committed text as UTF-8, so no legacy keyboard code page
+        // participates in the native input path.
+        keyboard_code_page = 0;
+#endif
     }
 
     void ide::InitBackend()

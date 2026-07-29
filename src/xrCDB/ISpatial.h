@@ -134,7 +134,7 @@ public:
 class ISpatial_NODE
 {
 public:
-	typedef __w64 unsigned ptrt;
+	using ptrt = std::uintptr_t;
 public:
 	ISpatial_NODE* parent; // parent node for "empty-members" optimization
 	ISpatial_NODE* children [8]; // children nodes

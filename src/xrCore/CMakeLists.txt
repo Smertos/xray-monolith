@@ -1,12 +1,4 @@
 add_library(xrCore STATIC
-    blackbox/BlackBoxUI.cpp
-    blackbox/BSUFunctions.cpp
-    blackbox/CrashHandler.cpp
-    blackbox/GetLoadedModules.cpp
-    blackbox/IsNT.cpp
-    blackbox/NT4ProcessInfo.cpp
-    blackbox/stdafx_.cpp
-    blackbox/TLHELPProcessInfo.cpp
     clsid.cpp
     cpuid.cpp
     crc32.cpp
@@ -41,7 +33,6 @@ add_library(xrCore STATIC
     stream_reader.cpp
     string_concatenations.cpp
     xrCore.cpp
-    xrDebugNew.cpp
     xrMemory.cpp
     xrMemory_align.cpp
     xrMemory_debug.cpp
@@ -63,6 +54,25 @@ add_library(xrCore STATIC
     _std_extensions.cpp
     third_party/minilzo/minilzo.c
 )
+
+if(XRAY_BUILD_NATIVE_LINUX)
+    target_sources(xrCore PRIVATE xrDebug_posix.cpp)
+else()
+    target_sources(xrCore PRIVATE xrDebugNew.cpp)
+endif()
+
+if(XRAY_BUILD_WINDOWS_DX11)
+    target_sources(xrCore PRIVATE
+        blackbox/BlackBoxUI.cpp
+        blackbox/BSUFunctions.cpp
+        blackbox/CrashHandler.cpp
+        blackbox/GetLoadedModules.cpp
+        blackbox/IsNT.cpp
+        blackbox/NT4ProcessInfo.cpp
+        blackbox/stdafx_.cpp
+        blackbox/TLHELPProcessInfo.cpp
+    )
+endif()
 
 xray_apply_target_defaults(xrCore)
 xray_target_windows_library_definitions(xrCore XRCORE_EXPORTS TRUE)
@@ -87,6 +97,14 @@ if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" 
     )
 endif()
 
+if(XRAY_BUILD_NATIVE_LINUX)
+    set_source_files_properties(
+        xrMemory_pso_Copy.cpp
+        xrMemory_pso_Fill32.cpp
+        PROPERTIES COMPILE_DEFINITIONS M_BORLAND
+    )
+endif()
+
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
     target_compile_definitions(xrCore PRIVATE NO_BUG_TRAP)
 endif()
@@ -95,6 +113,7 @@ target_include_directories(xrCore
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE
+        "${XRAY_SOURCE_DIR}/3rd party"
         "${XRAY_SOURCE_DIR}/3rd party/optick-git/src"
         "${XRAY_SDK_DIR}/include/dxsdk"
 )

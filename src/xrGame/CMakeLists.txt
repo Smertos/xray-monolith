@@ -3,6 +3,15 @@ xray_collect_vcxproj_sources(xrGame_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
+if(NOT WIN32)
+    # The legacy Lua Studio bridge loads a Windows debugger DLL and is only
+    # referenced when USE_DEBUGGER + USE_LUA_STUDIO are enabled.
+    list(FILTER xrGame_sources EXCLUDE REGEX "[/\\\\]xrServerEntities[/\\\\]lua_studio\\.cpp$")
+    # The alternate script debugger is another Windows-only IDE integration
+    # based on mailslots. None of these objects are used without USE_DEBUGGER.
+    list(FILTER xrGame_sources EXCLUDE REGEX "[/\\\\]xrServerEntities[/\\\\]script_(callStack|debugger|debugger_threads|lua_helper)\\.cpp$")
+endif()
+
 add_library(xrGame STATIC ${xrGame_sources})
 
 xray_apply_target_defaults(xrGame)
@@ -30,6 +39,7 @@ target_include_directories(xrGame
 target_link_libraries(xrGame
     PRIVATE
         xrInputSystem
+        ${XRAY_SDL3_TARGET}
     PUBLIC
         crypto
         CxImage

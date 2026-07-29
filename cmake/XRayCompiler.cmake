@@ -10,6 +10,17 @@ function(xray_target_compiler_defaults target)
             /Zc:__cplusplus
         )
     elseif(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
+        if(XRAY_BUILD_NATIVE_LINUX)
+            # Keep explicit xr_new/xalloc allocations on xrMemory, but do not
+            # override global new/delete in native objects. Template code can
+            # allocate in the executable and deallocate inside shared
+            # libstdc++, which requires the process allocator on both sides.
+            target_compile_definitions(${target} INTERFACE _MT XRAY_STATIC_BUILD NO_XRNEW)
+            target_include_directories(${target} INTERFACE "${XRAY_SOURCE_DIR}/3rd party")
+            target_compile_options(${target} INTERFACE
+                $<$<COMPILE_LANGUAGE:CXX>:-fno-operator-names>
+            )
+        endif()
 
         if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
             target_compile_options(${target} INTERFACE

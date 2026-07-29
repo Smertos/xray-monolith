@@ -20,11 +20,8 @@ void CCC_CreateGameSpyAccount::Execute(LPCSTR args)
 	string256 tmp_email;
 	string256 tmp_password;
 
-	sscanf_s(args, "%s %s %s %s",
-	         tmp_nick, sizeof(tmp_nick),
-	         tmp_unick, sizeof(tmp_unick),
-	         tmp_email, sizeof(tmp_email),
-	         tmp_password, sizeof(tmp_password));
+	sscanf(args, "%255s %255s %255s %255s",
+	       tmp_nick, tmp_unick, tmp_email, tmp_password);
 
 	//VERIFY(MainMenu() && MainMenu()->GetGS());
 	//CGameSpy_GP* tmp_gp = MainMenu()->GetGS()->GetGameSpyGP();
@@ -59,9 +56,7 @@ void CCC_GapySpyListProfiles::Execute(LPCSTR args)
 	string256 tmp_email;
 	string256 tmp_password;
 
-	sscanf_s(args, "%s %s",
-	         tmp_email, sizeof(tmp_email),
-	         tmp_password, sizeof(tmp_password));
+	sscanf(args, "%255s %255s", tmp_email, tmp_password);
 
 	//VERIFY(MainMenu() && MainMenu()->GetGS());
 	//CGameSpy_GP* tmp_gp = MainMenu()->GetGS()->GetGameSpyGP();
@@ -87,11 +82,7 @@ void CCC_GameSpyLogin::Execute(LPCSTR args)
 	string256 tmp_nick;
 	string256 tmp_password;
 
-	sscanf_s(args, "%s %s %s",
-	         tmp_email, sizeof(tmp_email),
-	         tmp_nick, sizeof(tmp_nick),
-	         tmp_password, sizeof(tmp_password)
-	);
+	sscanf(args, "%255s %255s %255s", tmp_email, tmp_nick, tmp_password);
 
 	//VERIFY(MainMenu() && MainMenu()->GetGS());
 	//CGameSpy_GP* tmp_gp = MainMenu()->GetGS()->GetGameSpyGP();
@@ -111,7 +102,12 @@ void CCC_GameSpyLogout::Execute(LPCSTR args)
 
 static char const* print_time(time_t const& src_time, string64& dest_time)
 {
+	tm local_time{};
+#ifdef _WIN32
 	tm* tmp_tm = _localtime64(&src_time);
+#else
+	tm* tmp_tm = localtime_r(&src_time, &local_time);
+#endif
 	xr_sprintf(dest_time, sizeof(dest_time),
 	           "%02d.%02d.%d_%02d:%02d:%02d",
 	           tmp_tm->tm_mday,

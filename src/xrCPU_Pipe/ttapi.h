@@ -1,7 +1,15 @@
 #ifndef _TTAPI_H_INCLUDED_
 #define _TTAPI_H_INCLUDED_
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <cstdint>
+using DWORD = std::uint32_t;
+using VOID = void;
+using LPVOID = void*;
+struct _processor_info;
+#endif
 
 /*
 	Trivial (and dumb) Threads API

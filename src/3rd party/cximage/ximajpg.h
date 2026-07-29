@@ -29,6 +29,9 @@
 #define CXIMAGEJPG_SUPPORT_EXIF 1
 
 #define XMD_H
+#if !defined(WIN32) && !defined(_WIN32_WCE)
+typedef int boolean;
+#endif
 #define HAVE_BOOLEAN
 extern "C" {
  #include <jpeg/jpeglib.h>

@@ -9,7 +9,7 @@
 	#define CXIMAGE_AS_SHARED_LIBRARY
 #endif
 
-#include <ddraw.h>
+#define CXIMAGE_XRAY_PLATFORM_TYPES
 #include "ximage.h"
 #include "xmemfile.h"
 #include "profiler.h"

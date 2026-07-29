@@ -10,15 +10,11 @@ xr_dsa::xr_dsa(u8 const p[public_key_length],
 			   u8 const g[public_key_length])
 {
 	m_dsa			= DSA_new();
-	m_dsa->p		= BN_new();
-	m_dsa->q		= BN_new();
-	m_dsa->g		= BN_new();
-	m_dsa->priv_key	= BN_new();
-	m_dsa->pub_key	= BN_new();
-
-	BN_bin2bn(p, public_key_length, m_dsa->p);
-	BN_bin2bn(q, private_key_length, m_dsa->q);
-	BN_bin2bn(g, public_key_length, m_dsa->g);
+	BIGNUM* p_bn = BN_bin2bn(p, public_key_length, nullptr);
+	BIGNUM* q_bn = BN_bin2bn(q, private_key_length, nullptr);
+	BIGNUM* g_bn = BN_bin2bn(g, public_key_length, nullptr);
+	R_ASSERT(m_dsa && p_bn && q_bn && g_bn);
+	R_ASSERT(DSA_set0_pqg(m_dsa, p_bn, q_bn, g_bn) == 1);
 }
 
 xr_dsa::~xr_dsa()
@@ -30,19 +26,29 @@ shared_str const xr_dsa::sign		(private_key_t const & priv_key,
 									 u8 const* data,
 									 u32 const data_size)
 {
-	BN_bin2bn(priv_key.m_value, sizeof(priv_key.m_value), m_dsa->priv_key);
+	BIGNUM* private_key = BN_bin2bn(priv_key.m_value, sizeof(priv_key.m_value), nullptr);
+	BIGNUM* public_key = BN_new();
+	BN_CTX* context = BN_CTX_new();
+	const BIGNUM* p = nullptr;
+	const BIGNUM* g = nullptr;
+	DSA_get0_pqg(m_dsa, &p, nullptr, &g);
+	R_ASSERT(private_key && public_key && context && p && g);
+	R_ASSERT(BN_mod_exp(public_key, g, private_key, p, context) == 1);
+	R_ASSERT(DSA_set0_key(m_dsa, public_key, private_key) == 1);
+	BN_CTX_free(context);
 
 	unsigned int	sign_size = DSA_size(m_dsa);
 	u8*				sign_dest = static_cast<u8*>(
 		_alloca(sign_size));
 	
-	BIGNUM			tmp_sign_res_bn;
-	BN_init			(&tmp_sign_res_bn);
-	
-	DSA_sign		(0, data, data_size, sign_dest, &sign_size, m_dsa);
-	BN_bin2bn		(sign_dest, sign_size, &tmp_sign_res_bn);
-
-	return			shared_str(BN_bn2hex(&tmp_sign_res_bn));
+	R_ASSERT(DSA_sign(0, data, data_size, sign_dest, &sign_size, m_dsa) == 1);
+	BIGNUM* signature = BN_bin2bn(sign_dest, sign_size, nullptr);
+	R_ASSERT(signature);
+	char* signature_hex = BN_bn2hex(signature);
+	shared_str result(signature_hex);
+	OPENSSL_free(signature_hex);
+	BN_free(signature);
+	return result;
 }
 
 bool		xr_dsa::verify				(public_key_t const & pub_key,
@@ -50,14 +56,22 @@ bool		xr_dsa::verify				(public_key_t const & pub_key,
 										 u32 const data_size,
 										 shared_str const & dsign)
 {
-	BN_bin2bn(pub_key.m_value, sizeof(pub_key.m_value), m_dsa->pub_key);
+	BIGNUM* public_key = BN_bin2bn(pub_key.m_value, sizeof(pub_key.m_value), nullptr);
+	R_ASSERT(public_key);
+	R_ASSERT(DSA_set0_key(m_dsa, public_key, nullptr) == 1);
 
 	BIGNUM*	tmp_bn			= NULL;
 	BN_hex2bn				(&tmp_bn, dsign.c_str());
-	int	sig_size			= tmp_bn->top * sizeof(unsigned long);
-	u8* sig_buff			= static_cast<u8*>(_alloca(sig_size));
-	VERIFY					(sig_size == DSA_size(m_dsa));
-	BN_bn2bin				(tmp_bn, sig_buff);
+	int sig_size = DSA_size(m_dsa);
+	u8* sig_buff = static_cast<u8*>(_alloca(sig_size));
+	ZeroMemory(sig_buff, sig_size);
+	int encoded_size = BN_num_bytes(tmp_bn);
+	if (encoded_size > sig_size)
+	{
+		BN_free(tmp_bn);
+		return false;
+	}
+	BN_bn2bin(tmp_bn, sig_buff + sig_size - encoded_size);
 		
 	bool ret = DSA_verify	(0, data, data_size, sig_buff, sig_size, m_dsa) == 1 ? true : false;
 	BN_free(tmp_bn);

@@ -21,7 +21,8 @@ namespace Opcode
 using namespace CDB;
 using namespace Opcode;
 
-//BOOL APIENTRY DllMain( HANDLE hModule, 
+#if defined(_WIN32)
+//BOOL APIENTRY DllMain( HANDLE hModule,
 BOOL DllMainIgnore1(HANDLE hModule,
                     u32 ul_reason_for_call,
                     LPVOID lpReserved
@@ -37,6 +38,7 @@ BOOL DllMainIgnore1(HANDLE hModule,
 	}
 	return TRUE;
 }
+#endif
 
 // Model building
 MODEL::MODEL()

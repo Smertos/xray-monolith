@@ -7,7 +7,9 @@
 #include "xrMessages.h"
 #include "xrServer.h"
 #include "Level.h"
+#if defined(USE_DEBUGGER) && !defined(USE_LUA_STUDIO)
 #include "script_debugger.h"
+#endif
 #include "ai_debug.h"
 #include "alife_simulator.h"
 #include "game_cl_base.h"

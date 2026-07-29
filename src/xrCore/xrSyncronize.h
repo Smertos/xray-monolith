@@ -99,7 +99,11 @@ using ThreadID = HANDLE;
 class XRCORE_API xrSRWLock
 {
 private:
+#if defined(XR_PLATFORM_POSIX)
+    std::shared_mutex smutex;
+#else
     SRWLOCK smutex;
+#endif
 
 public:
     xrSRWLock();

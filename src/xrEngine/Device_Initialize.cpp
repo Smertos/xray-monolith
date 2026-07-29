@@ -122,6 +122,12 @@ PROTECT_API void CRenderDevice::Initialize()
 		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by the DX renderer.");
 #endif
 		R_ASSERT(UpdateWindowClientBounds());
+#if !defined(_WIN32)
+		// Wayland cannot focus an unmapped toplevel, and Vulkan cannot map it
+		// until the engine presents its first frame. Bootstrap rendering as
+		// active; subsequent SDL focus events restore the normal active state.
+		b_is_Active = TRUE;
+#endif
 	}
 	else
 	{

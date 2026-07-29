@@ -366,7 +366,7 @@ bool CLevel::Connect2Server(const char* options)
 	if (!Connect(options)) return FALSE;
 	//---------------------------------------------------------------------------
 	if (psNET_direct_connect) m_bConnectResultReceived = true;
-	u32 EndTime = GetTickCount() + ConnectionTimeOut;
+	u32 EndTime = Device.TimerAsync() + ConnectionTimeOut;
 	while (!m_bConnectResultReceived)
 	{
 		ClientReceive();
@@ -374,7 +374,7 @@ bool CLevel::Connect2Server(const char* options)
 		if (Server)
 			Server->Update();
 		//-----------------------------------------
-		u32 CurTime = GetTickCount();
+		u32 CurTime = Device.TimerAsync();
 		if (CurTime > EndTime)
 		{
 			NET_Packet P;

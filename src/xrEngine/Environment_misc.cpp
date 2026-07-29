@@ -429,7 +429,9 @@ void CEnvDescriptorMixer::clear()
 	*/
 }
 
+#if defined(_WIN32)
 int get_ref_count(IUnknown* ii);
+#endif
 
 void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescriptor& B, float f, CEnvModifier& Mdf,
                                float modifier_power)
