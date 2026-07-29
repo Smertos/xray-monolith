@@ -36,12 +36,7 @@ namespace award_system
 		{
 		}
 
-		victim_raw_kill& operator=(victim_raw_kill const& copy)
-		{
-			m_killer = copy.m_killer;
-			m_victim = copy.m_victim;
-			m_after_time = copy.m_after_time;
-		}
+		victim_raw_kill& operator=(victim_raw_kill const&) = default;
 
 		bool operator()(shared_str const& killer,
 		                shared_str const& victim,

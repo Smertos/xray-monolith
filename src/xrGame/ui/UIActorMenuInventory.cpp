@@ -585,6 +585,9 @@ int CUIActorMenu::current_sort_mode()
 			return i;
 		}
 	}
+
+	FATAL("Actor menu has no active inventory sort mode");
+	return 0;
 }
 
 void CUIActorMenu::SelectInventoryTab(int tab)

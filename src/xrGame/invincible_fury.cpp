@@ -31,11 +31,7 @@ namespace award_system
 		{
 		}
 
-		fury_killer& operator=(fury_killer const& copy)
-		{
-			m_killer_name = copy.m_killer_name;
-			m_after_time = copy.m_after_time;
-		}
+		fury_killer& operator=(fury_killer const&) = default;
 
 		bool operator()(shared_str const& killer,
 		                shared_str const& victim,

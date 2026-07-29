@@ -31,10 +31,7 @@ public:
 		return *this;
 	}
 
-	IC CPHPositionsPairs& operator =(const CPHPositionsPairs& right)
-	{
-		geom = right.geom;
-	}
+	CPHPositionsPairs& operator =(const CPHPositionsPairs& right) = default;
 
 	IC bool operator ==(const CPHPositionsPairs& right) const
 	{

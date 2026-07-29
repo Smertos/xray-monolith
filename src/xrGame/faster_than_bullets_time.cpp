@@ -33,12 +33,7 @@ namespace award_system
 			m_last_hit_time = 0;
 		};
 
-		last_hits_fetcher& operator =(last_hits_fetcher const& copy)
-		{
-			m_killer_name = copy.m_killer_name;
-			m_victim_name = copy.m_victim_name;
-			m_last_hit_time = copy.m_last_hit_time;
-		}
+		last_hits_fetcher& operator=(last_hits_fetcher const&) = default;
 
 		bool operator ()(shared_str const& k_name,
 		                 shared_str const& v_name,

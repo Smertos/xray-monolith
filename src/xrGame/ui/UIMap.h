@@ -128,13 +128,8 @@ class CUILevelMap : public CUICustomMap
 	CUITextWnd* m_label; // owned and freed in dtor — do not enable autodelete
 	float m_label_scale_max; // hide label when global zoom >= this; 0 = always show
 	Fvector2 m_label_offset; // global_rect units from rect centre; +x right, +y up (scaled by zoom at apply)
-	CUILevelMap(const CUILevelMap& obj)
-	{
-	}
-
-	CUILevelMap& operator=(const CUILevelMap& obj)
-	{
-	}
+	CUILevelMap(const CUILevelMap&) = delete;
+	CUILevelMap& operator=(const CUILevelMap&) = delete;
 
 public:
 	CUILevelMap(CUIMapWnd*);
