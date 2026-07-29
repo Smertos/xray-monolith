@@ -102,7 +102,7 @@ static float IReceived = 0;
 static float ICoincidenced = 0;
 extern float cammera_into_collision_shift;
 
-string32 ACTOR_DEFS::g_quick_use_slots[4] = {NULL, NULL, NULL, NULL};
+string32 ACTOR_DEFS::g_quick_use_slots[4] = {};
 //skeleton
 
 
@@ -1306,7 +1306,7 @@ void CActor::UpdateCL()
 		{
 			int disc_cur_health = roundf(GetfHealth() * 100);
 			if (disc_cur_health <= 0)
-				discord_gameinfo.health = NULL;
+				discord_gameinfo.health = 0;
 			else
 				discord_gameinfo.health = disc_cur_health;
 		}

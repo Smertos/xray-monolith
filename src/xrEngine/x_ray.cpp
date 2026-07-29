@@ -1182,8 +1182,8 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	// AVI
 	g_bIntroFinished = TRUE;
 
-	g_sLaunchOnExit_app[0] = NULL;
-	g_sLaunchOnExit_params[0] = NULL;
+	g_sLaunchOnExit_app[0] = '\0';
+	g_sLaunchOnExit_params[0] = '\0';
 
 	LPCSTR fsgame_ltx_name = "-fsltx";
 	string_path fsgame = "";

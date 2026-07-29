@@ -402,7 +402,7 @@ void CUIWindow::OnMouseMove()
 {
 }
 
-void CUIWindow::OnMouseScroll(float iDirection)
+void CUIWindow::OnMouseScroll(EUIMessages direction)
 {
 }
 

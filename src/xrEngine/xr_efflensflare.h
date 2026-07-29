@@ -76,10 +76,7 @@ class ENGINE_API CLensFlare
 {
 	friend class dxLensFlareRender;
 public:
-	enum
-	{
-		MAX_RAYS = 5
-	};
+	static constexpr int MAX_RAYS = 5;
 
 private:
 	collide::rq_results r_dest;

@@ -79,11 +79,11 @@ bool UITaskListWnd::OnMouseAction(float x, float y, EUIMessages mouse_action)
 	return true;
 }
 
-void UITaskListWnd::OnMouseScroll(float iDirection)
+void UITaskListWnd::OnMouseScroll(EUIMessages direction)
 {
-	if (iDirection == WINDOW_MOUSE_WHEEL_UP)
+	if (direction == WINDOW_MOUSE_WHEEL_UP)
 		m_list->ScrollBar()->TryScrollDec();
-	else if (iDirection == WINDOW_MOUSE_WHEEL_DOWN)
+	else if (direction == WINDOW_MOUSE_WHEEL_DOWN)
 		m_list->ScrollBar()->TryScrollInc();
 }
 

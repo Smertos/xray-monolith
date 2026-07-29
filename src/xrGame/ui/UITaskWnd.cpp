@@ -436,7 +436,7 @@ void CUITaskItem::Update()
 	}
 }
 
-void CUITaskItem::OnMouseScroll(float iDirection)
+void CUITaskItem::OnMouseScroll(EUIMessages direction)
 {
 }
 

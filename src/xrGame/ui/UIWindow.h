@@ -146,7 +146,7 @@ public:
 
 	virtual bool OnMouseAction(float x, float y, EUIMessages mouse_action);
 	virtual void OnMouseMove();
-	virtual void OnMouseScroll(float iDirection);
+	virtual void OnMouseScroll(EUIMessages direction);
 	virtual bool OnDbClick();
 	virtual bool OnMouseDown(int mouse_btn);
 	virtual void OnMouseUp(int mouse_btn);

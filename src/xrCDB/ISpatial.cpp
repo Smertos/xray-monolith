@@ -159,7 +159,7 @@ ISpatial_DB::ISpatial_DB()
 #endif // PROFILE_CRITICAL_SECTIONS
 {
 	rt_insert_object = NULL;
-	m_bounds = NULL;
+	m_bounds = 0.0f;
 	q_result = NULL;
 	m_root = NULL;
 	stat_nodes = 0;

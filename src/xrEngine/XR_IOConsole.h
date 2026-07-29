@@ -104,7 +104,8 @@ public:
 
 	enum { CONSOLE_BUF_SIZE = 1024 };
 
-	enum { VIEW_TIPS_COUNT = 14, MAX_TIPS_COUNT = 220 };
+	static constexpr int VIEW_TIPS_COUNT = 14;
+	static constexpr int MAX_TIPS_COUNT = 220;
 
 protected:
 	int scroll_delta;
