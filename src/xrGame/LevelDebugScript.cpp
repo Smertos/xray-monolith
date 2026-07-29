@@ -1,4 +1,3 @@
-#pragma once
 #include "StdAfx.h"
 #include "LevelDebugScript.h"
 #include "Level.h"

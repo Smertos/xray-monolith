@@ -42,7 +42,9 @@
 #endif
 #define _HAS_EXCEPTIONS 1 // STL
 #define XRAY_EXCEPTIONS 0 // XRAY
+#ifndef LUABIND_NO_EXCEPTIONS
 #define LUABIND_NO_EXCEPTIONS
+#endif
 #pragma warning(disable:4530)
 #endif
 

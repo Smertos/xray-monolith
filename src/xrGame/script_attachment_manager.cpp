@@ -1,4 +1,3 @@
-#pragma once
 #include "StdAfx.h"
 #include "script_attachment_manager.h"
 #include "player_hud.h"

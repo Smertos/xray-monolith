@@ -1,4 +1,3 @@
-#pragma once
 #include "StdAfx.h"
 #include "script_wallmarks_manager.h"
 #include "Level.h"
@@ -107,4 +106,3 @@ void ScriptWallmarksManager::PlaceSkeletonWallmark(CScriptGameObject* obj, LPCST
 	Render->add_SkeletonWallmark(&object->renderable.xform, object->Visual()->dcast_PKinematics(), FindSection(section), start,
 		dir, size, ttl, true);
 }
-
