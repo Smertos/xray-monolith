@@ -13,9 +13,8 @@
 
 static INetLog* pSvNetLog = NULL;
 
-#define NET_BANNED_STR                "Player banned by server!"
-#define NET_PROTECTED_SERVER_STR      "Access denied by protected server for this player!"
-#define NET_NOTFOR_SUBNET_STR		  "Your IP does not present in server's subnet"
+static char net_banned_message[] = "Player banned by server!";
+static char net_not_for_subnet_message[] = "Your IP does not present in server's subnet";
 
 void dump_URL(LPCSTR p, IDirectPlay8Address* A);
 
@@ -347,8 +346,8 @@ IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& 
 		dpPlayerInfo.dwSize = sizeof(DPN_PLAYER_INFO);
 		dpPlayerInfo.dwInfoFlags = DPNINFO_NAME;
 		dpPlayerInfo.pwszName = wszName;
-		dpPlayerInfo.pvData = NULL;
-		dpPlayerInfo.dwDataSize = NULL;
+		dpPlayerInfo.pvData = nullptr;
+		dpPlayerInfo.dwDataSize = 0;
 		dpPlayerInfo.dwPlayerFlags = 0;
 
 		CHK_DX(NET->SetServerInfo( &dpPlayerInfo, NULL, NULL, DPNSETSERVERINFO_SYNC ));
@@ -566,15 +565,15 @@ HRESULT IPureServer::net_Handler(u32 dwMessageType, PVOID pMessage)
 
 			if (GetBannedClient(HAddr))
 			{
-				msg->dwReplyDataSize = sizeof(NET_BANNED_STR);
-				msg->pvReplyData = NET_BANNED_STR;
+				msg->dwReplyDataSize = sizeof(net_banned_message);
+				msg->pvReplyData = net_banned_message;
 				return S_FALSE;
 			};
 			//first connected client is SV_Client so if it is NULL then this server client tries to connect ;)
 			if (SV_Client && !m_ip_filter.is_ip_present(HAddr.m_data.data))
 			{
-				msg->dwReplyDataSize = sizeof(NET_NOTFOR_SUBNET_STR);
-				msg->pvReplyData = NET_NOTFOR_SUBNET_STR;
+				msg->dwReplyDataSize = sizeof(net_not_for_subnet_message);
+				msg->pvReplyData = net_not_for_subnet_message;
 				return S_FALSE;
 			}
 		}

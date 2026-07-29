@@ -159,7 +159,7 @@ BOOL CAviPlayerCustom::Load(char* fname)
 	m_biOutFormat.biSizeImage = m_dwWidth * m_dwHeight * 4;
 
 	// Найти подходящий декомпрессор
-	m_aviIC = ICLocate(ICTYPE_VIDEO, NULL, &m_biInFormat, &m_biOutFormat,
+	m_aviIC = ICLocate(ICTYPE_VIDEO, 0, &m_biInFormat, &m_biOutFormat,
 	                   // ICMODE_DECOMPRESS
 	                   ICMODE_FASTDECOMPRESS
 	);

@@ -98,7 +98,7 @@ bool WriteRegistryValue(LPCSTR rKeyName, DWORD rKeyType, const void* value)
 		break;
 	};
 
-	res = RegSetValueEx(hKey, rKeyName, NULL, rKeyType, (LPBYTE)value, KeyValueSize);
+	res = RegSetValueEx(hKey, rKeyName, 0, rKeyType, (LPBYTE)value, KeyValueSize);
 
 	if (hKey) RegCloseKey(hKey);
 	return true;
@@ -173,7 +173,7 @@ void WriteRegistry_BinaryValue(LPCSTR rKeyName, u8 const* buffer_src, u32 const 
 		return;
 	}
 
-	res = RegSetValueEx(hKey, rKeyName, NULL, REG_BINARY, buffer_src, buffer_size);
+	res = RegSetValueEx(hKey, rKeyName, 0, REG_BINARY, buffer_src, buffer_size);
 
 	RegCloseKey(hKey);
 }
