@@ -34,7 +34,7 @@ xr_token round_end_result_str[] =
 	{"Time limit", eRoundEnd_TimeLimit},
 	{"Frag limit", eRoundEnd_FragLimit},
 	{"Artefact limit", eRoundEnd_ArtrefactLimit},
-	{"Unknown", eRoundEnd_Force},
+	{"Unknown", static_cast<int>(eRoundEnd_Force)},
 	{0, 0}
 };
 

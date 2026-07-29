@@ -49,11 +49,12 @@ void CSE_ALifeTraderAbstract::spawn_supplies()
 		{
 #pragma warning(push)
 #pragma warning(disable:4238)
+			IReader reader(
+				(void*)(*dynamic_object->m_ini_string),
+				xr_strlen(dynamic_object->m_ini_string)
+			);
 			CInifile ini(
-				&IReader(
-					(void*)(*dynamic_object->m_ini_string),
-					xr_strlen(dynamic_object->m_ini_string)
-				),
+				&reader,
 				FS.get_path("$game_config$")->m_Path
 			);
 #pragma warning(pop)

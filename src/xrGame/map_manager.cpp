@@ -315,7 +315,7 @@ void CMapManager::ReloadSpots()
 		(*it).location->LoadSpot((*it).location->spot_type, false);
 }
 
-Locations& CMapManager::Locations()
+auto CMapManager::Locations() -> ::Locations&
 {
 	if (!m_locations)
 	{

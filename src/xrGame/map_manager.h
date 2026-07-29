@@ -9,7 +9,7 @@ class CMapLocation;
 class CMapManager
 {
 	CMapLocationWrapper* m_locations_wrapper;
-	Locations* m_locations;
+	::Locations* m_locations;
 	xr_vector<CMapLocation*> m_deffered_destroy_queue;
 public:
 
@@ -17,7 +17,7 @@ public:
 	~CMapManager();
 	void __stdcall Update();
 	/*ICF */
-	Locations& Locations(); //{return *m_locations;}
+	auto Locations() -> ::Locations&; //{return *m_locations;}
 	CMapLocation* AddMapLocation(const shared_str& spot_type, u16 id);
 	CMapLocation* AddRelationLocation(CInventoryOwner* pInvOwner);
 	void RemoveMapLocation(const shared_str& spot_type, u16 id);

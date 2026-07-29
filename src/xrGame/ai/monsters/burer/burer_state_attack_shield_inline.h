@@ -14,7 +14,7 @@ void CStateBurerShield<Object>::initialize()
 {
 	inherited::initialize();
 	this->object->set_script_capture(false);
-	m_last_shield_started = current_time();
+	m_last_shield_started = Device.dwTimeGlobal;
 	m_next_particle_allowed = 0;
 	m_started = false;
 
@@ -33,7 +33,7 @@ void CStateBurerShield<Object>::execute()
 
 	if (m_started &&
 		this->object->m_shield_keep_particle != 0 &&
-		current_time() > m_next_particle_allowed)
+		Device.dwTimeGlobal > m_next_particle_allowed)
 	{
 		this->object->CParticlesPlayer::StartParticles(this->object->m_shield_keep_particle,
 		                                         Fvector().set(0, 1, 0),
@@ -41,7 +41,7 @@ void CStateBurerShield<Object>::execute()
 		                                         -1,
 		                                         true);
 
-		m_next_particle_allowed = current_time() + this->object->m_shield_keep_particle_period;
+		m_next_particle_allowed = Device.dwTimeGlobal + this->object->m_shield_keep_particle_period;
 	}
 
 	this->object->face_enemy();
@@ -69,7 +69,7 @@ void CStateBurerShield<Object>::critical_finalize()
 template <class Object>
 bool CStateBurerShield<Object>::check_start_conditions()
 {
-	if (current_time() < m_last_shield_started + this->object->m_shield_time + this->object->m_shield_cooldown)
+	if (Device.dwTimeGlobal < m_last_shield_started + this->object->m_shield_time + this->object->m_shield_cooldown)
 		return false;
 
 	if (!this->object->EnemyMan.enemy_see_me_now())
@@ -81,14 +81,14 @@ bool CStateBurerShield<Object>::check_start_conditions()
 template <class Object>
 bool CStateBurerShield<Object>::check_completion()
 {
-	if (current_time() > m_last_shield_started + this->object->m_shield_time)
+	if (Device.dwTimeGlobal > m_last_shield_started + this->object->m_shield_time)
 		return true;
 
 	CEntityAlive const* enemy = this->object->EnemyMan.get_enemy();
 	if (!enemy)
 		return true;
 
-	if (enemy == Actor())
+	if (enemy == Level().CurrentEntity())
 	{
 		if (actor_is_reloading_weapon())
 			return true;

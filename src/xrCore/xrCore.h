@@ -132,8 +132,6 @@
 #include <time.h>
 // work-around dumb borland compiler
 #ifdef __BORLANDC__
-#define ALIGN(a)
-
 #include <assert.h>
 #include <utime.h>
 #define _utimbuf utimbuf
@@ -160,7 +158,6 @@
 #define _RC_NEAR RC_NEAR
 #define _MCW_EM MCW_EM
 #else
-#define ALIGN(a) __declspec(align(a))
 #include <sys/utime.h>
 #define MODULE_NAME "xrCore.dll"
 #endif
@@ -202,11 +199,6 @@
 #include <list>
 #include <set>
 #include <map>
-
-#ifndef _EDITOR
-# include <hash_map>
-# include <hash_set>
-#endif
 
 #include <string>
 #pragma warning (pop)

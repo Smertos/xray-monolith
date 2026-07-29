@@ -32,6 +32,8 @@ public:
 };
 
 #ifndef NO_XR_GAME
+bool IsGameTypeSingle();
+
 template <typename _client_type_single, typename _client_type_mp, typename _server_type_single, typename _server_type_mp
 >
 class CObjectItemClientServerSingleMp : public CObjectItemAbstract

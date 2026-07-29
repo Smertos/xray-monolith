@@ -125,7 +125,8 @@ IC typename CDoubleLinkedList::CGraphVertex&CDoubleLinkedList::get_best() const
 		return (*this->m_list_head->next());
 
 	_dist_type fmin = this->m_max_distance;
-	for (CGraphVertex *i = this->m_list_head->next(), *best = 0; i; i = i->next())
+	CGraphVertex* best = 0;
+	for (CGraphVertex* i = this->m_list_head->next(); i; i = i->next())
 		if (i->f() < fmin)
 		{
 			fmin = i->f();

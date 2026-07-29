@@ -255,7 +255,7 @@ IC typename _associative_vector::iterator _associative_vector::insert(iterator w
 	)
 		return (inherited::insert(where, value));
 
-	return (insert(val).first);
+	return (insert(value).first);
 }
 
 TEMPLATE_SPECIALIZATION
@@ -355,19 +355,19 @@ IC bool _associative_vector::operator<(const self_type& right) const
 TEMPLATE_SPECIALIZATION
 IC bool _associative_vector::operator<=(const self_type& right) const
 {
-	return !(right < left);
+	return !(right < *this);
 }
 
 TEMPLATE_SPECIALIZATION
 IC bool _associative_vector::operator>(const self_type& right) const
 {
-	return (right < left);
+	return (right < *this);
 }
 
 TEMPLATE_SPECIALIZATION
 IC bool _associative_vector::operator>=(const self_type& right) const
 {
-	return !(left < right);
+	return !(*this < right);
 }
 
 TEMPLATE_SPECIALIZATION
@@ -379,7 +379,7 @@ IC bool _associative_vector::operator==(const self_type& right) const
 TEMPLATE_SPECIALIZATION
 IC bool _associative_vector::operator!=(const self_type& right) const
 {
-	return !(left == right);
+	return !(*this == right);
 }
 
 #undef TEMPLATE_SPECIALIZATION

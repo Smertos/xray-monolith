@@ -346,11 +346,12 @@ BOOL CGameObject::net_Spawn(CSE_Abstract* DC)
 	{
 #pragma warning(push)
 #pragma warning(disable:4238)
+		IReader reader(
+			(void*)(*(O->m_ini_string)),
+			O->m_ini_string.size()
+		);
 		m_ini_file = xr_new<CInifile>(
-			&IReader(
-				(void*)(*(O->m_ini_string)),
-				O->m_ini_string.size()
-			),
+			&reader,
 			FS.get_path("$game_config$")->m_Path
 		);
 #pragma warning(pop)

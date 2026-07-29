@@ -28,7 +28,7 @@ namespace smart_cover
 		public detail::intrusive_base_time
 	{
 	public:
-		typedef xr_vector<loophole*> Loopholes;
+		typedef xr_vector<smart_cover::loophole*> Loopholes;
 		typedef smart_cover::transitions::action Action;
 		typedef xr_vector<Action*> ActionsList;
 		typedef CGraphAbstract<
@@ -49,7 +49,7 @@ namespace smart_cover
 		IC shared_str const& table_id() const;
 		IC Loopholes const& loopholes() const;
 		IC TransitionGraph const& transitions() const;
-		loophole const* loophole(shared_str const& loophole_id) const;
+		smart_cover::loophole const* loophole(shared_str const& loophole_id) const;
 
 	private:
 		void load_loopholes(shared_str const& table_id);

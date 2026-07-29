@@ -19,7 +19,7 @@ IC float const& smart_cover::object::exit_min_enemy_distance() const
 	return (m_exit_min_enemy_distance);
 }
 
-IC smart_cover::cover const& smart_cover::object::cover() const
+IC auto smart_cover::object::cover() const -> smart_cover::cover const&
 {
 	VERIFY(m_cover);
 	return (*m_cover);

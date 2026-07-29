@@ -67,7 +67,7 @@ TEMPLATE_SPECIALIZATION
 void CPlanner::update()
 {
 	m_solving = true;
-	solve();
+	this->solve();
 	m_solving = false;
 
 #ifdef LOG_ACTION

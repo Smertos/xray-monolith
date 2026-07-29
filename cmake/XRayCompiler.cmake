@@ -10,9 +10,6 @@ function(xray_target_compiler_defaults target)
             /Zc:__cplusplus
         )
     elseif(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
-        target_compile_options(${target} INTERFACE
-            $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>
-        )
 
         if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
             target_compile_options(${target} INTERFACE

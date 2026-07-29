@@ -9,6 +9,7 @@
 #pragma once
 
 #include "associative_vector.h"
+#include "graph_engine_space.h"
 
 template <
 	typename _operator_condition,

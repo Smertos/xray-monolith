@@ -15,8 +15,8 @@ class ECORE_API R_constants
 	};
 
 public:
-	//	ALIGN(16)	R_constant_array	a_pixel;
-	//	ALIGN(16)	R_constant_array	a_vertex;
+	//	alignas(16)	R_constant_array	a_pixel;
+	//	alignas(16)	R_constant_array	a_vertex;
 
 	void flush_cache();
 public:

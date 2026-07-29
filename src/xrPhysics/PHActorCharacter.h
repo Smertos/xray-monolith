@@ -1,4 +1,5 @@
 #pragma once
+#include "ExtendedGeom.h"
 #include "PHSimpleCharacter.h"
 #include "PHActorCharacterInline.h"
 

@@ -78,7 +78,7 @@ private:
 	character_hit_animation_controller m_hit_animations;
 	death_anims m_death_anims;
 	float m_BonceDamageFactor;
-	interactive_motion* m_interactive_motion;
+	::interactive_motion* m_interactive_motion;
 	character_shell_control m_character_shell_control;
 	interactive_animation* m_interactive_animation;
 	physics_shell_animated* m_physics_shell_animated;

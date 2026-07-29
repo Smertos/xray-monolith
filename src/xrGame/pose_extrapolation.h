@@ -27,7 +27,7 @@ namespace extrapolation
 		{
 		}
 
-		IC const pose& pose() const { return p; }
+		IC const extrapolation::pose& pose() const { return p; }
 		IC float time() const { return m_time; }
 		IC point& set(const extrapolation::pose& p_, float time)
 		{

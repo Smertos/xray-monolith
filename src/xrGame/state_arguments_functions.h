@@ -50,12 +50,12 @@ namespace award_system
 			{
 			case tt_greater_equal:
 				{
-					return &ge_function;
+					return &ge_instance;
 				}
 				break;
 			case tt_less_equal:
 				{
-					return &le_function;
+					return &le_instance;
 				}
 				break;
 			}; //switch (ftype)
@@ -63,8 +63,8 @@ namespace award_system
 		}
 
 	private:
-		static ge_function<T> ge_function;
-		static le_function<T> le_function;
+		static ge_function<T> ge_instance;
+		static le_function<T> le_instance;
 	};
 
 	typedef binary_function<float> float_binary_function;

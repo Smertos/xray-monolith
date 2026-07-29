@@ -27,8 +27,6 @@ struct xr_empty {};
 typedef int BOOL;
 typedef pstr LPSTR;
 typedef pcstr LPCSTR;
-#define TRUE true
-#define FALSE false
 #endif
 
 // Type limits

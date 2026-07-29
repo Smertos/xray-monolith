@@ -56,7 +56,7 @@ void CStateMonsterAttackMoveToHomePointAbstract::select_target()
 		}
 	}
 
-	m_selected_target_time = current_time();
+	m_selected_target_time = Device.dwTimeGlobal;
 
 	if (m_target_node == u32(-1))
 		this->object->control().path_builder().get_node_in_radius(self_node, 5, 25, 10, m_target_node);
@@ -84,7 +84,7 @@ void CStateMonsterAttackMoveToHomePointAbstract::execute()
 {
 	if (m_target_node == u32(-1))
 	{
-		if (current_time() > m_selected_target_time + 500)
+		if (Device.dwTimeGlobal > m_selected_target_time + 500)
 			select_target();
 	}
 	else

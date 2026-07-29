@@ -41,7 +41,7 @@ class cover :
 			loophole_data
 		> Vertex;
 		typedef xr_vector<Vertex> Vertices;
-		typedef description::Loopholes Loopholes;
+		typedef smart_cover::description::Loopholes Loopholes;
 
 	private:
 		typedef CCoverPoint inherited;
@@ -50,7 +50,7 @@ class cover :
 		DescriptionPtr m_description;
 		Vertices m_vertices;
 		Loopholes m_loopholes;
-		object const& m_object;
+		smart_cover::object const& m_object;
 		shared_str m_id;
 		bool m_is_combat_cover;
 		bool m_can_fire;
@@ -58,11 +58,11 @@ class cover :
 	private:
 		void vertex(loophole const& loophole, loophole_data& loophole_data);
 	public:
-		cover(object const& object, DescriptionPtr description, bool is_combat_cover, bool can_fire,
+		cover(smart_cover::object const& object, DescriptionPtr description, bool is_combat_cover, bool can_fire,
 		      ::luabind::object const& loopholes);
 		~cover();
 		IC Loopholes const& loopholes() const;
-		IC object const& object() const;
+		IC smart_cover::object const& object() const;
 		IC Fvector fov_position(loophole const& loophole) const;
 		IC Fvector fov_direction(loophole const& loophole) const;
 		IC Fvector danger_fov_direction(loophole const& loophole) const;

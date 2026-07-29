@@ -26,7 +26,7 @@ using std::swap;
 #define xr_set std::set
 #define xr_multiset std::multiset
 #define xr_map std::map
-#define xr_hash_map std::hash_map
+#define xr_hash_map std::unordered_map
 #define xr_multimap std::multimap
 #define xr_string std::string
 
@@ -378,31 +378,49 @@ public:
 	u32 size() const { return (u32)inherited::size(); }
 };
 
-#ifdef STLPORT
-template <typename V, class _HashFcn = std::hash<V>, class _EqualKey = std::equal_to<V>, typename allocator = xalloc<V> > class xr_hash_set : public std::hash_set < V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
-template <typename V, class _HashFcn = std::hash<V>, class _EqualKey = std::equal_to<V>, typename allocator = xalloc<V> > class xr_hash_multiset : public std::hash_multiset < V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
-
-template <typename K, class V, class _HashFcn = std::hash<K>, class _EqualKey = std::equal_to<K>, typename allocator = xalloc<std::pair<K, V> > > class xr_hash_map : public std::hash_map < K, V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
-template <typename K, class V, class _HashFcn = std::hash<K>, class _EqualKey = std::equal_to<K>, typename allocator = xalloc<std::pair<K, V> > > class xr_hash_multimap : public std::hash_multimap < K, V, _HashFcn, _EqualKey, allocator > { public: u32 size() const { return (u32)__super::size(); } };
-#elif defined(_MSC_VER)
-template <typename K, class V, class _Traits = stdext::hash_compare<K, std::less<K>>, typename allocator = xalloc<std::
-	          pair<const K, V>>>
-class xr_hash_map : public stdext::hash_map<K, V, _Traits, allocator>
-{
-public:
-	u32 size() const { return (u32)__super::size(); }
-};
-#else
-template <typename K, class V, class _Traits = std::hash<K>, typename allocator = xalloc<std::pair<const K, V>>>
-class xr_hash_map : public std::unordered_map<K, V, _Traits, std::equal_to<K>, allocator>
+template <typename V, class Hash = std::hash<V>, class Equal = std::equal_to<V>,
+	typename allocator = xalloc<V>>
+class xr_hash_set : public std::unordered_set<V, Hash, Equal, allocator>
 {
 private:
-	typedef std::unordered_map<K, V, _Traits, std::equal_to<K>, allocator> inherited;
+	using inherited = std::unordered_set<V, Hash, Equal, allocator>;
 
 public:
-	u32 size() const { return (u32)inherited::size(); }
+	u32 size() const { return static_cast<u32>(inherited::size()); }
 };
-#endif // #ifdef STLPORT
+
+template <typename V, class Hash = std::hash<V>, class Equal = std::equal_to<V>,
+	typename allocator = xalloc<V>>
+class xr_hash_multiset : public std::unordered_multiset<V, Hash, Equal, allocator>
+{
+private:
+	using inherited = std::unordered_multiset<V, Hash, Equal, allocator>;
+
+public:
+	u32 size() const { return static_cast<u32>(inherited::size()); }
+};
+
+template <typename K, class V, class Hash = std::hash<K>, class Equal = std::equal_to<K>,
+	typename allocator = xalloc<std::pair<const K, V>>>
+class xr_hash_map : public std::unordered_map<K, V, Hash, Equal, allocator>
+{
+private:
+	using inherited = std::unordered_map<K, V, Hash, Equal, allocator>;
+
+public:
+	u32 size() const { return static_cast<u32>(inherited::size()); }
+};
+
+template <typename K, class V, class Hash = std::hash<K>, class Equal = std::equal_to<K>,
+	typename allocator = xalloc<std::pair<const K, V>>>
+class xr_hash_multimap : public std::unordered_multimap<K, V, Hash, Equal, allocator>
+{
+private:
+	using inherited = std::unordered_multimap<K, V, Hash, Equal, allocator>;
+
+public:
+	u32 size() const { return static_cast<u32>(inherited::size()); }
+};
 
 #endif
 

@@ -38,7 +38,7 @@ private:
 
 	float m_currentZoom;
 	CUIGlobalMap* m_GlobalMap;
-	GameMaps m_GameMaps;
+	::GameMaps m_GameMaps;
 
 	CUIFrameWindow* m_UIMainFrame;
 	bool m_scroll_mode;
@@ -176,7 +176,7 @@ public:
 	void AddMapToRender(CUICustomMap*);
 	void RemoveMapToRender(CUICustomMap*);
 	CUIGlobalMap* GlobalMap() { return m_GlobalMap; };
-	const GameMaps& GameMaps() { return m_GameMaps; };
+	const ::GameMaps& GameMaps() { return m_GameMaps; };
 	CUICustomMap* GetMapByIdx(u16 idx);
 	u16 GetIdxByName(const shared_str& map_name);
 	void UpdateScroll();

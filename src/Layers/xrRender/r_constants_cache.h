@@ -16,7 +16,7 @@ template <class T, u32 limit>
 class	R_constant_cache
 {
 private:
-	ALIGN(16)	svector<T,limit>		array;
+	alignas(16)	svector<T,limit>		array;
 	u32									lo,hi;
 public:
 	R_constant_cache()
@@ -38,9 +38,9 @@ public:
 	typedef		R_constant_cache<Ivector4,16>	t_i;
 	typedef		R_constant_cache<BOOL,16>		t_b;
 public:
-	ALIGN(16)	t_f					c_f;
-//	ALIGN(16)	t_i					c_i;
-//	ALIGN(16)	t_b					c_b;
+	alignas(16)	t_f					c_f;
+//	alignas(16)	t_i					c_i;
+//	alignas(16)	t_b					c_b;
 	BOOL							b_dirty;
 public:
 	t_f&					get_array_f		()	{ return c_f;	}
@@ -141,8 +141,8 @@ public:
 class	ECORE_API  R_constants
 {
 public:
-	ALIGN(16)	R_constant_array	a_pixel;
-	ALIGN(16)	R_constant_array	a_vertex;
+	alignas(16)	R_constant_array	a_pixel;
+	alignas(16)	R_constant_array	a_vertex;
 
 	void					flush_cache	();
 public:

@@ -42,7 +42,7 @@ private:
 	CCoverManager* m_cover_manager;
 	CScriptEngine* m_script_engine;
 	CPatrolPathStorage* m_patrol_path_storage;
-	moving_objects* m_moving_objects;
+	::moving_objects* m_moving_objects;
 	doors::manager* m_doors_manager;
 
 private:
@@ -70,7 +70,7 @@ public:
 	IC const CALifeSimulator* get_alife() const;
 	IC const CCoverManager& cover_manager() const;
 	IC CScriptEngine& script_engine() const;
-	IC moving_objects& moving_objects() const;
+	IC ::moving_objects& moving_objects() const;
 	IC doors::manager& doors() const;
 
 #ifdef DEBUG
