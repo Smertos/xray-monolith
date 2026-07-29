@@ -2,6 +2,68 @@
 #include "crypto.h"
 #include <openssl/dsa.h>
 
+namespace
+{
+#ifdef XRAY_BUNDLED_OPENSSL
+int dsa_set0_pqg(DSA* dsa, BIGNUM* p, BIGNUM* q, BIGNUM* g)
+{
+	if (!dsa || !p || !q || !g)
+		return 0;
+
+	BN_free(dsa->p);
+	BN_free(dsa->q);
+	BN_free(dsa->g);
+	dsa->p = p;
+	dsa->q = q;
+	dsa->g = g;
+	return 1;
+}
+
+void dsa_get0_pqg(const DSA* dsa, const BIGNUM** p, const BIGNUM** q, const BIGNUM** g)
+{
+	if (p)
+		*p = dsa->p;
+	if (q)
+		*q = dsa->q;
+	if (g)
+		*g = dsa->g;
+}
+
+int dsa_set0_key(DSA* dsa, BIGNUM* public_key, BIGNUM* private_key)
+{
+	if (!dsa || (!dsa->pub_key && !public_key))
+		return 0;
+
+	if (public_key)
+	{
+		BN_free(dsa->pub_key);
+		dsa->pub_key = public_key;
+	}
+	if (private_key)
+	{
+		BN_free(dsa->priv_key);
+		dsa->priv_key = private_key;
+	}
+	return 1;
+}
+#else
+int dsa_set0_pqg(DSA* dsa, BIGNUM* p, BIGNUM* q, BIGNUM* g)
+{
+	return DSA_set0_pqg(dsa, p, q, g);
+}
+
+void dsa_get0_pqg(const DSA* dsa, const BIGNUM** p, const BIGNUM** q, const BIGNUM** g)
+{
+	DSA_get0_pqg(dsa, p, q, g);
+}
+
+int dsa_set0_key(DSA* dsa, BIGNUM* public_key, BIGNUM* private_key)
+{
+	return DSA_set0_key(dsa, public_key, private_key);
+}
+#endif
+}
+
 namespace crypto
 {
 
@@ -14,7 +76,7 @@ xr_dsa::xr_dsa(u8 const p[public_key_length],
 	BIGNUM* q_bn = BN_bin2bn(q, private_key_length, nullptr);
 	BIGNUM* g_bn = BN_bin2bn(g, public_key_length, nullptr);
 	R_ASSERT(m_dsa && p_bn && q_bn && g_bn);
-	R_ASSERT(DSA_set0_pqg(m_dsa, p_bn, q_bn, g_bn) == 1);
+	R_ASSERT(dsa_set0_pqg(m_dsa, p_bn, q_bn, g_bn) == 1);
 }
 
 xr_dsa::~xr_dsa()
@@ -31,10 +93,10 @@ shared_str const xr_dsa::sign		(private_key_t const & priv_key,
 	BN_CTX* context = BN_CTX_new();
 	const BIGNUM* p = nullptr;
 	const BIGNUM* g = nullptr;
-	DSA_get0_pqg(m_dsa, &p, nullptr, &g);
+	dsa_get0_pqg(m_dsa, &p, nullptr, &g);
 	R_ASSERT(private_key && public_key && context && p && g);
 	R_ASSERT(BN_mod_exp(public_key, g, private_key, p, context) == 1);
-	R_ASSERT(DSA_set0_key(m_dsa, public_key, private_key) == 1);
+	R_ASSERT(dsa_set0_key(m_dsa, public_key, private_key) == 1);
 	BN_CTX_free(context);
 
 	unsigned int	sign_size = DSA_size(m_dsa);
@@ -58,7 +120,7 @@ bool		xr_dsa::verify				(public_key_t const & pub_key,
 {
 	BIGNUM* public_key = BN_bin2bn(pub_key.m_value, sizeof(pub_key.m_value), nullptr);
 	R_ASSERT(public_key);
-	R_ASSERT(DSA_set0_key(m_dsa, public_key, nullptr) == 1);
+	R_ASSERT(dsa_set0_key(m_dsa, public_key, nullptr) == 1);
 
 	BIGNUM*	tmp_bn			= NULL;
 	BN_hex2bn				(&tmp_bn, dsign.c_str());

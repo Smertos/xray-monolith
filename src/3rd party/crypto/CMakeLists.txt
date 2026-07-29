@@ -31,6 +31,7 @@ target_include_directories(crypto
 
 if(WIN32)
     target_include_directories(crypto PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/openssl")
+    target_compile_definitions(crypto PRIVATE XRAY_BUNDLED_OPENSSL)
 endif()
 
 target_link_libraries(crypto
