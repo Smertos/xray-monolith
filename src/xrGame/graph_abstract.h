@@ -26,13 +26,13 @@ public:
 	typedef _vertex_id_type_ _vertex_id_type;
 	typedef _edge_data_type_ _edge_data_type;
 
-	typedef CVertex<
+	typedef ::CVertex<
 		_data_type,
 		_vertex_id_type,
 		CGraphAbstract
 	> CVertex;
 
-	typedef CEdge<
+	typedef ::CEdge<
 		_edge_weight_type,
 		CVertex,
 		_edge_data_type

@@ -25,7 +25,7 @@ template <
 	typename world_operator_ptr_ = world_operator_*,
 	typename condition_evaluator_ptr_ = condition_evaluator_*>
 class CActionPlanner :
-	public CProblemSolver<
+	public ::CProblemSolver<
 		GraphEngineSpace::CWorldProperty,
 		GraphEngineSpace::CWorldState,
 		world_operator_,
@@ -37,7 +37,7 @@ class CActionPlanner :
 	>
 {
 public:
-	using CProblemSolver = CProblemSolver<
+	using problem_solver_type = ::CProblemSolver<
 		GraphEngineSpace::CWorldProperty,
 		GraphEngineSpace::CWorldState,
 		world_operator_,
@@ -47,7 +47,7 @@ public:
 		world_operator_ptr_,
 		condition_evaluator_ptr_
 	>;
-	using inherited = CProblemSolver;
+	using inherited = problem_solver_type;
 	using _action_id_type = typename inherited::_edge_type;
 	using _condition_type = typename inherited::_condition_type;
 	using COperator = typename inherited::COperator;
