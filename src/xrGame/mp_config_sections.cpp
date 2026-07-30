@@ -4,7 +4,7 @@
 
 namespace mp_anticheat
 {
-	static char* important_sections[] =
+	static LPCSTR const important_sections[] =
 	{
 		"mp_actor",
 		"mp_actor_damage",

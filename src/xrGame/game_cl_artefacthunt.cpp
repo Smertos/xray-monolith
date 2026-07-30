@@ -577,7 +577,7 @@ bool game_cl_ArtefactHunt::CanBeReady()
 	return true;
 };
 
-char* game_cl_ArtefactHunt::getTeamSection(int Team)
+LPCSTR game_cl_ArtefactHunt::getTeamSection(int Team)
 {
 	switch (Team)
 	{

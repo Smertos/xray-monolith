@@ -979,8 +979,8 @@ void game_sv_mp::OnPrevMap()
 
 struct _votecommands
 {
-	char* name;
-	char* command;
+	LPCSTR name;
+	LPCSTR command;
 	u16 flag;
 };
 
