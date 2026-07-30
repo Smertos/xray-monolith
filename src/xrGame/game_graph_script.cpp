@@ -54,7 +54,7 @@ GameGraph::LEVEL_MAP const& get_levels(CGameGraph const* graph)
 void CGameGraph::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<GameGraph::LEVEL_MAP::value_type>("GameGraph__LEVEL_MAP__value_type")
 		.def_readonly("id", &GameGraph::LEVEL_MAP::value_type::first)
 		.def_readonly("level", &GameGraph::LEVEL_MAP::value_type::second),
@@ -74,5 +74,5 @@ void CGameGraph::script_register(lua_State* L)
 		.def("game_point", &CVertex__game_point)
 		.def("level_id", &CVertex::level_id)
 		.def("level_vertex_id", &CVertex::level_vertex_id)
-	];
+	)];
 }

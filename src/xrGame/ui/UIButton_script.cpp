@@ -13,7 +13,7 @@ using namespace luabind;
 void CUIButton::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CUIButton, CUIStatic>("CUIButton")
 		.def(constructor<>())
 		,
@@ -55,5 +55,5 @@ void CUIButton::script_register(lua_State* L)
 		.def("SetOptIBounds", &CUITrackBar::SetOptIBounds)
 		.def("SetOptFBounds", &CUITrackBar::SetOptFBounds)
 		.def("SetCurrentValue", &CUITrackBar::SetCurrentOptValue)
-	];
+	)];
 }

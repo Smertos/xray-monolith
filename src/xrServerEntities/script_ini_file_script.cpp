@@ -91,7 +91,7 @@ CScriptIniFile* create_ini_file(LPCSTR ini_string)
 
 // demonized: get modded exes version
 int get_modded_exes_version() {
-	LPSTR month_id[12] =
+	LPCSTR const month_id[12] =
 	{
 		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 	};
@@ -152,7 +152,7 @@ xr_string get_modded_exes_version_string() {
 void CScriptIniFile::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CScriptIniFile>("ini_file")
 		.def(constructor<LPCSTR>())
 		//Alundaio: Extend script ini file
@@ -223,5 +223,5 @@ void CScriptIniFile::script_register(lua_State* L)
 
 		// demonized: get translation strings table
 		def("get_string_table", &get_string_table)
-	];
+	)];
 }

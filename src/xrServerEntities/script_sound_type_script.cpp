@@ -20,7 +20,7 @@ void CScriptSoundType::script_register(lua_State* L)
 	[
 		class_<enum_exporter<ESoundTypes>>("snd_type")
 		.enum_("sound_types")
-		[
+		[(
 			value("no_sound", int(SOUND_TYPE_NO_SOUND)),
 			value("weapon", int(SOUND_TYPE_WEAPON)),
 			value("item", int(SOUND_TYPE_ITEM)),
@@ -67,6 +67,6 @@ void CScriptSoundType::script_register(lua_State* L)
 			value("world_object_collide", int(SOUND_TYPE_WORLD_OBJECT_COLLIDING)),
 			value("world_object_explode", int(SOUND_TYPE_WORLD_OBJECT_EXPLODING)),
 			value("world_ambient", int(SOUND_TYPE_WORLD_AMBIENT))
-		]
+		)]
 	];
 }

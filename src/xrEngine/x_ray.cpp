@@ -92,7 +92,7 @@ extern void GetMonitorPosition(int& x, int& y);
 //ImGui
 #pragma comment(lib, "imgui.lib")
 
-static LPSTR month_id[12] =
+static LPCSTR const month_id[12] =
 {
 	"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 };
@@ -1462,7 +1462,7 @@ int main(int argc, char** argv)
 
 LPCSTR _GetFontTexName(LPCSTR section)
 {
-	static char* tex_names[] = {"texture800", "texture", "texture1600", "texture2160"};
+	static LPCSTR const tex_names[] = {"texture800", "texture", "texture1600", "texture2160"};
 	int def_idx = 1; //default 1024x768
 	int idx = def_idx;
 

@@ -7,7 +7,7 @@ using namespace luabind;
 void CUIEditBox::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CUICustomEdit, CUIWindow>("CUICustomEdit")
 		.def("SetText", &CUICustomEdit::SetText)
 		.def("GetText", &CUICustomEdit::GetText)
@@ -17,5 +17,5 @@ void CUIEditBox::script_register(lua_State* L)
 		class_<CUIEditBox, CUICustomEdit>("CUIEditBox")
 		.def(constructor<>())
 		.def("InitTexture", &CUIEditBox::InitTexture)
-	];
+	)];
 }

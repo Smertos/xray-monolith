@@ -3,15 +3,15 @@
 
 namespace gamespy_profile
 {
-	char* profile_table_name = "PlayerStats_v1";
+	LPCSTR const profile_table_name = "PlayerStats_v1";
 
-	char* profile_store_file_name = "mp_profile.ltx";
-	char* award_count_line = "count";
-	char* award_rdate_line = "rdate";
-	char* best_score_value_line = "value";
-	char* profile_data_section = "profile_data";
-	char* profile_id_line = "id";
-	char* profile_last_submit_time = "last_submit";
+	LPCSTR const profile_store_file_name = "mp_profile.ltx";
+	LPCSTR const award_count_line = "count";
+	LPCSTR const award_rdate_line = "rdate";
+	LPCSTR const best_score_value_line = "value";
+	LPCSTR const profile_data_section = "profile_data";
+	LPCSTR const profile_id_line = "id";
+	LPCSTR const profile_last_submit_time = "last_submit";
 
 	static char const* awards_names[at_awards_count] =
 	{

@@ -22,7 +22,7 @@ using namespace luabind;
 void CF1::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CF1, CGameObject>("CF1")
 			.def(constructor<>()),
 		//new 14.10.08 peacemaker
@@ -43,5 +43,5 @@ void CF1::script_register(lua_State* L)
 		*/
 		class_<CExplosiveItem, CGameObject>("CExplosiveItem")
 			.def(constructor<>())
-	];
+	)];
 }

@@ -18,7 +18,7 @@ void CScriptSoundAction::script_register(lua_State* L)
 	[
 		class_<CScriptSoundAction>("sound")
 		.enum_("type")
-		[
+		[(
 			value("idle", int(MonsterSound::eMonsterSoundIdle)),
 			value("eat", int(MonsterSound::eMonsterSoundEat)),
 			value("attack", int(MonsterSound::eMonsterSoundAggressive)),
@@ -28,7 +28,7 @@ void CScriptSoundAction::script_register(lua_State* L)
 			value("threaten", int(MonsterSound::eMonsterSoundThreaten)),
 			value("steal", int(MonsterSound::eMonsterSoundSteal)),
 			value("panic", int(MonsterSound::eMonsterSoundPanic))
-		]
+		)]
 
 		.def(constructor<>())
 		.def(constructor<LPCSTR, LPCSTR>())

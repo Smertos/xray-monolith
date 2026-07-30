@@ -8,7 +8,7 @@ using namespace luabind;
 void CUIMessageBox::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CUIMessageBox, CUIStatic>("CUIMessageBox")
 		.def(constructor<>())
 		.def("InitMessageBox", &CUIMessageBox::InitMessageBox)
@@ -22,5 +22,5 @@ void CUIMessageBox::script_register(lua_State* L)
 		.def("SetText", &CUIMessageBoxEx::SetText)
 		.def("GetHost", &CUIMessageBoxEx::GetHost)
 		.def("GetPassword", &CUIMessageBoxEx::GetPassword)
-	];
+	)];
 }

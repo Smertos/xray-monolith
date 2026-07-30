@@ -58,7 +58,7 @@ template <>
 void CScriptFlags::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		//		class_<Flags8>		("flags8")
 		//			.def(			constructor<>())
 		//			.def("get",		&Flags8::get)
@@ -121,5 +121,5 @@ void CScriptFlags::script_register(lua_State* L)
 		.def("test", &test<Flags32>)
 		.def("equal", (bool (*)(Flags32*, const Flags32&))(&equal<Flags32>))
 		.def("equal", (bool (*)(Flags32*, const Flags32&, const Flags32::TYPE))(&equal<Flags32>))
-	];
+	)];
 }

@@ -53,7 +53,7 @@ template <>
 void CScriptNetPacket::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		def("script_server_object_version", &script_server_object_version),
 
 		class_<ClientID>("ClientID")
@@ -129,5 +129,5 @@ void CScriptNetPacket::script_register(lua_State* L)
 		.def("r_advance", &NET_Packet::r_advance)
 		.def("r_eof", &r_eof)
 
-	];
+	)];
 }

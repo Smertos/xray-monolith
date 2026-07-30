@@ -198,7 +198,7 @@ LPCSTR get_file_age_str(CLocatorAPI* fs, LPCSTR nm)
 void fs_registrator::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<FS_item>("FS_item")
 		.def("NameFull", &FS_item::NameFull)
 		.def("NameShort", &FS_item::NameShort)
@@ -234,21 +234,21 @@ void fs_registrator::script_register(lua_State* L)
 
 		class_<CLocatorAPI>("FS")
 		.enum_("FS_sort_mode")
-		[
+		[(
 			value("FS_sort_by_name_up", int(FS_file_list_ex::eSortByNameUp)),
 			value("FS_sort_by_name_down", int(FS_file_list_ex::eSortByNameDown)),
 			value("FS_sort_by_size_up", int(FS_file_list_ex::eSortBySizeUp)),
 			value("FS_sort_by_size_down", int(FS_file_list_ex::eSortBySizeDown)),
 			value("FS_sort_by_modif_up", int(FS_file_list_ex::eSortByModifUp)),
 			value("FS_sort_by_modif_down", int(FS_file_list_ex::eSortByModifDown))
-		]
+		)]
 		.enum_("FS_List")
-		[
+		[(
 			value("FS_ListFiles", int(FS_ListFiles)),
 			value("FS_ListFolders", int(FS_ListFolders)),
 			value("FS_ClampExt", int(FS_ClampExt)),
 			value("FS_RootOnly", int(FS_RootOnly))
-		]
+		)]
 		.def("path_exist", &CLocatorAPI::path_exist)
 		.def("update_path", &update_path_script)
 		.def("get_path", &CLocatorAPI::get_path)
@@ -287,5 +287,5 @@ void fs_registrator::script_register(lua_State* L)
 		.def("file_list_open_ex", &file_list_open_ex),
 
 		def("getFS", getFS)
-	];
+	)];
 }

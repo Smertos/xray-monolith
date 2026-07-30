@@ -9,7 +9,7 @@ using namespace luabind;
 void ScriptImGui::script_register(::lua_State* L)
 {
 	module(L, "ImGui")
-	[
+	[(
 		def("GetVersion", &ImGui_GetVersion),
 
 		def("Begin", &ImGui::Begin, out_value<2>()),
@@ -305,31 +305,31 @@ void ScriptImGui::script_register(::lua_State* L)
 
 		def("GetClipboardText", &ImGui_GetClipboardText),
 		def("SetClipboardText", &ImGui::SetClipboardText)
-	],
+	)],
 	
 	module(L)
-	[
+	[(
 		class_<enum_exporter<ImGuiCond_>>("ImGuiCond")
 		.enum_("ImGuiCond")
-		[
+		[(
 			value("Always", (int)ImGuiCond_Always),
 			value("Once", (int)ImGuiCond_Once),
 			value("FirstUseEver", (int)ImGuiCond_FirstUseEver),
 			value("Appearing", (int)ImGuiCond_Appearing)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiDir>>("ImGuiDir")
 		.enum_("ImGuiDir")
-		[
+		[(
 			value("Left", (int)ImGuiDir_Left),
 			value("Right", (int)ImGuiDir_Right),
 			value("Up", (int)ImGuiDir_Up),
 			value("Down", (int)ImGuiDir_Down)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiWindowFlags_>>("ImGuiWindowFlags")
 		.enum_("ImGuiWindowFlags")
-		[
+		[(
 			value("NoTitleBar", (int)ImGuiWindowFlags_NoTitleBar),
 			value("NoResize", (int)ImGuiWindowFlags_NoResize),
 			value("NoMove", (int)ImGuiWindowFlags_NoMove),
@@ -353,33 +353,33 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("NoNav", (int)ImGuiWindowFlags_NoNav),
 			value("NoDecoration", (int)ImGuiWindowFlags_NoDecoration),
 			value("NoInputs", (int)ImGuiWindowFlags_NoInputs)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiItemFlags_>>("ImGuiItemFlags")
 		.enum_("ImGuiItemFlags")
-		[
+		[(
 			value("NoTabStop", (int)ImGuiItemFlags_NoTabStop),
 			value("NoNav", (int)ImGuiItemFlags_NoNav),
 			value("NoNavDefaultFocus", (int)ImGuiItemFlags_NoNavDefaultFocus),
 			value("ButtonRepeat", (int)ImGuiItemFlags_ButtonRepeat),
 			value("AutoClosePopups", (int)ImGuiItemFlags_AutoClosePopups),
 			value("AllowDuplicateId", (int)ImGuiItemFlags_AllowDuplicateId)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiSelectableFlags_>>("ImGuiSelectableFlags")
 		.enum_("ImGuiSelectableFlags")
-		[
+		[(
 			value("NoAutoClosePopups", (int)ImGuiSelectableFlags_NoAutoClosePopups),
 			value("SpanAllColumns", (int)ImGuiSelectableFlags_SpanAllColumns),
 			value("AllowDoubleClick", (int)ImGuiSelectableFlags_AllowDoubleClick),
 			value("Disabled", (int)ImGuiSelectableFlags_Disabled),
 			value("AllowOverlap", (int)ImGuiSelectableFlags_AllowOverlap),
 			value("Highlight", (int)ImGuiSelectableFlags_Highlight)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiInputTextFlags_>>("ImGuiInputTextFlags")
 		.enum_("ImGuiInputTextFlags")
-		[
+		[(
 			value("CharsDecimal", (int)ImGuiInputTextFlags_CharsDecimal),
 			value("CharsHexadecimal", (int)ImGuiInputTextFlags_CharsHexadecimal),
 			value("CharsScientific", (int)ImGuiInputTextFlags_CharsScientific),
@@ -404,11 +404,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("CallbackCharFilter", (int)ImGuiInputTextFlags_CallbackCharFilter),
 			value("CallbackResize", (int)ImGuiInputTextFlags_CallbackResize),
 			value("CallbackEdit", (int)ImGuiInputTextFlags_CallbackEdit)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTreeNodeFlags_>>("ImGuiTreeNodeFlags")
 		.enum_("ImGuiTreeNodeFlags")
-		[
+		[(
 			value("Selected", (int)ImGuiTreeNodeFlags_Selected),
 			value("Framed", (int)ImGuiTreeNodeFlags_Framed),
 			value("AllowOverlap", (int)ImGuiTreeNodeFlags_AllowOverlap),
@@ -427,11 +427,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("LabelSpanAllColumns", (int)ImGuiTreeNodeFlags_LabelSpanAllColumns),
 			value("NavLeftJumpsBackHere", (int)ImGuiTreeNodeFlags_NavLeftJumpsBackHere),
 			value("CollapsingHeader", (int)ImGuiTreeNodeFlags_CollapsingHeader)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiPopupFlags_>>("ImGuiPopupFlags")
 		.enum_("ImGuiPopupFlags")
-		[
+		[(
 			value("MouseButtonLeft", (int)ImGuiPopupFlags_MouseButtonLeft),
 			value("MouseButtonRight", (int)ImGuiPopupFlags_MouseButtonRight),
 			value("MouseButtonMiddle", (int)ImGuiPopupFlags_MouseButtonMiddle),
@@ -441,7 +441,7 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("AnyPopupId", (int)ImGuiPopupFlags_AnyPopupId),
 			value("AnyPopupLevel", (int)ImGuiPopupFlags_AnyPopupLevel),
 			value("AnyPopup", (int)ImGuiPopupFlags_AnyPopup)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTableRowFlags_>>("ImGuiTableRowFlags")
 		.enum_("ImGuiTableRowFlags")
@@ -451,15 +451,15 @@ void ScriptImGui::script_register(::lua_State* L)
 
 		class_<enum_exporter<ImGuiTableBgTarget_>>("ImGuiTableBgTarget")
 		.enum_("ImGuiTableBgTarget")
-		[
+		[(
 			value("RowBg0", (int)ImGuiTableBgTarget_RowBg0),
 			value("RowBg1", (int)ImGuiTableBgTarget_RowBg1),
 			value("CellBg", (int)ImGuiTableBgTarget_CellBg)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTableFlags_>>("ImGuiTableFlags")
 		.enum_("ImGuiTableFlags")
-		[
+		[(
 			value("Resizable", (int)ImGuiTableFlags_Resizable),
 			value("Reorderable", (int)ImGuiTableFlags_Reorderable),
 			value("Hideable", (int)ImGuiTableFlags_Hideable),
@@ -495,11 +495,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("SortMulti", (int)ImGuiTableFlags_SortMulti),
 			value("SortTristate", (int)ImGuiTableFlags_SortTristate),
 			value("HighlightHoveredColumn", (int)ImGuiTableFlags_HighlightHoveredColumn)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTableColumnFlags_>>("ImGuiTableColumnFlags")
 		.enum_("ImGuiTableColumnFlags")
-		[
+		[(
 			value("Disabled", (int)ImGuiTableColumnFlags_Disabled),
 			value("DefaultHide", (int)ImGuiTableColumnFlags_DefaultHide),
 			value("DefaultSort", (int)ImGuiTableColumnFlags_DefaultSort),
@@ -523,11 +523,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("IsVisible", (int)ImGuiTableColumnFlags_IsVisible),
 			value("IsSorted", (int)ImGuiTableColumnFlags_IsSorted),
 			value("IsHovered", (int)ImGuiTableColumnFlags_IsHovered)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTabBarFlags_>>("ImGuiTabBarFlags")
 		.enum_("ImGuiTabBarFlags")
-		[
+		[(
 			value("Disabled", (int)ImGuiTabBarFlags_Reorderable),
 			value("DefaultHide", (int)ImGuiTabBarFlags_AutoSelectNewTabs),
 			value("DefaultSort", (int)ImGuiTabBarFlags_TabListPopupButton),
@@ -537,11 +537,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("NoReorder", (int)ImGuiTabBarFlags_DrawSelectedOverline),
 			value("NoHide", (int)ImGuiTabBarFlags_FittingPolicyResizeDown),
 			value("NoClip", (int)ImGuiTabBarFlags_FittingPolicyScroll)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiTabItemFlags_>>("ImGuiTabItemFlags")
 		.enum_("ImGuiTabItemFlags")
-		[
+		[(
 			value("UnsavedDocument", (int)ImGuiTabItemFlags_UnsavedDocument),
 			value("SetSelected", (int)ImGuiTabItemFlags_SetSelected),
 			value("NoCloseWithMiddleMouseButton", (int)ImGuiTabItemFlags_NoCloseWithMiddleMouseButton),
@@ -551,11 +551,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("Leading", (int)ImGuiTabItemFlags_Leading),
 			value("Trailing", (int)ImGuiTabItemFlags_Trailing),
 			value("NoAssumedClosure", (int)ImGuiTabItemFlags_NoAssumedClosure)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiHoveredFlags_>>("ImGuiHoveredFlags")
 		.enum_("ImGuiHoveredFlags")
-		[
+		[(
 			value("ChildWindows", (int)ImGuiHoveredFlags_ChildWindows),
 			value("RootWindow", (int)ImGuiHoveredFlags_RootWindow),
 			value("AnyWindow", (int)ImGuiHoveredFlags_AnyWindow),
@@ -576,11 +576,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("DelayShort", (int)ImGuiHoveredFlags_DelayShort),
 			value("DelayNormal", (int)ImGuiHoveredFlags_DelayNormal),
 			value("NoSharedDelay", (int)ImGuiHoveredFlags_NoSharedDelay)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiCol_>>("ImGuiCol")
 		.enum_("ImGuiCol")
-		[
+		[(
 			value("Text", (int)ImGuiCol_Text),
 			value("TextDisabled", (int)ImGuiCol_TextDisabled),
 			value("WindowBg", (int)ImGuiCol_WindowBg),
@@ -639,11 +639,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("NavWindowingHighlight", (int)ImGuiCol_NavWindowingHighlight),
 			value("NavWindowingDimBg", (int)ImGuiCol_NavWindowingDimBg),
 			value("ModalWindowDimBg", (int)ImGuiCol_ModalWindowDimBg)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiStyleVar_>>("ImGuiStyleVar")
 		.enum_("ImGuiStyleVar")
-		[
+		[(
 			value("Alpha", (int)ImGuiStyleVar_Alpha),
 			value("DisabledAlpha", (int)ImGuiStyleVar_DisabledAlpha),
 			value("WindowPadding", (int)ImGuiStyleVar_WindowPadding),
@@ -678,11 +678,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("SeparatorTextAlign", (int)ImGuiStyleVar_SeparatorTextAlign),
 			value("SeparatorTextPadding", (int)ImGuiStyleVar_SeparatorTextPadding),
 			value("DockingSeparatorSize", (int)ImGuiStyleVar_DockingSeparatorSize)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiComboFlags_>>("ImGuiComboFlags")
 		.enum_("ImGuiComboFlags")
-		[
+		[(
 			value("PopupAlignLeft", (int)ImGuiComboFlags_PopupAlignLeft),
 			value("HeightSmall", (int)ImGuiComboFlags_HeightSmall),
 			value("HeightRegular", (int)ImGuiComboFlags_HeightRegular),
@@ -691,35 +691,35 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("NoArrowButton", (int)ImGuiComboFlags_NoArrowButton),
 			value("NoPreview", (int)ImGuiComboFlags_NoPreview),
 			value("WidthFitPreview", (int)ImGuiComboFlags_WidthFitPreview)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiSortDirection>>("ImGuiSortDirection")
 		.enum_("ImGuiSortDirection")
-		[
+		[(
 			value("Ascending", (int)ImGuiSortDirection_Ascending),
 			value("Descending", (int)ImGuiSortDirection_Descending)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiMouseButton_>>("ImGuiMouseButton")
 		.enum_("ImGuiMouseButton")
-		[
+		[(
 			value("Left", (int)ImGuiMouseButton_Left),
 			value("Right", (int)ImGuiMouseButton_Right),
 			value("Middle", (int)ImGuiMouseButton_Middle)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiButtonFlags_>>("ImGuiButtonFlags")
 		.enum_("ImGuiButtonFlags")
-		[
+		[(
 			value("MouseButtonLeft", (int)ImGuiButtonFlags_MouseButtonLeft),
 			value("MouseButtonRight", (int)ImGuiButtonFlags_MouseButtonRight),
 			value("MouseButtonMiddle", (int)ImGuiButtonFlags_MouseButtonMiddle),
 			value("EnableNav", (int)ImGuiButtonFlags_EnableNav)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiKey>>("ImGuiKey")
 		.enum_("ImGuiKey")
-		[
+		[(
 			value("A", (int)ImGuiKey_A),
 			value("B", (int)ImGuiKey_B),
 			value("C", (int)ImGuiKey_C),
@@ -824,11 +824,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("RightShift", (int)ImGuiKey_RightShift),
 			value("RightAlt", (int)ImGuiKey_RightAlt),
 			value("RightSuper", (int)ImGuiKey_RightSuper)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiInputFlagsPrivate_>>("ImGuiInputFlags")
 		.enum_("ImGuiInputFlags")
-		[
+		[(
 			value("RepeatRateDefault", (int)ImGuiInputFlags_RepeatRateDefault),
 			value("RepeatRateNavMove", (int)ImGuiInputFlags_RepeatRateNavMove),
 			value("RepeatRateNavTweak", (int)ImGuiInputFlags_RepeatRateNavTweak),
@@ -840,11 +840,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("LockUntilRelease", (int)ImGuiInputFlags_LockUntilRelease),
 			value("CondHovered", (int)ImGuiInputFlags_CondHovered),
 			value("CondActive", (int)ImGuiInputFlags_CondActive)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiColorEditFlags_>>("ImGuiColorEditFlags")
 		.enum_("ImGuiColorEditFlags")
-		[
+		[(
 			value("NoAlpha", (int)ImGuiColorEditFlags_NoAlpha),
 			value("NoPicker", (int)ImGuiColorEditFlags_NoPicker),
 			value("NoOptions", (int)ImGuiColorEditFlags_NoOptions),
@@ -869,11 +869,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("PickerHueWheel", (int)ImGuiColorEditFlags_PickerHueWheel),
 			value("InputRGB", (int)ImGuiColorEditFlags_InputRGB),
 			value("InputHSV", (int)ImGuiColorEditFlags_InputHSV)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiSliderFlags_>>("ImGuiSliderFlags")
 		.enum_("ImGuiSliderFlags")
-		[
+		[(
 			value("Logarithmic", (int)ImGuiSliderFlags_Logarithmic),
 			value("NoRoundToFormat", (int)ImGuiSliderFlags_NoRoundToFormat),
 			value("NoInput", (int)ImGuiSliderFlags_NoInput),
@@ -882,22 +882,22 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("ClampZeroRange", (int)ImGuiSliderFlags_ClampZeroRange),
 			value("NoSpeedTweaks", (int)ImGuiSliderFlags_NoSpeedTweaks),
 			value("AlwaysClamp", (int)ImGuiSliderFlags_AlwaysClamp)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiFocusedFlags_>>("ImGuiFocusedFlags")
 		.enum_("ImGuiFocusedFlags")
-		[
+		[(
 			value("ChildWindows", (int)ImGuiFocusedFlags_ChildWindows),
 			value("RootWindow", (int)ImGuiFocusedFlags_RootWindow),
 			value("AnyWindow", (int)ImGuiFocusedFlags_AnyWindow),
 			value("NoPopupHierarchy", (int)ImGuiFocusedFlags_NoPopupHierarchy),
 			value("DockHierarchy", (int)ImGuiFocusedFlags_DockHierarchy),
 			value("RootAndChildWindows", (int)ImGuiFocusedFlags_RootAndChildWindows)
-		],
+		)],
 
 		class_<enum_exporter<ImGuiComboFlags_>>("ImGuiComboFlags")
 		.enum_("ImGuiComboFlags")
-		[
+		[(
 			value("PopupAlignLeft", (int)ImGuiComboFlags_PopupAlignLeft),
 			value("HeightSmall", (int)ImGuiComboFlags_HeightSmall),
 			value("HeightRegular", (int)ImGuiComboFlags_HeightRegular),
@@ -906,11 +906,11 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("NoArrowButton", (int)ImGuiComboFlags_NoArrowButton),
 			value("NoPreview", (int)ImGuiComboFlags_NoPreview),
 			value("WidthFitPreview", (int)ImGuiComboFlags_WidthFitPreview)
-		],
+		)],
 		
 		class_<enum_exporter<ImGuiHoveredFlags_>>("ImGuiHoveredFlags")
 		.enum_("ImGuiHoveredFlags")
-		[
+		[(
 			value("ChildWindows", (int)ImGuiHoveredFlags_ChildWindows),
 			value("RootWindow", (int)ImGuiHoveredFlags_RootWindow),
 			value("AnyWindow", (int)ImGuiHoveredFlags_AnyWindow),
@@ -931,6 +931,6 @@ void ScriptImGui::script_register(::lua_State* L)
 			value("DelayShort", (int)ImGuiHoveredFlags_DelayShort),
 			value("DelayNormal", (int)ImGuiHoveredFlags_DelayNormal),
 			value("NoSharedDelay", (int)ImGuiHoveredFlags_NoSharedDelay)
-		]
-	];
+		)]
+	)];
 }

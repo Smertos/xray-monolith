@@ -31,7 +31,7 @@ void remove_effector(CScriptEffector* self)
 void CScriptEffector::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<SPPInfo::SDuality>("duality")
 		.def_readwrite("h", &SPPInfo::SDuality::h)
 		.def_readwrite("v", &SPPInfo::SDuality::v)
@@ -71,5 +71,5 @@ void CScriptEffector::script_register(lua_State* L)
 		.def("start", &add_effector, adopt<1>())
 		.def("finish", &remove_effector, adopt<1>())
 		.def("process", &CScriptEffector::process, &CScriptEffectorWrapper::process_static)
-	];
+	)];
 }

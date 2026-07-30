@@ -18,13 +18,13 @@ void CScriptAnimationAction::script_register(lua_State* L)
 	[
 		class_<CScriptAnimationAction>("anim")
 		.enum_("type")
-		[
+		[(
 			value("free", int(MonsterSpace::eMentalStateFree)),
 			value("danger", int(MonsterSpace::eMentalStateDanger)),
 			value("panic", int(MonsterSpace::eMentalStatePanic))
-		]
+		)]
 		.enum_("monster")
-		[
+		[(
 			value("stand_idle", int(MonsterSpace::eAA_StandIdle)),
 			value("capture_prepare", int(MonsterSpace::eAA_CapturePrepare)),
 			value("sit_idle", int(MonsterSpace::eAA_SitIdle)),
@@ -35,7 +35,7 @@ void CScriptAnimationAction::script_register(lua_State* L)
 			value("attack", int(MonsterSpace::eAA_Attack)),
 			value("look_around", int(MonsterSpace::eAA_LookAround)),
 			value("turn", int(MonsterSpace::eAA_Turn))
-		]
+		)]
 
 		.def(constructor<>())
 		.def(constructor<LPCSTR>())

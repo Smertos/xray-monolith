@@ -231,7 +231,7 @@ static bool is_enough_address_space_available_impl()
 void CScriptEngine::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		//def("log1", (void(*) (LPCSTR msg)) &Log), // AVO: fixed log func
 		def("log", &LuaLog1),
 		def("print_stack", &PrintStack),
@@ -261,7 +261,7 @@ void CScriptEngine::script_register(lua_State* L)
 		.def("start", &profile_timer_script::start)
 		.def("stop", &profile_timer_script::stop)
 		.def("time", &profile_timer_script::time)
-	];
+	)];
 
 	//function(L, "print_stack", PrintStack);
 	//function(L, "log", LuaLog1);

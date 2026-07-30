@@ -7,20 +7,20 @@ using namespace luabind;
 void CGameTask::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<enum_exporter<ETaskState>>("task")
 		.enum_("task_state")
-		[
+		[(
 			value("fail", int(eTaskStateFail)),
 			value("in_progress", int(eTaskStateInProgress)),
 			value("completed", int(eTaskStateCompleted)),
 			value("task_dummy", int(eTaskStateDummy))
-		]
+		)]
 		.enum_("task_type")
-		[
+		[(
 			value("storyline", int(eTaskTypeStoryline)),
 			value("additional", int(eTaskTypeAdditional))
-		],
+		)],
 
 
 		class_<CGameTask>("CGameTask")
@@ -57,5 +57,5 @@ void CGameTask::script_register(lua_State* L)
 
 		.def("remove_map_locations", &CGameTask::RemoveMapLocations)
 		.def("change_map_location", &CGameTask::ChangeMapLocation)
-	];
+	)];
 }

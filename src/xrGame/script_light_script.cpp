@@ -7,7 +7,7 @@ using namespace luabind;
 void ScriptLight::script_register(lua_State *L)
 {
 	module(L)
-		[
+		[(
 			class_<ScriptLight>("script_light")
 			.def(constructor<>())
 			.def("set_position", (void (ScriptLight::*)(Fvector)) & ScriptLight::SetPosition)
@@ -53,5 +53,5 @@ void ScriptLight::script_register(lua_State *L)
 			.property("color", &ScriptGlow::GetColor, &ScriptGlow::SetColor)
 			.property("lanim", &ScriptGlow::GetLanim, &ScriptGlow::SetLanim)
 			.property("lanim_brightness", &ScriptGlow::GetBrightness, &ScriptGlow::SetBrightness)
-		];
+		)];
 }

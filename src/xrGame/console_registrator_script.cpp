@@ -86,7 +86,7 @@ void execute_console_command_deferred(CConsole* c, LPCSTR string_to_execute)
 void console_registrator::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		def("get_console", &console),
 
 		class_<CConsole>("CConsole")
@@ -103,5 +103,5 @@ void console_registrator::script_register(lua_State* L)
 		.def("get_token", &CConsole::GetToken)
 		.def("get_token_list", &get_console_token_list)
 		.def("execute_deferred", &execute_console_command_deferred)
-	];
+	)];
 }

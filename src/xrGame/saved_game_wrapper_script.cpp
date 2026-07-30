@@ -23,7 +23,7 @@ xrTime CSavedGameWrapper__game_time(const CSavedGameWrapper* self)
 void CSavedGameWrapper::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CSavedGameWrapper>("CSavedGameWrapper")
 		.def(constructor<LPCSTR>())
 		.def("game_time", &CSavedGameWrapper__game_time)
@@ -32,5 +32,5 @@ void CSavedGameWrapper::script_register(lua_State* L)
 		.def("actor_health", &CSavedGameWrapper::actor_health),
 
 		def("valid_saved_game", (bool (*)(LPCSTR))(&valid_saved_game))
-	];
+	)];
 }

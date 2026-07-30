@@ -17,7 +17,7 @@ using namespace luabind;
 void CScope::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CScope, CGameObject>("CScope")
 		.def(constructor<>()),
 
@@ -26,7 +26,7 @@ void CScope::script_register(lua_State* L)
 
 		class_<CGrenadeLauncher, CGameObject>("CGrenadeLauncher")
 		.def(constructor<>())
-	];
+	)];
 }
 
 

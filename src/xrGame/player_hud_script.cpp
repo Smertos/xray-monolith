@@ -12,12 +12,12 @@ player_hud* get_player_hud()
 void player_hud::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<player_hud>("player_hud")
 		.def(constructor<>())
 		.def("set_hands", &player_hud::load_script)
 		.def("reset_hands", &player_hud::reset_model_script),
 
 		def("get_player_hud", &get_player_hud)
-	];
+	)];
 }

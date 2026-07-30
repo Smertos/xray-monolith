@@ -20,7 +20,7 @@ BOOL key_state(int key)
 void key_binding_registrator::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		def("dik_to_keyname", &dik_to_keyname),
 		def("dik_to_bind", &dik_to_bind),
 		def("bind_to_dik", &get_action_dik),
@@ -28,7 +28,7 @@ void key_binding_registrator::script_register(lua_State* L)
 
 		class_<enum_exporter<EGameActions>>("key_bindings")
 		.enum_("commands")
-		[
+		[(
 			value("kLEFT", int(kLEFT)),
 			value("kRIGHT", int(kRIGHT)),
 			value("kUP", int(kUP)),
@@ -124,10 +124,10 @@ void key_binding_registrator::script_register(lua_State* L)
 			value("kSAFEMODE", int(kSAFEMODE)),
 			value("kFREELOOK", int(kFREELOOK)),
 			value("kCAM_AUTOAIM", int(kCAM_AUTOAIM))
-		],
+		)],
 		class_<key_binding_registrator>("DIK_keys")
 		.enum_("dik_keys")
-		[
+		[(
 			value("DIK_ESCAPE", int(DIK_ESCAPE)),
 			value("DIK_2", int(DIK_2)),
 			value("DIK_4", int(DIK_4)),
@@ -260,6 +260,6 @@ void key_binding_registrator::script_register(lua_State* L)
 			value("DIK_RETURN", int(DIK_RETURN)),
 			value("DIK_NUMPADENTER", int(DIK_NUMPADENTER))
 
-		]
-	];
+		)]
+	)];
 }

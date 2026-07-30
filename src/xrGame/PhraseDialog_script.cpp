@@ -39,7 +39,7 @@ void CDialogScriptHelper::AddDisableInfo(LPCSTR str)
 void CPhraseDialogExporter::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CPhrase>("CPhrase")
 		.def("GetPhraseScript", &CPhrase::GetScriptHelper),
 
@@ -54,5 +54,5 @@ void CPhraseDialogExporter::script_register(lua_State* L)
 		.def("AddGiveInfo", &CDialogScriptHelper::AddGiveInfo)
 		.def("AddDisableInfo", &CDialogScriptHelper::AddDisableInfo)
 		.def("SetScriptText", &CDialogScriptHelper::SetScriptText)
-	];
+	)];
 }

@@ -136,7 +136,7 @@ using namespace luabind;
 void CUIWindow::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		def("GetARGB", &GetARGB),
 		def("ClrGetA", &ClrGetA),
 		def("ClrGetR", &ClrGetR),
@@ -200,10 +200,10 @@ void CUIWindow::script_register(lua_State* L)
 		.def("SetWindowName", &CUIWindow::SetWindowName)
 		.def("SetPPMode", &CUIWindow::SetPPMode)
 		.def("ResetPPMode", &CUIWindow::ResetPPMode)
-	];
+	)];
 
 	module(L)
-	[
+	[(
 		class_<CDialogHolder>("CDialogHolder")
 		.def("AddDialogToRender", &CDialogHolder::AddDialogToRender)
 		.def("RemoveDialogToRender", &CDialogHolder::RemoveDialogToRender),
@@ -238,11 +238,11 @@ void CUIWindow::script_register(lua_State* L)
 
 		class_<CUIMMShniaga, CUIWindow>("CUIMMShniaga")
 		.enum_("enum_page_id")
-		[
+		[(
 			value("epi_main", CUIMMShniaga::epi_main),
 			value("epi_new_game", CUIMMShniaga::epi_new_game),
 			value("epi_new_network_game", CUIMMShniaga::epi_new_network_game)
-		]
+		)]
 		.def("SetVisibleMagnifier", &CUIMMShniaga::SetVisibleMagnifier)
 		.def("SetPage", &CUIMMShniaga::SetPage)
 		.def("ShowPage", &CUIMMShniaga::ShowPage),
@@ -263,7 +263,7 @@ void CUIWindow::script_register(lua_State* L)
 
 		class_<enum_exporter<EUIMessages>>("ui_events")
 		.enum_("events")
-		[
+		[(
 			// CUIWindow
 			value("WINDOW_LBUTTON_DOWN", int(WINDOW_LBUTTON_DOWN)),
 			value("WINDOW_RBUTTON_DOWN", int(WINDOW_RBUTTON_DOWN)),
@@ -316,6 +316,6 @@ void CUIWindow::script_register(lua_State* L)
 			value("EDIT_TEXT_COMMIT", int(EDIT_TEXT_COMMIT)),
 			// CMainMenu
 			value("MAIN_MENU_RELOADED", int(MAIN_MENU_RELOADED))
-		]
-	];
+		)]
+	)];
 }

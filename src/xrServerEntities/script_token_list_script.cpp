@@ -15,7 +15,7 @@ using namespace luabind;
 void CScriptTokenList::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<xr_token>("token")
 		.def(constructor<>())
 		.def_readwrite("name", &xr_token::name)
@@ -28,5 +28,5 @@ void CScriptTokenList::script_register(lua_State* L)
 		.def("clear", &CScriptTokenList::clear)
 		.def("id", &CScriptTokenList::id)
 		.def("name", &CScriptTokenList::name)
-	];
+	)];
 }

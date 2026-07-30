@@ -9,7 +9,7 @@ using namespace luabind;
 void CUIStatic::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CUILines>("CUILines")
 		.def("SetFont", &CUILines::SetFont)
 		.def("SetText", &CUILines::SetText)
@@ -64,5 +64,5 @@ void CUIStatic::script_register(lua_State* L)
 
 		class_<CUISleepStatic, CUIStatic>("CUISleepStatic")
 		.def(constructor<>())
-	];
+	)];
 }

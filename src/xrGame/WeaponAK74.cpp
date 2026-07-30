@@ -16,7 +16,7 @@ using namespace luabind;
 void CWeaponAK74::script_register	(lua_State *L)
 {
 	module(L)
-	[
+	[(
 		class_<CWeaponAK74,CGameObject>("CWeaponAK74")
 			.def(constructor<>()),
 			
@@ -201,20 +201,20 @@ void CWeaponAK74::script_register	(lua_State *L)
 			.def("SetPending", &CWeapon::SetPendingScript)
 
 			.enum_("EWeaponStates")
-			[
+			[(
 				value("eFire", int(EWeaponStates::eFire)),
 				value("eFire2", int(EWeaponStates::eFire2)),
 				value("eReload", int(EWeaponStates::eReload)),
 				value("eMisfire", int(EWeaponStates::eMisfire)),
 				value("eSwitch", int(EWeaponStates::eSwitch)),
 				value("eSwitchMode", int(EWeaponStates::eSwitchMode))
-			]
+			)]
 			.enum_("EWeaponSubStates")
-			[
+			[(
 				value("eSubstateReloadBegin", int(EWeaponSubStates::eSubstateReloadBegin)),
 				value("eSubstateReloadInProcess", int(EWeaponSubStates::eSubstateReloadInProcess)),
 				value("eSubstateReloadEnd", int(EWeaponSubStates::eSubstateReloadEnd))
-			],
+			)],
 			
 		class_<CWeaponMagazined,CWeapon>("CWeaponMagazined")
 			.def(constructor<>())
@@ -231,5 +231,5 @@ void CWeaponAK74::script_register	(lua_State *L)
 			.def("SetAmmoType2", &CWeaponMagazinedWGrenade::SetAmmoType2)
 			.def("GetAmmoType2", &CWeaponMagazinedWGrenade::GetAmmoType2)
 			.def("AmmoTypeForEach2", &CWeaponMagazinedWGrenade::AmmoTypeForEach2)
-	];
+	)];
 }
