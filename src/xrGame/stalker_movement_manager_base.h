@@ -62,7 +62,7 @@ public:
 	virtual void set_level_dest_vertex(u32 const& level_vertex_id);
 	virtual void remove_links(CObject* object);
 	void initialize();
-	IC float path_direction_angle();
+	float path_direction_angle();
 	IC bool turn_in_place() const;
 
 	IC void set_head_orientation(const MonsterSpace::SBoneRotation& orientation);
@@ -107,10 +107,10 @@ public:
 	IC void danger_head_speed(const float& speed);
 
 private:
-	IC void setup_head_speed(stalker_movement_params& movement_params);
-	IC void add_velocity(int mask, float linear, float compute_angular, float angular);
+	void setup_head_speed(stalker_movement_params& movement_params);
+	void add_velocity(int mask, float linear, float compute_angular, float angular);
 	IC void add_velocity(int mask, float linear, float compute_angular);
-	IC void setup_body_orientation();
+	void setup_body_orientation();
 	void init_velocity_masks();
 	void setup_movement_params(stalker_movement_params& movement_params);
 	bool script_control();

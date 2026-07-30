@@ -12,22 +12,6 @@ struct dxBox
 	dVector3 side; // side lengths (x,y,z)
 };
 
-IC float dcTriListCollider::dBoxProj(dxGeom* box, const dReal* normal)
-{
-	VERIFY(dGeomGetClass(box)== dBoxClass);
-	float hside[3];
-	dGeomBoxGetLengths(box, hside);
-	hside[0] *= .5f;
-	hside[1] *= 0.5f;
-	hside[2] *= 0.5f;
-	const dReal* R = dGeomGetRotation(box);
-	return
-		dFabs(dDOT14(normal,R+0)*hside[0]) +
-		dFabs(dDOT14(normal,R+1)*hside[1]) +
-		dFabs(dDOT14(normal,R+2)*hside[2]);
-}
-
-
 IC void dcTriListCollider::CrossProjLine(const dReal* pt1, const dReal* vc1, const dReal* pt2, const dReal* vc2,
                                          dReal* proj)
 {

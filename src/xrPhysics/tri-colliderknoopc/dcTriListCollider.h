@@ -1,6 +1,7 @@
 //#include "stdafx.h"
 #ifndef __DCTRILISTCOLLIDER_INCLUDED__
 #define __DCTRILISTCOLLIDER_INCLUDED__
+#include "../dcylinder/dCylinder.h"
 #include "dcTriangle.h"
 struct dxGeom;
 struct dxTriList;
@@ -69,7 +70,19 @@ private:
 	               Triangle* T,
 	               dxGeom* Sphere, dxGeom* Geometry, int Flags,
 	               dContactGeom* Contacts, int /**skip/**/);
-	IC float dBoxProj(dxGeom* box, const dReal* normal);
+	IC float dBoxProj(dxGeom* box, const dReal* normal)
+	{
+		VERIFY(dGeomGetClass(box) == dBoxClass);
+		float half_side[3];
+		dGeomBoxGetLengths(box, half_side);
+		half_side[0] *= 0.5f;
+		half_side[1] *= 0.5f;
+		half_side[2] *= 0.5f;
+		const dReal* rotation = dGeomGetRotation(box);
+		return dFabs(dDOT14(normal, rotation + 0) * half_side[0]) +
+			dFabs(dDOT14(normal, rotation + 1) * half_side[1]) +
+			dFabs(dDOT14(normal, rotation + 2) * half_side[2]);
+	}
 	IC void CrossProjLine(const dReal* pt1, const dReal* vc1, const dReal* pt2, const dReal* vc2, dReal* proj);
 	IC void CrossProjLine1(const dReal* pt1, const dReal* vc1, const dReal* pt2, const dReal* vc2, dReal* proj);
 	IC bool CrossProjLine14(const dReal* pt1, const dReal* vc1, const dReal* pt2, const dReal* vc2, dReal hside,
@@ -96,7 +109,19 @@ private:
 	);
 	IC bool circleLineIntersection(const dReal* cn, const dReal* cp, dReal r, const dReal* lv, const dReal* lp,
 	                               dReal sign, dVector3 point);
-	IC float dCylProj(dxGeom* cylinder, const dReal* normal);
+	IC float dCylProj(dxGeom* cylinder, const dReal* normal)
+	{
+		VERIFY(dGeomGetClass(cylinder) == dCylinderClassUser);
+		float half_length;
+		float radius;
+		dGeomCylinderGetParams(cylinder, &radius, &half_length);
+		const dReal* rotation = dGeomGetRotation(cylinder);
+		half_length *= 0.5f;
+		float axis_cosine = dFabs(dDOT14(normal, rotation + 1));
+		axis_cosine = axis_cosine < REAL(1.) ? axis_cosine : REAL(1.);
+		const float axis_sine = _sqrt(REAL(1.) - axis_cosine * axis_cosine);
+		return axis_cosine * half_length + axis_sine * radius;
+	}
 	int dSortedTriCyl(
 		const dReal* triSideAx0, const dReal* triSideAx1,
 		const dReal* triAx,

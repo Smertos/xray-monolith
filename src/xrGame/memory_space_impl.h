@@ -47,20 +47,20 @@ IC void CObjectParams<T>::fill(const T* game_object)
 }
 
 template <typename T>
-IC CMemoryObject<T>::CMemoryObject()
+CMemoryObject<T>::CMemoryObject()
 {
 	m_squad_mask.one();
 	m_object = 0;
 }
 
 template <typename T>
-IC bool CMemoryObject<T>::operator==(u16 id) const
+bool CMemoryObject<T>::operator==(u16 id) const
 {
 	return (object_id(m_object) == id);
 }
 
 template <typename T>
-IC void CMemoryObject<T>::fill(const T* game_object, const T* self, const squad_mask_type& mask)
+void CMemoryObject<T>::fill(const T* game_object, const T* self, const squad_mask_type& mask)
 {
 #ifdef USE_UPDATE_COUNT
 	++m_update_count;

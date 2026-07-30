@@ -168,7 +168,7 @@ void stalker_movement_manager_base::reinit()
 	m_last_turn_index = u32(-1);
 }
 
-IC void stalker_movement_manager_base::setup_head_speed(stalker_movement_params& movement_params)
+void stalker_movement_manager_base::setup_head_speed(stalker_movement_params& movement_params)
 {
 	if (movement_params.m_mental_state == eMentalStateFree)
 	{
@@ -179,7 +179,7 @@ IC void stalker_movement_manager_base::setup_head_speed(stalker_movement_params&
 		m_head.speed = m_danger_head_speed;
 }
 
-IC void stalker_movement_manager_base::add_velocity(int mask, float linear, float compute_angular, float angular)
+void stalker_movement_manager_base::add_velocity(int mask, float linear, float compute_angular, float angular)
 {
 	detail().add_velocity(
 		mask,
@@ -191,7 +191,7 @@ IC void stalker_movement_manager_base::add_velocity(int mask, float linear, floa
 	);
 }
 
-IC float stalker_movement_manager_base::path_direction_angle()
+float stalker_movement_manager_base::path_direction_angle()
 {
 	if (!path().empty() && (path().size() > detail().curr_travel_point_index() + 1))
 	{
@@ -231,7 +231,7 @@ void stalker_movement_manager_base::set_desired_position(const Fvector* position
 	m_target.desired_position(position);
 }
 
-IC void stalker_movement_manager_base::setup_body_orientation()
+void stalker_movement_manager_base::setup_body_orientation()
 {
 	if (path().empty())
 		return;
