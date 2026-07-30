@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ai_space.h"
+#include "graph_engine.h"
 #include "profiler.h"
 
 #define TEMPLATE_SPECIALIZATION template <\

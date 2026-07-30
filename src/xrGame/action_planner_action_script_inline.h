@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "script_game_object_bridge.h"
+
 #define TEMPLATE_SPECIALIZATION		template <typename _object_type>
 #define CSActionPlannerActionScript	CActionPlannerActionScript<_object_type>
 
@@ -44,7 +46,7 @@ void CSActionPlannerActionScript::setup(CScriptGameObject* object, CPropertyStor
 {
 	VERIFY(object);
 	inherited::setup(object, storage);
-	m_object = smart_cast<_object_type*>(&object->object());
+	m_object = smart_cast<_object_type*>(&script_game_object_object(*object));
 	VERIFY(m_object);
 	setup(m_object, storage);
 }

@@ -8,8 +8,7 @@
 
 #pragma once
 
-//#include "script_game_object.h"
-class CScriptGameObject;
+#include "script_game_object_bridge.h"
 
 #define TEMPLATE_SPECIALIZATION \
 	template <\
@@ -60,7 +59,7 @@ void CWrapper::setup(CScriptGameObject* object)
 {
 	VERIFY(object);
 	inherited::setup(object);
-	m_object = smart_cast<_object_type*>(&object->object());
+	m_object = smart_cast<_object_type*>(&script_game_object_object(*object));
 	VERIFY(m_object);
 }
 
@@ -146,7 +145,7 @@ void CWrapper2::setup(CScriptGameObject* object, CPropertyStorage* storage)
 {
 	VERIFY(object);
 	inherited::setup(object, storage);
-	m_object = smart_cast<_object_type*>(&object->object());
+	m_object = smart_cast<_object_type*>(&script_game_object_object(*object));
 	VERIFY(m_object);
 }
 

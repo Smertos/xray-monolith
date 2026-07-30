@@ -4,6 +4,7 @@
 #include "state_look_point.h"
 #include "state_custom_action.h"
 #include "../../../cover_point.h"
+#include "../../../level_graph.h"
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
 #include "../ai_monster_squad.h"

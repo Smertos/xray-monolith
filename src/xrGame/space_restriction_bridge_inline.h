@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ai_space.h"
+#include "space_restriction_base.h"
 
 IC CSpaceRestrictionBridge::CSpaceRestrictionBridge(CSpaceRestrictionBase* object)
 {

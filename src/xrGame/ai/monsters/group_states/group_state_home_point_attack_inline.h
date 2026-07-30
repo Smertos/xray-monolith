@@ -3,6 +3,7 @@
 #include "../states/state_move_to_point.h"
 #include "../states/state_look_point.h"
 #include "../../../cover_point.h"
+#include "../../../ai_object_location.h"
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
 

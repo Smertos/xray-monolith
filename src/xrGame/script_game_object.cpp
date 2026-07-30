@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "script_game_object.h"
+#include "script_game_object_bridge.h"
 #include "script_game_object_impl.h"
 #include "script_entity_action.h"
 #include "ai_space.h"
@@ -1340,6 +1341,11 @@ CGameObject& CScriptGameObject::object() const
 		return (*m_game_object_dummy);
 
 	return (*m_game_object);
+}
+
+CGameObject& script_game_object_object(CScriptGameObject& object)
+{
+	return object.object();
 }
 
 //////////////////////////////////////////////////////////////////////////

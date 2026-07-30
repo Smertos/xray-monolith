@@ -2,6 +2,7 @@
 
 #include "state_move_to_point.h"
 #include "state_custom_action_look.h"
+#include "../../../level_graph.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\

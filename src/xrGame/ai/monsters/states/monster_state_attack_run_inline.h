@@ -2,6 +2,7 @@
 
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#include "../../../level_graph.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\

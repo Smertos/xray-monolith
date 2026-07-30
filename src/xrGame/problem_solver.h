@@ -178,5 +178,3 @@ public:
 
 #include "graph_engine.h"
 #include "object_broker.h"
-
-#include "problem_solver_inline.h"

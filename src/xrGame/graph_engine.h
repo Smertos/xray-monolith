@@ -193,3 +193,4 @@ public:
 };
 
 #include "graph_engine_inline.h"
+#include "problem_solver_inline.h"
