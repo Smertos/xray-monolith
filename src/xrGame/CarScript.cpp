@@ -17,14 +17,14 @@ void CCar::script_register(lua_State* L)
 		class_<CCar, bases<CGameObject, CHolderCustom>>("CCar")
 #endif
 		.enum_("wpn_action")
-		[
+		[(
 			value("eWpnDesiredDir", int(CCarWeapon::eWpnDesiredDir)),
 			value("eWpnDesiredPos", int(CCarWeapon::eWpnDesiredPos)),
 			value("eWpnActivate", int(CCarWeapon::eWpnActivate)),
 			value("eWpnFire", int(CCarWeapon::eWpnFire)),
 			value("eWpnAutoFire", int(CCarWeapon::eWpnAutoFire)),
 			value("eWpnToDefaultDir", int(CCarWeapon::eWpnToDefaultDir))
-		]
+		)]
 		.def("Action", &CCar::Action)
 		//		.def("SetParam",		(void (CCar::*)(int,Fvector2)) &CCar::SetParam)
 		.def("SetParam", (void (CCar::*)(int, Fvector))&CCar::SetParam)

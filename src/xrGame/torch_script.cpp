@@ -11,7 +11,7 @@ using namespace luabind;
 void CTorch::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CTorch, CGameObject>("CTorch")
 			.def(constructor<>()),
 		class_<CPda, CGameObject>("CPda")
@@ -24,5 +24,5 @@ void CTorch::script_register(lua_State* L)
 			.def(constructor<>()),
 		class_<CSimpleDetector, CGameObject>("CSimpleDetector")
 			.def(constructor<>())
-	];
+	)];
 }

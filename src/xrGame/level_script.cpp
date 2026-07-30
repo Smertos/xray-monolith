@@ -2358,7 +2358,7 @@ extern void open_originals_link();
 void CLevel::script_register(lua_State* L)
 {
 	module(L)
-		[
+		[(
 			class_<CEnvDescriptor>("CEnvDescriptor")
 			.def_readonly("fog_density", &CEnvDescriptor::fog_density)
 		.def_readonly("far_plane", &CEnvDescriptor::far_plane),
@@ -2368,11 +2368,11 @@ void CLevel::script_register(lua_State* L)
 
 		class_<DBG_ScriptObject>("DBG_ScriptObject")
 		.enum_("dbg_type")
-		[
+		[(
 			value("line", (int)DebugRenderType::eDBGLine),
 			value("sphere", (int)DebugRenderType::eDBGSphere),
 			value("box", (int)DebugRenderType::eDBGBox)
-		]
+		)]
 	.def("cast_dbg_sphere", &DBG_ScriptObject::cast_dbg_sphere)
 		.def("cast_dbg_box", &DBG_ScriptObject::cast_dbg_box)
 		.def("cast_dbg_line", &DBG_ScriptObject::cast_dbg_line)
@@ -2390,10 +2390,10 @@ void CLevel::script_register(lua_State* L)
 		class_<DBG_ScriptLine, DBG_ScriptObject>("DBG_ScriptLine")
 		.def_readwrite("point_a", &DBG_ScriptLine::m_point_a)
 		.def_readwrite("point_b", &DBG_ScriptLine::m_point_b)
-		];
+		)];
 
 	module(L, "debug_render")
-		[
+		[(
 			def("add_object", ((DBG_ScriptObject * (*)(u32, DebugRenderType)) & add_object)),
 			def("add_object", ((DBG_ScriptObject * (*)(LPCSTR, DebugRenderType)) & add_object)),
 			def("remove_object", ((void (*)(u32)) & remove_object)),
@@ -2402,34 +2402,34 @@ void CLevel::script_register(lua_State* L)
 			def("get_object", ((DBG_ScriptObject * (*)(LPCSTR)) & get_object)),
 			def("get_flags", get_flags),
 			def("set_flags", set_flags)
-		];
+		)];
 
 	module(L)
 		[
 			class_<enum_exporter<ETraceTarget>>("ETraceTarget")
 				.enum_("trace_targets")
-				[
+				[(
 					value("Actor", int(ETraceTarget::TT_ACTOR)),
 					value("Camera", int(ETraceTarget::TT_CAMERA)),
 					value("Weapon", int(ETraceTarget::TT_WEAPON)),
 					value("Device", int(ETraceTarget::TT_DEVICE))
-				]
+				)]
 		];
 	// Antglobes: DirectX Encodings (Parsed as DX10/11 equivalent if renderer 3+ used)
 	module(L)
 		[
 			class_<enum_exporter<IRender_interface::DxEncoding>>("DxEncoding")
 				.enum_("DxEncoding")
-				[
+				[(
 					value("A8R8G8B8", int(IRender_interface::eDXE_A8R8G8B8)),
 					value("DXT1", int(IRender_interface::eDXE_DXT1)),
 					value("DXT5", int(IRender_interface::eDXE_DXT5)),
 					value("BC7", int(IRender_interface::eDXE_BC7))
-				]
+				)]
 		];
 
 	module(L, "level")
-		[
+		[(
 			//Alundaio: Extend level namespace exports
 #ifdef NAMESPACE_LEVEL_EXPORTS
 			def("send", &g_send), //allow the ability to send netpacket to level
@@ -2618,16 +2618,16 @@ void CLevel::script_register(lua_State* L)
 			def("remove_attachment", (void (*)(LPCSTR)) &RemoveAttachment),
 			def("remove_attachment", (void (*)(script_attachment*)) &RemoveAttachment),
 			def("iterate_attachments", &IterateAttachments)
-		],
+		)],
 
 		module(L, "actor_stats")
-		[
+		[(
 			def("add_points", &add_actor_points),
 			def("add_points_str", &add_actor_points_str),
 			def("get_points", &get_actor_points)
-		];
+		)];
 	module(L)
-	[
+	[(
 		class_<CRayPick>("ray_pick")
 		.def(constructor<>())
 		.def(constructor<Fvector&, Fvector&, float, collide::rq_target, CScriptGameObject*>())
@@ -2664,7 +2664,7 @@ void CLevel::script_register(lua_State* L)
 		.def(constructor<>()),
 		class_<enum_exporter<collide::rq_target>>("rq_target")
 		.enum_("targets")
-		[
+		[(
 			value("rqtNone", int(collide::rqtNone)),
 			value("rqtObject", int(collide::rqtObject)),
 			value("rqtStatic", int(collide::rqtStatic)),
@@ -2672,20 +2672,20 @@ void CLevel::script_register(lua_State* L)
 			value("rqtObstacle", int(collide::rqtObstacle)),
 			value("rqtBoth", int(collide::rqtBoth)),
 			value("rqtDyn", int(collide::rqtDyn))
-		]
-	];
+		)]
+	)];
 
 	module(L)
-	[
+	[(
 		def("command_line", &command_line),
 		def("IsGameTypeSingle", &IsGameTypeSingle),
 		def("IsDynamicMusic", &IsDynamicMusic),
 		def("render_get_dx_level", &render_get_dx_level),
 		def("IsImportantSave", &IsImportantSave)
-	];
+	)];
 
 	module(L, "weather")
-	[
+	[(
 		def("get_value_numric", get_weather_value_numric),
 		def("get_value_vector", get_weather_value_vector),
 		def("get_value_string", get_weather_value_string),
@@ -2698,18 +2698,18 @@ void CLevel::script_register(lua_State* L)
 		def("boost_value", boost_weather_value),
 		def("boost_reset", boost_weather_reset),
 		def("sun_time", sun_time)
-	];
+	)];
 
 	module(L, "hud_adjust")
-		[
+		[(
 		def("enabled", hud_adj_state),
 		def("set_vector", hud_adj_offs),
 		def("set_value", hud_adj_value),
 		def("remove_hud_model", remove_hud_model)
-	];
+	)];
 
 	module(L, "relation_registry")
-	[
+	[(
 		def("community_goodwill", &g_community_goodwill),
 		def("set_community_goodwill", &g_set_community_goodwill),
 		def("change_community_goodwill", &g_change_community_goodwill),
@@ -2717,23 +2717,23 @@ void CLevel::script_register(lua_State* L)
 		def("community_relation", &g_get_community_relation),
 		def("set_community_relation", &g_set_community_relation),
 		def("get_general_goodwill_between", &g_get_general_goodwill_between)
-	];
+	)];
 	module(L, "game")
-	[
+	[(
 		class_<xrTime>("CTime")
 		.enum_("date_format")
-		[
+		[(
 			value("DateToDay", int(InventoryUtilities::edpDateToDay)),
 			value("DateToMonth", int(InventoryUtilities::edpDateToMonth)),
 			value("DateToYear", int(InventoryUtilities::edpDateToYear))
-		]
+		)]
 		.enum_("time_format")
-		[
+		[(
 			value("TimeToHours", int(InventoryUtilities::etpTimeToHours)),
 			value("TimeToMinutes", int(InventoryUtilities::etpTimeToMinutes)),
 			value("TimeToSeconds", int(InventoryUtilities::etpTimeToSeconds)),
 			value("TimeToMilisecs", int(InventoryUtilities::etpTimeToMilisecs))
-		]
+		)]
 		.def(constructor<>())
 		.def(constructor<const xrTime&>())
 		.def(const_self < xrTime())
@@ -2800,5 +2800,5 @@ void CLevel::script_register(lua_State* L)
 		def("update_pda_news_from_uiwindow", &update_pda_news_from_uiwindow),
 
         def("get_actor_alcohol", &GetActorAlcohol)
-	];
+	)];
 }

@@ -19,10 +19,10 @@ using namespace luabind;
 void CAI_Stalker::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CStalkerPlanner>("stalker_ids")
 		.enum_("properties")
-		[
+		[(
 			::luabind::value("property_alive", StalkerDecisionSpace::eWorldPropertyAlive),
 			::luabind::value("property_dead", StalkerDecisionSpace::eWorldPropertyDead),
 			::luabind::value("property_already_dead", StalkerDecisionSpace::eWorldPropertyAlreadyDead),
@@ -64,10 +64,10 @@ void CAI_Stalker::script_register(lua_State* L)
 			::luabind::value("property_inside_anomaly", StalkerDecisionSpace::eWorldPropertyInsideAnomaly),
 			::luabind::value("property_pure_enemy", StalkerDecisionSpace::eWorldPropertyPureEnemy),
 			::luabind::value("property_script", StalkerDecisionSpace::eWorldPropertyScript)
-		]
+		)]
 
 		.enum_("action")
-		[
+		[(
 			::luabind::value("action_dead", StalkerDecisionSpace::eWorldOperatorDead),
 			::luabind::value("action_dying", StalkerDecisionSpace::eWorldOperatorDying),
 			::luabind::value("action_gather_items", StalkerDecisionSpace::eWorldOperatorGatherItems),
@@ -150,10 +150,10 @@ void CAI_Stalker::script_register(lua_State* L)
 			::luabind::value("action_danger_planner", StalkerDecisionSpace::eWorldOperatorDangerPlanner),
 			::luabind::value("action_post_combat_wait", StalkerDecisionSpace::eWorldOperatorPostCombatWait),
 			::luabind::value("action_script", StalkerDecisionSpace::eWorldOperatorScript)
-		]
+		)]
 
 		.enum_("sounds")
-		[
+		[(
 			::luabind::value("sound_die", StalkerSpace::eStalkerSoundDie),
 			::luabind::value("sound_die_in_anomaly", StalkerSpace::eStalkerSoundDieInAnomaly),
 			::luabind::value("sound_injuring", StalkerSpace::eStalkerSoundInjuring),
@@ -185,9 +185,9 @@ void CAI_Stalker::script_register(lua_State* L)
 			::luabind::value("sound_enemy_killed_or_wounded", StalkerSpace::eStalkerSoundMaskEnemyKilledOrWounded),
 
 			::luabind::value("sound_script", StalkerSpace::eStalkerSoundScript)
-		],
+		)],
 
 		class_<CAI_Stalker, CGameObject>("CAI_Stalker")
 		.def(constructor<>())
-	];
+	)];
 }

@@ -46,15 +46,15 @@ void UIRegistrator::script_register(lua_State* L)
 	CUIActorMenu::script_register(L);
 
 	module(L)
-	[
+	[(
 
 		class_<CGameFont>("CGameFont")
 		.enum_("EAligment")
-		[
+		[(
 			value("alLeft", int(CGameFont::alLeft)),
 			value("alRight", int(CGameFont::alRight)),
 			value("alCenter", int(CGameFont::alCenter))
-		],
+		)],
 
 
 		class_<Patch_Dawnload_Progress>("Patch_Dawnload_Progress")
@@ -74,7 +74,7 @@ void UIRegistrator::script_register(lua_State* L)
 		//.def("GetLoginMngr",			&CMainMenu::GetLoginMngr)
 		//.def("GetAccountMngr",			&CMainMenu::GetAccountMngr)
 		//.def("GetProfileStore",			&CMainMenu::GetProfileStore)
-	];
+	)];
 
 	module(L, "main_menu")
 	[

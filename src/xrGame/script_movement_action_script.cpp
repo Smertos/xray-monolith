@@ -24,26 +24,26 @@ void CScriptMovementAction::script_register(lua_State* L)
 	[
 		class_<CScriptMovementAction>("move")
 		.enum_("body")
-		[
+		[(
 			value("crouch", int(MonsterSpace::eBodyStateCrouch)),
 			value("standing", int(MonsterSpace::eBodyStateStand))
-		]
+		)]
 		.enum_("move")
-		[
+		[(
 			value("walk", int(MonsterSpace::eMovementTypeWalk)),
 			value("run", int(MonsterSpace::eMovementTypeRun)),
 			value("stand", int(MonsterSpace::eMovementTypeStand))
-		]
+		)]
 		.enum_("path")
-		[
+		[(
 			value("line", int(DetailPathManager::eDetailPathTypeSmooth)),
 			value("dodge", int(DetailPathManager::eDetailPathTypeSmoothDodge)),
 			value("criteria", int(DetailPathManager::eDetailPathTypeSmoothCriteria)),
 			value("curve", int(DetailPathManager::eDetailPathTypeSmooth)),
 			value("curve_criteria", int(DetailPathManager::eDetailPathTypeSmoothCriteria))
-		]
+		)]
 		.enum_("input")
-		[
+		[(
 			value("none", int(CScriptMovementAction::eInputKeyNone)),
 			value("fwd", int(CScriptMovementAction::eInputKeyForward)),
 			value("back", int(CScriptMovementAction::eInputKeyBack)),
@@ -54,9 +54,9 @@ void CScriptMovementAction::script_register(lua_State* L)
 			value("handbrake", int(CScriptMovementAction::eInputKeyBreaks)),
 			value("on", int(CScriptMovementAction::eInputKeyEngineOn)),
 			value("off", int(CScriptMovementAction::eInputKeyEngineOff))
-		]
+		)]
 		.enum_("monster")
-		[
+		[(
 
 			value("walk_fwd", int(MonsterSpace::eMA_WalkFwd)),
 			value("walk_bkwd", int(MonsterSpace::eMA_WalkBkwd)),
@@ -66,12 +66,12 @@ void CScriptMovementAction::script_register(lua_State* L)
 			value("steal", int(MonsterSpace::eMA_Steal)),
 			value("walk_with_leader", int(MonsterSpace::eMA_WalkWithLeader)),
 			value("run_with_leader", int(MonsterSpace::eMA_RunWithLeader))
-		]
+		)]
 		.enum_("monster_speed_param")
-		[
+		[(
 			value("default", int(MonsterSpace::eSP_Default)),
 			value("force", int(MonsterSpace::eSP_ForceSpeed))
-		]
+		)]
 
 		.def(constructor<>())
 		.def(constructor<const CScriptMovementAction::EInputKeys>())

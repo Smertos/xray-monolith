@@ -30,7 +30,7 @@ struct CUIListBoxItemMsgChainWrapper : public CUIListBoxItemMsgChain, public ::l
 void CUIListBox::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 
 		class_<CUIListBox, CUIScrollView>("CUIListBox")
 		.def(constructor<>())
@@ -78,10 +78,10 @@ void CUIListBox::script_register(lua_State* L)
 		class_<CServerList, CUIWindow>("CServerList")
 		.def(constructor<>())
 		.enum_("enum_connect_errcode")
-		[
+		[(
 			value("ece_unique_nick_not_registred", int(ece_unique_nick_not_registred)),
 			value("ece_unique_nick_expired", int(ece_unique_nick_expired))
-		]
+		)]
 		.def("SetConnectionErrCb", &CServerList::SetConnectionErrCb)
 		.def("ConnectToSelected", &CServerList::ConnectToSelected)
 		.def("SetFilters", &CServerList::SetFilters)
@@ -111,13 +111,13 @@ void CUIListBox::script_register(lua_State* L)
 
 		class_<enum_exporter<EGameIDs>>("GAME_TYPE")
 		.enum_("gametype")
-		[
+		[(
 			value("GAME_UNKNOWN", int(-1)),
 			value("eGameIDDeathmatch", int(eGameIDDeathmatch)),
 			value("eGameIDTeamDeathmatch", int(eGameIDTeamDeathmatch)),
 			value("eGameIDArtefactHunt", int(eGameIDArtefactHunt)),
 			value("eGameIDCaptureTheArtefact", int(eGameIDCaptureTheArtefact))
-		]
+		)]
 
-	];
+	)];
 }

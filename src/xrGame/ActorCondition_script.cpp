@@ -50,7 +50,7 @@ void WoundForEach(CActorCondition* conditions, const ::luabind::functor<bool> &f
 void CActorCondition::script_register(lua_State *L)
 {
 	module(L)
-		[
+		[(
 			class_<SBooster>("SBooster")
 			.def(constructor<>())
 			.def_readwrite("fBoostTime", &SBooster::fBoostTime)
@@ -96,7 +96,7 @@ void CActorCondition::script_register(lua_State *L)
 			.def("ChangeBleeding", &CEntityCondition::ChangeBleeding)
 			.def("BleedingSpeed", &CEntityCondition::BleedingSpeed)
 			.enum_("EBoostParams")
-			[
+			[(
 				value("eBoostHpRestore", int(EBoostParams::eBoostHpRestore)),
 				value("eBoostPowerRestore", int(EBoostParams::eBoostPowerRestore)),
 				value("eBoostRadiationRestore", int(EBoostParams::eBoostRadiationRestore)),
@@ -114,7 +114,7 @@ void CActorCondition::script_register(lua_State *L)
 				value("eBoostStrikeImmunity", int(EBoostParams::eBoostStrikeImmunity)),
 				value("eBoostFireWoundImmunity", int(EBoostParams::eBoostFireWoundImmunity)),
 				value("eBoostWoundImmunity", int(EBoostParams::eBoostWoundImmunity))
-			],
+			)],
 
 			class_<CActorCondition, CEntityCondition>("CActorCondition")
 			//.def(constructor<>())
@@ -162,7 +162,7 @@ void CActorCondition::script_register(lua_State *L)
 			.def_readwrite("m_fSprintK", &CActorCondition::m_fSprintK)
 			.def_readwrite("m_condition_flags", &CActorCondition::m_condition_flags)
 			.enum_("condition_flags")
-			[
+			[(
 				value("eCriticalPowerReached", int(CActorCondition::eCriticalPowerReached)),
 				value("eCriticalBleedingSpeed", int(CActorCondition::eCriticalBleedingSpeed)),
 				value("eCriticalSatietyReached", int(CActorCondition::eCriticalSatietyReached)),
@@ -172,6 +172,6 @@ void CActorCondition::script_register(lua_State *L)
 				value("ePhyHealthMinReached", int(CActorCondition::ePhyHealthMinReached)),
 				value("eCantWalkWeight", int(CActorCondition::eCantWalkWeight)),
 				value("eCantWalkWeightReached", int(CActorCondition::eCantWalkWeightReached))
-			]
-		];
+			)]
+		)];
 }

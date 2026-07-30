@@ -38,14 +38,14 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 {
 	return std::move(instance)
 		.enum_("relation")
-		[
+		[(
 			value("friend", int(ALife::eRelationTypeFriend)),
 			value("neutral", int(ALife::eRelationTypeNeutral)),
 			value("enemy", int(ALife::eRelationTypeEnemy)),
 			value("dummy", int(ALife::eRelationTypeDummy))
-		]
+		)]
 		.enum_("action_types")
-		[
+		[(
 			value("movement", int(ScriptEntity::eActionTypeMovement)),
 			value("watch", int(ScriptEntity::eActionTypeWatch)),
 			value("animation", int(ScriptEntity::eActionTypeAnimation)),
@@ -53,19 +53,19 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 			value("particle", int(ScriptEntity::eActionTypeParticle)),
 			value("object", int(ScriptEntity::eActionTypeObject)),
 			value("action_type_count", int(ScriptEntity::eActionTypeCount))
-		]
+		)]
 		.enum_("EPathType")
-		[
+		[(
 			value("game_path", int(MovementManager::ePathTypeGamePath)),
 			value("level_path", int(MovementManager::ePathTypeLevelPath)),
 			value("patrol_path", int(MovementManager::ePathTypePatrolPath)),
 			value("no_path", int(MovementManager::ePathTypeNoPath))
-		]
+		)]
 		.enum_("ESelectionType")
-		[
+		[(
 			value("alifeMovementTypeMask", int(eSelectionTypeMask)),
 			value("alifeMovementTypeRandom", int(eSelectionTypeRandomBranching))
-		]
+		)]
 
 		//		.property("visible",				&CScriptGameObject::getVisible,			&CScriptGameObject::setVisible)
 		//		.property("enabled",				&CScriptGameObject::getEnabled,			&CScriptGameObject::setEnabled)

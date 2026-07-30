@@ -24,10 +24,10 @@ void CScriptGameObject::script_register(lua_State* L)
 	class_<CScriptGameObject> instance("game_object");
 
 	module(L)
-	[
+	[(
 		class_<CSightParams>("CSightParams")
 		.enum_("bla-bla")
-		[
+		[(
 			value("eSightTypeCurrentDirection", int(SightManager::eSightTypeCurrentDirection)),
 			value("eSightTypePathDirection", int(SightManager::eSightTypePathDirection)),
 			value("eSightTypeDirection", int(SightManager::eSightTypeDirection)),
@@ -41,7 +41,7 @@ void CScriptGameObject::script_register(lua_State* L)
 			value("eSightTypeFirePosition", int(SightManager::eSightTypeFirePosition)),
 			value("eSightTypeAnimationDirection", int(SightManager::eSightTypeAnimationDirection)),
 			value("eSightTypeDummy", int(SightManager::eSightTypeDummy))
-		]
+		)]
 		.def(constructor<>())
 		.def_readonly("m_object", &CSightParams::m_object)
 		.def_readonly("m_vector", &CSightParams::m_vector)
@@ -55,7 +55,7 @@ void CScriptGameObject::script_register(lua_State* L)
 
 		class_<enum_exporter<GameObject::ECallbackType>>("callback")
 		.enum_("callback_types")
-		[
+		[(
 			value("trade_start", int(GameObject::eTradeStart)),
 			value("trade_stop", int(GameObject::eTradeStop)),
 			value("trade_sell_buy_item", int(GameObject::eTradeSellBuyItem)),
@@ -138,12 +138,12 @@ void CScriptGameObject::script_register(lua_State* L)
 			value("on_foot_step", int(GameObject::eOnFootStep)),
 
 			value("map_location_added", int(GameObject::eMapLocationAdded))
-		],
+		)],
 
 		def("buy_condition", (void (*)(CScriptIniFile*, LPCSTR))(&::buy_condition)),
 		def("buy_condition", (void (*)(float, float))(&::buy_condition)),
 		def("sell_condition", (void (*)(CScriptIniFile*, LPCSTR))(&::sell_condition)),
 		def("sell_condition", (void (*)(float, float))(&::sell_condition)),
 		def("show_condition", &::show_condition)
-	];
+	)];
 }

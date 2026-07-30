@@ -598,7 +598,7 @@ xr_vector<u16>& get_children(const CALifeSimulator *self, CSE_Abstract *object)
 void CALifeSimulator::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<alife_object_iterator>("alife_object_iterator")
 		.def("next", &alife_object_iterator::next)
 		.def("__call", &alife_object_iterator::next), // for Lua for-loop
@@ -663,7 +663,7 @@ void CALifeSimulator::script_register(lua_State* L)
 		.def("max_id", &alife_max_id)
 
 		, def("alife", &alife)
-	];
+	)];
 
 	{
 		if (story_ids.empty())

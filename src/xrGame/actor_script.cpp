@@ -19,7 +19,7 @@ void CActor::script_register(lua_State *L)
 	CActorCondition::script_register(L);
 	
 	module(L)
-	[
+	[(
 		class_<CActor,CGameObject>("CActor")
 			.def(constructor<>())
 			.def("conditions", &CActor::conditions)
@@ -30,5 +30,5 @@ void CActor::script_register(lua_State *L)
 		class_<CLevelChanger,CGameObject>("CLevelChanger")
 			.def(constructor<>())
 #endif	//	BENCHMARK_BUILD
-	];
+	)];
 }

@@ -13,7 +13,7 @@ template <>
 void CScriptWallmarksManager::script_register(lua_State *L)
 {
 	module(L)
-	[
+	[(
 		class_<ScriptWallmarksManager>("ScriptWallmarksManager")
 		.def(constructor<>())
 		.def("place", (void (ScriptWallmarksManager::*)(Fvector, Fvector, float, float, LPCSTR, CScriptGameObject*, float))(&ScriptWallmarksManager::PlaceWallmark))
@@ -25,5 +25,5 @@ void CScriptWallmarksManager::script_register(lua_State *L)
 		.def("place_skeleton", &ScriptWallmarksManager::PlaceSkeletonWallmark),
 
 		def("wallmarks_manager", &GetManager)
-	];
+	)];
 }

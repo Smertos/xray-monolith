@@ -19,7 +19,7 @@ void CScriptHit::script_register(lua_State* L)
 	[
 		class_<CScriptHit>("hit")
 		.enum_("hit_type")
-		[
+		[(
 			value("burn", int(ALife::eHitTypeBurn)),
 			value("shock", int(ALife::eHitTypeShock)),
 			value("strike", int(ALife::eHitTypeStrike)),
@@ -31,7 +31,7 @@ void CScriptHit::script_register(lua_State* L)
 			value("fire_wound", int(ALife::eHitTypeFireWound)),
 			value("light_burn", int(ALife::eHitTypeLightBurn)),
 			value("dummy", int(ALife::eHitTypeMax))
-		]
+		)]
 		.def_readwrite("power", &CScriptHit::m_fPower)
 		.def_readwrite("direction", &CScriptHit::m_tDirection)
 		.def_readwrite("draftsman", &CScriptHit::m_tpDraftsman)

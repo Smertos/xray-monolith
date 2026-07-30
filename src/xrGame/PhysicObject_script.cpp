@@ -13,7 +13,7 @@ using namespace luabind;
 void CPhysicObject::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CDestroyablePhysicsObject, CGameObject>("CDestroyablePhysicsObject")
 		.def(constructor<>()),
 		class_<CPhysicObject, CGameObject>("CPhysicObject")
@@ -28,5 +28,5 @@ void CPhysicObject::script_register(lua_State* L)
 		.def("set_door_ignore_dynamics", &CPhysicObject::set_door_ignore_dynamics)
 		.def("unset_door_ignore_dynamics", &CPhysicObject::unset_door_ignore_dynamics)
 
-	];
+	)];
 }

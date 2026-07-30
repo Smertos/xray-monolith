@@ -21,7 +21,7 @@ using namespace luabind;
 void CArtefact::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CArtefact, CGameObject>("CArtefact")
 		.def(constructor<>())
 		.def("ActivateArtefact", &CArtefact::ActivateArtefact)
@@ -50,5 +50,5 @@ void CArtefact::script_register(lua_State* L)
 		class_<CRustyHairArtefact , CArtefact>("CRustyHairArtefact").def(constructor<>()),
 		class_<CGalantineArtefact , CArtefact>("CGalantineArtefact").def(constructor<>()),
 		class_<CGraviArtefact     , CArtefact>("CGraviArtefact").def(constructor<>())
-	];
+	)];
 }

@@ -7,15 +7,15 @@ using namespace ::luabind;
 void script_attachment::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		//Type
 		class_<enum_exporter<script_attachment_type>>("script_attachment_type")
 		.enum_("script_attachment_type")
-		[
+		[(
 			value("Hud", (int)eSA_HUD),
 			value("World", (int)eSA_World),
 			value("CamAttached", (int)eSA_CamAttached)
-		],
+		)],
 
 		class_<script_attachment>("ScriptAttachment")
 
@@ -123,5 +123,5 @@ void script_attachment::script_register(lua_State* L)
 
 		//Userdata
 		.property("userdata", &script_attachment::GetUserdata, &script_attachment::SetUserdata)
-	];
+	)];
 }

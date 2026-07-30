@@ -301,10 +301,10 @@ void CUIActorMenu::HighlightForEachInSlot(const ::luabind::functor<bool>& functo
 void CUIActorMenu::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<enum_exporter<EDDListType>>("EDDListType")
 		.enum_("EDDListType")
-		[
+		[(
 			value("iActorBag", int(EDDListType::iActorBag)),
 			value("iActorBelt", int(EDDListType::iActorBelt)),
 			value("iActorSlot", int(EDDListType::iActorSlot)),
@@ -315,7 +315,7 @@ void CUIActorMenu::script_register(lua_State* L)
 			value("iPartnerTradeBag", int(EDDListType::iPartnerTradeBag)),
 			value("iQuickSlot", int(EDDListType::iQuickSlot)),
 			value("iTrashSlot", int(EDDListType::iTrashSlot))
-		],
+		)],
 
 		class_<CUIActorMenu, CUIDialogWnd, CUIWndCallback>("CUIActorMenu")
 		.def(constructor<>())
@@ -404,10 +404,10 @@ void CUIActorMenu::script_register(lua_State* L)
 		.def_readwrite("m_ui_health_bar_show", &CUIHudStatesWnd::m_ui_health_bar_show)
 		.def_readwrite("m_ui_stamina_bar_show", &CUIHudStatesWnd::m_ui_stamina_bar_show)
 		.def_readwrite("m_ui_psy_bar_show", &CUIHudStatesWnd::m_ui_psy_bar_show)
-	];
+	)];
 
 	module(L, "ActorMenu")
-	[
+	[(
 		def("get_pda_menu", &GetPDAMenu),
 		def("get_actor_menu", &GetActorMenu),
 		def("get_menu_mode", &GrabMenuMode),
@@ -415,5 +415,5 @@ void CUIActorMenu::script_register(lua_State* L)
 
 		// NLTP_ASHES
 		def("get_messages_menu", &GetMessagesMenu)
-	];
+	)];
 }

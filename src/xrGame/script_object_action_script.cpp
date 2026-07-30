@@ -19,7 +19,7 @@ void CScriptObjectAction::script_register(lua_State* L)
 	[
 		class_<CScriptObjectAction>("object")
 		.enum_("state")
-		[
+		[(
 			value("idle", int(MonsterSpace::eObjectActionIdle)),
 			value("show", int(MonsterSpace::eObjectActionShow)),
 			value("hide", int(MonsterSpace::eObjectActionHide)),
@@ -41,7 +41,7 @@ void CScriptObjectAction::script_register(lua_State* L)
 			value("turn_on", int(MonsterSpace::eObjectActionTurnOn)),
 			value("turn_off", int(MonsterSpace::eObjectActionTurnOff)),
 			value("dummy", int(MonsterSpace::eObjectActionDummy))
-		]
+		)]
 		.def(constructor<>())
 		.def(constructor<CScriptGameObject*, MonsterSpace::EObjectAction>())
 		.def(constructor<CScriptGameObject*, MonsterSpace::EObjectAction, u32>())

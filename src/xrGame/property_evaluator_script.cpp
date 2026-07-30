@@ -18,7 +18,7 @@ template <>
 void CPropertyEvaluator<CScriptGameObject>::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<CScriptPropertyEvaluator, CScriptPropertyEvaluatorWrapper>("property_evaluator")
 		.def_readonly("object", &CScriptPropertyEvaluator::m_object)
 		.def_readonly("storage", &CScriptPropertyEvaluator::m_storage)
@@ -30,5 +30,5 @@ void CPropertyEvaluator<CScriptGameObject>::script_register(lua_State* L)
 
 		class_<CPropertyEvaluatorConst<CScriptGameObject>, CScriptPropertyEvaluator>("property_evaluator_const")
 		.def(constructor<CPropertyEvaluatorConst<CScriptGameObject>::_value_type>())
-	];
+	)];
 }

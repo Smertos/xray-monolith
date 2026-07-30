@@ -15,13 +15,13 @@ void CProjector::script_register(lua_State* L)
 		class_<CProjector, CGameObject>("CProjector")
 		.def(constructor<>())
 		.enum_("projector_enum")
-		[
+		[(
 			value("eActive", int(CProjector::eActive)),
 			value("eSwitch", int(CProjector::eSwitch)),
 			value("eDesiredPos", int(CProjector::eDesiredPos)),
 			value("eDesiredDir", int(CProjector::eDesiredDir)),
 			value("eDesiredAng", int(CProjector::eDesiredAng))
-		]
+		)]
 		.def("Action", &CProjector::Action)
 		.def("SetParam", &CProjector::SetParam)
 	];

@@ -872,12 +872,12 @@ void CMissile::script_register(lua_State *L)
 	[
 		class_<CMissile, CGameObject>("CMissile")
 		.enum_("EMissileStates")
-		[
+		[(
 			value("eThrowStart", int(CMissile::eThrowStart)),
 			value("eReady", int(CMissile::eReady)),
 			value("eThrow", int(CMissile::eThrow)),
 			value("eThrowEnd", int(CMissile::eThrowEnd))
-		]
+		)]
 		.def("GetMinForce", &CMissile::GetMinForce)
 		.def("GetMaxForce", &CMissile::GetMaxForce)
 		.def("GetThrowForce", &CMissile::GetThrowForce)

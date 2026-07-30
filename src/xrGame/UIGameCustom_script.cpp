@@ -14,7 +14,7 @@ CUIGameCustom* get_hud()
 void CUIGameCustom::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 		class_<StaticDrawableWrapper>("StaticDrawableWrapper")
 		.def_readwrite("m_endTime", &StaticDrawableWrapper::m_endTime)
 		.def("wnd", &StaticDrawableWrapper::wnd),
@@ -37,5 +37,5 @@ void CUIGameCustom::script_register(lua_State* L)
 		.def("update_fake_indicators", &CUIGameCustom::update_fake_indicators)
 		.def("enable_fake_indicators", &CUIGameCustom::enable_fake_indicators),
 		def("get_hud", &get_hud)
-	];
+	)];
 }

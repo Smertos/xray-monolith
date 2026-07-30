@@ -57,7 +57,7 @@ Fvector CDangerObject__position(const CDangerObject* self)
 void CMemoryInfo::script_register(lua_State* L)
 {
 	module(L)
-	[
+	[(
 #if 1//def USE_ORIENTATION
 		class_<SRotation>("rotation")
 		.def_readwrite("yaw", &SRotation::yaw)
@@ -129,7 +129,7 @@ void CMemoryInfo::script_register(lua_State* L)
 
 		class_<CDangerObject>("danger_object")
 		.enum_("danger_type")
-		[
+		[(
 			value("bullet_ricochet", CDangerObject::eDangerTypeBulletRicochet),
 			value("attack_sound", CDangerObject::eDangerTypeAttackSound),
 			value("entity_attacked", CDangerObject::eDangerTypeEntityAttacked),
@@ -138,13 +138,13 @@ void CMemoryInfo::script_register(lua_State* L)
 			value("attacked", CDangerObject::eDangerTypeAttacked),
 			value("grenade", CDangerObject::eDangerTypeGrenade),
 			value("enemy_sound", CDangerObject::eDangerTypeEnemySound)
-		]
+		)]
 		.enum_("danger_perceive_type")
-		[
+		[(
 			value("visual", CDangerObject::eDangerPerceiveTypeVisual),
 			value("sound", CDangerObject::eDangerPerceiveTypeSound),
 			value("hit", CDangerObject::eDangerPerceiveTypeHit)
-		]
+		)]
 		.def(const_self == other<CDangerObject>())
 		.def("position", &CDangerObject__position)
 		.def("time", &CDangerObject::time)
@@ -152,5 +152,5 @@ void CMemoryInfo::script_register(lua_State* L)
 		.def("perceive_type", &CDangerObject::perceive_type)
 		.def("object", &CDangerObject_object)
 		.def("dependent_object", &CDangerObject_dependent_object)
-	];
+	)];
 }

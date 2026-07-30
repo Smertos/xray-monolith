@@ -121,24 +121,24 @@ void CWeaponStatMgun::script_register(lua_State* L)
 	[
 		class_<CWeaponStatMgun, bases<CGameObject, CHolderCustom>>("CWeaponStatMgun")
 		.enum_("stm_wpn")
-		[
+		[(
 			value("eWpnActivate", int(CWeaponStatMgun::eWpnActivate)),
 			value("eWpnFire", int(CWeaponStatMgun::eWpnFire)),
 			value("eWpnDesiredPos", int(CWeaponStatMgun::eWpnDesiredPos)),
 			value("eWpnDesiredDir", int(CWeaponStatMgun::eWpnDesiredDir)),
 			value("eWpnDesiredAng", int(CWeaponStatMgun::eWpnDesiredAng)),
 			value("eWpnReload", int(CWeaponStatMgun::eWpnReload))
-		]
+		)]
 		.def("Action", &CWeaponStatMgun::Action)
 		.def("SetParam", (void (CWeaponStatMgun::*)(int, Fvector))&CWeaponStatMgun::SetParam)
 		.def("IsWorking", &CWeaponStatMgun::IsWorking)
 
 		.enum_("stm_state")
-		[
+		[(
 			value("eStateIdle", int(CWeaponStatMgun::eStateIdle)),
 			value("eStateFire", int(CWeaponStatMgun::eStateFire)),
 			value("eStateReload", int(CWeaponStatMgun::eStateReload))
-		]
+		)]
 		.def("GetState", &CWeaponStatMgun::GetState)
 		.def("GetStateDelay", &CWeaponStatMgun::GetStateDelay)
 		.def("GetReloadDelay", &CWeaponStatMgun::GetReloadDelay)
@@ -158,10 +158,10 @@ void CWeaponStatMgun::script_register(lua_State* L)
 		.def("GetFireDispersion", &CWeaponStatMgun::GetFireDispersionScript)
 
 		.enum_("stm_animation")
-		[
+		[(
 			value("eAnimBody", int(CWeaponStatMgun::SStmAnimActor::eAnimBody)),
 			value("eAnimLegs", int(CWeaponStatMgun::SStmAnimActor::eAnimLegs))
-		]
+		)]
 		.def("GetAnimation", &CWeaponStatMgun::GetAnimation)
 		.def("SetAnimation", &CWeaponStatMgun::SetAnimation)
 
