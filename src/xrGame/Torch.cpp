@@ -304,7 +304,7 @@ void CTorch::SwitchLightOnly()
 	}
 }
 
-extern BOOL r_optimize_torch = TRUE;
+BOOL r_optimize_torch = TRUE;
 void CTorch::UpdateCL()
 {
 	inherited::UpdateCL();
@@ -314,7 +314,7 @@ void CTorch::UpdateCL()
 	if (isFlickering)
 	{
 		float tg = Device.fTimeGlobal;
-		if (lastFlicker == NULL) lastFlicker = tg;
+		if (lastFlicker == 0.0f) lastFlicker = tg;
 		if (tg - lastFlicker >= l_flickerDelay)
 		{
 			int rando = rand() % 100 + 1;

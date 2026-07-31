@@ -1699,9 +1699,9 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 }
 
 static CTimer phase_timer;
-extern ENGINE_API BOOL g_appLoaded = FALSE;
+ENGINE_API BOOL g_appLoaded = FALSE;
 //AVO: used by SPAWN_ANTIFREEZE (by alpet)
-extern ENGINE_API BOOL g_bootComplete = FALSE;
+ENGINE_API BOOL g_bootComplete = FALSE;
 //-AVO
 
 void CApplication::LoadBegin()

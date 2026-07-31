@@ -220,9 +220,10 @@ ICF u32 script_time_global_async() { return Device.TimerAsync_MMT(); }
 #endif //-XRGAME_EXPORTS
 
 #ifdef XRGAME_EXPORTS
+ENGINE_API bool is_enough_address_space_available();
+
 static bool is_enough_address_space_available_impl()
 {
-	ENGINE_API bool is_enough_address_space_available();
 	return is_enough_address_space_available();
 }
 #endif //-XRGAME_EXPORTS

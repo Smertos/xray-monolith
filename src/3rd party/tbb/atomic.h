@@ -419,7 +419,7 @@ atomic: internal::atomic_impl<T> {
 #if __TBB_ATOMIC_CTORS
     atomic() = default;
     constexpr atomic(T arg): internal::atomic_impl<T>(arg) {}
-    constexpr atomic<T>(const atomic<T>& rhs): internal::atomic_impl<T>(rhs) {}
+    constexpr atomic(const atomic<T>& rhs): internal::atomic_impl<T>(rhs) {}
 #endif
     T operator=( T rhs ) {
         // "this" required here in strict ISO C++ because store_with_release is a dependent name
@@ -434,7 +434,7 @@ atomic: internal::atomic_impl<T> {
         atomic<T>: internal::atomic_impl_with_arithmetic<T,T,char> {                                \
             atomic() = default;                                                                     \
             constexpr atomic(T arg): internal::atomic_impl_with_arithmetic<T,T,char>(arg) {}        \
-            constexpr atomic<T>(const atomic<T>& rhs):                                              \
+            constexpr atomic(const atomic<T>& rhs):                                                 \
                       internal::atomic_impl_with_arithmetic<T,T,char>(rhs) {}                       \
                                                                                                     \
             T operator=( T rhs ) {return store_with_release(rhs);}                                  \
