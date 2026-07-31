@@ -407,9 +407,7 @@ void CUITalkWnd::PlaySnd(LPCSTR text)
 		text_len = tsize;
 	}
 
-	strncpy_s(fn, sizeof(fn), path, xr_strlen(path));
-	std::strncat(fn, text, text_len);
-	std::strncat(fn, ext, xr_strlen(ext));
+	xr_sprintf(fn, sizeof(fn), "%s%.*s%s", path, static_cast<int>(text_len), text, ext);
 
 	//	strconcat( sizeof(fn), fn, "characters_voice\\dialogs\\", text2, ".ogg" );
 
