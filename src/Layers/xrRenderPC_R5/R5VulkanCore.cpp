@@ -12220,12 +12220,21 @@ ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& ima
 bool VulkanCore::stage_render_graph_layout(
     const R5RenderGraphLayoutPlan& plan, std::string& diagnostics) noexcept
 {
-    return stage_render_graph_layout(plan, {}, diagnostics);
+    return stage_render_graph_layout(plan, {}, {}, diagnostics);
 }
 
 bool VulkanCore::stage_render_graph_layout(
     const R5RenderGraphLayoutPlan& layout,
     const R5RenderGraphResourcePlan& resources,
+    std::string& diagnostics) noexcept
+{
+    return stage_render_graph_layout(layout, resources, {}, diagnostics);
+}
+
+bool VulkanCore::stage_render_graph_layout(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources,
+    const R5RenderGraphSynchronizationPlan& synchronization,
     std::string& diagnostics) noexcept
 {
     diagnostics.clear();
@@ -12238,7 +12247,7 @@ bool VulkanCore::stage_render_graph_layout(
     }
     try
     {
-        return render_graph_layouts_->stage(layout, resources,
+        return render_graph_layouts_->stage(layout, resources, synchronization,
             swapchain_extent_, diagnostics);
     }
     catch (const std::bad_alloc&)

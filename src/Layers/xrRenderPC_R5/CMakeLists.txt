@@ -45,6 +45,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5RenderGraphRuntime.h
     R5RenderGraphResources.cpp
     R5RenderGraphResources.h
+    R5RenderGraphSynchronization.cpp
+    R5RenderGraphSynchronization.h
     R5RenderGraphShaderCompiler.cpp
     R5RenderGraphShaderCompiler.h
     R5RenderGraphShaderContract.cpp

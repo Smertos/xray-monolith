@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraphResources.h"
+#include "R5RenderGraphSynchronization.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +17,7 @@ using R5RenderGraphReadCallback = bool (*)(void* context, std::string_view path,
 using R5RenderGraphLayoutStageCallback = bool (*)(void* context,
     const R5RenderGraphLayoutPlan& layout,
     const R5RenderGraphResourcePlan& resources,
+    const R5RenderGraphSynchronizationPlan& synchronization,
     std::string& diagnostics);
 using R5RenderGraphBackendPublishCallback = bool (*)(
     void* context, std::string& diagnostics);
@@ -32,6 +33,7 @@ struct R5LoadedRenderGraph
     std::vector<R5RenderGraphShaderArtifact> shader_artifacts;
     std::optional<R5RenderGraphLayoutPlan> layout_plan;
     std::optional<R5RenderGraphResourcePlan> resource_plan;
+    std::optional<R5RenderGraphSynchronizationPlan> synchronization_plan;
     std::uint64_t generation = 0;
 };
 

@@ -167,18 +167,28 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path,
             return false;
         }
         candidate->resource_plan = std::move(resource_plan);
+        R5RenderGraphSynchronizationPlan synchronization_plan;
+        if (!build_r5_render_graph_synchronization_plan(
+                candidate->description, candidate->compiled,
+                *candidate->resource_plan, synchronization_plan, diagnostics))
+        {
+            return false;
+        }
+        candidate->synchronization_plan = std::move(synchronization_plan);
     }
 
     if (stage_layout)
     {
-        if (!candidate->layout_plan || !candidate->resource_plan)
+        if (!candidate->layout_plan || !candidate->resource_plan ||
+            !candidate->synchronization_plan)
         {
             diagnostics =
                 "Render-graph candidate has no Vulkan plan to stage";
             return false;
         }
         if (!stage_layout(stage_context, *candidate->layout_plan,
-                *candidate->resource_plan, diagnostics))
+                *candidate->resource_plan, *candidate->synchronization_plan,
+                diagnostics))
         {
             if (diagnostics.empty())
                 diagnostics = "Render-graph backend rejected the candidate layout";

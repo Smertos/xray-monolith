@@ -176,7 +176,7 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
 bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphLayoutPlan& plan, std::string& diagnostics)
 {
-    return stage(plan, {}, {}, diagnostics);
+    return stage(plan, {}, {}, {}, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::stage(
@@ -184,8 +184,18 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
     std::string& diagnostics)
 {
+    return stage(layout, resources, {}, extent, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::stage(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources,
+    const R5RenderGraphSynchronizationPlan& synchronization,
+    VkExtent2D extent, std::string& diagnostics)
+{
     R5RenderGraphVulkanLayoutGeneration candidate;
-    if (!materialize(layout, resources, extent, candidate, diagnostics))
+    if (!materialize(layout, resources, synchronization, extent,
+            candidate, diagnostics))
     {
         destroy(candidate);
         return false;
@@ -354,7 +364,9 @@ std::uint64_t R5RenderGraphVulkanLayoutOwner::completed_submission_serial() cons
 
 bool R5RenderGraphVulkanLayoutOwner::materialize(
     const R5RenderGraphLayoutPlan& plan,
-    const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
+    const R5RenderGraphResourcePlan& resources,
+    const R5RenderGraphSynchronizationPlan& synchronization,
+    VkExtent2D extent,
     R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics)
 {
     diagnostics.clear();
@@ -376,6 +388,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
 
     generation.resolved_plan = plan;
     generation.resource_plan = resources;
+    generation.synchronization_plan = synchronization;
     std::array<std::uint32_t, DescriptorKindCount> runtime_counts = {};
     for (const auto& set : generation.resolved_plan.shared_sets)
     {

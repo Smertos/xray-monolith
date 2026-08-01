@@ -290,6 +290,21 @@ R5RenderGraphResourcePlan ImagePlan()
     return plan;
 }
 
+R5RenderGraphSynchronizationPlan SynchronizationPlan()
+{
+    R5RenderGraphSynchronizationPlan plan;
+    R5RenderGraphNodeSynchronizationPlan node;
+    node.node_id = "gbuffer_opaque";
+    node.image_barriers.push_back({
+        .source = "graph.gbuffer.color",
+        .destination_stage_mask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        .destination_access_mask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        .new_layout = VK_IMAGE_LAYOUT_GENERAL,
+    });
+    plan.nodes.push_back(std::move(node));
+    return plan;
+}
+
 R5RenderGraphVulkanLayoutOwner Owner()
 {
     R5RenderGraphVulkanLayoutApi api = {
@@ -444,11 +459,16 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
     auto owner = Owner();
     std::string diagnostics;
     const VkExtent2D extent = {1280, 720};
-    Require(owner.stage(Plan(), ImagePlan(), extent, diagnostics), diagnostics);
+    const R5RenderGraphSynchronizationPlan synchronization =
+        SynchronizationPlan();
+    Require(owner.stage(Plan(), ImagePlan(), synchronization, extent,
+                diagnostics),
+        diagnostics);
     const auto* pending = owner.pending();
     Require(pending && pending->images.size() == 1 &&
             pending->images[0].images.size() == 2 &&
-            pending->images[0].views.size() == 2,
+            pending->images[0].views.size() == 2 &&
+            pending->synchronization_plan == synchronization,
         "transient graph image was not materialized per frame in flight");
     Require(Fake.image_calls.size() == 2 &&
             Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&
@@ -473,7 +493,8 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
     Require(owner.notify_frame_submitted(0, diagnostics) &&
             owner.notify_frame_submitted(1, diagnostics), diagnostics);
     const VkExtent2D resized_extent = {1920, 1080};
-    Require(owner.stage(Plan(), ImagePlan(), resized_extent, diagnostics) &&
+    Require(owner.stage(Plan(), ImagePlan(), synchronization,
+                resized_extent, diagnostics) &&
             owner.publish_at_frame_boundary(), diagnostics);
     Require(Fake.image_calls.size() == 4 &&
             Fake.image_calls[2].extent.width == resized_extent.width &&

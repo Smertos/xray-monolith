@@ -1,0 +1,46 @@
+#pragma once
+
+#include "R5RenderGraphResources.h"
+
+#include <vulkan/vulkan.h>
+
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+struct R5RenderGraphImageBarrierPlan
+{
+    std::string source;
+    VkPipelineStageFlags2 source_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 source_access_mask = VK_ACCESS_2_NONE;
+    VkPipelineStageFlags2 destination_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 destination_access_mask = VK_ACCESS_2_NONE;
+    VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout new_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    bool operator==(const R5RenderGraphImageBarrierPlan&) const = default;
+};
+
+struct R5RenderGraphNodeSynchronizationPlan
+{
+    std::string node_id;
+    std::vector<R5RenderGraphImageBarrierPlan> image_barriers;
+
+    bool operator==(const R5RenderGraphNodeSynchronizationPlan&) const = default;
+};
+
+struct R5RenderGraphSynchronizationPlan
+{
+    std::vector<R5RenderGraphNodeSynchronizationPlan> nodes;
+    std::vector<R5RenderGraphImageBarrierPlan> final_image_barriers;
+
+    bool operator==(const R5RenderGraphSynchronizationPlan&) const = default;
+};
+
+bool build_r5_render_graph_synchronization_plan(
+    const R5RenderGraphDescription& description,
+    const R5CompiledRenderGraph& compiled,
+    const R5RenderGraphResourcePlan& resources,
+    R5RenderGraphSynchronizationPlan& plan, std::string& diagnostics);
+} // namespace xray::render::r5

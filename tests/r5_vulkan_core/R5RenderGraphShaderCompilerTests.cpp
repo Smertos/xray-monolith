@@ -40,6 +40,7 @@ struct TransactionalLayoutBackend
 {
     static bool stage(void* context, const R5RenderGraphLayoutPlan& layout,
         const R5RenderGraphResourcePlan& resources,
+        const R5RenderGraphSynchronizationPlan& synchronization,
         std::string& diagnostics)
     {
         auto& self = *static_cast<TransactionalLayoutBackend*>(context);
@@ -51,6 +52,7 @@ struct TransactionalLayoutBackend
         }
         self.staged_nodes = layout.nodes.size();
         self.staged_images = resources.images.size();
+        self.staged_synchronization_nodes = synchronization.nodes.size();
         return true;
     }
 
@@ -72,6 +74,7 @@ struct TransactionalLayoutBackend
     std::size_t publish_calls = 0;
     std::size_t staged_nodes = 0;
     std::size_t staged_images = 0;
+    std::size_t staged_synchronization_nodes = 0;
 };
 
 struct FilesystemShaderVfs
@@ -383,7 +386,8 @@ FragmentOutput ps_main()
                     TransactionalLayoutBackend::stage, &backend),
                 "graph reload must compile every live shader stage") ||
         !expect(backend.stage_calls == 1U && backend.staged_nodes == 1U &&
-                    backend.staged_images == 1U,
+                    backend.staged_images == 1U &&
+                    backend.staged_synchronization_nodes == 1U,
                 "graph reload must stage its complete lowered backend layout") ||
         !expect(runtime.pending() && runtime.pending()->shader_artifacts.size() == 1U &&
                     runtime.pending()->shader_artifacts[0].node_id == "compose",
@@ -475,7 +479,13 @@ bool production_bootstrap_assets_compile_and_lower()
         expect(pending->resource_plan &&
                 pending->resource_plan->images.size() == 2U &&
                 pending->resource_plan->image_descriptors.size() == 1U,
-            "the production bootstrap graph must lower its transient image and descriptor");
+            "the production bootstrap graph must lower its transient image and descriptor") &&
+        expect(pending->synchronization_plan &&
+                pending->synchronization_plan->nodes.size() == 2U &&
+                pending->synchronization_plan->nodes[0].image_barriers.size() == 1U &&
+                pending->synchronization_plan->nodes[1].image_barriers.size() == 2U &&
+                pending->synchronization_plan->final_image_barriers.size() == 1U,
+            "the production bootstrap graph must lower complete image synchronization");
 }
 } // namespace
 

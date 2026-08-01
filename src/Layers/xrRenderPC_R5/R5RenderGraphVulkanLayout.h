@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraphResources.h"
+#include "R5RenderGraphSynchronization.h"
 
 #include <vulkan/vulkan.h>
 
@@ -96,6 +96,7 @@ struct R5RenderGraphVulkanLayoutGeneration
     std::uint64_t generation = 0;
     R5RenderGraphLayoutPlan resolved_plan;
     R5RenderGraphResourcePlan resource_plan;
+    R5RenderGraphSynchronizationPlan synchronization_plan;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     std::array<VkDescriptorSetLayout, 2> shared_sets = {};
     std::vector<VkDescriptorSet> frame_descriptors;
@@ -147,6 +148,10 @@ public:
     bool stage(const R5RenderGraphLayoutPlan& layout,
         const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
         std::string& diagnostics);
+    bool stage(const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources,
+        const R5RenderGraphSynchronizationPlan& synchronization,
+        VkExtent2D extent, std::string& diagnostics);
     bool publish_at_frame_boundary();
     bool notify_frame_submitted(std::uint32_t frame_index, std::string& diagnostics);
     bool notify_frame_fence_completed(std::uint32_t frame_index, std::string& diagnostics);
@@ -166,7 +171,9 @@ public:
 
 private:
     bool materialize(const R5RenderGraphLayoutPlan& layout,
-        const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
+        const R5RenderGraphResourcePlan& resources,
+        const R5RenderGraphSynchronizationPlan& synchronization,
+        VkExtent2D extent,
         R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
     bool materialize_images(R5RenderGraphVulkanLayoutGeneration& generation,
         VkExtent2D extent, std::string& diagnostics);
