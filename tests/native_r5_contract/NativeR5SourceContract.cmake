@@ -160,6 +160,15 @@ require_regex(vulkan_cmake "3rd party/volk"
     "vendored Volk source root")
 require_regex(vulkan_cmake "VK_NO_PROTOTYPES"
     "Vulkan prototypes disabled for Volk dispatch")
+require_regex(core_source
+    "make_unique<R5RenderGraphVulkanLayoutOwner>"
+    "render-graph Vulkan layout owner construction")
+require_regex(core_source
+    "notify_frame_fence_completed[ \t\r\n]*\\([ \t\r\n]*frame_index_"
+    "render-graph retirement after frame-fence completion")
+require_regex(core_source
+    "notify_frame_submitted[ \t\r\n]*\\([ \t\r\n]*frame_index_"
+    "render-graph generation tracking after queue submission")
 forbid_regex(r5_cmake "find_package\\([ \t\r\n]*Vulkan"
     "system Vulkan package discovery")
 forbid_regex(r5_cmake "Vulkan::Vulkan"

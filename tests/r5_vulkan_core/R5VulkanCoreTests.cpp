@@ -1,4 +1,5 @@
 #include "R5VulkanCore.h"
+#include "R5RenderGraphVulkanLayout.h"
 
 #include <array>
 #include <cstddef>
@@ -51,6 +52,49 @@ CapabilityFacts SupportedCapability(const char* name = "supported")
     facts.descriptor_indexing = true;
     facts.device_name = name;
     return facts;
+}
+
+class NullSurfaceProvider final : public VulkanSurfaceProvider
+{
+public:
+    PFN_vkGetInstanceProcAddr get_instance_proc_addr() noexcept override
+    {
+        return nullptr;
+    }
+    bool required_instance_extensions(
+        std::vector<const char*>&) noexcept override
+    {
+        return false;
+    }
+    bool create_surface(VkInstance, VkSurfaceKHR&) noexcept override
+    {
+        return false;
+    }
+    void destroy_surface(VkInstance, VkSurfaceKHR) noexcept override {}
+    const char* error_string() const noexcept override
+    {
+        return "null test surface provider";
+    }
+};
+
+void RenderGraphLayoutPublicationRequiresADeviceFrameBoundary()
+{
+    static_assert(VulkanCore::FramesInFlight ==
+        R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight);
+    NullSurfaceProvider surface;
+    VulkanCore core(surface);
+    R5RenderGraphLayoutPlan plan;
+    std::string diagnostics;
+    Require(!core.stage_render_graph_layout(plan, diagnostics) &&
+            !diagnostics.empty(),
+        "uninitialized core accepted a staged render-graph layout");
+    diagnostics.clear();
+    Require(!core.publish_render_graph_layout_at_frame_boundary(diagnostics) &&
+            !diagnostics.empty(),
+        "uninitialized core published a render-graph layout");
+    Require(core.active_render_graph_layout() == nullptr &&
+            core.pending_render_graph_layout() == nullptr,
+        "uninitialized core exposed a render-graph generation");
 }
 
 void DeferredStaticContractMatchesReflectedR4Abi()
@@ -633,6 +677,7 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
 
 int main()
 {
+    RenderGraphLayoutPublicationRequiresADeviceFrameBoundary();
     DeferredStaticContractMatchesReflectedR4Abi();
     TreeContractMatchesReflectedR4Abi();
     SurfaceMaintenanceDependencyChainSelectionIsDeterministic();

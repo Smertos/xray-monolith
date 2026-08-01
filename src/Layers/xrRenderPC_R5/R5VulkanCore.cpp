@@ -1,4 +1,5 @@
 #include "R5VulkanCore.h"
+#include "R5RenderGraphVulkanLayout.h"
 #include "R5SurfaceContract.h"
 
 #include <volk.h>
@@ -1218,7 +1219,33 @@ bool VulkanCore::create_device()
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = graphics_family_,
     };
-    return check(vkCreateCommandPool(device_, &pool_info, nullptr, &command_pool_), "vkCreateCommandPool");
+    if (!check(vkCreateCommandPool(device_, &pool_info, nullptr, &command_pool_),
+            "vkCreateCommandPool"))
+        return false;
+
+    VkPhysicalDeviceDescriptorIndexingProperties descriptor_indexing_properties = {
+        .sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &descriptor_indexing_properties};
+    vkGetPhysicalDeviceProperties2(physical_device_, &properties);
+    const R5RenderGraphVulkanLayoutApi graph_api = {
+        vkCreateDescriptorSetLayout,
+        vkDestroyDescriptorSetLayout,
+        vkCreatePipelineLayout,
+        vkDestroyPipelineLayout,
+        vkCreateDescriptorPool,
+        vkDestroyDescriptorPool,
+        vkAllocateDescriptorSets,
+        vkUpdateDescriptorSets,
+    };
+    render_graph_layouts_ =
+        std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
+            r5_render_graph_vulkan_descriptor_limits(
+                properties.properties, descriptor_indexing_properties),
+            R5RenderGraphBindlessCapacities{}, FramesInFlight);
+    return true;
 }
 
 bool VulkanCore::create_descriptor_resources()
@@ -7521,6 +7548,16 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     if (!check(vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE,
             std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences(frame)"))
         return Status::Fatal;
+    if (render_graph_layouts_)
+    {
+        std::string diagnostics;
+        if (!render_graph_layouts_->notify_frame_fence_completed(
+                frame_index_, diagnostics))
+        {
+            return fail("render graph frame-fence completion",
+                VK_ERROR_INITIALIZATION_FAILED, diagnostics.c_str());
+        }
+    }
     reset_dynamic_upload(frame_index_);
     deferred_transform_counts_[frame_index_] = 0;
     tree_constant_counts_[frame_index_] = 0;
@@ -11983,6 +12020,20 @@ Status VulkanCore::end_frame_impl()
         return fail("vkQueueSubmit", submit_result, message);
     }
     image_in_flight_[image_index_] = frame.in_flight;
+    if (render_graph_layouts_ && render_graph_layouts_->active())
+    {
+        std::string diagnostics;
+        if (!render_graph_layouts_->notify_frame_submitted(
+                frame_index_, diagnostics))
+        {
+            destroy_screenshot_staging();
+            frame_acquired_ = false;
+            lighting_subpass_active_ = false;
+            forward_subpass_active_ = false;
+            return fail("render graph frame submission",
+                VK_ERROR_INITIALIZATION_FAILED, diagnostics.c_str());
+        }
+    }
 
     if (screenshot_copy_recorded)
     {
@@ -12155,6 +12206,74 @@ ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& ima
         screenshot_image_ = {};
     }
     return result;
+}
+
+bool VulkanCore::stage_render_graph_layout(
+    const R5RenderGraphLayoutPlan& plan, std::string& diagnostics) noexcept
+{
+    diagnostics.clear();
+    if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
+        validation_failed_.load(std::memory_order_relaxed))
+    {
+        diagnostics =
+            "Render-graph layout staging requires an initialized Vulkan core between frames";
+        return false;
+    }
+    try
+    {
+        return render_graph_layouts_->stage(plan, diagnostics);
+    }
+    catch (const std::bad_alloc&)
+    {
+        diagnostics =
+            "Host memory allocation failed while staging a render-graph layout";
+    }
+    catch (...)
+    {
+        diagnostics = "Unexpected exception while staging a render-graph layout";
+    }
+    return false;
+}
+
+bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
+    std::string& diagnostics) noexcept
+{
+    diagnostics.clear();
+    if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
+        validation_failed_.load(std::memory_order_relaxed))
+    {
+        diagnostics =
+            "Render-graph layout publication requires an initialized Vulkan core between frames";
+        return false;
+    }
+    try
+    {
+        if (render_graph_layouts_->publish_at_frame_boundary())
+            return true;
+        diagnostics = "No staged render-graph layout can be published";
+    }
+    catch (const std::bad_alloc&)
+    {
+        diagnostics =
+            "Host memory allocation failed while publishing a render-graph layout";
+    }
+    catch (...)
+    {
+        diagnostics = "Unexpected exception while publishing a render-graph layout";
+    }
+    return false;
+}
+
+const R5RenderGraphVulkanLayoutGeneration*
+VulkanCore::active_render_graph_layout() const noexcept
+{
+    return render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
+}
+
+const R5RenderGraphVulkanLayoutGeneration*
+VulkanCore::pending_render_graph_layout() const noexcept
+{
+    return render_graph_layouts_ ? render_graph_layouts_->pending() : nullptr;
 }
 
 void VulkanCore::fail_screenshot(const char* reason, VkResult result) noexcept
@@ -12617,6 +12736,7 @@ void VulkanCore::shutdown() noexcept
         }
     }
 
+    render_graph_layouts_.reset();
     destroy_swapchain();
     if (device_ != VK_NULL_HANDLE)
     {

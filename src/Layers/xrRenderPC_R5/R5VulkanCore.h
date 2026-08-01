@@ -14,11 +14,16 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace xray::render::r5
 {
+struct R5RenderGraphLayoutPlan;
+struct R5RenderGraphVulkanLayoutGeneration;
+class R5RenderGraphVulkanLayoutOwner;
+
 class VulkanSurfaceProvider
 {
 public:
@@ -196,6 +201,14 @@ public:
     bool record_ui_draw(const UiDraw& draw) noexcept;
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
+    bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& plan,
+        std::string& diagnostics) noexcept;
+    bool publish_render_graph_layout_at_frame_boundary(
+        std::string& diagnostics) noexcept;
+    const R5RenderGraphVulkanLayoutGeneration*
+        active_render_graph_layout() const noexcept;
+    const R5RenderGraphVulkanLayoutGeneration*
+        pending_render_graph_layout() const noexcept;
     void shutdown() noexcept;
 
     PixelExtent extent() const noexcept;
@@ -348,6 +361,8 @@ private:
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphics_queue_ = VK_NULL_HANDLE;
     VkQueue present_queue_ = VK_NULL_HANDLE;
+    std::unique_ptr<R5RenderGraphVulkanLayoutOwner>
+        render_graph_layouts_;
     std::uint32_t graphics_family_ = 0;
     std::uint32_t present_family_ = 0;
     detail::SwapchainMaintenance1Flavor swapchain_maintenance1_flavor_ = detail::SwapchainMaintenance1Flavor::None;

@@ -124,6 +124,15 @@ require_regex(core_source "volkLoadInstance[ \t\r\n]*\\("
     "Volk instance dispatch loading")
 require_regex(core_source "volkLoadDevice[ \t\r\n]*\\("
     "Volk device dispatch loading")
+require_regex(core_source
+    "make_unique<R5RenderGraphVulkanLayoutOwner>"
+    "render-graph Vulkan layout owner construction")
+require_regex(core_source
+    "notify_frame_fence_completed[ \t\r\n]*\\([ \t\r\n]*frame_index_"
+    "render-graph retirement after frame-fence completion")
+require_regex(core_source
+    "notify_frame_submitted[ \t\r\n]*\\([ \t\r\n]*frame_index_"
+    "render-graph generation tracking after queue submission")
 
 require_exact_executable_source(tracer_cmake_code xray_r5_mingw_tracer)
 require_regex(tracer_cmake_code
