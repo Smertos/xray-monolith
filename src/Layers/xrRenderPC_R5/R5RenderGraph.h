@@ -144,6 +144,9 @@ struct R5CompiledRenderGraph
     std::vector<R5CompiledRenderGraphNode> nodes;
 };
 
+bool parse_r5_render_graph_root(const R5RenderGraphSourceDocument& root,
+                                R5RenderGraphDescription& description, std::string& diagnostics);
+
 bool parse_r5_render_graph(const R5RenderGraphSourceDocument& root,
                            const std::vector<R5RenderGraphSourceDocument>& node_documents,
                            R5RenderGraphDescription& description, std::string& diagnostics);

@@ -1,0 +1,138 @@
+#include "R5RenderGraphRuntime.h"
+
+#include <utility>
+
+namespace xray::render::r5
+{
+namespace
+{
+constexpr std::size_t MaxGraphDocumentBytes = 4U * 1024U * 1024U;
+}
+
+bool r5_render_graph_vfs_path_is_safe(std::string_view path) noexcept
+{
+    if (path.empty() || path.front() == '/' || path.front() == '\\' ||
+        path.find(':') != std::string_view::npos || path.find('\0') != std::string_view::npos)
+    {
+        return false;
+    }
+
+    std::size_t segment_begin = 0;
+    while (segment_begin <= path.size())
+    {
+        const std::size_t segment_end = path.find_first_of("/\\", segment_begin);
+        const std::string_view segment = path.substr(
+            segment_begin, segment_end == std::string_view::npos ? std::string_view::npos
+                                                                 : segment_end - segment_begin);
+        if (segment.empty() || segment == "." || segment == "..")
+            return false;
+        if (segment_end == std::string_view::npos)
+            break;
+        segment_begin = segment_end + 1;
+    }
+    return true;
+}
+
+R5RenderGraphRuntime::R5RenderGraphRuntime(R5RenderGraphReadCallback read, void* context,
+                                           std::vector<R5RenderGraphBuiltin> builtins)
+    : read_(read), context_(context), builtins_(std::move(builtins))
+{
+}
+
+bool R5RenderGraphRuntime::read_document(std::string_view path,
+                                         R5RenderGraphSourceDocument& document,
+                                         std::string& diagnostics) const
+{
+    if (!r5_render_graph_vfs_path_is_safe(path))
+    {
+        diagnostics = "Render graph document path '" + std::string(path) +
+                      "' is not a safe VFS-relative identity";
+        return false;
+    }
+    if (!read_)
+    {
+        diagnostics = "Render graph reader is unavailable";
+        return false;
+    }
+
+    std::vector<std::byte> bytes;
+    if (!read_(context_, path, bytes))
+    {
+        diagnostics = "Failed to read render graph document '" + std::string(path) + "'";
+        return false;
+    }
+    if (bytes.size() > MaxGraphDocumentBytes)
+    {
+        diagnostics = "Render graph document '" + std::string(path) + "' exceeds the 4 MiB limit";
+        return false;
+    }
+
+    document.path = std::string(path);
+    document.contents.clear();
+    if (!bytes.empty())
+    {
+        const auto* begin = reinterpret_cast<const char*>(bytes.data());
+        document.contents.assign(begin, begin + bytes.size());
+    }
+    return true;
+}
+
+bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (root_path.empty())
+    {
+        diagnostics = "Render graph root path is empty";
+        return false;
+    }
+
+    R5RenderGraphSourceDocument root;
+    if (!read_document(root_path, root, diagnostics))
+        return false;
+
+    R5RenderGraphDescription root_description;
+    if (!parse_r5_render_graph_root(root, root_description, diagnostics))
+        return false;
+
+    std::vector<R5RenderGraphSourceDocument> node_documents;
+    node_documents.reserve(root_description.node_files.size());
+    for (const std::string& node_path : root_description.node_files)
+    {
+        R5RenderGraphSourceDocument node;
+        if (!read_document(node_path, node, diagnostics))
+            return false;
+        node_documents.push_back(std::move(node));
+    }
+
+    auto candidate = std::make_unique<R5LoadedRenderGraph>();
+    candidate->root_path = std::string(root_path);
+    if (!parse_r5_render_graph(root, node_documents, candidate->description, diagnostics) ||
+        !compile_r5_render_graph(candidate->description, builtins_, candidate->compiled,
+                                 diagnostics))
+    {
+        return false;
+    }
+
+    pending_ = std::move(candidate);
+    return true;
+}
+
+bool R5RenderGraphRuntime::publish_pending_at_frame_boundary() noexcept
+{
+    if (!pending_)
+        return false;
+    pending_->generation = next_generation_++;
+    active_ = std::move(pending_);
+    return true;
+}
+
+const R5LoadedRenderGraph* R5RenderGraphRuntime::active() const noexcept
+{
+    return active_.get();
+}
+
+const R5LoadedRenderGraph* R5RenderGraphRuntime::pending() const noexcept
+{
+    return pending_.get();
+}
+} // namespace xray::render::r5

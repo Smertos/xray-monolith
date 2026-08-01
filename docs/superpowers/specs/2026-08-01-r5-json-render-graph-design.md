@@ -16,6 +16,9 @@ modernizes them.
 ## Authoring model
 
 - Each executable node is one JSON file with a stable `id`.
+- Root and `nodeFiles` identities are safe paths relative to `$game_shaders$`;
+  R5-authored graphs conventionally live under `r5/rendergraphs/`, where the
+  layered VFS lets loose mod files override archived engine copies.
 - Consumers own graph edges through `source: "producer.output"`.
 - Producers declare named, typed outputs and never list consumers.
 - Engine-provided typed imports live under `builtin.*`.

@@ -1,0 +1,50 @@
+#pragma once
+
+#include "R5RenderGraph.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace xray::render::r5
+{
+using R5RenderGraphReadCallback = bool (*)(void* context, std::string_view path,
+                                           std::vector<std::byte>& bytes);
+
+bool r5_render_graph_vfs_path_is_safe(std::string_view path) noexcept;
+
+struct R5LoadedRenderGraph
+{
+    std::string root_path;
+    R5RenderGraphDescription description;
+    R5CompiledRenderGraph compiled;
+    std::uint64_t generation = 0;
+};
+
+class R5RenderGraphRuntime
+{
+public:
+    R5RenderGraphRuntime(R5RenderGraphReadCallback read, void* context,
+                         std::vector<R5RenderGraphBuiltin> builtins);
+
+    bool stage_reload(std::string_view root_path, std::string& diagnostics);
+    bool publish_pending_at_frame_boundary() noexcept;
+
+    const R5LoadedRenderGraph* active() const noexcept;
+    const R5LoadedRenderGraph* pending() const noexcept;
+
+private:
+    bool read_document(std::string_view path, R5RenderGraphSourceDocument& document,
+                       std::string& diagnostics) const;
+
+    R5RenderGraphReadCallback read_ = nullptr;
+    void* context_ = nullptr;
+    std::vector<R5RenderGraphBuiltin> builtins_;
+    std::unique_ptr<R5LoadedRenderGraph> active_;
+    std::unique_ptr<R5LoadedRenderGraph> pending_;
+    std::uint64_t next_generation_ = 1;
+};
+} // namespace xray::render::r5

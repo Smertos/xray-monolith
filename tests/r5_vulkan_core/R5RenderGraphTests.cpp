@@ -1,7 +1,11 @@
 #include "R5RenderGraph.h"
+#include "R5RenderGraphRuntime.h"
 
+#include <cstddef>
 #include <iostream>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -14,6 +18,25 @@ bool expect(bool condition, const char* message)
         std::cerr << "FAIL: " << message << '\n';
     return condition;
 }
+
+struct MemoryGraphVfs
+{
+    static bool read(void* context, std::string_view path, std::vector<std::byte>& bytes)
+    {
+        auto& self = *static_cast<MemoryGraphVfs*>(context);
+        self.requests.emplace_back(path);
+        const auto found = self.files.find(std::string(path));
+        if (found == self.files.end())
+            return false;
+        const std::string& contents = found->second;
+        bytes.assign(reinterpret_cast<const std::byte*>(contents.data()),
+                     reinterpret_cast<const std::byte*>(contents.data() + contents.size()));
+        return true;
+    }
+
+    std::unordered_map<std::string, std::string> files;
+    std::vector<std::string> requests;
+};
 
 R5RenderGraphSourceDocument root_document()
 {
@@ -175,6 +198,16 @@ std::vector<R5RenderGraphBuiltin> builtins()
         {"builtin.geometry.vertices", "storage_buffer<PulledVertexData>"},
         {"builtin.bindless.sampledImages", "sampled_image_array"},
     };
+}
+
+MemoryGraphVfs graph_vfs()
+{
+    MemoryGraphVfs vfs;
+    const R5RenderGraphSourceDocument root = root_document();
+    vfs.files.emplace(root.path, root.contents);
+    for (const R5RenderGraphSourceDocument& node : node_documents())
+        vfs.files.emplace(node.path, node.contents);
+    return vfs;
 }
 
 bool parses_and_compiles_a_typed_modular_graph()
@@ -355,6 +388,112 @@ bool rejects_cycles_and_invalid_frame_contracts()
            expect(diagnostics.find("Root frame output must use type") != std::string::npos,
                   "invalid-frame diagnostics must identify the required type");
 }
+
+bool stages_and_publishes_vfs_graphs_at_an_explicit_boundary()
+{
+    MemoryGraphVfs vfs = graph_vfs();
+    R5RenderGraphRuntime runtime(MemoryGraphVfs::read, &vfs, builtins());
+    std::string diagnostics;
+    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics),
+                "a complete VFS graph must stage") ||
+        !expect(runtime.active() == nullptr, "staging must not mutate the active graph") ||
+        !expect(runtime.pending() && runtime.pending()->compiled.nodes.size() == 3U,
+                "staging must retain a completely compiled candidate") ||
+        !expect(vfs.requests == std::vector<std::string>{"graphs/game.json", "nodes/compose.json",
+                                                         "nodes/dead.json", "nodes/gbuffer.json",
+                                                         "nodes/cull.json"},
+                "the loader must read nodes in root-declared order"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    return expect(runtime.publish_pending_at_frame_boundary(),
+                  "an explicit boundary must publish the staged graph") &&
+           expect(runtime.pending() == nullptr && runtime.active(),
+                  "publication must atomically consume the pending graph") &&
+           expect(runtime.active()->generation == 1U &&
+                      runtime.active()->description.name == "game",
+                  "the first published graph must receive generation one") &&
+           expect(!runtime.publish_pending_at_frame_boundary(),
+                  "a boundary without a pending graph must be a no-op");
+}
+
+bool preserves_good_reload_state_after_candidate_failures()
+{
+    MemoryGraphVfs vfs = graph_vfs();
+    R5RenderGraphRuntime runtime(MemoryGraphVfs::read, &vfs, builtins());
+    std::string diagnostics;
+    if (!runtime.stage_reload("graphs/game.json", diagnostics) ||
+        !runtime.publish_pending_at_frame_boundary())
+        return expect(false, "the shared VFS graph must publish");
+
+    std::string& root = vfs.files.at("graphs/game.json");
+    const std::string original_name = "\"name\": \"game\"";
+    root.replace(root.find(original_name), original_name.size(), "\"name\": \"game-reloaded\"");
+    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics),
+                "a second valid graph must stage") ||
+        !expect(runtime.active()->description.name == "game" &&
+                    runtime.pending()->description.name == "game-reloaded",
+                "the old active graph must remain visible before publication"))
+    {
+        return false;
+    }
+
+    vfs.files.at("nodes/compose.json") = "{ invalid JSON";
+    if (!expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+                "malformed reload candidates must be rejected") ||
+        !expect(diagnostics.find("nodes/compose.json") != std::string::npos,
+                "parse diagnostics must retain the failing VFS identity") ||
+        !expect(runtime.active()->description.name == "game" &&
+                    runtime.pending()->description.name == "game-reloaded",
+                "failed staging must preserve active and already-pending good state") ||
+        !expect(runtime.publish_pending_at_frame_boundary(),
+                "the preserved valid candidate must still publish") ||
+        !expect(runtime.active()->generation == 2U &&
+                    runtime.active()->description.name == "game-reloaded",
+                "the replacement graph must publish as the next generation"))
+    {
+        return false;
+    }
+
+    vfs = graph_vfs();
+    vfs.files.erase("nodes/gbuffer.json");
+    if (!expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+                "missing modular files must reject a reload") ||
+        !expect(diagnostics.find("nodes/gbuffer.json") != std::string::npos,
+                "load diagnostics must name the missing VFS identity") ||
+        !expect(runtime.active()->generation == 2U && runtime.pending() == nullptr,
+                "missing-file failure must preserve the last published graph"))
+    {
+        return false;
+    }
+
+    vfs = graph_vfs();
+    std::string& compose = vfs.files.at("nodes/compose.json");
+    const std::string expected_type = "\"type\": \"image2d<scene_color>\"";
+    compose.replace(compose.find(expected_type), expected_type.size(),
+                    "\"type\": \"image2d<wrong_semantic>\"");
+    if (!expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+                "semantic compile failures must reject a reload") ||
+        !expect(diagnostics.find("wrong_semantic") != std::string::npos,
+                "compile diagnostics must explain the incompatible contract") ||
+        !expect(runtime.active()->generation == 2U && runtime.pending() == nullptr,
+                "compile failure must preserve the last published graph"))
+    {
+        return false;
+    }
+
+    const std::size_t request_count = vfs.requests.size();
+    return expect(!runtime.stage_reload("../graphs/game.json", diagnostics),
+                  "graph identities must remain inside the VFS shader namespace") &&
+           expect(diagnostics.find("safe VFS-relative identity") != std::string::npos,
+                  "unsafe-path diagnostics must explain the path contract") &&
+           expect(vfs.requests.size() == request_count,
+                  "unsafe paths must be rejected before invoking the VFS reader") &&
+           expect(runtime.active()->generation == 2U,
+                  "unsafe-path failure must preserve the active graph");
+}
 } // namespace
 
 int main()
@@ -362,6 +501,8 @@ int main()
     const bool ok = parses_and_compiles_a_typed_modular_graph() &&
                     rejects_invalid_modular_documents_transactionally() &&
                     rejects_missing_and_mistyped_sources_transactionally() &&
-                    rejects_cycles_and_invalid_frame_contracts();
+                    rejects_cycles_and_invalid_frame_contracts() &&
+                    stages_and_publishes_vfs_graphs_at_an_explicit_boundary() &&
+                    preserves_good_reload_state_after_candidate_failures();
     return ok ? 0 : 1;
 }

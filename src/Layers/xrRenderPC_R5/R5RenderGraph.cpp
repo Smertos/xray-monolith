@@ -949,13 +949,24 @@ bool starts_with_builtin(std::string_view name)
 }
 } // namespace
 
+bool parse_r5_render_graph_root(const R5RenderGraphSourceDocument& root,
+                                R5RenderGraphDescription& description, std::string& diagnostics)
+{
+    R5RenderGraphDescription candidate;
+    diagnostics.clear();
+    if (!parse_root_document(root, candidate, diagnostics))
+        return false;
+    description = std::move(candidate);
+    return true;
+}
+
 bool parse_r5_render_graph(const R5RenderGraphSourceDocument& root,
                            const std::vector<R5RenderGraphSourceDocument>& node_documents,
                            R5RenderGraphDescription& description, std::string& diagnostics)
 {
     R5RenderGraphDescription candidate;
     diagnostics.clear();
-    if (!parse_root_document(root, candidate, diagnostics))
+    if (!parse_r5_render_graph_root(root, candidate, diagnostics))
         return false;
 
     std::unordered_map<std::string, const R5RenderGraphSourceDocument*> documents;
