@@ -1,0 +1,126 @@
+#pragma once
+
+#include "R5RenderGraphResources.h"
+
+#include <vulkan/vulkan.h>
+
+#include <cstddef>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+struct R5RenderGraphPipelineStagePlan
+{
+    R5ShaderStage stage = R5ShaderStage::Vertex;
+    std::string source_identity;
+    std::string entry_point;
+    std::vector<std::byte> spirv;
+
+    bool operator==(const R5RenderGraphPipelineStagePlan&) const = default;
+};
+
+struct R5RenderGraphColorAttachmentPlan
+{
+    std::string source;
+    std::uint32_t location = 0;
+    R5RenderGraphImageFormat format = R5RenderGraphImageFormat::Rgba16Float;
+    VkAttachmentLoadOp load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    VkAttachmentStoreOp store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    bool operator==(const R5RenderGraphColorAttachmentPlan&) const = default;
+};
+
+struct R5RenderGraphGraphicsNodePlan
+{
+    std::string node_id;
+    std::vector<R5RenderGraphPipelineStagePlan> stages;
+    std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
+    VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkCullModeFlags cull_mode = VK_CULL_MODE_NONE;
+    VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    bool depth_test_enable = false;
+    bool depth_write_enable = false;
+    VkCompareOp depth_compare_operation = VK_COMPARE_OP_ALWAYS;
+    bool blend_enable = false;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+
+    bool operator==(const R5RenderGraphGraphicsNodePlan&) const = default;
+};
+
+struct R5RenderGraphRenderingPlan
+{
+    std::vector<R5RenderGraphGraphicsNodePlan> nodes;
+
+    bool operator==(const R5RenderGraphRenderingPlan&) const = default;
+};
+
+struct R5RenderGraphVulkanColorAttachmentPlan
+{
+    std::string source;
+    std::uint32_t location = 0;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkAttachmentLoadOp load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    VkAttachmentStoreOp store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    bool operator==(
+        const R5RenderGraphVulkanColorAttachmentPlan&) const = default;
+};
+
+struct R5RenderGraphVulkanGraphicsNodePlan
+{
+    std::string node_id;
+    VkRect2D render_area = {};
+    std::vector<R5RenderGraphPipelineStagePlan> stages;
+    std::vector<R5RenderGraphVulkanColorAttachmentPlan> color_attachments;
+    std::vector<VkFormat> color_attachment_formats;
+    VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkCullModeFlags cull_mode = VK_CULL_MODE_NONE;
+    VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    bool depth_test_enable = false;
+    bool depth_write_enable = false;
+    VkCompareOp depth_compare_operation = VK_COMPARE_OP_ALWAYS;
+    bool blend_enable = false;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+
+    bool operator==(
+        const R5RenderGraphVulkanGraphicsNodePlan& other) const
+    {
+        return node_id == other.node_id &&
+            render_area.offset.x == other.render_area.offset.x &&
+            render_area.offset.y == other.render_area.offset.y &&
+            render_area.extent.width == other.render_area.extent.width &&
+            render_area.extent.height == other.render_area.extent.height &&
+            stages == other.stages &&
+            color_attachments == other.color_attachments &&
+            color_attachment_formats == other.color_attachment_formats &&
+            topology == other.topology && cull_mode == other.cull_mode &&
+            front_face == other.front_face &&
+            depth_test_enable == other.depth_test_enable &&
+            depth_write_enable == other.depth_write_enable &&
+            depth_compare_operation == other.depth_compare_operation &&
+            blend_enable == other.blend_enable && samples == other.samples;
+    }
+};
+
+struct R5RenderGraphVulkanRenderingPlan
+{
+    std::vector<R5RenderGraphVulkanGraphicsNodePlan> nodes;
+
+    bool operator==(const R5RenderGraphVulkanRenderingPlan&) const = default;
+};
+
+bool build_r5_render_graph_rendering_plan(
+    const R5RenderGraphDescription& description,
+    const R5CompiledRenderGraph& compiled,
+    const R5RenderGraphResourcePlan& resources,
+    std::span<const R5RenderGraphShaderArtifact> artifacts,
+    R5RenderGraphRenderingPlan& plan, std::string& diagnostics);
+bool resolve_r5_render_graph_vulkan_rendering_plan(
+    const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
+    VkFormat external_present_format,
+    R5RenderGraphVulkanRenderingPlan& resolved, std::string& diagnostics);
+} // namespace xray::render::r5

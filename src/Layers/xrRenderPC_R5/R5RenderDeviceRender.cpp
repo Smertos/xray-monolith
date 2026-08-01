@@ -41,11 +41,12 @@ bool stage_render_graph_layout(void* context,
     const xray::render::r5::R5RenderGraphLayoutPlan& layout,
     const xray::render::r5::R5RenderGraphResourcePlan& resources,
     const xray::render::r5::R5RenderGraphSynchronizationPlan& synchronization,
+    const xray::render::r5::R5RenderGraphRenderingPlan& rendering,
     std::string& diagnostics)
 {
     auto* core = static_cast<VulkanCore*>(context);
     return core && core->stage_render_graph_layout(
-        layout, resources, synchronization, diagnostics);
+        layout, resources, synchronization, rendering, diagnostics);
 }
 
 bool publish_render_graph_layout(void* context, std::string& diagnostics)
@@ -373,12 +374,12 @@ struct R5RenderDeviceRender::Impl
     {
         const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
         if (!active || !active->layout_plan || !active->resource_plan ||
-            !active->synchronization_plan)
+            !active->synchronization_plan || !active->rendering_plan)
             return true;
         std::string diagnostics;
         if (!core->stage_render_graph_layout(*active->layout_plan,
                 *active->resource_plan, *active->synchronization_plan,
-                diagnostics) ||
+                *active->rendering_plan, diagnostics) ||
             !core->publish_render_graph_layout_at_frame_boundary(diagnostics))
         {
             Msg("! R5 render graph resize restage rejected: %s",

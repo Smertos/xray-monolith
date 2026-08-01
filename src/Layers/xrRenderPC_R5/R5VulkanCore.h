@@ -23,6 +23,7 @@ namespace xray::render::r5
 struct R5RenderGraphLayoutPlan;
 struct R5RenderGraphResourcePlan;
 struct R5RenderGraphSynchronizationPlan;
+struct R5RenderGraphRenderingPlan;
 struct R5RenderGraphVulkanLayoutGeneration;
 class R5RenderGraphVulkanLayoutOwner;
 
@@ -211,6 +212,11 @@ public:
     bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& layout,
         const R5RenderGraphResourcePlan& resources,
         const R5RenderGraphSynchronizationPlan& synchronization,
+        std::string& diagnostics) noexcept;
+    bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources,
+        const R5RenderGraphSynchronizationPlan& synchronization,
+        const R5RenderGraphRenderingPlan& rendering,
         std::string& diagnostics) noexcept;
     bool publish_render_graph_layout_at_frame_boundary(
         std::string& diagnostics) noexcept;

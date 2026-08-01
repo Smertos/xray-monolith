@@ -176,7 +176,7 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
 bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphLayoutPlan& plan, std::string& diagnostics)
 {
-    return stage(plan, {}, {}, {}, diagnostics);
+    return stage(plan, {}, {}, {}, {}, VK_FORMAT_UNDEFINED, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::stage(
@@ -184,7 +184,8 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
     std::string& diagnostics)
 {
-    return stage(layout, resources, {}, extent, diagnostics);
+    return stage(layout, resources, {}, {}, extent, VK_FORMAT_UNDEFINED,
+        diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::stage(
@@ -193,9 +194,20 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphSynchronizationPlan& synchronization,
     VkExtent2D extent, std::string& diagnostics)
 {
+    return stage(layout, resources, synchronization, {}, extent,
+        VK_FORMAT_UNDEFINED, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::stage(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources,
+    const R5RenderGraphSynchronizationPlan& synchronization,
+    const R5RenderGraphRenderingPlan& rendering, VkExtent2D extent,
+    VkFormat external_present_format, std::string& diagnostics)
+{
     R5RenderGraphVulkanLayoutGeneration candidate;
-    if (!materialize(layout, resources, synchronization, extent,
-            candidate, diagnostics))
+    if (!materialize(layout, resources, synchronization, rendering, extent,
+            external_present_format, candidate, diagnostics))
     {
         destroy(candidate);
         return false;
@@ -366,7 +378,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
     const R5RenderGraphLayoutPlan& plan,
     const R5RenderGraphResourcePlan& resources,
     const R5RenderGraphSynchronizationPlan& synchronization,
-    VkExtent2D extent,
+    const R5RenderGraphRenderingPlan& rendering, VkExtent2D extent,
+    VkFormat external_present_format,
     R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics)
 {
     diagnostics.clear();
@@ -389,6 +402,14 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
     generation.resolved_plan = plan;
     generation.resource_plan = resources;
     generation.synchronization_plan = synchronization;
+    generation.rendering_plan = rendering;
+    if (!rendering.nodes.empty() &&
+        !resolve_r5_render_graph_vulkan_rendering_plan(rendering, extent,
+            external_present_format, generation.vulkan_rendering_plan,
+            diagnostics))
+    {
+        return false;
+    }
     std::array<std::uint32_t, DescriptorKindCount> runtime_counts = {};
     for (const auto& set : generation.resolved_plan.shared_sets)
     {

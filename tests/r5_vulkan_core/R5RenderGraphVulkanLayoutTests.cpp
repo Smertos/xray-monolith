@@ -305,6 +305,19 @@ R5RenderGraphSynchronizationPlan SynchronizationPlan()
     return plan;
 }
 
+R5RenderGraphRenderingPlan RenderingPlan()
+{
+    R5RenderGraphRenderingPlan plan;
+    R5RenderGraphGraphicsNodePlan node;
+    node.node_id = "gbuffer_opaque";
+    node.color_attachments.push_back({"graph.gbuffer.color", 0,
+        R5RenderGraphImageFormat::Rgba16Float,
+        VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
+    plan.nodes.push_back(std::move(node));
+    return plan;
+}
+
 R5RenderGraphVulkanLayoutOwner Owner()
 {
     R5RenderGraphVulkanLayoutApi api = {
@@ -461,14 +474,21 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
     const VkExtent2D extent = {1280, 720};
     const R5RenderGraphSynchronizationPlan synchronization =
         SynchronizationPlan();
-    Require(owner.stage(Plan(), ImagePlan(), synchronization, extent,
-                diagnostics),
+    const R5RenderGraphRenderingPlan rendering = RenderingPlan();
+    Require(owner.stage(Plan(), ImagePlan(), synchronization, rendering,
+                extent, VK_FORMAT_B8G8R8A8_SRGB, diagnostics),
         diagnostics);
     const auto* pending = owner.pending();
     Require(pending && pending->images.size() == 1 &&
             pending->images[0].images.size() == 2 &&
             pending->images[0].views.size() == 2 &&
-            pending->synchronization_plan == synchronization,
+            pending->synchronization_plan == synchronization &&
+            pending->rendering_plan == rendering &&
+            pending->vulkan_rendering_plan.nodes.size() == 1 &&
+            pending->vulkan_rendering_plan.nodes[0].render_area.extent.width ==
+                extent.width &&
+            pending->vulkan_rendering_plan.nodes[0].color_attachment_formats[0] ==
+                VK_FORMAT_R16G16B16A16_SFLOAT,
         "transient graph image was not materialized per frame in flight");
     Require(Fake.image_calls.size() == 2 &&
             Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&
@@ -493,13 +513,18 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
     Require(owner.notify_frame_submitted(0, diagnostics) &&
             owner.notify_frame_submitted(1, diagnostics), diagnostics);
     const VkExtent2D resized_extent = {1920, 1080};
-    Require(owner.stage(Plan(), ImagePlan(), synchronization,
-                resized_extent, diagnostics) &&
+    Require(owner.stage(Plan(), ImagePlan(), synchronization, rendering,
+                resized_extent, VK_FORMAT_B8G8R8A8_SRGB, diagnostics) &&
             owner.publish_at_frame_boundary(), diagnostics);
     Require(Fake.image_calls.size() == 4 &&
             Fake.image_calls[2].extent.width == resized_extent.width &&
             Fake.image_calls[2].extent.height == resized_extent.height,
         "restaged graph images did not adopt the resized frame extent");
+    Require(owner.active()->vulkan_rendering_plan.nodes[0]
+                .render_area.extent.width == resized_extent.width &&
+            owner.active()->vulkan_rendering_plan.nodes[0]
+                .render_area.extent.height == resized_extent.height,
+        "restaged dynamic-rendering plan did not adopt the resized extent");
     Require(Fake.destroyed_images.empty() && Fake.destroyed_views.empty() &&
             Fake.freed_memories.empty(),
         "replaced graph images retired before frame fences completed");

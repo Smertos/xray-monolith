@@ -1,0 +1,253 @@
+#include "R5RenderGraphRendering.h"
+
+#include <algorithm>
+#include <ranges>
+
+namespace xray::render::r5
+{
+namespace
+{
+const R5RenderGraphImageResourcePlan* image_resource(
+    const R5RenderGraphResourcePlan& resources, std::string_view source)
+{
+    const auto found = std::ranges::find(
+        resources.images, source, &R5RenderGraphImageResourcePlan::source);
+    return found == resources.images.end() ? nullptr : &*found;
+}
+
+const R5RenderGraphShaderArtifact* shader_artifact(
+    std::span<const R5RenderGraphShaderArtifact> artifacts,
+    std::string_view node_id)
+{
+    const auto found = std::ranges::find(
+        artifacts, node_id, &R5RenderGraphShaderArtifact::node_id);
+    return found == artifacts.end() ? nullptr : &*found;
+}
+
+bool lower_stages(const R5RenderGraphNode& node,
+    std::span<const R5RenderGraphShaderArtifact> artifacts,
+    R5RenderGraphGraphicsNodePlan& plan, std::string& diagnostics)
+{
+    const R5RenderGraphShaderArtifact* artifact =
+        shader_artifact(artifacts, node.id);
+    if (!artifact)
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' has no compiled shader artifact";
+        return false;
+    }
+    for (R5ShaderStage expected :
+        {R5ShaderStage::Vertex, R5ShaderStage::Fragment})
+    {
+        const auto stage = std::ranges::find(
+            artifact->stages, expected,
+            &R5RenderGraphShaderStageArtifact::stage);
+        if (stage == artifact->stages.end() || stage->spirv.empty())
+        {
+            diagnostics = "Graphics node '" + node.id +
+                "' is missing a compiled vertex or fragment stage";
+            return false;
+        }
+        plan.stages.push_back({stage->stage, stage->source_identity,
+            stage->entry_point, stage->spirv});
+    }
+    if (artifact->stages.size() != plan.stages.size())
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' has unsupported shader stages";
+        return false;
+    }
+    return true;
+}
+
+bool lower_attachments(const R5RenderGraphNode& node,
+    const R5RenderGraphResourcePlan& resources,
+    R5RenderGraphGraphicsNodePlan& plan, std::string& diagnostics)
+{
+    for (const R5RenderGraphOutput& output : node.outputs)
+    {
+        const std::string source = node.id + "." + output.name;
+        const R5RenderGraphImageResourcePlan* image =
+            image_resource(resources, source);
+        if (!image)
+            continue;
+        if (!output.binding ||
+            output.binding->resource_class != "color_attachment" ||
+            !output.binding->location)
+        {
+            diagnostics = "Graphics output '" + source +
+                "' has no color-attachment location";
+            return false;
+        }
+        R5RenderGraphColorAttachmentPlan attachment;
+        attachment.source = source;
+        attachment.location = *output.binding->location;
+        attachment.format = image->format;
+        const bool valid_extent =
+            (image->format == R5RenderGraphImageFormat::Rgba16Float &&
+                output.extent == "frame") ||
+            (image->format == R5RenderGraphImageFormat::ExternalPresent &&
+                output.extent == "swapchain");
+        if (!valid_extent)
+        {
+            diagnostics = "Graphics output '" + source +
+                "' does not use its required full-frame extent";
+            return false;
+        }
+        if (output.binding->load_operation == "discard")
+            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        else if (output.binding->load_operation == "load")
+            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_LOAD;
+        else
+        {
+            diagnostics = "Graphics output '" + source +
+                "' has unsupported load operation '" +
+                output.binding->load_operation + "'";
+            return false;
+        }
+        if (output.binding->store_operation == "store")
+            attachment.store_operation = VK_ATTACHMENT_STORE_OP_STORE;
+        else if (output.binding->store_operation == "discard")
+            attachment.store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        else
+        {
+            diagnostics = "Graphics output '" + source +
+                "' has unsupported store operation '" +
+                output.binding->store_operation + "'";
+            return false;
+        }
+        plan.color_attachments.push_back(std::move(attachment));
+    }
+    std::ranges::sort(plan.color_attachments, {},
+        &R5RenderGraphColorAttachmentPlan::location);
+    if (plan.color_attachments.empty())
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' has no color attachments";
+        return false;
+    }
+    for (std::size_t index = 0; index < plan.color_attachments.size(); ++index)
+    {
+        if (plan.color_attachments[index].location != index)
+        {
+            diagnostics = "Graphics node '" + node.id +
+                "' color-attachment locations must be contiguous from zero";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool lower_pipeline(const R5RenderGraphNode& node,
+    R5RenderGraphGraphicsNodePlan& plan, std::string& diagnostics)
+{
+    if (!node.pipeline)
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' has no pipeline contract";
+        return false;
+    }
+    const R5RenderGraphPipeline& pipeline = *node.pipeline;
+    if (pipeline.topology != "triangle_list" || pipeline.cull != "none" ||
+        pipeline.depth_test != "disabled" ||
+        !pipeline.depth_write || *pipeline.depth_write ||
+        !pipeline.blend || *pipeline.blend)
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' uses pipeline state unsupported by this rendering slice";
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+bool build_r5_render_graph_rendering_plan(
+    const R5RenderGraphDescription& description,
+    const R5CompiledRenderGraph& compiled,
+    const R5RenderGraphResourcePlan& resources,
+    std::span<const R5RenderGraphShaderArtifact> artifacts,
+    R5RenderGraphRenderingPlan& plan, std::string& diagnostics)
+{
+    diagnostics.clear();
+    R5RenderGraphRenderingPlan candidate;
+    for (const R5CompiledRenderGraphNode& compiled_node : compiled.nodes)
+    {
+        if (compiled_node.description_index >= description.nodes.size())
+        {
+            diagnostics = "Compiled render-graph node index is invalid";
+            return false;
+        }
+        const R5RenderGraphNode& node =
+            description.nodes[compiled_node.description_index];
+        if (node.kind != R5RenderGraphNodeKind::Graphics)
+            continue;
+        R5RenderGraphGraphicsNodePlan node_plan;
+        node_plan.node_id = node.id;
+        if (!lower_stages(node, artifacts, node_plan, diagnostics) ||
+            !lower_attachments(node, resources, node_plan, diagnostics) ||
+            !lower_pipeline(node, node_plan, diagnostics))
+        {
+            return false;
+        }
+        candidate.nodes.push_back(std::move(node_plan));
+    }
+    plan = std::move(candidate);
+    return true;
+}
+
+bool resolve_r5_render_graph_vulkan_rendering_plan(
+    const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
+    VkFormat external_present_format,
+    R5RenderGraphVulkanRenderingPlan& resolved, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (extent.width == 0 || extent.height == 0)
+    {
+        diagnostics = "Render-graph rendering extent is empty";
+        return false;
+    }
+    R5RenderGraphVulkanRenderingPlan candidate;
+    candidate.nodes.reserve(plan.nodes.size());
+    for (const R5RenderGraphGraphicsNodePlan& node : plan.nodes)
+    {
+        R5RenderGraphVulkanGraphicsNodePlan lowered;
+        lowered.node_id = node.node_id;
+        lowered.render_area.extent = extent;
+        lowered.stages = node.stages;
+        lowered.topology = node.topology;
+        lowered.cull_mode = node.cull_mode;
+        lowered.front_face = node.front_face;
+        lowered.depth_test_enable = node.depth_test_enable;
+        lowered.depth_write_enable = node.depth_write_enable;
+        lowered.depth_compare_operation = node.depth_compare_operation;
+        lowered.blend_enable = node.blend_enable;
+        lowered.samples = node.samples;
+        for (const R5RenderGraphColorAttachmentPlan& attachment :
+            node.color_attachments)
+        {
+            VkFormat format = VK_FORMAT_UNDEFINED;
+            if (attachment.format == R5RenderGraphImageFormat::Rgba16Float)
+                format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            else if (attachment.format ==
+                R5RenderGraphImageFormat::ExternalPresent)
+            {
+                format = external_present_format;
+            }
+            if (format == VK_FORMAT_UNDEFINED)
+            {
+                diagnostics = "Graphics node '" + node.node_id +
+                    "' could not resolve attachment '" + attachment.source +
+                    "' to a Vulkan format";
+                return false;
+            }
+            lowered.color_attachments.push_back({attachment.source,
+                attachment.location, format, attachment.load_operation,
+                attachment.store_operation, attachment.layout});
+            lowered.color_attachment_formats.push_back(format);
+        }
+        candidate.nodes.push_back(std::move(lowered));
+    }
+    resolved = std::move(candidate);
+    return true;
+}
+} // namespace xray::render::r5
