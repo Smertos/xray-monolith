@@ -2244,6 +2244,7 @@ R5RenderInterface::R5RenderInterface(R5RenderDeviceRender& device) : m_impl(std:
     hud_loading = false;
     m_skinning = -1;
     m_MSAASample = -1;
+    ViewBase._clear();
     View = &ViewBase;
     g_pMotionsContainer = xr_new<motions_container>();
 }
@@ -4895,6 +4896,8 @@ BOOL R5RenderInterface::occ_visible(sPoly&) { return TRUE; }
 
 void R5RenderInterface::Calculate()
 {
+    ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
+
     if (m_impl->calculate_active)
     {
         fail_world_collection();
