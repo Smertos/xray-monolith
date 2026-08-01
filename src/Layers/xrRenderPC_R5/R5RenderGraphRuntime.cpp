@@ -112,6 +112,18 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
     {
         return false;
     }
+    candidate->shader_contracts.reserve(candidate->compiled.nodes.size());
+    for (const R5CompiledRenderGraphNode& compiled_node : candidate->compiled.nodes)
+    {
+        const R5RenderGraphNode& node =
+            candidate->description.nodes[compiled_node.description_index];
+        if (!node.program)
+            continue;
+        R5RenderGraphShaderContract shader_contract;
+        if (!build_r5_render_graph_shader_contract(node, shader_contract, diagnostics))
+            return false;
+        candidate->shader_contracts.push_back(std::move(shader_contract));
+    }
 
     pending_ = std::move(candidate);
     return true;

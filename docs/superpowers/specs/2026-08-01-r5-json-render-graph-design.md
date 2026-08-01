@@ -47,6 +47,12 @@ use structural reflection to verify that the shader obeys the declared
 contract. Reflection does not invent graph producers, lifetimes, attachment
 meaning, history, fixed state, or indirect-work dependencies.
 
+The generated physical descriptor ABI uses set 0 for engine-provided
+non-bindless resources, set 1 for bindless arrays, and set 2 for resources
+produced inside the graph. Bindings are assigned lexically by shader resource
+name within each set. Generated HLSL attribute macros and structural SPIR-V
+validation keep shader declarations synchronized with this JSON-owned ABI.
+
 ## Graph compilation
 
 The semantic compiler:

@@ -37,6 +37,20 @@ set_target_properties(xray_r5_render_graph_tests PROPERTIES
 
 add_test(NAME xray.r5_render_graph COMMAND xray_r5_render_graph_tests)
 
+add_executable(xray_r5_render_graph_shader_contract_tests
+    R5RenderGraphShaderContractTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_render_graph_shader_contract_tests)
+target_link_libraries(xray_r5_render_graph_shader_contract_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_render_graph_shader_contract_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_render_graph_shader_contract
+    COMMAND xray_r5_render_graph_shader_contract_tests)
+
 add_executable(xray_r5_surface_contract_tests
     R5SurfaceContractTests.cpp
 )

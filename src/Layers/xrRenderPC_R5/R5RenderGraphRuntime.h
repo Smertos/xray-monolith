@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraph.h"
+#include "R5RenderGraphShaderContract.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +21,7 @@ struct R5LoadedRenderGraph
     std::string root_path;
     R5RenderGraphDescription description;
     R5CompiledRenderGraph compiled;
+    std::vector<R5RenderGraphShaderContract> shader_contracts;
     std::uint64_t generation = 0;
 };
 

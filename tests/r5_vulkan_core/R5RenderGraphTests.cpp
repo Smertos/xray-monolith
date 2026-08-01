@@ -86,7 +86,10 @@ std::vector<R5RenderGraphSourceDocument> node_documents()
                     }
                 },
                 "outputs": {
-                    "draws": {"type": "draw_stream<opaque>"}
+                    "draws": {
+                        "type": "draw_stream<opaque>",
+                        "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+                    }
                 }
             })json",
         },
@@ -399,6 +402,11 @@ bool stages_and_publishes_vfs_graphs_at_an_explicit_boundary()
         !expect(runtime.active() == nullptr, "staging must not mutate the active graph") ||
         !expect(runtime.pending() && runtime.pending()->compiled.nodes.size() == 3U,
                 "staging must retain a completely compiled candidate") ||
+        !expect(runtime.pending()->shader_contracts.size() == 3U &&
+                    runtime.pending()->shader_contracts[0].node_id == "cull" &&
+                    runtime.pending()->shader_contracts[1].node_id == "gbuffer" &&
+                    runtime.pending()->shader_contracts[2].node_id == "compose",
+                "the candidate must own contracts for every live shader node") ||
         !expect(vfs.requests == std::vector<std::string>{"graphs/game.json", "nodes/compose.json",
                                                          "nodes/dead.json", "nodes/gbuffer.json",
                                                          "nodes/cull.json"},
@@ -480,6 +488,21 @@ bool preserves_good_reload_state_after_candidate_failures()
                 "compile diagnostics must explain the incompatible contract") ||
         !expect(runtime.active()->generation == 2U && runtime.pending() == nullptr,
                 "compile failure must preserve the last published graph"))
+    {
+        return false;
+    }
+
+    vfs = graph_vfs();
+    std::string& contract_source = vfs.files.at("nodes/compose.json");
+    const std::string sampled_class = "\"class\": \"sampled_image\"";
+    contract_source.replace(contract_source.find(sampled_class), sampled_class.size(),
+                            "\"class\": \"unsupported_resource\"");
+    if (!expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+                "shader-contract failures must reject the complete reload") ||
+        !expect(diagnostics.find("unsupported_resource") != std::string::npos,
+                "contract diagnostics must retain the invalid JSON class") ||
+        !expect(runtime.active()->generation == 2U && runtime.pending() == nullptr,
+                "contract failure must preserve the last published graph"))
     {
         return false;
     }
