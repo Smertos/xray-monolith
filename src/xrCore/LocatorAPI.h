@@ -24,6 +24,9 @@ public:
 	struct file
 	{
 		LPCSTR name; // low-case name
+#if defined(XR_PLATFORM_POSIX)
+		shared_str physical_name; // case-preserving path for loose files
+#endif
 		u32 vfs; // 0xffffffff - standart file
 		u32 crc; // contents CRC
 		u32 ptr; // pointer inside vfs

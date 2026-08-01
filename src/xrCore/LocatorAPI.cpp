@@ -251,6 +251,9 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 	file desc;
 	// desc.name = xr_strlwr(xr_strdup(name));
 	desc.name = temp_file_name;
+#if defined(XR_PLATFORM_POSIX)
+	desc.physical_name = vfs == u32(-1) ? name : nullptr;
+#endif
 	desc.vfs = vfs;
 	desc.crc = crc;
 	desc.ptr = ptr;
@@ -291,6 +294,9 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 		if (!exist(path))
 		{
 			desc.name = xr_strdup(path);
+#if defined(XR_PLATFORM_POSIX)
+			desc.physical_name = path;
+#endif
 			desc.vfs = vfs_id;
 			desc.ptr = 0;
 			desc.size_real = 0;
@@ -606,7 +612,9 @@ bool ignore_name(const char* _name)
 bool ignore_path(const char* _path)
 {
 #if defined(XR_PLATFORM_POSIX)
-	return access(_path, F_OK) != 0;
+	std::vector<char> normalized(_path, _path + xr_strlen(_path) + 1);
+	convert_path_separators(normalized.data());
+	return access(normalized.data(), F_OK) != 0;
 #else
 	HANDLE h = CreateFile(_path, 0, 0, NULL, OPEN_EXISTING,
 	                      FILE_ATTRIBUTE_READONLY | FILE_FLAG_NO_BUFFERING, NULL);
@@ -1382,6 +1390,14 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 			Log("Warning : Unable to find", _fname);
 		return (0);
 	}
+
+#if defined(XR_PLATFORM_POSIX)
+	if (desc->vfs == u32(-1) && desc->physical_name.size())
+	{
+		xr_strcpy(fname, sizeof(fname), desc->physical_name.c_str());
+		source_name = fname;
+	}
+#endif
 
 	// OK, analyse
 	if (0xffffffff == desc->vfs)

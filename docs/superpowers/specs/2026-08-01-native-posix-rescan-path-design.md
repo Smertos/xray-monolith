@@ -18,11 +18,20 @@ rescan removes it. During that rescan, `flNeedCheck` is enabled and `ignore_path
 passes a path with backslashes directly to POSIX `access()`. The check fails, so
 the locator does not register the loose file again.
 
+After path verification is fixed, native loading reaches `scopeRadii.script`.
+The locator's lowercase lookup key loses the file's physical case and Linux
+tries to open `scoperadii.script`. Windows hides this problem because its file
+lookup is case-insensitive.
+
 ## Decision
 
 On POSIX only, `ignore_path` will copy the input path, convert backslashes to
 forward slashes with the existing platform helper, and pass the copy to
 `access()`.
+
+POSIX loose-file entries will also retain their case-preserving physical path.
+The existing lowercase name remains the locator key. Loose-file reads use the
+physical path after lookup. Archive entries keep their current behavior.
 
 Windows behavior will not change. Locator keys will not change. Archive lookup,
 rescan ownership, and script loading will not change.
