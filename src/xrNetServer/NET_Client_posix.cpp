@@ -91,6 +91,13 @@ IPureClient::~IPureClient() = default;
 
 BOOL IPureClient::Connect(LPCSTR server_name)
 {
+	if (psNET_direct_connect)
+	{
+		net_Disconnected = FALSE;
+		net_TimeDelta = 0;
+		return TRUE;
+	}
+
 	Msg("! Native Linux networking is unavailable; refusing connection to [%s]",
 		server_name ? server_name : "");
 	net_Connected = EnmConnectionFails;
@@ -110,8 +117,15 @@ HRESULT IPureClient::net_Handler(u32, PVOID)
 	return S_OK;
 }
 
-void IPureClient::OnMessage(void*, u32)
+void IPureClient::OnMessage(void* data, u32 size)
 {
+	net_Queue.Lock();
+	NET_Packet* packet = net_Queue.Create();
+	packet->construct(data, size);
+	packet->timeReceive = timeServer_Async();
+	u16 type;
+	packet->r_begin(type);
+	net_Queue.Unlock();
 }
 
 void IPureClient::timeServer_Correct(u32 server_time, u32 client_time)

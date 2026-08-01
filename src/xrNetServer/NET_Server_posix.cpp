@@ -91,6 +91,7 @@ IPureServer::~IPureServer()
 	for (IBannedClient* client : BannedAddresses)
 		xr_delete(client);
 	BannedAddresses.clear();
+	psNET_direct_connect = FALSE;
 }
 
 IClient* IPureServer::ID_to_client(ClientID id, bool)
@@ -101,6 +102,10 @@ IClient* IPureServer::ID_to_client(ClientID id, bool)
 IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData&)
 {
 	connect_options = options ? options : "";
+	psNET_direct_connect = options && strstr(options, "/single");
+	if (psNET_direct_connect)
+		return ErrNoError;
+
 	Msg("! Native Linux server networking is unavailable");
 	return ErrConnect;
 }
