@@ -41,11 +41,11 @@ A node may describe:
 - typed outputs and their lifetime/extent/binding roles;
 - pipeline state needed by a later Vulkan lowering stage.
 
-JSON is the semantic source of truth. A later shader-contract compiler will
-generate the physical HLSL/Vulkan binding ABI from JSON, compile SPIR-V, and
-use structural reflection to verify that the shader obeys the declared
-contract. Reflection does not invent graph producers, lifetimes, attachment
-meaning, history, fixed state, or indirect-work dependencies.
+JSON is the semantic source of truth. The shader-contract compiler generates
+the physical HLSL/Vulkan binding ABI from JSON, compiles SPIR-V, and uses
+structural reflection to verify that the shader obeys the declared contract.
+Reflection does not invent graph producers, lifetimes, attachment meaning,
+history, fixed state, or indirect-work dependencies.
 
 The generated physical descriptor ABI uses set 0 for engine-provided
 non-bindless resources, set 1 for bindless arrays, and set 2 for resources

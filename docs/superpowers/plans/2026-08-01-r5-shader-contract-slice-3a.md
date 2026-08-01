@@ -36,7 +36,8 @@ rewrite shader bodies, create Vulkan layouts, or connect graph execution.
 - Undeclared reflected descriptors are rejected.
 - Push-constant presence and member names must match JSON visibility and
   values.
-- Fragment color outputs must match declared names and locations.
+- Fragment color outputs must match declared locations. DXC derives their
+  reflected `OpName` values from HLSL semantics, not JSON graph-port names.
 - Failed generation or validation returns diagnostics without replacing the
   caller's prior contract.
 

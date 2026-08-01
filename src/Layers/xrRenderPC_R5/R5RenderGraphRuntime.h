@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraphShaderContract.h"
+#include "R5RenderGraphShaderCompiler.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +22,7 @@ struct R5LoadedRenderGraph
     R5RenderGraphDescription description;
     R5CompiledRenderGraph compiled;
     std::vector<R5RenderGraphShaderContract> shader_contracts;
+    std::vector<R5RenderGraphShaderArtifact> shader_artifacts;
     std::uint64_t generation = 0;
 };
 
@@ -29,7 +30,8 @@ class R5RenderGraphRuntime
 {
 public:
     R5RenderGraphRuntime(R5RenderGraphReadCallback read, void* context,
-                         std::vector<R5RenderGraphBuiltin> builtins);
+                         std::vector<R5RenderGraphBuiltin> builtins,
+                         R5RenderGraphShaderCompiler* shader_compiler = nullptr);
 
     bool stage_reload(std::string_view root_path, std::string& diagnostics);
     bool publish_pending_at_frame_boundary() noexcept;
@@ -44,6 +46,7 @@ private:
     R5RenderGraphReadCallback read_ = nullptr;
     void* context_ = nullptr;
     std::vector<R5RenderGraphBuiltin> builtins_;
+    R5RenderGraphShaderCompiler* shader_compiler_ = nullptr;
     std::unique_ptr<R5LoadedRenderGraph> active_;
     std::unique_ptr<R5LoadedRenderGraph> pending_;
     std::uint64_t next_generation_ = 1;

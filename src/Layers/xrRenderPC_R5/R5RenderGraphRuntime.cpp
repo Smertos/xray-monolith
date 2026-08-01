@@ -34,8 +34,10 @@ bool r5_render_graph_vfs_path_is_safe(std::string_view path) noexcept
 }
 
 R5RenderGraphRuntime::R5RenderGraphRuntime(R5RenderGraphReadCallback read, void* context,
-                                           std::vector<R5RenderGraphBuiltin> builtins)
-    : read_(read), context_(context), builtins_(std::move(builtins))
+                                           std::vector<R5RenderGraphBuiltin> builtins,
+                                           R5RenderGraphShaderCompiler* shader_compiler)
+    : read_(read), context_(context), builtins_(std::move(builtins)),
+      shader_compiler_(shader_compiler)
 {
 }
 
@@ -113,6 +115,8 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
         return false;
     }
     candidate->shader_contracts.reserve(candidate->compiled.nodes.size());
+    if (shader_compiler_)
+        candidate->shader_artifacts.reserve(candidate->compiled.nodes.size());
     for (const R5CompiledRenderGraphNode& compiled_node : candidate->compiled.nodes)
     {
         const R5RenderGraphNode& node =
@@ -122,6 +126,13 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
         R5RenderGraphShaderContract shader_contract;
         if (!build_r5_render_graph_shader_contract(node, shader_contract, diagnostics))
             return false;
+        if (shader_compiler_)
+        {
+            R5RenderGraphShaderArtifact shader_artifact;
+            if (!shader_compiler_->compile(node, shader_contract, shader_artifact, diagnostics))
+                return false;
+            candidate->shader_artifacts.push_back(std::move(shader_artifact));
+        }
         candidate->shader_contracts.push_back(std::move(shader_contract));
     }
 

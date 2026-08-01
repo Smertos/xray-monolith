@@ -476,13 +476,19 @@ bool validate_r5_render_graph_shader_contract(const R5RenderGraphShaderContract&
             for (const auto& output : contract.color_outputs)
             {
                 const bool found = std::ranges::any_of(outputs, [&](const auto& reflected) {
-                    return reflected.name == output.name && reflected.location == output.location &&
-                           reflected.component == 0;
+                    return reflected.location == output.location && reflected.component == 0;
                 });
                 if (!found)
                 {
                     diagnostics = "Node '" + contract.node_id + "' color output '" + output.name +
-                                  "' does not match reflected SPIR-V";
+                                  "' at location " + std::to_string(output.location) +
+                                  " does not match reflected SPIR-V; reflected outputs:";
+                    for (const auto& reflected : outputs)
+                    {
+                        diagnostics += " '" + reflected.name + "'@" +
+                                       std::to_string(reflected.location) + "." +
+                                       std::to_string(reflected.component);
+                    }
                     return false;
                 }
             }

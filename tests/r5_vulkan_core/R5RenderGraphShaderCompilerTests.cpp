@@ -1,0 +1,329 @@
+#include "R5RenderGraphShaderCompiler.h"
+#include "R5RenderGraphRuntime.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace
+{
+using namespace xray::render::r5;
+
+class MemoryShaderVfs
+{
+public:
+    static bool read(void* context, std::string_view path, std::vector<std::byte>& bytes)
+    {
+        auto& self = *static_cast<MemoryShaderVfs*>(context);
+        self.requests.emplace_back(path);
+        const auto found = self.files.find(std::string(path));
+        if (found == self.files.end())
+            return false;
+        const std::string& source = found->second;
+        bytes.assign(reinterpret_cast<const std::byte*>(source.data()),
+                     reinterpret_cast<const std::byte*>(source.data() + source.size()));
+        return true;
+    }
+
+    std::unordered_map<std::string, std::string> files;
+    std::vector<std::string> requests;
+};
+
+bool expect(bool condition, const char* message)
+{
+    if (!condition)
+        std::cerr << "FAIL: " << message << '\n';
+    return condition;
+}
+
+R5RenderGraphBinding binding(std::string resource_class)
+{
+    R5RenderGraphBinding result;
+    result.resource_class = std::move(resource_class);
+    result.visibility = {"compute"};
+    return result;
+}
+
+R5RenderGraphNode compute_node()
+{
+    R5RenderGraphNode node;
+    node.id = "cull";
+    node.kind = R5RenderGraphNodeKind::Compute;
+    R5RenderGraphProgram program;
+    program.compute = R5RenderGraphProgramStage{"r5/tests/cull.hlsl", "main"};
+    node.program = std::move(program);
+
+    R5RenderGraphInput input;
+    input.name = "instances";
+    input.source = "builtin.scene.instances";
+    input.type = "storage_buffer<uint>";
+    input.binding = binding("storage_buffer");
+    node.inputs.push_back(std::move(input));
+
+    R5RenderGraphOutput output;
+    output.name = "draws";
+    output.type = "storage_buffer<uint>";
+    output.binding = binding("storage_buffer");
+    node.outputs.push_back(std::move(output));
+    return node;
+}
+
+R5RenderGraphNode graphics_node()
+{
+    R5RenderGraphNode node;
+    node.id = "compose";
+    node.kind = R5RenderGraphNodeKind::Graphics;
+    R5RenderGraphProgram program;
+    program.vertex = R5RenderGraphProgramStage{"r5/tests/compose.hlsl", "vs_main"};
+    program.fragment = R5RenderGraphProgramStage{"r5/tests/compose.hlsl", "ps_main"};
+    node.program = std::move(program);
+
+    R5RenderGraphOutput output;
+    output.name = "color";
+    output.type = "image2d<present_color>";
+    output.binding = binding("color_attachment");
+    output.binding->visibility = {"fragment"};
+    output.binding->location = 0U;
+    node.outputs.push_back(std::move(output));
+    return node;
+}
+
+std::string compatible_source()
+{
+    return R"hlsl(
+XRAY_R5_BINDING_instances StructuredBuffer<uint> instances;
+XRAY_R5_BINDING_draws RWStructuredBuffer<uint> draws;
+
+[numthreads(1, 1, 1)]
+void main()
+{
+    draws[0] = instances[0];
+}
+)hlsl";
+}
+
+bool compiles_reflects_and_validates_real_spirv()
+{
+    MemoryShaderVfs vfs;
+    vfs.files.emplace("r5/tests/cull.hlsl", compatible_source());
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    if (!expect(compiler.available(), "the vendored DXC runtime must be available"))
+        return false;
+
+    const R5RenderGraphNode node = compute_node();
+    R5RenderGraphShaderContract contract;
+    std::string diagnostics;
+    if (!expect(build_r5_render_graph_shader_contract(node, contract, diagnostics),
+                "the compute recipe must generate a shader contract"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    R5RenderGraphShaderArtifact artifact;
+    if (!expect(compiler.compile(node, contract, artifact, diagnostics),
+                "contract-aware HLSL must compile and validate"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    return expect(artifact.node_id == "cull" && artifact.stages.size() == 1U,
+                  "the complete node artifact must publish atomically") &&
+           expect(artifact.stages[0].metadata.descriptors.size() == 2U,
+                  "real SPIR-V reflection must retain both JSON resources") &&
+           expect(artifact.stages[0].metadata.descriptors[0].name == "instances" &&
+                      artifact.stages[0].metadata.descriptors[0].descriptor_set == 0U,
+                  "the engine resource must retain its generated physical binding") &&
+           expect(artifact.stages[0].metadata.descriptors[1].name == "draws" &&
+                      artifact.stages[0].metadata.descriptors[1].descriptor_set == 2U,
+                  "the graph resource must retain its generated physical binding");
+}
+
+bool compiles_and_validates_real_graphics_stage_outputs()
+{
+    MemoryShaderVfs vfs;
+    vfs.files.emplace("r5/tests/compose.hlsl", R"hlsl(
+struct VertexOutput
+{
+    float4 position : SV_Position;
+};
+
+VertexOutput vs_main(uint vertex : SV_VertexID)
+{
+    VertexOutput output;
+    output.position = float4(vertex == 2 ? 3.0 : -1.0,
+                             vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    return output;
+}
+
+struct FragmentOutput
+{
+    XRAY_R5_COLOR_OUTPUT_color float4 color : SV_Target0;
+};
+
+FragmentOutput ps_main()
+{
+    FragmentOutput output;
+    output.color = float4(0.25, 0.5, 0.75, 1.0);
+    return output;
+}
+)hlsl");
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    const R5RenderGraphNode node = graphics_node();
+    R5RenderGraphShaderContract contract;
+    std::string diagnostics;
+    if (!build_r5_render_graph_shader_contract(node, contract, diagnostics))
+        return expect(false, "the graphics recipe must generate a shader contract");
+
+    R5RenderGraphShaderArtifact artifact;
+    if (!expect(compiler.compile(node, contract, artifact, diagnostics),
+                "real vertex and fragment stages must compile and validate together"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    return expect(artifact.stages.size() == 2U,
+                  "the graphics artifact must own both declared stages") &&
+           expect(artifact.stages[1].metadata.interface_variables.size() == 1U &&
+                      artifact.stages[1].metadata.interface_variables[0].location == 0U,
+                  "the generated color-output location must survive real reflection");
+}
+
+bool rejects_drift_and_preserves_prior_artifacts()
+{
+    MemoryShaderVfs vfs;
+    vfs.files.emplace("r5/tests/cull.hlsl", R"hlsl(
+[[vk::binding(7, 2)]] StructuredBuffer<uint> instances;
+[[vk::binding(0, 2)]] RWStructuredBuffer<uint> draws;
+[numthreads(1, 1, 1)] void main() { draws[0] = instances[0]; }
+)hlsl");
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    const R5RenderGraphNode node = compute_node();
+    R5RenderGraphShaderContract contract;
+    std::string diagnostics;
+    if (!build_r5_render_graph_shader_contract(node, contract, diagnostics))
+        return expect(false, "the shared compute contract must build");
+
+    R5RenderGraphShaderArtifact artifact;
+    artifact.node_id = "prior";
+    if (!expect(!compiler.compile(node, contract, artifact, diagnostics),
+                "reflected binding drift must reject the compiled candidate") ||
+        !expect(diagnostics.find("undeclared descriptor") != std::string::npos,
+                "binding drift diagnostics must identify reflected contract failure") ||
+        !expect(artifact.node_id == "prior",
+                "failed validation must preserve the caller's prior artifacts"))
+    {
+        return false;
+    }
+
+    vfs.files["r5/tests/cull.hlsl"] = "this is not valid HLSL";
+    return expect(!compiler.compile(node, contract, artifact, diagnostics),
+                  "DXC compilation errors must reject the candidate") &&
+           expect(diagnostics.find("r5/tests/cull.hlsl") != std::string::npos,
+                  "compile diagnostics must name the JSON stage source") &&
+           expect(artifact.node_id == "prior",
+                  "failed compilation must preserve the caller's prior artifacts");
+}
+
+bool rejects_missing_and_unsafe_stage_sources()
+{
+    MemoryShaderVfs vfs;
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    R5RenderGraphNode node = compute_node();
+    R5RenderGraphShaderContract contract;
+    std::string diagnostics;
+    if (!build_r5_render_graph_shader_contract(node, contract, diagnostics))
+        return expect(false, "the shared compute contract must build");
+
+    R5RenderGraphShaderArtifact artifact;
+    if (!expect(!compiler.compile(node, contract, artifact, diagnostics),
+                "missing shader sources must reject the candidate") ||
+        !expect(diagnostics.find("Failed to read shader source") != std::string::npos,
+                "missing-source diagnostics must explain the VFS failure"))
+    {
+        return false;
+    }
+
+    node.program->compute->source = "../escape.hlsl";
+    return expect(!compiler.compile(node, contract, artifact, diagnostics),
+                  "unsafe shader source identities must be rejected") &&
+           expect(diagnostics.find("safe VFS-relative") != std::string::npos,
+                  "unsafe-path diagnostics must explain the authoring error") &&
+           expect(vfs.requests == std::vector<std::string>{"r5/tests/cull.hlsl"},
+                  "unsafe identities must never reach the VFS callback");
+}
+
+bool compiles_as_part_of_transactional_graph_reload()
+{
+    MemoryShaderVfs vfs;
+    vfs.files = {
+        {"graphs/game.json", R"json({
+            "name": "game",
+            "nodeFiles": ["nodes/compose.json"],
+            "outputs": {
+                "frame": {
+                    "source": "compose.frame",
+                    "type": "image2d<present_color>"
+                }
+            }
+        })json"},
+        {"nodes/compose.json", R"json({
+            "id": "compose",
+            "kind": "compute",
+            "program": {
+                "compute": {"source": "r5/tests/compose.hlsl", "entry": "main"}
+            },
+            "outputs": {
+                "frame": {
+                    "type": "image2d<present_color>",
+                    "extent": "frame",
+                    "binding": {"class": "storage_image", "visibility": ["compute"]}
+                }
+            }
+        })json"},
+        {"r5/tests/compose.hlsl", R"hlsl(
+XRAY_R5_BINDING_frame RWTexture2D<float4> frame;
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) { frame[id.xy] = float4(0, 0, 0, 1); }
+)hlsl"},
+    };
+
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    R5RenderGraphRuntime runtime(MemoryShaderVfs::read, &vfs, {}, &compiler);
+    std::string diagnostics;
+    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics),
+                "graph reload must compile every live shader stage") ||
+        !expect(runtime.pending() && runtime.pending()->shader_artifacts.size() == 1U &&
+                    runtime.pending()->shader_artifacts[0].node_id == "compose",
+                "the pending graph must own its validated SPIR-V artifacts") ||
+        !expect(runtime.publish_pending_at_frame_boundary(),
+                "the validated graph must publish at the explicit boundary"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    vfs.files["r5/tests/compose.hlsl"] = "invalid HLSL";
+    return expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+                  "a shader compile failure must reject the complete graph candidate") &&
+           expect(runtime.active() && runtime.active()->generation == 1U &&
+                      runtime.active()->shader_artifacts.size() == 1U,
+                  "a failed shader reload must preserve the published generation") &&
+           expect(runtime.pending() == nullptr,
+                  "a failed shader reload must not expose a partial pending graph");
+}
+} // namespace
+
+int main()
+{
+    const bool passed = compiles_reflects_and_validates_real_spirv() &&
+                        compiles_and_validates_real_graphics_stage_outputs() &&
+                        rejects_drift_and_preserves_prior_artifacts() &&
+                        rejects_missing_and_unsafe_stage_sources() &&
+                        compiles_as_part_of_transactional_graph_reload();
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+}
