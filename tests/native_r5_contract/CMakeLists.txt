@@ -64,6 +64,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5FrameEnvironment.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
+    R5RenderGraph.cpp
+    R5RenderGraph.h
     R5FrameResources.cpp
     R5FrameResources.h
     R5SurfaceContract.cpp

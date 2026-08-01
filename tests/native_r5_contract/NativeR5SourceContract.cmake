@@ -200,7 +200,7 @@ forbid_regex(platform_sources
 # Inspect only the reusable core target section in the renderer CMake. The
 # native executable owns a separate, explicit target file.
 slice_between(core_target r5_cmake
-    "add_library(xrRenderPC_R5Core" "if(" "R5 core target")
+    "add_library(xrRenderPC_R5Core" "add_library(xrRenderPC_R5 STATIC" "R5 core target")
 
 require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5DdsImage.cpp
@@ -210,6 +210,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5FrameEnvironment.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
+    R5RenderGraph.cpp
+    R5RenderGraph.h
     R5FrameResources.cpp
     R5FrameResources.h
     R5SurfaceContract.cpp
