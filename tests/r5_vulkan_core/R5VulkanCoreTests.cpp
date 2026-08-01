@@ -48,6 +48,7 @@ CapabilityFacts SupportedCapability(const char* name = "supported")
     facts.color_attachment = true;
     facts.dynamic_rendering = true;
     facts.synchronization2 = true;
+    facts.descriptor_indexing = true;
     facts.device_name = name;
     return facts;
 }
@@ -300,6 +301,12 @@ void CapabilityContractRejectsEveryMissingRequirement()
         cases.push_back({"missing Vulkan 1.3 synchronization2", facts,
             CapabilityRejection::Synchronization2});
     }
+    {
+        auto facts = supported;
+        facts.descriptor_indexing = false;
+        cases.push_back({"missing Vulkan 1.2 descriptor indexing", facts,
+            CapabilityRejection::DescriptorIndexing});
+    }
 
     for (const Case& test : cases)
     {
@@ -316,12 +323,14 @@ void CapabilityContractRejectsEveryMissingRequirement()
     multiple.color_attachment = false;
     multiple.dynamic_rendering = false;
     multiple.synchronization2 = false;
+    multiple.descriptor_indexing = false;
     const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan13) |
         Rejection(CapabilityRejection::SwapchainExtension) |
         Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
         Rejection(CapabilityRejection::ColorAttachment) |
         Rejection(CapabilityRejection::DynamicRendering) |
-        Rejection(CapabilityRejection::Synchronization2);
+        Rejection(CapabilityRejection::Synchronization2) |
+        Rejection(CapabilityRejection::DescriptorIndexing);
     Require(capability_rejections(multiple) == expected, "multiple XRAY_R5_V1 failures were not accumulated");
 
     Require(choose_swapchain_maintenance1_flavor(supported) == SwapchainMaintenance1Flavor::Khr,

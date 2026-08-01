@@ -397,6 +397,8 @@ CapabilityRejections capability_rejections(const CapabilityFacts& facts) noexcep
         reject(CapabilityRejection::DynamicRendering);
     if (!facts.synchronization2)
         reject(CapabilityRejection::Synchronization2);
+    if (!facts.descriptor_indexing)
+        reject(CapabilityRejection::DescriptorIndexing);
     return rejections;
 }
 
@@ -912,19 +914,35 @@ bool VulkanCore::select_physical_device()
         std::copy_n(id_properties.deviceUUID, VK_UUID_SIZE, candidate.facts.device_uuid.begin());
         candidate.facts.device_name = properties.properties.deviceName;
 
+        VkPhysicalDeviceVulkan12Features vulkan12_features = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+        };
         VkPhysicalDeviceVulkan13Features vulkan13_features = {
             .sType =
                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         };
+        vulkan12_features.pNext = &vulkan13_features;
         VkPhysicalDeviceFeatures2 device_features = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-            .pNext = &vulkan13_features,
+            .pNext = &vulkan12_features,
         };
         vkGetPhysicalDeviceFeatures2(device, &device_features);
         candidate.facts.dynamic_rendering =
             vulkan13_features.dynamicRendering == VK_TRUE;
         candidate.facts.synchronization2 =
             vulkan13_features.synchronization2 == VK_TRUE;
+        candidate.facts.descriptor_indexing =
+            vulkan12_features.runtimeDescriptorArray == VK_TRUE &&
+            vulkan12_features.descriptorBindingPartiallyBound == VK_TRUE &&
+            vulkan12_features.descriptorBindingUpdateUnusedWhilePending == VK_TRUE &&
+            vulkan12_features.descriptorBindingUniformBufferUpdateAfterBind == VK_TRUE &&
+            vulkan12_features.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE &&
+            vulkan12_features.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE &&
+            vulkan12_features.descriptorBindingStorageBufferUpdateAfterBind == VK_TRUE &&
+            vulkan12_features.shaderUniformBufferArrayNonUniformIndexing == VK_TRUE &&
+            vulkan12_features.shaderSampledImageArrayNonUniformIndexing == VK_TRUE &&
+            vulkan12_features.shaderStorageImageArrayNonUniformIndexing == VK_TRUE &&
+            vulkan12_features.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE;
 
         std::vector<VkExtensionProperties> extensions;
         result = enumerate<VkExtensionProperties>(
@@ -1047,7 +1065,7 @@ bool VulkanCore::select_physical_device()
     if (selected == facts.size())
     {
         fail("XRAY_R5_V1", VK_ERROR_FEATURE_NOT_PRESENT,
-            "No Vulkan 1.3 device satisfies swapchain maintenance1, graphics/present queue, surface, and color-attachment requirements");
+            "No Vulkan 1.3 device satisfies R5 swapchain, surface, dynamic-rendering, synchronization2, and descriptor-indexing requirements");
         return false;
     }
 
@@ -1102,11 +1120,14 @@ bool VulkanCore::create_device()
                 ? VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR
                 : VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT};
     maintenance_features.swapchainMaintenance1 = VK_TRUE;
+    VkPhysicalDeviceVulkan12Features supported_vulkan12 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     VkPhysicalDeviceVulkan13Features supported_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    supported_vulkan12.pNext = &supported_vulkan13;
     VkPhysicalDeviceFeatures2 supported_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &supported_vulkan13};
+        .pNext = &supported_vulkan12};
     vkGetPhysicalDeviceFeatures2(physical_device_, &supported_features);
     if (!supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
@@ -1116,20 +1137,52 @@ bool VulkanCore::create_device()
             "R5 requires Vulkan 1.3 dynamicRendering, synchronization2, and shaderDemoteToHelperInvocation");
         return false;
     }
+    const bool descriptor_indexing =
+        supported_vulkan12.runtimeDescriptorArray &&
+        supported_vulkan12.descriptorBindingPartiallyBound &&
+        supported_vulkan12.descriptorBindingUpdateUnusedWhilePending &&
+        supported_vulkan12.descriptorBindingUniformBufferUpdateAfterBind &&
+        supported_vulkan12.descriptorBindingSampledImageUpdateAfterBind &&
+        supported_vulkan12.descriptorBindingStorageImageUpdateAfterBind &&
+        supported_vulkan12.descriptorBindingStorageBufferUpdateAfterBind &&
+        supported_vulkan12.shaderUniformBufferArrayNonUniformIndexing &&
+        supported_vulkan12.shaderSampledImageArrayNonUniformIndexing &&
+        supported_vulkan12.shaderStorageImageArrayNonUniformIndexing &&
+        supported_vulkan12.shaderStorageBufferArrayNonUniformIndexing;
+    if (!descriptor_indexing)
+    {
+        fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
+            "R5 requires Vulkan 1.2 runtime descriptor arrays, non-uniform indexing, partially-bound descriptors, and update-after-bind streaming features");
+        return false;
+    }
     base_sampler_anisotropy_enabled_ =
         supported_features.features.samplerAnisotropy == VK_TRUE;
     base_sampler_anisotropy_ = detail::select_base_sampler_anisotropy(
         base_sampler_anisotropy_enabled_,
         physical_device_properties_.limits.maxSamplerAnisotropy);
+    VkPhysicalDeviceVulkan12Features enabled_vulkan12 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    enabled_vulkan12.runtimeDescriptorArray = VK_TRUE;
+    enabled_vulkan12.descriptorBindingPartiallyBound = VK_TRUE;
+    enabled_vulkan12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+    enabled_vulkan12.descriptorBindingUniformBufferUpdateAfterBind = VK_TRUE;
+    enabled_vulkan12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+    enabled_vulkan12.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE;
+    enabled_vulkan12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+    enabled_vulkan12.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE;
+    enabled_vulkan12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    enabled_vulkan12.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
+    enabled_vulkan12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
     VkPhysicalDeviceVulkan13Features enabled_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &maintenance_features,
         .shaderDemoteToHelperInvocation = VK_TRUE,
         .synchronization2 = VK_TRUE,
         .dynamicRendering = VK_TRUE};
+    enabled_vulkan12.pNext = &enabled_vulkan13;
     VkPhysicalDeviceFeatures2 enabled_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &enabled_vulkan13,
+        .pNext = &enabled_vulkan12,
         .features = {
             .samplerAnisotropy =
                 base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE}};

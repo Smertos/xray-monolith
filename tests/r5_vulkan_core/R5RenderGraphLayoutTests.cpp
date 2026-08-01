@@ -132,7 +132,8 @@ bool lowers_shared_and_local_layouts()
                       plan.shared_sets[1].bindings[0].descriptor_count == 0U &&
                       plan.shared_sets[1].bindings[0].flags ==
                           (R5RenderGraphDescriptorPartiallyBound |
-                           R5RenderGraphDescriptorUpdateAfterBind),
+                           R5RenderGraphDescriptorUpdateAfterBind |
+                           R5RenderGraphDescriptorUpdateUnusedWhilePending),
                   "runtime bindless arrays must retain their Vulkan feature requirements") &&
            expect(plan.nodes.size() == 2U && plan.nodes[0].node_id == "compute" &&
                       plan.nodes[0].local_set.descriptor_set == 2U &&

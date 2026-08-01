@@ -68,6 +68,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5RenderGraph.h
     R5RenderGraphLayout.cpp
     R5RenderGraphLayout.h
+    R5RenderGraphVulkanLayout.cpp
+    R5RenderGraphVulkanLayout.h
     R5RenderGraphRuntime.cpp
     R5RenderGraphRuntime.h
     R5RenderGraphShaderCompiler.cpp

@@ -56,7 +56,8 @@ R5RenderGraphDescriptorBindingLayout lower_binding(
     if (result.descriptor_count == 0U)
     {
         result.flags = R5RenderGraphDescriptorPartiallyBound |
-                       R5RenderGraphDescriptorUpdateAfterBind;
+                       R5RenderGraphDescriptorUpdateAfterBind |
+                       R5RenderGraphDescriptorUpdateUnusedWhilePending;
     }
     return result;
 }

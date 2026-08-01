@@ -13,6 +13,7 @@ enum R5RenderGraphDescriptorBindingFlag : std::uint32_t
 {
     R5RenderGraphDescriptorPartiallyBound = 1U << 0U,
     R5RenderGraphDescriptorUpdateAfterBind = 1U << 1U,
+    R5RenderGraphDescriptorUpdateUnusedWhilePending = 1U << 2U,
 };
 
 struct R5RenderGraphDescriptorBindingLayout

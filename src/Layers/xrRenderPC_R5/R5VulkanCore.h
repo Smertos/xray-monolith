@@ -62,6 +62,7 @@ enum class CapabilityRejection : std::uint32_t
     ColorAttachment = 1u << 6, SwapchainMaintenance1Extension = 1u << 7,
     SwapchainMaintenance1Feature = 1u << 8,
     DynamicRendering = 1u << 9, Synchronization2 = 1u << 10,
+    DescriptorIndexing = 1u << 11,
 };
 using CapabilityRejections = std::uint32_t;
 enum class SwapchainMaintenance1Flavor : std::uint8_t { None, Khr, Ext };
@@ -90,6 +91,7 @@ struct CapabilityFacts
     bool color_attachment = false;
     bool dynamic_rendering = false;
     bool synchronization2 = false;
+    bool descriptor_indexing = false;
     std::array<std::uint8_t, VK_UUID_SIZE> device_uuid = {};
     std::string device_name;
 };

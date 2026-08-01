@@ -1,0 +1,93 @@
+#pragma once
+
+#include "R5RenderGraphLayout.h"
+
+#include <vulkan/vulkan.h>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+struct R5RenderGraphVulkanLayoutApi
+{
+    PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout = nullptr;
+    PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout = nullptr;
+    PFN_vkCreatePipelineLayout create_pipeline_layout = nullptr;
+    PFN_vkDestroyPipelineLayout destroy_pipeline_layout = nullptr;
+};
+
+struct R5RenderGraphVulkanDescriptorLimits
+{
+    std::uint32_t samplers = 0;
+    std::uint32_t sampled_images = 0;
+    std::uint32_t storage_images = 0;
+    std::uint32_t uniform_buffers = 0;
+    std::uint32_t storage_buffers = 0;
+    std::uint32_t per_stage_resources = 0;
+    std::uint32_t max_push_constants_size = 0;
+};
+
+struct R5RenderGraphBindlessCapacities
+{
+    std::uint32_t samplers = 2'048;
+    std::uint32_t sampled_images = 65'536;
+    std::uint32_t storage_images = 4'096;
+    std::uint32_t uniform_buffers = 4'096;
+    std::uint32_t storage_buffers = 65'536;
+};
+
+R5RenderGraphVulkanDescriptorLimits r5_render_graph_vulkan_descriptor_limits(
+    const VkPhysicalDeviceProperties& properties,
+    const VkPhysicalDeviceDescriptorIndexingProperties& descriptor_indexing) noexcept;
+
+struct R5RenderGraphVulkanNodeLayouts
+{
+    std::string node_id;
+    VkDescriptorSetLayout local_set = VK_NULL_HANDLE;
+    VkPipelineLayout pipeline = VK_NULL_HANDLE;
+};
+
+struct R5RenderGraphVulkanLayoutGeneration
+{
+    std::uint64_t generation = 0;
+    R5RenderGraphLayoutPlan resolved_plan;
+    std::array<VkDescriptorSetLayout, 2> shared_sets = {};
+    std::vector<R5RenderGraphVulkanNodeLayouts> nodes;
+};
+
+class R5RenderGraphVulkanLayoutOwner final
+{
+public:
+    R5RenderGraphVulkanLayoutOwner(VkDevice device, R5RenderGraphVulkanLayoutApi api,
+        R5RenderGraphVulkanDescriptorLimits limits,
+        R5RenderGraphBindlessCapacities capacities = {});
+    ~R5RenderGraphVulkanLayoutOwner();
+
+    R5RenderGraphVulkanLayoutOwner(const R5RenderGraphVulkanLayoutOwner&) = delete;
+    R5RenderGraphVulkanLayoutOwner& operator=(const R5RenderGraphVulkanLayoutOwner&) = delete;
+
+    bool stage(const R5RenderGraphLayoutPlan& plan, std::string& diagnostics);
+    bool publish_at_frame_boundary();
+    void retire_through(std::uint64_t completed_generation);
+
+    const R5RenderGraphVulkanLayoutGeneration* active() const noexcept;
+    const R5RenderGraphVulkanLayoutGeneration* pending() const noexcept;
+
+private:
+    bool materialize(const R5RenderGraphLayoutPlan& plan,
+        R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
+    void destroy(R5RenderGraphVulkanLayoutGeneration& generation) noexcept;
+
+    VkDevice device_ = VK_NULL_HANDLE;
+    R5RenderGraphVulkanLayoutApi api_;
+    R5RenderGraphVulkanDescriptorLimits limits_;
+    R5RenderGraphBindlessCapacities capacities_;
+    std::uint64_t next_generation_ = 1;
+    R5RenderGraphVulkanLayoutGeneration active_;
+    R5RenderGraphVulkanLayoutGeneration pending_;
+    std::vector<R5RenderGraphVulkanLayoutGeneration> retired_;
+};
+} // namespace xray::render::r5
