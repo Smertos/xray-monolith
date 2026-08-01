@@ -1,4 +1,5 @@
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5VulkanCore.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -10,6 +11,9 @@ namespace
 {
 using namespace xray::render::r5;
 
+static_assert(R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight ==
+    VulkanCore::FramesInFlight);
+
 struct SetCall
 {
     VkDescriptorSetLayoutCreateFlags create_flags = 0;
@@ -17,14 +21,34 @@ struct SetCall
     std::vector<VkDescriptorBindingFlags> binding_flags;
 };
 
+struct PoolCall
+{
+    VkDescriptorPoolCreateFlags flags = 0;
+    std::uint32_t max_sets = 0;
+    std::vector<VkDescriptorPoolSize> sizes;
+};
+
+struct UpdateCall
+{
+    VkDescriptorSet destination = VK_NULL_HANDLE;
+    std::uint32_t binding = 0;
+    std::uint32_t array_element = 0;
+    VkDescriptorType type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+};
+
 struct FakeVulkan
 {
     std::uintptr_t next_handle = 1;
     bool fail_pipeline = false;
+    bool fail_allocation = false;
     std::vector<SetCall> set_calls;
+    std::vector<PoolCall> pool_calls;
+    std::vector<std::vector<VkDescriptorSetLayout>> allocation_calls;
+    std::vector<std::vector<UpdateCall>> update_calls;
     std::vector<std::uint32_t> pipeline_set_counts;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
+    std::vector<VkDescriptorPool> destroyed_pools;
 } Fake;
 
 template <typename Handle>
@@ -75,6 +99,50 @@ VKAPI_ATTR void VKAPI_CALL DestroyPipelineLayout(
     Fake.destroyed_pipelines.push_back(layout);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL CreateDescriptorPool(VkDevice,
+    const VkDescriptorPoolCreateInfo* info, const VkAllocationCallbacks*, VkDescriptorPool* result)
+{
+    PoolCall call;
+    call.flags = info->flags;
+    call.max_sets = info->maxSets;
+    if (info->poolSizeCount != 0)
+        call.sizes.assign(info->pPoolSizes, info->pPoolSizes + info->poolSizeCount);
+    Fake.pool_calls.push_back(std::move(call));
+    *result = MakeHandle<VkDescriptorPool>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyDescriptorPool(
+    VkDevice, VkDescriptorPool pool, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_pools.push_back(pool);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL AllocateDescriptorSets(
+    VkDevice, const VkDescriptorSetAllocateInfo* info, VkDescriptorSet* results)
+{
+    Fake.allocation_calls.emplace_back(
+        info->pSetLayouts, info->pSetLayouts + info->descriptorSetCount);
+    if (Fake.fail_allocation)
+        return VK_ERROR_OUT_OF_POOL_MEMORY;
+    for (std::uint32_t index = 0; index < info->descriptorSetCount; ++index)
+        results[index] = MakeHandle<VkDescriptorSet>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL UpdateDescriptorSets(VkDevice, std::uint32_t write_count,
+    const VkWriteDescriptorSet* writes, std::uint32_t, const VkCopyDescriptorSet*)
+{
+    std::vector<UpdateCall> call;
+    call.reserve(write_count);
+    for (std::uint32_t index = 0; index < write_count; ++index)
+    {
+        call.push_back({writes[index].dstSet, writes[index].dstBinding,
+            writes[index].dstArrayElement, writes[index].descriptorType});
+    }
+    Fake.update_calls.push_back(std::move(call));
+}
+
 [[noreturn]] void Fail(const std::string& message)
 {
     std::cerr << message << '\n';
@@ -91,6 +159,13 @@ R5RenderGraphLayoutPlan Plan()
 {
     R5RenderGraphLayoutPlan plan;
     plan.shared_sets = {{0, false, {}}, {1, true, {}}};
+    R5RenderGraphDescriptorBindingLayout frame;
+    frame.semantic_source = "builtin.frame.constants";
+    frame.binding = 0;
+    frame.kind = R5SpirvDescriptorKind::UniformBuffer;
+    frame.descriptor_count = 1;
+    frame.stages = r5_shader_stage_bit(R5ShaderStage::Vertex);
+    plan.shared_sets[0].bindings.push_back(frame);
     R5RenderGraphDescriptorBindingLayout textures;
     textures.semantic_source = "material.textures";
     textures.binding = 3;
@@ -105,6 +180,14 @@ R5RenderGraphLayoutPlan Plan()
     R5RenderGraphNodeLayout node;
     node.node_id = "gbuffer_opaque";
     node.local_set.descriptor_set = 2;
+    R5RenderGraphDescriptorBindingLayout target;
+    target.semantic_source = "graph.gbuffer.color";
+    target.shader_resource_name = "gbuffer_color";
+    target.binding = 2;
+    target.kind = R5SpirvDescriptorKind::StorageImage;
+    target.descriptor_count = 1;
+    target.stages = r5_shader_stage_bit(R5ShaderStage::Fragment);
+    node.local_set.bindings.push_back(target);
     node.push_constants.push_back(
         {0, 16, r5_shader_stage_bit(R5ShaderStage::Vertex)});
     plan.nodes.push_back(std::move(node));
@@ -114,7 +197,9 @@ R5RenderGraphLayoutPlan Plan()
 R5RenderGraphVulkanLayoutOwner Owner()
 {
     R5RenderGraphVulkanLayoutApi api = {CreateDescriptorSetLayout,
-        DestroyDescriptorSetLayout, CreatePipelineLayout, DestroyPipelineLayout};
+        DestroyDescriptorSetLayout, CreatePipelineLayout, DestroyPipelineLayout,
+        CreateDescriptorPool, DestroyDescriptorPool, AllocateDescriptorSets,
+        UpdateDescriptorSets};
     R5RenderGraphVulkanDescriptorLimits limits;
     limits.samplers = 64;
     limits.sampled_images = 100;
@@ -122,6 +207,7 @@ R5RenderGraphVulkanLayoutOwner Owner()
     limits.uniform_buffers = 32;
     limits.storage_buffers = 128;
     limits.per_stage_resources = 1'000;
+    limits.update_after_bind_descriptors = 1'000;
     limits.max_push_constants_size = 128;
     return R5RenderGraphVulkanLayoutOwner(
         MakeHandle<VkDevice>(), api, limits);
@@ -151,6 +237,87 @@ void RuntimeArraysAreResolvedAndMaterialized()
         "pipeline layout does not bind shared sets 0/1 and local set 2");
     Require(owner.pending()->resolved_plan.shared_sets[1].bindings[0].descriptor_count == 100,
         "resolved capacity was not retained for future descriptor allocation");
+    Require(owner.pending()->frame_descriptors.size() == 2 &&
+            owner.pending()->nodes[0].frame_descriptors.size() == 2,
+        "frame and node-local descriptor sets were not double-buffered");
+    Require(owner.pending()->material_descriptors != VK_NULL_HANDLE,
+        "shared bindless material descriptor set was not allocated");
+    Require(Fake.allocation_calls.size() == 1 && Fake.allocation_calls[0].size() == 5,
+        "descriptor allocation did not use two set-0, one set-1, and two set-2 layouts");
+    Require(Fake.pool_calls.size() == 1 && Fake.pool_calls[0].max_sets == 5 &&
+            (Fake.pool_calls[0].flags & VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT) != 0,
+        "descriptor pool does not match the double-buffered update-after-bind plan");
+}
+
+void DescriptorWritesValidateBeforeCommit()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+
+    std::vector<R5RenderGraphVulkanDescriptorWrite> writes(3);
+    writes[0].descriptor_set = 0;
+    writes[0].frame_index = 1;
+    writes[0].binding = 0;
+    writes[0].kind = R5SpirvDescriptorKind::UniformBuffer;
+    writes[0].buffer = {MakeHandle<VkBuffer>(), 0, 64};
+    writes[1].descriptor_set = 1;
+    writes[1].binding = 3;
+    writes[1].array_element = 7;
+    writes[1].kind = R5SpirvDescriptorKind::SampledImage;
+    writes[1].image = {VK_NULL_HANDLE, MakeHandle<VkImageView>(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    writes[2].descriptor_set = 2;
+    writes[2].frame_index = 1;
+    writes[2].node_id = "gbuffer_opaque";
+    writes[2].binding = 2;
+    writes[2].kind = R5SpirvDescriptorKind::StorageImage;
+    writes[2].image = {VK_NULL_HANDLE, MakeHandle<VkImageView>(), VK_IMAGE_LAYOUT_GENERAL};
+    Require(owner.write_pending(writes, diagnostics), diagnostics);
+    Require(Fake.update_calls.size() == 1 && Fake.update_calls[0].size() == writes.size(),
+        "validated descriptor batch was not committed in one Vulkan call");
+    Require(Fake.update_calls[0][0].destination == pending->frame_descriptors[1] &&
+            Fake.update_calls[0][1].destination == pending->material_descriptors &&
+            Fake.update_calls[0][2].destination == pending->nodes[0].frame_descriptors[1],
+        "descriptor write frequency resolved to the wrong Vulkan set");
+
+    writes[2].binding = 99;
+    Require(!owner.write_pending(writes, diagnostics),
+        "batch containing an invalid descriptor binding was committed");
+    Require(Fake.update_calls.size() == 1,
+        "invalid descriptor batch partially updated Vulkan state");
+
+    Require(owner.publish_at_frame_boundary(), "staged descriptor generation did not publish");
+    writes.resize(1);
+    writes[0].descriptor_set = 1;
+    writes[0].frame_index = 0;
+    writes[0].binding = 3;
+    writes[0].array_element = 8;
+    writes[0].kind = R5SpirvDescriptorKind::SampledImage;
+    writes[0].image = {VK_NULL_HANDLE, MakeHandle<VkImageView>(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    Require(owner.write_active_unused(writes, diagnostics), diagnostics);
+    Require(Fake.update_calls.size() == 2,
+        "explicit active-unused bindless update did not reach Vulkan");
+    Require(!owner.write_active_unused(writes, diagnostics),
+        "active-unused write accepted an occupied bindless slot");
+    Require(Fake.update_calls.size() == 2,
+        "occupied active slot was updated before retirement");
+
+    writes[0].array_element = 7;
+    Require(!owner.write_active_unused(writes, diagnostics),
+        "active write replaced a slot initialized before publication");
+
+    writes[0].descriptor_set = 0;
+    writes[0].frame_index = 0;
+    writes[0].binding = 0;
+    writes[0].array_element = 0;
+    writes[0].kind = R5SpirvDescriptorKind::UniformBuffer;
+    writes[0].buffer = {MakeHandle<VkBuffer>(), 0, 64};
+    Require(!owner.write_active_unused(writes, diagnostics),
+        "active write bypassed a binding without update-unused-while-pending support");
 }
 
 void VulkanPropertiesMapToLayoutLimits()
@@ -169,12 +336,30 @@ void VulkanPropertiesMapToLayoutLimits()
     indexing.maxDescriptorSetUpdateAfterBindStorageBuffers = 55;
     indexing.maxPerStageDescriptorUpdateAfterBindStorageBuffers = 50;
     indexing.maxPerStageUpdateAfterBindResources = 60;
+    indexing.maxUpdateAfterBindDescriptorsInAllPools = 70;
     const auto limits = r5_render_graph_vulkan_descriptor_limits(properties, indexing);
     Require(limits.samplers == 10 && limits.sampled_images == 20 &&
             limits.storage_images == 30 && limits.uniform_buffers == 40 &&
             limits.storage_buffers == 50 && limits.per_stage_resources == 60 &&
+            limits.update_after_bind_descriptors == 70 &&
             limits.max_push_constants_size == 256,
         "Vulkan descriptor-indexing properties did not map to the capacity policy");
+}
+
+void DescriptorlessGraphStillCreatesAValidPool()
+{
+    Fake = {};
+    auto owner = Owner();
+    R5RenderGraphLayoutPlan plan;
+    plan.shared_sets = {{0, false, {}}, {1, false, {}}};
+    std::string diagnostics;
+    Require(owner.stage(plan, diagnostics), diagnostics);
+    Require(Fake.pool_calls.size() == 1 && Fake.pool_calls[0].sizes.size() == 1 &&
+            Fake.pool_calls[0].sizes[0].descriptorCount == 1,
+        "descriptorless graph produced a Vulkan pool with no pool sizes");
+    Require(owner.pending()->frame_descriptors.size() == 2 &&
+            owner.pending()->material_descriptors != VK_NULL_HANDLE,
+        "descriptorless graph did not retain the fixed set-frequency ABI");
 }
 
 void PublicationAndRetirementRespectGpuSafety()
@@ -186,11 +371,29 @@ void PublicationAndRetirementRespectGpuSafety()
     Require(owner.active()->generation == 1, "first publication has the wrong generation");
     Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
     Require(owner.active()->generation == 2, "second publication has the wrong generation");
-    Require(Fake.destroyed_sets.empty() && Fake.destroyed_pipelines.empty(),
+    Require(Fake.destroyed_sets.empty() && Fake.destroyed_pipelines.empty() &&
+            Fake.destroyed_pools.empty(),
         "replaced Vulkan layouts were destroyed before a GPU-safe retirement point");
     owner.retire_through(1);
     Require(Fake.destroyed_sets.size() == 3 && Fake.destroyed_pipelines.size() == 1,
         "GPU-safe retired generation was not fully destroyed");
+    Require(Fake.destroyed_pools.size() == 1,
+        "GPU-safe retired descriptor pool was not destroyed");
+}
+
+void FailedAllocationRollsBackCandidatePool()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), diagnostics), diagnostics);
+    const VkDescriptorPool pending = owner.pending()->descriptor_pool;
+    Fake.fail_allocation = true;
+    Require(!owner.stage(Plan(), diagnostics), "injected descriptor allocation failure was accepted");
+    Require(owner.pending() != nullptr && owner.pending()->descriptor_pool == pending,
+        "failed descriptor allocation replaced the staged generation");
+    Require(Fake.destroyed_pools.size() == 1,
+        "failed descriptor allocation did not roll back its candidate pool");
 }
 
 void FailedStagePreservesPendingGeneration()
@@ -214,8 +417,11 @@ void FailedStagePreservesPendingGeneration()
 int main()
 {
     RuntimeArraysAreResolvedAndMaterialized();
+    DescriptorWritesValidateBeforeCommit();
     VulkanPropertiesMapToLayoutLimits();
+    DescriptorlessGraphStillCreatesAValidPool();
     PublicationAndRetirementRespectGpuSafety();
+    FailedAllocationRollsBackCandidatePool();
     FailedStagePreservesPendingGeneration();
     return EXIT_SUCCESS;
 }

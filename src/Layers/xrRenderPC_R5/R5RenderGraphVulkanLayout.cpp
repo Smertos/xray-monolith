@@ -111,7 +111,8 @@ std::uint32_t capacity_share(R5SpirvDescriptorKind kind,
     std::uint32_t runtime_bindings = 0;
     for (std::uint32_t value : counts)
         runtime_bindings += value;
-    return std::min(kind_share, limits.per_stage_resources / runtime_bindings);
+    return std::min({kind_share, limits.per_stage_resources / runtime_bindings,
+        limits.update_after_bind_descriptors / runtime_bindings});
 }
 
 VkDescriptorBindingFlags binding_flags(std::uint32_t flags) noexcept
@@ -149,14 +150,16 @@ R5RenderGraphVulkanDescriptorLimits r5_render_graph_vulkan_descriptor_limits(
         std::min(descriptor_indexing.maxDescriptorSetUpdateAfterBindStorageBuffers,
             descriptor_indexing.maxPerStageDescriptorUpdateAfterBindStorageBuffers),
         descriptor_indexing.maxPerStageUpdateAfterBindResources,
+        descriptor_indexing.maxUpdateAfterBindDescriptorsInAllPools,
         properties.limits.maxPushConstantsSize,
     };
 }
 
 R5RenderGraphVulkanLayoutOwner::R5RenderGraphVulkanLayoutOwner(VkDevice device,
     R5RenderGraphVulkanLayoutApi api, R5RenderGraphVulkanDescriptorLimits limits,
-    R5RenderGraphBindlessCapacities capacities)
-    : device_(device), api_(api), limits_(limits), capacities_(capacities)
+    R5RenderGraphBindlessCapacities capacities, std::uint32_t frames_in_flight)
+    : device_(device), api_(api), limits_(limits), capacities_(capacities),
+      frames_in_flight_(frames_in_flight)
 {
 }
 
@@ -205,6 +208,28 @@ void R5RenderGraphVulkanLayoutOwner::retire_through(std::uint64_t completed_gene
     retired_.erase(keep, retired_.end());
 }
 
+bool R5RenderGraphVulkanLayoutOwner::write_pending(
+    std::span<const R5RenderGraphVulkanDescriptorWrite> writes, std::string& diagnostics)
+{
+    if (pending_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        diagnostics = "No staged render-graph descriptor generation exists";
+        return false;
+    }
+    return write(pending_, writes, false, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::write_active_unused(
+    std::span<const R5RenderGraphVulkanDescriptorWrite> writes, std::string& diagnostics)
+{
+    if (active_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        diagnostics = "No active render-graph descriptor generation exists";
+        return false;
+    }
+    return write(active_, writes, true, diagnostics);
+}
+
 const R5RenderGraphVulkanLayoutGeneration* R5RenderGraphVulkanLayoutOwner::active() const noexcept
 {
     return active_.shared_sets[0] == VK_NULL_HANDLE ? nullptr : &active_;
@@ -221,7 +246,9 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& 
     diagnostics.clear();
     if (device_ == VK_NULL_HANDLE || !api_.create_descriptor_set_layout ||
         !api_.destroy_descriptor_set_layout || !api_.create_pipeline_layout ||
-        !api_.destroy_pipeline_layout)
+        !api_.destroy_pipeline_layout || !api_.create_descriptor_pool ||
+        !api_.destroy_descriptor_pool || !api_.allocate_descriptor_sets ||
+        !api_.update_descriptor_sets || frames_in_flight_ == 0)
     {
         diagnostics = "Vulkan layout owner is missing its device or call table";
         return false;
@@ -386,12 +413,273 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& 
         }
         generation.nodes.push_back(std::move(handles));
     }
+
+    std::vector<VkDescriptorPoolSize> pool_sizes;
+    const auto add_pool_descriptors = [&](const R5RenderGraphDescriptorSetLayout& set,
+                                          std::uint32_t copies) {
+        for (const auto& binding : set.bindings)
+        {
+            const std::uint64_t added =
+                static_cast<std::uint64_t>(binding.descriptor_count) * copies;
+            const auto found = std::ranges::find_if(pool_sizes, [&](const auto& size) {
+                return size.type == descriptor_type(binding.kind);
+            });
+            const std::uint64_t existing =
+                found == pool_sizes.end() ? 0 : found->descriptorCount;
+            if (added > std::numeric_limits<std::uint32_t>::max() - existing)
+            {
+                diagnostics = "Render-graph descriptor pool size exceeds Vulkan's 32-bit limit";
+                return false;
+            }
+            if (found == pool_sizes.end())
+            {
+                pool_sizes.push_back(
+                    {descriptor_type(binding.kind), static_cast<std::uint32_t>(added)});
+            }
+            else
+            {
+                found->descriptorCount += static_cast<std::uint32_t>(added);
+            }
+        }
+        return true;
+    };
+    if (!add_pool_descriptors(generation.resolved_plan.shared_sets[0], frames_in_flight_) ||
+        !add_pool_descriptors(generation.resolved_plan.shared_sets[1], 1))
+    {
+        return false;
+    }
+    for (const auto& node : generation.resolved_plan.nodes)
+    {
+        if (!add_pool_descriptors(node.local_set, frames_in_flight_))
+            return false;
+    }
+    if (pool_sizes.empty())
+        pool_sizes.push_back({VK_DESCRIPTOR_TYPE_SAMPLER, 1});
+
+    const std::uint64_t max_sets_64 = static_cast<std::uint64_t>(frames_in_flight_) + 1U +
+        static_cast<std::uint64_t>(generation.nodes.size()) * frames_in_flight_;
+    if (max_sets_64 > std::numeric_limits<std::uint32_t>::max())
+    {
+        diagnostics = "Render-graph descriptor-set count exceeds Vulkan's 32-bit limit";
+        return false;
+    }
+    const bool update_after_bind = generation.resolved_plan.shared_sets[0].update_after_bind ||
+        generation.resolved_plan.shared_sets[1].update_after_bind ||
+        std::ranges::any_of(generation.resolved_plan.nodes,
+            [](const auto& node) { return node.local_set.update_after_bind; });
+    std::uint64_t pool_descriptor_count = 0;
+    for (const auto& size : pool_sizes)
+        pool_descriptor_count += size.descriptorCount;
+    if (update_after_bind &&
+        pool_descriptor_count > limits_.update_after_bind_descriptors)
+    {
+        diagnostics = "Render-graph descriptor pool exceeds the device-wide update-after-bind limit";
+        return false;
+    }
+    VkDescriptorPoolCreateInfo pool_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .flags = update_after_bind ? VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT : 0U,
+        .maxSets = static_cast<std::uint32_t>(max_sets_64),
+        .poolSizeCount = static_cast<std::uint32_t>(pool_sizes.size()),
+        .pPoolSizes = pool_sizes.data(),
+    };
+    VkResult result = api_.create_descriptor_pool(
+        device_, &pool_info, nullptr, &generation.descriptor_pool);
+    if (result != VK_SUCCESS)
+    {
+        diagnostics = "vkCreateDescriptorPool failed with VkResult " +
+            std::to_string(static_cast<int>(result));
+        return false;
+    }
+
+    std::vector<VkDescriptorSetLayout> allocation_layouts;
+    allocation_layouts.reserve(static_cast<std::size_t>(max_sets_64));
+    for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        allocation_layouts.push_back(generation.shared_sets[0]);
+    allocation_layouts.push_back(generation.shared_sets[1]);
+    for (const auto& node : generation.nodes)
+    {
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+            allocation_layouts.push_back(node.local_set);
+    }
+    std::vector<VkDescriptorSet> allocated(allocation_layouts.size());
+    VkDescriptorSetAllocateInfo allocate_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = generation.descriptor_pool,
+        .descriptorSetCount = static_cast<std::uint32_t>(allocation_layouts.size()),
+        .pSetLayouts = allocation_layouts.data(),
+    };
+    result = api_.allocate_descriptor_sets(device_, &allocate_info, allocated.data());
+    if (result != VK_SUCCESS)
+    {
+        diagnostics = "vkAllocateDescriptorSets failed with VkResult " +
+            std::to_string(static_cast<int>(result));
+        return false;
+    }
+    auto allocated_set = allocated.begin();
+    generation.frame_descriptors.assign(
+        allocated_set, allocated_set + frames_in_flight_);
+    allocated_set += frames_in_flight_;
+    generation.material_descriptors = *allocated_set++;
+    for (auto& node : generation.nodes)
+    {
+        node.frame_descriptors.assign(allocated_set, allocated_set + frames_in_flight_);
+        allocated_set += frames_in_flight_;
+    }
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::write(
+    R5RenderGraphVulkanLayoutGeneration& generation,
+    std::span<const R5RenderGraphVulkanDescriptorWrite> writes, bool require_unused,
+    std::string& diagnostics)
+{
+    diagnostics.clear();
+    std::vector<VkWriteDescriptorSet> updates;
+    updates.reserve(writes.size());
+    for (const auto& write : writes)
+    {
+        const R5RenderGraphDescriptorSetLayout* layout = nullptr;
+        VkDescriptorSet destination = VK_NULL_HANDLE;
+        if (write.descriptor_set == 0)
+        {
+            if (!write.node_id.empty() || write.frame_index >= generation.frame_descriptors.size())
+            {
+                diagnostics = "Set 0 descriptor write has an invalid node or frame index";
+                return false;
+            }
+            layout = &generation.resolved_plan.shared_sets[0];
+            destination = generation.frame_descriptors[write.frame_index];
+        }
+        else if (write.descriptor_set == 1)
+        {
+            if (!write.node_id.empty() || write.frame_index != 0)
+            {
+                diagnostics = "Shared bindless set 1 descriptor writes must use frame index zero";
+                return false;
+            }
+            layout = &generation.resolved_plan.shared_sets[1];
+            destination = generation.material_descriptors;
+        }
+        else if (write.descriptor_set == 2)
+        {
+            const auto node_layout = std::ranges::find_if(generation.resolved_plan.nodes,
+                [&](const auto& node) { return node.node_id == write.node_id; });
+            const auto node_handles = std::ranges::find_if(generation.nodes,
+                [&](const auto& node) { return node.node_id == write.node_id; });
+            if (node_layout == generation.resolved_plan.nodes.end() ||
+                node_handles == generation.nodes.end() ||
+                write.frame_index >= node_handles->frame_descriptors.size())
+            {
+                diagnostics = "Set 2 descriptor write has an unknown node or frame index";
+                return false;
+            }
+            layout = &node_layout->local_set;
+            destination = node_handles->frame_descriptors[write.frame_index];
+        }
+        else
+        {
+            diagnostics = "Descriptor write targets a set outside the R5 ABI";
+            return false;
+        }
+
+        const auto binding = std::ranges::find_if(layout->bindings,
+            [&](const auto& candidate) { return candidate.binding == write.binding; });
+        if (binding == layout->bindings.end() || binding->kind != write.kind ||
+            write.array_element >= binding->descriptor_count)
+        {
+            diagnostics = "Descriptor write disagrees with the resolved shader layout";
+            return false;
+        }
+        if (require_unused &&
+            (binding->flags & R5RenderGraphDescriptorUpdateUnusedWhilePending) == 0)
+        {
+            diagnostics = "Active descriptor writes require update-unused-while-pending layout support";
+            return false;
+        }
+        const bool image_valid =
+            (write.kind == R5SpirvDescriptorKind::Sampler &&
+                write.image.sampler != VK_NULL_HANDLE) ||
+            (write.kind == R5SpirvDescriptorKind::SampledImage &&
+                write.image.imageView != VK_NULL_HANDLE &&
+                write.image.imageLayout != VK_IMAGE_LAYOUT_UNDEFINED) ||
+            (write.kind == R5SpirvDescriptorKind::StorageImage &&
+                write.image.imageView != VK_NULL_HANDLE &&
+                write.image.imageLayout == VK_IMAGE_LAYOUT_GENERAL) ||
+            (write.kind == R5SpirvDescriptorKind::CombinedImageSampler &&
+                write.image.sampler != VK_NULL_HANDLE &&
+                write.image.imageView != VK_NULL_HANDLE &&
+                write.image.imageLayout != VK_IMAGE_LAYOUT_UNDEFINED);
+        const bool buffer_kind = write.kind == R5SpirvDescriptorKind::UniformBuffer ||
+            write.kind == R5SpirvDescriptorKind::StorageBuffer;
+        const bool buffer_valid = buffer_kind && write.buffer.buffer != VK_NULL_HANDLE &&
+            write.buffer.range != 0;
+        if (!image_valid && !buffer_valid)
+        {
+            diagnostics = "Descriptor write is missing the Vulkan resource required by its kind";
+            return false;
+        }
+        const auto duplicate = std::ranges::find_if(updates, [&](const auto& update) {
+            return update.dstSet == destination && update.dstBinding == write.binding &&
+                update.dstArrayElement == write.array_element;
+        });
+        if (duplicate != updates.end())
+        {
+            diagnostics = "Descriptor batch writes the same destination slot more than once";
+            return false;
+        }
+        if (require_unused &&
+            std::ranges::any_of(generation.written_descriptors, [&](const auto& written) {
+                return written.descriptor_set == destination && written.binding == write.binding &&
+                    written.array_element == write.array_element;
+            }))
+        {
+            diagnostics = "Active descriptor update targets an occupied slot";
+            return false;
+        }
+        VkWriteDescriptorSet update = {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = destination,
+            .dstBinding = write.binding,
+            .dstArrayElement = write.array_element,
+            .descriptorCount = 1,
+            .descriptorType = descriptor_type(write.kind),
+        };
+        if (buffer_kind)
+            update.pBufferInfo = &write.buffer;
+        else
+            update.pImageInfo = &write.image;
+        updates.push_back(update);
+    }
+    generation.written_descriptors.reserve(
+        generation.written_descriptors.size() + updates.size());
+    if (!updates.empty())
+    {
+        api_.update_descriptor_sets(device_, static_cast<std::uint32_t>(updates.size()),
+            updates.data(), 0, nullptr);
+    }
+    for (const auto& update : updates)
+    {
+        const bool tracked = std::ranges::any_of(
+            generation.written_descriptors, [&](const auto& written) {
+                return written.descriptor_set == update.dstSet &&
+                    written.binding == update.dstBinding &&
+                    written.array_element == update.dstArrayElement;
+            });
+        if (!tracked)
+        {
+            generation.written_descriptors.push_back(
+                {update.dstSet, update.dstBinding, update.dstArrayElement});
+        }
+    }
     return true;
 }
 
 void R5RenderGraphVulkanLayoutOwner::destroy(
     R5RenderGraphVulkanLayoutGeneration& generation) noexcept
 {
+    if (generation.descriptor_pool != VK_NULL_HANDLE)
+        api_.destroy_descriptor_pool(device_, generation.descriptor_pool, nullptr);
     for (auto& node : generation.nodes)
     {
         if (node.pipeline != VK_NULL_HANDLE)
