@@ -202,6 +202,27 @@ const char* stage_name(R5ShaderStage stage)
     }
     return "unknown";
 }
+
+std::string generated_hlsl(const R5RenderGraphShaderContract& contract)
+{
+    const std::string guard = include_guard(contract.node_id);
+    std::string source = "#ifndef " + guard + "\n#define " + guard + "\n";
+    for (const auto& binding : contract.bindings)
+    {
+        source += "#define XRAY_R5_BINDING_" + binding.resource_name +
+                  " [[vk::binding(" + std::to_string(binding.binding) + ", " +
+                  std::to_string(binding.descriptor_set) + ")]]\n";
+    }
+    for (const auto& output : contract.color_outputs)
+    {
+        source += "#define XRAY_R5_COLOR_OUTPUT_" + output.name + " [[vk::location(" +
+                  std::to_string(output.location) + ")]]\n";
+    }
+    if (!contract.push_constant_members.empty())
+        source += "#define XRAY_R5_PUSH_CONSTANT [[vk::push_constant]]\n";
+    source += "#endif\n";
+    return source;
+}
 } // namespace
 
 bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
@@ -317,24 +338,89 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
         }
     }
 
-    const std::string guard = include_guard(node.id);
-    candidate.generated_hlsl = "#ifndef " + guard + "\n#define " + guard + "\n";
-    for (const auto& binding : candidate.bindings)
-    {
-        candidate.generated_hlsl += "#define XRAY_R5_BINDING_" + binding.resource_name +
-                                    " [[vk::binding(" + std::to_string(binding.binding) + ", " +
-                                    std::to_string(binding.descriptor_set) + ")]]\n";
-    }
-    for (const auto& output : candidate.color_outputs)
-    {
-        candidate.generated_hlsl += "#define XRAY_R5_COLOR_OUTPUT_" + output.name +
-                                    " [[vk::location(" + std::to_string(output.location) + ")]]\n";
-    }
-    if (node.push_constants)
-        candidate.generated_hlsl += "#define XRAY_R5_PUSH_CONSTANT [[vk::push_constant]]\n";
-    candidate.generated_hlsl += "#endif\n";
+    candidate.generated_hlsl = generated_hlsl(candidate);
 
     contract = std::move(candidate);
+    return true;
+}
+
+bool link_r5_render_graph_shader_contracts(std::vector<R5RenderGraphShaderContract>& contracts,
+                                           std::string& diagnostics)
+{
+    struct SharedBinding
+    {
+        std::string semantic_source;
+        std::uint32_t descriptor_set = 0;
+        R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
+        std::uint32_t array_count = 1;
+        std::uint32_t binding = 0;
+    };
+
+    diagnostics.clear();
+    auto candidate = contracts;
+    std::vector<SharedBinding> shared;
+    for (const auto& contract : candidate)
+    {
+        for (const auto& binding : contract.bindings)
+        {
+            if (binding.descriptor_set > 1U)
+                continue;
+            const auto existing = std::ranges::find_if(shared, [&](const auto& value) {
+                return value.semantic_source == binding.semantic_source;
+            });
+            if (existing == shared.end())
+            {
+                shared.push_back({binding.semantic_source, binding.descriptor_set, binding.kind,
+                                  binding.array_count, 0U});
+                continue;
+            }
+            if (existing->descriptor_set != binding.descriptor_set ||
+                existing->kind != binding.kind || existing->array_count != binding.array_count)
+            {
+                diagnostics = "Shared shader semantic '" + binding.semantic_source +
+                              "' has incompatible descriptor declarations";
+                return false;
+            }
+        }
+    }
+
+    std::ranges::sort(shared, {}, [](const auto& value) {
+        return std::pair{value.descriptor_set, value.semantic_source};
+    });
+    std::array<std::uint32_t, 2> next_binding = {};
+    for (auto& binding : shared)
+        binding.binding = next_binding[binding.descriptor_set]++;
+
+    for (auto& contract : candidate)
+    {
+        for (auto& binding : contract.bindings)
+        {
+            if (binding.descriptor_set > 1U)
+                continue;
+            const auto linked = std::ranges::find_if(shared, [&](const auto& value) {
+                return value.semantic_source == binding.semantic_source;
+            });
+            binding.binding = linked->binding;
+        }
+        std::ranges::sort(contract.bindings, {}, [](const auto& binding) {
+            return std::pair{binding.descriptor_set, binding.binding};
+        });
+        for (std::size_t index = 1; index < contract.bindings.size(); ++index)
+        {
+            const auto& previous = contract.bindings[index - 1];
+            const auto& current = contract.bindings[index];
+            if (previous.descriptor_set == current.descriptor_set &&
+                previous.binding == current.binding)
+            {
+                diagnostics = "Node '" + contract.node_id + "' declares shared semantic '" +
+                              current.semantic_source + "' more than once";
+                return false;
+            }
+        }
+        contract.generated_hlsl = generated_hlsl(contract);
+    }
+
+    contracts = std::move(candidate);
     return true;
 }
 

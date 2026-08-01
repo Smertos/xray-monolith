@@ -39,6 +39,8 @@ struct R5SpirvBlockMember
     std::string name;
     std::uint32_t offset = 0;
     std::uint32_t size = 0;
+
+    bool operator==(const R5SpirvBlockMember&) const = default;
 };
 
 struct R5SpirvDescriptor

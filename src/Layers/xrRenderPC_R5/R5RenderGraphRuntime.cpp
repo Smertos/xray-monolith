@@ -115,8 +115,6 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
         return false;
     }
     candidate->shader_contracts.reserve(candidate->compiled.nodes.size());
-    if (shader_compiler_)
-        candidate->shader_artifacts.reserve(candidate->compiled.nodes.size());
     for (const R5CompiledRenderGraphNode& compiled_node : candidate->compiled.nodes)
     {
         const R5RenderGraphNode& node =
@@ -126,14 +124,38 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
         R5RenderGraphShaderContract shader_contract;
         if (!build_r5_render_graph_shader_contract(node, shader_contract, diagnostics))
             return false;
-        if (shader_compiler_)
+        candidate->shader_contracts.push_back(std::move(shader_contract));
+    }
+    if (!link_r5_render_graph_shader_contracts(candidate->shader_contracts, diagnostics))
+        return false;
+
+    if (shader_compiler_)
+    {
+        candidate->shader_artifacts.reserve(candidate->shader_contracts.size());
+        std::size_t contract_index = 0;
+        for (const R5CompiledRenderGraphNode& compiled_node : candidate->compiled.nodes)
         {
+            const R5RenderGraphNode& node =
+                candidate->description.nodes[compiled_node.description_index];
+            if (!node.program)
+                continue;
             R5RenderGraphShaderArtifact shader_artifact;
-            if (!shader_compiler_->compile(node, shader_contract, shader_artifact, diagnostics))
+            if (!shader_compiler_->compile(node, candidate->shader_contracts[contract_index++],
+                                           shader_artifact, diagnostics))
+            {
                 return false;
+            }
             candidate->shader_artifacts.push_back(std::move(shader_artifact));
         }
-        candidate->shader_contracts.push_back(std::move(shader_contract));
+
+        R5RenderGraphLayoutPlan layout_plan;
+        if (!build_r5_render_graph_layout_plan(candidate->shader_contracts,
+                                               candidate->shader_artifacts, layout_plan,
+                                               diagnostics))
+        {
+            return false;
+        }
+        candidate->layout_plan = std::move(layout_plan);
     }
 
     pending_ = std::move(candidate);

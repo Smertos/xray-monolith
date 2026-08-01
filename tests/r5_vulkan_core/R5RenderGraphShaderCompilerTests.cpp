@@ -300,6 +300,10 @@ void main(uint3 id : SV_DispatchThreadID) { frame[id.xy] = float4(0, 0, 0, 1); }
         !expect(runtime.pending() && runtime.pending()->shader_artifacts.size() == 1U &&
                     runtime.pending()->shader_artifacts[0].node_id == "compose",
                 "the pending graph must own its validated SPIR-V artifacts") ||
+        !expect(runtime.pending()->layout_plan &&
+                    runtime.pending()->layout_plan->nodes.size() == 1U &&
+                    runtime.pending()->layout_plan->nodes[0].node_id == "compose",
+                "the pending graph must own its lowered shader layout plan") ||
         !expect(runtime.publish_pending_at_frame_boundary(),
                 "the validated graph must publish at the explicit boundary"))
     {

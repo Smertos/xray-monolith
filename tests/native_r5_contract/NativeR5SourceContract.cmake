@@ -212,6 +212,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5FrameRecipe.h
     R5RenderGraph.cpp
     R5RenderGraph.h
+    R5RenderGraphLayout.cpp
+    R5RenderGraphLayout.h
     R5RenderGraphRuntime.cpp
     R5RenderGraphRuntime.h
     R5RenderGraphShaderCompiler.cpp

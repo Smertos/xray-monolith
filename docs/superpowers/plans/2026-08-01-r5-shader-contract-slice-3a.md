@@ -20,7 +20,9 @@ rewrite shader bodies, create Vulkan layouts, or connect graph execution.
 - Set 0 contains engine-provided non-bindless resources.
 - Set 1 contains bindless descriptor arrays.
 - Set 2 contains resources produced inside the graph.
-- Bindings are assigned lexically by shader resource name within each set.
+- Initial per-node bindings are assigned lexically by shader resource name.
+  Graph linking later reassigns shared sets 0 and 1 by semantic source while
+  retaining node-local lexical assignment for set 2.
 - Every live shader input and output must declare a binding contract; authors
   use the explicit `execution` class only for non-descriptor dependencies.
 - Generated HLSL exposes one `[[vk::binding(binding, set)]]` macro per

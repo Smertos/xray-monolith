@@ -49,9 +49,12 @@ history, fixed state, or indirect-work dependencies.
 
 The generated physical descriptor ABI uses set 0 for engine-provided
 non-bindless resources, set 1 for bindless arrays, and set 2 for resources
-produced inside the graph. Bindings are assigned lexically by shader resource
-name within each set. Generated HLSL attribute macros and structural SPIR-V
-validation keep shader declarations synchronized with this JSON-owned ABI.
+produced inside the graph. Sets 0 and 1 are linked across the complete graph;
+their bindings are assigned lexically by semantic source so shared descriptor
+sets remain compatible even when nodes use different HLSL variable names.
+Set 2 is node-local and uses lexical shader resource names. Generated HLSL
+attribute macros and structural SPIR-V validation keep shader declarations
+synchronized with this JSON-owned ABI.
 
 ## Graph compilation
 

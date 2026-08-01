@@ -14,6 +14,8 @@ struct R5RenderGraphShaderStageContract
 {
     R5ShaderStage stage = R5ShaderStage::Vertex;
     std::string entry_point;
+
+    bool operator==(const R5RenderGraphShaderStageContract&) const = default;
 };
 
 struct R5RenderGraphShaderBindingContract
@@ -25,12 +27,16 @@ struct R5RenderGraphShaderBindingContract
     R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
     std::uint32_t array_count = 1;
     R5ShaderStageMask stages = 0;
+
+    bool operator==(const R5RenderGraphShaderBindingContract&) const = default;
 };
 
 struct R5RenderGraphColorOutputContract
 {
     std::string name;
     std::uint32_t location = 0;
+
+    bool operator==(const R5RenderGraphColorOutputContract&) const = default;
 };
 
 struct R5RenderGraphShaderContract
@@ -42,10 +48,15 @@ struct R5RenderGraphShaderContract
     R5ShaderStageMask push_constant_stages = 0;
     std::vector<R5RenderGraphColorOutputContract> color_outputs;
     std::string generated_hlsl;
+
+    bool operator==(const R5RenderGraphShaderContract&) const = default;
 };
 
 bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
                                            R5RenderGraphShaderContract& contract,
+                                           std::string& diagnostics);
+
+bool link_r5_render_graph_shader_contracts(std::vector<R5RenderGraphShaderContract>& contracts,
                                            std::string& diagnostics);
 
 bool validate_r5_render_graph_shader_contract(const R5RenderGraphShaderContract& contract,

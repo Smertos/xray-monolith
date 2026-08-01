@@ -299,6 +299,95 @@ bool rejects_ambiguous_contracts_transactionally()
            expect(diagnostics.find("has no binding contract") != std::string::npos,
                   "missing-binding diagnostics must name the incomplete contract");
 }
+
+R5RenderGraphNode shared_binding_node(std::string id, std::string resource_name,
+                                      std::string semantic, std::string resource_class)
+{
+    R5RenderGraphNode node;
+    node.id = std::move(id);
+    node.kind = R5RenderGraphNodeKind::Compute;
+    R5RenderGraphProgram program;
+    program.compute = R5RenderGraphProgramStage{"shared.hlsl", "main"};
+    node.program = std::move(program);
+    node.inputs.push_back(input(std::move(resource_name), std::move(semantic),
+                                binding(std::move(resource_class), {"compute"})));
+    return node;
+}
+
+const R5RenderGraphShaderBindingContract* find_binding(
+    const R5RenderGraphShaderContract& contract, std::string_view name)
+{
+    const auto found = std::ranges::find_if(contract.bindings, [&](const auto& candidate) {
+        return candidate.resource_name == name;
+    });
+    return found == contract.bindings.end() ? nullptr : &*found;
+}
+
+bool links_shared_bindings_graph_wide_transactionally()
+{
+    R5RenderGraphNode first = shared_binding_node(
+        "first", "z_frame", "builtin.frame.constants", "storage_buffer");
+    R5RenderGraphNode second = shared_binding_node(
+        "second", "a_scene", "builtin.scene.constants", "storage_buffer");
+    second.inputs.push_back(input("frame_alias", "builtin.frame.constants",
+                                  binding("storage_buffer", {"compute"})));
+
+    std::vector<R5RenderGraphShaderContract> contracts(2);
+    std::string diagnostics;
+    if (!build_r5_render_graph_shader_contract(first, contracts[0], diagnostics) ||
+        !build_r5_render_graph_shader_contract(second, contracts[1], diagnostics) ||
+        !expect(link_r5_render_graph_shader_contracts(contracts, diagnostics),
+                "compatible shared semantics must link across the graph"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    const auto* first_frame = find_binding(contracts[0], "z_frame");
+    const auto* second_frame = find_binding(contracts[1], "frame_alias");
+    const auto* second_scene = find_binding(contracts[1], "a_scene");
+    if (!expect(first_frame && second_frame && second_scene,
+                "linked contracts must retain every local HLSL resource") ||
+        !expect(first_frame->binding == 0U && second_frame->binding == 0U,
+                "aliases of one builtin semantic must share one physical binding") ||
+        !expect(second_scene->binding == 1U,
+                "shared bindings must sort lexically by semantic source") ||
+        !expect(contracts[1].generated_hlsl.find(
+                    "XRAY_R5_BINDING_frame_alias [[vk::binding(0, 0)]]") != std::string::npos,
+                "linking must regenerate each node's HLSL binding macros"))
+    {
+        return false;
+    }
+
+    auto reversed = contracts;
+    std::ranges::reverse(reversed);
+    if (!expect(link_r5_render_graph_shader_contracts(reversed, diagnostics),
+                "reordered graph contracts must relink") ||
+        !expect(find_binding(reversed[0], "frame_alias")->binding == 0U &&
+                    find_binding(reversed[0], "a_scene")->binding == 1U &&
+                    find_binding(reversed[1], "z_frame")->binding == 0U,
+                "shared assignment must not depend on node order"))
+    {
+        return false;
+    }
+
+    R5RenderGraphShaderContract conflicting;
+    if (!build_r5_render_graph_shader_contract(
+            shared_binding_node("conflict", "frame", "builtin.frame.constants",
+                                "uniform_buffer"),
+            conflicting, diagnostics))
+    {
+        return expect(false, "the conflicting local contract must build before graph linking");
+    }
+    contracts.push_back(std::move(conflicting));
+    const auto prior = contracts;
+    return expect(!link_r5_render_graph_shader_contracts(contracts, diagnostics),
+                  "one shared semantic cannot change descriptor kind between nodes") &&
+           expect(diagnostics.find("builtin.frame.constants") != std::string::npos,
+                  "shared ABI diagnostics must name the conflicting semantic") &&
+           expect(contracts == prior,
+                  "failed graph linking must preserve every prior contract");
+}
 } // namespace
 
 int main()
@@ -306,6 +395,7 @@ int main()
     const bool passed = generates_a_deterministic_physical_shader_abi() &&
                         validates_structural_spirv_against_json() &&
                         validates_push_constant_members_and_visibility() &&
-                        rejects_ambiguous_contracts_transactionally();
+                        rejects_ambiguous_contracts_transactionally() &&
+                        links_shared_bindings_graph_wide_transactionally();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

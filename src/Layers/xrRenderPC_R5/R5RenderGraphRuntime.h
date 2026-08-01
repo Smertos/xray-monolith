@@ -1,10 +1,11 @@
 #pragma once
 
-#include "R5RenderGraphShaderCompiler.h"
+#include "R5RenderGraphLayout.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,7 @@ struct R5LoadedRenderGraph
     R5CompiledRenderGraph compiled;
     std::vector<R5RenderGraphShaderContract> shader_contracts;
     std::vector<R5RenderGraphShaderArtifact> shader_artifacts;
+    std::optional<R5RenderGraphLayoutPlan> layout_plan;
     std::uint64_t generation = 0;
 };
 
