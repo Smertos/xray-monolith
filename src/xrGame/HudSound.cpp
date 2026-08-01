@@ -235,20 +235,6 @@ It's usage is to play a group of sounds HUD_SOUND_ITEMs as if they were a single
 wrapping the class around HUD_SOUND_COLLECTION and tagging them with the same alias. This way, when one for example
 sndShot is played, it will play all the sound items with the same alias.
 */
-//----------------------------------------------------------
-HUD_SOUND_COLLECTION_LAYERED::~HUD_SOUND_COLLECTION_LAYERED()
-{
-	xr_vector<HUD_SOUND_COLLECTION>::iterator it = m_sound_items.begin();
-	xr_vector<HUD_SOUND_COLLECTION>::iterator it_e = m_sound_items.end();
-
-	for (; it != it_e; ++it)
-	{
-		it->~HUD_SOUND_COLLECTION();
-	}
-
-	m_sound_items.clear();
-}
-
 void HUD_SOUND_COLLECTION_LAYERED::StopAllSounds()
 {
 	xr_vector<HUD_SOUND_COLLECTION>::iterator it = m_sound_items.begin();

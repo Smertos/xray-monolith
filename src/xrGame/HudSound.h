@@ -88,7 +88,7 @@ class HUD_SOUND_COLLECTION_LAYERED
 {
 	xr_vector<HUD_SOUND_COLLECTION> m_sound_items;
 public:
-	~HUD_SOUND_COLLECTION_LAYERED();
+	~HUD_SOUND_COLLECTION_LAYERED() = default;
 	HUD_SOUND_ITEM* FindSoundItem(LPCSTR alias, bool b_assert);
 	void PlaySound(LPCSTR alias, const Fvector& position, const CObject* parent, bool hud_mode, bool looped = false,
 	               u8 index = u8(-1), float volume_mult = 1.f);
