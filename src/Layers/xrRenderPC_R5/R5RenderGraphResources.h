@@ -1,0 +1,64 @@
+#pragma once
+
+#include "R5RenderGraphLayout.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+enum class R5RenderGraphImageFormat : std::uint8_t
+{
+    Rgba16Float,
+    ExternalPresent,
+};
+
+enum class R5RenderGraphImageLifetime : std::uint8_t
+{
+    Transient,
+    External,
+};
+
+enum R5RenderGraphImageUsage : std::uint32_t
+{
+    R5RenderGraphImageColorAttachment = 1U << 0U,
+    R5RenderGraphImageSampled = 1U << 1U,
+    R5RenderGraphImageStorage = 1U << 2U,
+};
+
+struct R5RenderGraphImageResourcePlan
+{
+    std::string source;
+    std::string type;
+    R5RenderGraphImageFormat format = R5RenderGraphImageFormat::Rgba16Float;
+    R5RenderGraphImageLifetime lifetime = R5RenderGraphImageLifetime::Transient;
+    std::uint32_t usage = 0;
+
+    bool operator==(const R5RenderGraphImageResourcePlan&) const = default;
+};
+
+struct R5RenderGraphImageDescriptorPlan
+{
+    std::string node_id;
+    std::string source;
+    std::uint32_t binding = 0;
+    R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::SampledImage;
+
+    bool operator==(const R5RenderGraphImageDescriptorPlan&) const = default;
+};
+
+struct R5RenderGraphResourcePlan
+{
+    std::vector<R5RenderGraphImageResourcePlan> images;
+    std::vector<R5RenderGraphImageDescriptorPlan> image_descriptors;
+
+    bool operator==(const R5RenderGraphResourcePlan&) const = default;
+};
+
+bool build_r5_render_graph_resource_plan(
+    const R5RenderGraphDescription& description,
+    const R5CompiledRenderGraph& compiled,
+    const R5RenderGraphLayoutPlan& layout,
+    R5RenderGraphResourcePlan& plan, std::string& diagnostics);
+} // namespace xray::render::r5

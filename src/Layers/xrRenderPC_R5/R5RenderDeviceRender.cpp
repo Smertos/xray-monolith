@@ -38,11 +38,13 @@ constexpr std::string_view BootstrapRenderGraph =
     "r5/rendergraphs/bootstrap.json";
 
 bool stage_render_graph_layout(void* context,
-    const xray::render::r5::R5RenderGraphLayoutPlan& plan,
+    const xray::render::r5::R5RenderGraphLayoutPlan& layout,
+    const xray::render::r5::R5RenderGraphResourcePlan& resources,
     std::string& diagnostics)
 {
     auto* core = static_cast<VulkanCore*>(context);
-    return core && core->stage_render_graph_layout(plan, diagnostics);
+    return core && core->stage_render_graph_layout(
+        layout, resources, diagnostics);
 }
 
 bool publish_render_graph_layout(void* context, std::string& diagnostics)
@@ -366,6 +368,25 @@ struct R5RenderDeviceRender::Impl
             active ? active->shader_artifacts.size() : 0);
     }
 
+    bool restage_active_render_graph()
+    {
+        const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
+        if (!active || !active->layout_plan || !active->resource_plan)
+            return true;
+        std::string diagnostics;
+        if (!core->stage_render_graph_layout(*active->layout_plan,
+                *active->resource_plan, diagnostics) ||
+            !core->publish_render_graph_layout_at_frame_boundary(diagnostics))
+        {
+            Msg("! R5 render graph resize restage rejected: %s",
+                diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+            return false;
+        }
+        Msg("* R5 render graph resources restaged at %ux%u",
+            core->extent().width, core->extent().height);
+        return true;
+    }
+
     void destroy_debug_renderer() noexcept
     {
         if (::DRender == &debug_renderer)
@@ -432,6 +453,10 @@ void R5RenderDeviceRender::Reset(HWND, u32& width, u32& height, float& half_widt
     R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 swapchain recreation failed");
     if (xray::render::r5::is_fatal(status))
         return;
+    const bool graph_restaged = status == Status::Skipped ||
+        m_impl->restage_active_render_graph();
+    R_ASSERT2(graph_restaged,
+        "R5 render graph resources failed to restage after resize");
 
     m_impl->update_dimensions(width, height, half_width, half_height);
 }

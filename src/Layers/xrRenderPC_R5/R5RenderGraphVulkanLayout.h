@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraphLayout.h"
+#include "R5RenderGraphResources.h"
 
 #include <vulkan/vulkan.h>
 
@@ -22,6 +22,14 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkDestroyDescriptorPool destroy_descriptor_pool = nullptr;
     PFN_vkAllocateDescriptorSets allocate_descriptor_sets = nullptr;
     PFN_vkUpdateDescriptorSets update_descriptor_sets = nullptr;
+    PFN_vkCreateImage create_image = nullptr;
+    PFN_vkDestroyImage destroy_image = nullptr;
+    PFN_vkGetImageMemoryRequirements get_image_memory_requirements = nullptr;
+    PFN_vkAllocateMemory allocate_memory = nullptr;
+    PFN_vkFreeMemory free_memory = nullptr;
+    PFN_vkBindImageMemory bind_image_memory = nullptr;
+    PFN_vkCreateImageView create_image_view = nullptr;
+    PFN_vkDestroyImageView destroy_image_view = nullptr;
 };
 
 struct R5RenderGraphVulkanDescriptorLimits
@@ -72,10 +80,22 @@ struct R5RenderGraphVulkanBindlessTable
     std::vector<std::uint64_t> retire_after;
 };
 
+struct R5RenderGraphVulkanImageResource
+{
+    std::string source;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkExtent2D extent = {};
+    VkImageUsageFlags usage = 0;
+    std::vector<VkImage> images;
+    std::vector<VkDeviceMemory> memories;
+    std::vector<VkImageView> views;
+};
+
 struct R5RenderGraphVulkanLayoutGeneration
 {
     std::uint64_t generation = 0;
     R5RenderGraphLayoutPlan resolved_plan;
+    R5RenderGraphResourcePlan resource_plan;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     std::array<VkDescriptorSetLayout, 2> shared_sets = {};
     std::vector<VkDescriptorSet> frame_descriptors;
@@ -83,6 +103,7 @@ struct R5RenderGraphVulkanLayoutGeneration
     std::vector<R5RenderGraphVulkanNodeLayouts> nodes;
     std::vector<R5RenderGraphVulkanWrittenDescriptor> written_descriptors;
     std::vector<R5RenderGraphVulkanBindlessTable> bindless_tables;
+    std::vector<R5RenderGraphVulkanImageResource> images;
 };
 
 struct R5RenderGraphBindlessSlot
@@ -115,13 +136,17 @@ public:
     R5RenderGraphVulkanLayoutOwner(VkDevice device, R5RenderGraphVulkanLayoutApi api,
         R5RenderGraphVulkanDescriptorLimits limits,
         R5RenderGraphBindlessCapacities capacities = {},
-        std::uint32_t frames_in_flight = DefaultFramesInFlight);
+        std::uint32_t frames_in_flight = DefaultFramesInFlight,
+        VkPhysicalDeviceMemoryProperties memory_properties = {});
     ~R5RenderGraphVulkanLayoutOwner();
 
     R5RenderGraphVulkanLayoutOwner(const R5RenderGraphVulkanLayoutOwner&) = delete;
     R5RenderGraphVulkanLayoutOwner& operator=(const R5RenderGraphVulkanLayoutOwner&) = delete;
 
     bool stage(const R5RenderGraphLayoutPlan& plan, std::string& diagnostics);
+    bool stage(const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
+        std::string& diagnostics);
     bool publish_at_frame_boundary();
     bool notify_frame_submitted(std::uint32_t frame_index, std::string& diagnostics);
     bool notify_frame_fence_completed(std::uint32_t frame_index, std::string& diagnostics);
@@ -140,8 +165,11 @@ public:
     std::uint64_t completed_submission_serial() const noexcept;
 
 private:
-    bool materialize(const R5RenderGraphLayoutPlan& plan,
+    bool materialize(const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
         R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
+    bool materialize_images(R5RenderGraphVulkanLayoutGeneration& generation,
+        VkExtent2D extent, std::string& diagnostics);
     bool write(R5RenderGraphVulkanLayoutGeneration& generation,
         std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         bool require_unused, std::string& diagnostics);
@@ -158,6 +186,7 @@ private:
     R5RenderGraphVulkanLayoutApi api_;
     R5RenderGraphVulkanDescriptorLimits limits_;
     R5RenderGraphBindlessCapacities capacities_;
+    VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     std::uint32_t frames_in_flight_ = DefaultFramesInFlight;
     std::uint64_t next_generation_ = 1;
     std::uint64_t last_submission_serial_ = 0;

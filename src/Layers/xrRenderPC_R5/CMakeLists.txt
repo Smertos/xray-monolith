@@ -43,6 +43,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5RenderGraphVulkanLayout.h
     R5RenderGraphRuntime.cpp
     R5RenderGraphRuntime.h
+    R5RenderGraphResources.cpp
+    R5RenderGraphResources.h
     R5RenderGraphShaderCompiler.cpp
     R5RenderGraphShaderCompiler.h
     R5RenderGraphShaderContract.cpp

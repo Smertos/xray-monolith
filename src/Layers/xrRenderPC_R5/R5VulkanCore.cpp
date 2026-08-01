@@ -1231,20 +1231,29 @@ bool VulkanCore::create_device()
         .pNext = &descriptor_indexing_properties};
     vkGetPhysicalDeviceProperties2(physical_device_, &properties);
     const R5RenderGraphVulkanLayoutApi graph_api = {
-        vkCreateDescriptorSetLayout,
-        vkDestroyDescriptorSetLayout,
-        vkCreatePipelineLayout,
-        vkDestroyPipelineLayout,
-        vkCreateDescriptorPool,
-        vkDestroyDescriptorPool,
-        vkAllocateDescriptorSets,
-        vkUpdateDescriptorSets,
+        .create_descriptor_set_layout = vkCreateDescriptorSetLayout,
+        .destroy_descriptor_set_layout = vkDestroyDescriptorSetLayout,
+        .create_pipeline_layout = vkCreatePipelineLayout,
+        .destroy_pipeline_layout = vkDestroyPipelineLayout,
+        .create_descriptor_pool = vkCreateDescriptorPool,
+        .destroy_descriptor_pool = vkDestroyDescriptorPool,
+        .allocate_descriptor_sets = vkAllocateDescriptorSets,
+        .update_descriptor_sets = vkUpdateDescriptorSets,
+        .create_image = vkCreateImage,
+        .destroy_image = vkDestroyImage,
+        .get_image_memory_requirements = vkGetImageMemoryRequirements,
+        .allocate_memory = vkAllocateMemory,
+        .free_memory = vkFreeMemory,
+        .bind_image_memory = vkBindImageMemory,
+        .create_image_view = vkCreateImageView,
+        .destroy_image_view = vkDestroyImageView,
     };
     render_graph_layouts_ =
         std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
             r5_render_graph_vulkan_descriptor_limits(
                 properties.properties, descriptor_indexing_properties),
-            R5RenderGraphBindlessCapacities{}, FramesInFlight);
+            R5RenderGraphBindlessCapacities{}, FramesInFlight,
+            memory_properties_);
     return true;
 }
 
@@ -12211,6 +12220,14 @@ ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& ima
 bool VulkanCore::stage_render_graph_layout(
     const R5RenderGraphLayoutPlan& plan, std::string& diagnostics) noexcept
 {
+    return stage_render_graph_layout(plan, {}, diagnostics);
+}
+
+bool VulkanCore::stage_render_graph_layout(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources,
+    std::string& diagnostics) noexcept
+{
     diagnostics.clear();
     if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
         validation_failed_.load(std::memory_order_relaxed))
@@ -12221,7 +12238,8 @@ bool VulkanCore::stage_render_graph_layout(
     }
     try
     {
-        return render_graph_layouts_->stage(plan, diagnostics);
+        return render_graph_layouts_->stage(layout, resources,
+            swapchain_extent_, diagnostics);
     }
     catch (const std::bad_alloc&)
     {

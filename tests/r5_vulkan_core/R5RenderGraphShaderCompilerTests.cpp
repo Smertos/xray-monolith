@@ -1,6 +1,7 @@
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphRuntime.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -37,7 +38,8 @@ public:
 
 struct TransactionalLayoutBackend
 {
-    static bool stage(void* context, const R5RenderGraphLayoutPlan& plan,
+    static bool stage(void* context, const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources,
         std::string& diagnostics)
     {
         auto& self = *static_cast<TransactionalLayoutBackend*>(context);
@@ -47,7 +49,8 @@ struct TransactionalLayoutBackend
             diagnostics = "test backend rejected layout staging";
             return false;
         }
-        self.staged_nodes = plan.nodes.size();
+        self.staged_nodes = layout.nodes.size();
+        self.staged_images = resources.images.size();
         return true;
     }
 
@@ -68,6 +71,7 @@ struct TransactionalLayoutBackend
     std::size_t stage_calls = 0;
     std::size_t publish_calls = 0;
     std::size_t staged_nodes = 0;
+    std::size_t staged_images = 0;
 };
 
 struct FilesystemShaderVfs
@@ -331,22 +335,43 @@ bool compiles_as_part_of_transactional_graph_reload()
         })json"},
         {"nodes/compose.json", R"json({
             "id": "compose",
-            "kind": "compute",
+            "kind": "graphics",
             "program": {
-                "compute": {"source": "r5/tests/compose.hlsl", "entry": "main"}
+                "vertex": {"source": "r5/tests/compose.hlsl", "entry": "vs_main"},
+                "fragment": {"source": "r5/tests/compose.hlsl", "entry": "ps_main"}
             },
             "outputs": {
                 "frame": {
                     "type": "image2d<present_color>",
-                    "extent": "frame",
-                    "binding": {"class": "storage_image", "visibility": ["compute"]}
+                    "extent": "swapchain",
+                    "lifetime": "external",
+                    "binding": {
+                        "class": "color_attachment",
+                        "visibility": ["fragment"],
+                        "location": 0
+                    }
                 }
             }
         })json"},
         {"r5/tests/compose.hlsl", R"hlsl(
-XRAY_R5_BINDING_frame RWTexture2D<float4> frame;
-[numthreads(1, 1, 1)]
-void main(uint3 id : SV_DispatchThreadID) { frame[id.xy] = float4(0, 0, 0, 1); }
+struct VertexOutput { float4 position : SV_Position; };
+VertexOutput vs_main(uint vertex : SV_VertexID)
+{
+    VertexOutput output;
+    output.position = float4(vertex == 2 ? 3.0 : -1.0,
+        vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    return output;
+}
+struct FragmentOutput
+{
+    XRAY_R5_COLOR_OUTPUT_frame float4 frame : SV_Target0;
+};
+FragmentOutput ps_main()
+{
+    FragmentOutput output;
+    output.frame = float4(0, 0, 0, 1);
+    return output;
+}
 )hlsl"},
     };
 
@@ -357,7 +382,8 @@ void main(uint3 id : SV_DispatchThreadID) { frame[id.xy] = float4(0, 0, 0, 1); }
     if (!expect(runtime.stage_reload("graphs/game.json", diagnostics,
                     TransactionalLayoutBackend::stage, &backend),
                 "graph reload must compile every live shader stage") ||
-        !expect(backend.stage_calls == 1U && backend.staged_nodes == 1U,
+        !expect(backend.stage_calls == 1U && backend.staged_nodes == 1U &&
+                    backend.staged_images == 1U,
                 "graph reload must stage its complete lowered backend layout") ||
         !expect(runtime.pending() && runtime.pending()->shader_artifacts.size() == 1U &&
                     runtime.pending()->shader_artifacts[0].node_id == "compose",
@@ -436,13 +462,20 @@ bool production_bootstrap_assets_compile_and_lower()
         return false;
     }
     const R5LoadedRenderGraph* pending = runtime.pending();
-    return expect(pending && pending->compiled.nodes.size() == 1U,
-               "the production bootstrap graph must contain one live node") &&
-        expect(pending->shader_artifacts.size() == 1U &&
-                pending->shader_artifacts[0].stages.size() == 2U,
-            "the production bootstrap shader must publish both graphics stages") &&
-        expect(pending->layout_plan && pending->layout_plan->nodes.size() == 1U,
-            "the production bootstrap graph must lower one Vulkan node layout");
+    return expect(pending && pending->compiled.nodes.size() == 2U,
+               "the production bootstrap graph must contain two live nodes") &&
+        expect(pending->shader_artifacts.size() == 2U &&
+                std::ranges::all_of(pending->shader_artifacts,
+                    [](const auto& artifact) {
+                        return artifact.stages.size() == 2U;
+                    }),
+            "the production bootstrap shaders must publish both graphics stages") &&
+        expect(pending->layout_plan && pending->layout_plan->nodes.size() == 2U,
+            "the production bootstrap graph must lower two Vulkan node layouts") &&
+        expect(pending->resource_plan &&
+                pending->resource_plan->images.size() == 2U &&
+                pending->resource_plan->image_descriptors.size() == 1U,
+            "the production bootstrap graph must lower its transient image and descriptor");
 }
 } // namespace
 

@@ -1,0 +1,35 @@
+{
+  "id": "bootstrap_scene",
+  "kind": "graphics",
+  "program": {
+    "vertex": {
+      "source": "r5/rendergraphs/shaders/bootstrap_scene.hlsl",
+      "entry": "vs_main"
+    },
+    "fragment": {
+      "source": "r5/rendergraphs/shaders/bootstrap_scene.hlsl",
+      "entry": "ps_main"
+    }
+  },
+  "outputs": {
+    "color": {
+      "type": "image2d<scene_color>",
+      "extent": "frame",
+      "lifetime": "transient",
+      "binding": {
+        "class": "color_attachment",
+        "visibility": ["fragment"],
+        "location": 0,
+        "load": "discard",
+        "store": "store"
+      }
+    }
+  },
+  "pipeline": {
+    "topology": "triangle_list",
+    "cull": "none",
+    "depthTest": "disabled",
+    "depthWrite": false,
+    "blend": false
+  }
+}

@@ -16,9 +16,11 @@ struct FragmentOutput
     XRAY_R5_COLOR_OUTPUT_frame float4 frame : SV_Target0;
 };
 
-FragmentOutput ps_main()
+XRAY_R5_BINDING_scene Texture2D<float4> scene;
+
+FragmentOutput ps_main(float4 position : SV_Position)
 {
     FragmentOutput output;
-    output.frame = float4(0.0, 0.0, 0.0, 1.0);
+    output.frame = scene.Load(int3(int2(position.xy), 0));
     return output;
 }

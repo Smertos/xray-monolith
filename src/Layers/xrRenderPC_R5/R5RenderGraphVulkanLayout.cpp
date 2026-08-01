@@ -157,9 +157,11 @@ R5RenderGraphVulkanDescriptorLimits r5_render_graph_vulkan_descriptor_limits(
 
 R5RenderGraphVulkanLayoutOwner::R5RenderGraphVulkanLayoutOwner(VkDevice device,
     R5RenderGraphVulkanLayoutApi api, R5RenderGraphVulkanDescriptorLimits limits,
-    R5RenderGraphBindlessCapacities capacities, std::uint32_t frames_in_flight)
+    R5RenderGraphBindlessCapacities capacities, std::uint32_t frames_in_flight,
+    VkPhysicalDeviceMemoryProperties memory_properties)
     : device_(device), api_(api), limits_(limits), capacities_(capacities),
-      frames_in_flight_(frames_in_flight), frame_submission_serials_(frames_in_flight)
+      memory_properties_(memory_properties), frames_in_flight_(frames_in_flight),
+      frame_submission_serials_(frames_in_flight)
 {
 }
 
@@ -174,8 +176,16 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
 bool R5RenderGraphVulkanLayoutOwner::stage(
     const R5RenderGraphLayoutPlan& plan, std::string& diagnostics)
 {
+    return stage(plan, {}, {}, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::stage(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
+    std::string& diagnostics)
+{
     R5RenderGraphVulkanLayoutGeneration candidate;
-    if (!materialize(plan, candidate, diagnostics))
+    if (!materialize(layout, resources, extent, candidate, diagnostics))
     {
         destroy(candidate);
         return false;
@@ -342,7 +352,9 @@ std::uint64_t R5RenderGraphVulkanLayoutOwner::completed_submission_serial() cons
     return completed_submission_serial_;
 }
 
-bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& plan,
+bool R5RenderGraphVulkanLayoutOwner::materialize(
+    const R5RenderGraphLayoutPlan& plan,
+    const R5RenderGraphResourcePlan& resources, VkExtent2D extent,
     R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics)
 {
     diagnostics.clear();
@@ -363,6 +375,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& 
     }
 
     generation.resolved_plan = plan;
+    generation.resource_plan = resources;
     std::array<std::uint32_t, DescriptorKindCount> runtime_counts = {};
     for (const auto& set : generation.resolved_plan.shared_sets)
     {
@@ -639,7 +652,181 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& 
         node.frame_descriptors.assign(allocated_set, allocated_set + frames_in_flight_);
         allocated_set += frames_in_flight_;
     }
-    return true;
+    return materialize_images(generation, extent, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::materialize_images(
+    R5RenderGraphVulkanLayoutGeneration& generation, VkExtent2D extent,
+    std::string& diagnostics)
+{
+    const bool owns_images = std::ranges::any_of(
+        generation.resource_plan.images, [](const auto& image) {
+            return image.lifetime == R5RenderGraphImageLifetime::Transient;
+        });
+    if (!owns_images)
+        return true;
+    if (extent.width == 0 || extent.height == 0 || !api_.create_image ||
+        !api_.destroy_image || !api_.get_image_memory_requirements ||
+        !api_.allocate_memory || !api_.free_memory ||
+        !api_.bind_image_memory || !api_.create_image_view ||
+        !api_.destroy_image_view)
+    {
+        diagnostics =
+            "Graph image materialization is missing an extent or Vulkan call table";
+        return false;
+    }
+
+    const auto memory_type = [&](std::uint32_t bits,
+                                 std::uint32_t& index) noexcept {
+        for (std::uint32_t candidate = 0;
+             candidate < memory_properties_.memoryTypeCount; ++candidate)
+        {
+            if ((bits & (1U << candidate)) != 0 &&
+                (memory_properties_.memoryTypes[candidate].propertyFlags &
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0)
+            {
+                index = candidate;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (const R5RenderGraphImageResourcePlan& planned :
+        generation.resource_plan.images)
+    {
+        if (planned.lifetime == R5RenderGraphImageLifetime::External)
+            continue;
+        R5RenderGraphVulkanImageResource resource;
+        resource.source = planned.source;
+        resource.extent = extent;
+        resource.format = planned.format == R5RenderGraphImageFormat::Rgba16Float ?
+            VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_UNDEFINED;
+        if (planned.usage & R5RenderGraphImageColorAttachment)
+            resource.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (planned.usage & R5RenderGraphImageSampled)
+            resource.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (planned.usage & R5RenderGraphImageStorage)
+            resource.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (resource.format == VK_FORMAT_UNDEFINED || resource.usage == 0)
+        {
+            diagnostics = "Graph image '" + planned.source +
+                "' has no Vulkan format or usage";
+            return false;
+        }
+        resource.images.resize(frames_in_flight_, VK_NULL_HANDLE);
+        resource.memories.resize(frames_in_flight_, VK_NULL_HANDLE);
+        resource.views.resize(frames_in_flight_, VK_NULL_HANDLE);
+        generation.images.push_back(std::move(resource));
+        R5RenderGraphVulkanImageResource& created = generation.images.back();
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        {
+            const VkImageCreateInfo image_info = {
+                .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                .imageType = VK_IMAGE_TYPE_2D,
+                .format = created.format,
+                .extent = {extent.width, extent.height, 1},
+                .mipLevels = 1,
+                .arrayLayers = 1,
+                .samples = VK_SAMPLE_COUNT_1_BIT,
+                .tiling = VK_IMAGE_TILING_OPTIMAL,
+                .usage = created.usage,
+                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+                .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            };
+            VkResult result = api_.create_image(
+                device_, &image_info, nullptr, &created.images[frame]);
+            if (result != VK_SUCCESS)
+            {
+                diagnostics = "vkCreateImage failed for graph image '" +
+                    planned.source + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+            VkMemoryRequirements requirements = {};
+            api_.get_image_memory_requirements(
+                device_, created.images[frame], &requirements);
+            std::uint32_t type_index = 0;
+            if (!memory_type(requirements.memoryTypeBits, type_index))
+            {
+                diagnostics = "Graph image '" + planned.source +
+                    "' has no device-local memory type";
+                return false;
+            }
+            const VkMemoryAllocateInfo allocate_info = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                .allocationSize = requirements.size,
+                .memoryTypeIndex = type_index,
+            };
+            result = api_.allocate_memory(device_, &allocate_info, nullptr,
+                &created.memories[frame]);
+            if (result == VK_SUCCESS)
+            {
+                result = api_.bind_image_memory(device_, created.images[frame],
+                    created.memories[frame], 0);
+            }
+            if (result != VK_SUCCESS)
+            {
+                diagnostics = "Graph image memory setup failed for '" +
+                    planned.source + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+            const VkImageViewCreateInfo view_info = {
+                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                .image = created.images[frame],
+                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                .format = created.format,
+                .components = {
+                    VK_COMPONENT_SWIZZLE_IDENTITY,
+                    VK_COMPONENT_SWIZZLE_IDENTITY,
+                    VK_COMPONENT_SWIZZLE_IDENTITY,
+                    VK_COMPONENT_SWIZZLE_IDENTITY},
+                .subresourceRange = {
+                    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+            };
+            result = api_.create_image_view(
+                device_, &view_info, nullptr, &created.views[frame]);
+            if (result != VK_SUCCESS)
+            {
+                diagnostics = "vkCreateImageView failed for graph image '" +
+                    planned.source + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+        }
+    }
+
+    std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
+    for (const R5RenderGraphImageDescriptorPlan& descriptor :
+        generation.resource_plan.image_descriptors)
+    {
+        const auto resource = std::ranges::find(
+            generation.images, descriptor.source,
+            &R5RenderGraphVulkanImageResource::source);
+        if (resource == generation.images.end())
+        {
+            diagnostics = "Graph image descriptor references missing image '" +
+                descriptor.source + "'";
+            return false;
+        }
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        {
+            R5RenderGraphVulkanDescriptorWrite write;
+            write.descriptor_set = 2;
+            write.frame_index = frame;
+            write.node_id = descriptor.node_id;
+            write.binding = descriptor.binding;
+            write.kind = descriptor.kind;
+            write.image.imageView = resource->views[frame];
+            write.image.imageLayout =
+                descriptor.kind == R5SpirvDescriptorKind::StorageImage ?
+                VK_IMAGE_LAYOUT_GENERAL :
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            writes.push_back(std::move(write));
+        }
+    }
+    return write(generation, writes, false, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::write(
@@ -827,6 +1014,24 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
 {
     if (generation.descriptor_pool != VK_NULL_HANDLE)
         api_.destroy_descriptor_pool(device_, generation.descriptor_pool, nullptr);
+    for (auto& image : generation.images)
+    {
+        for (VkImageView view : image.views)
+        {
+            if (view != VK_NULL_HANDLE)
+                api_.destroy_image_view(device_, view, nullptr);
+        }
+        for (VkImage handle : image.images)
+        {
+            if (handle != VK_NULL_HANDLE)
+                api_.destroy_image(device_, handle, nullptr);
+        }
+        for (VkDeviceMemory memory : image.memories)
+        {
+            if (memory != VK_NULL_HANDLE)
+                api_.free_memory(device_, memory, nullptr);
+        }
+    }
     for (auto& node : generation.nodes)
     {
         if (node.pipeline != VK_NULL_HANDLE)

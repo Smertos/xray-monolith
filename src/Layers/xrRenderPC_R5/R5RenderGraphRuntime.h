@@ -1,6 +1,6 @@
 #pragma once
 
-#include "R5RenderGraphLayout.h"
+#include "R5RenderGraphResources.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +15,9 @@ namespace xray::render::r5
 using R5RenderGraphReadCallback = bool (*)(void* context, std::string_view path,
                                            std::vector<std::byte>& bytes);
 using R5RenderGraphLayoutStageCallback = bool (*)(void* context,
-    const R5RenderGraphLayoutPlan& plan, std::string& diagnostics);
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphResourcePlan& resources,
+    std::string& diagnostics);
 using R5RenderGraphBackendPublishCallback = bool (*)(
     void* context, std::string& diagnostics);
 
@@ -29,6 +31,7 @@ struct R5LoadedRenderGraph
     std::vector<R5RenderGraphShaderContract> shader_contracts;
     std::vector<R5RenderGraphShaderArtifact> shader_artifacts;
     std::optional<R5RenderGraphLayoutPlan> layout_plan;
+    std::optional<R5RenderGraphResourcePlan> resource_plan;
     std::uint64_t generation = 0;
 };
 

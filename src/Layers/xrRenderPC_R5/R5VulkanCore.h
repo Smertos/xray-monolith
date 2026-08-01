@@ -21,6 +21,7 @@
 namespace xray::render::r5
 {
 struct R5RenderGraphLayoutPlan;
+struct R5RenderGraphResourcePlan;
 struct R5RenderGraphVulkanLayoutGeneration;
 class R5RenderGraphVulkanLayoutOwner;
 
@@ -202,6 +203,9 @@ public:
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
     bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& plan,
+        std::string& diagnostics) noexcept;
+    bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& layout,
+        const R5RenderGraphResourcePlan& resources,
         std::string& diagnostics) noexcept;
     bool publish_render_graph_layout_at_frame_boundary(
         std::string& diagnostics) noexcept;

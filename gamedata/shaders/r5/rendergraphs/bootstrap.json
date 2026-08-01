@@ -1,6 +1,7 @@
 {
   "name": "bootstrap",
   "nodeFiles": [
+    "r5/rendergraphs/nodes/bootstrap_scene.json",
     "r5/rendergraphs/nodes/bootstrap_frame.json"
   ],
   "outputs": {

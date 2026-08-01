@@ -11,6 +11,16 @@
       "entry": "ps_main"
     }
   },
+  "inputs": {
+    "scene": {
+      "source": "bootstrap_scene.color",
+      "type": "image2d<scene_color>",
+      "binding": {
+        "class": "sampled_image",
+        "visibility": ["fragment"]
+      }
+    }
+  },
   "outputs": {
     "frame": {
       "type": "image2d<present_color>",

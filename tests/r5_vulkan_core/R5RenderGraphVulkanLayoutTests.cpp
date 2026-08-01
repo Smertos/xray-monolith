@@ -34,6 +34,15 @@ struct UpdateCall
     std::uint32_t binding = 0;
     std::uint32_t array_element = 0;
     VkDescriptorType type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+    VkImageView image_view = VK_NULL_HANDLE;
+    VkImageLayout image_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+};
+
+struct ImageCall
+{
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkExtent3D extent = {};
+    VkImageUsageFlags usage = 0;
 };
 
 struct FakeVulkan
@@ -41,14 +50,19 @@ struct FakeVulkan
     std::uintptr_t next_handle = 1;
     bool fail_pipeline = false;
     bool fail_allocation = false;
+    bool fail_image_view = false;
     std::vector<SetCall> set_calls;
     std::vector<PoolCall> pool_calls;
     std::vector<std::vector<VkDescriptorSetLayout>> allocation_calls;
     std::vector<std::vector<UpdateCall>> update_calls;
     std::vector<std::uint32_t> pipeline_set_counts;
+    std::vector<ImageCall> image_calls;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
     std::vector<VkDescriptorPool> destroyed_pools;
+    std::vector<VkImage> destroyed_images;
+    std::vector<VkDeviceMemory> freed_memories;
+    std::vector<VkImageView> destroyed_views;
 } Fake;
 
 template <typename Handle>
@@ -137,10 +151,76 @@ VKAPI_ATTR void VKAPI_CALL UpdateDescriptorSets(VkDevice, std::uint32_t write_co
     call.reserve(write_count);
     for (std::uint32_t index = 0; index < write_count; ++index)
     {
-        call.push_back({writes[index].dstSet, writes[index].dstBinding,
-            writes[index].dstArrayElement, writes[index].descriptorType});
+        UpdateCall update;
+        update.destination = writes[index].dstSet;
+        update.binding = writes[index].dstBinding;
+        update.array_element = writes[index].dstArrayElement;
+        update.type = writes[index].descriptorType;
+        if (writes[index].pImageInfo)
+        {
+            update.image_view = writes[index].pImageInfo->imageView;
+            update.image_layout = writes[index].pImageInfo->imageLayout;
+        }
+        call.push_back(update);
     }
     Fake.update_calls.push_back(std::move(call));
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice,
+    const VkImageCreateInfo* info, const VkAllocationCallbacks*,
+    VkImage* result)
+{
+    Fake.image_calls.push_back({info->format, info->extent, info->usage});
+    *result = MakeHandle<VkImage>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyImage(
+    VkDevice, VkImage image, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_images.push_back(image);
+}
+
+VKAPI_ATTR void VKAPI_CALL GetImageMemoryRequirements(
+    VkDevice, VkImage, VkMemoryRequirements* requirements)
+{
+    *requirements = {.size = 4096, .alignment = 256, .memoryTypeBits = 1};
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL AllocateMemory(VkDevice,
+    const VkMemoryAllocateInfo*, const VkAllocationCallbacks*,
+    VkDeviceMemory* result)
+{
+    *result = MakeHandle<VkDeviceMemory>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL FreeMemory(
+    VkDevice, VkDeviceMemory memory, const VkAllocationCallbacks*)
+{
+    Fake.freed_memories.push_back(memory);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL BindImageMemory(
+    VkDevice, VkImage, VkDeviceMemory, VkDeviceSize)
+{
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateImageView(VkDevice,
+    const VkImageViewCreateInfo*, const VkAllocationCallbacks*,
+    VkImageView* result)
+{
+    if (Fake.fail_image_view)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    *result = MakeHandle<VkImageView>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyImageView(
+    VkDevice, VkImageView view, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_views.push_back(view);
 }
 
 [[noreturn]] void Fail(const std::string& message)
@@ -194,12 +274,42 @@ R5RenderGraphLayoutPlan Plan()
     return plan;
 }
 
+R5RenderGraphResourcePlan ImagePlan()
+{
+    R5RenderGraphResourcePlan plan;
+    R5RenderGraphImageResourcePlan image;
+    image.source = "graph.gbuffer.color";
+    image.type = "image2d<scene_color>";
+    image.format = R5RenderGraphImageFormat::Rgba16Float;
+    image.lifetime = R5RenderGraphImageLifetime::Transient;
+    image.usage = R5RenderGraphImageColorAttachment |
+        R5RenderGraphImageStorage;
+    plan.images.push_back(std::move(image));
+    plan.image_descriptors.push_back({"gbuffer_opaque",
+        "graph.gbuffer.color", 2, R5SpirvDescriptorKind::StorageImage});
+    return plan;
+}
+
 R5RenderGraphVulkanLayoutOwner Owner()
 {
-    R5RenderGraphVulkanLayoutApi api = {CreateDescriptorSetLayout,
-        DestroyDescriptorSetLayout, CreatePipelineLayout, DestroyPipelineLayout,
-        CreateDescriptorPool, DestroyDescriptorPool, AllocateDescriptorSets,
-        UpdateDescriptorSets};
+    R5RenderGraphVulkanLayoutApi api = {
+        .create_descriptor_set_layout = CreateDescriptorSetLayout,
+        .destroy_descriptor_set_layout = DestroyDescriptorSetLayout,
+        .create_pipeline_layout = CreatePipelineLayout,
+        .destroy_pipeline_layout = DestroyPipelineLayout,
+        .create_descriptor_pool = CreateDescriptorPool,
+        .destroy_descriptor_pool = DestroyDescriptorPool,
+        .allocate_descriptor_sets = AllocateDescriptorSets,
+        .update_descriptor_sets = UpdateDescriptorSets,
+        .create_image = CreateImage,
+        .destroy_image = DestroyImage,
+        .get_image_memory_requirements = GetImageMemoryRequirements,
+        .allocate_memory = AllocateMemory,
+        .free_memory = FreeMemory,
+        .bind_image_memory = BindImageMemory,
+        .create_image_view = CreateImageView,
+        .destroy_image_view = DestroyImageView,
+    };
     R5RenderGraphVulkanDescriptorLimits limits;
     limits.samplers = 64;
     limits.sampled_images = 100;
@@ -209,8 +319,13 @@ R5RenderGraphVulkanLayoutOwner Owner()
     limits.per_stage_resources = 1'000;
     limits.update_after_bind_descriptors = 1'000;
     limits.max_push_constants_size = 128;
-    return R5RenderGraphVulkanLayoutOwner(
-        MakeHandle<VkDevice>(), api, limits);
+    VkPhysicalDeviceMemoryProperties memory = {};
+    memory.memoryTypeCount = 1;
+    memory.memoryTypes[0].propertyFlags =
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    return R5RenderGraphVulkanLayoutOwner(MakeHandle<VkDevice>(), api,
+        limits, {}, R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight,
+        memory);
 }
 
 void RuntimeArraysAreResolvedAndMaterialized()
@@ -321,6 +436,75 @@ void DescriptorWritesValidateBeforeCommit()
     writes[0].buffer = {MakeHandle<VkBuffer>(), 0, 64};
     Require(!owner.write_active_unused(writes, diagnostics),
         "active write bypassed a binding without update-unused-while-pending support");
+}
+
+void GraphImagesMaterializeAndRetireWithTheirGeneration()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    const VkExtent2D extent = {1280, 720};
+    Require(owner.stage(Plan(), ImagePlan(), extent, diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+    Require(pending && pending->images.size() == 1 &&
+            pending->images[0].images.size() == 2 &&
+            pending->images[0].views.size() == 2,
+        "transient graph image was not materialized per frame in flight");
+    Require(Fake.image_calls.size() == 2 &&
+            Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&
+            Fake.image_calls[0].extent.width == extent.width &&
+            Fake.image_calls[0].extent.height == extent.height &&
+            (Fake.image_calls[0].usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0 &&
+            (Fake.image_calls[0].usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0,
+        "graph image Vulkan format, extent, or usage changed");
+    Require(Fake.update_calls.size() == 1 &&
+            Fake.update_calls[0].size() == 2 &&
+            Fake.update_calls[0][0].destination ==
+                pending->nodes[0].frame_descriptors[0] &&
+            Fake.update_calls[0][1].destination ==
+                pending->nodes[0].frame_descriptors[1] &&
+            Fake.update_calls[0][0].image_view == pending->images[0].views[0] &&
+            Fake.update_calls[0][1].image_view == pending->images[0].views[1] &&
+            Fake.update_calls[0][0].image_layout == VK_IMAGE_LAYOUT_GENERAL,
+        "graph image descriptors did not target matching per-frame views");
+
+    Require(owner.publish_at_frame_boundary(),
+        "graph image generation did not publish");
+    Require(owner.notify_frame_submitted(0, diagnostics) &&
+            owner.notify_frame_submitted(1, diagnostics), diagnostics);
+    const VkExtent2D resized_extent = {1920, 1080};
+    Require(owner.stage(Plan(), ImagePlan(), resized_extent, diagnostics) &&
+            owner.publish_at_frame_boundary(), diagnostics);
+    Require(Fake.image_calls.size() == 4 &&
+            Fake.image_calls[2].extent.width == resized_extent.width &&
+            Fake.image_calls[2].extent.height == resized_extent.height,
+        "restaged graph images did not adopt the resized frame extent");
+    Require(Fake.destroyed_images.empty() && Fake.destroyed_views.empty() &&
+            Fake.freed_memories.empty(),
+        "replaced graph images retired before frame fences completed");
+    Require(owner.notify_frame_fence_completed(0, diagnostics) &&
+            owner.notify_frame_fence_completed(1, diagnostics), diagnostics);
+    Require(Fake.destroyed_images.size() == 2 &&
+            Fake.destroyed_views.size() == 2 &&
+            Fake.freed_memories.size() == 2,
+        "graph images did not retire with their descriptor generation");
+}
+
+void FailedGraphImageStagePreservesPreviousCandidate()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), ImagePlan(), {640, 480}, diagnostics), diagnostics);
+    const VkImage retained = owner.pending()->images[0].images[0];
+    Fake.fail_image_view = true;
+    Require(!owner.stage(Plan(), ImagePlan(), {800, 600}, diagnostics),
+        "injected graph image-view failure was accepted");
+    Require(owner.pending() && owner.pending()->images[0].images[0] == retained,
+        "failed graph image transaction replaced the previous candidate");
+    Require(Fake.destroyed_images.size() == 1 &&
+            Fake.freed_memories.size() == 1 && Fake.destroyed_views.empty(),
+        "failed graph image transaction did not roll back partial ownership");
 }
 
 void VulkanPropertiesMapToLayoutLimits()
@@ -487,6 +671,8 @@ int main()
 {
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
+    GraphImagesMaterializeAndRetireWithTheirGeneration();
+    FailedGraphImageStagePreservesPreviousCandidate();
     VulkanPropertiesMapToLayoutLimits();
     DescriptorlessGraphStillCreatesAValidPool();
     PublicationAndRetirementRespectGpuSafety();
