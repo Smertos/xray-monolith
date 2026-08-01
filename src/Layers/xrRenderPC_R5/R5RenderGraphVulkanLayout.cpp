@@ -159,7 +159,7 @@ R5RenderGraphVulkanLayoutOwner::R5RenderGraphVulkanLayoutOwner(VkDevice device,
     R5RenderGraphVulkanLayoutApi api, R5RenderGraphVulkanDescriptorLimits limits,
     R5RenderGraphBindlessCapacities capacities, std::uint32_t frames_in_flight)
     : device_(device), api_(api), limits_(limits), capacities_(capacities),
-      frames_in_flight_(frames_in_flight)
+      frames_in_flight_(frames_in_flight), frame_submission_serials_(frames_in_flight)
 {
 }
 
@@ -168,7 +168,7 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
     destroy(pending_);
     destroy(active_);
     for (auto& generation : retired_)
-        destroy(generation);
+        destroy(generation.generation);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::stage(
@@ -187,25 +187,117 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
 
 bool R5RenderGraphVulkanLayoutOwner::publish_at_frame_boundary()
 {
-    if (pending_.shared_sets[0] == VK_NULL_HANDLE)
+    if (pending_.shared_sets[0] == VK_NULL_HANDLE ||
+        next_generation_ == std::numeric_limits<std::uint64_t>::max())
         return false;
+    if (active_.shared_sets[0] != VK_NULL_HANDLE)
+        retired_.reserve(retired_.size() + 1);
     pending_.generation = next_generation_++;
     if (active_.shared_sets[0] != VK_NULL_HANDLE)
-        retired_.push_back(std::move(active_));
+        retired_.push_back({last_submission_serial_, std::move(active_)});
     active_ = std::move(pending_);
     pending_ = {};
+    collect_completed();
     return true;
 }
 
-void R5RenderGraphVulkanLayoutOwner::retire_through(std::uint64_t completed_generation)
+bool R5RenderGraphVulkanLayoutOwner::notify_frame_submitted(
+    std::uint32_t frame_index, std::string& diagnostics)
 {
-    auto keep = std::remove_if(retired_.begin(), retired_.end(), [&](auto& generation) {
-        if (generation.generation > completed_generation)
-            return false;
-        destroy(generation);
-        return true;
-    });
-    retired_.erase(keep, retired_.end());
+    diagnostics.clear();
+    if (frame_index >= frame_submission_serials_.size() ||
+        active_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        diagnostics = "Frame submission has an invalid frame index or no active graph";
+        return false;
+    }
+    if (frame_submission_serials_[frame_index] != 0)
+    {
+        diagnostics = "Frame slot was submitted again before its fence completed";
+        return false;
+    }
+    if (last_submission_serial_ == std::numeric_limits<std::uint64_t>::max())
+    {
+        diagnostics = "Render-graph submission serial overflowed";
+        return false;
+    }
+    frame_submission_serials_[frame_index] = ++last_submission_serial_;
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::notify_frame_fence_completed(
+    std::uint32_t frame_index, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (frame_index >= frame_submission_serials_.size())
+    {
+        diagnostics = "Frame-fence completion has an invalid frame index";
+        return false;
+    }
+    completed_submission_serial_ =
+        std::max(completed_submission_serial_, frame_submission_serials_[frame_index]);
+    frame_submission_serials_[frame_index] = 0;
+    collect_completed();
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::allocate_material_slot(std::uint32_t binding,
+    R5SpirvDescriptorKind kind, R5RenderGraphBindlessSlot& slot,
+    std::string& diagnostics)
+{
+    diagnostics.clear();
+    slot = {};
+    if (active_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        diagnostics = "No active render-graph generation can allocate a material slot";
+        return false;
+    }
+    const auto table = std::ranges::find_if(active_.bindless_tables,
+        [&](const auto& candidate) {
+            return candidate.binding == binding && candidate.kind == kind;
+        });
+    if (table == active_.bindless_tables.end())
+    {
+        diagnostics = "Material slot binding is not a runtime array in shared set 1";
+        return false;
+    }
+    const auto available = std::ranges::find(table->states, std::uint8_t{0});
+    if (available == table->states.end())
+    {
+        diagnostics = "Bindless material descriptor array is full";
+        return false;
+    }
+    const std::uint32_t index = static_cast<std::uint32_t>(
+        std::distance(table->states.begin(), available));
+    *available = 1;
+    table->retire_after[index] = 0;
+    slot = {active_.generation, binding, index, kind};
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::release_material_slot(
+    const R5RenderGraphBindlessSlot& slot, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (!slot || slot.generation != active_.generation)
+    {
+        diagnostics = "Bindless material slot belongs to a stale graph generation";
+        return false;
+    }
+    const auto table = std::ranges::find_if(active_.bindless_tables,
+        [&](const auto& candidate) {
+            return candidate.binding == slot.binding && candidate.kind == slot.kind;
+        });
+    if (table == active_.bindless_tables.end() || slot.array_element >= table->states.size() ||
+        table->states[slot.array_element] != 1)
+    {
+        diagnostics = "Bindless material slot is invalid or was already released";
+        return false;
+    }
+    table->states[slot.array_element] = 2;
+    table->retire_after[slot.array_element] = last_submission_serial_;
+    collect_completed();
+    return true;
 }
 
 bool R5RenderGraphVulkanLayoutOwner::write_pending(
@@ -238,6 +330,16 @@ const R5RenderGraphVulkanLayoutGeneration* R5RenderGraphVulkanLayoutOwner::activ
 const R5RenderGraphVulkanLayoutGeneration* R5RenderGraphVulkanLayoutOwner::pending() const noexcept
 {
     return pending_.shared_sets[0] == VK_NULL_HANDLE ? nullptr : &pending_;
+}
+
+std::uint64_t R5RenderGraphVulkanLayoutOwner::last_submission_serial() const noexcept
+{
+    return last_submission_serial_;
+}
+
+std::uint64_t R5RenderGraphVulkanLayoutOwner::completed_submission_serial() const noexcept
+{
+    return completed_submission_serial_;
 }
 
 bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& plan,
@@ -295,6 +397,17 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(const R5RenderGraphLayoutPlan& 
             }
             binding.descriptor_count = resolved;
         }
+    }
+    for (const auto& binding : generation.resolved_plan.shared_sets[1].bindings)
+    {
+        if ((binding.flags & R5RenderGraphDescriptorPartiallyBound) == 0)
+            continue;
+        R5RenderGraphVulkanBindlessTable table;
+        table.binding = binding.binding;
+        table.kind = binding.kind;
+        table.states.resize(binding.descriptor_count);
+        table.retire_after.resize(binding.descriptor_count);
+        generation.bindless_tables.push_back(std::move(table));
     }
 
     const auto create_set = [&](const R5RenderGraphDescriptorSetLayout& set,
@@ -536,7 +649,9 @@ bool R5RenderGraphVulkanLayoutOwner::write(
 {
     diagnostics.clear();
     std::vector<VkWriteDescriptorSet> updates;
+    std::vector<std::pair<R5RenderGraphVulkanBindlessTable*, std::uint32_t>> pending_claims;
     updates.reserve(writes.size());
+    pending_claims.reserve(writes.size());
     for (const auto& write : writes)
     {
         const R5RenderGraphDescriptorSetLayout* layout = nullptr;
@@ -596,6 +711,36 @@ bool R5RenderGraphVulkanLayoutOwner::write(
         {
             diagnostics = "Active descriptor writes require update-unused-while-pending layout support";
             return false;
+        }
+        if (require_unused)
+        {
+            const auto table = std::ranges::find_if(generation.bindless_tables,
+                [&](const auto& candidate) {
+                    return candidate.binding == write.binding && candidate.kind == write.kind;
+                });
+            if (write.descriptor_set != 1 || table == generation.bindless_tables.end() ||
+                write.array_element >= table->states.size() ||
+                table->states[write.array_element] != 1)
+            {
+                diagnostics = "Active descriptor write does not target an allocated material slot";
+                return false;
+            }
+        }
+        else if (write.descriptor_set == 1)
+        {
+            const auto table = std::ranges::find_if(generation.bindless_tables,
+                [&](const auto& candidate) {
+                    return candidate.binding == write.binding && candidate.kind == write.kind;
+                });
+            if (table != generation.bindless_tables.end())
+            {
+                if (table->states[write.array_element] == 2)
+                {
+                    diagnostics = "Pending descriptor write targets a slot awaiting retirement";
+                    return false;
+                }
+                pending_claims.emplace_back(&*table, write.array_element);
+            }
         }
         const bool image_valid =
             (write.kind == R5SpirvDescriptorKind::Sampler &&
@@ -672,6 +817,8 @@ bool R5RenderGraphVulkanLayoutOwner::write(
                 {update.dstSet, update.dstBinding, update.dstArrayElement});
         }
     }
+    for (const auto& [table, index] : pending_claims)
+        table->states[index] = 1;
     return true;
 }
 
@@ -693,5 +840,36 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
             api_.destroy_descriptor_set_layout(device_, set, nullptr);
     }
     generation = {};
+}
+
+void R5RenderGraphVulkanLayoutOwner::collect_completed() noexcept
+{
+    for (auto& table : active_.bindless_tables)
+    {
+        for (std::size_t index = 0; index < table.states.size(); ++index)
+        {
+            if (table.states[index] != 2 ||
+                table.retire_after[index] > completed_submission_serial_)
+            {
+                continue;
+            }
+            table.states[index] = 0;
+            table.retire_after[index] = 0;
+            const auto keep = std::remove_if(active_.written_descriptors.begin(),
+                active_.written_descriptors.end(), [&](const auto& written) {
+                    return written.descriptor_set == active_.material_descriptors &&
+                        written.binding == table.binding &&
+                        written.array_element == index;
+                });
+            active_.written_descriptors.erase(keep, active_.written_descriptors.end());
+        }
+    }
+    const auto keep = std::remove_if(retired_.begin(), retired_.end(), [&](auto& retired) {
+        if (retired.retire_after > completed_submission_serial_)
+            return false;
+        destroy(retired.generation);
+        return true;
+    });
+    retired_.erase(keep, retired_.end());
 }
 } // namespace xray::render::r5

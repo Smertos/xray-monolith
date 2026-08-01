@@ -290,11 +290,14 @@ void DescriptorWritesValidateBeforeCommit()
         "invalid descriptor batch partially updated Vulkan state");
 
     Require(owner.publish_at_frame_boundary(), "staged descriptor generation did not publish");
+    R5RenderGraphBindlessSlot slot;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, slot, diagnostics), diagnostics);
     writes.resize(1);
     writes[0].descriptor_set = 1;
     writes[0].frame_index = 0;
     writes[0].binding = 3;
-    writes[0].array_element = 8;
+    writes[0].array_element = slot.array_element;
     writes[0].kind = R5SpirvDescriptorKind::SampledImage;
     writes[0].image = {VK_NULL_HANDLE, MakeHandle<VkImageView>(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -369,16 +372,82 @@ void PublicationAndRetirementRespectGpuSafety()
     std::string diagnostics;
     Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
     Require(owner.active()->generation == 1, "first publication has the wrong generation");
+    Require(owner.notify_frame_submitted(0, diagnostics), diagnostics);
+    Require(owner.notify_frame_submitted(1, diagnostics), diagnostics);
+    Require(owner.last_submission_serial() == 2,
+        "two frame submissions did not receive ordered serials");
+    Require(!owner.notify_frame_submitted(0, diagnostics),
+        "frame slot was resubmitted before its fence completed");
     Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
     Require(owner.active()->generation == 2, "second publication has the wrong generation");
     Require(Fake.destroyed_sets.empty() && Fake.destroyed_pipelines.empty() &&
             Fake.destroyed_pools.empty(),
         "replaced Vulkan layouts were destroyed before a GPU-safe retirement point");
-    owner.retire_through(1);
+    Require(owner.notify_frame_fence_completed(0, diagnostics), diagnostics);
+    Require(owner.completed_submission_serial() == 1,
+        "first frame fence did not advance the completed serial");
+    Require(Fake.destroyed_pools.empty(),
+        "one of two frame fences retired a generation still used by the other frame");
+    Require(owner.notify_frame_fence_completed(1, diagnostics), diagnostics);
+    Require(owner.completed_submission_serial() == 2,
+        "second frame fence did not complete the retired generation serial");
     Require(Fake.destroyed_sets.size() == 3 && Fake.destroyed_pipelines.size() == 1,
         "GPU-safe retired generation was not fully destroyed");
     Require(Fake.destroyed_pools.size() == 1,
         "GPU-safe retired descriptor pool was not destroyed");
+}
+
+void BindlessSlotsWaitForBothFrameFences()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+
+    R5RenderGraphBindlessSlot first;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, first, diagnostics), diagnostics);
+    Require(first.array_element == 0, "first bindless allocation did not use slot zero");
+    R5RenderGraphVulkanDescriptorWrite write;
+    write.descriptor_set = 1;
+    write.binding = 3;
+    write.array_element = first.array_element;
+    write.kind = R5SpirvDescriptorKind::SampledImage;
+    write.image = {VK_NULL_HANDLE, MakeHandle<VkImageView>(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    Require(owner.write_active_unused(std::span{&write, 1}, diagnostics), diagnostics);
+
+    Require(owner.notify_frame_submitted(0, diagnostics), diagnostics);
+    Require(owner.notify_frame_submitted(1, diagnostics), diagnostics);
+    Require(owner.release_material_slot(first, diagnostics), diagnostics);
+    Require(!owner.release_material_slot(first, diagnostics),
+        "bindless slot was released twice");
+
+    R5RenderGraphBindlessSlot second;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, second, diagnostics), diagnostics);
+    Require(second.array_element == 1,
+        "retired bindless slot was reused while two frames could reference it");
+    Require(owner.notify_frame_fence_completed(0, diagnostics), diagnostics);
+    R5RenderGraphBindlessSlot third;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, third, diagnostics), diagnostics);
+    Require(third.array_element == 2,
+        "retired bindless slot was reused after only one frame fence completed");
+    Require(owner.notify_frame_fence_completed(1, diagnostics), diagnostics);
+    R5RenderGraphBindlessSlot reclaimed;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, reclaimed, diagnostics), diagnostics);
+    Require(reclaimed.array_element == first.array_element,
+        "bindless slot was not reclaimed after both frame fences completed");
+    write.array_element = reclaimed.array_element;
+    write.image.imageView = MakeHandle<VkImageView>();
+    Require(owner.write_active_unused(std::span{&write, 1}, diagnostics),
+        "reclaimed slot retained its old descriptor occupancy");
+
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+    Require(!owner.release_material_slot(reclaimed, diagnostics),
+        "slot handle from a replaced graph generation was accepted");
 }
 
 void FailedAllocationRollsBackCandidatePool()
@@ -421,6 +490,7 @@ int main()
     VulkanPropertiesMapToLayoutLimits();
     DescriptorlessGraphStillCreatesAValidPool();
     PublicationAndRetirementRespectGpuSafety();
+    BindlessSlotsWaitForBothFrameFences();
     FailedAllocationRollsBackCandidatePool();
     FailedStagePreservesPendingGeneration();
     return EXIT_SUCCESS;

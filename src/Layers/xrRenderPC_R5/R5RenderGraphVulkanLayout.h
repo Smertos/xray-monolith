@@ -64,6 +64,14 @@ struct R5RenderGraphVulkanWrittenDescriptor
     std::uint32_t array_element = 0;
 };
 
+struct R5RenderGraphVulkanBindlessTable
+{
+    std::uint32_t binding = 0;
+    R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
+    std::vector<std::uint8_t> states;
+    std::vector<std::uint64_t> retire_after;
+};
+
 struct R5RenderGraphVulkanLayoutGeneration
 {
     std::uint64_t generation = 0;
@@ -74,6 +82,17 @@ struct R5RenderGraphVulkanLayoutGeneration
     VkDescriptorSet material_descriptors = VK_NULL_HANDLE;
     std::vector<R5RenderGraphVulkanNodeLayouts> nodes;
     std::vector<R5RenderGraphVulkanWrittenDescriptor> written_descriptors;
+    std::vector<R5RenderGraphVulkanBindlessTable> bindless_tables;
+};
+
+struct R5RenderGraphBindlessSlot
+{
+    std::uint64_t generation = 0;
+    std::uint32_t binding = 0;
+    std::uint32_t array_element = 0;
+    R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::Sampler;
+
+    explicit operator bool() const noexcept { return generation != 0; }
 };
 
 struct R5RenderGraphVulkanDescriptorWrite
@@ -104,7 +123,12 @@ public:
 
     bool stage(const R5RenderGraphLayoutPlan& plan, std::string& diagnostics);
     bool publish_at_frame_boundary();
-    void retire_through(std::uint64_t completed_generation);
+    bool notify_frame_submitted(std::uint32_t frame_index, std::string& diagnostics);
+    bool notify_frame_fence_completed(std::uint32_t frame_index, std::string& diagnostics);
+    bool allocate_material_slot(std::uint32_t binding, R5SpirvDescriptorKind kind,
+        R5RenderGraphBindlessSlot& slot, std::string& diagnostics);
+    bool release_material_slot(const R5RenderGraphBindlessSlot& slot,
+        std::string& diagnostics);
     bool write_pending(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);
     bool write_active_unused(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
@@ -112,6 +136,8 @@ public:
 
     const R5RenderGraphVulkanLayoutGeneration* active() const noexcept;
     const R5RenderGraphVulkanLayoutGeneration* pending() const noexcept;
+    std::uint64_t last_submission_serial() const noexcept;
+    std::uint64_t completed_submission_serial() const noexcept;
 
 private:
     bool materialize(const R5RenderGraphLayoutPlan& plan,
@@ -120,6 +146,13 @@ private:
         std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         bool require_unused, std::string& diagnostics);
     void destroy(R5RenderGraphVulkanLayoutGeneration& generation) noexcept;
+    void collect_completed() noexcept;
+
+    struct RetiredGeneration
+    {
+        std::uint64_t retire_after = 0;
+        R5RenderGraphVulkanLayoutGeneration generation;
+    };
 
     VkDevice device_ = VK_NULL_HANDLE;
     R5RenderGraphVulkanLayoutApi api_;
@@ -127,8 +160,11 @@ private:
     R5RenderGraphBindlessCapacities capacities_;
     std::uint32_t frames_in_flight_ = DefaultFramesInFlight;
     std::uint64_t next_generation_ = 1;
+    std::uint64_t last_submission_serial_ = 0;
+    std::uint64_t completed_submission_serial_ = 0;
+    std::vector<std::uint64_t> frame_submission_serials_;
     R5RenderGraphVulkanLayoutGeneration active_;
     R5RenderGraphVulkanLayoutGeneration pending_;
-    std::vector<R5RenderGraphVulkanLayoutGeneration> retired_;
+    std::vector<RetiredGeneration> retired_;
 };
 } // namespace xray::render::r5
