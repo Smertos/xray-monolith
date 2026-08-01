@@ -216,7 +216,7 @@ void CUIStaticItem::Render()
 {
 	VERIFY(g_bRendering);
 	UIRender->SetShader(*hShader);
-	UIRender->StartPrimitive(8, IUIRender::ptTriList, UI().m_currentPointType);
+	UIRender->StartPrimitive(18, IUIRender::ptTriList, UI().m_currentPointType);
 	RenderInternal(vPos);
 	UIRender->FlushPrimitive();
 }
