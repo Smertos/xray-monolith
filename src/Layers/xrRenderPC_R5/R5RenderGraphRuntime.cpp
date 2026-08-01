@@ -1,5 +1,6 @@
 #include "R5RenderGraphRuntime.h"
 
+#include <limits>
 #include <utility>
 
 namespace xray::render::r5
@@ -79,7 +80,9 @@ bool R5RenderGraphRuntime::read_document(std::string_view path,
     return true;
 }
 
-bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string& diagnostics)
+bool R5RenderGraphRuntime::stage_reload(std::string_view root_path,
+    std::string& diagnostics, R5RenderGraphLayoutStageCallback stage_layout,
+    void* stage_context)
 {
     diagnostics.clear();
     if (root_path.empty())
@@ -158,14 +161,57 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path, std::string&
         candidate->layout_plan = std::move(layout_plan);
     }
 
+    if (stage_layout)
+    {
+        if (!candidate->layout_plan)
+        {
+            diagnostics =
+                "Render-graph candidate has no shader layout plan to stage";
+            return false;
+        }
+        if (!stage_layout(stage_context, *candidate->layout_plan, diagnostics))
+        {
+            if (diagnostics.empty())
+                diagnostics = "Render-graph backend rejected the candidate layout";
+            return false;
+        }
+    }
+
     pending_ = std::move(candidate);
     return true;
 }
 
 bool R5RenderGraphRuntime::publish_pending_at_frame_boundary() noexcept
 {
-    if (!pending_)
+    if (!pending_ ||
+        next_generation_ == std::numeric_limits<std::uint64_t>::max())
         return false;
+    pending_->generation = next_generation_++;
+    active_ = std::move(pending_);
+    return true;
+}
+
+bool R5RenderGraphRuntime::publish_pending_at_frame_boundary(
+    std::string& diagnostics,
+    R5RenderGraphBackendPublishCallback publish_backend,
+    void* publish_context)
+{
+    diagnostics.clear();
+    if (!pending_ ||
+        next_generation_ == std::numeric_limits<std::uint64_t>::max())
+    {
+        diagnostics = !pending_ ?
+            "No pending render graph can be published" :
+            "Render-graph generation counter overflowed";
+        return false;
+    }
+    if (publish_backend &&
+        !publish_backend(publish_context, diagnostics))
+    {
+        if (diagnostics.empty())
+            diagnostics = "Render-graph backend rejected publication";
+        return false;
+    }
     pending_->generation = next_generation_++;
     active_ = std::move(pending_);
     return true;

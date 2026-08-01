@@ -1,0 +1,12 @@
+{
+  "name": "bootstrap",
+  "nodeFiles": [
+    "r5/rendergraphs/nodes/bootstrap_frame.json"
+  ],
+  "outputs": {
+    "frame": {
+      "source": "bootstrap_frame.frame",
+      "type": "image2d<present_color>"
+    }
+  }
+}

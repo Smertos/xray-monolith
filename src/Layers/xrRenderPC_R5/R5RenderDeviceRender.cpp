@@ -4,6 +4,9 @@
 #include "R5RenderFactory.h"
 #include "R5RenderInterface.h"
 #include "R5LightingShaderCorpus.h"
+#include "R5RenderGraphRuntime.h"
+#include "R5RenderGraphShaderCompiler.h"
+#include "R5RenderGraphVfs.h"
 #include "R5ShaderRuntime.h"
 #include "R5RenderTarget.h"
 #include "R5UIRender.h"
@@ -16,9 +19,11 @@
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
 
+#include <exception>
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -28,6 +33,24 @@ using xray::render::r5::FrameWindowState;
 using xray::render::r5::PixelExtent;
 using xray::render::r5::Status;
 using xray::render::r5::VulkanCore;
+
+constexpr std::string_view BootstrapRenderGraph =
+    "r5/rendergraphs/bootstrap.json";
+
+bool stage_render_graph_layout(void* context,
+    const xray::render::r5::R5RenderGraphLayoutPlan& plan,
+    std::string& diagnostics)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core && core->stage_render_graph_layout(plan, diagnostics);
+}
+
+bool publish_render_graph_layout(void* context, std::string& diagnostics)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core &&
+        core->publish_render_graph_layout_at_frame_boundary(diagnostics);
+}
 
 class R5DebugRender final : public IDebugRender
 {
@@ -88,6 +111,8 @@ struct R5RenderDeviceRender::Impl
 {
     explicit Impl(R5RenderDeviceRender& owner, xray::platform::PlatformRuntime& runtime)
         : platform(runtime), surface_provider(xray::platform::create_sdl_r5_vulkan_surface_provider(runtime)),
+          graph_shader_compiler(
+              xray::render::r5::read_r5_render_graph_vfs, nullptr),
           target(owner)
     {
         if (surface_provider)
@@ -255,6 +280,7 @@ struct R5RenderDeviceRender::Impl
         destroy_interface();
         destroy_ui_renderer();
         ui_state.set_extent({});
+        graph_runtime.reset();
         if (core)
             core->shutdown();
     }
@@ -301,6 +327,45 @@ struct R5RenderDeviceRender::Impl
             compiled, results.size() - compiled);
     }
 
+    void load_bootstrap_render_graph()
+    {
+        graph_runtime =
+            std::make_unique<xray::render::r5::R5RenderGraphRuntime>(
+                xray::render::r5::read_r5_render_graph_vfs, nullptr,
+                std::vector<xray::render::r5::R5RenderGraphBuiltin>{},
+                &graph_shader_compiler);
+        std::string diagnostics;
+        try
+        {
+            if (!graph_runtime->stage_reload(BootstrapRenderGraph,
+                    diagnostics, stage_render_graph_layout, core.get()) ||
+                !graph_runtime->publish_pending_at_frame_boundary(
+                    diagnostics, publish_render_graph_layout, core.get()))
+            {
+                Msg("! R5 render graph bootstrap rejected: %s",
+                    diagnostics.empty() ? "no diagnostic" :
+                                          diagnostics.c_str());
+                return;
+            }
+        }
+        catch (const std::exception& error)
+        {
+            Msg("! R5 render graph bootstrap failed: %s", error.what());
+            return;
+        }
+        catch (...)
+        {
+            Msg("! R5 render graph bootstrap failed with an unknown exception");
+            return;
+        }
+
+        const auto* active = graph_runtime->active();
+        Msg("* R5 render graph bootstrap published: generation %llu, %zu nodes, %zu shader programs",
+            static_cast<unsigned long long>(active ? active->generation : 0),
+            active ? active->compiled.nodes.size() : 0,
+            active ? active->shader_artifacts.size() : 0);
+    }
+
     void destroy_debug_renderer() noexcept
     {
         if (::DRender == &debug_renderer)
@@ -318,6 +383,10 @@ struct R5RenderDeviceRender::Impl
     xray::platform::PlatformRuntime& platform;
     std::unique_ptr<xray::render::r5::VulkanSurfaceProvider> surface_provider;
     xray::render::r5::R5ShaderRuntime shader_runtime;
+    xray::render::r5::R5RenderGraphShaderCompiler
+        graph_shader_compiler;
+    std::unique_ptr<xray::render::r5::R5RenderGraphRuntime>
+        graph_runtime;
     std::unique_ptr<VulkanCore> core;
     R5DebugRender debug_renderer;
     R5RenderTarget target;
@@ -401,6 +470,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
         return;
 
     m_impl->run_shader_census();
+    m_impl->graph_runtime.reset();
     const Status status = m_impl->core->initialize(m_impl->window_state());
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     R_ASSERT2(!xray::render::r5::is_fatal(status),
@@ -408,6 +478,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
     if (xray::render::r5::is_fatal(status))
         return;
 
+    m_impl->load_bootstrap_render_graph();
     m_impl->publish_ui_renderer();
     m_impl->update_dimensions(width, height, half_width, half_height);
 }

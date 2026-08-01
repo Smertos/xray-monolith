@@ -14,6 +14,10 @@ namespace xray::render::r5
 {
 using R5RenderGraphReadCallback = bool (*)(void* context, std::string_view path,
                                            std::vector<std::byte>& bytes);
+using R5RenderGraphLayoutStageCallback = bool (*)(void* context,
+    const R5RenderGraphLayoutPlan& plan, std::string& diagnostics);
+using R5RenderGraphBackendPublishCallback = bool (*)(
+    void* context, std::string& diagnostics);
 
 bool r5_render_graph_vfs_path_is_safe(std::string_view path) noexcept;
 
@@ -35,8 +39,13 @@ public:
                          std::vector<R5RenderGraphBuiltin> builtins,
                          R5RenderGraphShaderCompiler* shader_compiler = nullptr);
 
-    bool stage_reload(std::string_view root_path, std::string& diagnostics);
+    bool stage_reload(std::string_view root_path, std::string& diagnostics,
+        R5RenderGraphLayoutStageCallback stage_layout = nullptr,
+        void* stage_context = nullptr);
     bool publish_pending_at_frame_boundary() noexcept;
+    bool publish_pending_at_frame_boundary(std::string& diagnostics,
+        R5RenderGraphBackendPublishCallback publish_backend,
+        void* publish_context);
 
     const R5LoadedRenderGraph* active() const noexcept;
     const R5LoadedRenderGraph* pending() const noexcept;

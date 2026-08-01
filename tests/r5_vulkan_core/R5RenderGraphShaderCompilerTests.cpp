@@ -2,6 +2,8 @@
 #include "R5RenderGraphRuntime.h"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -31,6 +33,62 @@ public:
 
     std::unordered_map<std::string, std::string> files;
     std::vector<std::string> requests;
+};
+
+struct TransactionalLayoutBackend
+{
+    static bool stage(void* context, const R5RenderGraphLayoutPlan& plan,
+        std::string& diagnostics)
+    {
+        auto& self = *static_cast<TransactionalLayoutBackend*>(context);
+        ++self.stage_calls;
+        if (!self.accept_stage)
+        {
+            diagnostics = "test backend rejected layout staging";
+            return false;
+        }
+        self.staged_nodes = plan.nodes.size();
+        return true;
+    }
+
+    static bool publish(void* context, std::string& diagnostics)
+    {
+        auto& self = *static_cast<TransactionalLayoutBackend*>(context);
+        ++self.publish_calls;
+        if (!self.accept_publish)
+        {
+            diagnostics = "test backend rejected layout publication";
+            return false;
+        }
+        return true;
+    }
+
+    bool accept_stage = true;
+    bool accept_publish = true;
+    std::size_t stage_calls = 0;
+    std::size_t publish_calls = 0;
+    std::size_t staged_nodes = 0;
+};
+
+struct FilesystemShaderVfs
+{
+    static bool read(void* context, std::string_view path,
+        std::vector<std::byte>& bytes)
+    {
+        const auto& root =
+            *static_cast<const std::filesystem::path*>(context);
+        std::ifstream input(root / std::filesystem::path(path),
+            std::ios::binary | std::ios::ate);
+        if (!input)
+            return false;
+        const std::streamsize size = input.tellg();
+        if (size < 0)
+            return false;
+        input.seekg(0);
+        bytes.resize(static_cast<std::size_t>(size));
+        return size == 0 || input.read(
+            reinterpret_cast<char*>(bytes.data()), size).good();
+    }
 };
 
 bool expect(bool condition, const char* message)
@@ -294,31 +352,97 @@ void main(uint3 id : SV_DispatchThreadID) { frame[id.xy] = float4(0, 0, 0, 1); }
 
     R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
     R5RenderGraphRuntime runtime(MemoryShaderVfs::read, &vfs, {}, &compiler);
+    TransactionalLayoutBackend backend;
     std::string diagnostics;
-    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics),
+    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics,
+                    TransactionalLayoutBackend::stage, &backend),
                 "graph reload must compile every live shader stage") ||
+        !expect(backend.stage_calls == 1U && backend.staged_nodes == 1U,
+                "graph reload must stage its complete lowered backend layout") ||
         !expect(runtime.pending() && runtime.pending()->shader_artifacts.size() == 1U &&
                     runtime.pending()->shader_artifacts[0].node_id == "compose",
                 "the pending graph must own its validated SPIR-V artifacts") ||
         !expect(runtime.pending()->layout_plan &&
                     runtime.pending()->layout_plan->nodes.size() == 1U &&
                     runtime.pending()->layout_plan->nodes[0].node_id == "compose",
-                "the pending graph must own its lowered shader layout plan") ||
-        !expect(runtime.publish_pending_at_frame_boundary(),
-                "the validated graph must publish at the explicit boundary"))
+                "the pending graph must own its lowered shader layout plan"))
     {
         std::cerr << diagnostics << '\n';
         return false;
     }
 
+    backend.accept_publish = false;
+    if (!expect(!runtime.publish_pending_at_frame_boundary(diagnostics,
+                    TransactionalLayoutBackend::publish, &backend),
+            "backend publication failure must reject the frame-boundary swap") ||
+        !expect(runtime.pending() && !runtime.active(),
+            "backend publication failure must preserve the CPU pending graph"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    backend.accept_publish = true;
+    if (!expect(runtime.publish_pending_at_frame_boundary(diagnostics,
+                    TransactionalLayoutBackend::publish, &backend),
+            "the validated graph must publish at the explicit boundary"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    if (!expect(runtime.stage_reload("graphs/game.json", diagnostics,
+                    TransactionalLayoutBackend::stage, &backend),
+                "a second valid graph must stage as a pending candidate"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const R5LoadedRenderGraph* retained_pending = runtime.pending();
+    backend.accept_stage = false;
+    if (!expect(!runtime.stage_reload("graphs/game.json", diagnostics,
+                    TransactionalLayoutBackend::stage, &backend),
+                "backend layout rejection must reject the complete graph candidate") ||
+        !expect(runtime.pending() == retained_pending,
+                "backend layout rejection must preserve the previous pending graph"))
+    {
+        return false;
+    }
+
+    backend.accept_stage = true;
     vfs.files["r5/tests/compose.hlsl"] = "invalid HLSL";
-    return expect(!runtime.stage_reload("graphs/game.json", diagnostics),
+    return expect(!runtime.stage_reload("graphs/game.json", diagnostics,
+                      TransactionalLayoutBackend::stage, &backend),
                   "a shader compile failure must reject the complete graph candidate") &&
            expect(runtime.active() && runtime.active()->generation == 1U &&
                       runtime.active()->shader_artifacts.size() == 1U,
                   "a failed shader reload must preserve the published generation") &&
-           expect(runtime.pending() == nullptr,
-                  "a failed shader reload must not expose a partial pending graph");
+           expect(runtime.pending() == retained_pending,
+                  "a failed shader reload must preserve the staged valid candidate");
+}
+
+bool production_bootstrap_assets_compile_and_lower()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphShaderCompiler compiler(
+        FilesystemShaderVfs::read, &root);
+    R5RenderGraphRuntime runtime(
+        FilesystemShaderVfs::read, &root, {}, &compiler);
+    std::string diagnostics;
+    if (!expect(runtime.stage_reload(
+            "r5/rendergraphs/bootstrap.json", diagnostics),
+            "the production bootstrap graph must compile and lower"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const R5LoadedRenderGraph* pending = runtime.pending();
+    return expect(pending && pending->compiled.nodes.size() == 1U,
+               "the production bootstrap graph must contain one live node") &&
+        expect(pending->shader_artifacts.size() == 1U &&
+                pending->shader_artifacts[0].stages.size() == 2U,
+            "the production bootstrap shader must publish both graphics stages") &&
+        expect(pending->layout_plan && pending->layout_plan->nodes.size() == 1U,
+            "the production bootstrap graph must lower one Vulkan node layout");
 }
 } // namespace
 
@@ -328,6 +452,7 @@ int main()
                         compiles_and_validates_real_graphics_stage_outputs() &&
                         rejects_drift_and_preserves_prior_artifacts() &&
                         rejects_missing_and_unsafe_stage_sources() &&
-                        compiles_as_part_of_transactional_graph_reload();
+                        compiles_as_part_of_transactional_graph_reload() &&
+                        production_bootstrap_assets_compile_and_lower();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

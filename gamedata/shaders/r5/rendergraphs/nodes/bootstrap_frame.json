@@ -1,0 +1,35 @@
+{
+  "id": "bootstrap_frame",
+  "kind": "graphics",
+  "program": {
+    "vertex": {
+      "source": "r5/rendergraphs/shaders/bootstrap_frame.hlsl",
+      "entry": "vs_main"
+    },
+    "fragment": {
+      "source": "r5/rendergraphs/shaders/bootstrap_frame.hlsl",
+      "entry": "ps_main"
+    }
+  },
+  "outputs": {
+    "frame": {
+      "type": "image2d<present_color>",
+      "extent": "swapchain",
+      "lifetime": "external",
+      "binding": {
+        "class": "color_attachment",
+        "visibility": ["fragment"],
+        "location": 0,
+        "load": "discard",
+        "store": "store"
+      }
+    }
+  },
+  "pipeline": {
+    "topology": "triangle_list",
+    "cull": "none",
+    "depthTest": "disabled",
+    "depthWrite": false,
+    "blend": false
+  }
+}

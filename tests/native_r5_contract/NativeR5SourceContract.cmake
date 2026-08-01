@@ -119,6 +119,7 @@ read_required("xrR5LinuxTracer/CMakeLists.txt" tracer_cmake)
 read_required("Layers/CMakeLists.txt" layers_cmake)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("Layers/xrRenderPC_R5/R5RenderDeviceRender.cpp" render_device_source)
 read_required("xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_platform_source)
 read_required("xrR5LinuxTracer/main.cpp" tracer_source)
 read_required("xrPlatformRuntime/PlatformRuntime.h" platform_header)
@@ -169,6 +170,15 @@ require_regex(core_source
 require_regex(core_source
     "notify_frame_submitted[ \t\r\n]*\\([ \t\r\n]*frame_index_"
     "render-graph generation tracking after queue submission")
+require_regex(render_device_source
+    "r5/rendergraphs/bootstrap\\.json"
+    "production bootstrap render-graph VFS identity")
+require_regex(render_device_source
+    "stage_reload[ \t\r\n]*\\(BootstrapRenderGraph"
+    "production render-graph transactional staging")
+require_regex(render_device_source
+    "publish_pending_at_frame_boundary[ \t\r\n]*\\("
+    "production render-graph frame-boundary publication")
 forbid_regex(r5_cmake "find_package\\([ \t\r\n]*Vulkan"
     "system Vulkan package discovery")
 forbid_regex(r5_cmake "Vulkan::Vulkan"
