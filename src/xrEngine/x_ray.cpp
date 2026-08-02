@@ -14,6 +14,7 @@
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "xr_input.h"
+#include "../xrGame/xr_level_controller.h"
 #include "XR_IOConsole.h"
 #include "x_ray.h"
 #include "std_classes.h"
@@ -377,6 +378,19 @@ void execUserScript()
 {
 	Console->Execute("default_controls");
 	Console->ExecuteScript(Console->ConfigFile);
+#ifdef STATIC_RENDERER_R5
+	const bool install_shader_reload =
+		!bindConsoleCmds.is_binded(keyname_to_dik("kF6"));
+	const bool install_graph_reload =
+		!bindConsoleCmds.is_binded(keyname_to_dik("kF8"));
+	if (install_shader_reload)
+		Console->Execute("bind_console r5_reload_shaders kF6");
+	if (install_graph_reload)
+		Console->Execute("bind_console r5_reload_render_graph kF8");
+	Msg("* R5 reload bindings: F6 shader %s, F8 graph %s",
+		install_shader_reload ? "installed" : "preserved existing binding",
+		install_graph_reload ? "installed" : "preserved existing binding");
+#endif
 	Console->Execute("dump_cvar");
 }
 

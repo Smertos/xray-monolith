@@ -78,6 +78,40 @@ public:
 	}
 };
 
+#ifdef STATIC_RENDERER_R5
+class CCC_R5ReloadShaders : public IConsole_Command
+{
+public:
+	CCC_R5ReloadShaders(LPCSTR name) : IConsole_Command(name)
+	{
+		bEmptyArgsHandled = TRUE;
+	}
+
+	void Execute(LPCSTR) override
+	{
+		Msg("* R5 shader reload command requested");
+		if (!Device.m_pRender || !Device.m_pRender->ReloadShaders())
+			Msg("! R5 shader reload command failed");
+	}
+};
+
+class CCC_R5ReloadRenderGraph : public IConsole_Command
+{
+public:
+	CCC_R5ReloadRenderGraph(LPCSTR name) : IConsole_Command(name)
+	{
+		bEmptyArgsHandled = TRUE;
+	}
+
+	void Execute(LPCSTR) override
+	{
+		Msg("* R5 render graph reload command requested");
+		if (!Device.m_pRender || !Device.m_pRender->ReloadRenderGraph())
+			Msg("! R5 render graph reload command failed");
+	}
+};
+#endif
+
 //-----------------------------------------------------------------------
 #ifdef DEBUG_MEMORY_MANAGER
 class CCC_MemStat : public IConsole_Command
@@ -994,6 +1028,10 @@ void CCC_Register()
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 	CMD1(CCC_DumpCVars, "dump_cvar");
+#ifdef STATIC_RENDERER_R5
+	CMD1(CCC_R5ReloadShaders, "r5_reload_shaders");
+	CMD1(CCC_R5ReloadRenderGraph, "r5_reload_render_graph");
+#endif
 
 #ifdef DEBUG
     CMD1(CCC_MotionsStat, "stat_motions");
