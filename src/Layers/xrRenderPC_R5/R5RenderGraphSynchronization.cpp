@@ -256,7 +256,8 @@ bool append_output_use(const R5RenderGraphNode& node,
     if (!find_state(states, source))
         return true;
     if (node.kind != R5RenderGraphNodeKind::Graphics || !output.binding ||
-        output.binding->resource_class != "color_attachment")
+        (output.binding->resource_class != "color_attachment" &&
+            output.binding->resource_class != "depth_attachment"))
     {
         diagnostics = "Graph image output '" + source +
             "' is not a graphics color attachment";
@@ -266,11 +267,22 @@ bool append_output_use(const R5RenderGraphNode& node,
     use.source = source;
     use.reads = output.binding->load_operation == "load";
     use.writes = true;
-    use.stage_mask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    use.access_mask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    const bool depth =
+        output.binding->resource_class == "depth_attachment";
+    use.stage_mask = depth ?
+        (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT) :
+        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    use.access_mask = depth ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT :
+                              VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     if (use.reads)
-        use.access_mask |= VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
-    use.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    {
+        use.access_mask |= depth ?
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT :
+            VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
+    }
+    use.layout = depth ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL :
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     return add_use(uses, std::move(use), node, diagnostics);
 }
 

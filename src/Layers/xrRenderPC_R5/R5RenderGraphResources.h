@@ -12,6 +12,7 @@ enum class R5RenderGraphImageFormat : std::uint8_t
 {
     Rgba8Unorm,
     Rgba16Float,
+    D32Float,
     ExternalPresent,
 };
 
@@ -26,6 +27,7 @@ enum R5RenderGraphImageUsage : std::uint32_t
     R5RenderGraphImageColorAttachment = 1U << 0U,
     R5RenderGraphImageSampled = 1U << 1U,
     R5RenderGraphImageStorage = 1U << 2U,
+    R5RenderGraphImageDepthAttachment = 1U << 3U,
 };
 
 enum class R5RenderGraphBufferLifetime : std::uint8_t

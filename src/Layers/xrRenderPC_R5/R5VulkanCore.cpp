@@ -12208,7 +12208,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .image = barrier.image,
                 .subresourceRange = {
-                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .aspectMask = barrier.aspect_mask,
                     .levelCount = 1,
                     .layerCount = 1,
                 },
@@ -12294,6 +12294,16 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             }
             colors.push_back(color);
         }
+        VkRenderingAttachmentInfo depth = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        if (node.depth_attachment)
+        {
+            depth.imageView = node.depth_attachment->image_view;
+            depth.imageLayout = node.depth_attachment->layout;
+            depth.loadOp = node.depth_attachment->load_operation;
+            depth.storeOp = node.depth_attachment->store_operation;
+            depth.clearValue.depthStencil = {0.f, 0};
+        }
         const VkRenderingInfo rendering = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
             .renderArea = node.render_area,
@@ -12301,6 +12311,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             .colorAttachmentCount =
                 static_cast<std::uint32_t>(colors.size()),
             .pColorAttachments = colors.data(),
+            .pDepthAttachment = node.depth_attachment ? &depth : nullptr,
         };
         vkCmdBeginRendering(command, &rendering);
         const VkViewport viewport = {

@@ -129,7 +129,8 @@ bool build_r5_render_graph_resource_plan(
             if (output.type == "image2d<scene_color>" ||
                 output.type == "image2d<gbuffer_albedo>" ||
                 output.type == "image2d<gbuffer_normal_gloss>" ||
-                output.type == "image2d<gbuffer_material>")
+                output.type == "image2d<gbuffer_material>" ||
+                output.type == "image2d<depth>")
             {
                 if (output.lifetime != "transient" ||
                     (!output.extent.empty() && output.extent != "frame" &&
@@ -141,6 +142,8 @@ bool build_r5_render_graph_resource_plan(
                 }
                 image.format = output.type == "image2d<gbuffer_albedo>" ?
                     R5RenderGraphImageFormat::Rgba8Unorm :
+                    output.type == "image2d<depth>" ?
+                    R5RenderGraphImageFormat::D32Float :
                     R5RenderGraphImageFormat::Rgba16Float;
                 image.lifetime = R5RenderGraphImageLifetime::Transient;
             }
@@ -161,14 +164,17 @@ bool build_r5_render_graph_resource_plan(
                     "' uses unsupported type '" + output.type + "'";
                 return false;
             }
-            if (!output.binding ||
-                output.binding->resource_class != "color_attachment")
+            const bool depth =
+                image.format == R5RenderGraphImageFormat::D32Float;
+            if (!output.binding || output.binding->resource_class !=
+                    (depth ? "depth_attachment" : "color_attachment"))
             {
                 diagnostics = "Graph image '" + image.source +
-                    "' must be produced as a color attachment";
+                    "' must be produced as its declared attachment class";
                 return false;
             }
-            image.usage = R5RenderGraphImageColorAttachment;
+            image.usage = depth ? R5RenderGraphImageDepthAttachment :
+                                  R5RenderGraphImageColorAttachment;
             candidate.images.push_back(std::move(image));
         }
     }

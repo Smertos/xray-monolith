@@ -937,13 +937,17 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         resource.format = planned.format == R5RenderGraphImageFormat::Rgba8Unorm ?
             VK_FORMAT_R8G8B8A8_UNORM :
             planned.format == R5RenderGraphImageFormat::Rgba16Float ?
-            VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_UNDEFINED;
+            VK_FORMAT_R16G16B16A16_SFLOAT :
+            planned.format == R5RenderGraphImageFormat::D32Float ?
+            VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
         if (planned.usage & R5RenderGraphImageColorAttachment)
             resource.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         if (planned.usage & R5RenderGraphImageSampled)
             resource.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
         if (planned.usage & R5RenderGraphImageStorage)
             resource.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (planned.usage & R5RenderGraphImageDepthAttachment)
+            resource.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
         if (resource.format == VK_FORMAT_UNDEFINED || resource.usage == 0)
         {
             diagnostics = "Graph image '" + planned.source +
@@ -1019,7 +1023,9 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                     VK_COMPONENT_SWIZZLE_IDENTITY,
                     VK_COMPONENT_SWIZZLE_IDENTITY},
                 .subresourceRange = {
-                    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+                    created.format == VK_FORMAT_D32_SFLOAT ?
+                        VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
+                    0, 1, 0, 1},
             };
             result = api_.create_image_view(
                 device_, &view_info, nullptr, &created.views[frame]);
@@ -1351,6 +1357,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
                 planned.color_attachment_formats.size()),
             .pColorAttachmentFormats =
                 planned.color_attachment_formats.data(),
+            .depthAttachmentFormat = planned.depth_attachment ?
+                planned.depth_attachment->format : VK_FORMAT_UNDEFINED,
         };
         const VkGraphicsPipelineCreateInfo pipeline_info = {
             .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,

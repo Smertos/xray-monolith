@@ -64,6 +64,28 @@ bool lower_attachments(const R5RenderGraphNode& node,
     const R5RenderGraphResourcePlan& resources,
     R5RenderGraphGraphicsNodePlan& plan, std::string& diagnostics)
 {
+    const auto load_operation = [](std::string_view value,
+                                   VkAttachmentLoadOp& result) {
+        if (value == "discard")
+            result = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        else if (value == "clear")
+            result = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        else if (value == "load")
+            result = VK_ATTACHMENT_LOAD_OP_LOAD;
+        else
+            return false;
+        return true;
+    };
+    const auto store_operation = [](std::string_view value,
+                                    VkAttachmentStoreOp& result) {
+        if (value == "store")
+            result = VK_ATTACHMENT_STORE_OP_STORE;
+        else if (value == "discard")
+            result = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        else
+            return false;
+        return true;
+    };
     for (const R5RenderGraphOutput& output : node.outputs)
     {
         const std::string source = node.id + "." + output.name;
@@ -71,6 +93,32 @@ bool lower_attachments(const R5RenderGraphNode& node,
             image_resource(resources, source);
         if (!image)
             continue;
+        if (output.binding &&
+            output.binding->resource_class == "depth_attachment")
+        {
+            if (plan.depth_attachment ||
+                image->format != R5RenderGraphImageFormat::D32Float ||
+                output.extent != "frame")
+            {
+                diagnostics = "Graphics depth output '" + source +
+                    "' has an invalid format, extent, or duplicate attachment";
+                return false;
+            }
+            R5RenderGraphDepthAttachmentPlan attachment;
+            attachment.source = source;
+            attachment.format = image->format;
+            if (!load_operation(output.binding->load_operation,
+                    attachment.load_operation) ||
+                !store_operation(output.binding->store_operation,
+                    attachment.store_operation))
+            {
+                diagnostics = "Graphics depth output '" + source +
+                    "' has an unsupported load or store operation";
+                return false;
+            }
+            plan.depth_attachment = std::move(attachment);
+            continue;
+        }
         if (!output.binding ||
             output.binding->resource_class != "color_attachment" ||
             !output.binding->location)
@@ -94,24 +142,16 @@ bool lower_attachments(const R5RenderGraphNode& node,
                 "' does not use its required full-frame extent";
             return false;
         }
-        if (output.binding->load_operation == "discard")
-            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        else if (output.binding->load_operation == "clear")
-            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        else if (output.binding->load_operation == "load")
-            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_LOAD;
-        else
+        if (!load_operation(output.binding->load_operation,
+                attachment.load_operation))
         {
             diagnostics = "Graphics output '" + source +
                 "' has unsupported load operation '" +
                 output.binding->load_operation + "'";
             return false;
         }
-        if (output.binding->store_operation == "store")
-            attachment.store_operation = VK_ATTACHMENT_STORE_OP_STORE;
-        else if (output.binding->store_operation == "discard")
-            attachment.store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        else
+        if (!store_operation(output.binding->store_operation,
+                attachment.store_operation))
         {
             diagnostics = "Graphics output '" + source +
                 "' has unsupported store operation '" +
@@ -313,6 +353,21 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.depth_compare_operation = node.depth_compare_operation;
         lowered.blend_enable = node.blend_enable;
         lowered.samples = node.samples;
+        if (node.depth_attachment)
+        {
+            if (node.depth_attachment->format !=
+                R5RenderGraphImageFormat::D32Float)
+            {
+                diagnostics = "Graphics node '" + node.node_id +
+                    "' could not resolve its depth attachment format";
+                return false;
+            }
+            lowered.depth_attachment = {
+                node.depth_attachment->source, VK_FORMAT_D32_SFLOAT,
+                node.depth_attachment->load_operation,
+                node.depth_attachment->store_operation,
+                node.depth_attachment->layout};
+        }
         for (const R5RenderGraphColorAttachmentPlan& attachment :
             node.color_attachments)
         {

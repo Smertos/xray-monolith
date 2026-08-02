@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,7 @@ struct R5RenderGraphFrameImageBarrier
 {
     std::string source;
     VkImage image = VK_NULL_HANDLE;
+    VkImageAspectFlags aspect_mask = VK_IMAGE_ASPECT_COLOR_BIT;
     VkPipelineStageFlags2 source_stage_mask = VK_PIPELINE_STAGE_2_NONE;
     VkAccessFlags2 source_access_mask = VK_ACCESS_2_NONE;
     VkPipelineStageFlags2 destination_stage_mask = VK_PIPELINE_STAGE_2_NONE;
@@ -55,6 +57,19 @@ struct R5RenderGraphFrameColorAttachment
     VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
     bool operator==(const R5RenderGraphFrameColorAttachment&) const = default;
+};
+
+struct R5RenderGraphFrameDepthAttachment
+{
+    std::string source;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView image_view = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkAttachmentLoadOp load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    VkAttachmentStoreOp store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+
+    bool operator==(const R5RenderGraphFrameDepthAttachment&) const = default;
 };
 
 struct R5RenderGraphFrameBufferBarrier
@@ -83,6 +98,7 @@ struct R5RenderGraphFrameGraphicsNode
     std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
     std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
     std::vector<R5RenderGraphFrameColorAttachment> color_attachments;
+    std::optional<R5RenderGraphFrameDepthAttachment> depth_attachment;
     VkBuffer indirect_buffer = VK_NULL_HANDLE;
     VkDeviceSize indirect_offset = 0;
     std::uint32_t indirect_max_draw_count = 0;

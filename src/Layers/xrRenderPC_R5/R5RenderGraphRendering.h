@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <optional>
 
 namespace xray::render::r5
 {
@@ -41,6 +42,17 @@ struct R5RenderGraphColorAttachmentPlan
     bool operator==(const R5RenderGraphColorAttachmentPlan&) const = default;
 };
 
+struct R5RenderGraphDepthAttachmentPlan
+{
+    std::string source;
+    R5RenderGraphImageFormat format = R5RenderGraphImageFormat::D32Float;
+    VkAttachmentLoadOp load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    VkAttachmentStoreOp store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+
+    bool operator==(const R5RenderGraphDepthAttachmentPlan&) const = default;
+};
+
 struct R5RenderGraphGraphicsNodePlan
 {
     std::string node_id;
@@ -49,6 +61,7 @@ struct R5RenderGraphGraphicsNodePlan
     std::string work_source;
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
+    std::optional<R5RenderGraphDepthAttachmentPlan> depth_attachment;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkCullModeFlags cull_mode = VK_CULL_MODE_NONE;
     VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
@@ -98,6 +111,17 @@ struct R5RenderGraphVulkanColorAttachmentPlan
         const R5RenderGraphVulkanColorAttachmentPlan&) const = default;
 };
 
+struct R5RenderGraphVulkanDepthAttachmentPlan
+{
+    std::string source;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkAttachmentLoadOp load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    VkAttachmentStoreOp store_operation = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+
+    bool operator==(const R5RenderGraphVulkanDepthAttachmentPlan&) const = default;
+};
+
 struct R5RenderGraphVulkanGraphicsNodePlan
 {
     std::string node_id;
@@ -107,6 +131,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     VkRect2D render_area = {};
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphVulkanColorAttachmentPlan> color_attachments;
+    std::optional<R5RenderGraphVulkanDepthAttachmentPlan> depth_attachment;
     std::vector<VkFormat> color_attachment_formats;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkCullModeFlags cull_mode = VK_CULL_MODE_NONE;
@@ -128,6 +153,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
             render_area.extent.height == other.render_area.extent.height &&
             stages == other.stages &&
             color_attachments == other.color_attachments &&
+            depth_attachment == other.depth_attachment &&
             color_attachment_formats == other.color_attachment_formats &&
             topology == other.topology && cull_mode == other.cull_mode &&
             front_face == other.front_face &&

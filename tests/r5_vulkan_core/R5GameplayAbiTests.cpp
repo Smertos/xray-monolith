@@ -240,6 +240,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto indirect = std::ranges::find(resources.buffers,
         "gameplay_cull.indirectDraws",
         &R5RenderGraphBufferResourcePlan::source);
+    const auto depth = std::ranges::find(resources.images,
+        "gameplay_rigid.depth", &R5RenderGraphImageResourcePlan::source);
     R5RenderGraphRenderingPlan rendering;
     if (!expect(build_r5_render_graph_rendering_plan(description, compiled,
                     resources, artifacts, rendering, diagnostics),
@@ -256,7 +258,10 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::cerr << diagnostics << '\n';
         return false;
     }
-    return expect(resources.images.size() == 8U,
+    return expect(resources.images.size() == 9U &&
+                      depth != resources.images.end() &&
+                      depth->format == R5RenderGraphImageFormat::D32Float &&
+                      (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
            expect(resources.buffers.size() == 11U,
                   "the gameplay graph must retain nine builtin and two graph-local buffers") &&
@@ -272,7 +277,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rendering.nodes[0].operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rendering.nodes[0].work_source ==
-                          "gameplay_cull.indirectDraws",
+                          "gameplay_cull.indirectDraws" &&
+                      rendering.nodes[0].depth_test_enable &&
+                      rendering.nodes[0].depth_write_enable &&
+                      rendering.nodes[0].depth_attachment &&
+                      rendering.nodes[0].depth_attachment->format ==
+                          R5RenderGraphImageFormat::D32Float,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
            expect(synchronization.nodes.size() == 5U &&
                       synchronization.nodes[0].buffer_barriers.size() == 5U &&

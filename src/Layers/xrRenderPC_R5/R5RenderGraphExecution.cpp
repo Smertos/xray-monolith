@@ -82,6 +82,8 @@ bool resolve_barriers(const R5RenderGraphVulkanLayoutGeneration& generation,
             return false;
         }
         resolved.push_back({barrier.source, image.image,
+            image.format == VK_FORMAT_D32_SFLOAT ?
+                VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
             barrier.source_stage_mask, barrier.source_access_mask,
             barrier.destination_stage_mask, barrier.destination_access_mask,
             barrier.old_layout, barrier.new_layout});
@@ -161,6 +163,7 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         image_barriers == other.image_barriers &&
         buffer_barriers == other.buffer_barriers &&
         color_attachments == other.color_attachments &&
+        depth_attachment == other.depth_attachment &&
         indirect_buffer == other.indirect_buffer &&
         indirect_offset == other.indirect_offset &&
         indirect_max_draw_count == other.indirect_max_draw_count;
@@ -296,6 +299,26 @@ bool resolve_r5_render_graph_frame_execution(
             node.color_attachments.push_back({attachment.source, image.image,
                 image.view, image.format, attachment.load_operation,
                 attachment.store_operation, attachment.layout});
+        }
+        if (rendering->depth_attachment)
+        {
+            const R5RenderGraphVulkanDepthAttachmentPlan& attachment =
+                *rendering->depth_attachment;
+            ResolvedImage image;
+            if (!resolve_image(generation, frame_index, external_images,
+                    attachment.source, image, diagnostics) ||
+                image.format != attachment.format)
+            {
+                if (diagnostics.empty())
+                {
+                    diagnostics = "Graphics depth attachment '" +
+                        attachment.source + "' resolved to the wrong format";
+                }
+                return false;
+            }
+            node.depth_attachment = {attachment.source, image.image,
+                image.view, image.format, attachment.load_operation,
+                attachment.store_operation, attachment.layout};
         }
         if (rendering->operation ==
             R5RenderGraphGraphicsOperation::DrawIndirect)

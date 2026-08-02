@@ -24,7 +24,8 @@
   "outputs": {
     "albedo": {"type": "image2d<gbuffer_albedo>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}},
     "normalGloss": {"type": "image2d<gbuffer_normal_gloss>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "clear", "store": "store"}},
-    "material": {"type": "image2d<gbuffer_material>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 2, "load": "clear", "store": "store"}}
+    "material": {"type": "image2d<gbuffer_material>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 2, "load": "clear", "store": "store"}},
+    "depth": {"type": "image2d<depth>", "extent": "frame", "binding": {"class": "depth_attachment", "visibility": ["fragment"], "load": "clear", "store": "discard"}}
   },
-  "pipeline": {"topology": "triangle_list", "cull": "back", "depthTest": "disabled", "depthWrite": false, "blend": false}
+  "pipeline": {"topology": "triangle_list", "cull": "back", "depthTest": "greater_equal", "depthWrite": true, "blend": false}
 }
