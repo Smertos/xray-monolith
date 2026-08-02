@@ -220,6 +220,11 @@ public:
         std::string& diagnostics) noexcept;
     bool publish_render_graph_layout_at_frame_boundary(
         std::string& diagnostics) noexcept;
+    bool stage_render_graph_pipeline_reload(
+        const R5RenderGraphRenderingPlan& rendering,
+        std::string& diagnostics) noexcept;
+    bool publish_render_graph_pipeline_reload_at_frame_boundary(
+        std::string& diagnostics) noexcept;
     const R5RenderGraphVulkanLayoutGeneration*
         active_render_graph_layout() const noexcept;
     const R5RenderGraphVulkanLayoutGeneration*

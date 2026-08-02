@@ -23,6 +23,8 @@ using R5RenderGraphLayoutStageCallback = bool (*)(void* context,
     std::string& diagnostics);
 using R5RenderGraphBackendPublishCallback = bool (*)(
     void* context, std::string& diagnostics);
+using R5RenderGraphPipelineStageCallback = bool (*)(void* context,
+    const R5RenderGraphRenderingPlan& rendering, std::string& diagnostics);
 
 bool r5_render_graph_vfs_path_is_safe(std::string_view path) noexcept;
 
@@ -49,6 +51,9 @@ public:
 
     bool stage_reload(std::string_view root_path, std::string& diagnostics,
         R5RenderGraphLayoutStageCallback stage_layout = nullptr,
+        void* stage_context = nullptr);
+    bool stage_shader_reload(std::string& diagnostics,
+        R5RenderGraphPipelineStageCallback stage_pipelines = nullptr,
         void* stage_context = nullptr);
     bool publish_pending_at_frame_boundary() noexcept;
     bool publish_pending_at_frame_boundary(std::string& diagnostics,

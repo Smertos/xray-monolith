@@ -208,6 +208,85 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path,
     return true;
 }
 
+bool R5RenderGraphRuntime::stage_shader_reload(std::string& diagnostics,
+    R5RenderGraphPipelineStageCallback stage_pipelines, void* stage_context)
+{
+    diagnostics.clear();
+    if (!active_)
+    {
+        diagnostics = "No active render graph can reload shaders";
+        return false;
+    }
+    if (!shader_compiler_ || !active_->layout_plan ||
+        !active_->resource_plan || !active_->synchronization_plan ||
+        !active_->rendering_plan)
+    {
+        diagnostics = "The active render graph has no reloadable shader plan";
+        return false;
+    }
+
+    auto candidate = std::make_unique<R5LoadedRenderGraph>(*active_);
+    candidate->shader_artifacts.clear();
+    candidate->shader_artifacts.reserve(candidate->shader_contracts.size());
+    std::size_t contract_index = 0;
+    for (const R5CompiledRenderGraphNode& compiled_node : candidate->compiled.nodes)
+    {
+        const R5RenderGraphNode& node =
+            candidate->description.nodes[compiled_node.description_index];
+        if (!node.program)
+            continue;
+        if (contract_index >= candidate->shader_contracts.size())
+        {
+            diagnostics = "The active render graph has an incomplete shader contract set";
+            return false;
+        }
+        R5RenderGraphShaderArtifact artifact;
+        if (!shader_compiler_->compile(node,
+                candidate->shader_contracts[contract_index++], artifact,
+                diagnostics))
+        {
+            return false;
+        }
+        candidate->shader_artifacts.push_back(std::move(artifact));
+    }
+    if (contract_index != candidate->shader_contracts.size())
+    {
+        diagnostics = "The active render graph has an inconsistent shader contract set";
+        return false;
+    }
+
+    R5RenderGraphLayoutPlan layout;
+    if (!build_r5_render_graph_layout_plan(candidate->shader_contracts,
+            candidate->shader_artifacts, layout, diagnostics))
+    {
+        return false;
+    }
+    if (layout != *active_->layout_plan)
+    {
+        diagnostics =
+            "Shader reload changed the active render-graph resource ABI; reload the graph instead";
+        return false;
+    }
+    R5RenderGraphRenderingPlan rendering;
+    if (!build_r5_render_graph_rendering_plan(candidate->description,
+            candidate->compiled, *candidate->resource_plan,
+            candidate->shader_artifacts, rendering, diagnostics))
+    {
+        return false;
+    }
+    if (stage_pipelines &&
+        !stage_pipelines(stage_context, rendering, diagnostics))
+    {
+        if (diagnostics.empty())
+            diagnostics = "Render-graph backend rejected the shader pipelines";
+        return false;
+    }
+    candidate->layout_plan = std::move(layout);
+    candidate->rendering_plan = std::move(rendering);
+    pending_ = std::move(candidate);
+    return true;
+}
+
 bool R5RenderGraphRuntime::publish_pending_at_frame_boundary() noexcept
 {
     if (!pending_ ||

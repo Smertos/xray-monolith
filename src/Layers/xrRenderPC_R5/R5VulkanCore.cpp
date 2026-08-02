@@ -12505,6 +12505,64 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
     return false;
 }
 
+bool VulkanCore::stage_render_graph_pipeline_reload(
+    const R5RenderGraphRenderingPlan& rendering,
+    std::string& diagnostics) noexcept
+{
+    diagnostics.clear();
+    if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
+        validation_failed_.load(std::memory_order_relaxed))
+    {
+        diagnostics =
+            "Render-graph shader staging requires an initialized Vulkan core between frames";
+        return false;
+    }
+    try
+    {
+        return render_graph_layouts_->stage_pipeline_reload(
+            rendering, diagnostics);
+    }
+    catch (const std::bad_alloc&)
+    {
+        diagnostics =
+            "Host memory allocation failed while staging render-graph shaders";
+    }
+    catch (...)
+    {
+        diagnostics = "Unexpected exception while staging render-graph shaders";
+    }
+    return false;
+}
+
+bool VulkanCore::publish_render_graph_pipeline_reload_at_frame_boundary(
+    std::string& diagnostics) noexcept
+{
+    diagnostics.clear();
+    if (!initialized_ || !render_graph_layouts_ || frame_acquired_ || fatal_ ||
+        validation_failed_.load(std::memory_order_relaxed))
+    {
+        diagnostics =
+            "Render-graph shader publication requires an initialized Vulkan core between frames";
+        return false;
+    }
+    try
+    {
+        if (render_graph_layouts_->publish_pipeline_reload_at_frame_boundary())
+            return true;
+        diagnostics = "No staged render-graph shader pipelines can be published";
+    }
+    catch (const std::bad_alloc&)
+    {
+        diagnostics =
+            "Host memory allocation failed while publishing render-graph shaders";
+    }
+    catch (...)
+    {
+        diagnostics = "Unexpected exception while publishing render-graph shaders";
+    }
+    return false;
+}
+
 const R5RenderGraphVulkanLayoutGeneration*
 VulkanCore::active_render_graph_layout() const noexcept
 {

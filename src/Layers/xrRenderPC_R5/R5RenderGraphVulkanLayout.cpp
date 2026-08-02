@@ -133,6 +133,35 @@ bool overlaps(const R5RenderGraphPushConstantLayout& left,
 {
     return left.offset < right.offset + right.size && right.offset < left.offset + left.size;
 }
+
+bool same_pipeline_contract(const R5RenderGraphGraphicsNodePlan& left,
+    const R5RenderGraphGraphicsNodePlan& right) noexcept
+{
+    if (left.node_id != right.node_id || left.operation != right.operation ||
+        left.color_attachments != right.color_attachments ||
+        left.topology != right.topology || left.cull_mode != right.cull_mode ||
+        left.front_face != right.front_face ||
+        left.depth_test_enable != right.depth_test_enable ||
+        left.depth_write_enable != right.depth_write_enable ||
+        left.depth_compare_operation != right.depth_compare_operation ||
+        left.blend_enable != right.blend_enable || left.samples != right.samples ||
+        left.stages.size() != right.stages.size())
+    {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.stages.size(); ++index)
+    {
+        const auto& old_stage = left.stages[index];
+        const auto& new_stage = right.stages[index];
+        if (old_stage.stage != new_stage.stage ||
+            old_stage.source_identity != new_stage.source_identity ||
+            old_stage.entry_point != new_stage.entry_point)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 R5RenderGraphVulkanDescriptorLimits r5_render_graph_vulkan_descriptor_limits(
@@ -168,10 +197,16 @@ R5RenderGraphVulkanLayoutOwner::R5RenderGraphVulkanLayoutOwner(VkDevice device,
 
 R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
 {
+    destroy(pending_pipeline_reload_);
     destroy(pending_);
     destroy(active_);
     for (auto& generation : retired_)
         destroy(generation.generation);
+    for (auto& retired : retired_pipelines_)
+    {
+        for (VkPipeline pipeline : retired.pipelines)
+            api_.destroy_pipeline(device_, pipeline, nullptr);
+    }
 }
 
 bool R5RenderGraphVulkanLayoutOwner::stage(
@@ -213,8 +248,76 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
         destroy(candidate);
         return false;
     }
+    destroy(pending_pipeline_reload_);
     destroy(pending_);
     pending_ = std::move(candidate);
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::stage_pipeline_reload(
+    const R5RenderGraphRenderingPlan& rendering, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (active_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        diagnostics = "No active render graph can reload shader pipelines";
+        return false;
+    }
+    if (pending_.descriptor_pool != VK_NULL_HANDLE)
+    {
+        diagnostics = "A complete render-graph candidate is already staged";
+        return false;
+    }
+    if (rendering.nodes.size() != active_.rendering_plan.nodes.size())
+    {
+        diagnostics = "Shader reload changed the render-graph pipeline set";
+        return false;
+    }
+
+    R5RenderGraphVulkanLayoutGeneration candidate;
+    candidate.vulkan_rendering_plan = active_.vulkan_rendering_plan;
+    candidate.nodes.reserve(active_.nodes.size());
+    for (const auto& handles : active_.nodes)
+    {
+        candidate.nodes.push_back({
+            .node_id = handles.node_id,
+            .pipeline = handles.pipeline,
+        });
+    }
+    for (const auto& node : rendering.nodes)
+    {
+        const auto old_node = std::ranges::find(
+            active_.rendering_plan.nodes, node.node_id,
+            &R5RenderGraphGraphicsNodePlan::node_id);
+        const auto vulkan_node = std::ranges::find(
+            candidate.vulkan_rendering_plan.nodes, node.node_id,
+            &R5RenderGraphVulkanGraphicsNodePlan::node_id);
+        if (old_node == active_.rendering_plan.nodes.end() ||
+            vulkan_node == candidate.vulkan_rendering_plan.nodes.end() ||
+            !same_pipeline_contract(*old_node, node))
+        {
+            diagnostics = "Shader reload changed the pipeline contract for node '" +
+                node.node_id + "'";
+            return false;
+        }
+        vulkan_node->stages = node.stages;
+    }
+    if (!materialize_graphics_pipelines(candidate, diagnostics))
+    {
+        for (auto& node : candidate.nodes)
+        {
+            if (node.graphics_pipeline != VK_NULL_HANDLE)
+                api_.destroy_pipeline(device_, node.graphics_pipeline, nullptr);
+        }
+        return false;
+    }
+
+    PipelineReload reload;
+    reload.rendering_plan = rendering;
+    reload.vulkan_rendering_plan = std::move(candidate.vulkan_rendering_plan);
+    reload.nodes = std::move(candidate.nodes);
+    destroy(pending_pipeline_reload_);
+    pending_pipeline_reload_ = std::move(reload);
     return true;
 }
 
@@ -230,6 +333,42 @@ bool R5RenderGraphVulkanLayoutOwner::publish_at_frame_boundary()
         retired_.push_back({last_submission_serial_, std::move(active_)});
     active_ = std::move(pending_);
     pending_ = {};
+    collect_completed();
+    return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::publish_pipeline_reload_at_frame_boundary()
+{
+    if (pending_pipeline_reload_.nodes.empty() ||
+        active_.descriptor_pool == VK_NULL_HANDLE)
+    {
+        return false;
+    }
+
+    RetiredPipelines retired;
+    retired.retire_after = last_submission_serial_;
+    retired.pipelines.reserve(pending_pipeline_reload_.nodes.size());
+    for (auto& replacement : pending_pipeline_reload_.nodes)
+    {
+        if (replacement.graphics_pipeline == VK_NULL_HANDLE)
+            continue;
+        const auto active_node = std::ranges::find(
+            active_.nodes, replacement.node_id,
+            &R5RenderGraphVulkanNodeLayouts::node_id);
+        if (active_node == active_.nodes.end())
+            return false;
+        std::swap(active_node->graphics_pipeline,
+            replacement.graphics_pipeline);
+        retired.pipelines.push_back(replacement.graphics_pipeline);
+        replacement.graphics_pipeline = VK_NULL_HANDLE;
+    }
+    active_.rendering_plan = std::move(
+        pending_pipeline_reload_.rendering_plan);
+    active_.vulkan_rendering_plan = std::move(
+        pending_pipeline_reload_.vulkan_rendering_plan);
+    pending_pipeline_reload_ = {};
+    if (!retired.pipelines.empty())
+        retired_pipelines_.push_back(std::move(retired));
     collect_completed();
     return true;
 }
@@ -1253,6 +1392,16 @@ bool R5RenderGraphVulkanLayoutOwner::write(
     return true;
 }
 
+void R5RenderGraphVulkanLayoutOwner::destroy(PipelineReload& reload) noexcept
+{
+    for (auto& node : reload.nodes)
+    {
+        if (node.graphics_pipeline != VK_NULL_HANDLE)
+            api_.destroy_pipeline(device_, node.graphics_pipeline, nullptr);
+    }
+    reload = {};
+}
+
 void R5RenderGraphVulkanLayoutOwner::destroy(
     R5RenderGraphVulkanLayoutGeneration& generation) noexcept
 {
@@ -1323,5 +1472,14 @@ void R5RenderGraphVulkanLayoutOwner::collect_completed() noexcept
         return true;
     });
     retired_.erase(keep, retired_.end());
+    const auto pipeline_keep = std::remove_if(retired_pipelines_.begin(),
+        retired_pipelines_.end(), [&](auto& retired) {
+            if (retired.retire_after > completed_submission_serial_)
+                return false;
+            for (VkPipeline pipeline : retired.pipelines)
+                api_.destroy_pipeline(device_, pipeline, nullptr);
+            return true;
+        });
+    retired_pipelines_.erase(pipeline_keep, retired_pipelines_.end());
 }
 } // namespace xray::render::r5

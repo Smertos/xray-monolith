@@ -64,6 +64,7 @@ struct FakeVulkan
 {
     std::uintptr_t next_handle = 1;
     bool fail_pipeline = false;
+    bool fail_graphics_pipeline = false;
     bool fail_allocation = false;
     bool fail_image_view = false;
     std::vector<SetCall> set_calls;
@@ -264,6 +265,8 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice,
     const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks*,
     VkPipeline* results)
 {
+    if (Fake.fail_graphics_pipeline)
+        return VK_ERROR_INITIALIZATION_FAILED;
     for (std::uint32_t index = 0; index < count; ++index)
     {
         GraphicsPipelineCall call;
@@ -652,6 +655,68 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
         "graph images did not retire with their descriptor generation");
 }
 
+void ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    const VkExtent2D extent = {1280, 720};
+    const auto synchronization = SynchronizationPlan();
+    const auto rendering = RenderingPlan();
+    Require(owner.stage(Plan(), ImagePlan(), synchronization, rendering,
+                extent, VK_FORMAT_B8G8R8A8_SRGB, diagnostics) &&
+            owner.publish_at_frame_boundary(), diagnostics);
+
+    const auto* active = owner.active();
+    const std::uint64_t generation = active->generation;
+    const VkDescriptorPool descriptor_pool = active->descriptor_pool;
+    const VkImage image = active->images[0].images[0];
+    const VkPipelineLayout pipeline_layout = active->nodes[0].pipeline;
+    const VkPipeline old_pipeline = active->nodes[0].graphics_pipeline;
+    const std::size_t set_calls = Fake.set_calls.size();
+    const std::size_t pool_calls = Fake.pool_calls.size();
+    const std::size_t image_calls = Fake.image_calls.size();
+
+    Require(owner.notify_frame_submitted(0, diagnostics) &&
+            owner.notify_frame_submitted(1, diagnostics), diagnostics);
+    auto recompiled = rendering;
+    recompiled.nodes[0].stages[0].spirv.insert(
+        recompiled.nodes[0].stages[0].spirv.end(), 4, std::byte{0});
+    Require(owner.stage_pipeline_reload(recompiled, diagnostics), diagnostics);
+    Require(owner.active()->nodes[0].graphics_pipeline == old_pipeline,
+        "staged shader pipeline was published before the frame boundary");
+    Require(Fake.set_calls.size() == set_calls &&
+            Fake.pool_calls.size() == pool_calls &&
+            Fake.image_calls.size() == image_calls,
+        "shader-only reload recreated graph descriptors or images");
+    Require(Fake.graphics_pipeline_calls.size() == 2 &&
+            Fake.graphics_pipeline_calls.back().layout == pipeline_layout,
+        "shader-only reload did not reuse the active pipeline layout");
+
+    Require(owner.publish_pipeline_reload_at_frame_boundary(),
+        "staged shader pipelines did not publish");
+    active = owner.active();
+    Require(active->generation == generation &&
+            active->descriptor_pool == descriptor_pool &&
+            active->images[0].images[0] == image &&
+            active->nodes[0].pipeline == pipeline_layout &&
+            active->nodes[0].graphics_pipeline != old_pipeline,
+        "shader publication replaced graph-generation resources");
+    Require(Fake.destroyed_graphics_pipelines.empty(),
+        "replaced shader pipeline retired before frame fences completed");
+    Require(owner.notify_frame_fence_completed(0, diagnostics) &&
+            owner.notify_frame_fence_completed(1, diagnostics), diagnostics);
+    Require(Fake.destroyed_graphics_pipelines ==
+            std::vector<VkPipeline>{old_pipeline},
+        "replaced shader pipeline did not retire after both frame fences");
+
+    Fake.fail_graphics_pipeline = true;
+    Require(!owner.stage_pipeline_reload(recompiled, diagnostics),
+        "failed shader pipeline creation was accepted");
+    Require(owner.active()->nodes[0].graphics_pipeline != old_pipeline,
+        "failed shader reload changed the active pipeline");
+}
+
 void FailedGraphImageStagePreservesPreviousCandidate()
 {
     Fake = {};
@@ -834,6 +899,7 @@ int main()
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
+    ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely();
     FailedGraphImageStagePreservesPreviousCandidate();
     VulkanPropertiesMapToLayoutLimits();
     DescriptorlessGraphStillCreatesAValidPool();

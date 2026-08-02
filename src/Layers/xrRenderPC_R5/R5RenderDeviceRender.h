@@ -79,6 +79,8 @@ public:
     void SetCacheXform(Fmatrix&, Fmatrix&) override;
     void SetCacheXform_prev(Fmatrix&, Fmatrix&) override;
     void OnAssetsChanged() override;
+    bool ReloadShaders() override;
+    bool ReloadRenderGraph() override;
 
     xray::render::r5::MeshHandle create_static_mesh(const xray::render::r5::StaticMeshData& mesh) noexcept;
     bool destroy_mesh(xray::render::r5::MeshHandle mesh) noexcept;

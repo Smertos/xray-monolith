@@ -165,7 +165,10 @@ public:
         const R5RenderGraphSynchronizationPlan& synchronization,
         const R5RenderGraphRenderingPlan& rendering, VkExtent2D extent,
         VkFormat external_present_format, std::string& diagnostics);
+    bool stage_pipeline_reload(const R5RenderGraphRenderingPlan& rendering,
+        std::string& diagnostics);
     bool publish_at_frame_boundary();
+    bool publish_pipeline_reload_at_frame_boundary();
     bool notify_frame_submitted(std::uint32_t frame_index, std::string& diagnostics);
     bool notify_frame_fence_completed(std::uint32_t frame_index, std::string& diagnostics);
     bool allocate_material_slot(std::uint32_t binding, R5SpirvDescriptorKind kind,
@@ -209,6 +212,21 @@ private:
         R5RenderGraphVulkanLayoutGeneration generation;
     };
 
+    struct PipelineReload
+    {
+        R5RenderGraphRenderingPlan rendering_plan;
+        R5RenderGraphVulkanRenderingPlan vulkan_rendering_plan;
+        std::vector<R5RenderGraphVulkanNodeLayouts> nodes;
+    };
+
+    struct RetiredPipelines
+    {
+        std::uint64_t retire_after = 0;
+        std::vector<VkPipeline> pipelines;
+    };
+
+    void destroy(PipelineReload& reload) noexcept;
+
     VkDevice device_ = VK_NULL_HANDLE;
     R5RenderGraphVulkanLayoutApi api_;
     R5RenderGraphVulkanDescriptorLimits limits_;
@@ -222,5 +240,7 @@ private:
     R5RenderGraphVulkanLayoutGeneration active_;
     R5RenderGraphVulkanLayoutGeneration pending_;
     std::vector<RetiredGeneration> retired_;
+    PipelineReload pending_pipeline_reload_;
+    std::vector<RetiredPipelines> retired_pipelines_;
 };
 } // namespace xray::render::r5

@@ -19,9 +19,12 @@
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
 
+#include <algorithm>
+#include <chrono>
 #include <exception>
 #include <limits>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -54,6 +57,23 @@ bool publish_render_graph_layout(void* context, std::string& diagnostics)
     auto* core = static_cast<VulkanCore*>(context);
     return core &&
         core->publish_render_graph_layout_at_frame_boundary(diagnostics);
+}
+
+bool stage_render_graph_pipelines(void* context,
+    const xray::render::r5::R5RenderGraphRenderingPlan& rendering,
+    std::string& diagnostics)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core && core->stage_render_graph_pipeline_reload(
+        rendering, diagnostics);
+}
+
+bool publish_render_graph_pipelines(void* context, std::string& diagnostics)
+{
+    auto* core = static_cast<VulkanCore*>(context);
+    return core &&
+        core->publish_render_graph_pipeline_reload_at_frame_boundary(
+            diagnostics);
 }
 
 class R5DebugRender final : public IDebugRender
@@ -108,6 +128,59 @@ std::string census_diagnostic_summary(std::string_view diagnostics)
     if (end > begin && diagnostics[end - 1] == '\r')
         --end;
     return std::string(diagnostics.substr(begin, end - begin));
+}
+
+struct ReloadChangeCounts
+{
+    std::size_t sources = 0;
+    std::size_t families = 0;
+};
+
+ReloadChangeCounts reload_change_counts(
+    const xray::render::r5::R5LoadedRenderGraph* active,
+    const xray::render::r5::R5LoadedRenderGraph* candidate)
+{
+    ReloadChangeCounts result;
+    if (!candidate)
+        return result;
+    std::unordered_set<std::string> changed_sources;
+    for (const auto& artifact : candidate->shader_artifacts)
+    {
+        const xray::render::r5::R5RenderGraphShaderArtifact* previous = nullptr;
+        if (active)
+        {
+            const auto found = std::ranges::find(active->shader_artifacts,
+                artifact.node_id,
+                &xray::render::r5::R5RenderGraphShaderArtifact::node_id);
+            if (found != active->shader_artifacts.end())
+                previous = &*found;
+        }
+        bool family_changed = !previous ||
+            previous->stages.size() != artifact.stages.size();
+        for (const auto& stage : artifact.stages)
+        {
+            const xray::render::r5::R5RenderGraphShaderStageArtifact* old_stage = nullptr;
+            if (previous)
+            {
+                const auto found = std::ranges::find(previous->stages,
+                    stage.stage,
+                    &xray::render::r5::R5RenderGraphShaderStageArtifact::stage);
+                if (found != previous->stages.end())
+                    old_stage = &*found;
+            }
+            if (!old_stage || old_stage->source_identity != stage.source_identity ||
+                old_stage->entry_point != stage.entry_point ||
+                old_stage->spirv != stage.spirv)
+            {
+                family_changed = true;
+                changed_sources.insert(stage.source_identity);
+            }
+        }
+        if (family_changed)
+            ++result.families;
+    }
+    result.sources = changed_sources.size();
+    return result;
 }
 }
 
@@ -392,6 +465,105 @@ struct R5RenderDeviceRender::Impl
         return true;
     }
 
+    bool reload_shaders()
+    {
+        const auto started = std::chrono::steady_clock::now();
+        const auto* before = graph_runtime ? graph_runtime->active() : nullptr;
+        const std::uint64_t retained_generation = before ? before->generation : 0;
+        Msg("* R5 shader reload started: active generation %llu",
+            static_cast<unsigned long long>(retained_generation));
+        const auto reject = [&](const char* reason) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            Msg("! R5 shader reload rejected: retained generation %llu, %lld ms: %s",
+                static_cast<unsigned long long>(retained_generation),
+                static_cast<long long>(elapsed), reason);
+            return false;
+        };
+        if (recording || !core || !graph_runtime)
+            return reject("renderer is not between frames");
+        std::string diagnostics;
+        try
+        {
+            if (!graph_runtime->stage_shader_reload(diagnostics,
+                    stage_render_graph_pipelines, core.get()))
+                return reject(diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+            const ReloadChangeCounts changes = reload_change_counts(
+                before, graph_runtime->pending());
+            Msg("* R5 shader reload candidate: %zu changed sources, %zu affected families",
+                changes.sources, changes.families);
+            if (!graph_runtime->publish_pending_at_frame_boundary(diagnostics,
+                    publish_render_graph_pipelines, core.get()))
+                return reject(diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+        }
+        catch (const std::exception& error)
+        {
+            return reject(error.what());
+        }
+        catch (...)
+        {
+            return reject("unknown exception");
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        Msg("* R5 shader reload published: generation %llu, %lld ms",
+            static_cast<unsigned long long>(
+                graph_runtime->active()->generation),
+            static_cast<long long>(elapsed));
+        return true;
+    }
+
+    bool reload_render_graph()
+    {
+        const auto started = std::chrono::steady_clock::now();
+        const auto* before = graph_runtime ? graph_runtime->active() : nullptr;
+        const std::uint64_t retained_generation = before ? before->generation : 0;
+        Msg("* R5 render graph reload started: active generation %llu",
+            static_cast<unsigned long long>(retained_generation));
+        const auto reject = [&](const char* reason) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            Msg("! R5 render graph reload rejected: retained generation %llu, %lld ms: %s",
+                static_cast<unsigned long long>(retained_generation),
+                static_cast<long long>(elapsed), reason);
+            return false;
+        };
+        if (recording || !core || !graph_runtime)
+            return reject("renderer is not between frames");
+        std::string diagnostics;
+        try
+        {
+            const std::string root_path = before && !before->root_path.empty() ?
+                before->root_path : std::string(BootstrapRenderGraph);
+            if (!graph_runtime->stage_reload(root_path,
+                    diagnostics, stage_render_graph_layout, core.get()))
+                return reject(diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+            const ReloadChangeCounts changes = reload_change_counts(
+                before, graph_runtime->pending());
+            Msg("* R5 render graph reload candidate: %zu changed sources, %zu affected families",
+                changes.sources, changes.families);
+            if (!graph_runtime->publish_pending_at_frame_boundary(
+                    diagnostics, publish_render_graph_layout, core.get()))
+                return reject(diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+        }
+        catch (const std::exception& error)
+        {
+            return reject(error.what());
+        }
+        catch (...)
+        {
+            return reject("unknown exception");
+        }
+        const auto* active = graph_runtime->active();
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        Msg("* R5 render graph reload published: generation %llu, %zu nodes, %zu shader programs, %lld ms",
+            static_cast<unsigned long long>(active->generation),
+            active->compiled.nodes.size(), active->shader_artifacts.size(),
+            static_cast<long long>(elapsed));
+        return true;
+    }
+
     void destroy_debug_renderer() noexcept
     {
         if (::DRender == &debug_renderer)
@@ -588,6 +760,8 @@ void R5RenderDeviceRender::SetCacheXform_prev(Fmatrix& view, Fmatrix& projection
         m_impl->renderer->set_previous_view_projection(view, projection);
 }
 void R5RenderDeviceRender::OnAssetsChanged() {}
+bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
+bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
 
 xray::render::r5::MeshHandle R5RenderDeviceRender::create_static_mesh(
     const xray::render::r5::StaticMeshData& mesh) noexcept

@@ -70,10 +70,26 @@ struct TransactionalLayoutBackend
         return true;
     }
 
+    static bool stage_pipelines(void* context,
+        const R5RenderGraphRenderingPlan& rendering,
+        std::string& diagnostics)
+    {
+        auto& self = *static_cast<TransactionalLayoutBackend*>(context);
+        ++self.pipeline_stage_calls;
+        if (!self.accept_stage)
+        {
+            diagnostics = "test backend rejected pipeline staging";
+            return false;
+        }
+        self.staged_rendering_nodes = rendering.nodes.size();
+        return true;
+    }
+
     bool accept_stage = true;
     bool accept_publish = true;
     std::size_t stage_calls = 0;
     std::size_t publish_calls = 0;
+    std::size_t pipeline_stage_calls = 0;
     std::size_t staged_nodes = 0;
     std::size_t staged_images = 0;
     std::size_t staged_synchronization_nodes = 0;
@@ -440,6 +456,35 @@ FragmentOutput ps_main()
         return false;
     }
 
+    const auto first_artifact = runtime.active()->shader_artifacts[0].stages[1].spirv;
+    vfs.files["r5/tests/compose.hlsl"].replace(
+        vfs.files["r5/tests/compose.hlsl"].find("float4(0, 0, 0, 1)"),
+        std::string_view("float4(0, 0, 0, 1)").size(),
+        "float4(0.25, 0, 0, 1)");
+    vfs.requests.clear();
+    if (!expect(runtime.stage_shader_reload(diagnostics,
+                    TransactionalLayoutBackend::stage_pipelines, &backend),
+            "shader-only reload must compile the active graph sources") ||
+        !expect(backend.pipeline_stage_calls == 1U,
+            "shader-only reload must stage only replacement pipelines") ||
+        !expect(std::ranges::all_of(vfs.requests, [](const std::string& path) {
+                    return path == "r5/tests/compose.hlsl";
+                }),
+            "shader-only reload must not reread graph JSON") ||
+        !expect(runtime.pending() &&
+                runtime.pending()->shader_artifacts[0].stages[1].spirv !=
+                    first_artifact,
+            "shader-only reload did not retain the recompiled artifact") ||
+        !expect(runtime.publish_pending_at_frame_boundary(diagnostics,
+                    TransactionalLayoutBackend::publish, &backend),
+            "shader-only candidate must publish transactionally") ||
+        !expect(runtime.active()->generation == 2U,
+            "shader-only publication did not advance the CPU asset generation"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
     if (!expect(runtime.stage_reload("graphs/game.json", diagnostics,
                     TransactionalLayoutBackend::stage, &backend),
                 "a second valid graph must stage as a pending candidate"))
@@ -463,7 +508,7 @@ FragmentOutput ps_main()
     return expect(!runtime.stage_reload("graphs/game.json", diagnostics,
                       TransactionalLayoutBackend::stage, &backend),
                   "a shader compile failure must reject the complete graph candidate") &&
-           expect(runtime.active() && runtime.active()->generation == 1U &&
+           expect(runtime.active() && runtime.active()->generation == 2U &&
                       runtime.active()->shader_artifacts.size() == 1U,
                   "a failed shader reload must preserve the published generation") &&
            expect(runtime.pending() == retained_pending,
