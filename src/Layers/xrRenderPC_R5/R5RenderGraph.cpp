@@ -913,9 +913,13 @@ bool parse_node_document(const R5RenderGraphSourceDocument& source, R5RenderGrap
 
     if (node.kind == R5RenderGraphNodeKind::Graphics)
     {
-        if (!node.program || !node.program->vertex || node.program->compute)
+        if (!node.work &&
+            (!node.program || !node.program->vertex || node.program->compute))
             return schema_error(diagnostics, source.path, "node.program",
-                                "graphics nodes require a vertex stage and cannot use compute");
+                                "graphics nodes require a vertex stage or work contract and cannot use compute");
+        if (node.work && !node.program && node.pipeline)
+            return schema_error(diagnostics, source.path, "node.pipeline",
+                                "work-driven graphics nodes own their pipeline state");
     }
     else if (node.kind == R5RenderGraphNodeKind::Compute)
     {

@@ -22,6 +22,7 @@ namespace
 {
 constexpr char ValidationLayer[] = "VK_LAYER_KHRONOS_validation";
 constexpr std::uint32_t EnumerationAttempts = 8;
+constexpr bool GraphOnlyFrameOwnership = true;
 
 alignas(4) constexpr std::uint32_t BootstrapVertexSpirv[] = {
 #include "Shaders/bootstrap_position_color.vert.spv.inc"
@@ -5488,7 +5489,15 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         blend.pAttachments = &blend_attachment;
         pipeline_info.layout = shader_program_provider_ ?
             ui_pipeline_layout_ : pipeline_layout_;
-        pipeline_info.subpass = 2;
+        const VkFormat ui_color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        const VkPipelineRenderingCreateInfo ui_rendering = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            .colorAttachmentCount = 1,
+            .pColorAttachmentFormats = &ui_color_format,
+        };
+        pipeline_info.pNext = &ui_rendering;
+        pipeline_info.renderPass = VK_NULL_HANDLE;
+        pipeline_info.subpass = 0;
         VkShaderModule ui_vertex_shader = VK_NULL_HANDLE;
         VkShaderModule ui_fragment_shader = VK_NULL_HANDLE;
         if (!create_shader_module("stub_notransform_t",
@@ -5579,6 +5588,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             check(result, "vkCreateGraphicsPipelines(ui)");
             return Status::Fatal;
         }
+        pipeline_info.pNext = nullptr;
+        pipeline_info.renderPass = new_render_pass;
 
         VkShaderModule surface_copy_vertex_shader = VK_NULL_HANDLE;
         VkShaderModule surface_copy_fragment_shader = VK_NULL_HANDLE;
@@ -7412,6 +7423,8 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     sampled_image_allocation_exhausted_ = false;
     shutdown_failed_ = false;
     validation_failed_.store(false, std::memory_order_relaxed);
+    render_graph_execution_reported_ = false;
+    graph_only_execution_reported_ = false;
     frame_window_state_ = state;
 
     try
@@ -7629,38 +7642,6 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     if (!check(vkBeginCommandBuffer(command, &begin_info), "vkBeginCommandBuffer"))
         return Status::Fatal;
 
-    std::array<VkClearValue, 5> clear_values = {};
-    clear_values[0].color = { { 0.035f, 0.075f, 0.12f, 1.0f } };
-    clear_values[1].color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
-    clear_values[2].color = { { 0.035f, 0.075f, 0.12f, 1.0f } };
-    clear_values[3]
-        .depthStencil = {
-        .depth = r5_r4_surface_contract().depth_clear,
-        .stencil = r5_r4_surface_contract().stencil_clear};
-    clear_values[4].color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
-    VkRenderPassBeginInfo render_pass_info = {
-        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-        .renderPass = render_pass_,
-        .framebuffer = framebuffers_[image_index_],
-    };
-    render_pass_info.renderArea.extent = swapchain_extent_;
-    render_pass_info.clearValueCount = static_cast<std::uint32_t>(clear_values.size());
-    render_pass_info.pClearValues = clear_values.data();
-    vkCmdBeginRenderPass(command, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
-    const VkViewport viewport = {
-        .x = 0.0f,
-        .y = 0.0f,
-        .width = static_cast<float>(swapchain_extent_.width),
-        .height = static_cast<float>(swapchain_extent_.height),
-        .minDepth = 0.0f,
-        .maxDepth = 1.0f};
-    const VkRect2D scissor = {
-        .offset = {
-            .x = 0,
-            .y = 0},
-                              .extent = swapchain_extent_};
-    vkCmdSetViewport(command, 0, 1, &viewport);
-    vkCmdSetScissor(command, 0, 1, &scissor);
     if (validation_failed_.load(std::memory_order_relaxed))
         return fail("begin_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
 
@@ -8146,6 +8127,8 @@ bool VulkanCore::validate_indexed_draw(const IndexedDraw& draw) const noexcept
 
 bool VulkanCore::record_indexed_draw(const IndexedDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || !forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() || !validate_indexed_draw(draw))
     {
@@ -8234,6 +8217,8 @@ bool VulkanCore::validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) c
 
 bool VulkanCore::record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || !forward_subpass_active_ || image_index_ >= command_buffers_.size() ||
         !validate_dynamic_indexed_draw(draw))
     {
@@ -8284,6 +8269,8 @@ bool VulkanCore::record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noe
 
 bool VulkanCore::record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         !valid_handle_value(draw.mesh) || draw.mesh.owner != resource_owner_ ||
@@ -8396,6 +8383,8 @@ bool VulkanCore::record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& dr
 bool VulkanCore::record_deferred_dynamic_draw(
     const DeferredDynamicDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         draw.vertices == nullptr || draw.vertex_count == 0 ||
@@ -8516,6 +8505,8 @@ bool VulkanCore::record_deferred_dynamic_draw(
 
 bool VulkanCore::record_tree_draw(const TreeDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         !valid_handle_value(draw.mesh) ||
@@ -8668,6 +8659,8 @@ bool VulkanCore::record_tree_draw(const TreeDraw& draw) noexcept
 
 bool VulkanCore::record_lod_draw(const LodDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
         !valid_handle_value(draw.material) ||
@@ -8768,6 +8761,8 @@ bool VulkanCore::record_lod_draw(const LodDraw& draw) noexcept
 
 bool VulkanCore::begin_lighting_subpass() noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size())
@@ -8783,6 +8778,8 @@ bool VulkanCore::begin_lighting_subpass() noexcept
 bool VulkanCore::render_spot_shadow(
     const SpotShadowPass& pass) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return true;
     if (!frame_acquired_ || lighting_subpass_active_ ||
         forward_subpass_active_ || pass.light_count == 0 ||
         pass.light_count > SpotShadowLightsPerFrame ||
@@ -9544,6 +9541,8 @@ bool VulkanCore::render_spot_shadow(
 
 bool VulkanCore::record_emissive(const EmissiveDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     const std::size_t pipeline_index =
         static_cast<std::size_t>(draw.recipe);
     if (!frame_acquired_ || !lighting_subpass_active_ ||
@@ -9670,6 +9669,8 @@ bool VulkanCore::record_emissive(const EmissiveDraw& draw) noexcept
 
 bool VulkanCore::record_point_light(const PointLightDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || !lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
@@ -9829,6 +9830,8 @@ bool VulkanCore::record_point_light(const PointLightDraw& draw) noexcept
 
 bool VulkanCore::record_spot_light(const SpotLightDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     const bool shadowed =
         draw.shadow_page !=
         std::numeric_limits<std::uint32_t>::max();
@@ -10043,6 +10046,8 @@ bool VulkanCore::record_spot_light(const SpotLightDraw& draw) noexcept
 
 bool VulkanCore::record_sun_light(const SunLightDraw& draw) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || !lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
@@ -10201,6 +10206,8 @@ bool VulkanCore::record_sun_light(const SunLightDraw& draw) noexcept
 
 bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || !lighting_subpass_active_ ||
         forward_subpass_active_ ||
         image_index_ >= command_buffers_.size() ||
@@ -10359,6 +10366,8 @@ bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
 
 bool VulkanCore::set_render_domain(RenderDomain domain) noexcept
 {
+    if constexpr (GraphOnlyFrameOwnership)
+        return frame_acquired_;
     if (!frame_acquired_ || image_index_ >= command_buffers_.size() ||
         static_cast<std::uint8_t>(domain) > static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
     {
@@ -11400,6 +11409,7 @@ bool VulkanCore::flush_dynamic_upload(const DynamicUploadChunk& chunk,
 void VulkanCore::reset_dynamic_upload(std::uint32_t frame) noexcept
 {
     DynamicUploadFrame& upload = dynamic_uploads_[frame];
+    ui_draw_packets_[frame].clear();
     VkDeviceSize used = 0;
     VkDeviceSize capacity = 0;
     for (DynamicUploadChunk& chunk : upload.chunks)
@@ -11465,11 +11475,6 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
         pipeline.topology_class != detail::ui_topology_class(draw.topology) ||
         pipeline.pipeline == VK_NULL_HANDLE)
         return false;
-    if (!lighting_subpass_active_ && !begin_lighting_subpass())
-        return false;
-    if (!forward_subpass_active_ && !begin_forward_subpass())
-        return false;
-
     const std::int64_t left = std::max<std::int64_t>(0, draw.scissor.x);
     const std::int64_t top = std::max<std::int64_t>(0, draw.scissor.y);
     const std::int64_t right = std::min<std::int64_t>(swapchain_extent_.width,
@@ -11493,8 +11498,6 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
     if (!flush_dynamic_upload(*chunk, vertex_offset, index_offset + index_size - vertex_offset))
         return false;
 
-    const VkCommandBuffer command = command_buffers_[image_index_];
-    const VkPipeline ui_pipeline = pipeline.pipeline;
     const VkRect2D scissor = {
         .offset = {
             .x = static_cast<std::int32_t>(left),
@@ -11502,30 +11505,56 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
         .extent = {
             .width = static_cast<std::uint32_t>(right - left),
                    .height = static_cast<std::uint32_t>(bottom - top)}};
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipeline);
-    vkCmdSetPrimitiveTopology(command, vk_topology(draw.topology));
-    vkCmdSetScissor(command, 0, 1, &scissor);
     const VkPipelineLayout layout = shader_program_provider_ ?
         ui_pipeline_layout_ : pipeline_layout_;
     const VkDescriptorSet descriptor_set = shader_program_provider_ ?
         texture.ui_descriptor_set : texture.descriptor_set;
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        layout, 0, 1, &descriptor_set, 0, nullptr);
-    vkCmdBindVertexBuffers(command, 0, 1, &chunk->buffer, &vertex_offset);
-    vkCmdBindIndexBuffer(command, chunk->buffer, index_offset, VK_INDEX_TYPE_UINT32);
-    if (!shader_program_provider_)
+    try
     {
-        const std::array<float, 4> transform = {
-            2.0f / swapchain_extent_.width,
-            2.0f / swapchain_extent_.height,
-            -1.0f,
-            -1.0f,
-        };
-        vkCmdPushConstants(command, pipeline_layout_,
-            VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(transform),
-            transform.data());
+        ui_draw_packets_[frame_index_].push_back({pipeline.pipeline, layout,
+            descriptor_set, chunk->buffer, vertex_offset, index_offset,
+            scissor, draw.topology,
+            static_cast<std::uint32_t>(draw.index_count),
+            !shader_program_provider_});
     }
-    vkCmdDrawIndexed(command, static_cast<std::uint32_t>(draw.index_count), 1, 0, 0, 0);
+    catch (...)
+    {
+        emit(DiagnosticSeverity::Error, "record_ui_draw",
+            VK_ERROR_OUT_OF_HOST_MEMORY,
+            "Host memory allocation failed while queuing a UI draw packet");
+        return false;
+    }
+    return true;
+}
+
+bool VulkanCore::record_ui_packets(VkCommandBuffer command)
+{
+    for (const UiDrawPacket& packet : ui_draw_packets_[frame_index_])
+    {
+        vkCmdBindPipeline(
+            command, VK_PIPELINE_BIND_POINT_GRAPHICS, packet.pipeline);
+        vkCmdSetPrimitiveTopology(command, vk_topology(packet.topology));
+        vkCmdSetScissor(command, 0, 1, &packet.scissor);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            packet.pipeline_layout, 0, 1, &packet.descriptor_set, 0, nullptr);
+        vkCmdBindVertexBuffers(
+            command, 0, 1, &packet.buffer, &packet.vertex_offset);
+        vkCmdBindIndexBuffer(
+            command, packet.buffer, packet.index_offset, VK_INDEX_TYPE_UINT32);
+        if (packet.push_bootstrap_transform)
+        {
+            const std::array<float, 4> transform = {
+                2.0f / swapchain_extent_.width,
+                2.0f / swapchain_extent_.height,
+                -1.0f,
+                -1.0f,
+            };
+            vkCmdPushConstants(command, packet.pipeline_layout,
+                VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(transform),
+                transform.data());
+        }
+        vkCmdDrawIndexed(command, packet.index_count, 1, 0, 0, 0);
+    }
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
@@ -11818,14 +11847,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         frame_resources_.images(R5FrameResource::FinalSdr);
     const auto& present_views =
         frame_resources_.views(R5FrameResource::FinalSdr);
-    const auto& scene_images =
-        frame_resources_.images(R5FrameResource::SceneColor);
-    const auto& scene_views =
-        frame_resources_.views(R5FrameResource::SceneColor);
     if (!generation || image_index_ >= present_images.size() ||
-        image_index_ >= present_views.size() ||
-        image_index_ >= scene_images.size() ||
-        image_index_ >= scene_views.size())
+        image_index_ >= present_views.size())
     {
         return false;
     }
@@ -11840,9 +11863,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         R5RenderGraphExternalImage{present_plan->source,
             present_images[image_index_], present_views[image_index_],
             swapchain_format_},
-        R5RenderGraphExternalImage{"builtin.frame.scene_color",
-            scene_images[image_index_], scene_views[image_index_],
-            frame_resources_.format(R5FrameResource::SceneColor)},
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
@@ -11929,13 +11949,20 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         for (const R5RenderGraphFrameColorAttachment& attachment :
             node.color_attachments)
         {
-            colors.push_back({
+            VkRenderingAttachmentInfo color = {
                 .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                 .imageView = attachment.image_view,
                 .imageLayout = attachment.layout,
                 .loadOp = attachment.load_operation,
                 .storeOp = attachment.store_operation,
-            });
+            };
+            if (node.operation == R5RenderGraphGraphicsOperation::DrawUi &&
+                attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR)
+            {
+                color.clearValue.color =
+                    {{0.035f, 0.075f, 0.12f, 1.0f}};
+            }
+            colors.push_back(color);
         }
         const VkRenderingInfo rendering = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -11956,13 +11983,21 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         };
         vkCmdSetViewport(command, 0, 1, &viewport);
         vkCmdSetScissor(command, 0, 1, &node.render_area);
-        vkCmdBindPipeline(
-            command, VK_PIPELINE_BIND_POINT_GRAPHICS, node.pipeline);
-        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            node.pipeline_layout, 0,
-            static_cast<std::uint32_t>(node.descriptor_sets.size()),
-            node.descriptor_sets.data(), 0, nullptr);
-        vkCmdDraw(command, 3, 1, 0, 0);
+        if (node.operation == R5RenderGraphGraphicsOperation::DrawUi)
+        {
+            if (!record_ui_packets(command))
+                return false;
+        }
+        else
+        {
+            vkCmdBindPipeline(
+                command, VK_PIPELINE_BIND_POINT_GRAPHICS, node.pipeline);
+            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                node.pipeline_layout, 0,
+                static_cast<std::uint32_t>(node.descriptor_sets.size()),
+                node.descriptor_sets.data(), 0, nullptr);
+            vkCmdDraw(command, 3, 1, 0, 0);
+        }
         vkCmdEndRendering(command);
     }
     record_barriers(execution.final_image_barriers);
@@ -11987,34 +12022,20 @@ Status VulkanCore::end_frame_impl()
         return fail("end_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
     if (!frame_acquired_)
         return Status::Skipped;
-    if (!lighting_subpass_active_ && !begin_lighting_subpass())
-        return fail("end_frame", VK_ERROR_INITIALIZATION_FAILED,
-            "Failed to reach the lighting subpass before ending the render pass");
-    if (!forward_subpass_active_ && !begin_forward_subpass())
-        return fail("end_frame", VK_ERROR_INITIALIZATION_FAILED,
-            "Failed to reach the forward subpass before ending the render pass");
-
     FrameSync& frame = frames_[frame_index_];
     const VkCommandBuffer command = command_buffers_[image_index_];
-    vkCmdEndRenderPass(command);
-    if (render_graph_layouts_ && render_graph_layouts_->active())
+    if (!render_graph_layouts_ || !render_graph_layouts_->active())
+        return fail("record_render_graph", VK_ERROR_INITIALIZATION_FAILED,
+            "Graph-only frame has no active R5 render graph");
+    if (!graph_only_execution_reported_)
     {
-        if (!record_render_graph(command))
-            return fail("record_render_graph",
-                VK_ERROR_INITIALIZATION_FAILED,
-                "Failed to record the active R5 render graph");
+        emit(DiagnosticSeverity::Info, "XRAY_R5_GRAPH_ONLY", VK_SUCCESS,
+            "Legacy render-pass command recording is disabled; the active render graph owns the frame");
+        graph_only_execution_reported_ = true;
     }
-    else
-    {
-        if (!record_luminance_passes(command))
-            return fail("record_luminance_passes",
-                VK_ERROR_INITIALIZATION_FAILED,
-                "Failed to record R4 adaptive luminance");
-        if (!record_post_combine_pass(command))
-            return fail("record_post_combine_pass",
-                VK_ERROR_INITIALIZATION_FAILED,
-                "Failed to record R4 combine_2_NAA post pass");
-    }
+    if (!record_render_graph(command))
+        return fail("record_render_graph", VK_ERROR_INITIALIZATION_FAILED,
+            "Failed to record the active R5 render graph");
 
     VkBuffer screenshot_buffer = VK_NULL_HANDLE;
     VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;

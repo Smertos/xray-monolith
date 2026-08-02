@@ -96,6 +96,8 @@ bool lower_attachments(const R5RenderGraphNode& node,
         }
         if (output.binding->load_operation == "discard")
             attachment.load_operation = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        else if (output.binding->load_operation == "clear")
+            attachment.load_operation = VK_ATTACHMENT_LOAD_OP_CLEAR;
         else if (output.binding->load_operation == "load")
             attachment.load_operation = VK_ATTACHMENT_LOAD_OP_LOAD;
         else
@@ -183,9 +185,28 @@ bool build_r5_render_graph_rendering_plan(
             continue;
         R5RenderGraphGraphicsNodePlan node_plan;
         node_plan.node_id = node.id;
-        if (!lower_stages(node, artifacts, node_plan, diagnostics) ||
-            !lower_attachments(node, resources, node_plan, diagnostics) ||
-            !lower_pipeline(node, node_plan, diagnostics))
+        if (!node.program && node.work)
+        {
+            if (node.work->source != "builtin.draw_stream.ui" ||
+                node.work->type != "draw_stream<ui>" ||
+                node.work->operation != "draw_ui")
+            {
+                diagnostics = "Graphics node '" + node.id +
+                    "' has an unsupported work contract";
+                return false;
+            }
+            node_plan.operation = R5RenderGraphGraphicsOperation::DrawUi;
+        }
+        else if (!node.program)
+        {
+            diagnostics = "Graphics node '" + node.id +
+                "' has neither a shader program nor a work contract";
+            return false;
+        }
+        if ((node_plan.operation == R5RenderGraphGraphicsOperation::Fullscreen &&
+                (!lower_stages(node, artifacts, node_plan, diagnostics) ||
+                    !lower_pipeline(node, node_plan, diagnostics))) ||
+            !lower_attachments(node, resources, node_plan, diagnostics))
         {
             return false;
         }
@@ -212,6 +233,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
     {
         R5RenderGraphVulkanGraphicsNodePlan lowered;
         lowered.node_id = node.node_id;
+        lowered.operation = node.operation;
         lowered.render_area.extent = extent;
         lowered.stages = node.stages;
         lowered.topology = node.topology;

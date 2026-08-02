@@ -337,8 +337,7 @@ struct R5RenderDeviceRender::Impl
             std::make_unique<xray::render::r5::R5RenderGraphRuntime>(
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
-                    {"builtin.frame.scene_color",
-                        "image2d<scene_color>"}},
+                    {"builtin.draw_stream.ui", "draw_stream<ui>"}},
                 &graph_shader_compiler);
         std::string diagnostics;
         try

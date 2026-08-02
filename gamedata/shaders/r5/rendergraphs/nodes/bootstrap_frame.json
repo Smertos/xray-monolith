@@ -13,7 +13,7 @@
   },
   "inputs": {
     "scene": {
-      "source": "builtin.frame.scene_color",
+      "source": "main_ui.color",
       "type": "image2d<scene_color>",
       "binding": {
         "class": "sampled_image",

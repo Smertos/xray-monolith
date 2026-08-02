@@ -48,6 +48,8 @@ struct R5RenderGraphFrameColorAttachment
 struct R5RenderGraphFrameGraphicsNode
 {
     std::string node_id;
+    R5RenderGraphGraphicsOperation operation =
+        R5RenderGraphGraphicsOperation::Fullscreen;
     VkRect2D render_area = {};
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;

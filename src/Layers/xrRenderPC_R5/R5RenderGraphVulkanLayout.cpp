@@ -917,6 +917,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
     for (const R5RenderGraphVulkanGraphicsNodePlan& planned :
         generation.vulkan_rendering_plan.nodes)
     {
+        if (planned.operation == R5RenderGraphGraphicsOperation::DrawUi)
+            continue;
         const auto handles = std::ranges::find(
             generation.nodes, planned.node_id,
             &R5RenderGraphVulkanNodeLayouts::node_id);

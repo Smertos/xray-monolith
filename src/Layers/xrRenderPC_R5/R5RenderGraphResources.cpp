@@ -98,7 +98,7 @@ bool build_r5_render_graph_resource_plan(
             description.nodes[compiled_node.description_index];
         const R5RenderGraphNodeLayout* physical =
             node_layout(layout, node.id);
-        if (!physical)
+        if (!physical && !node.inputs.empty())
         {
             diagnostics = "Live node '" + node.id +
                 "' has no lowered Vulkan layout";

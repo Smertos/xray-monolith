@@ -477,7 +477,7 @@ bool production_bootstrap_assets_compile_and_lower()
         FilesystemShaderVfs::read, &root);
     R5RenderGraphRuntime runtime(
         FilesystemShaderVfs::read, &root,
-        {{"builtin.frame.scene_color", "image2d<scene_color>"}},
+        {{"builtin.draw_stream.ui", "draw_stream<ui>"}},
         &compiler);
     std::string diagnostics;
     if (!expect(runtime.stage_reload(
@@ -488,8 +488,10 @@ bool production_bootstrap_assets_compile_and_lower()
         return false;
     }
     const R5LoadedRenderGraph* pending = runtime.pending();
-    return expect(pending && pending->compiled.nodes.size() == 1U,
-               "the production bootstrap graph must contain one live node") &&
+    return expect(pending && pending->compiled.nodes.size() == 2U &&
+                pending->compiled.nodes[0].id == "main_ui" &&
+                pending->compiled.nodes[1].id == "bootstrap_frame",
+               "the production bootstrap graph must contain UI then present") &&
         expect(pending->shader_artifacts.size() == 1U &&
                 std::ranges::all_of(pending->shader_artifacts,
                     [](const auto& artifact) {
@@ -509,32 +511,37 @@ bool production_bootstrap_assets_compile_and_lower()
                 pending->resource_plan->images[0].source ==
                     "bootstrap_frame.frame" &&
                 pending->resource_plan->images[1].source ==
-                    "builtin.frame.scene_color" &&
+                    "main_ui.color" &&
                 pending->resource_plan->images[1].lifetime ==
-                    R5RenderGraphImageLifetime::External &&
+                    R5RenderGraphImageLifetime::Transient &&
                 pending->resource_plan->image_descriptors[0].source ==
-                    "builtin.frame.scene_color" &&
-                pending->resource_plan->image_descriptors[0].descriptor_set == 0U &&
-                pending->resource_plan->image_descriptors[0].node_id.empty(),
-            "the production bootstrap graph must lower its builtin image and descriptor") &&
+                    "main_ui.color" &&
+                pending->resource_plan->image_descriptors[0].descriptor_set == 2U &&
+                pending->resource_plan->image_descriptors[0].node_id ==
+                    "bootstrap_frame",
+            "the production bootstrap graph must lower its UI image and descriptor") &&
         expect(pending->synchronization_plan &&
-                pending->synchronization_plan->nodes.size() == 1U &&
-                pending->synchronization_plan->nodes[0].image_barriers.size() == 2U &&
-                pending->synchronization_plan->nodes[0].image_barriers[0].source ==
-                    "bootstrap_frame.frame" &&
-                pending->synchronization_plan->nodes[0].image_barriers[1].source ==
-                    "builtin.frame.scene_color" &&
-                pending->synchronization_plan->nodes[0].image_barriers[1].old_layout ==
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-                pending->synchronization_plan->nodes[0].image_barriers[1].source_access_mask ==
+                pending->synchronization_plan->nodes.size() == 2U &&
+                pending->synchronization_plan->nodes[0].node_id == "main_ui" &&
+                pending->synchronization_plan->nodes[1].node_id ==
+                    "bootstrap_frame" &&
+                pending->synchronization_plan->nodes[1].image_barriers.size() == 2U &&
+                pending->synchronization_plan->nodes[1].image_barriers[1].source ==
+                    "main_ui.color" &&
+                pending->synchronization_plan->nodes[1].image_barriers[1].source_access_mask ==
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT &&
                 pending->synchronization_plan->final_image_barriers.size() == 1U,
             "the production bootstrap graph must lower complete image synchronization") &&
         expect(pending->rendering_plan &&
-                pending->rendering_plan->nodes.size() == 1U &&
-                pending->rendering_plan->nodes[0].stages.size() == 2U &&
-                pending->rendering_plan->nodes[0].color_attachments.size() == 1U &&
-                pending->rendering_plan->nodes[0].color_attachments[0].format ==
+                pending->rendering_plan->nodes.size() == 2U &&
+                pending->rendering_plan->nodes[0].operation ==
+                    R5RenderGraphGraphicsOperation::DrawUi &&
+                pending->rendering_plan->nodes[0].stages.empty() &&
+                pending->rendering_plan->nodes[0].color_attachments[0]
+                        .load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+                pending->rendering_plan->nodes[1].stages.size() == 2U &&
+                pending->rendering_plan->nodes[1].color_attachments.size() == 1U &&
+                pending->rendering_plan->nodes[1].color_attachments[0].format ==
                     R5RenderGraphImageFormat::ExternalPresent,
             "the production bootstrap graph must lower dynamic-rendering plans");
 }

@@ -86,7 +86,7 @@ bool resolve_barriers(const R5RenderGraphVulkanLayoutGeneration& generation,
 bool R5RenderGraphFrameGraphicsNode::operator==(
     const R5RenderGraphFrameGraphicsNode& other) const
 {
-    return node_id == other.node_id &&
+    return node_id == other.node_id && operation == other.operation &&
         render_area.offset.x == other.render_area.offset.x &&
         render_area.offset.y == other.render_area.offset.y &&
         render_area.extent.width == other.render_area.extent.width &&
@@ -127,13 +127,7 @@ bool resolve_r5_render_graph_frame_execution(
             generation.vulkan_rendering_plan.nodes[index];
         const R5RenderGraphNodeSynchronizationPlan& synchronization =
             generation.synchronization_plan.nodes[index];
-        const auto handles = std::ranges::find(generation.nodes,
-            rendering.node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
-        if (synchronization.node_id != rendering.node_id ||
-            handles == generation.nodes.end() ||
-            frame_index >= handles->frame_descriptors.size() ||
-            handles->pipeline == VK_NULL_HANDLE ||
-            handles->graphics_pipeline == VK_NULL_HANDLE)
+        if (synchronization.node_id != rendering.node_id)
         {
             diagnostics = "Graphics node '" + rendering.node_id +
                 "' has inconsistent execution handles or ordering";
@@ -142,12 +136,27 @@ bool resolve_r5_render_graph_frame_execution(
 
         R5RenderGraphFrameGraphicsNode node;
         node.node_id = rendering.node_id;
+        node.operation = rendering.operation;
         node.render_area = rendering.render_area;
-        node.pipeline = handles->graphics_pipeline;
-        node.pipeline_layout = handles->pipeline;
-        node.descriptor_sets = {generation.frame_descriptors[frame_index],
-            generation.material_descriptors,
-            handles->frame_descriptors[frame_index]};
+        if (rendering.operation == R5RenderGraphGraphicsOperation::Fullscreen)
+        {
+            const auto handles = std::ranges::find(generation.nodes,
+                rendering.node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
+            if (handles == generation.nodes.end() ||
+                frame_index >= handles->frame_descriptors.size() ||
+                handles->pipeline == VK_NULL_HANDLE ||
+                handles->graphics_pipeline == VK_NULL_HANDLE)
+            {
+                diagnostics = "Graphics node '" + rendering.node_id +
+                    "' has inconsistent execution handles or ordering";
+                return false;
+            }
+            node.pipeline = handles->graphics_pipeline;
+            node.pipeline_layout = handles->pipeline;
+            node.descriptor_sets = {generation.frame_descriptors[frame_index],
+                generation.material_descriptors,
+                handles->frame_descriptors[frame_index]};
+        }
         if (!resolve_barriers(generation, frame_index, external_images,
                 synchronization.image_barriers, node.image_barriers,
                 diagnostics))

@@ -72,6 +72,18 @@ R5RenderGraphShaderArtifact artifact(std::string node_id)
     return result;
 }
 
+R5RenderGraphNode ui_node()
+{
+    R5RenderGraphNode node = graphics_node("main_ui", "color",
+        "image2d<scene_color>", "transient");
+    node.program.reset();
+    node.pipeline.reset();
+    node.outputs[0].binding->load_operation = "clear";
+    node.work = R5RenderGraphWork{"builtin.draw_stream.ui",
+        "draw_stream<ui>", "draw_ui"};
+    return node;
+}
+
 void graphics_nodes_lower_complete_dynamic_rendering_contracts()
 {
     R5RenderGraphDescription description;
@@ -179,6 +191,62 @@ void vulkan_resolution_uses_current_extent_and_present_format()
         "external attachment did not adopt the current swapchain format");
 }
 
+void ui_work_nodes_lower_without_generic_shader_pipelines()
+{
+    R5RenderGraphDescription description;
+    description.nodes.push_back(ui_node());
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"main_ui", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.images.push_back({"main_ui.color", "image2d<scene_color>",
+        R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+
+    R5RenderGraphRenderingPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_rendering_plan(description, compiled,
+                resources, {}, plan, diagnostics), diagnostics);
+    require(plan.nodes.size() == 1 &&
+            plan.nodes[0].operation == R5RenderGraphGraphicsOperation::DrawUi &&
+            plan.nodes[0].stages.empty() &&
+            plan.nodes[0].color_attachments.size() == 1 &&
+            plan.nodes[0].color_attachments[0].load_operation ==
+                VK_ATTACHMENT_LOAD_OP_CLEAR,
+        "UI work node acquired a generic shader pipeline contract");
+
+    R5RenderGraphVulkanRenderingPlan resolved;
+    require(resolve_r5_render_graph_vulkan_rendering_plan(plan, {1280, 720},
+                VK_FORMAT_B8G8R8A8_SRGB, resolved, diagnostics), diagnostics);
+    require(resolved.nodes.size() == 1 &&
+            resolved.nodes[0].operation ==
+                R5RenderGraphGraphicsOperation::DrawUi &&
+            resolved.nodes[0].stages.empty(),
+        "Vulkan rendering plan lost the specialized UI operation");
+}
+
+void invalid_ui_work_contract_preserves_previous_plan()
+{
+    R5RenderGraphDescription description;
+    description.nodes.push_back(ui_node());
+    description.nodes[0].work->type = "draw_stream<world>";
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"main_ui", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.images.push_back({"main_ui.color", "image2d<scene_color>",
+        R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+    R5RenderGraphRenderingPlan plan;
+    plan.nodes.push_back({.node_id = "retained"});
+    const R5RenderGraphRenderingPlan retained = plan;
+    std::string diagnostics;
+    require(!build_r5_render_graph_rendering_plan(description, compiled,
+                resources, {}, plan, diagnostics) && plan == retained &&
+            diagnostics.find("unsupported work contract") != std::string::npos,
+        "invalid UI work contract replaced the previous rendering plan");
+}
+
 void invalid_pipeline_state_preserves_previous_plan()
 {
     R5RenderGraphDescription description;
@@ -231,6 +299,8 @@ int main()
 {
     graphics_nodes_lower_complete_dynamic_rendering_contracts();
     vulkan_resolution_uses_current_extent_and_present_format();
+    ui_work_nodes_lower_without_generic_shader_pipelines();
+    invalid_ui_work_contract_preserves_previous_plan();
     invalid_pipeline_state_preserves_previous_plan();
     unresolved_present_format_preserves_previous_vulkan_plan();
     return EXIT_SUCCESS;

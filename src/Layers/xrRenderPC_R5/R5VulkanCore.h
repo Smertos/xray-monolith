@@ -305,6 +305,19 @@ private:
         VkMemoryPropertyFlags properties = 0;
     };
     struct DynamicUploadFrame { std::vector<DynamicUploadChunk> chunks; };
+    struct UiDrawPacket
+    {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+        VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceSize vertex_offset = 0;
+        VkDeviceSize index_offset = 0;
+        VkRect2D scissor = {};
+        UiTopology topology = UiTopology::TriangleList;
+        std::uint32_t index_count = 0;
+        bool push_bootstrap_transform = false;
+    };
     struct SpotShadowPageResource
     {
         VkImage image = VK_NULL_HANDLE;
@@ -334,6 +347,7 @@ private:
     bool record_luminance_passes(VkCommandBuffer command);
     bool record_post_combine_pass(VkCommandBuffer command);
     bool record_render_graph(VkCommandBuffer command);
+    bool record_ui_packets(VkCommandBuffer command);
     void destroy_luminance_resources() noexcept;
     bool create_spot_shadow_resources();
     bool ensure_spot_shadow_pages(std::uint32_t page_count);
@@ -497,6 +511,7 @@ private:
     std::vector<TextureResource> textures_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
+    std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
     std::uint64_t dynamic_upload_reset_count_ = 0;
 
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
@@ -599,6 +614,7 @@ private:
     bool shutdown_failed_ = false;
     bool screenshot_requested_ = false;
     bool render_graph_execution_reported_ = false;
+    bool graph_only_execution_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
 };

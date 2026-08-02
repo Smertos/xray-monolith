@@ -5,12 +5,19 @@
 #include <vulkan/vulkan.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace xray::render::r5
 {
+enum class R5RenderGraphGraphicsOperation : std::uint8_t
+{
+    Fullscreen,
+    DrawUi,
+};
+
 struct R5RenderGraphPipelineStagePlan
 {
     R5ShaderStage stage = R5ShaderStage::Vertex;
@@ -36,6 +43,8 @@ struct R5RenderGraphColorAttachmentPlan
 struct R5RenderGraphGraphicsNodePlan
 {
     std::string node_id;
+    R5RenderGraphGraphicsOperation operation =
+        R5RenderGraphGraphicsOperation::Fullscreen;
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -73,6 +82,8 @@ struct R5RenderGraphVulkanColorAttachmentPlan
 struct R5RenderGraphVulkanGraphicsNodePlan
 {
     std::string node_id;
+    R5RenderGraphGraphicsOperation operation =
+        R5RenderGraphGraphicsOperation::Fullscreen;
     VkRect2D render_area = {};
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphVulkanColorAttachmentPlan> color_attachments;
@@ -89,7 +100,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     bool operator==(
         const R5RenderGraphVulkanGraphicsNodePlan& other) const
     {
-        return node_id == other.node_id &&
+        return node_id == other.node_id && operation == other.operation &&
             render_area.offset.x == other.render_area.offset.x &&
             render_area.offset.y == other.render_area.offset.y &&
             render_area.extent.width == other.render_area.extent.width &&

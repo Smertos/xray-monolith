@@ -81,6 +81,56 @@ R5RenderGraphVulkanLayoutGeneration generation()
     return result;
 }
 
+void specialized_ui_nodes_resolve_without_generic_pipeline_handles()
+{
+    R5RenderGraphVulkanLayoutGeneration source = generation();
+    R5RenderGraphVulkanGraphicsNodePlan ui_node;
+    ui_node.node_id = "main_ui";
+    ui_node.operation = R5RenderGraphGraphicsOperation::DrawUi;
+    ui_node.render_area.extent = {1280, 720};
+    ui_node.color_attachments.push_back({"main_ui.color", 0,
+        VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        VK_ATTACHMENT_STORE_OP_STORE,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
+    source.resource_plan.images.push_back({"main_ui.color",
+        "image2d<scene_color>", R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+    R5RenderGraphVulkanImageResource image;
+    image.source = "main_ui.color";
+    image.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    image.images = {handle<VkImage>(70), handle<VkImage>(71)};
+    image.views = {handle<VkImageView>(72), handle<VkImageView>(73)};
+    source.images.push_back(std::move(image));
+    source.vulkan_rendering_plan.nodes.insert(
+        source.vulkan_rendering_plan.nodes.begin(), std::move(ui_node));
+    R5RenderGraphNodeSynchronizationPlan ui_sync;
+    ui_sync.node_id = "main_ui";
+    source.synchronization_plan.nodes.insert(
+        source.synchronization_plan.nodes.begin(), std::move(ui_sync));
+
+    const std::array external_images = {
+        R5RenderGraphExternalImage{"frame.frame", handle<VkImage>(60),
+            handle<VkImageView>(61), VK_FORMAT_B8G8R8A8_SRGB},
+        R5RenderGraphExternalImage{"builtin.frame.scene_color",
+            handle<VkImage>(62), handle<VkImageView>(63),
+            VK_FORMAT_R16G16B16A16_SFLOAT},
+    };
+    R5RenderGraphFrameExecution execution;
+    std::string diagnostics;
+    require(resolve_r5_render_graph_frame_execution(
+                source, 1, external_images, execution, diagnostics),
+        diagnostics);
+    require(execution.nodes.size() == 2 &&
+            execution.nodes[0].operation ==
+                R5RenderGraphGraphicsOperation::DrawUi &&
+            execution.nodes[0].pipeline == VK_NULL_HANDLE &&
+            execution.nodes[0].pipeline_layout == VK_NULL_HANDLE &&
+            execution.nodes[0].color_attachments[0].image_view ==
+                handle<VkImageView>(73),
+        "specialized UI execution required generic pipeline handles");
+}
+
 void resolves_a_complete_frame_in_graph_order()
 {
     const R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -145,6 +195,7 @@ void invalid_frame_preserves_previous_execution()
 int main()
 {
     resolves_a_complete_frame_in_graph_order();
+    specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();
     return EXIT_SUCCESS;
 }
