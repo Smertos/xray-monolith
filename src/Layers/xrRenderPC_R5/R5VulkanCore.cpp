@@ -1123,21 +1123,25 @@ bool VulkanCore::create_device()
                 ? VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR
                 : VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT};
     maintenance_features.swapchainMaintenance1 = VK_TRUE;
+    VkPhysicalDeviceVulkan11Features supported_vulkan11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     VkPhysicalDeviceVulkan12Features supported_vulkan12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     VkPhysicalDeviceVulkan13Features supported_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    supported_vulkan11.pNext = &supported_vulkan12;
     supported_vulkan12.pNext = &supported_vulkan13;
     VkPhysicalDeviceFeatures2 supported_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &supported_vulkan12};
+        .pNext = &supported_vulkan11};
     vkGetPhysicalDeviceFeatures2(physical_device_, &supported_features);
-    if (!supported_vulkan13.shaderDemoteToHelperInvocation ||
+    if (!supported_vulkan11.shaderDrawParameters ||
+        !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires Vulkan 1.3 dynamicRendering, synchronization2, and shaderDemoteToHelperInvocation");
+            "R5 requires shaderDrawParameters plus Vulkan 1.3 dynamicRendering, synchronization2, and shaderDemoteToHelperInvocation");
         return false;
     }
     const bool descriptor_indexing =
@@ -1163,6 +1167,9 @@ bool VulkanCore::create_device()
     base_sampler_anisotropy_ = detail::select_base_sampler_anisotropy(
         base_sampler_anisotropy_enabled_,
         physical_device_properties_.limits.maxSamplerAnisotropy);
+    VkPhysicalDeviceVulkan11Features enabled_vulkan11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+        .shaderDrawParameters = VK_TRUE};
     VkPhysicalDeviceVulkan12Features enabled_vulkan12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     enabled_vulkan12.runtimeDescriptorArray = VK_TRUE;
@@ -1182,10 +1189,11 @@ bool VulkanCore::create_device()
         .shaderDemoteToHelperInvocation = VK_TRUE,
         .synchronization2 = VK_TRUE,
         .dynamicRendering = VK_TRUE};
+    enabled_vulkan11.pNext = &enabled_vulkan12;
     enabled_vulkan12.pNext = &enabled_vulkan13;
     VkPhysicalDeviceFeatures2 enabled_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &enabled_vulkan12,
+        .pNext = &enabled_vulkan11,
         .features = {
             .samplerAnisotropy =
                 base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE}};
