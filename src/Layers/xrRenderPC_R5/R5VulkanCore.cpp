@@ -1135,13 +1135,15 @@ bool VulkanCore::create_device()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &supported_vulkan11};
     vkGetPhysicalDeviceFeatures2(physical_device_, &supported_features);
-    if (!supported_vulkan11.shaderDrawParameters ||
+    if (!supported_features.features.multiDrawIndirect ||
+        !supported_features.features.drawIndirectFirstInstance ||
+        !supported_vulkan11.shaderDrawParameters ||
         !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires shaderDrawParameters plus Vulkan 1.3 dynamicRendering, synchronization2, and shaderDemoteToHelperInvocation");
+            "R5 requires multi-draw indirect, indirect first-instance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
     const bool descriptor_indexing =
@@ -1195,6 +1197,8 @@ bool VulkanCore::create_device()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &enabled_vulkan11,
         .features = {
+            .multiDrawIndirect = VK_TRUE,
+            .drawIndirectFirstInstance = VK_TRUE,
             .samplerAnisotropy =
                 base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE}};
     VkDeviceCreateInfo create_info = {
