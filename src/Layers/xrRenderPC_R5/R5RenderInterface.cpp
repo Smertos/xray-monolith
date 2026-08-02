@@ -5355,6 +5355,24 @@ void R5RenderInterface::Render()
                 height > 0.f ? 1.f / height : 0.f};
             gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal,
                 Device.fTimeDelta, static_cast<float>(Device.dwFrame), 0.f};
+            constexpr float minimum_ambient = .001f;
+            const float ambient_scale = 2.f *
+                (1.f + g_pGamePersistent->nv_shader_data.lum_factor);
+            for (std::size_t component = 0; component != 3; ++component)
+            {
+                gameplay_scene.frame.environment_ambient[component] =
+                    std::max(m_impl->frame_environment.ambient[component] *
+                            ambient_scale,
+                        minimum_ambient);
+                gameplay_scene.frame.fog_color[component] =
+                    m_impl->frame_environment.fog_color[component];
+            }
+            gameplay_scene.frame.environment_ambient[3] = 1.f;
+            gameplay_scene.frame.fog_parameters = {
+                m_impl->frame_environment.fog_near,
+                m_impl->frame_environment.fog_far,
+                m_impl->frame_environment.fog_density,
+                m_impl->frame_environment.far_plane};
             return m_impl->device.publish_gameplay_scene(
                 std::move(gameplay_scene));
         }();
