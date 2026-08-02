@@ -116,7 +116,7 @@ std::vector<R5RenderGraphSourceDocument> node_documents()
                     "materials": {
                         "source": "builtin.bindless.sampledImages",
                         "type": "sampled_image_array",
-                        "binding": {"class": "sampled_image_array", "visibility": ["fragment"]}
+                        "binding": {"class": "sampled_image_array", "count": 4096, "visibility": ["fragment"]}
                     }
                 },
                 "outputs": {
@@ -231,6 +231,8 @@ bool parses_and_compiles_a_typed_modular_graph()
                 "resource binding metadata must survive parsing") ||
         !expect(description.nodes[2].outputs[0].binding->location == 0U,
                 "attachment locations must survive parsing") ||
+        !expect(description.nodes[2].inputs[1].binding->descriptor_count == 4096U,
+                "fixed descriptor-table counts must survive parsing") ||
         !expect(description.nodes[2].pipeline->depth_write == true,
                 "dynamic pipeline state must survive parsing"))
     {
@@ -286,6 +288,18 @@ bool rejects_invalid_modular_documents_transactionally()
                 "mis-shaped shader stage declarations must be rejected") ||
         !expect(diagnostics.find("program stage must be an object") != std::string::npos,
                 "schema errors must always provide a useful diagnostic"))
+    {
+        return false;
+    }
+
+    documents = node_documents();
+    const std::string descriptor_count = "\"count\": 4096";
+    documents[1].contents.replace(documents[1].contents.find(descriptor_count),
+                                  descriptor_count.size(), "\"count\": 0");
+    if (!expect(!parse_r5_render_graph(root_document(), documents, description, diagnostics),
+                "zero-sized descriptor tables must be rejected") ||
+        !expect(diagnostics.find("positive unsigned integer") != std::string::npos,
+                "descriptor-count diagnostics must explain the valid range"))
     {
         return false;
     }

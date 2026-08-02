@@ -550,7 +550,7 @@ bool parse_binding(const JsonValue& value, R5RenderGraphBinding& binding, std::s
     const JsonValue::Object* binding_object = object(value);
     if (!binding_object)
         return schema_error(diagnostics, path, context, "binding must be an object");
-    if (!reject_unknown(*binding_object, {"class", "visibility", "location", "load", "store"}, path,
+    if (!reject_unknown(*binding_object, {"class", "count", "visibility", "location", "load", "store"}, path,
                         context, diagnostics) ||
         !required_string(*binding_object, "class", binding.resource_class, path, context,
                          diagnostics) ||
@@ -561,6 +561,14 @@ bool parse_binding(const JsonValue& value, R5RenderGraphBinding& binding, std::s
                          diagnostics))
     {
         return false;
+    }
+    if (const JsonValue* count = member(*binding_object, "count"))
+    {
+        std::uint32_t parsed = 0U;
+        if (!parse_uint32(*count, parsed) || parsed == 0U)
+            return schema_error(diagnostics, path, context,
+                                "binding count must be a positive unsigned integer");
+        binding.descriptor_count = parsed;
     }
     if (const JsonValue* location = member(*binding_object, "location"))
     {

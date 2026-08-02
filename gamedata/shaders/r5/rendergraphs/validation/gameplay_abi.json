@@ -1,0 +1,20 @@
+{
+  "name": "r5_gameplay_abi_validation",
+  "nodeFiles": [
+    "r5/rendergraphs/nodes/gameplay_cull.json",
+    "r5/rendergraphs/nodes/gameplay_rigid.json",
+    "r5/rendergraphs/nodes/gameplay_skinned.json",
+    "r5/rendergraphs/nodes/gameplay_lighting.json",
+    "r5/rendergraphs/nodes/gameplay_fullscreen.json"
+  ],
+  "outputs": {
+    "frame": {
+      "source": "gameplay_fullscreen.frame",
+      "type": "image2d<present_color>"
+    },
+    "skinnedProbe": {
+      "source": "gameplay_skinned.albedo",
+      "type": "image2d<gbuffer_albedo>"
+    }
+  }
+}

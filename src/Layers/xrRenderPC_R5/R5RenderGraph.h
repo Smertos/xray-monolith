@@ -27,6 +27,7 @@ struct R5RenderGraphSourceDocument
 struct R5RenderGraphBinding
 {
     std::string resource_class;
+    std::optional<std::uint32_t> descriptor_count;
     std::vector<std::string> visibility;
     std::optional<std::uint32_t> location;
     std::string load_operation;

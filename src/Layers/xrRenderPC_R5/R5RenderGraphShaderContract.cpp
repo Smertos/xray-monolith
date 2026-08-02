@@ -110,6 +110,38 @@ bool builtin_source(std::string_view source)
     return source.starts_with("builtin.");
 }
 
+std::optional<std::uint32_t> shared_descriptor_set(
+    std::string_view semantic_source, bool variable_descriptor_count,
+    std::string_view resource_name, std::string& diagnostics)
+{
+    if (!builtin_source(semantic_source))
+    {
+        if (variable_descriptor_count)
+        {
+            diagnostics = "Shader resource '" + std::string(resource_name) +
+                          "' cannot declare a graph-local unbounded descriptor array";
+            return std::nullopt;
+        }
+        return 2U;
+    }
+
+    if (variable_descriptor_count)
+        return 1U;
+
+    if (semantic_source.starts_with("builtin.frame.") ||
+        semantic_source.starts_with("builtin.settings.") ||
+        semantic_source.starts_with("builtin.engine.") ||
+        semantic_source.starts_with("builtin.environment."))
+    {
+        return 0U;
+    }
+
+    // Persistent scene tables and mega-buffers share set 1 with the unbounded
+    // texture/sampler arrays. This keeps set 0 small and frame-local while a
+    // material or draw never causes descriptor rebinding.
+    return 1U;
+}
+
 bool add_binding(std::string_view resource_name, std::string_view semantic_source,
                  const R5RenderGraphBinding& binding, R5ShaderStageMask program_stages,
                  std::vector<R5RenderGraphShaderBindingContract>& bindings,
@@ -140,10 +172,13 @@ bool add_binding(std::string_view resource_name, std::string_view semantic_sourc
     generated.resource_name = resource_name;
     generated.semantic_source = semantic_source;
     generated.kind = descriptor->kind;
-    generated.array_count = descriptor->unbounded ? 0U : 1U;
-    generated.descriptor_set = descriptor->unbounded             ? 1U
-                               : builtin_source(semantic_source) ? 0U
-                                                                 : 2U;
+    generated.array_count = binding.descriptor_count.value_or(descriptor->unbounded ? 0U : 1U);
+    const bool variable_descriptor_count = generated.array_count == 0U;
+    const std::optional<std::uint32_t> descriptor_set = shared_descriptor_set(
+        semantic_source, variable_descriptor_count, resource_name, diagnostics);
+    if (!descriptor_set)
+        return false;
+    generated.descriptor_set = *descriptor_set;
     if (!visibility_mask(binding.visibility, program_stages, generated.stages,
                          "Shader resource '" + std::string(resource_name) + "'", diagnostics))
     {

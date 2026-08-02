@@ -1,0 +1,15 @@
+{
+  "id": "gameplay_fullscreen",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/post/fullscreen_copy.hlsl", "entry": "vs_fullscreen"},
+    "fragment": {"source": "r5/post/fullscreen_copy.hlsl", "entry": "ps_copy"}
+  },
+  "inputs": {
+    "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "frame": {"type": "image2d<present_color>", "extent": "swapchain", "lifetime": "external", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}
