@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdlib>
@@ -8254,331 +8255,392 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     upload.memory = memory;
     upload.mapped = mapped;
     upload.capacity = grown;
+    upload.static_revision = 0;
     return true;
 }
 
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
-    std::vector<R5GpuGeometryRecord> geometries(meshes_.size());
-    std::vector<std::byte> vertices;
-    std::vector<std::uint32_t> indices;
-    std::vector<bool> referenced(meshes_.size(), false);
+    const auto upload_begin = std::chrono::steady_clock::now();
+    std::vector<std::uint32_t> geometry_generations;
+    if (gameplay_static_cache_.valid && gameplay_static_cache_.geometry_generations.size() == meshes_.size())
+    {
+        geometry_generations = gameplay_static_cache_.geometry_generations;
+        bool stale = false;
+        for (std::size_t slot = 0; slot != geometry_generations.size(); ++slot)
+        {
+            const std::uint32_t generation = geometry_generations[slot];
+            stale = generation != 0 && (!meshes_[slot].occupied || meshes_[slot].generation != generation);
+            if (stale)
+                break;
+        }
+        if (stale)
+            std::ranges::fill(geometry_generations, 0);
+    }
+    else
+        geometry_generations.assign(meshes_.size(), 0);
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
-        if (draw.geometry_index >= referenced.size())
+        if (draw.geometry_index >= geometry_generations.size())
         {
             diagnostics = "Gameplay draw references an unavailable mesh slot";
             return false;
         }
-        referenced[draw.geometry_index] = true;
-    }
-    for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
-    {
-        if (!referenced[slot])
-            continue;
-        const MeshResource& mesh = meshes_[slot];
-        if (!mesh.occupied || mesh.vertex_stride == 0 ||
-            mesh.vertex_bytes.size() !=
-                static_cast<std::size_t>(mesh.vertex_stride) *
-                    mesh.vertex_count)
+        const MeshResource& mesh = meshes_[draw.geometry_index];
+        if (!mesh.occupied)
         {
-            diagnostics = "Gameplay mesh slot has no retained CPU geometry";
+            diagnostics = "Gameplay draw references an unoccupied mesh slot";
             return false;
         }
-        const std::span attributes(
-            mesh.attributes.data(), mesh.attribute_count);
-        const auto position = std::ranges::find_if(attributes,
-            [](const VertexAttribute& attribute) {
-                return attribute.semantic == VertexSemantic::Position &&
-                    attribute.semantic_index == 0 &&
-                    (attribute.format == VertexFormat::Float32x3 ||
-                        attribute.format == VertexFormat::Float32x4);
-            });
-        if (position == attributes.end())
-        {
-            diagnostics = "Gameplay mesh has no pullable float position";
-            return false;
-        }
-        const std::uint32_t vertex_base =
-            static_cast<std::uint32_t>(vertices.size());
-        vertices.resize(vertices.size() +
-            static_cast<std::size_t>(mesh.vertex_count) *
-                sizeof(R5CanonicalVertex));
-        for (std::uint32_t vertex = 0; vertex != mesh.vertex_count; ++vertex)
-        {
-            const std::byte* source = mesh.vertex_bytes.data() +
-                static_cast<std::size_t>(vertex) * mesh.vertex_stride;
-            R5CanonicalVertex canonical;
-            const VertexLayout layout = {mesh.vertex_stride,
-                mesh.attributes.data(), mesh.attribute_count};
-            if (!canonicalize_r5_gameplay_vertex(
-                    layout, source, canonical))
-            {
-                diagnostics =
-                    "Gameplay mesh has an unsupported canonical vertex layout";
-                return false;
-            }
-            std::memcpy(vertices.data() + vertex_base +
-                    static_cast<std::size_t>(vertex) *
-                        sizeof(R5CanonicalVertex),
-                &canonical, sizeof(canonical));
-        }
-        const std::uint32_t index_base = static_cast<std::uint32_t>(
-            indices.size() * sizeof(std::uint32_t));
-        indices.reserve(indices.size() + mesh.index_count);
-        for (std::uint32_t index = 0; index != mesh.index_count; ++index)
-        {
-            if (mesh.index_format == IndexFormat::Uint16)
-            {
-                std::uint16_t value = 0;
-                std::memcpy(&value, mesh.index_bytes.data() +
-                        static_cast<std::size_t>(index) * sizeof(value),
-                    sizeof(value));
-                indices.push_back(value);
-            }
-            else
-            {
-                std::uint32_t value = 0;
-                std::memcpy(&value, mesh.index_bytes.data() +
-                        static_cast<std::size_t>(index) * sizeof(value),
-                    sizeof(value));
-                indices.push_back(value);
-            }
-        }
-        geometries[slot] = {vertex_base, vertex_base + 12U,
-            vertex_base + 24U, 0, 0, 0, sizeof(R5CanonicalVertex), index_base,
-            mesh.vertex_count, mesh.index_count, 0, 0};
+        geometry_generations[draw.geometry_index] = mesh.generation;
     }
 
-    const std::size_t material_count =
-        std::max<std::size_t>(sampled_opaque_materials_.size(), 1);
-    std::vector<R5GpuMaterialRecord> materials(material_count);
-    std::vector<bool> referenced_materials(
-        sampled_opaque_materials_.size(), false);
+    std::vector<std::uint32_t> material_generations;
+    if (gameplay_static_cache_.valid &&
+        gameplay_static_cache_.material_generations.size() == sampled_opaque_materials_.size())
+    {
+        material_generations = gameplay_static_cache_.material_generations;
+        bool stale = false;
+        for (std::size_t slot = 0; slot != material_generations.size(); ++slot)
+        {
+            const std::uint32_t generation = material_generations[slot];
+            stale = generation != 0 && (!sampled_opaque_materials_[slot].occupied ||
+                                        sampled_opaque_materials_[slot].generation != generation);
+            if (stale)
+                break;
+        }
+        if (stale)
+            std::ranges::fill(material_generations, 0);
+    }
+    else
+        material_generations.assign(sampled_opaque_materials_.size(), 0);
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
-        if (draw.material_index >= referenced_materials.size() ||
+        if (draw.material_index >= material_generations.size() ||
             !sampled_opaque_materials_[draw.material_index].occupied)
         {
-            diagnostics =
-                "Gameplay draw references an unavailable material slot";
+            diagnostics = "Gameplay draw references an unavailable material slot";
             return false;
         }
-        referenced_materials[draw.material_index] = true;
+        material_generations[draw.material_index] = sampled_opaque_materials_[draw.material_index].generation;
     }
 
     const R5RenderGraphVulkanLayoutGeneration* active_generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
-    const R5RenderGraphDescriptorBindingLayout* texture_binding = nullptr;
-    if (active_generation)
-    {
-        const auto found = std::ranges::find_if(
-            active_generation->resolved_plan.shared_sets[1].bindings,
-            [](const R5RenderGraphDescriptorBindingLayout& binding) {
-                return binding.semantic_source ==
-                    "builtin.scene.materialTextures";
-            });
-        if (found !=
-            active_generation->resolved_plan.shared_sets[1].bindings.end())
-        {
-            texture_binding = &*found;
-        }
-    }
+    const std::uint64_t descriptor_generation = active_generation ? active_generation->generation : 0;
+    const bool static_cache_matches = gameplay_static_cache_.valid &&
+                                      gameplay_static_cache_.descriptor_generation == descriptor_generation &&
+                                      gameplay_static_cache_.geometry_generations == geometry_generations &&
+                                      gameplay_static_cache_.material_generations == material_generations;
 
-    struct NewGameplayTextureSlot
+    if (!static_cache_matches)
     {
-        TextureResource* texture = nullptr;
-        R5RenderGraphBindlessSlot slot;
-    };
-    std::vector<NewGameplayTextureSlot> new_texture_slots;
-    std::vector<R5RenderGraphVulkanDescriptorWrite> texture_writes;
-    const auto rollback_texture_slots = [&]() {
-        for (auto slot = new_texture_slots.rbegin();
-             slot != new_texture_slots.rend(); ++slot)
+        GameplayStaticCache candidate;
+        candidate.geometry_generations = std::move(geometry_generations);
+        candidate.material_generations = std::move(material_generations);
+        candidate.descriptor_generation = descriptor_generation;
+        candidate.revision = gameplay_static_cache_.revision + 1;
+        if (candidate.revision == 0)
+            candidate.revision = 1;
+        candidate.geometries.resize(meshes_.size());
+        std::size_t total_vertex_bytes = 0;
+        std::size_t total_indices = 0;
+        for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
         {
-            std::string ignored;
-            render_graph_layouts_->release_material_slot(
-                slot->slot, ignored);
-            slot->texture->gameplay_descriptor_generation = 0;
-            slot->texture->gameplay_descriptor_binding = 0;
-            slot->texture->gameplay_descriptor_index =
-                std::numeric_limits<std::uint32_t>::max();
-        }
-    };
-    if (texture_binding)
-    {
-        try
-        {
-            new_texture_slots.reserve(referenced_materials.size());
-            texture_writes.reserve(referenced_materials.size());
-            for (std::size_t material_index = 0;
-                 material_index != referenced_materials.size();
-                 ++material_index)
+            if (candidate.geometry_generations[slot] == 0)
+                continue;
+            const MeshResource& mesh = meshes_[slot];
+            if (mesh.vertex_stride == 0 ||
+                mesh.vertex_bytes.size() != static_cast<std::size_t>(mesh.vertex_stride) * mesh.vertex_count)
             {
-                if (!referenced_materials[material_index])
-                    continue;
-                const SampledOpaqueMaterialResource& material =
-                    sampled_opaque_materials_[material_index];
-                if (!valid_handle_value(material.texture) ||
-                    material.texture.owner != resource_owner_ ||
-                    material.texture.slot >= textures_.size())
+                diagnostics = "Gameplay mesh slot has no retained CPU geometry";
+                return false;
+            }
+            const std::size_t vertex_bytes = static_cast<std::size_t>(mesh.vertex_count) * sizeof(R5CanonicalVertex);
+            if (vertex_bytes > std::numeric_limits<std::size_t>::max() - total_vertex_bytes ||
+                mesh.index_count > std::numeric_limits<std::size_t>::max() - total_indices)
+            {
+                diagnostics = "Gameplay canonical mega-buffer size overflow";
+                return false;
+            }
+            total_vertex_bytes += vertex_bytes;
+            total_indices += mesh.index_count;
+        }
+        if (total_vertex_bytes > std::numeric_limits<std::uint32_t>::max() ||
+            total_indices > std::numeric_limits<std::uint32_t>::max() / sizeof(std::uint32_t))
+        {
+            diagnostics = "Gameplay canonical mega-buffer exceeds 32-bit ABI offsets";
+            return false;
+        }
+        candidate.vertices.reserve(total_vertex_bytes);
+        candidate.indices.reserve(total_indices);
+        for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
+        {
+            if (candidate.geometry_generations[slot] == 0)
+                continue;
+            const MeshResource& mesh = meshes_[slot];
+            const std::uint32_t vertex_base = static_cast<std::uint32_t>(candidate.vertices.size());
+            candidate.vertices.resize(candidate.vertices.size() +
+                                      static_cast<std::size_t>(mesh.vertex_count) * sizeof(R5CanonicalVertex));
+            const VertexLayout layout = {mesh.vertex_stride, mesh.attributes.data(), mesh.attribute_count};
+            for (std::uint32_t vertex = 0; vertex != mesh.vertex_count; ++vertex)
+            {
+                const std::byte* source =
+                    mesh.vertex_bytes.data() + static_cast<std::size_t>(vertex) * mesh.vertex_stride;
+                R5CanonicalVertex canonical;
+                if (!canonicalize_r5_gameplay_vertex(layout, source, canonical))
                 {
-                    diagnostics =
-                        "Gameplay material references an unavailable base texture";
-                    rollback_texture_slots();
+                    diagnostics = "Gameplay mesh has an unsupported canonical vertex layout";
                     return false;
                 }
-                TextureResource& texture = textures_[material.texture.slot];
-                if (!texture.occupied ||
-                    texture.generation != material.texture.generation ||
-                    texture.view == VK_NULL_HANDLE)
+                std::memcpy(candidate.vertices.data() + vertex_base +
+                                static_cast<std::size_t>(vertex) * sizeof(R5CanonicalVertex),
+                            &canonical, sizeof(canonical));
+            }
+            const std::uint32_t index_base =
+                static_cast<std::uint32_t>(candidate.indices.size() * sizeof(std::uint32_t));
+            for (std::uint32_t index = 0; index != mesh.index_count; ++index)
+            {
+                if (mesh.index_format == IndexFormat::Uint16)
                 {
-                    diagnostics =
-                        "Gameplay material base texture is stale or incomplete";
-                    rollback_texture_slots();
-                    return false;
+                    std::uint16_t value = 0;
+                    std::memcpy(&value, mesh.index_bytes.data() + static_cast<std::size_t>(index) * sizeof(value),
+                                sizeof(value));
+                    candidate.indices.push_back(value);
                 }
-                if (texture.gameplay_descriptor_generation !=
-                        active_generation->generation ||
-                    texture.gameplay_descriptor_binding !=
-                        texture_binding->binding ||
-                    texture.gameplay_descriptor_index ==
-                        std::numeric_limits<std::uint32_t>::max())
+                else
                 {
-                    R5RenderGraphBindlessSlot slot;
-                    if (!render_graph_layouts_->allocate_material_slot(
-                            texture_binding->binding,
-                            R5SpirvDescriptorKind::SampledImage,
-                            slot, diagnostics))
+                    std::uint32_t value = 0;
+                    std::memcpy(&value, mesh.index_bytes.data() + static_cast<std::size_t>(index) * sizeof(value),
+                                sizeof(value));
+                    candidate.indices.push_back(value);
+                }
+            }
+            candidate.geometries[slot] = {
+                vertex_base, vertex_base + 12U, vertex_base + 24U, 0, 0, 0, sizeof(R5CanonicalVertex),
+                index_base,  mesh.vertex_count, mesh.index_count,  0, 0};
+        }
+
+        candidate.materials.resize(std::max<std::size_t>(sampled_opaque_materials_.size(), 1));
+        const R5RenderGraphDescriptorBindingLayout* texture_binding = nullptr;
+        if (active_generation)
+        {
+            const auto found =
+                std::ranges::find_if(active_generation->resolved_plan.shared_sets[1].bindings,
+                                     [](const R5RenderGraphDescriptorBindingLayout& binding) {
+                                         return binding.semantic_source == "builtin.scene.materialTextures";
+                                     });
+            if (found != active_generation->resolved_plan.shared_sets[1].bindings.end())
+            {
+                texture_binding = &*found;
+            }
+        }
+
+        struct NewGameplayTextureSlot
+        {
+            TextureResource* texture = nullptr;
+            R5RenderGraphBindlessSlot slot;
+        };
+        std::vector<NewGameplayTextureSlot> new_texture_slots;
+        std::vector<R5RenderGraphVulkanDescriptorWrite> texture_writes;
+        const auto rollback_texture_slots = [&]() {
+            for (auto slot = new_texture_slots.rbegin(); slot != new_texture_slots.rend(); ++slot)
+            {
+                std::string ignored;
+                render_graph_layouts_->release_material_slot(slot->slot, ignored);
+                slot->texture->gameplay_descriptor_generation = 0;
+                slot->texture->gameplay_descriptor_binding = 0;
+                slot->texture->gameplay_descriptor_index = std::numeric_limits<std::uint32_t>::max();
+            }
+        };
+        if (texture_binding)
+        {
+            try
+            {
+                new_texture_slots.reserve(candidate.material_generations.size());
+                texture_writes.reserve(candidate.material_generations.size());
+                for (std::size_t material_index = 0; material_index != candidate.material_generations.size();
+                     ++material_index)
+                {
+                    if (candidate.material_generations[material_index] == 0)
+                        continue;
+                    const SampledOpaqueMaterialResource& material = sampled_opaque_materials_[material_index];
+                    if (!valid_handle_value(material.texture) || material.texture.owner != resource_owner_ ||
+                        material.texture.slot >= textures_.size())
                     {
+                        diagnostics = "Gameplay material references an unavailable base texture";
                         rollback_texture_slots();
                         return false;
                     }
-                    texture.gameplay_descriptor_generation = slot.generation;
-                    texture.gameplay_descriptor_binding = slot.binding;
-                    texture.gameplay_descriptor_index = slot.array_element;
-                    new_texture_slots.push_back({&texture, slot});
-                    R5RenderGraphVulkanDescriptorWrite write;
-                    write.descriptor_set = 1;
-                    write.binding = slot.binding;
-                    write.array_element = slot.array_element;
-                    write.kind = slot.kind;
-                    write.image.imageView = texture.view;
-                    write.image.imageLayout =
-                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                    texture_writes.push_back(write);
+                    TextureResource& texture = textures_[material.texture.slot];
+                    if (!texture.occupied || texture.generation != material.texture.generation ||
+                        texture.view == VK_NULL_HANDLE)
+                    {
+                        diagnostics = "Gameplay material base texture is stale or incomplete";
+                        rollback_texture_slots();
+                        return false;
+                    }
+                    if (texture.gameplay_descriptor_generation != active_generation->generation ||
+                        texture.gameplay_descriptor_binding != texture_binding->binding ||
+                        texture.gameplay_descriptor_index == std::numeric_limits<std::uint32_t>::max())
+                    {
+                        R5RenderGraphBindlessSlot slot;
+                        if (!render_graph_layouts_->allocate_material_slot(
+                                texture_binding->binding, R5SpirvDescriptorKind::SampledImage, slot, diagnostics))
+                        {
+                            rollback_texture_slots();
+                            return false;
+                        }
+                        texture.gameplay_descriptor_generation = slot.generation;
+                        texture.gameplay_descriptor_binding = slot.binding;
+                        texture.gameplay_descriptor_index = slot.array_element;
+                        new_texture_slots.push_back({&texture, slot});
+                        R5RenderGraphVulkanDescriptorWrite write;
+                        write.descriptor_set = 1;
+                        write.binding = slot.binding;
+                        write.array_element = slot.array_element;
+                        write.kind = slot.kind;
+                        write.image.imageView = texture.view;
+                        write.image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                        texture_writes.push_back(write);
+                    }
                 }
             }
+            catch (...)
+            {
+                diagnostics = "Host memory allocation failed while staging gameplay textures";
+                rollback_texture_slots();
+                return false;
+            }
+            if (!texture_writes.empty() && !render_graph_layouts_->write_active_unused(texture_writes, diagnostics))
+            {
+                rollback_texture_slots();
+                return false;
+            }
         }
-        catch (...)
-        {
-            diagnostics =
-                "Host memory allocation failed while staging gameplay textures";
-            rollback_texture_slots();
-            return false;
-        }
-        if (!texture_writes.empty() &&
-            !render_graph_layouts_->write_active_unused(
-                texture_writes, diagnostics))
-        {
-            rollback_texture_slots();
-            return false;
-        }
-    }
 
-    for (std::size_t material_index = 0;
-         material_index != referenced_materials.size(); ++material_index)
-    {
-        if (!referenced_materials[material_index])
-            continue;
-        const SampledOpaqueMaterialResource& source =
-            sampled_opaque_materials_[material_index];
-        const TextureResource& texture = textures_[source.texture.slot];
-        R5GpuMaterialRecord& material = materials[material_index];
-        material.texture_and_sampler[0] = texture_binding ?
-            texture.gameplay_descriptor_index : 0;
-        material.texture_and_sampler[7] = 0;
-        material.flags = static_cast<std::uint32_t>(source.recipe);
-        const bool alpha_test =
-            source.recipe == R4MaterialRecipe::AlphaTest ||
-            source.recipe == R4MaterialRecipe::TreeWind ||
-            source.recipe == R4MaterialRecipe::TreeStatic ||
-            source.recipe == R4MaterialRecipe::TreeWindBlend ||
-            source.recipe == R4MaterialRecipe::TreeStaticBlend;
-        material.alpha_mode = alpha_test ? 1U : 0U;
-        material.alpha_reference = alpha_test ? .5f : 0.f;
-        material.detail_scale = source.recipe == R4MaterialRecipe::Terrain ?
-            source.terrain_textures.detail_scale : 1.f;
+        for (std::size_t material_index = 0; material_index != candidate.material_generations.size(); ++material_index)
+        {
+            if (candidate.material_generations[material_index] == 0)
+                continue;
+            const SampledOpaqueMaterialResource& source = sampled_opaque_materials_[material_index];
+            const TextureResource& texture = textures_[source.texture.slot];
+            R5GpuMaterialRecord& material = candidate.materials[material_index];
+            material.texture_and_sampler[0] = texture_binding ? texture.gameplay_descriptor_index : 0;
+            material.texture_and_sampler[7] = 0;
+            material.flags = static_cast<std::uint32_t>(source.recipe);
+            const bool alpha_test =
+                source.recipe == R4MaterialRecipe::AlphaTest || source.recipe == R4MaterialRecipe::TreeWind ||
+                source.recipe == R4MaterialRecipe::TreeStatic || source.recipe == R4MaterialRecipe::TreeWindBlend ||
+                source.recipe == R4MaterialRecipe::TreeStaticBlend;
+            material.alpha_mode = alpha_test ? 1U : 0U;
+            material.alpha_reference = alpha_test ? .5f : 0.f;
+            material.detail_scale =
+                source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
+        }
+        candidate.valid = true;
+        gameplay_static_cache_ = std::move(candidate);
     }
+    const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
+    const std::vector<std::byte>& vertices = gameplay_static_cache_.vertices;
+    const std::vector<std::uint32_t>& indices = gameplay_static_cache_.indices;
+    const std::vector<R5GpuMaterialRecord>& materials = gameplay_static_cache_.materials;
     std::array<std::byte, 64> neutral_light = {};
     std::array<std::byte, 48> neutral_skin = {};
     struct Segment
     {
         std::string source;
+        const void* data = nullptr;
         VkDeviceSize offset = 0;
         VkDeviceSize size = 0;
+        std::size_t data_size = 0;
+        bool static_data = false;
     };
-    std::vector<std::byte> arena;
     std::vector<Segment> segments;
-    const VkDeviceSize alignment = std::max<VkDeviceSize>(16,
-        physical_device_properties_.limits.minStorageBufferOffsetAlignment);
-    const auto append = [&](std::string source, const void* data,
-                            std::size_t size) {
-        const VkDeviceSize offset = align_up(arena.size(), alignment);
-        arena.resize(static_cast<std::size_t>(offset), std::byte{});
-        const std::size_t stored_size = std::max<std::size_t>(size, 16);
-        const std::size_t begin = arena.size();
-        arena.resize(begin + stored_size, std::byte{});
-        if (size != 0)
-            std::memcpy(arena.data() + begin, data, size);
-        segments.push_back({std::move(source), offset, stored_size});
+    const VkDeviceSize alignment =
+        std::max<VkDeviceSize>(16, physical_device_properties_.limits.minStorageBufferOffsetAlignment);
+    VkDeviceSize required_capacity = 0;
+    const auto append = [&](std::string source, const void* data, std::size_t data_size, VkDeviceSize reservation,
+                            bool static_data) {
+        const VkDeviceSize offset = align_up(required_capacity, alignment);
+        const VkDeviceSize stored_size = std::max<VkDeviceSize>(data_size, 16);
+        reservation = std::max(reservation, stored_size);
+        required_capacity = offset + reservation;
+        segments.push_back({std::move(source), data, offset, stored_size, data_size, static_data});
     };
-    append("builtin.frame.data", &gameplay_scene_.frame,
-        sizeof(gameplay_scene_.frame));
-    append("builtin.scene.geometries", geometries.data(),
-        geometries.size() * sizeof(R5GpuGeometryRecord));
+    append("builtin.frame.data", &gameplay_scene_.frame, sizeof(gameplay_scene_.frame), sizeof(gameplay_scene_.frame),
+           false);
     append("builtin.scene.instances", gameplay_scene_.instances.data(),
-        gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord));
-    append("builtin.scene.draws", gameplay_scene_.draws.data(),
-        gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord));
-    append("builtin.scene.materials", materials.data(),
-        materials.size() * sizeof(R5GpuMaterialRecord));
-    append("builtin.scene.lights", neutral_light.data(), neutral_light.size());
-    append("builtin.scene.skins", neutral_skin.data(), neutral_skin.size());
-    append("builtin.scene.indexData", indices.data(),
-        indices.size() * sizeof(std::uint32_t));
-    append("builtin.scene.vertexData", vertices.data(), vertices.size());
+           gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord),
+           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuInstanceRecord), false);
+    append("builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord),
+           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuDrawRecord), false);
+    append("builtin.scene.geometries", geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), 0, true);
+    append("builtin.scene.materials", materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), 0, true);
+    append("builtin.scene.lights", neutral_light.data(), neutral_light.size(), 0, true);
+    append("builtin.scene.skins", neutral_skin.data(), neutral_skin.size(), 0, true);
+    append("builtin.scene.indexData", indices.data(), indices.size() * sizeof(std::uint32_t), 0, true);
+    append("builtin.scene.vertexData", vertices.data(), vertices.size(), 0, true);
 
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
-    if (!ensure_gameplay_upload_capacity(upload, arena.size(), diagnostics))
+    if (!ensure_gameplay_upload_capacity(upload, required_capacity, diagnostics))
         return false;
-    std::memcpy(upload.mapped, arena.data(), arena.size());
+    const bool write_static = upload.static_revision != gameplay_static_cache_.revision;
+    for (const Segment& segment : segments)
+    {
+        if (segment.static_data && !write_static)
+            continue;
+        std::byte* destination = static_cast<std::byte*>(upload.mapped) + segment.offset;
+        if (segment.data_size != 0)
+            std::memcpy(destination, segment.data, segment.data_size);
+        if (segment.size > segment.data_size)
+        {
+            std::memset(destination + segment.data_size, 0, static_cast<std::size_t>(segment.size) - segment.data_size);
+        }
+    }
+    if (write_static)
+        upload.static_revision = gameplay_static_cache_.revision;
     upload.resources.clear();
     upload.resources.reserve(segments.size());
     for (const Segment& segment : segments)
-        upload.resources.push_back(
-            {segment.source, upload.buffer, segment.offset, segment.size});
+        upload.resources.push_back({segment.source, upload.buffer, segment.offset, segment.size});
 
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
     if (!generation)
         return true;
     std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
-    for (const R5RenderGraphBufferDescriptorPlan& descriptor :
-        generation->resource_plan.buffer_descriptors)
+    for (const R5RenderGraphBufferDescriptorPlan& descriptor : generation->resource_plan.buffer_descriptors)
     {
         if (descriptor.descriptor_set == 1)
             continue;
-        const auto segment = std::ranges::find(upload.resources,
-            descriptor.source, &R5RenderGraphExternalBuffer::source);
+        const auto segment =
+            std::ranges::find(upload.resources, descriptor.source, &R5RenderGraphExternalBuffer::source);
         if (segment == upload.resources.end())
             continue;
         writes.push_back({descriptor.descriptor_set, frame_index_,
             descriptor.node_id, descriptor.binding, 0, descriptor.kind, {},
             {segment->buffer, segment->offset, segment->size}});
     }
-    return writes.empty() || render_graph_layouts_->write_active_frame(
-        frame_index_, writes, diagnostics);
+    const bool written = writes.empty() ||
+        render_graph_layouts_->write_active_frame(
+            frame_index_, writes, diagnostics);
+    if (written && static_cache_matches && !write_static &&
+        !gameplay_static_cache_reported_)
+    {
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - upload_begin).count();
+        const std::size_t static_bytes = vertices.size() +
+            indices.size() * sizeof(std::uint32_t) +
+            geometries.size() * sizeof(R5GpuGeometryRecord) +
+            materials.size() * sizeof(R5GpuMaterialRecord);
+        emit(DiagnosticSeverity::Info, "XRAY_R5_GAMEPLAY_CACHE", VK_SUCCESS,
+            "Reused %.1f MiB canonical gameplay corpus without static copy; frame upload %.2f ms",
+            static_cast<double>(static_bytes) / (1024.0 * 1024.0),
+            elapsed_ms);
+        gameplay_static_cache_reported_ = true;
+    }
+    return written;
 }
 
 bool VulkanCore::publish_gameplay_scene(
@@ -8591,10 +8653,27 @@ bool VulkanCore::publish_gameplay_scene(
     }
     gameplay_scene_ = std::move(snapshot);
     std::string diagnostics;
-    if (!upload_gameplay_scene(diagnostics))
+    try
+    {
+        if (!upload_gameplay_scene(diagnostics))
+        {
+            emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
+                VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+            return false;
+        }
+    }
+    catch (const std::bad_alloc&)
     {
         emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
-            VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+            VK_ERROR_OUT_OF_HOST_MEMORY,
+            "Host memory allocation failed while caching gameplay data");
+        return false;
+    }
+    catch (...)
+    {
+        emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
+            VK_ERROR_UNKNOWN,
+            "Unexpected exception while caching gameplay data");
         return false;
     }
     if (!gameplay_scene_reported_ && !gameplay_scene_.draws.empty())
@@ -13634,6 +13713,8 @@ void VulkanCore::shutdown() noexcept
                 vkFreeMemory(device_, upload.memory, nullptr);
             upload = {};
         }
+        gameplay_static_cache_ = {};
+        gameplay_static_cache_reported_ = false;
         retired_mesh_generations_.resize(std::max(retired_mesh_generations_.size(), meshes_.size()), 1);
         for (std::size_t slot = 0; slot < meshes_.size(); ++slot)
         {

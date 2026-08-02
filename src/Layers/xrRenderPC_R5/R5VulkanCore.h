@@ -324,7 +324,20 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize capacity = 0;
+        std::uint64_t static_revision = 0;
         std::vector<R5RenderGraphExternalBuffer> resources;
+    };
+    struct GameplayStaticCache
+    {
+        std::vector<std::uint32_t> geometry_generations;
+        std::vector<std::uint32_t> material_generations;
+        std::vector<R5GpuGeometryRecord> geometries;
+        std::vector<std::byte> vertices;
+        std::vector<std::uint32_t> indices;
+        std::vector<R5GpuMaterialRecord> materials;
+        std::uint64_t descriptor_generation = 0;
+        std::uint64_t revision = 0;
+        bool valid = false;
     };
     struct UiDrawPacket
     {
@@ -537,6 +550,7 @@ private:
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
+    GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
     std::uint64_t dynamic_upload_reset_count_ = 0;
 
@@ -643,6 +657,7 @@ private:
     bool graph_only_execution_reported_ = false;
     R5GameplaySceneSnapshot gameplay_scene_;
     bool gameplay_scene_reported_ = false;
+    bool gameplay_static_cache_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
 };
