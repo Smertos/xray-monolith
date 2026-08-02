@@ -30,7 +30,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     R5IndirectDraw command;
     command.vertexCount = draw.indexCount;
     command.instanceCount = visible ? 1u : 0u;
-    command.firstVertex = draw.vertexOffset;
+    // The graphics shader pulls indices itself, so SV_VertexID is the local
+    // index-command ordinal. The signed base vertex is resolved after pulling.
+    command.firstVertex = 0u;
     command.firstInstance = drawIndex;
     indirectDraws[drawIndex] = command;
 }

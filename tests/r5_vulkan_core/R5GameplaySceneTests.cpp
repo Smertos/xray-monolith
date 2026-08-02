@@ -61,7 +61,10 @@ bool builds_dense_gpu_records_without_backend_handles()
             "draws must reference their dense instances and skin palettes") &&
         expect(snapshot.indirect_draws[0].first_instance == 0 &&
                 snapshot.indirect_draws[1].first_instance == 1,
-            "fallback commands must retain draw identity for DrawIndex lookup");
+            "fallback commands must retain draw identity for DrawIndex lookup") &&
+        expect(snapshot.indirect_draws[0].first_vertex == 0 &&
+                snapshot.indirect_draws[1].first_vertex == 0,
+            "vertex-pulled draws must begin SV_VertexID at the local index ordinal");
 }
 
 bool rejects_invalid_draws_transactionally()

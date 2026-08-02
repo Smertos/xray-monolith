@@ -96,7 +96,7 @@ bool build_r5_gameplay_scene_snapshot(
             vertex_offset, static_cast<std::uint32_t>(input.family),
             input.flags});
         candidate.indirect_draws.push_back({input.index_count, 1,
-            vertex_offset, draw_index});
+            0, draw_index});
     }
 
     snapshot = std::move(candidate);

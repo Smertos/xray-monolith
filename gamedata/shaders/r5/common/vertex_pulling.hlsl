@@ -4,11 +4,14 @@
 #include "common/abi_types.hlsl"
 
 uint r5_pull_index(ByteAddressBuffer indexData, R5GeometryRecord geometry,
-    R5DrawRecord draw, uint indirectVertex)
+    R5DrawRecord draw, uint vertexInDraw)
 {
-    uint localIndex = indirectVertex - draw.vertexOffset;
-    return indexData.Load(geometry.indexOffsetBytes +
-        (draw.firstIndex + localIndex) * 4u);
+    uint relativeIndex = indexData.Load(geometry.indexOffsetBytes +
+        (draw.firstIndex + vertexInDraw) * 4u);
+    // vertexOffset retains the signed VkDrawIndexed base-vertex bits. Unsigned
+    // addition gives the same two's-complement result after CPU validation has
+    // proved that the resolved vertex remains inside the mesh.
+    return relativeIndex + draw.vertexOffset;
 }
 
 uint r5_vertex_address(R5GeometryRecord geometry, uint vertexIndex, uint attributeOffset)
