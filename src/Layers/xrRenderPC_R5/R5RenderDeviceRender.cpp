@@ -863,6 +863,13 @@ bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::Indexed
     return m_impl->core && m_impl->core->validate_indexed_draw(draw);
 }
 
+bool R5RenderDeviceRender::publish_gameplay_scene(
+    xray::render::r5::R5GameplaySceneSnapshot snapshot) noexcept
+{
+    return m_impl->recording && m_impl->core &&
+        m_impl->core->publish_gameplay_scene(std::move(snapshot));
+}
+
 bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept
 {
     return m_impl->recording && m_impl->core && m_impl->core->record_indexed_draw(draw);

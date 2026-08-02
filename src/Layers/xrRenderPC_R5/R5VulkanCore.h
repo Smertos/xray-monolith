@@ -2,6 +2,7 @@
 
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
+#include "R5GameplayScene.h"
 #include "R5ShaderProgramProvider.h"
 
 #include <vulkan/vulkan.h>
@@ -173,6 +174,7 @@ public:
         WorldPipelineCompatibility& compatibility) const noexcept;
     MainPassCompatibility main_pass_compatibility() const noexcept;
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
+    bool publish_gameplay_scene(R5GameplaySceneSnapshot snapshot) noexcept;
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
@@ -620,6 +622,8 @@ private:
     bool screenshot_requested_ = false;
     bool render_graph_execution_reported_ = false;
     bool graph_only_execution_reported_ = false;
+    R5GameplaySceneSnapshot gameplay_scene_;
+    bool gameplay_scene_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
 };

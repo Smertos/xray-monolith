@@ -5,6 +5,7 @@
 #include "R5DdsImage.h"
 #include "R5DrawPacket.h"
 #include "R5FrameEnvironment.h"
+#include "R5GameplayScene.h"
 #include "R5LightAdapters.h"
 #include "R5LightWorld.h"
 #include "R5ObjectSpecific.h"
@@ -5280,6 +5281,63 @@ void R5RenderInterface::Render()
 
     if (m_impl->world_queue_phase != WorldQueuePhase::Sealed)
         return;
+
+    std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs;
+    gameplay_inputs.reserve(m_impl->world_queue_size);
+    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
+    {
+        const WorldSubmission& submission = m_impl->world_queue[index];
+        xray::render::r5::R5GameplayDrawInput input;
+        input.geometry_index = static_cast<std::uint32_t>(gameplay_inputs.size());
+        input.material_index = valid_handle_value(submission.material) ?
+            submission.material.slot : xray::render::r5::R5GameplayInvalidIndex;
+        std::copy_n(submission.model.elements, 16, input.world.begin());
+        input.previous_world = input.world;
+        input.first_index = submission.first_index;
+        input.index_count = submission.index_count;
+        input.vertex_offset = submission.vertex_offset;
+        if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
+        {
+            input.first_index = submission.deferred_slice.first_index;
+            input.index_count = submission.deferred_slice.index_count;
+        }
+        else if (submission.flags == WorldSubmissionFlags::Tree)
+        {
+            const Impl::TreeWorldSubmission& tree =
+                m_impl->world_queue_tree[index];
+            input.first_index = tree.slice.first_index;
+            input.index_count = tree.slice.index_count;
+            input.family = xray::render::r5::R5GameplayShaderFamily::Tree;
+        }
+        else if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
+        {
+            input.family =
+                xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
+        }
+        if (input.index_count != 0)
+            gameplay_inputs.push_back(input);
+    }
+    xray::render::r5::R5GameplaySceneSnapshot gameplay_scene;
+    std::string gameplay_diagnostics;
+    const bool gameplay_built =
+        xray::render::r5::build_r5_gameplay_scene_snapshot(
+            gameplay_inputs, gameplay_scene, gameplay_diagnostics);
+    const bool gameplay_published = gameplay_built &&
+        m_impl->device.publish_gameplay_scene(std::move(gameplay_scene));
+    if (!gameplay_published)
+    {
+        Msg("! R5 graph gameplay snapshot failed: %s",
+            gameplay_diagnostics.empty() ? "publication rejected" :
+                                           gameplay_diagnostics.c_str());
+        const bool frame_aborted = m_impl->device.abort_frame();
+        const bool discarded = consume_world_queue();
+        R_ASSERT2(frame_aborted, "R5 gameplay snapshot frame abort failed");
+        R_ASSERT2(discarded, "R5 gameplay snapshot queue discard failed");
+        return;
+    }
+    R_ASSERT2(consume_world_queue(),
+        "R5 graph-owned gameplay queue consume failed");
+    return;
 
     const auto projection_for = [this](RenderDomain domain) -> const Fmatrix& {
         if (domain == RenderDomain::Hud)

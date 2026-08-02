@@ -8172,6 +8172,26 @@ bool VulkanCore::record_indexed_draw(const IndexedDraw& draw) noexcept
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
+bool VulkanCore::publish_gameplay_scene(
+    R5GameplaySceneSnapshot snapshot) noexcept
+{
+    if (!frame_acquired_ || fatal_ ||
+        validation_failed_.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+    gameplay_scene_ = std::move(snapshot);
+    if (!gameplay_scene_reported_ && !gameplay_scene_.draws.empty())
+    {
+        emit(DiagnosticSeverity::Info, "XRAY_R5_GAMEPLAY_SCENE", VK_SUCCESS,
+            "Graph-owned gameplay snapshot: %u instances, %u draws",
+            static_cast<unsigned>(gameplay_scene_.instances.size()),
+            static_cast<unsigned>(gameplay_scene_.draws.size()));
+        gameplay_scene_reported_ = true;
+    }
+    return true;
+}
+
 bool VulkanCore::validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept
 {
     if (!initialized_ || fatal_ || validation_failed_.load(std::memory_order_relaxed) ||

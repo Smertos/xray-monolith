@@ -27,6 +27,7 @@ struct EmissiveDraw;
 struct CombineDraw;
 struct IndexedDraw;
 struct GeometrySlice;
+struct R5GameplaySceneSnapshot;
 struct MainPassCompatibility;
 struct SampledImageInfo;
 struct StaticMeshData;
@@ -110,6 +111,8 @@ public:
     bool sampled_opaque_material_texture(xray::render::r5::SampledOpaqueMaterialHandle material,
         xray::render::r5::TextureHandle& texture) const noexcept;
     bool validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept;
+    bool publish_gameplay_scene(
+        xray::render::r5::R5GameplaySceneSnapshot snapshot) noexcept;
     bool record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) noexcept;
