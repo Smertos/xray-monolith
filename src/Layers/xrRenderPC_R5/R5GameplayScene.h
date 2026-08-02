@@ -62,6 +62,7 @@ struct R5GpuGeometryRecord
 struct R5GpuMaterialRecord
 {
     std::array<std::uint32_t, 8> texture_and_sampler = {};
+    std::array<std::uint32_t, 12> terrain_textures_and_padding = {};
     std::uint32_t flags = 0;
     std::uint32_t alpha_mode = 0;
     float alpha_reference = 0;
@@ -159,5 +160,5 @@ static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 336);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
-static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 64);
+static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 24);

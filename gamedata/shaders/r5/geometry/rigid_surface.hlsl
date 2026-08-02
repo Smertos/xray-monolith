@@ -92,6 +92,59 @@ struct R5GBufferOutput
     XRAY_R5_COLOR_OUTPUT_material float4 material : SV_Target2;
 };
 
+void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
+    uint samplerIndex, out float3 detailColor, out float3 detailNormal,
+    out float detailGloss)
+{
+    uint maskIndex = NonUniformResourceIndex(material.terrainMaskTexture);
+    float4 weights = materialTextures[maskIndex].Sample(
+        materialSamplers[samplerIndex], baseUv);
+    weights /= max(dot(weights, 1.0), 0.0001);
+
+    uint4 detailIndices = uint4(material.terrainDetailTexture0,
+        material.terrainDetailTexture1, material.terrainDetailTexture2,
+        material.terrainDetailTexture3);
+    uint4 normalIndices = uint4(material.terrainNormalTexture0,
+        material.terrainNormalTexture1, material.terrainNormalTexture2,
+        material.terrainNormalTexture3);
+    float2 detailUv = baseUv * material.detailScale;
+    detailColor = 0.0;
+    detailNormal = 0.0;
+    detailGloss = 0.0;
+    [unroll]
+    for (uint layer = 0u; layer != 4u; ++layer)
+    {
+        uint detailIndex = NonUniformResourceIndex(detailIndices[layer]);
+        uint normalIndex = NonUniformResourceIndex(normalIndices[layer]);
+        detailColor += materialTextures[detailIndex].Sample(
+            materialSamplers[samplerIndex], detailUv).rgb * weights[layer];
+        float4 packedNormal = materialTextures[normalIndex].Sample(
+            materialSamplers[samplerIndex], detailUv).wzyx;
+        detailNormal += (packedNormal.xyz - 0.5) * weights[layer];
+        detailGloss += packedNormal.w * weights[layer];
+    }
+    detailNormal.z *= 0.5;
+}
+
+float3 r5_terrain_world_normal(float3 geometricNormal, float3 worldPosition,
+    float2 detailUv, float3 detailNormal)
+{
+    float3 dpdx = ddx(worldPosition);
+    float3 dpdy = ddy(worldPosition);
+    float2 duvdx = ddx(detailUv);
+    float2 duvdy = ddy(detailUv);
+    float determinant = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
+    if (abs(determinant) < 0.000001 || dot(detailNormal, detailNormal) < 0.000001)
+        return geometricNormal;
+    float inverseDeterminant = rcp(determinant);
+    float3 tangent = normalize(
+        (dpdx * duvdy.y - dpdy * duvdx.y) * inverseDeterminant);
+    float3 bitangent = normalize(
+        (dpdy * duvdx.x - dpdx * duvdy.x) * inverseDeterminant);
+    return normalize(tangent * detailNormal.x +
+        bitangent * detailNormal.y + geometricNormal * detailNormal.z);
+}
+
 R5GBufferOutput ps_surface(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
@@ -101,11 +154,25 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         materialSamplers[samplerIndex], input.uv0);
     clip(base.a - material.alphaReference);
 
+    float3 worldNormal = normalize(input.worldNormal);
+    float gloss = material.glossFactor;
+    if (material.flags == 2u)
+    {
+        float3 detailColor;
+        float3 detailNormal;
+        r5_sample_terrain(material, input.uv0, samplerIndex,
+            detailColor, detailNormal, gloss);
+        base.rgb *= 2.0 * detailColor;
+        worldNormal = r5_terrain_world_normal(worldNormal,
+            input.worldPosition, input.uv0 * material.detailScale,
+            detailNormal);
+    }
+
     R5SurfaceData surface;
     surface.albedo = base.rgb;
     surface.opacity = base.a;
-    surface.worldNormal = normalize(input.worldNormal);
-    surface.gloss = material.glossFactor;
+    surface.worldNormal = worldNormal;
+    surface.gloss = gloss;
     surface.hemi = saturate(input.hemi * material.hemiFactor);
     surface.ao = 1.0;
     surface.emissive = base.rgb * material.emissiveFactor;

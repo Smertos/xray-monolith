@@ -8706,52 +8706,80 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         {
             try
             {
-                new_texture_slots.reserve(candidate.material_generations.size());
-                texture_writes.reserve(candidate.material_generations.size());
+                new_texture_slots.reserve(candidate.material_generations.size() * 10U);
+                texture_writes.reserve(candidate.material_generations.size() * 10U);
+                const auto stage_texture = [&](TextureHandle handle,
+                                               const char* role) -> bool {
+                    if (!valid_handle_value(handle) ||
+                        handle.owner != resource_owner_ ||
+                        handle.slot >= textures_.size())
+                    {
+                        diagnostics = std::string("Gameplay material references an unavailable ") + role;
+                        return false;
+                    }
+                    TextureResource& texture = textures_[handle.slot];
+                    if (!texture.occupied ||
+                        texture.generation != handle.generation ||
+                        texture.view == VK_NULL_HANDLE)
+                    {
+                        diagnostics = std::string("Gameplay material ") + role +
+                            " is stale or incomplete";
+                        return false;
+                    }
+                    if (texture.gameplay_descriptor_generation ==
+                            active_generation->generation &&
+                        texture.gameplay_descriptor_binding ==
+                            texture_binding->binding &&
+                        texture.gameplay_descriptor_index !=
+                            std::numeric_limits<std::uint32_t>::max())
+                    {
+                        return true;
+                    }
+
+                    R5RenderGraphBindlessSlot slot;
+                    if (!render_graph_layouts_->allocate_material_slot(
+                            texture_binding->binding,
+                            R5SpirvDescriptorKind::SampledImage,
+                            slot, diagnostics))
+                    {
+                        return false;
+                    }
+                    texture.gameplay_descriptor_generation = slot.generation;
+                    texture.gameplay_descriptor_binding = slot.binding;
+                    texture.gameplay_descriptor_index = slot.array_element;
+                    new_texture_slots.push_back({&texture, slot});
+                    R5RenderGraphVulkanDescriptorWrite write;
+                    write.descriptor_set = 1;
+                    write.binding = slot.binding;
+                    write.array_element = slot.array_element;
+                    write.kind = slot.kind;
+                    write.image.imageView = texture.view;
+                    write.image.imageLayout =
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                    texture_writes.push_back(write);
+                    return true;
+                };
                 for (std::size_t material_index = 0; material_index != candidate.material_generations.size();
                      ++material_index)
                 {
                     if (candidate.material_generations[material_index] == 0)
                         continue;
                     const SampledOpaqueMaterialResource& material = sampled_opaque_materials_[material_index];
-                    if (!valid_handle_value(material.texture) || material.texture.owner != resource_owner_ ||
-                        material.texture.slot >= textures_.size())
+                    if (!stage_texture(material.texture, "base texture"))
                     {
-                        diagnostics = "Gameplay material references an unavailable base texture";
                         rollback_texture_slots();
                         return false;
                     }
-                    TextureResource& texture = textures_[material.texture.slot];
-                    if (!texture.occupied || texture.generation != material.texture.generation ||
-                        texture.view == VK_NULL_HANDLE)
+                    if (material.recipe != R4MaterialRecipe::Terrain)
+                        continue;
+                    for (TextureHandle terrain_texture :
+                         material.terrain_textures.handles)
                     {
-                        diagnostics = "Gameplay material base texture is stale or incomplete";
-                        rollback_texture_slots();
-                        return false;
-                    }
-                    if (texture.gameplay_descriptor_generation != active_generation->generation ||
-                        texture.gameplay_descriptor_binding != texture_binding->binding ||
-                        texture.gameplay_descriptor_index == std::numeric_limits<std::uint32_t>::max())
-                    {
-                        R5RenderGraphBindlessSlot slot;
-                        if (!render_graph_layouts_->allocate_material_slot(
-                                texture_binding->binding, R5SpirvDescriptorKind::SampledImage, slot, diagnostics))
+                        if (!stage_texture(terrain_texture, "terrain texture"))
                         {
                             rollback_texture_slots();
                             return false;
                         }
-                        texture.gameplay_descriptor_generation = slot.generation;
-                        texture.gameplay_descriptor_binding = slot.binding;
-                        texture.gameplay_descriptor_index = slot.array_element;
-                        new_texture_slots.push_back({&texture, slot});
-                        R5RenderGraphVulkanDescriptorWrite write;
-                        write.descriptor_set = 1;
-                        write.binding = slot.binding;
-                        write.array_element = slot.array_element;
-                        write.kind = slot.kind;
-                        write.image.imageView = texture.view;
-                        write.image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                        texture_writes.push_back(write);
                     }
                 }
             }
@@ -8777,6 +8805,20 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             R5GpuMaterialRecord& material = candidate.materials[material_index];
             material.texture_and_sampler[0] = texture_binding ? texture.gameplay_descriptor_index : 0;
             material.texture_and_sampler[7] = 0;
+            if (source.recipe == R4MaterialRecipe::Terrain)
+            {
+                for (std::size_t texture_index = 0;
+                     texture_index != source.terrain_textures.handles.size();
+                     ++texture_index)
+                {
+                    const TextureHandle terrain_handle =
+                        source.terrain_textures.handles[texture_index];
+                    material.terrain_textures_and_padding[texture_index] =
+                        texture_binding ?
+                            textures_[terrain_handle.slot].gameplay_descriptor_index :
+                            0;
+                }
+            }
             material.flags = static_cast<std::uint32_t>(source.recipe);
             const bool alpha_test =
                 source.recipe == R4MaterialRecipe::AlphaTest || source.recipe == R4MaterialRecipe::TreeWind ||

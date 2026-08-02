@@ -77,6 +77,18 @@ struct R5MaterialRecord
     uint emissiveTexture;
     uint environmentTexture;
     uint samplerIndex;
+    uint terrainMaskTexture;
+    uint terrainDetailTexture0;
+    uint terrainDetailTexture1;
+    uint terrainDetailTexture2;
+    uint terrainDetailTexture3;
+    uint terrainNormalTexture0;
+    uint terrainNormalTexture1;
+    uint terrainNormalTexture2;
+    uint terrainNormalTexture3;
+    uint terrainPad0;
+    uint terrainPad1;
+    uint terrainPad2;
     uint flags;
     uint alphaMode;
     float alphaReference;
