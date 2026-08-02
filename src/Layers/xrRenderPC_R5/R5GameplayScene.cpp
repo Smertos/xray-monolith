@@ -51,6 +51,119 @@ void store_r5_gameplay_matrix(const float* row_vector_matrix,
     }
 }
 
+bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
+    const std::byte* source, R5CanonicalVertex& vertex) noexcept
+{
+    vertex = {};
+    vertex.normal = {0, 1, 0};
+    if (!source || layout.stride == 0 || !layout.attributes ||
+        layout.attribute_count == 0)
+    {
+        return false;
+    }
+    const std::span attributes(layout.attributes, layout.attribute_count);
+    if (std::ranges::any_of(attributes, [layout](const VertexAttribute& attribute) {
+            const std::uint32_t size = vertex_format_size(attribute.format);
+            return size == 0 || attribute.offset > layout.stride ||
+                size > layout.stride - attribute.offset;
+        }))
+    {
+        return false;
+    }
+    const auto find_attribute = [&](VertexSemantic semantic,
+                                    std::uint8_t semantic_index = 0) {
+        return std::ranges::find_if(attributes,
+            [&](const VertexAttribute& attribute) {
+                return attribute.semantic == semantic &&
+                    attribute.semantic_index == semantic_index;
+            });
+    };
+    const auto position = find_attribute(VertexSemantic::Position);
+    if (position == attributes.end() ||
+        (position->format != VertexFormat::Float32x3 &&
+            position->format != VertexFormat::Float32x4))
+    {
+        return false;
+    }
+    std::memcpy(vertex.position.data(), source + position->offset,
+        sizeof(vertex.position));
+
+    const auto normal = find_attribute(VertexSemantic::Normal);
+    if (normal != attributes.end())
+    {
+        if (normal->format == VertexFormat::Float32x3 ||
+            normal->format == VertexFormat::Float32x4)
+        {
+            std::memcpy(vertex.normal.data(), source + normal->offset,
+                sizeof(vertex.normal));
+        }
+        else if (normal->format == VertexFormat::Rgba8Unorm)
+        {
+            std::uint32_t packed = 0;
+            std::memcpy(&packed, source + normal->offset, sizeof(packed));
+            constexpr float unpack = 2.f / 255.f;
+            vertex.normal = {
+                static_cast<float>((packed >> 16) & 0xffu) * unpack - 1.f,
+                static_cast<float>((packed >> 8) & 0xffu) * unpack - 1.f,
+                static_cast<float>(packed & 0xffu) * unpack - 1.f,
+            };
+        }
+    }
+    const float normal_length_squared =
+        vertex.normal[0] * vertex.normal[0] +
+        vertex.normal[1] * vertex.normal[1] +
+        vertex.normal[2] * vertex.normal[2];
+    if (std::isfinite(normal_length_squared) && normal_length_squared > 1e-12f)
+    {
+        const float inverse_length = 1.f / std::sqrt(normal_length_squared);
+        for (float& component : vertex.normal)
+            component *= inverse_length;
+    }
+    else
+        vertex.normal = {0, 1, 0};
+
+    const auto texcoord = find_attribute(VertexSemantic::TexCoord);
+    if (texcoord != attributes.end())
+    {
+        if (texcoord->format == VertexFormat::Float32x2)
+        {
+            std::memcpy(vertex.uv0.data(), source + texcoord->offset,
+                sizeof(vertex.uv0));
+        }
+        else if (texcoord->format == VertexFormat::Sint16x2 ||
+            texcoord->format == VertexFormat::Sint16x4)
+        {
+            std::array<std::int16_t, 2> packed = {};
+            std::memcpy(packed.data(), source + texcoord->offset,
+                sizeof(packed));
+            const auto packed_alpha = [&](VertexSemantic semantic) {
+                const auto attribute = find_attribute(semantic);
+                if (attribute == attributes.end() ||
+                    attribute->format != VertexFormat::Rgba8Unorm)
+                {
+                    return 0.f;
+                }
+                std::uint32_t value = 0;
+                std::memcpy(&value, source + attribute->offset, sizeof(value));
+                return static_cast<float>((value >> 24) & 0xffu) / 255.f;
+            };
+            constexpr float base_scale = 32.f / 32768.f;
+            vertex.uv0 = {
+                (static_cast<float>(packed[0]) +
+                    packed_alpha(VertexSemantic::Tangent)) * base_scale,
+                (static_cast<float>(packed[1]) +
+                    packed_alpha(VertexSemantic::Binormal)) * base_scale,
+            };
+        }
+    }
+    return std::ranges::all_of(vertex.position,
+               [](float value) { return std::isfinite(value); }) &&
+        std::ranges::all_of(vertex.normal,
+            [](float value) { return std::isfinite(value); }) &&
+        std::ranges::all_of(vertex.uv0,
+            [](float value) { return std::isfinite(value); });
+}
+
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)

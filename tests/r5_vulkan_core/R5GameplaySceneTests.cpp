@@ -1,6 +1,7 @@
 #include "R5GameplayScene.h"
 
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -111,12 +112,45 @@ bool transposes_row_vector_frame_matrices_for_hlsl()
     return expect(shader_matrix == expected,
         "row-vector frame matrices must be transposed for mul(matrix, vector)");
 }
+
+bool canonicalizes_r4_static_vertices()
+{
+    VertexDeferredStaticLmh source;
+    source.position[0] = 3.f;
+    source.position[1] = 4.f;
+    source.position[2] = 5.f;
+    source.normal = 0xff80ff80u;
+    source.tangent = 0x80000000u;
+    source.binormal = 0x40000000u;
+    source.texcoord[0] = 1024;
+    source.texcoord[1] = -2048;
+
+    R5CanonicalVertex vertex;
+    const float expected_u =
+        (1024.f + 128.f / 255.f) * (32.f / 32768.f);
+    const float expected_v =
+        (-2048.f + 64.f / 255.f) * (32.f / 32768.f);
+    return expect(canonicalize_r5_gameplay_vertex(
+                      vertex_deferred_static_lmh_layout(),
+                      reinterpret_cast<const std::byte*>(&source), vertex),
+               "packed R4 static vertices must be canonicalizable") &&
+        expect(vertex.position == std::array<float, 3>{3, 4, 5},
+            "canonical positions must retain their source values") &&
+        expect(vertex.normal[1] > .999f &&
+                std::abs(vertex.normal[0]) < .01f &&
+                std::abs(vertex.normal[2]) < .01f,
+            "D3DCOLOR normals must be swizzled, unpacked, and normalized") &&
+        expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
+                std::abs(vertex.uv0[1] - expected_v) < .00001f,
+            "packed base UVs must retain tangent/binormal fractional offsets");
+}
 } // namespace
 
 int main()
 {
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
-            transposes_row_vector_frame_matrices_for_hlsl() ?
+            transposes_row_vector_frame_matrices_for_hlsl() &&
+            canonicalizes_r4_static_vertices() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

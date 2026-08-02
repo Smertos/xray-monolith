@@ -300,6 +300,10 @@ private:
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
         VkDescriptorSet ui_descriptor_set = VK_NULL_HANDLE;
         SampledImageInfo info;
+        std::uint64_t gameplay_descriptor_generation = 0;
+        std::uint32_t gameplay_descriptor_binding = 0;
+        std::uint32_t gameplay_descriptor_index =
+            std::numeric_limits<std::uint32_t>::max();
         std::uint32_t material_ref_count = 0;
         std::uint32_t generation = 1;
         bool occupied = false;

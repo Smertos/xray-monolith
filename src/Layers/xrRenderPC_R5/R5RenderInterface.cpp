@@ -5290,6 +5290,8 @@ void R5RenderInterface::Render()
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
+        if (!valid_handle_value(submission.material))
+            continue;
         xray::render::r5::R5GameplayDrawInput input;
         MeshHandle geometry;
         input.material_index = valid_handle_value(submission.material) ?

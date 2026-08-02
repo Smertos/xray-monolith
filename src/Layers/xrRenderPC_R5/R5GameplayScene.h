@@ -1,5 +1,7 @@
 #pragma once
 
+#include "R5DrawPacket.h"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -64,6 +66,13 @@ struct R5GpuMaterialRecord
     float gloss_factor = 0.5f;
     float hemi_factor = 1;
     float emissive_factor = 0;
+};
+
+struct R5CanonicalVertex
+{
+    std::array<float, 3> position = {};
+    std::array<float, 3> normal = {0, 1, 0};
+    std::array<float, 2> uv0 = {};
 };
 
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
@@ -133,6 +142,9 @@ struct R5GameplaySceneSnapshot
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;
 
+bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
+    const std::byte* source, R5CanonicalVertex& vertex) noexcept;
+
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
@@ -144,3 +156,4 @@ static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 64);
+static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 32);
