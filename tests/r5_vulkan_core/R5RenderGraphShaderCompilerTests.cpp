@@ -108,6 +108,13 @@ bool expect(bool condition, const char* message)
     return condition;
 }
 
+bool contains_ascii(std::span<const std::byte> bytes, std::string_view text)
+{
+    const auto begin = reinterpret_cast<const char*>(bytes.data());
+    return std::search(begin, begin + bytes.size(), text.begin(), text.end()) !=
+        begin + bytes.size();
+}
+
 R5RenderGraphBinding binding(std::string resource_class)
 {
     R5RenderGraphBinding result;
@@ -484,9 +491,14 @@ bool production_bootstrap_assets_compile_and_lower()
         expect(pending->shader_artifacts.size() == 2U &&
                 std::ranges::all_of(pending->shader_artifacts,
                     [](const auto& artifact) {
-                        return artifact.stages.size() == 2U;
+                        return artifact.stages.size() == 2U &&
+                            std::ranges::none_of(artifact.stages,
+                                [](const auto& stage) {
+                                    return contains_ascii(
+                                        stage.spirv, "SPV_GOOGLE_");
+                                });
                     }),
-            "the production bootstrap shaders must publish both graphics stages") &&
+            "production graphics SPIR-V must omit reflection-only extensions") &&
         expect(pending->layout_plan && pending->layout_plan->nodes.size() == 2U,
             "the production bootstrap graph must lower two Vulkan node layouts") &&
         expect(pending->resource_plan &&

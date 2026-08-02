@@ -45,6 +45,21 @@ struct ImageCall
     VkImageUsageFlags usage = 0;
 };
 
+struct ShaderModuleCall
+{
+    std::size_t code_size = 0;
+    std::uint32_t magic = 0;
+};
+
+struct GraphicsPipelineCall
+{
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkRenderPass render_pass = VK_NULL_HANDLE;
+    VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+    std::vector<VkFormat> color_formats;
+    std::vector<VkDynamicState> dynamic_states;
+};
+
 struct FakeVulkan
 {
     std::uintptr_t next_handle = 1;
@@ -57,12 +72,16 @@ struct FakeVulkan
     std::vector<std::vector<UpdateCall>> update_calls;
     std::vector<std::uint32_t> pipeline_set_counts;
     std::vector<ImageCall> image_calls;
+    std::vector<ShaderModuleCall> shader_module_calls;
+    std::vector<GraphicsPipelineCall> graphics_pipeline_calls;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
     std::vector<VkDescriptorPool> destroyed_pools;
     std::vector<VkImage> destroyed_images;
     std::vector<VkDeviceMemory> freed_memories;
     std::vector<VkImageView> destroyed_views;
+    std::vector<VkShaderModule> destroyed_shader_modules;
+    std::vector<VkPipeline> destroyed_graphics_pipelines;
 } Fake;
 
 template <typename Handle>
@@ -223,6 +242,60 @@ VKAPI_ATTR void VKAPI_CALL DestroyImageView(
     Fake.destroyed_views.push_back(view);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice,
+    const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks*,
+    VkShaderModule* result)
+{
+    Fake.shader_module_calls.push_back(
+        {info->codeSize, info->codeSize >= sizeof(std::uint32_t) ?
+             info->pCode[0] : 0U});
+    *result = MakeHandle<VkShaderModule>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(
+    VkDevice, VkShaderModule module, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_shader_modules.push_back(module);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice,
+    VkPipelineCache, std::uint32_t count,
+    const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks*,
+    VkPipeline* results)
+{
+    for (std::uint32_t index = 0; index < count; ++index)
+    {
+        GraphicsPipelineCall call;
+        call.layout = infos[index].layout;
+        call.render_pass = infos[index].renderPass;
+        call.topology = infos[index].pInputAssemblyState->topology;
+        const auto* rendering = static_cast<const VkPipelineRenderingCreateInfo*>(
+            infos[index].pNext);
+        if (rendering && rendering->colorAttachmentCount != 0)
+        {
+            call.color_formats.assign(rendering->pColorAttachmentFormats,
+                rendering->pColorAttachmentFormats +
+                    rendering->colorAttachmentCount);
+        }
+        const auto* dynamic = infos[index].pDynamicState;
+        if (dynamic && dynamic->dynamicStateCount != 0)
+        {
+            call.dynamic_states.assign(dynamic->pDynamicStates,
+                dynamic->pDynamicStates + dynamic->dynamicStateCount);
+        }
+        Fake.graphics_pipeline_calls.push_back(std::move(call));
+        results[index] = MakeHandle<VkPipeline>();
+    }
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyPipeline(
+    VkDevice, VkPipeline pipeline, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_graphics_pipelines.push_back(pipeline);
+}
+
 [[noreturn]] void Fail(const std::string& message)
 {
     std::cerr << message << '\n';
@@ -310,6 +383,12 @@ R5RenderGraphRenderingPlan RenderingPlan()
     R5RenderGraphRenderingPlan plan;
     R5RenderGraphGraphicsNodePlan node;
     node.node_id = "gbuffer_opaque";
+    const std::vector<std::byte> spirv = {std::byte{0x03},
+        std::byte{0x02}, std::byte{0x23}, std::byte{0x07}};
+    node.stages.push_back({R5ShaderStage::Vertex, "graph.hlsl",
+        "vs_main", spirv});
+    node.stages.push_back({R5ShaderStage::Fragment, "graph.hlsl",
+        "ps_main", spirv});
     node.color_attachments.push_back({"graph.gbuffer.color", 0,
         R5RenderGraphImageFormat::Rgba16Float,
         VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE,
@@ -337,6 +416,10 @@ R5RenderGraphVulkanLayoutOwner Owner()
         .bind_image_memory = BindImageMemory,
         .create_image_view = CreateImageView,
         .destroy_image_view = DestroyImageView,
+        .create_shader_module = CreateShaderModule,
+        .destroy_shader_module = DestroyShaderModule,
+        .create_graphics_pipelines = CreateGraphicsPipelines,
+        .destroy_pipeline = DestroyPipeline,
     };
     R5RenderGraphVulkanDescriptorLimits limits;
     limits.samplers = 64;
@@ -490,6 +573,22 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
             pending->vulkan_rendering_plan.nodes[0].color_attachment_formats[0] ==
                 VK_FORMAT_R16G16B16A16_SFLOAT,
         "transient graph image was not materialized per frame in flight");
+    Require(pending->nodes[0].graphics_pipeline != VK_NULL_HANDLE &&
+            Fake.shader_module_calls.size() == 2 &&
+            Fake.shader_module_calls[0].magic == 0x07230203 &&
+            Fake.destroyed_shader_modules.size() == 2 &&
+            Fake.graphics_pipeline_calls.size() == 1 &&
+            Fake.graphics_pipeline_calls[0].layout ==
+                pending->nodes[0].pipeline &&
+            Fake.graphics_pipeline_calls[0].render_pass == VK_NULL_HANDLE &&
+            Fake.graphics_pipeline_calls[0].topology ==
+                VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
+            Fake.graphics_pipeline_calls[0].color_formats ==
+                std::vector<VkFormat>{VK_FORMAT_R16G16B16A16_SFLOAT} &&
+            Fake.graphics_pipeline_calls[0].dynamic_states ==
+                std::vector<VkDynamicState>{VK_DYNAMIC_STATE_VIEWPORT,
+                    VK_DYNAMIC_STATE_SCISSOR},
+        "graph pipeline was not created for dynamic rendering");
     Require(Fake.image_calls.size() == 2 &&
             Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&
             Fake.image_calls[0].extent.width == extent.width &&

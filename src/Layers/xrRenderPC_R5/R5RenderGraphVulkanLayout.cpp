@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -686,7 +687,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         node.frame_descriptors.assign(allocated_set, allocated_set + frames_in_flight_);
         allocated_set += frames_in_flight_;
     }
-    return materialize_images(generation, extent, diagnostics);
+    return materialize_images(generation, extent, diagnostics) &&
+        materialize_graphics_pipelines(generation, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::materialize_images(
@@ -861,6 +863,177 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         }
     }
     return write(generation, writes, false, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
+    R5RenderGraphVulkanLayoutGeneration& generation,
+    std::string& diagnostics)
+{
+    if (generation.vulkan_rendering_plan.nodes.empty())
+        return true;
+    if (!api_.create_shader_module || !api_.destroy_shader_module ||
+        !api_.create_graphics_pipelines || !api_.destroy_pipeline)
+    {
+        diagnostics =
+            "Graph pipeline materialization is missing its Vulkan call table";
+        return false;
+    }
+
+    for (const R5RenderGraphVulkanGraphicsNodePlan& planned :
+        generation.vulkan_rendering_plan.nodes)
+    {
+        const auto handles = std::ranges::find(
+            generation.nodes, planned.node_id,
+            &R5RenderGraphVulkanNodeLayouts::node_id);
+        if (handles == generation.nodes.end() ||
+            handles->pipeline == VK_NULL_HANDLE || planned.stages.size() != 2 ||
+            planned.color_attachment_formats.empty())
+        {
+            diagnostics = "Graphics node '" + planned.node_id +
+                "' has no compatible Vulkan layout or rendering contract";
+            return false;
+        }
+
+        std::array<VkShaderModule, 2> modules = {};
+        std::array<VkPipelineShaderStageCreateInfo, 2> stages = {};
+        const auto destroy_modules = [&]() noexcept {
+            for (VkShaderModule module : modules)
+            {
+                if (module != VK_NULL_HANDLE)
+                    api_.destroy_shader_module(device_, module, nullptr);
+            }
+        };
+        for (std::size_t index = 0; index < planned.stages.size(); ++index)
+        {
+            const R5RenderGraphPipelineStagePlan& stage = planned.stages[index];
+            if (stage.spirv.empty() ||
+                stage.spirv.size() % sizeof(std::uint32_t) != 0 ||
+                stage.entry_point.empty() ||
+                (stage.stage != R5ShaderStage::Vertex &&
+                    stage.stage != R5ShaderStage::Fragment))
+            {
+                destroy_modules();
+                diagnostics = "Graphics node '" + planned.node_id +
+                    "' has an invalid compiled shader stage";
+                return false;
+            }
+            std::vector<std::uint32_t> words(
+                stage.spirv.size() / sizeof(std::uint32_t));
+            std::memcpy(words.data(), stage.spirv.data(), stage.spirv.size());
+            const VkShaderModuleCreateInfo module_info = {
+                .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                .codeSize = stage.spirv.size(),
+                .pCode = words.data(),
+            };
+            const VkResult result = api_.create_shader_module(
+                device_, &module_info, nullptr, &modules[index]);
+            if (result != VK_SUCCESS)
+            {
+                destroy_modules();
+                diagnostics = "vkCreateShaderModule failed for graphics node '" +
+                    planned.node_id + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+            stages[index] = {
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage = stage.stage == R5ShaderStage::Vertex ?
+                    VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT,
+                .module = modules[index],
+                .pName = stage.entry_point.c_str(),
+            };
+        }
+
+        const VkPipelineVertexInputStateCreateInfo vertex_input = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        };
+        const VkPipelineInputAssemblyStateCreateInfo input_assembly = {
+            .sType =
+                VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+            .topology = planned.topology,
+        };
+        const VkPipelineViewportStateCreateInfo viewport = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+            .viewportCount = 1,
+            .scissorCount = 1,
+        };
+        const VkPipelineRasterizationStateCreateInfo rasterization = {
+            .sType =
+                VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = planned.cull_mode,
+            .frontFace = planned.front_face,
+            .lineWidth = 1.0f,
+        };
+        const VkPipelineMultisampleStateCreateInfo multisample = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            .rasterizationSamples = planned.samples,
+        };
+        const VkPipelineDepthStencilStateCreateInfo depth_stencil = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+            .depthTestEnable = planned.depth_test_enable,
+            .depthWriteEnable = planned.depth_write_enable,
+            .depthCompareOp = planned.depth_compare_operation,
+        };
+        std::vector<VkPipelineColorBlendAttachmentState> blend_attachments(
+            planned.color_attachment_formats.size());
+        for (auto& attachment : blend_attachments)
+        {
+            attachment.blendEnable = planned.blend_enable;
+            attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
+                VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                VK_COLOR_COMPONENT_A_BIT;
+        }
+        const VkPipelineColorBlendStateCreateInfo color_blend = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .attachmentCount =
+                static_cast<std::uint32_t>(blend_attachments.size()),
+            .pAttachments = blend_attachments.data(),
+        };
+        constexpr std::array dynamic_states = {
+            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        const VkPipelineDynamicStateCreateInfo dynamic = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .dynamicStateCount =
+                static_cast<std::uint32_t>(dynamic_states.size()),
+            .pDynamicStates = dynamic_states.data(),
+        };
+        const VkPipelineRenderingCreateInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            .colorAttachmentCount = static_cast<std::uint32_t>(
+                planned.color_attachment_formats.size()),
+            .pColorAttachmentFormats =
+                planned.color_attachment_formats.data(),
+        };
+        const VkGraphicsPipelineCreateInfo pipeline_info = {
+            .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+            .pNext = &rendering,
+            .stageCount = static_cast<std::uint32_t>(stages.size()),
+            .pStages = stages.data(),
+            .pVertexInputState = &vertex_input,
+            .pInputAssemblyState = &input_assembly,
+            .pViewportState = &viewport,
+            .pRasterizationState = &rasterization,
+            .pMultisampleState = &multisample,
+            .pDepthStencilState = &depth_stencil,
+            .pColorBlendState = &color_blend,
+            .pDynamicState = &dynamic,
+            .layout = handles->pipeline,
+            .renderPass = VK_NULL_HANDLE,
+        };
+        const VkResult result = api_.create_graphics_pipelines(device_,
+            VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+            &handles->graphics_pipeline);
+        destroy_modules();
+        if (result != VK_SUCCESS)
+        {
+            diagnostics = "vkCreateGraphicsPipelines failed for graphics node '" +
+                planned.node_id + "' with VkResult " +
+                std::to_string(static_cast<int>(result));
+            return false;
+        }
+    }
+    return true;
 }
 
 bool R5RenderGraphVulkanLayoutOwner::write(
@@ -1068,6 +1241,9 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
     }
     for (auto& node : generation.nodes)
     {
+        if (node.graphics_pipeline != VK_NULL_HANDLE)
+            api_.destroy_pipeline(
+                device_, node.graphics_pipeline, nullptr);
         if (node.pipeline != VK_NULL_HANDLE)
             api_.destroy_pipeline_layout(device_, node.pipeline, nullptr);
         if (node.local_set != VK_NULL_HANDLE)

@@ -155,7 +155,6 @@ bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
         xray::shader::CompileRequest request = make_r5_shader_compile_request(
             program, prepend_contract(contract.generated_hlsl, source));
         request.source_name = source_stage->source;
-        request.arguments.emplace_back(L"-fspv-reflect");
 
         xray::shader::CompileResult result = impl_->compiler.compile(request, impl_->includes);
         if (!result.succeeded())

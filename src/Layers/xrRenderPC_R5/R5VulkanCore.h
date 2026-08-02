@@ -333,6 +333,7 @@ private:
     bool create_luminance_resources();
     bool record_luminance_passes(VkCommandBuffer command);
     bool record_post_combine_pass(VkCommandBuffer command);
+    bool record_render_graph(VkCommandBuffer command);
     void destroy_luminance_resources() noexcept;
     bool create_spot_shadow_resources();
     bool ensure_spot_shadow_pages(std::uint32_t page_count);
@@ -597,6 +598,7 @@ private:
     bool sampled_image_allocation_exhausted_ = false;
     bool shutdown_failed_ = false;
     bool screenshot_requested_ = false;
+    bool render_graph_execution_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
 };

@@ -96,6 +96,20 @@ set_target_properties(xray_r5_render_graph_rendering_tests PROPERTIES
 add_test(NAME xray.r5_render_graph_rendering
     COMMAND xray_r5_render_graph_rendering_tests)
 
+add_executable(xray_r5_render_graph_execution_tests
+    R5RenderGraphExecutionTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_render_graph_execution_tests)
+target_link_libraries(xray_r5_render_graph_execution_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_render_graph_execution_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_render_graph_execution
+    COMMAND xray_r5_render_graph_execution_tests)
+
 add_executable(xray_r5_render_graph_synchronization_tests
     R5RenderGraphSynchronizationTests.cpp
 )

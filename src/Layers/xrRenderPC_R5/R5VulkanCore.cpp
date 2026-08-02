@@ -1,4 +1,5 @@
 #include "R5VulkanCore.h"
+#include "R5RenderGraphExecution.h"
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5SurfaceContract.h"
 
@@ -1247,6 +1248,10 @@ bool VulkanCore::create_device()
         .bind_image_memory = vkBindImageMemory,
         .create_image_view = vkCreateImageView,
         .destroy_image_view = vkDestroyImageView,
+        .create_shader_module = vkCreateShaderModule,
+        .destroy_shader_module = vkDestroyShaderModule,
+        .create_graphics_pipelines = vkCreateGraphicsPipelines,
+        .destroy_pipeline = vkDestroyPipeline,
     };
     render_graph_layouts_ =
         std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
@@ -11805,6 +11810,123 @@ bool VulkanCore::record_post_combine_pass(VkCommandBuffer command)
     return true;
 }
 
+bool VulkanCore::record_render_graph(VkCommandBuffer command)
+{
+    const R5RenderGraphVulkanLayoutGeneration* generation =
+        render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
+    const auto& present_images =
+        frame_resources_.images(R5FrameResource::FinalSdr);
+    const auto& present_views =
+        frame_resources_.views(R5FrameResource::FinalSdr);
+    if (!generation || image_index_ >= present_images.size() ||
+        image_index_ >= present_views.size())
+    {
+        return false;
+    }
+
+    R5RenderGraphFrameExecution execution;
+    std::string diagnostics;
+    if (!resolve_r5_render_graph_frame_execution(*generation, frame_index_,
+            {present_images[image_index_], present_views[image_index_],
+                swapchain_format_},
+            execution, diagnostics))
+    {
+        emit(DiagnosticSeverity::Error, "record_render_graph",
+            VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+        return false;
+    }
+
+    const auto record_barriers = [&](std::span<const R5RenderGraphFrameImageBarrier>
+                                         barriers) {
+        if (barriers.empty())
+            return;
+        std::vector<VkImageMemoryBarrier2> images;
+        images.reserve(barriers.size());
+        for (const R5RenderGraphFrameImageBarrier& barrier : barriers)
+        {
+            images.push_back({
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                .srcStageMask = barrier.source_stage_mask,
+                .srcAccessMask = barrier.source_access_mask,
+                .dstStageMask = barrier.destination_stage_mask,
+                .dstAccessMask = barrier.destination_access_mask,
+                .oldLayout = barrier.old_layout,
+                .newLayout = barrier.new_layout,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = barrier.image,
+                .subresourceRange = {
+                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .levelCount = 1,
+                    .layerCount = 1,
+                },
+            });
+        }
+        const VkDependencyInfo dependency = {
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .imageMemoryBarrierCount =
+                static_cast<std::uint32_t>(images.size()),
+            .pImageMemoryBarriers = images.data(),
+        };
+        vkCmdPipelineBarrier2(command, &dependency);
+    };
+
+    for (const R5RenderGraphFrameGraphicsNode& node : execution.nodes)
+    {
+        record_barriers(node.image_barriers);
+        std::vector<VkRenderingAttachmentInfo> colors;
+        colors.reserve(node.color_attachments.size());
+        for (const R5RenderGraphFrameColorAttachment& attachment :
+            node.color_attachments)
+        {
+            colors.push_back({
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = attachment.image_view,
+                .imageLayout = attachment.layout,
+                .loadOp = attachment.load_operation,
+                .storeOp = attachment.store_operation,
+            });
+        }
+        const VkRenderingInfo rendering = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = node.render_area,
+            .layerCount = 1,
+            .colorAttachmentCount =
+                static_cast<std::uint32_t>(colors.size()),
+            .pColorAttachments = colors.data(),
+        };
+        vkCmdBeginRendering(command, &rendering);
+        const VkViewport viewport = {
+            .x = static_cast<float>(node.render_area.offset.x),
+            .y = static_cast<float>(node.render_area.offset.y),
+            .width = static_cast<float>(node.render_area.extent.width),
+            .height = static_cast<float>(node.render_area.extent.height),
+            .minDepth = 0.0f,
+            .maxDepth = 1.0f,
+        };
+        vkCmdSetViewport(command, 0, 1, &viewport);
+        vkCmdSetScissor(command, 0, 1, &node.render_area);
+        vkCmdBindPipeline(
+            command, VK_PIPELINE_BIND_POINT_GRAPHICS, node.pipeline);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            node.pipeline_layout, 0,
+            static_cast<std::uint32_t>(node.descriptor_sets.size()),
+            node.descriptor_sets.data(), 0, nullptr);
+        vkCmdDraw(command, 3, 1, 0, 0);
+        vkCmdEndRendering(command);
+    }
+    record_barriers(execution.final_image_barriers);
+    if (!render_graph_execution_reported_)
+    {
+        emit(DiagnosticSeverity::Info, "XRAY_R5_RENDER_GRAPH", VK_SUCCESS,
+            "Executing render graph generation %llu with %u graphics nodes",
+            static_cast<unsigned long long>(generation->generation),
+            static_cast<unsigned>(execution.nodes.size()));
+        render_graph_execution_reported_ = true;
+    }
+    return true;
+}
+
 Status VulkanCore::end_frame_impl()
 {
     if (!initialized_)
@@ -11825,14 +11947,24 @@ Status VulkanCore::end_frame_impl()
     FrameSync& frame = frames_[frame_index_];
     const VkCommandBuffer command = command_buffers_[image_index_];
     vkCmdEndRenderPass(command);
-    if (!record_luminance_passes(command))
-        return fail("record_luminance_passes",
-            VK_ERROR_INITIALIZATION_FAILED,
-            "Failed to record R4 adaptive luminance");
-    if (!record_post_combine_pass(command))
-        return fail("record_post_combine_pass",
-            VK_ERROR_INITIALIZATION_FAILED,
-            "Failed to record R4 combine_2_NAA post pass");
+    if (render_graph_layouts_ && render_graph_layouts_->active())
+    {
+        if (!record_render_graph(command))
+            return fail("record_render_graph",
+                VK_ERROR_INITIALIZATION_FAILED,
+                "Failed to record the active R5 render graph");
+    }
+    else
+    {
+        if (!record_luminance_passes(command))
+            return fail("record_luminance_passes",
+                VK_ERROR_INITIALIZATION_FAILED,
+                "Failed to record R4 adaptive luminance");
+        if (!record_post_combine_pass(command))
+            return fail("record_post_combine_pass",
+                VK_ERROR_INITIALIZATION_FAILED,
+                "Failed to record R4 combine_2_NAA post pass");
+    }
 
     VkBuffer screenshot_buffer = VK_NULL_HANDLE;
     VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;
