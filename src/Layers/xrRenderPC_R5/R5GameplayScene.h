@@ -75,6 +75,9 @@ struct R5GpuInstanceRecord
     std::array<float, 4> previous_world_row0 = {};
     std::array<float, 4> previous_world_row1 = {};
     std::array<float, 4> previous_world_row2 = {};
+    // World-space center.xyz and radius. A negative radius disables culling
+    // when a transitional producer cannot yet provide conservative bounds.
+    std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
     std::uint32_t material_index = R5GameplayInvalidIndex;
     std::uint32_t skin_palette_offset = R5GameplayInvalidIndex;
     std::uint32_t flags = 0;
@@ -107,6 +110,7 @@ struct R5GameplayDrawInput
     std::uint32_t material_index = R5GameplayInvalidIndex;
     std::array<float, 16> world = {};
     std::array<float, 16> previous_world = {};
+    std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
     std::int32_t vertex_offset = 0;
@@ -134,7 +138,7 @@ bool build_r5_gameplay_scene_snapshot(
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
 } // namespace xray::render::r5
 
-static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 112);
+static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 128);
 static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 272);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);

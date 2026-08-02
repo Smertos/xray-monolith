@@ -44,6 +44,7 @@ struct R5InstanceRecord
     float4 previousWorldRow0;
     float4 previousWorldRow1;
     float4 previousWorldRow2;
+    float4 boundingSphere;
     uint materialIndex;
     uint skinPaletteOffset;
     uint flags;

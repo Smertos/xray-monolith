@@ -21,11 +21,18 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 
     R5DrawRecord draw = sourceDraws[drawIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
-    float3 origin = float3(instance.worldRow0.w,
-        instance.worldRow1.w, instance.worldRow2.w);
-    float4 clipOrigin = mul(frameData[0].viewProjection, float4(origin, 1.0));
-    bool visible = clipOrigin.w > 0.0 &&
-        all(abs(clipOrigin.xyz) <= clipOrigin.w * 1.1);
+    float4 sphere = instance.boundingSphere;
+    float4 clipCenter = mul(frameData[0].viewProjection,
+        float4(sphere.xyz, 1.0));
+    float4 clipExtent =
+        abs(mul(frameData[0].viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
+        abs(mul(frameData[0].viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
+        abs(mul(frameData[0].viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
+    float3 homogeneousExtent = clipExtent.xyz + clipExtent.www;
+    bool visible = sphere.w < 0.0 ||
+        (clipCenter.w + clipExtent.w > 0.0 &&
+            all(abs(clipCenter.xyz) <=
+                clipCenter.www + homogeneousExtent));
     visibleDraws[drawIndex] = draw;
     R5IndirectDraw command;
     command.vertexCount = draw.indexCount;

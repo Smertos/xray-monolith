@@ -5299,6 +5299,7 @@ void R5RenderInterface::Render()
         input.first_index = submission.first_index;
         input.index_count = submission.index_count;
         input.vertex_offset = submission.vertex_offset;
+        input.bounding_sphere[3] = -1.f;
         if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
             geometry = submission.deferred_mesh;
@@ -5313,6 +5314,9 @@ void R5RenderInterface::Render()
             input.first_index = tree.slice.first_index;
             input.index_count = tree.slice.index_count;
             input.family = xray::render::r5::R5GameplayShaderFamily::Tree;
+            input.bounding_sphere = {tree.sphere_center.x,
+                tree.sphere_center.y, tree.sphere_center.z,
+                tree.sphere_radius};
         }
         else if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
         {
@@ -5322,6 +5326,21 @@ void R5RenderInterface::Render()
         }
         else
             geometry = submission.mesh;
+        if (submission.flags != WorldSubmissionFlags::Tree &&
+            m_impl->world_queue_geometry[index])
+        {
+            const auto& bounds =
+                m_impl->world_queue_geometry[index]->bounds();
+            Fvector center;
+            center.set(bounds.sphere_center[0], bounds.sphere_center[1],
+                bounds.sphere_center[2]);
+            const Fmatrix world = restore_matrix(submission.model);
+            world.transform_tiny(center);
+            const float scale = std::max({world.i.magnitude(),
+                world.j.magnitude(), world.k.magnitude()});
+            input.bounding_sphere = {center.x, center.y, center.z,
+                bounds.sphere_radius * scale};
+        }
         if (!valid_handle_value(geometry))
             continue;
         input.geometry_index = geometry.slot;

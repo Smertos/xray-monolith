@@ -29,6 +29,7 @@ bool builds_dense_gpu_records_without_backend_handles()
             .material_index = 3,
             .world = transform(10, 20, 30),
             .previous_world = transform(9, 19, 29),
+            .bounding_sphere = {10, 20, 30, 4},
             .first_index = 12,
             .index_count = 36,
             .vertex_offset = -4,
@@ -53,6 +54,9 @@ bool builds_dense_gpu_records_without_backend_handles()
                 snapshot.instances[0].world_row1[3] == 20 &&
                 snapshot.instances[0].world_row2[3] == 30,
             "X-Ray row-vector transforms must be transposed into shader affine rows") &&
+        expect(snapshot.instances[0].bounding_sphere ==
+                std::array<float, 4>{10, 20, 30, 4},
+            "world-space draw bounds must cross the gameplay ABI unchanged") &&
         expect(snapshot.draws[0].vertex_offset ==
                 std::bit_cast<std::uint32_t>(-4),
             "signed base vertices must retain their exact ABI bits") &&

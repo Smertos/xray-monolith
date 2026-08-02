@@ -1,5 +1,6 @@
 #include "R5GameplayScene.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -16,6 +17,13 @@ bool finite_matrix(const std::array<float, 16>& matrix)
             return false;
     }
     return true;
+}
+
+bool finite_bounding_sphere(const std::array<float, 4>& sphere)
+{
+    return std::ranges::all_of(sphere,
+        [](float value) { return std::isfinite(value); }) &&
+        sphere[3] >= -1.f;
 }
 
 void pack_affine_rows(const std::array<float, 16>& matrix,
@@ -70,10 +78,11 @@ bool build_r5_gameplay_scene_snapshot(
             return false;
         }
         if (!finite_matrix(input.world) ||
-            !finite_matrix(input.previous_world))
+            !finite_matrix(input.previous_world) ||
+            !finite_bounding_sphere(input.bounding_sphere))
         {
             diagnostics = "Gameplay draw " + std::to_string(index) +
-                " has a non-finite transform";
+                " has a non-finite transform or invalid bounds";
             return false;
         }
 
@@ -83,6 +92,7 @@ bool build_r5_gameplay_scene_snapshot(
         pack_affine_rows(input.previous_world,
             instance.previous_world_row0, instance.previous_world_row1,
             instance.previous_world_row2);
+        instance.bounding_sphere = input.bounding_sphere;
         instance.material_index = input.material_index;
         instance.skin_palette_offset = input.skin_palette_offset;
         instance.flags = input.flags;
