@@ -254,9 +254,14 @@ void CRenderDevice::End(void)
 			if (g_pGamePersistent->GameType() == 1) //haCk
 			{
 #if defined(_WIN32)
-				WINDOWINFO wi;
-				GetWindowInfo(m_hWnd, &wi);
-				if (wi.dwWindowStatus != WS_ACTIVECAPTION)
+				WINDOWINFO wi = {};
+				wi.cbSize = sizeof(wi);
+				const BOOL window_info_available = GetWindowInfo(m_hWnd, &wi);
+				const bool window_active = window_info_available &&
+					wi.dwWindowStatus == WS_ACTIVECAPTION;
+				Msg("* Startup window focus: hwnd=%p query=%d active=%d",
+					m_hWnd, window_info_available != FALSE, window_active);
+				if (!window_active)
 					Pause(TRUE, TRUE, TRUE, "application start");
 #else
 				if (!b_is_Active)

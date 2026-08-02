@@ -117,9 +117,9 @@ PROTECT_API void CRenderDevice::Initialize()
 #endif
 		};
 		R_ASSERT(m_platform->create_main_window(window_desc));
-#ifndef STATIC_RENDERER_R5
+#if defined(_WIN32)
 		m_hWnd = static_cast<HWND>(xray::platform::win32_native_window_handle(*m_platform));
-		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by the DX renderer.");
+		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by the engine.");
 #endif
 		R_ASSERT(UpdateWindowClientBounds());
 #if !defined(_WIN32)
