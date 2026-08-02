@@ -5342,8 +5342,12 @@ void R5RenderInterface::Render()
             identity.elements[15] = 1.f;
             const Matrix4x4 view_projection = to_vulkan_glsl_mvp(identity,
                 m_impl->queued_view, m_impl->queued_projection);
-            std::copy_n(view_projection.elements, 16,
-                gameplay_scene.frame.view_projection.begin());
+            // Render-graph HLSL is compiled with DXC -Zpr. X-Ray transforms
+            // row vectors, while the shader executes matrix * vector, so the
+            // frame matrix must be transposed at the upload boundary.
+            xray::render::r5::store_r5_gameplay_matrix(
+                view_projection.elements,
+                gameplay_scene.frame.view_projection);
             gameplay_scene.frame.previous_view_projection =
                 gameplay_scene.frame.view_projection;
             gameplay_scene.frame.camera_position = {Device.vCameraPosition.x,

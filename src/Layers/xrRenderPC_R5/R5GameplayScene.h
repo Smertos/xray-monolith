@@ -126,6 +126,9 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuIndirectDraw> indirect_draws;
 };
 
+void store_r5_gameplay_matrix(const float* row_vector_matrix,
+    std::array<float, 16>& shader_matrix) noexcept;
+
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);

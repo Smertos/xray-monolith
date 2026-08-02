@@ -84,11 +84,32 @@ bool rejects_invalid_draws_transactionally()
         expect(diagnostics.find("non-finite") != std::string::npos,
             "invalid transforms must produce useful diagnostics");
 }
+
+bool transposes_row_vector_frame_matrices_for_hlsl()
+{
+    const float source[] = {
+        0, 1, 2, 3,
+        4, 5, 6, 7,
+        8, 9, 10, 11,
+        12, 13, 14, 15,
+    };
+    const std::array<float, 16> expected = {
+        0, 4, 8, 12,
+        1, 5, 9, 13,
+        2, 6, 10, 14,
+        3, 7, 11, 15,
+    };
+    std::array<float, 16> shader_matrix{};
+    store_r5_gameplay_matrix(source, shader_matrix);
+    return expect(shader_matrix == expected,
+        "row-vector frame matrices must be transposed for mul(matrix, vector)");
+}
 } // namespace
 
 int main()
 {
     return builds_dense_gpu_records_without_backend_handles() &&
-            rejects_invalid_draws_transactionally() ?
+            rejects_invalid_draws_transactionally() &&
+            transposes_row_vector_frame_matrices_for_hlsl() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

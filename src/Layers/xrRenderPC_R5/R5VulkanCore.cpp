@@ -12302,7 +12302,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             depth.imageLayout = node.depth_attachment->layout;
             depth.loadOp = node.depth_attachment->load_operation;
             depth.storeOp = node.depth_attachment->store_operation;
-            depth.clearValue.depthStencil = {0.f, 0};
+            depth.clearValue.depthStencil = {1.f, 0};
         }
         const VkRenderingInfo rendering = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,

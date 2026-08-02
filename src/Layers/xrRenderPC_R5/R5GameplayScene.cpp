@@ -30,6 +30,19 @@ void pack_affine_rows(const std::array<float, 16>& matrix,
 }
 } // namespace
 
+void store_r5_gameplay_matrix(const float* row_vector_matrix,
+    std::array<float, 16>& shader_matrix) noexcept
+{
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        for (std::size_t column = 0; column != 4; ++column)
+        {
+            shader_matrix[row * 4 + column] =
+                row_vector_matrix[column * 4 + row];
+        }
+    }
+}
+
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
