@@ -68,6 +68,12 @@ struct GraphicsPipelineCall
     std::vector<VkDynamicState> dynamic_states;
 };
 
+struct ComputePipelineCall
+{
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::string entry_point;
+};
+
 struct FakeVulkan
 {
     std::uintptr_t next_handle = 1;
@@ -84,6 +90,7 @@ struct FakeVulkan
     std::vector<BufferCall> buffer_calls;
     std::vector<ShaderModuleCall> shader_module_calls;
     std::vector<GraphicsPipelineCall> graphics_pipeline_calls;
+    std::vector<ComputePipelineCall> compute_pipeline_calls;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
     std::vector<VkDescriptorPool> destroyed_pools;
@@ -336,6 +343,20 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice,
     return VK_SUCCESS;
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice,
+    VkPipelineCache, std::uint32_t count,
+    const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks*,
+    VkPipeline* results)
+{
+    for (std::uint32_t index = 0; index < count; ++index)
+    {
+        Fake.compute_pipeline_calls.push_back(
+            {infos[index].layout, infos[index].stage.pName});
+        results[index] = MakeHandle<VkPipeline>();
+    }
+    return VK_SUCCESS;
+}
+
 VKAPI_ATTR void VKAPI_CALL DestroyPipeline(
     VkDevice, VkPipeline pipeline, const VkAllocationCallbacks*)
 {
@@ -496,6 +517,7 @@ R5RenderGraphVulkanLayoutOwner Owner()
         .create_shader_module = CreateShaderModule,
         .destroy_shader_module = DestroyShaderModule,
         .create_graphics_pipelines = CreateGraphicsPipelines,
+        .create_compute_pipelines = CreateComputePipelines,
         .destroy_pipeline = DestroyPipeline,
     };
     R5RenderGraphVulkanDescriptorLimits limits;
@@ -673,6 +695,29 @@ void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
             Fake.update_calls[0][1].buffer ==
                 pending->buffers[0].buffers[1],
         "gameplay buffer descriptors did not target matching frame slots");
+}
+
+void ComputeNodesMaterializeAgainstTheirGraphLayouts()
+{
+    Fake = {};
+    auto owner = Owner();
+    R5RenderGraphRenderingPlan rendering;
+    const std::vector<std::byte> spirv = {std::byte{0x03},
+        std::byte{0x02}, std::byte{0x23}, std::byte{0x07}};
+    rendering.compute_nodes.push_back({"gbuffer_opaque",
+        {R5ShaderStage::Compute, "cull.hlsl", "cs_cull", spirv}});
+    std::string diagnostics;
+    Require(owner.stage(StorageBufferLayoutPlan(),
+                StorageBufferResourcePlan(), {}, rendering, {1, 1},
+                VK_FORMAT_UNDEFINED, diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+    Require(pending && pending->nodes[0].compute_pipeline != VK_NULL_HANDLE &&
+            pending->vulkan_rendering_plan.compute_nodes.size() == 1 &&
+            Fake.compute_pipeline_calls.size() == 1 &&
+            Fake.compute_pipeline_calls[0].layout ==
+                pending->nodes[0].pipeline &&
+            Fake.compute_pipeline_calls[0].entry_point == "cs_cull",
+        "compute shader did not materialize against its set 0/1/2 layout");
 }
 
 void GraphImagesMaterializeAndRetireWithTheirGeneration()
@@ -1005,6 +1050,7 @@ int main()
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
+    ComputeNodesMaterializeAgainstTheirGraphLayouts();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
     ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely();
     FailedGraphImageStagePreservesPreviousCandidate();

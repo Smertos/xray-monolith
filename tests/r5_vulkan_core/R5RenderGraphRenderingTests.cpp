@@ -252,7 +252,7 @@ void invalid_pipeline_state_preserves_previous_plan()
     R5RenderGraphDescription description;
     description.nodes.push_back(graphics_node("scene", "color",
         "image2d<scene_color>", "transient"));
-    description.nodes[0].pipeline->blend = true;
+    description.nodes[0].pipeline->cull = "diagonal";
     R5CompiledRenderGraph compiled;
     compiled.nodes.push_back({"scene", {}, 0, {}});
     R5RenderGraphResourcePlan resources;

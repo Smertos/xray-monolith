@@ -268,7 +268,9 @@ bool R5RenderGraphVulkanLayoutOwner::stage_pipeline_reload(
         diagnostics = "A complete render-graph candidate is already staged";
         return false;
     }
-    if (rendering.nodes.size() != active_.rendering_plan.nodes.size())
+    if (rendering.nodes.size() != active_.rendering_plan.nodes.size() ||
+        rendering.compute_nodes.size() !=
+            active_.rendering_plan.compute_nodes.size())
     {
         diagnostics = "Shader reload changed the render-graph pipeline set";
         return false;
@@ -302,12 +304,32 @@ bool R5RenderGraphVulkanLayoutOwner::stage_pipeline_reload(
         }
         vulkan_node->stages = node.stages;
     }
-    if (!materialize_graphics_pipelines(candidate, diagnostics))
+    for (const auto& node : rendering.compute_nodes)
+    {
+        const auto old_node = std::ranges::find(
+            active_.rendering_plan.compute_nodes, node.node_id,
+            &R5RenderGraphComputeNodePlan::node_id);
+        const auto vulkan_node = std::ranges::find(
+            candidate.vulkan_rendering_plan.compute_nodes, node.node_id,
+            &R5RenderGraphVulkanComputeNodePlan::node_id);
+        if (old_node == active_.rendering_plan.compute_nodes.end() ||
+            vulkan_node ==
+                candidate.vulkan_rendering_plan.compute_nodes.end())
+        {
+            diagnostics = "Shader reload changed the compute pipeline set";
+            return false;
+        }
+        vulkan_node->stage = node.stage;
+    }
+    if (!materialize_graphics_pipelines(candidate, diagnostics) ||
+        !materialize_compute_pipelines(candidate, diagnostics))
     {
         for (auto& node : candidate.nodes)
         {
             if (node.graphics_pipeline != VK_NULL_HANDLE)
                 api_.destroy_pipeline(device_, node.graphics_pipeline, nullptr);
+            if (node.compute_pipeline != VK_NULL_HANDLE)
+                api_.destroy_pipeline(device_, node.compute_pipeline, nullptr);
         }
         return false;
     }
@@ -350,17 +372,25 @@ bool R5RenderGraphVulkanLayoutOwner::publish_pipeline_reload_at_frame_boundary()
     retired.pipelines.reserve(pending_pipeline_reload_.nodes.size());
     for (auto& replacement : pending_pipeline_reload_.nodes)
     {
-        if (replacement.graphics_pipeline == VK_NULL_HANDLE)
-            continue;
         const auto active_node = std::ranges::find(
             active_.nodes, replacement.node_id,
             &R5RenderGraphVulkanNodeLayouts::node_id);
         if (active_node == active_.nodes.end())
             return false;
-        std::swap(active_node->graphics_pipeline,
-            replacement.graphics_pipeline);
-        retired.pipelines.push_back(replacement.graphics_pipeline);
-        replacement.graphics_pipeline = VK_NULL_HANDLE;
+        if (replacement.graphics_pipeline != VK_NULL_HANDLE)
+        {
+            std::swap(active_node->graphics_pipeline,
+                replacement.graphics_pipeline);
+            retired.pipelines.push_back(replacement.graphics_pipeline);
+            replacement.graphics_pipeline = VK_NULL_HANDLE;
+        }
+        if (replacement.compute_pipeline != VK_NULL_HANDLE)
+        {
+            std::swap(active_node->compute_pipeline,
+                replacement.compute_pipeline);
+            retired.pipelines.push_back(replacement.compute_pipeline);
+            replacement.compute_pipeline = VK_NULL_HANDLE;
+        }
     }
     active_.rendering_plan = std::move(
         pending_pipeline_reload_.rendering_plan);
@@ -570,7 +600,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
     generation.resource_plan = resources;
     generation.synchronization_plan = synchronization;
     generation.rendering_plan = rendering;
-    if (!rendering.nodes.empty() &&
+    if ((!rendering.nodes.empty() || !rendering.compute_nodes.empty()) &&
         !resolve_r5_render_graph_vulkan_rendering_plan(rendering, extent,
             external_present_format, generation.vulkan_rendering_plan,
             diagnostics))
@@ -855,7 +885,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
     }
     return materialize_images(generation, extent, diagnostics) &&
         materialize_buffers(generation, diagnostics) &&
-        materialize_graphics_pipelines(generation, diagnostics);
+        materialize_graphics_pipelines(generation, diagnostics) &&
+        materialize_compute_pipelines(generation, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::materialize_images(
@@ -1352,6 +1383,77 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
     return true;
 }
 
+bool R5RenderGraphVulkanLayoutOwner::materialize_compute_pipelines(
+    R5RenderGraphVulkanLayoutGeneration& generation,
+    std::string& diagnostics)
+{
+    if (generation.vulkan_rendering_plan.compute_nodes.empty())
+        return true;
+    if (!api_.create_shader_module || !api_.destroy_shader_module ||
+        !api_.create_compute_pipelines || !api_.destroy_pipeline)
+    {
+        diagnostics =
+            "Graph compute materialization is missing its Vulkan call table";
+        return false;
+    }
+
+    for (const R5RenderGraphVulkanComputeNodePlan& planned :
+        generation.vulkan_rendering_plan.compute_nodes)
+    {
+        const auto handles = std::ranges::find(generation.nodes,
+            planned.node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
+        if (handles == generation.nodes.end() ||
+            handles->pipeline == VK_NULL_HANDLE ||
+            planned.stage.stage != R5ShaderStage::Compute ||
+            planned.stage.spirv.empty() ||
+            planned.stage.spirv.size() % sizeof(std::uint32_t) != 0)
+        {
+            diagnostics = "Compute node '" + planned.node_id +
+                "' has no compatible Vulkan layout or shader";
+            return false;
+        }
+        VkShaderModule module = VK_NULL_HANDLE;
+        const VkShaderModuleCreateInfo module_info = {
+            .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = planned.stage.spirv.size(),
+            .pCode = reinterpret_cast<const std::uint32_t*>(
+                planned.stage.spirv.data()),
+        };
+        VkResult result = api_.create_shader_module(
+            device_, &module_info, nullptr, &module);
+        if (result != VK_SUCCESS)
+        {
+            diagnostics = "vkCreateShaderModule failed for compute node '" +
+                planned.node_id + "' with VkResult " +
+                std::to_string(static_cast<int>(result));
+            return false;
+        }
+        const VkPipelineShaderStageCreateInfo stage = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+            .module = module,
+            .pName = planned.stage.entry_point.c_str(),
+        };
+        const VkComputePipelineCreateInfo pipeline_info = {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = stage,
+            .layout = handles->pipeline,
+        };
+        result = api_.create_compute_pipelines(device_, VK_NULL_HANDLE, 1,
+            &pipeline_info, nullptr, &handles->compute_pipeline);
+        api_.destroy_shader_module(device_, module, nullptr);
+        if (result != VK_SUCCESS)
+        {
+            handles->compute_pipeline = VK_NULL_HANDLE;
+            diagnostics = "vkCreateComputePipelines failed for node '" +
+                planned.node_id + "' with VkResult " +
+                std::to_string(static_cast<int>(result));
+            return false;
+        }
+    }
+    return true;
+}
+
 bool R5RenderGraphVulkanLayoutOwner::write(
     R5RenderGraphVulkanLayoutGeneration& generation,
     std::span<const R5RenderGraphVulkanDescriptorWrite> writes, bool require_unused,
@@ -1538,6 +1640,8 @@ void R5RenderGraphVulkanLayoutOwner::destroy(PipelineReload& reload) noexcept
     {
         if (node.graphics_pipeline != VK_NULL_HANDLE)
             api_.destroy_pipeline(device_, node.graphics_pipeline, nullptr);
+        if (node.compute_pipeline != VK_NULL_HANDLE)
+            api_.destroy_pipeline(device_, node.compute_pipeline, nullptr);
     }
     reload = {};
 }
@@ -1583,6 +1687,9 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
         if (node.graphics_pipeline != VK_NULL_HANDLE)
             api_.destroy_pipeline(
                 device_, node.graphics_pipeline, nullptr);
+        if (node.compute_pipeline != VK_NULL_HANDLE)
+            api_.destroy_pipeline(
+                device_, node.compute_pipeline, nullptr);
         if (node.pipeline != VK_NULL_HANDLE)
             api_.destroy_pipeline_layout(device_, node.pipeline, nullptr);
         if (node.local_set != VK_NULL_HANDLE)

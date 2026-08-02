@@ -15,6 +15,7 @@ namespace xray::render::r5
 enum class R5RenderGraphGraphicsOperation : std::uint8_t
 {
     Fullscreen,
+    DrawIndirect,
     DrawUi,
 };
 
@@ -45,6 +46,7 @@ struct R5RenderGraphGraphicsNodePlan
     std::string node_id;
     R5RenderGraphGraphicsOperation operation =
         R5RenderGraphGraphicsOperation::Fullscreen;
+    std::string work_source;
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -59,11 +61,28 @@ struct R5RenderGraphGraphicsNodePlan
     bool operator==(const R5RenderGraphGraphicsNodePlan&) const = default;
 };
 
+struct R5RenderGraphComputeNodePlan
+{
+    std::string node_id;
+    R5RenderGraphPipelineStagePlan stage;
+
+    bool operator==(const R5RenderGraphComputeNodePlan&) const = default;
+};
+
 struct R5RenderGraphRenderingPlan
 {
     std::vector<R5RenderGraphGraphicsNodePlan> nodes;
+    std::vector<R5RenderGraphComputeNodePlan> compute_nodes;
 
     bool operator==(const R5RenderGraphRenderingPlan&) const = default;
+};
+
+struct R5RenderGraphVulkanComputeNodePlan
+{
+    std::string node_id;
+    R5RenderGraphPipelineStagePlan stage;
+
+    bool operator==(const R5RenderGraphVulkanComputeNodePlan&) const = default;
 };
 
 struct R5RenderGraphVulkanColorAttachmentPlan
@@ -84,6 +103,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     std::string node_id;
     R5RenderGraphGraphicsOperation operation =
         R5RenderGraphGraphicsOperation::Fullscreen;
+    std::string work_source;
     VkRect2D render_area = {};
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphVulkanColorAttachmentPlan> color_attachments;
@@ -100,7 +120,8 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     bool operator==(
         const R5RenderGraphVulkanGraphicsNodePlan& other) const
     {
-        return node_id == other.node_id && operation == other.operation &&
+            return node_id == other.node_id && operation == other.operation &&
+            work_source == other.work_source &&
             render_area.offset.x == other.render_area.offset.x &&
             render_area.offset.y == other.render_area.offset.y &&
             render_area.extent.width == other.render_area.extent.width &&
@@ -120,6 +141,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
 struct R5RenderGraphVulkanRenderingPlan
 {
     std::vector<R5RenderGraphVulkanGraphicsNodePlan> nodes;
+    std::vector<R5RenderGraphVulkanComputeNodePlan> compute_nodes;
 
     bool operator==(const R5RenderGraphVulkanRenderingPlan&) const = default;
 };

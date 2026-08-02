@@ -150,15 +150,49 @@ bool lower_pipeline(const R5RenderGraphNode& node,
         return false;
     }
     const R5RenderGraphPipeline& pipeline = *node.pipeline;
-    if (pipeline.topology != "triangle_list" || pipeline.cull != "none" ||
-        pipeline.depth_test != "disabled" ||
-        !pipeline.depth_write || *pipeline.depth_write ||
-        !pipeline.blend || *pipeline.blend)
+    if (pipeline.topology != "triangle_list" || !pipeline.depth_write ||
+        !pipeline.blend)
     {
         diagnostics = "Graphics node '" + node.id +
             "' uses pipeline state unsupported by this rendering slice";
         return false;
     }
+    plan.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    if (pipeline.cull == "none")
+        plan.cull_mode = VK_CULL_MODE_NONE;
+    else if (pipeline.cull == "back")
+        plan.cull_mode = VK_CULL_MODE_BACK_BIT;
+    else if (pipeline.cull == "front")
+        plan.cull_mode = VK_CULL_MODE_FRONT_BIT;
+    else
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' uses unsupported cull mode '" + pipeline.cull + "'";
+        return false;
+    }
+    if (pipeline.depth_test == "disabled")
+    {
+        plan.depth_test_enable = false;
+        plan.depth_compare_operation = VK_COMPARE_OP_ALWAYS;
+    }
+    else if (pipeline.depth_test == "greater_equal")
+    {
+        plan.depth_test_enable = true;
+        plan.depth_compare_operation = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    }
+    else if (pipeline.depth_test == "less_equal")
+    {
+        plan.depth_test_enable = true;
+        plan.depth_compare_operation = VK_COMPARE_OP_LESS_OR_EQUAL;
+    }
+    else
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' uses unsupported depth test '" + pipeline.depth_test + "'";
+        return false;
+    }
+    plan.depth_write_enable = *pipeline.depth_write;
+    plan.blend_enable = *pipeline.blend;
     return true;
 }
 } // namespace
@@ -181,6 +215,25 @@ bool build_r5_render_graph_rendering_plan(
         }
         const R5RenderGraphNode& node =
             description.nodes[compiled_node.description_index];
+        if (node.kind == R5RenderGraphNodeKind::Compute)
+        {
+            const R5RenderGraphShaderArtifact* artifact =
+                shader_artifact(artifacts, node.id);
+            if (!artifact || artifact->stages.size() != 1 ||
+                artifact->stages[0].stage != R5ShaderStage::Compute ||
+                artifact->stages[0].spirv.empty())
+            {
+                diagnostics = "Compute node '" + node.id +
+                    "' has no compiled compute shader artifact";
+                return false;
+            }
+            candidate.compute_nodes.push_back({node.id,
+                {R5ShaderStage::Compute,
+                    artifact->stages[0].source_identity,
+                    artifact->stages[0].entry_point,
+                    artifact->stages[0].spirv}});
+            continue;
+        }
         if (node.kind != R5RenderGraphNodeKind::Graphics)
             continue;
         R5RenderGraphGraphicsNodePlan node_plan;
@@ -203,7 +256,19 @@ bool build_r5_render_graph_rendering_plan(
                 "' has neither a shader program nor a work contract";
             return false;
         }
-        if ((node_plan.operation == R5RenderGraphGraphicsOperation::Fullscreen &&
+        else if (node.work)
+        {
+            if (!node.work->type.starts_with("draw_stream<") ||
+                node.work->operation != "draw_indirect")
+            {
+                diagnostics = "Graphics node '" + node.id +
+                    "' has an unsupported indirect work contract";
+                return false;
+            }
+            node_plan.operation = R5RenderGraphGraphicsOperation::DrawIndirect;
+            node_plan.work_source = node.work->source;
+        }
+        if ((node_plan.operation != R5RenderGraphGraphicsOperation::DrawUi &&
                 (!lower_stages(node, artifacts, node_plan, diagnostics) ||
                     !lower_pipeline(node, node_plan, diagnostics))) ||
             !lower_attachments(node, resources, node_plan, diagnostics))
@@ -228,12 +293,16 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         return false;
     }
     R5RenderGraphVulkanRenderingPlan candidate;
+    candidate.compute_nodes.reserve(plan.compute_nodes.size());
+    for (const R5RenderGraphComputeNodePlan& node : plan.compute_nodes)
+        candidate.compute_nodes.push_back({node.node_id, node.stage});
     candidate.nodes.reserve(plan.nodes.size());
     for (const R5RenderGraphGraphicsNodePlan& node : plan.nodes)
     {
         R5RenderGraphVulkanGraphicsNodePlan lowered;
         lowered.node_id = node.node_id;
         lowered.operation = node.operation;
+        lowered.work_source = node.work_source;
         lowered.render_area.extent = extent;
         lowered.stages = node.stages;
         lowered.topology = node.topology;

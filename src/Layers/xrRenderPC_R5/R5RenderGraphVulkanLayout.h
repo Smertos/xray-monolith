@@ -38,6 +38,7 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkCreateShaderModule create_shader_module = nullptr;
     PFN_vkDestroyShaderModule destroy_shader_module = nullptr;
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
+    PFN_vkCreateComputePipelines create_compute_pipelines = nullptr;
     PFN_vkDestroyPipeline destroy_pipeline = nullptr;
 };
 
@@ -72,6 +73,7 @@ struct R5RenderGraphVulkanNodeLayouts
     VkDescriptorSetLayout local_set = VK_NULL_HANDLE;
     VkPipelineLayout pipeline = VK_NULL_HANDLE;
     VkPipeline graphics_pipeline = VK_NULL_HANDLE;
+    VkPipeline compute_pipeline = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> frame_descriptors;
 };
 
@@ -214,6 +216,9 @@ private:
     bool materialize_buffers(R5RenderGraphVulkanLayoutGeneration& generation,
         std::string& diagnostics);
     bool materialize_graphics_pipelines(
+        R5RenderGraphVulkanLayoutGeneration& generation,
+        std::string& diagnostics);
+    bool materialize_compute_pipelines(
         R5RenderGraphVulkanLayoutGeneration& generation,
         std::string& diagnostics);
     bool write(R5RenderGraphVulkanLayoutGeneration& generation,

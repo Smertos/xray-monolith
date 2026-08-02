@@ -1256,6 +1256,7 @@ bool VulkanCore::create_device()
         .create_shader_module = vkCreateShaderModule,
         .destroy_shader_module = vkDestroyShaderModule,
         .create_graphics_pipelines = vkCreateGraphicsPipelines,
+        .create_compute_pipelines = vkCreateComputePipelines,
         .destroy_pipeline = vkDestroyPipeline,
     };
     render_graph_layouts_ =
