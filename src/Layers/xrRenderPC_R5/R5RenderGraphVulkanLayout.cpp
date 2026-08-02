@@ -902,7 +902,9 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         R5RenderGraphVulkanImageResource resource;
         resource.source = planned.source;
         resource.extent = extent;
-        resource.format = planned.format == R5RenderGraphImageFormat::Rgba16Float ?
+        resource.format = planned.format == R5RenderGraphImageFormat::Rgba8Unorm ?
+            VK_FORMAT_R8G8B8A8_UNORM :
+            planned.format == R5RenderGraphImageFormat::Rgba16Float ?
             VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_UNDEFINED;
         if (planned.usage & R5RenderGraphImageColorAttachment)
             resource.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;

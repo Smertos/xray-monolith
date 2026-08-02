@@ -5,7 +5,7 @@
     "vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_skinned"},
     "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_surface"}
   },
-  "work": {"source": "gameplay_cull.indirectDraws", "type": "draw_stream<opaque>", "operation": "draw_indirect_count"},
+  "work": {"source": "gameplay_cull.indirectDraws", "type": "draw_stream<opaque>", "operation": "draw_indirect"},
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},

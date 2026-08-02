@@ -84,7 +84,7 @@ bool lower_attachments(const R5RenderGraphNode& node,
         attachment.location = *output.binding->location;
         attachment.format = image->format;
         const bool valid_extent =
-            (image->format == R5RenderGraphImageFormat::Rgba16Float &&
+            (image->format != R5RenderGraphImageFormat::ExternalPresent &&
                 output.extent == "frame") ||
             (image->format == R5RenderGraphImageFormat::ExternalPresent &&
                 output.extent == "swapchain");
@@ -248,7 +248,9 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
             node.color_attachments)
         {
             VkFormat format = VK_FORMAT_UNDEFINED;
-            if (attachment.format == R5RenderGraphImageFormat::Rgba16Float)
+            if (attachment.format == R5RenderGraphImageFormat::Rgba8Unorm)
+                format = VK_FORMAT_R8G8B8A8_UNORM;
+            else if (attachment.format == R5RenderGraphImageFormat::Rgba16Float)
                 format = VK_FORMAT_R16G16B16A16_SFLOAT;
             else if (attachment.format ==
                 R5RenderGraphImageFormat::ExternalPresent)

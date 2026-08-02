@@ -1,6 +1,7 @@
 #include "R5RenderGraph.h"
 #include "R5RenderGraphLayout.h"
 #include "R5RenderGraphRuntime.h"
+#include "R5RenderGraphResources.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphShaderContract.h"
 
@@ -226,7 +227,28 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* cull_compute = stage_for(*cull, R5ShaderStage::Compute);
     const auto* lighting_fragment = stage_for(*lighting, R5ShaderStage::Fragment);
     const auto* fullscreen_fragment = stage_for(*fullscreen, R5ShaderStage::Fragment);
-    return expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
+    R5RenderGraphResourcePlan resources;
+    if (!expect(build_r5_render_graph_resource_plan(
+                    description, compiled, layout, resources, diagnostics),
+                "the gameplay ABI must lower named images and buffers"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const auto indirect = std::ranges::find(resources.buffers,
+        "gameplay_cull.indirectDraws",
+        &R5RenderGraphBufferResourcePlan::source);
+    return expect(resources.images.size() == 8U,
+                  "the gameplay graph must plan its G-buffer, lighting, and final images") &&
+           expect(resources.buffers.size() == 11U,
+                  "the gameplay graph must retain nine builtin and two graph-local buffers") &&
+           expect(indirect != resources.buffers.end() &&
+                      indirect->element_size == 16U &&
+                      (indirect->usage & R5RenderGraphBufferIndirect) != 0,
+                  "the cull output must become a 16-byte indirect draw stream") &&
+           expect(resources.buffer_descriptors.size() == 13U,
+                  "all producer and consumer storage-buffer descriptors must be planned") &&
+           expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
                   "rigid pulling must retain frame, geometry, instance, draw, index, and vertex buffers") &&
            expect(skinned_vertex && skinned_vertex->descriptors.size() == 7U,
                   "skinned pulling must add only the palette table") &&

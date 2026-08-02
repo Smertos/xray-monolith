@@ -10,6 +10,7 @@ namespace xray::render::r5
 {
 enum class R5RenderGraphImageFormat : std::uint8_t
 {
+    Rgba8Unorm,
     Rgba16Float,
     ExternalPresent,
 };
@@ -25,6 +26,41 @@ enum R5RenderGraphImageUsage : std::uint32_t
     R5RenderGraphImageColorAttachment = 1U << 0U,
     R5RenderGraphImageSampled = 1U << 1U,
     R5RenderGraphImageStorage = 1U << 2U,
+};
+
+enum class R5RenderGraphBufferLifetime : std::uint8_t
+{
+    Transient,
+    External,
+};
+
+enum R5RenderGraphBufferUsage : std::uint32_t
+{
+    R5RenderGraphBufferStorage = 1U << 0U,
+    R5RenderGraphBufferIndirect = 1U << 1U,
+};
+
+struct R5RenderGraphBufferResourcePlan
+{
+    std::string source;
+    std::string type;
+    R5RenderGraphBufferLifetime lifetime =
+        R5RenderGraphBufferLifetime::Transient;
+    std::uint32_t usage = 0;
+    std::uint32_t element_size = 0;
+
+    bool operator==(const R5RenderGraphBufferResourcePlan&) const = default;
+};
+
+struct R5RenderGraphBufferDescriptorPlan
+{
+    std::string node_id;
+    std::string source;
+    std::uint32_t binding = 0;
+    R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::StorageBuffer;
+    std::uint32_t descriptor_set = 2;
+
+    bool operator==(const R5RenderGraphBufferDescriptorPlan&) const = default;
 };
 
 struct R5RenderGraphImageResourcePlan
@@ -53,6 +89,8 @@ struct R5RenderGraphResourcePlan
 {
     std::vector<R5RenderGraphImageResourcePlan> images;
     std::vector<R5RenderGraphImageDescriptorPlan> image_descriptors;
+    std::vector<R5RenderGraphBufferResourcePlan> buffers;
+    std::vector<R5RenderGraphBufferDescriptorPlan> buffer_descriptors;
 
     bool operator==(const R5RenderGraphResourcePlan&) const = default;
 };

@@ -24,6 +24,59 @@ R5RenderGraphImageResourcePlan* image_resource(
         plan.images, source, &R5RenderGraphImageResourcePlan::source);
     return found == plan.images.end() ? nullptr : &*found;
 }
+
+R5RenderGraphBufferResourcePlan* buffer_resource(
+    R5RenderGraphResourcePlan& plan, std::string_view source)
+{
+    const auto found = std::ranges::find(
+        plan.buffers, source, &R5RenderGraphBufferResourcePlan::source);
+    return found == plan.buffers.end() ? nullptr : &*found;
+}
+
+bool buffer_type(std::string_view type)
+{
+    return type.starts_with("storage_buffer<") ||
+        type == "byte_address_buffer" || type.starts_with("draw_stream<");
+}
+
+std::uint32_t graph_buffer_element_size(std::string_view type)
+{
+    if (type == "storage_buffer<R5DrawRecord>")
+        return 32;
+    if (type.starts_with("draw_stream<"))
+        return 16;
+    return 0;
+}
+
+const R5RenderGraphDescriptorBindingLayout* descriptor_binding(
+    const R5RenderGraphLayoutPlan& layout,
+    const R5RenderGraphNodeLayout* physical, std::string_view source,
+    std::string_view resource_name, std::uint32_t& descriptor_set)
+{
+    for (std::uint32_t set = 0; set != layout.shared_sets.size(); ++set)
+    {
+        const auto found = std::ranges::find_if(
+            layout.shared_sets[set].bindings, [&](const auto& value) {
+                return value.semantic_source == source;
+            });
+        if (found != layout.shared_sets[set].bindings.end())
+        {
+            descriptor_set = set;
+            return &*found;
+        }
+    }
+    if (!physical)
+        return nullptr;
+    const auto found = std::ranges::find_if(
+        physical->local_set.bindings, [&](const auto& value) {
+            return value.semantic_source == source &&
+                value.shader_resource_name == resource_name;
+        });
+    if (found == physical->local_set.bindings.end())
+        return nullptr;
+    descriptor_set = 2;
+    return &*found;
+}
 } // namespace
 
 bool build_r5_render_graph_resource_plan(
@@ -45,12 +98,35 @@ bool build_r5_render_graph_resource_plan(
             description.nodes[compiled_node.description_index];
         for (const R5RenderGraphOutput& output : node.outputs)
         {
+            if (buffer_type(output.type))
+            {
+                R5RenderGraphBufferResourcePlan buffer;
+                buffer.source = node.id + "." + output.name;
+                buffer.type = output.type;
+                buffer.element_size = graph_buffer_element_size(output.type);
+                if (output.lifetime != "transient" ||
+                    buffer.element_size == 0 || !output.binding ||
+                    output.binding->resource_class != "storage_buffer")
+                {
+                    diagnostics = "Graph buffer '" + buffer.source +
+                        "' must be a supported transient storage buffer";
+                    return false;
+                }
+                buffer.usage = R5RenderGraphBufferStorage;
+                if (output.type.starts_with("draw_stream<"))
+                    buffer.usage |= R5RenderGraphBufferIndirect;
+                candidate.buffers.push_back(std::move(buffer));
+                continue;
+            }
             if (!output.type.starts_with("image2d<"))
                 continue;
             R5RenderGraphImageResourcePlan image;
             image.source = node.id + "." + output.name;
             image.type = output.type;
-            if (output.type == "image2d<scene_color>")
+            if (output.type == "image2d<scene_color>" ||
+                output.type == "image2d<gbuffer_albedo>" ||
+                output.type == "image2d<gbuffer_normal_gloss>" ||
+                output.type == "image2d<gbuffer_material>")
             {
                 if (output.lifetime != "transient" ||
                     (!output.extent.empty() && output.extent != "frame" &&
@@ -60,7 +136,9 @@ bool build_r5_render_graph_resource_plan(
                         "' must be a transient frame-sized scene color";
                     return false;
                 }
-                image.format = R5RenderGraphImageFormat::Rgba16Float;
+                image.format = output.type == "image2d<gbuffer_albedo>" ?
+                    R5RenderGraphImageFormat::Rgba8Unorm :
+                    R5RenderGraphImageFormat::Rgba16Float;
                 image.lifetime = R5RenderGraphImageLifetime::Transient;
             }
             else if (output.type == R5PresentFrameType)
@@ -106,6 +184,41 @@ bool build_r5_render_graph_resource_plan(
         }
         for (const R5RenderGraphInput& input : node.inputs)
         {
+            if (buffer_type(input.type))
+            {
+                R5RenderGraphBufferResourcePlan* buffer =
+                    buffer_resource(candidate, input.source);
+                if (!buffer && input.source.starts_with("builtin."))
+                {
+                    candidate.buffers.push_back({input.source, input.type,
+                        R5RenderGraphBufferLifetime::External,
+                        R5RenderGraphBufferStorage, 0});
+                    buffer = &candidate.buffers.back();
+                }
+                if (!buffer || !input.binding ||
+                    input.binding->resource_class != "storage_buffer")
+                {
+                    diagnostics = "Graph buffer input '" + node.id + "." +
+                        input.name + "' has no storage-buffer resource";
+                    return false;
+                }
+                std::uint32_t descriptor_set = 0;
+                const R5RenderGraphDescriptorBindingLayout* binding =
+                    descriptor_binding(layout, physical, input.source,
+                        input.name, descriptor_set);
+                if (!binding ||
+                    binding->kind != R5SpirvDescriptorKind::StorageBuffer)
+                {
+                    diagnostics = "Graph buffer input '" + node.id + "." +
+                        input.name + "' has no matching Vulkan descriptor";
+                    return false;
+                }
+                candidate.buffer_descriptors.push_back({
+                    descriptor_set == 2 ? node.id : std::string{},
+                    input.source, binding->binding,
+                    R5SpirvDescriptorKind::StorageBuffer, descriptor_set});
+                continue;
+            }
             R5RenderGraphImageResourcePlan* image =
                 image_resource(candidate, input.source);
             if (!image && input.source.starts_with("builtin.") &&
@@ -168,6 +281,37 @@ bool build_r5_render_graph_resource_plan(
                 {builtin ? std::string{} : node.id, input.source,
                     binding->binding, expected, builtin ? 0U : 2U});
         }
+        for (const R5RenderGraphOutput& output : node.outputs)
+        {
+            const std::string source = node.id + "." + output.name;
+            if (!buffer_resource(candidate, source))
+                continue;
+            std::uint32_t descriptor_set = 0;
+            const R5RenderGraphDescriptorBindingLayout* binding =
+                descriptor_binding(layout, physical, source, output.name,
+                    descriptor_set);
+            if (!binding || descriptor_set != 2 ||
+                binding->kind != R5SpirvDescriptorKind::StorageBuffer)
+            {
+                diagnostics = "Graph buffer output '" + source +
+                    "' has no matching local Vulkan descriptor";
+                return false;
+            }
+            candidate.buffer_descriptors.push_back({node.id, source,
+                binding->binding, R5SpirvDescriptorKind::StorageBuffer, 2});
+        }
+        if (node.work && node.work->operation.starts_with("draw_indirect"))
+        {
+            R5RenderGraphBufferResourcePlan* buffer =
+                buffer_resource(candidate, node.work->source);
+            if (!buffer || !node.work->type.starts_with("draw_stream<"))
+            {
+                diagnostics = "Graph indirect work for node '" + node.id +
+                    "' has no draw-stream buffer";
+                return false;
+            }
+            buffer->usage |= R5RenderGraphBufferIndirect;
+        }
     }
 
     std::ranges::sort(candidate.images, {},
@@ -182,6 +326,18 @@ bool build_r5_render_graph_resource_plan(
     candidate.image_descriptors.erase(
         std::ranges::unique(candidate.image_descriptors).begin(),
         candidate.image_descriptors.end());
+    std::ranges::sort(candidate.buffers, {},
+        &R5RenderGraphBufferResourcePlan::source);
+    std::ranges::sort(candidate.buffer_descriptors,
+        [](const auto& left, const auto& right) {
+            return std::tie(left.descriptor_set, left.node_id, left.binding,
+                       left.source) <
+                std::tie(right.descriptor_set, right.node_id, right.binding,
+                       right.source);
+        });
+    candidate.buffer_descriptors.erase(
+        std::ranges::unique(candidate.buffer_descriptors).begin(),
+        candidate.buffer_descriptors.end());
     plan = std::move(candidate);
     return true;
 }

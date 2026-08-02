@@ -26,15 +26,10 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     float4 clipOrigin = mul(frameData[0].viewProjection, float4(origin, 1.0));
     bool visible = clipOrigin.w > 0.0 &&
         all(abs(clipOrigin.xyz) <= clipOrigin.w * 1.1);
-    if (!visible)
-        return;
-
-    // Phase 3 replaces this stable one-to-one slot with subgroup compaction
-    // and an indirect-count buffer; this entry already fixes the ABI.
     visibleDraws[drawIndex] = draw;
     R5IndirectDraw command;
     command.vertexCount = draw.indexCount;
-    command.instanceCount = 1u;
+    command.instanceCount = visible ? 1u : 0u;
     command.firstVertex = draw.vertexOffset;
     command.firstInstance = drawIndex;
     indirectDraws[drawIndex] = command;

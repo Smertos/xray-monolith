@@ -8,7 +8,7 @@
   "work": {
     "source": "gameplay_cull.indirectDraws",
     "type": "draw_stream<opaque>",
-    "operation": "draw_indirect_count"
+    "operation": "draw_indirect"
   },
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
