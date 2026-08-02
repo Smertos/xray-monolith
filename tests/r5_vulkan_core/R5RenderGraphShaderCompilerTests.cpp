@@ -227,8 +227,8 @@ bool compiles_reflects_and_validates_real_spirv()
            expect(artifact.stages[0].metadata.descriptors.size() == 2U,
                   "real SPIR-V reflection must retain both JSON resources") &&
            expect(artifact.stages[0].metadata.descriptors[0].name == "instances" &&
-                      artifact.stages[0].metadata.descriptors[0].descriptor_set == 1U,
-                  "the persistent scene resource must retain its set-one binding") &&
+                      artifact.stages[0].metadata.descriptors[0].descriptor_set == 0U,
+                  "the scene-view resource must retain its frame-local binding") &&
            expect(artifact.stages[0].metadata.descriptors[1].name == "draws" &&
                       artifact.stages[0].metadata.descriptors[1].descriptor_set == 2U,
                   "the graph resource must retain its generated physical binding");

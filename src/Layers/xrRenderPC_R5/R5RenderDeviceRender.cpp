@@ -39,6 +39,8 @@ using xray::render::r5::VulkanCore;
 
 constexpr std::string_view BootstrapRenderGraph =
     "r5/rendergraphs/bootstrap.json";
+constexpr std::string_view GameplayRenderGraph =
+    "r5/rendergraphs/gameplay.json";
 
 bool stage_render_graph_layout(void* context,
     const xray::render::r5::R5RenderGraphLayoutPlan& layout,
@@ -410,7 +412,20 @@ struct R5RenderDeviceRender::Impl
             std::make_unique<xray::render::r5::R5RenderGraphRuntime>(
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
-                    {"builtin.draw_stream.ui", "draw_stream<ui>"}},
+                    {"builtin.draw_stream.ui", "draw_stream<ui>"},
+                    {"builtin.frame.data", "storage_buffer<R5FrameData>"},
+                    {"builtin.frame.drawCount", "uint"},
+                    {"builtin.frame.viewIndex", "uint"},
+                    {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+                    {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
+                    {"builtin.scene.indexData", "byte_address_buffer"},
+                    {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
+                    {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+                    {"builtin.scene.materialSamplers", "sampler_array<16>"},
+                    {"builtin.scene.materialTextures", "sampled_image_array"},
+                    {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+                    {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
+                    {"builtin.scene.vertexData", "byte_address_buffer"}},
                 &graph_shader_compiler);
         std::string diagnostics;
         try
@@ -462,6 +477,38 @@ struct R5RenderDeviceRender::Impl
         }
         Msg("* R5 render graph resources restaged at %ux%u",
             core->extent().width, core->extent().height);
+        return true;
+    }
+
+    bool switch_render_graph(std::string_view root_path)
+    {
+        if (!core || !graph_runtime || recording)
+            return false;
+        std::string diagnostics;
+        try
+        {
+            if (!graph_runtime->stage_reload(root_path, diagnostics,
+                    stage_render_graph_layout, core.get()) ||
+                !graph_runtime->publish_pending_at_frame_boundary(diagnostics,
+                    publish_render_graph_layout, core.get()))
+            {
+                Msg("! R5 automatic render graph switch rejected: %s",
+                    diagnostics.empty() ? "no diagnostic" :
+                                          diagnostics.c_str());
+                return false;
+            }
+        }
+        catch (const std::exception& error)
+        {
+            Msg("! R5 automatic render graph switch failed: %s", error.what());
+            return false;
+        }
+        gameplay_graph_active = root_path == GameplayRenderGraph;
+        const auto* active = graph_runtime->active();
+        Msg("* R5 automatic render graph switch published: %s, generation %llu, %zu nodes",
+            std::string(root_path).c_str(),
+            static_cast<unsigned long long>(active ? active->generation : 0),
+            active ? active->compiled.nodes.size() : 0);
         return true;
     }
 
@@ -595,6 +642,8 @@ struct R5RenderDeviceRender::Impl
     std::string screenshot_filename;
     bool recording = false;
     bool shader_census_ran = false;
+    bool gameplay_graph_requested = false;
+    bool gameplay_graph_active = false;
 };
 
 R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& platform)
@@ -741,12 +790,22 @@ void R5RenderDeviceRender::End()
     if (m_impl->recording)
         status = m_impl->core->end_frame();
     m_impl->recording = false;
+    if (m_impl->gameplay_graph_requested != m_impl->gameplay_graph_active)
+    {
+        m_impl->switch_render_graph(m_impl->gameplay_graph_requested ?
+            GameplayRenderGraph : BootstrapRenderGraph);
+    }
     m_impl->complete_screenshot();
     const bool drained = !m_impl->renderer || m_impl->renderer->drain_released_resources();
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
     R_ASSERT2(drained, "R5 deferred resource drain failed after frame end");
     R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 end frame failed");
+}
+
+void R5RenderDeviceRender::request_gameplay_graph(bool gameplay) noexcept
+{
+    m_impl->gameplay_graph_requested = gameplay;
 }
 void R5RenderDeviceRender::ClearTarget() {}
 void R5RenderDeviceRender::SetCacheXform(Fmatrix& view, Fmatrix& projection)

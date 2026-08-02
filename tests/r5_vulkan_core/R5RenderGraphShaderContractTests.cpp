@@ -78,7 +78,7 @@ std::vector<R5SpirvMetadata> compatible_graphics_metadata()
     vertex.stage = R5ShaderStage::Vertex;
     vertex.entry_point = "vs_main";
     vertex.descriptors.push_back(
-        descriptor("vertices", 1U, 1U, R5SpirvDescriptorKind::StorageBuffer));
+        descriptor("vertices", 0U, 0U, R5SpirvDescriptorKind::StorageBuffer));
 
     R5SpirvMetadata fragment;
     fragment.stage = R5ShaderStage::Fragment;
@@ -108,13 +108,13 @@ bool generates_a_deterministic_physical_shader_abi()
                 "the contract must preserve declared stages and entry points") ||
         !expect(contract.bindings.size() == 3U,
                 "every shader-visible JSON resource must receive a physical binding") ||
-        !expect(contract.bindings[0].resource_name == "materials" &&
-                    contract.bindings[0].descriptor_set == 1U &&
-                    contract.bindings[0].binding == 0U && contract.bindings[0].array_count == 0U,
+        !expect(contract.bindings[0].resource_name == "vertices" &&
+                    contract.bindings[0].descriptor_set == 0U && contract.bindings[0].binding == 0U,
+                "scene-view buffers must use the frame-local set") ||
+        !expect(contract.bindings[1].resource_name == "materials" &&
+                    contract.bindings[1].descriptor_set == 1U &&
+                    contract.bindings[1].binding == 0U && contract.bindings[1].array_count == 0U,
                 "bindless arrays must use set one and unbounded cardinality") ||
-        !expect(contract.bindings[1].resource_name == "vertices" &&
-                    contract.bindings[1].descriptor_set == 1U && contract.bindings[1].binding == 1U,
-                "persistent scene resources must share set one") ||
         !expect(contract.bindings[2].resource_name == "scene" &&
                     contract.bindings[2].descriptor_set == 2U && contract.bindings[2].binding == 0U,
                 "graph-produced resources must use set two") ||
@@ -235,7 +235,7 @@ bool validates_push_constant_members_and_visibility()
     metadata.stage = R5ShaderStage::Compute;
     metadata.entry_point = "main";
     metadata.descriptors.push_back(
-        descriptor("instances", 1U, 0U, R5SpirvDescriptorKind::StorageBuffer));
+        descriptor("instances", 0U, 0U, R5SpirvDescriptorKind::StorageBuffer));
     R5SpirvPushConstantRange range;
     range.members = {{"viewIndex", 0U, 4U}, {"frameNumber", 4U, 4U}};
     metadata.push_constants.push_back(std::move(range));
@@ -360,8 +360,8 @@ bool links_shared_bindings_graph_wide_transactionally()
                 "linked contracts must retain every local HLSL resource") ||
         !expect(first_frame->binding == 0U && second_frame->binding == 0U,
                 "aliases of one builtin semantic must share one physical binding") ||
-        !expect(second_scene->descriptor_set == 1U && second_scene->binding == 0U,
-                "persistent scene bindings must use set one independently of frame bindings") ||
+        !expect(second_scene->descriptor_set == 0U && second_scene->binding == 1U,
+                "scene-view bindings must coexist deterministically with frame bindings") ||
         !expect(contracts[1].generated_hlsl.find(
                     "XRAY_R5_BINDING_frame_alias [[vk::binding(0, 0)]]") != std::string::npos,
                 "linking must regenerate each node's HLSL binding macros"))
@@ -374,7 +374,7 @@ bool links_shared_bindings_graph_wide_transactionally()
     if (!expect(link_r5_render_graph_shader_contracts(reversed, diagnostics),
                 "reordered graph contracts must relink") ||
         !expect(find_binding(reversed[0], "frame_alias")->binding == 0U &&
-                    find_binding(reversed[0], "a_scene")->binding == 0U &&
+                    find_binding(reversed[0], "a_scene")->binding == 1U &&
                     find_binding(reversed[1], "z_frame")->binding == 0U,
                 "shared assignment must not depend on node order"))
     {

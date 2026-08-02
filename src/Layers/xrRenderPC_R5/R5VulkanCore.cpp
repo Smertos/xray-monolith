@@ -7717,6 +7717,8 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.index_format = mesh.index_format;
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
+        resource.vertex_bytes.assign(mesh.vertex_bytes.data,
+            mesh.vertex_bytes.data + mesh.vertex_bytes.size);
         resource.index_bytes.assign(mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
 
         const VkDeviceSize vertex_bytes = static_cast<VkDeviceSize>(mesh.vertex_bytes.size);
@@ -8177,6 +8179,240 @@ bool VulkanCore::record_indexed_draw(const IndexedDraw& draw) noexcept
     return !validation_failed_.load(std::memory_order_relaxed);
 }
 
+bool VulkanCore::ensure_gameplay_upload_capacity(
+    GameplayUploadFrame& upload, VkDeviceSize capacity,
+    std::string& diagnostics)
+{
+    if (upload.buffer != VK_NULL_HANDLE && upload.capacity >= capacity)
+        return true;
+    const VkDeviceSize grown = std::max<VkDeviceSize>(capacity,
+        upload.capacity == 0 ? 4U * 1024U * 1024U : upload.capacity * 2U);
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    void* mapped = nullptr;
+    const VkBufferCreateInfo buffer_info = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = grown,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    VkResult result = vkCreateBuffer(device_, &buffer_info, nullptr, &buffer);
+    VkMemoryRequirements requirements = {};
+    if (result == VK_SUCCESS)
+        vkGetBufferMemoryRequirements(device_, buffer, &requirements);
+    std::uint32_t memory_type = 0;
+    VkMemoryPropertyFlags properties = 0;
+    if (result != VK_SUCCESS || !find_memory_type(requirements.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            VK_MEMORY_PROPERTY_HOST_CACHED_BIT, memory_type, properties))
+    {
+        if (buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, buffer, nullptr);
+        diagnostics = "No coherent host-visible memory is available for gameplay scene uploads";
+        return false;
+    }
+    const VkMemoryAllocateInfo allocate_info = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = requirements.size,
+        .memoryTypeIndex = memory_type,
+    };
+    result = vkAllocateMemory(device_, &allocate_info, nullptr, &memory);
+    if (result == VK_SUCCESS)
+        result = vkBindBufferMemory(device_, buffer, memory, 0);
+    if (result == VK_SUCCESS)
+        result = vkMapMemory(device_, memory, 0, grown, 0, &mapped);
+    if (result != VK_SUCCESS)
+    {
+        if (buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, buffer, nullptr);
+        if (memory != VK_NULL_HANDLE)
+            vkFreeMemory(device_, memory, nullptr);
+        diagnostics = "Gameplay scene upload buffer creation failed with VkResult " +
+            std::to_string(static_cast<int>(result));
+        return false;
+    }
+    if (upload.mapped)
+        vkUnmapMemory(device_, upload.memory);
+    if (upload.buffer != VK_NULL_HANDLE)
+        vkDestroyBuffer(device_, upload.buffer, nullptr);
+    if (upload.memory != VK_NULL_HANDLE)
+        vkFreeMemory(device_, upload.memory, nullptr);
+    upload.buffer = buffer;
+    upload.memory = memory;
+    upload.mapped = mapped;
+    upload.capacity = grown;
+    return true;
+}
+
+bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
+{
+    struct CanonicalVertex
+    {
+        float position[3];
+        float normal[3];
+        float uv[2];
+    };
+    static_assert(sizeof(CanonicalVertex) == 32);
+
+    std::vector<R5GpuGeometryRecord> geometries(meshes_.size());
+    std::vector<std::byte> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<bool> referenced(meshes_.size(), false);
+    for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    {
+        if (draw.geometry_index >= referenced.size())
+        {
+            diagnostics = "Gameplay draw references an unavailable mesh slot";
+            return false;
+        }
+        referenced[draw.geometry_index] = true;
+    }
+    for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
+    {
+        if (!referenced[slot])
+            continue;
+        const MeshResource& mesh = meshes_[slot];
+        if (!mesh.occupied || mesh.vertex_stride == 0 ||
+            mesh.vertex_bytes.size() !=
+                static_cast<std::size_t>(mesh.vertex_stride) *
+                    mesh.vertex_count)
+        {
+            diagnostics = "Gameplay mesh slot has no retained CPU geometry";
+            return false;
+        }
+        const std::span attributes(
+            mesh.attributes.data(), mesh.attribute_count);
+        const auto position = std::ranges::find_if(attributes,
+            [](const VertexAttribute& attribute) {
+                return attribute.semantic == VertexSemantic::Position &&
+                    attribute.semantic_index == 0 &&
+                    (attribute.format == VertexFormat::Float32x3 ||
+                        attribute.format == VertexFormat::Float32x4);
+            });
+        if (position == attributes.end())
+        {
+            diagnostics = "Gameplay mesh has no pullable float position";
+            return false;
+        }
+        const std::uint32_t vertex_base =
+            static_cast<std::uint32_t>(vertices.size());
+        vertices.resize(vertices.size() +
+            static_cast<std::size_t>(mesh.vertex_count) *
+                sizeof(CanonicalVertex));
+        for (std::uint32_t vertex = 0; vertex != mesh.vertex_count; ++vertex)
+        {
+            CanonicalVertex canonical = {{}, {0.f, 1.f, 0.f}, {}};
+            const std::byte* source = mesh.vertex_bytes.data() +
+                static_cast<std::size_t>(vertex) * mesh.vertex_stride +
+                position->offset;
+            std::memcpy(canonical.position, source,
+                sizeof(canonical.position));
+            std::memcpy(vertices.data() + vertex_base +
+                    static_cast<std::size_t>(vertex) * sizeof(CanonicalVertex),
+                &canonical, sizeof(canonical));
+        }
+        const std::uint32_t index_base = static_cast<std::uint32_t>(
+            indices.size() * sizeof(std::uint32_t));
+        indices.reserve(indices.size() + mesh.index_count);
+        for (std::uint32_t index = 0; index != mesh.index_count; ++index)
+        {
+            if (mesh.index_format == IndexFormat::Uint16)
+            {
+                std::uint16_t value = 0;
+                std::memcpy(&value, mesh.index_bytes.data() +
+                        static_cast<std::size_t>(index) * sizeof(value),
+                    sizeof(value));
+                indices.push_back(value);
+            }
+            else
+            {
+                std::uint32_t value = 0;
+                std::memcpy(&value, mesh.index_bytes.data() +
+                        static_cast<std::size_t>(index) * sizeof(value),
+                    sizeof(value));
+                indices.push_back(value);
+            }
+        }
+        geometries[slot] = {vertex_base, vertex_base + 12U,
+            vertex_base + 24U, 0, 0, 0, sizeof(CanonicalVertex), index_base,
+            mesh.vertex_count, mesh.index_count, 0, 0};
+    }
+
+    const std::size_t material_count =
+        std::max<std::size_t>(sampled_opaque_materials_.size(), 1);
+    std::vector<R5GpuMaterialRecord> materials(material_count);
+    std::array<std::byte, 64> neutral_light = {};
+    std::array<std::byte, 48> neutral_skin = {};
+    struct Segment
+    {
+        std::string source;
+        VkDeviceSize offset = 0;
+        VkDeviceSize size = 0;
+    };
+    std::vector<std::byte> arena;
+    std::vector<Segment> segments;
+    const VkDeviceSize alignment = std::max<VkDeviceSize>(16,
+        physical_device_properties_.limits.minStorageBufferOffsetAlignment);
+    const auto append = [&](std::string source, const void* data,
+                            std::size_t size) {
+        const VkDeviceSize offset = align_up(arena.size(), alignment);
+        arena.resize(static_cast<std::size_t>(offset), std::byte{});
+        const std::size_t stored_size = std::max<std::size_t>(size, 16);
+        const std::size_t begin = arena.size();
+        arena.resize(begin + stored_size, std::byte{});
+        if (size != 0)
+            std::memcpy(arena.data() + begin, data, size);
+        segments.push_back({std::move(source), offset, stored_size});
+    };
+    append("builtin.frame.data", &gameplay_scene_.frame,
+        sizeof(gameplay_scene_.frame));
+    append("builtin.scene.geometries", geometries.data(),
+        geometries.size() * sizeof(R5GpuGeometryRecord));
+    append("builtin.scene.instances", gameplay_scene_.instances.data(),
+        gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord));
+    append("builtin.scene.draws", gameplay_scene_.draws.data(),
+        gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord));
+    append("builtin.scene.materials", materials.data(),
+        materials.size() * sizeof(R5GpuMaterialRecord));
+    append("builtin.scene.lights", neutral_light.data(), neutral_light.size());
+    append("builtin.scene.skins", neutral_skin.data(), neutral_skin.size());
+    append("builtin.scene.indexData", indices.data(),
+        indices.size() * sizeof(std::uint32_t));
+    append("builtin.scene.vertexData", vertices.data(), vertices.size());
+
+    GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
+    if (!ensure_gameplay_upload_capacity(upload, arena.size(), diagnostics))
+        return false;
+    std::memcpy(upload.mapped, arena.data(), arena.size());
+    upload.resources.clear();
+    upload.resources.reserve(segments.size());
+    for (const Segment& segment : segments)
+        upload.resources.push_back(
+            {segment.source, upload.buffer, segment.offset, segment.size});
+
+    const R5RenderGraphVulkanLayoutGeneration* generation =
+        render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
+    if (!generation)
+        return true;
+    std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
+    for (const R5RenderGraphBufferDescriptorPlan& descriptor :
+        generation->resource_plan.buffer_descriptors)
+    {
+        if (descriptor.descriptor_set == 1)
+            continue;
+        const auto segment = std::ranges::find(upload.resources,
+            descriptor.source, &R5RenderGraphExternalBuffer::source);
+        if (segment == upload.resources.end())
+            continue;
+        writes.push_back({descriptor.descriptor_set, frame_index_,
+            descriptor.node_id, descriptor.binding, 0, descriptor.kind, {},
+            {segment->buffer, segment->offset, segment->size}});
+    }
+    return writes.empty() || render_graph_layouts_->write_active_frame(
+        frame_index_, writes, diagnostics);
+}
+
 bool VulkanCore::publish_gameplay_scene(
     R5GameplaySceneSnapshot snapshot) noexcept
 {
@@ -8186,6 +8422,13 @@ bool VulkanCore::publish_gameplay_scene(
         return false;
     }
     gameplay_scene_ = std::move(snapshot);
+    std::string diagnostics;
+    if (!upload_gameplay_scene(diagnostics))
+    {
+        emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
+            VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+        return false;
+    }
     if (!gameplay_scene_reported_ && !gameplay_scene_.draws.empty())
     {
         emit(DiagnosticSeverity::Info, "XRAY_R5_GAMEPLAY_SCENE", VK_SUCCESS,
@@ -11923,7 +12166,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         return false;
     }
     if (!resolve_r5_render_graph_frame_execution(*generation, frame_index_,
-            external_images, {},
+            external_images, gameplay_uploads_[frame_index_].resources,
             execution, diagnostics))
     {
         emit(DiagnosticSeverity::Error, "record_render_graph",
@@ -11972,7 +12215,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .buffer = barrier.buffer,
-                .offset = 0,
+                .offset = barrier.offset,
                 .size = barrier.size,
             });
         }
@@ -12550,8 +12793,50 @@ bool VulkanCore::stage_render_graph_layout(
     }
     try
     {
-        return render_graph_layouts_->stage(layout, resources, synchronization,
-            rendering, swapchain_extent_, swapchain_format_, diagnostics);
+        if (!render_graph_layouts_->stage(layout, resources, synchronization,
+                rendering, swapchain_extent_, swapchain_format_, diagnostics))
+        {
+            return false;
+        }
+        const R5RenderGraphVulkanLayoutGeneration* pending =
+            render_graph_layouts_->pending();
+        std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
+        if (pending)
+        {
+            for (const R5RenderGraphDescriptorBindingLayout& binding :
+                pending->resolved_plan.shared_sets[1].bindings)
+            {
+                if (binding.semantic_source ==
+                    "builtin.scene.materialTextures")
+                {
+                    R5RenderGraphVulkanDescriptorWrite write;
+                    write.descriptor_set = 1;
+                    write.binding = binding.binding;
+                    write.kind = R5SpirvDescriptorKind::SampledImage;
+                    write.image.imageView = neutral_light_view_;
+                    write.image.imageLayout =
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                    writes.push_back(write);
+                }
+                else if (binding.semantic_source ==
+                    "builtin.scene.materialSamplers")
+                {
+                    for (std::uint32_t index = 0;
+                         index != binding.descriptor_count; ++index)
+                    {
+                        R5RenderGraphVulkanDescriptorWrite write;
+                        write.descriptor_set = 1;
+                        write.binding = binding.binding;
+                        write.array_element = index;
+                        write.kind = R5SpirvDescriptorKind::Sampler;
+                        write.image.sampler = wrap_sampler_;
+                        writes.push_back(write);
+                    }
+                }
+            }
+        }
+        return writes.empty() ||
+            render_graph_layouts_->write_pending(writes, diagnostics);
     }
     catch (const std::bad_alloc&)
     {
@@ -13129,6 +13414,16 @@ void VulkanCore::shutdown() noexcept
     if (device_ != VK_NULL_HANDLE)
     {
         destroy_dynamic_upload();
+        for (GameplayUploadFrame& upload : gameplay_uploads_)
+        {
+            if (upload.mapped)
+                vkUnmapMemory(device_, upload.memory);
+            if (upload.buffer != VK_NULL_HANDLE)
+                vkDestroyBuffer(device_, upload.buffer, nullptr);
+            if (upload.memory != VK_NULL_HANDLE)
+                vkFreeMemory(device_, upload.memory, nullptr);
+            upload = {};
+        }
         retired_mesh_generations_.resize(std::max(retired_mesh_generations_.size(), meshes_.size()), 1);
         for (std::size_t slot = 0; slot < meshes_.size(); ++slot)
         {

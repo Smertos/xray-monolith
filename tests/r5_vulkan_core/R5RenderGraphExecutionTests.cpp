@@ -222,7 +222,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
             VK_FORMAT_R16G16B16A16_SFLOAT},
     };
     const std::array buffers = {R5RenderGraphExternalBuffer{
-        "builtin.frame.data", handle<VkBuffer>(90), 256}};
+        "builtin.frame.data", handle<VkBuffer>(90), 0, 256}};
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(source, 1, images,

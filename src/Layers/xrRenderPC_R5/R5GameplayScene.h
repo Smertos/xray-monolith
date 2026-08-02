@@ -22,6 +22,50 @@ enum class R5GameplayShaderFamily : std::uint32_t
     Hud,
 };
 
+struct R5GpuFrameData
+{
+    std::array<float, 16> view_projection = {};
+    std::array<float, 16> previous_view_projection = {};
+    std::array<float, 4> camera_position = {};
+    std::array<float, 4> resolution_and_inverse = {};
+    std::array<float, 4> time_and_frame = {};
+    std::array<float, 4> fog_parameters = {};
+    std::array<float, 4> fog_color = {};
+    std::array<float, 4> wind_direction_and_strength = {};
+    std::array<float, 4> environment_ambient = {};
+    std::array<std::uint32_t, 4> renderer_settings0 = {};
+    std::array<std::uint32_t, 4> renderer_settings1 = {};
+};
+
+struct R5GpuGeometryRecord
+{
+    std::uint32_t position_offset_bytes = 0;
+    std::uint32_t normal_offset_bytes = 0;
+    std::uint32_t uv0_offset_bytes = 0;
+    std::uint32_t color_offset_bytes = 0;
+    std::uint32_t bone_index_offset_bytes = 0;
+    std::uint32_t bone_weight_offset_bytes = 0;
+    std::uint32_t vertex_stride_bytes = 0;
+    std::uint32_t index_offset_bytes = 0;
+    std::uint32_t vertex_count = 0;
+    std::uint32_t index_count = 0;
+    std::uint32_t vertex_format = 0;
+    std::uint32_t flags = 0;
+};
+
+struct R5GpuMaterialRecord
+{
+    std::array<std::uint32_t, 8> texture_and_sampler = {};
+    std::uint32_t flags = 0;
+    std::uint32_t alpha_mode = 0;
+    float alpha_reference = 0;
+    float detail_scale = 1;
+    float parallax_height = 0;
+    float gloss_factor = 0.5f;
+    float hemi_factor = 1;
+    float emissive_factor = 0;
+};
+
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
 struct R5GpuInstanceRecord
 {
@@ -73,6 +117,7 @@ struct R5GameplayDrawInput
 
 struct R5GameplaySceneSnapshot
 {
+    R5GpuFrameData frame;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
     // Dense fallback commands. The cull node overwrites/compacts these before
@@ -87,5 +132,8 @@ bool build_r5_gameplay_scene_snapshot(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 112);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 272);
+static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
+static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 64);

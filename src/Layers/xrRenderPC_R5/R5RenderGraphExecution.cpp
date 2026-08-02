@@ -16,6 +16,7 @@ struct ResolvedImage
 struct ResolvedBuffer
 {
     VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
     VkDeviceSize size = 0;
 };
 
@@ -105,7 +106,7 @@ bool resolve_buffer(const R5RenderGraphVulkanLayoutGeneration& generation,
                 "' is unavailable for this frame-in-flight index";
             return false;
         }
-        resolved = {owned->buffers[frame_index], owned->size};
+        resolved = {owned->buffers[frame_index], 0, owned->size};
         return true;
     }
     const auto external = std::ranges::find(external_buffers, source,
@@ -117,7 +118,7 @@ bool resolve_buffer(const R5RenderGraphVulkanLayoutGeneration& generation,
             "' could not resolve to an owned or external buffer";
         return false;
     }
-    resolved = {external->buffer, external->size};
+    resolved = {external->buffer, external->offset, external->size};
     return true;
 }
 
@@ -137,7 +138,8 @@ bool resolve_buffer_barriers(
         {
             return false;
         }
-        resolved.push_back({barrier.source, buffer.buffer, buffer.size,
+        resolved.push_back({barrier.source, buffer.buffer, buffer.offset,
+            buffer.size,
             barrier.source_stage_mask, barrier.source_access_mask,
             barrier.destination_stage_mask,
             barrier.destination_access_mask});
@@ -315,6 +317,7 @@ bool resolve_r5_render_graph_frame_execution(
                 return false;
             }
             node.indirect_buffer = indirect.buffer;
+            node.indirect_offset = indirect.offset;
             node.indirect_max_draw_count = planned->element_capacity;
         }
         candidate.steps.push_back({R5RenderGraphFrameStepKind::Graphics,

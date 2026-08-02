@@ -82,6 +82,7 @@ public:
     void OnAssetsChanged() override;
     bool ReloadShaders() override;
     bool ReloadRenderGraph() override;
+    void request_gameplay_graph(bool gameplay) noexcept;
 
     xray::render::r5::MeshHandle create_static_mesh(const xray::render::r5::StaticMeshData& mesh) noexcept;
     bool destroy_mesh(xray::render::r5::MeshHandle mesh) noexcept;

@@ -5270,6 +5270,7 @@ void R5RenderInterface::Render()
     }
     if (g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query())
     {
+        m_impl->device.request_gameplay_graph(false);
         if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
         {
             const bool discarded = consume_world_queue();
@@ -5282,13 +5283,15 @@ void R5RenderInterface::Render()
     if (m_impl->world_queue_phase != WorldQueuePhase::Sealed)
         return;
 
+    m_impl->device.request_gameplay_graph(true);
+
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs;
     gameplay_inputs.reserve(m_impl->world_queue_size);
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
         xray::render::r5::R5GameplayDrawInput input;
-        input.geometry_index = static_cast<std::uint32_t>(gameplay_inputs.size());
+        MeshHandle geometry;
         input.material_index = valid_handle_value(submission.material) ?
             submission.material.slot : xray::render::r5::R5GameplayInvalidIndex;
         std::copy_n(submission.model.elements, 16, input.world.begin());
@@ -5298,11 +5301,13 @@ void R5RenderInterface::Render()
         input.vertex_offset = submission.vertex_offset;
         if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
+            geometry = submission.deferred_mesh;
             input.first_index = submission.deferred_slice.first_index;
             input.index_count = submission.deferred_slice.index_count;
         }
         else if (submission.flags == WorldSubmissionFlags::Tree)
         {
+            geometry = submission.mesh;
             const Impl::TreeWorldSubmission& tree =
                 m_impl->world_queue_tree[index];
             input.first_index = tree.slice.first_index;
@@ -5311,9 +5316,15 @@ void R5RenderInterface::Render()
         }
         else if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
         {
-            input.family =
-                xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
+            // Dynamic/skinned geometry joins the mega-buffer path after its
+            // canonical CPU vertex conversion is published.
+            continue;
         }
+        else
+            geometry = submission.mesh;
+        if (!valid_handle_value(geometry))
+            continue;
+        input.geometry_index = geometry.slot;
         if (input.index_count != 0)
             gameplay_inputs.push_back(input);
     }
@@ -5323,7 +5334,30 @@ void R5RenderInterface::Render()
         xray::render::r5::build_r5_gameplay_scene_snapshot(
             gameplay_inputs, gameplay_scene, gameplay_diagnostics);
     const bool gameplay_published = gameplay_built &&
-        m_impl->device.publish_gameplay_scene(std::move(gameplay_scene));
+        [&]() {
+            Matrix4x4 identity = {};
+            identity.elements[0] = 1.f;
+            identity.elements[5] = 1.f;
+            identity.elements[10] = 1.f;
+            identity.elements[15] = 1.f;
+            const Matrix4x4 view_projection = to_vulkan_glsl_mvp(identity,
+                m_impl->queued_view, m_impl->queued_projection);
+            std::copy_n(view_projection.elements, 16,
+                gameplay_scene.frame.view_projection.begin());
+            gameplay_scene.frame.previous_view_projection =
+                gameplay_scene.frame.view_projection;
+            gameplay_scene.frame.camera_position = {Device.vCameraPosition.x,
+                Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f};
+            const float width = static_cast<float>(Device.dwWidth);
+            const float height = static_cast<float>(Device.dwHeight);
+            gameplay_scene.frame.resolution_and_inverse = {width, height,
+                width > 0.f ? 1.f / width : 0.f,
+                height > 0.f ? 1.f / height : 0.f};
+            gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal,
+                Device.fTimeDelta, static_cast<float>(Device.dwFrame), 0.f};
+            return m_impl->device.publish_gameplay_scene(
+                std::move(gameplay_scene));
+        }();
     if (!gameplay_published)
     {
         Msg("! R5 graph gameplay snapshot failed: %s",

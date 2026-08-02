@@ -24,6 +24,7 @@ struct R5RenderGraphExternalBuffer
 {
     std::string source;
     VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
     VkDeviceSize size = 0;
 
     bool operator==(const R5RenderGraphExternalBuffer&) const = default;
@@ -60,6 +61,7 @@ struct R5RenderGraphFrameBufferBarrier
 {
     std::string source;
     VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
     VkDeviceSize size = 0;
     VkPipelineStageFlags2 source_stage_mask = VK_PIPELINE_STAGE_2_NONE;
     VkAccessFlags2 source_access_mask = VK_ACCESS_2_NONE;

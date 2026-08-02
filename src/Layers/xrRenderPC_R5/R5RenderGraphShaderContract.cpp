@@ -128,6 +128,9 @@ std::optional<std::uint32_t> shared_descriptor_set(
     if (variable_descriptor_count)
         return 1U;
 
+    if (semantic_source == "builtin.scene.materialSamplers")
+        return 1U;
+
     if (semantic_source.starts_with("builtin.frame.") ||
         semantic_source.starts_with("builtin.settings.") ||
         semantic_source.starts_with("builtin.engine.") ||
@@ -136,10 +139,10 @@ std::optional<std::uint32_t> shared_descriptor_set(
         return 0U;
     }
 
-    // Persistent scene tables and mega-buffers share set 1 with the unbounded
-    // texture/sampler arrays. This keeps set 0 small and frame-local while a
-    // material or draw never causes descriptor rebinding.
-    return 1U;
+    // Set 0 is a per-frame scene view. It may point at persistent mega-buffers,
+    // but its table/range selection is double-buffered with the frame. Set 1
+    // remains the independently updated bindless texture/sampler heap.
+    return 0U;
 }
 
 bool add_binding(std::string_view resource_name, std::string_view semantic_source,

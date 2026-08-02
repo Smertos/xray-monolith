@@ -3,6 +3,7 @@
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
+#include "R5RenderGraphExecution.h"
 #include "R5ShaderProgramProvider.h"
 
 #include <vulkan/vulkan.h>
@@ -253,6 +254,7 @@ private:
         IndexFormat index_format = IndexFormat::Uint32;
         std::uint32_t vertex_count = 0;
         std::uint32_t index_count = 0;
+        std::vector<std::byte> vertex_bytes;
         std::vector<std::byte> index_bytes;
         std::uint32_t generation = 1;
         bool occupied = false;
@@ -312,6 +314,14 @@ private:
         VkMemoryPropertyFlags properties = 0;
     };
     struct DynamicUploadFrame { std::vector<DynamicUploadChunk> chunks; };
+    struct GameplayUploadFrame
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+        VkDeviceSize capacity = 0;
+        std::vector<R5RenderGraphExternalBuffer> resources;
+    };
     struct UiDrawPacket
     {
         VkPipeline pipeline = VK_NULL_HANDLE;
@@ -354,6 +364,10 @@ private:
     bool record_luminance_passes(VkCommandBuffer command);
     bool record_post_combine_pass(VkCommandBuffer command);
     bool record_render_graph(VkCommandBuffer command);
+    bool upload_gameplay_scene(std::string& diagnostics);
+    bool ensure_gameplay_upload_capacity(
+        GameplayUploadFrame& upload, VkDeviceSize capacity,
+        std::string& diagnostics);
     bool record_ui_packets(VkCommandBuffer command);
     void destroy_luminance_resources() noexcept;
     bool create_spot_shadow_resources();
@@ -518,6 +532,7 @@ private:
     std::vector<TextureResource> textures_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
+    std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
     std::uint64_t dynamic_upload_reset_count_ = 0;
 

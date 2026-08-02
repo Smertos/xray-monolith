@@ -390,11 +390,49 @@ FragmentOutput ps_main()
     }
     return true;
 }
+
+bool stages_the_runtime_gameplay_graph_end_to_end()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphShaderCompiler compiler(FilesystemShaderVfs::read, &root);
+    const std::vector<R5RenderGraphBuiltin> builtins = {
+        {"builtin.frame.data", "storage_buffer<R5FrameData>"},
+        {"builtin.frame.drawCount", "uint"},
+        {"builtin.frame.viewIndex", "uint"},
+        {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+        {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
+        {"builtin.scene.indexData", "byte_address_buffer"},
+        {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
+        {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+        {"builtin.scene.materialSamplers", "sampler_array<16>"},
+        {"builtin.scene.materialTextures", "sampled_image_array"},
+        {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+        {"builtin.scene.vertexData", "byte_address_buffer"},
+    };
+    R5RenderGraphRuntime runtime(
+        FilesystemShaderVfs::read, &root, builtins, &compiler);
+    std::string diagnostics;
+    if (!expect(runtime.stage_reload("r5/rendergraphs/gameplay.json",
+                    diagnostics),
+                "the runtime gameplay graph must stage end to end"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const auto* pending = runtime.pending();
+    return expect(pending && pending->compiled.nodes.size() == 4U &&
+                      pending->resource_plan && pending->layout_plan &&
+                      pending->synchronization_plan &&
+                      pending->rendering_plan &&
+                      pending->rendering_plan->compute_nodes.size() == 1U,
+        "the runtime gameplay candidate must retain all executable plans");
+}
 } // namespace
 
 int main()
 {
     const bool passed = compiles_json_driven_gameplay_abi_matrix() &&
+                        stages_the_runtime_gameplay_graph_end_to_end() &&
                         shader_reload_recompiles_changed_shared_includes();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
