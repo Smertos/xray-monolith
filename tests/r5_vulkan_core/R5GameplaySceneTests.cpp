@@ -1,0 +1,94 @@
+#include "R5GameplayScene.h"
+
+#include <bit>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+
+namespace
+{
+using namespace xray::render::r5;
+
+bool expect(bool condition, const char* message)
+{
+    if (!condition)
+        std::cerr << "FAIL: " << message << '\n';
+    return condition;
+}
+
+std::array<float, 16> transform(float x, float y, float z)
+{
+    return {1, 0, 0, 0, 0, 1, 0, 0,
+        0, 0, 1, 0, x, y, z, 1};
+}
+
+bool builds_dense_gpu_records_without_backend_handles()
+{
+    const R5GameplayDrawInput inputs[] = {
+        {.geometry_index = 7,
+            .material_index = 3,
+            .world = transform(10, 20, 30),
+            .previous_world = transform(9, 19, 29),
+            .first_index = 12,
+            .index_count = 36,
+            .vertex_offset = -4,
+            .family = R5GameplayShaderFamily::RigidAlphaTest,
+            .flags = 5},
+        {.geometry_index = 8,
+            .material_index = 4,
+            .world = transform(1, 2, 3),
+            .previous_world = transform(1, 2, 3),
+            .index_count = 6,
+            .family = R5GameplayShaderFamily::SkinnedOpaque,
+            .skin_palette_offset = 24},
+    };
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    return expect(build_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics),
+               diagnostics.c_str()) &&
+        expect(snapshot.instances.size() == 2 && snapshot.draws.size() == 2 &&
+                snapshot.indirect_draws.size() == 2,
+            "one dense instance, draw, and fallback command must be emitted per input") &&
+        expect(snapshot.instances[0].world_row0[3] == 10 &&
+                snapshot.instances[0].world_row1[3] == 20 &&
+                snapshot.instances[0].world_row2[3] == 30,
+            "X-Ray row-vector transforms must be transposed into shader affine rows") &&
+        expect(snapshot.draws[0].vertex_offset ==
+                std::bit_cast<std::uint32_t>(-4),
+            "signed base vertices must retain their exact ABI bits") &&
+        expect(snapshot.draws[1].instance_index == 1 &&
+                snapshot.instances[1].skin_palette_offset == 24,
+            "draws must reference their dense instances and skin palettes") &&
+        expect(snapshot.indirect_draws[0].first_instance == 0 &&
+                snapshot.indirect_draws[1].first_instance == 1,
+            "fallback commands must retain draw identity for DrawIndex lookup");
+}
+
+bool rejects_invalid_draws_transactionally()
+{
+    R5GameplaySceneSnapshot snapshot;
+    snapshot.draws.push_back({});
+    R5GameplayDrawInput input;
+    input.geometry_index = 1;
+    input.index_count = 3;
+    input.world = transform(0, 0, 0);
+    input.previous_world = input.world;
+    input.world[5] = std::numeric_limits<float>::quiet_NaN();
+    std::string diagnostics;
+    return expect(!build_r5_gameplay_scene_snapshot(
+                      std::span<const R5GameplayDrawInput>(&input, 1),
+                      snapshot, diagnostics),
+               "non-finite scene inputs must fail") &&
+        expect(snapshot.draws.size() == 1,
+            "failed publication must retain the prior snapshot") &&
+        expect(diagnostics.find("non-finite") != std::string::npos,
+            "invalid transforms must produce useful diagnostics");
+}
+} // namespace
+
+int main()
+{
+    return builds_dense_gpu_records_without_backend_handles() &&
+            rejects_invalid_draws_transactionally() ?
+        EXIT_SUCCESS : EXIT_FAILURE;
+}

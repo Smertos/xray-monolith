@@ -60,6 +60,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h
+    R5GameplayScene.cpp
+    R5GameplayScene.h
     R5FrameEnvironment.cpp
     R5FrameEnvironment.h
     R5FrameRecipe.cpp

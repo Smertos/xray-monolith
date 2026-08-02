@@ -86,6 +86,19 @@ set_target_properties(xray_r5_gameplay_abi_tests PROPERTIES
 
 add_test(NAME xray.r5_gameplay_abi COMMAND xray_r5_gameplay_abi_tests)
 
+add_executable(xray_r5_gameplay_scene_tests
+    R5GameplaySceneTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_gameplay_scene_tests)
+target_link_libraries(xray_r5_gameplay_scene_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_gameplay_scene_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_gameplay_scene COMMAND xray_r5_gameplay_scene_tests)
+
 add_executable(xray_r5_render_graph_layout_tests
     R5RenderGraphLayoutTests.cpp
 )
