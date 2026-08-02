@@ -119,7 +119,7 @@ void specialized_ui_nodes_resolve_without_generic_pipeline_handles()
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(
-                source, 1, external_images, execution, diagnostics),
+                source, 1, external_images, {}, execution, diagnostics),
         diagnostics);
     require(execution.nodes.size() == 2 &&
             execution.nodes[0].operation ==
@@ -144,7 +144,7 @@ void resolves_a_complete_frame_in_graph_order()
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(
-                source, 1, external_images, execution, diagnostics),
+                source, 1, external_images, {}, execution, diagnostics),
         diagnostics);
     require(execution.nodes.size() == 1 &&
             execution.nodes[0].node_id == "frame",
@@ -175,6 +175,72 @@ void resolves_a_complete_frame_in_graph_order()
         "final present transition did not resolve");
 }
 
+void resolves_compute_steps_and_named_buffer_barriers()
+{
+    R5RenderGraphVulkanLayoutGeneration source = generation();
+    source.resource_plan.buffers.push_back({"builtin.frame.data",
+        "storage_buffer<R5FrameData>",
+        R5RenderGraphBufferLifetime::External,
+        R5RenderGraphBufferStorage, 0, 0});
+    source.resource_plan.buffers.push_back({"cull.indirect",
+        "draw_stream<opaque>", R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect,
+        16, 65'536});
+    R5RenderGraphVulkanBufferResource indirect;
+    indirect.source = "cull.indirect";
+    indirect.size = 16U * 65'536U;
+    indirect.buffers = {handle<VkBuffer>(80), handle<VkBuffer>(81)};
+    source.buffers.push_back(std::move(indirect));
+
+    R5RenderGraphVulkanNodeLayouts cull_handles;
+    cull_handles.node_id = "cull";
+    cull_handles.pipeline = handle<VkPipelineLayout>(82);
+    cull_handles.compute_pipeline = handle<VkPipeline>(83);
+    cull_handles.frame_descriptors = {
+        handle<VkDescriptorSet>(84), handle<VkDescriptorSet>(85)};
+    source.nodes.push_back(cull_handles);
+    source.vulkan_rendering_plan.compute_nodes.push_back({"cull",
+        {R5ShaderStage::Compute, "cull.hlsl", "cs_cull", {std::byte{1}}}});
+    R5RenderGraphNodeSynchronizationPlan cull_sync;
+    cull_sync.node_id = "cull";
+    cull_sync.buffer_barriers.push_back({"builtin.frame.data",
+        VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT});
+    cull_sync.buffer_barriers.push_back({"cull.indirect",
+        VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    source.synchronization_plan.nodes.insert(
+        source.synchronization_plan.nodes.begin(), std::move(cull_sync));
+
+    const std::array images = {
+        R5RenderGraphExternalImage{"frame.frame", handle<VkImage>(60),
+            handle<VkImageView>(61), VK_FORMAT_B8G8R8A8_SRGB},
+        R5RenderGraphExternalImage{"builtin.frame.scene_color",
+            handle<VkImage>(62), handle<VkImageView>(63),
+            VK_FORMAT_R16G16B16A16_SFLOAT},
+    };
+    const std::array buffers = {R5RenderGraphExternalBuffer{
+        "builtin.frame.data", handle<VkBuffer>(90), 256}};
+    R5RenderGraphFrameExecution execution;
+    std::string diagnostics;
+    require(resolve_r5_render_graph_frame_execution(source, 1, images,
+                buffers, execution, diagnostics), diagnostics);
+    require(execution.compute_nodes.size() == 1 &&
+            execution.steps.size() == 2 &&
+            execution.steps[0] == R5RenderGraphFrameStep{
+                R5RenderGraphFrameStepKind::Compute, 0} &&
+            execution.steps[1] == R5RenderGraphFrameStep{
+                R5RenderGraphFrameStepKind::Graphics, 0} &&
+            execution.compute_nodes[0].pipeline == handle<VkPipeline>(83) &&
+            execution.compute_nodes[0].buffer_barriers[0].buffer ==
+                handle<VkBuffer>(90) &&
+            execution.compute_nodes[0].buffer_barriers[1].buffer ==
+                handle<VkBuffer>(81),
+        "compute execution did not preserve graph order or named buffers");
+}
+
 void invalid_frame_preserves_previous_execution()
 {
     const R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -186,7 +252,7 @@ void invalid_frame_preserves_previous_execution()
                 std::array{R5RenderGraphExternalImage{"frame.frame",
                     handle<VkImage>(60), handle<VkImageView>(61),
                     VK_FORMAT_B8G8R8A8_SRGB}},
-                execution, diagnostics) &&
+                {}, execution, diagnostics) &&
             execution == retained,
         "failed frame resolution replaced the previous execution");
 }
@@ -195,6 +261,7 @@ void invalid_frame_preserves_previous_execution()
 int main()
 {
     resolves_a_complete_frame_in_graph_order();
+    resolves_compute_steps_and_named_buffer_barriers();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();
     return EXIT_SUCCESS;

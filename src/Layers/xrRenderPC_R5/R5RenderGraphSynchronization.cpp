@@ -31,11 +31,110 @@ struct ImageUse
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
+struct BufferState
+{
+    std::string source;
+    bool produced = false;
+    bool wrote = false;
+    VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 access_mask = VK_ACCESS_2_NONE;
+};
+
+struct BufferUse
+{
+    std::string source;
+    bool reads = false;
+    bool writes = false;
+    VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 access_mask = VK_ACCESS_2_NONE;
+};
+
 ImageState* find_state(std::vector<ImageState>& states,
     std::string_view source)
 {
     const auto found = std::ranges::find(states, source, &ImageState::source);
     return found == states.end() ? nullptr : &*found;
+}
+
+BufferState* find_buffer_state(std::vector<BufferState>& states,
+    std::string_view source)
+{
+    const auto found = std::ranges::find(states, source, &BufferState::source);
+    return found == states.end() ? nullptr : &*found;
+}
+
+VkPipelineStageFlags2 shader_stages(
+    const R5RenderGraphNode& node, const R5RenderGraphBinding& binding,
+    std::string& diagnostics);
+
+bool add_buffer_use(std::vector<BufferUse>& uses, BufferUse use)
+{
+    const auto existing = std::ranges::find(
+        uses, use.source, &BufferUse::source);
+    if (existing == uses.end())
+    {
+        uses.push_back(std::move(use));
+        return true;
+    }
+    existing->reads = existing->reads || use.reads;
+    existing->writes = existing->writes || use.writes;
+    existing->stage_mask |= use.stage_mask;
+    existing->access_mask |= use.access_mask;
+    return true;
+}
+
+bool append_buffer_input_use(const R5RenderGraphNode& node,
+    const R5RenderGraphInput& input, std::vector<BufferState>& states,
+    std::vector<BufferUse>& uses, std::string& diagnostics)
+{
+    if (!find_buffer_state(states, input.source))
+        return true;
+    if (!input.binding || input.binding->resource_class != "storage_buffer")
+    {
+        diagnostics = "Graph buffer input '" + node.id + "." + input.name +
+            "' has no storage-buffer binding";
+        return false;
+    }
+    const VkPipelineStageFlags2 stages =
+        shader_stages(node, *input.binding, diagnostics);
+    if (stages == VK_PIPELINE_STAGE_2_NONE)
+        return false;
+    if (input.access != "read" && input.access != "write" &&
+        input.access != "read_write")
+    {
+        diagnostics = "Graph buffer input '" + node.id + "." + input.name +
+            "' has unsupported access '" + input.access + "'";
+        return false;
+    }
+    BufferUse use;
+    use.source = input.source;
+    use.reads = input.access != "write";
+    use.writes = input.access != "read";
+    use.stage_mask = stages;
+    if (use.reads)
+        use.access_mask |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    if (use.writes)
+        use.access_mask |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    return add_buffer_use(uses, std::move(use));
+}
+
+bool append_buffer_output_use(const R5RenderGraphNode& node,
+    const R5RenderGraphOutput& output, std::vector<BufferState>& states,
+    std::vector<BufferUse>& uses, std::string& diagnostics)
+{
+    const std::string source = node.id + "." + output.name;
+    if (!find_buffer_state(states, source))
+        return true;
+    if (node.kind != R5RenderGraphNodeKind::Compute || !output.binding ||
+        output.binding->resource_class != "storage_buffer")
+    {
+        diagnostics = "Graph buffer output '" + source +
+            "' is not a compute storage buffer";
+        return false;
+    }
+    return add_buffer_use(uses, {source, false, true,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
 }
 
 VkPipelineStageFlags2 shader_stages(
@@ -218,6 +317,22 @@ bool build_r5_render_graph_synchronization_plan(
         states.push_back(std::move(state));
     }
     std::ranges::sort(states, {}, &ImageState::source);
+    std::vector<BufferState> buffer_states;
+    buffer_states.reserve(resources.buffers.size());
+    for (const R5RenderGraphBufferResourcePlan& buffer : resources.buffers)
+    {
+        BufferState state;
+        state.source = buffer.source;
+        if (buffer.lifetime == R5RenderGraphBufferLifetime::External)
+        {
+            state.produced = true;
+            state.wrote = true;
+            state.stage_mask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            state.access_mask = VK_ACCESS_2_HOST_WRITE_BIT;
+        }
+        buffer_states.push_back(std::move(state));
+    }
+    std::ranges::sort(buffer_states, {}, &BufferState::source);
 
     for (const R5CompiledRenderGraphNode& compiled_node : compiled.nodes)
     {
@@ -231,15 +346,32 @@ bool build_r5_render_graph_synchronization_plan(
         R5RenderGraphNodeSynchronizationPlan node_plan;
         node_plan.node_id = node.id;
         std::vector<ImageUse> uses;
+        std::vector<BufferUse> buffer_uses;
         for (const R5RenderGraphInput& input : node.inputs)
         {
-            if (!append_input_use(node, input, states, uses, diagnostics))
+            if (!append_input_use(node, input, states, uses, diagnostics) ||
+                !append_buffer_input_use(node, input, buffer_states,
+                    buffer_uses, diagnostics))
                 return false;
         }
         for (const R5RenderGraphOutput& output : node.outputs)
         {
-            if (!append_output_use(node, output, states, uses, diagnostics))
+            if (!append_output_use(node, output, states, uses, diagnostics) ||
+                !append_buffer_output_use(node, output, buffer_states,
+                    buffer_uses, diagnostics))
                 return false;
+        }
+        if (node.work && node.work->operation == "draw_indirect")
+        {
+            if (!find_buffer_state(buffer_states, node.work->source))
+            {
+                diagnostics = "Graph indirect work for node '" + node.id +
+                    "' has no planned buffer";
+                return false;
+            }
+            add_buffer_use(buffer_uses, {node.work->source, true, false,
+                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT});
         }
         std::ranges::sort(uses, {}, &ImageUse::source);
         for (const ImageUse& use : uses)
@@ -266,6 +398,33 @@ bool build_r5_render_graph_synchronization_plan(
             state->stage_mask = use.stage_mask;
             state->access_mask = use.access_mask;
             state->layout = use.layout;
+        }
+        std::ranges::sort(buffer_uses, {}, &BufferUse::source);
+        for (const BufferUse& use : buffer_uses)
+        {
+            BufferState* state =
+                find_buffer_state(buffer_states, use.source);
+            if (!state)
+                continue;
+            if (use.reads && !state->produced)
+            {
+                diagnostics = "Graph node '" + node.id + "' reads buffer '" +
+                    use.source + "' before it is produced";
+                return false;
+            }
+            if (state->wrote || use.writes ||
+                state->stage_mask != use.stage_mask ||
+                state->access_mask != use.access_mask)
+            {
+                node_plan.buffer_barriers.push_back({use.source,
+                    state->stage_mask, state->access_mask, use.stage_mask,
+                    use.access_mask});
+            }
+            if (use.writes)
+                state->produced = true;
+            state->wrote = use.writes;
+            state->stage_mask = use.stage_mask;
+            state->access_mask = use.access_mask;
         }
         candidate.nodes.push_back(std::move(node_plan));
     }

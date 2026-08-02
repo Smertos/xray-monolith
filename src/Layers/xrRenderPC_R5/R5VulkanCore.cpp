@@ -11923,7 +11923,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         return false;
     }
     if (!resolve_r5_render_graph_frame_execution(*generation, frame_index_,
-            external_images,
+            external_images, {},
             execution, diagnostics))
     {
         emit(DiagnosticSeverity::Error, "record_render_graph",
@@ -11932,8 +11932,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     }
 
     const auto record_barriers = [&](std::span<const R5RenderGraphFrameImageBarrier>
-                                         barriers) {
-        if (barriers.empty())
+                                         barriers,
+                                     std::span<const R5RenderGraphFrameBufferBarrier>
+                                         buffer_barriers) {
+        if (barriers.empty() && buffer_barriers.empty())
             return;
         std::vector<VkImageMemoryBarrier2> images;
         images.reserve(barriers.size());
@@ -11957,8 +11959,28 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 },
             });
         }
+        std::vector<VkBufferMemoryBarrier2> buffers;
+        buffers.reserve(buffer_barriers.size());
+        for (const R5RenderGraphFrameBufferBarrier& barrier : buffer_barriers)
+        {
+            buffers.push_back({
+                .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                .srcStageMask = barrier.source_stage_mask,
+                .srcAccessMask = barrier.source_access_mask,
+                .dstStageMask = barrier.destination_stage_mask,
+                .dstAccessMask = barrier.destination_access_mask,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .buffer = barrier.buffer,
+                .offset = 0,
+                .size = barrier.size,
+            });
+        }
         const VkDependencyInfo dependency = {
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .bufferMemoryBarrierCount =
+                static_cast<std::uint32_t>(buffers.size()),
+            .pBufferMemoryBarriers = buffers.data(),
             .imageMemoryBarrierCount =
                 static_cast<std::uint32_t>(images.size()),
             .pImageMemoryBarriers = images.data(),
@@ -11966,9 +11988,37 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdPipelineBarrier2(command, &dependency);
     };
 
-    for (const R5RenderGraphFrameGraphicsNode& node : execution.nodes)
+    for (const R5RenderGraphFrameStep& step : execution.steps)
     {
-        record_barriers(node.image_barriers);
+        if (step.kind == R5RenderGraphFrameStepKind::Compute)
+        {
+            if (step.index >= execution.compute_nodes.size())
+                return false;
+            const R5RenderGraphFrameComputeNode& node =
+                execution.compute_nodes[step.index];
+            record_barriers(node.image_barriers, node.buffer_barriers);
+            if (gameplay_scene_.draws.empty())
+                continue;
+            vkCmdBindPipeline(
+                command, VK_PIPELINE_BIND_POINT_COMPUTE, node.pipeline);
+            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE,
+                node.pipeline_layout, 0,
+                static_cast<std::uint32_t>(node.descriptor_sets.size()),
+                node.descriptor_sets.data(), 0, nullptr);
+            const std::array<std::uint32_t, 2> constants = {
+                static_cast<std::uint32_t>(gameplay_scene_.draws.size()), 0U};
+            vkCmdPushConstants(command, node.pipeline_layout,
+                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                constants.data());
+            vkCmdDispatch(command,
+                (constants[0] + 63U) / 64U, 1, 1);
+            continue;
+        }
+        if (step.index >= execution.nodes.size())
+            return false;
+        const R5RenderGraphFrameGraphicsNode& node =
+            execution.nodes[step.index];
+        record_barriers(node.image_barriers, node.buffer_barriers);
         std::vector<VkRenderingAttachmentInfo> colors;
         colors.reserve(node.color_attachments.size());
         for (const R5RenderGraphFrameColorAttachment& attachment :
@@ -12021,11 +12071,25 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
-            vkCmdDraw(command, 3, 1, 0, 0);
+            if (node.operation ==
+                R5RenderGraphGraphicsOperation::DrawIndirect)
+            {
+                const std::uint32_t draw_count = static_cast<std::uint32_t>(
+                    std::min<std::size_t>(gameplay_scene_.draws.size(),
+                        node.indirect_max_draw_count));
+                if (draw_count != 0)
+                {
+                    vkCmdDrawIndirect(command, node.indirect_buffer,
+                        node.indirect_offset, draw_count,
+                        sizeof(VkDrawIndirectCommand));
+                }
+            }
+            else
+                vkCmdDraw(command, 3, 1, 0, 0);
         }
         vkCmdEndRendering(command);
     }
-    record_barriers(execution.final_image_barriers);
+    record_barriers(execution.final_image_barriers, {});
     if (!render_graph_execution_reported_)
     {
         emit(DiagnosticSeverity::Info, "XRAY_R5_RENDER_GRAPH", VK_SUCCESS,

@@ -13,6 +13,12 @@ struct ResolvedImage
     VkFormat format = VK_FORMAT_UNDEFINED;
 };
 
+struct ResolvedBuffer
+{
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+};
+
 bool resolve_image(const R5RenderGraphVulkanLayoutGeneration& generation,
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
@@ -81,6 +87,63 @@ bool resolve_barriers(const R5RenderGraphVulkanLayoutGeneration& generation,
     }
     return true;
 }
+
+bool resolve_buffer(const R5RenderGraphVulkanLayoutGeneration& generation,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers,
+    std::string_view source, ResolvedBuffer& resolved,
+    std::string& diagnostics)
+{
+    const auto owned = std::ranges::find(generation.buffers, source,
+        &R5RenderGraphVulkanBufferResource::source);
+    if (owned != generation.buffers.end())
+    {
+        if (frame_index >= owned->buffers.size() ||
+            owned->buffers[frame_index] == VK_NULL_HANDLE || owned->size == 0)
+        {
+            diagnostics = "Graph buffer '" + std::string(source) +
+                "' is unavailable for this frame-in-flight index";
+            return false;
+        }
+        resolved = {owned->buffers[frame_index], owned->size};
+        return true;
+    }
+    const auto external = std::ranges::find(external_buffers, source,
+        &R5RenderGraphExternalBuffer::source);
+    if (external == external_buffers.end() ||
+        external->buffer == VK_NULL_HANDLE || external->size == 0)
+    {
+        diagnostics = "Graph buffer '" + std::string(source) +
+            "' could not resolve to an owned or external buffer";
+        return false;
+    }
+    resolved = {external->buffer, external->size};
+    return true;
+}
+
+bool resolve_buffer_barriers(
+    const R5RenderGraphVulkanLayoutGeneration& generation,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers,
+    std::span<const R5RenderGraphBufferBarrierPlan> barriers,
+    std::vector<R5RenderGraphFrameBufferBarrier>& resolved,
+    std::string& diagnostics)
+{
+    for (const R5RenderGraphBufferBarrierPlan& barrier : barriers)
+    {
+        ResolvedBuffer buffer;
+        if (!resolve_buffer(generation, frame_index, external_buffers,
+                barrier.source, buffer, diagnostics))
+        {
+            return false;
+        }
+        resolved.push_back({barrier.source, buffer.buffer, buffer.size,
+            barrier.source_stage_mask, barrier.source_access_mask,
+            barrier.destination_stage_mask,
+            barrier.destination_access_mask});
+    }
+    return true;
+}
 } // namespace
 
 bool R5RenderGraphFrameGraphicsNode::operator==(
@@ -94,13 +157,18 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         pipeline == other.pipeline && pipeline_layout == other.pipeline_layout &&
         descriptor_sets == other.descriptor_sets &&
         image_barriers == other.image_barriers &&
-        color_attachments == other.color_attachments;
+        buffer_barriers == other.buffer_barriers &&
+        color_attachments == other.color_attachments &&
+        indirect_buffer == other.indirect_buffer &&
+        indirect_offset == other.indirect_offset &&
+        indirect_max_draw_count == other.indirect_max_draw_count;
 }
 
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers,
     R5RenderGraphFrameExecution& execution, std::string& diagnostics)
 {
     diagnostics.clear();
@@ -110,7 +178,8 @@ bool resolve_r5_render_graph_frame_execution(
         diagnostics = "Render-graph frame descriptor index is unavailable";
         return false;
     }
-    if (generation.vulkan_rendering_plan.nodes.size() !=
+    if (generation.vulkan_rendering_plan.nodes.size() +
+            generation.vulkan_rendering_plan.compute_nodes.size() !=
         generation.synchronization_plan.nodes.size())
     {
         diagnostics =
@@ -120,34 +189,75 @@ bool resolve_r5_render_graph_frame_execution(
 
     R5RenderGraphFrameExecution candidate;
     candidate.nodes.reserve(generation.vulkan_rendering_plan.nodes.size());
-    for (std::size_t index = 0;
-         index < generation.vulkan_rendering_plan.nodes.size(); ++index)
+    candidate.compute_nodes.reserve(
+        generation.vulkan_rendering_plan.compute_nodes.size());
+    candidate.steps.reserve(generation.synchronization_plan.nodes.size());
+    for (const R5RenderGraphNodeSynchronizationPlan& synchronization :
+        generation.synchronization_plan.nodes)
     {
-        const R5RenderGraphVulkanGraphicsNodePlan& rendering =
-            generation.vulkan_rendering_plan.nodes[index];
-        const R5RenderGraphNodeSynchronizationPlan& synchronization =
-            generation.synchronization_plan.nodes[index];
-        if (synchronization.node_id != rendering.node_id)
+        const auto compute = std::ranges::find(
+            generation.vulkan_rendering_plan.compute_nodes,
+            synchronization.node_id,
+            &R5RenderGraphVulkanComputeNodePlan::node_id);
+        if (compute != generation.vulkan_rendering_plan.compute_nodes.end())
         {
-            diagnostics = "Graphics node '" + rendering.node_id +
-                "' has inconsistent execution handles or ordering";
+            const auto handles = std::ranges::find(generation.nodes,
+                compute->node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
+            if (handles == generation.nodes.end() ||
+                frame_index >= handles->frame_descriptors.size() ||
+                handles->pipeline == VK_NULL_HANDLE ||
+                handles->compute_pipeline == VK_NULL_HANDLE)
+            {
+                diagnostics = "Compute node '" + compute->node_id +
+                    "' has inconsistent execution handles";
+                return false;
+            }
+            R5RenderGraphFrameComputeNode node;
+            node.node_id = compute->node_id;
+            node.pipeline = handles->compute_pipeline;
+            node.pipeline_layout = handles->pipeline;
+            node.descriptor_sets = {generation.frame_descriptors[frame_index],
+                generation.material_descriptors,
+                handles->frame_descriptors[frame_index]};
+            if (!resolve_barriers(generation, frame_index, external_images,
+                    synchronization.image_barriers, node.image_barriers,
+                    diagnostics) ||
+                !resolve_buffer_barriers(generation, frame_index,
+                    external_buffers, synchronization.buffer_barriers,
+                    node.buffer_barriers, diagnostics))
+            {
+                return false;
+            }
+            candidate.steps.push_back({R5RenderGraphFrameStepKind::Compute,
+                candidate.compute_nodes.size()});
+            candidate.compute_nodes.push_back(std::move(node));
+            continue;
+        }
+
+        const auto rendering = std::ranges::find(
+            generation.vulkan_rendering_plan.nodes, synchronization.node_id,
+            &R5RenderGraphVulkanGraphicsNodePlan::node_id);
+        if (rendering == generation.vulkan_rendering_plan.nodes.end())
+        {
+            diagnostics = "Synchronization node '" +
+                synchronization.node_id + "' has no executable pipeline";
             return false;
         }
 
         R5RenderGraphFrameGraphicsNode node;
-        node.node_id = rendering.node_id;
-        node.operation = rendering.operation;
-        node.render_area = rendering.render_area;
-        if (rendering.operation == R5RenderGraphGraphicsOperation::Fullscreen)
+        node.node_id = rendering->node_id;
+        node.operation = rendering->operation;
+        node.render_area = rendering->render_area;
+        if (rendering->operation != R5RenderGraphGraphicsOperation::DrawUi)
         {
             const auto handles = std::ranges::find(generation.nodes,
-                rendering.node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
+                rendering->node_id, &R5RenderGraphVulkanNodeLayouts::node_id);
             if (handles == generation.nodes.end() ||
                 frame_index >= handles->frame_descriptors.size() ||
                 handles->pipeline == VK_NULL_HANDLE ||
                 handles->graphics_pipeline == VK_NULL_HANDLE)
             {
-                diagnostics = "Graphics node '" + rendering.node_id +
+                diagnostics = "Graphics node '" + rendering->node_id +
                     "' has inconsistent execution handles or ordering";
                 return false;
             }
@@ -159,12 +269,15 @@ bool resolve_r5_render_graph_frame_execution(
         }
         if (!resolve_barriers(generation, frame_index, external_images,
                 synchronization.image_barriers, node.image_barriers,
-                diagnostics))
+                diagnostics) ||
+            !resolve_buffer_barriers(generation, frame_index,
+                external_buffers, synchronization.buffer_barriers,
+                node.buffer_barriers, diagnostics))
         {
             return false;
         }
         for (const R5RenderGraphVulkanColorAttachmentPlan& attachment :
-            rendering.color_attachments)
+            rendering->color_attachments)
         {
             ResolvedImage image;
             if (!resolve_image(generation, frame_index, external_images,
@@ -182,6 +295,30 @@ bool resolve_r5_render_graph_frame_execution(
                 image.view, image.format, attachment.load_operation,
                 attachment.store_operation, attachment.layout});
         }
+        if (rendering->operation ==
+            R5RenderGraphGraphicsOperation::DrawIndirect)
+        {
+            ResolvedBuffer indirect;
+            if (!resolve_buffer(generation, frame_index, external_buffers,
+                    rendering->work_source, indirect, diagnostics))
+            {
+                return false;
+            }
+            const auto planned = std::ranges::find(
+                generation.resource_plan.buffers, rendering->work_source,
+                &R5RenderGraphBufferResourcePlan::source);
+            if (planned == generation.resource_plan.buffers.end() ||
+                planned->element_size != sizeof(VkDrawIndirectCommand))
+            {
+                diagnostics = "Indirect stream '" + rendering->work_source +
+                    "' has an incompatible command stride";
+                return false;
+            }
+            node.indirect_buffer = indirect.buffer;
+            node.indirect_max_draw_count = planned->element_capacity;
+        }
+        candidate.steps.push_back({R5RenderGraphFrameStepKind::Graphics,
+            candidate.nodes.size()});
         candidate.nodes.push_back(std::move(node));
     }
     if (!resolve_barriers(generation, frame_index, external_images,

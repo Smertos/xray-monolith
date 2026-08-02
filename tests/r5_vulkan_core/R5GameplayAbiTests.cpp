@@ -3,6 +3,7 @@
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphResources.h"
 #include "R5RenderGraphRendering.h"
+#include "R5RenderGraphSynchronization.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphShaderContract.h"
 
@@ -247,6 +248,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::cerr << diagnostics << '\n';
         return false;
     }
+    R5RenderGraphSynchronizationPlan synchronization;
+    if (!expect(build_r5_render_graph_synchronization_plan(description,
+                    compiled, resources, synchronization, diagnostics),
+                "the gameplay ABI must lower image and buffer hazards"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
     return expect(resources.images.size() == 8U,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
            expect(resources.buffers.size() == 11U,
@@ -265,6 +274,10 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rendering.nodes[0].work_source ==
                           "gameplay_cull.indirectDraws",
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
+           expect(synchronization.nodes.size() == 5U &&
+                      synchronization.nodes[0].buffer_barriers.size() == 5U &&
+                      synchronization.nodes[1].buffer_barriers.size() == 8U,
+                  "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
                   "rigid pulling must retain frame, geometry, instance, draw, index, and vertex buffers") &&
            expect(skinned_vertex && skinned_vertex->descriptors.size() == 7U,

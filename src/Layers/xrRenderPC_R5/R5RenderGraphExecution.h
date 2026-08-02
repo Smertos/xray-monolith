@@ -3,6 +3,8 @@
 #include "R5RenderGraphVulkanLayout.h"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,15 @@ struct R5RenderGraphExternalImage
     VkFormat format = VK_FORMAT_UNDEFINED;
 
     bool operator==(const R5RenderGraphExternalImage&) const = default;
+};
+
+struct R5RenderGraphExternalBuffer
+{
+    std::string source;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+
+    bool operator==(const R5RenderGraphExternalBuffer&) const = default;
 };
 
 struct R5RenderGraphFrameImageBarrier
@@ -45,6 +56,19 @@ struct R5RenderGraphFrameColorAttachment
     bool operator==(const R5RenderGraphFrameColorAttachment&) const = default;
 };
 
+struct R5RenderGraphFrameBufferBarrier
+{
+    std::string source;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+    VkPipelineStageFlags2 source_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 source_access_mask = VK_ACCESS_2_NONE;
+    VkPipelineStageFlags2 destination_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 destination_access_mask = VK_ACCESS_2_NONE;
+
+    bool operator==(const R5RenderGraphFrameBufferBarrier&) const = default;
+};
+
 struct R5RenderGraphFrameGraphicsNode
 {
     std::string node_id;
@@ -55,14 +79,46 @@ struct R5RenderGraphFrameGraphicsNode
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 3> descriptor_sets = {};
     std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
+    std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
     std::vector<R5RenderGraphFrameColorAttachment> color_attachments;
+    VkBuffer indirect_buffer = VK_NULL_HANDLE;
+    VkDeviceSize indirect_offset = 0;
+    std::uint32_t indirect_max_draw_count = 0;
 
     bool operator==(const R5RenderGraphFrameGraphicsNode& other) const;
+};
+
+struct R5RenderGraphFrameComputeNode
+{
+    std::string node_id;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, 3> descriptor_sets = {};
+    std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
+    std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
+
+    bool operator==(const R5RenderGraphFrameComputeNode&) const = default;
+};
+
+enum class R5RenderGraphFrameStepKind : std::uint8_t
+{
+    Compute,
+    Graphics,
+};
+
+struct R5RenderGraphFrameStep
+{
+    R5RenderGraphFrameStepKind kind = R5RenderGraphFrameStepKind::Graphics;
+    std::size_t index = 0;
+
+    bool operator==(const R5RenderGraphFrameStep&) const = default;
 };
 
 struct R5RenderGraphFrameExecution
 {
     std::vector<R5RenderGraphFrameGraphicsNode> nodes;
+    std::vector<R5RenderGraphFrameComputeNode> compute_nodes;
+    std::vector<R5RenderGraphFrameStep> steps;
     std::vector<R5RenderGraphFrameImageBarrier> final_image_barriers;
 
     bool operator==(const R5RenderGraphFrameExecution&) const = default;
@@ -72,5 +128,6 @@ bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers,
     R5RenderGraphFrameExecution& execution, std::string& diagnostics);
 } // namespace xray::render::r5

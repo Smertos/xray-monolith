@@ -22,10 +22,22 @@ struct R5RenderGraphImageBarrierPlan
     bool operator==(const R5RenderGraphImageBarrierPlan&) const = default;
 };
 
+struct R5RenderGraphBufferBarrierPlan
+{
+    std::string source;
+    VkPipelineStageFlags2 source_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 source_access_mask = VK_ACCESS_2_NONE;
+    VkPipelineStageFlags2 destination_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 destination_access_mask = VK_ACCESS_2_NONE;
+
+    bool operator==(const R5RenderGraphBufferBarrierPlan&) const = default;
+};
+
 struct R5RenderGraphNodeSynchronizationPlan
 {
     std::string node_id;
     std::vector<R5RenderGraphImageBarrierPlan> image_barriers;
+    std::vector<R5RenderGraphBufferBarrierPlan> buffer_barriers;
 
     bool operator==(const R5RenderGraphNodeSynchronizationPlan&) const = default;
 };
