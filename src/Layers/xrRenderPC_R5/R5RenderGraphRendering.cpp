@@ -210,6 +210,20 @@ bool lower_pipeline(const R5RenderGraphNode& node,
             "' uses unsupported cull mode '" + pipeline.cull + "'";
         return false;
     }
+    if (pipeline.front_face.empty() ||
+        pipeline.front_face == "counter_clockwise")
+    {
+        plan.front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    }
+    else if (pipeline.front_face == "clockwise")
+        plan.front_face = VK_FRONT_FACE_CLOCKWISE;
+    else
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' uses unsupported front-face winding '" +
+            pipeline.front_face + "'";
+        return false;
+    }
     if (pipeline.depth_test == "disabled")
     {
         plan.depth_test_enable = false;

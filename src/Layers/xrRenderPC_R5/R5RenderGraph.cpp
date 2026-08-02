@@ -777,11 +777,13 @@ bool parse_pipeline(const JsonValue& value, R5RenderGraphPipeline& pipeline, std
     if (!pipeline_object)
         return schema_error(diagnostics, path, context, "pipeline must be an object");
     return reject_unknown(*pipeline_object,
-                          {"topology", "cull", "depthTest", "depthWrite", "blend"}, path, context,
+                          {"topology", "cull", "frontFace", "depthTest", "depthWrite", "blend"}, path, context,
                           diagnostics) &&
            optional_string(*pipeline_object, "topology", pipeline.topology, path, context,
                            diagnostics) &&
            optional_string(*pipeline_object, "cull", pipeline.cull, path, context, diagnostics) &&
+           optional_string(*pipeline_object, "frontFace", pipeline.front_face, path, context,
+                           diagnostics) &&
            optional_string(*pipeline_object, "depthTest", pipeline.depth_test, path, context,
                            diagnostics) &&
            optional_bool(*pipeline_object, "depthWrite", pipeline.depth_write, path, context,

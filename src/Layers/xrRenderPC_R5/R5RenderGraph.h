@@ -90,6 +90,7 @@ struct R5RenderGraphPipeline
 {
     std::string topology;
     std::string cull;
+    std::string front_face;
     std::string depth_test;
     std::optional<bool> depth_write;
     std::optional<bool> blend;

@@ -134,6 +134,7 @@ std::vector<R5RenderGraphSourceDocument> node_documents()
                 "pipeline": {
                     "topology": "triangle_list",
                     "cull": "back",
+                    "frontFace": "clockwise",
                     "depthTest": "greater_equal",
                     "depthWrite": true,
                     "blend": false
@@ -233,6 +234,8 @@ bool parses_and_compiles_a_typed_modular_graph()
                 "attachment locations must survive parsing") ||
         !expect(description.nodes[2].inputs[1].binding->descriptor_count == 4096U,
                 "fixed descriptor-table counts must survive parsing") ||
+        !expect(description.nodes[2].pipeline->front_face == "clockwise",
+                "front-face winding must survive parsing") ||
         !expect(description.nodes[2].pipeline->depth_write == true,
                 "dynamic pipeline state must survive parsing"))
     {
