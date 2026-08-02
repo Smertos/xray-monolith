@@ -151,6 +151,18 @@ void R5ApplicationRender::load_draw_internal(CApplication& owner)
         progress = 0.0f;
     progress = std::clamp(progress, 0.0f, 1.0f);
 
+    const float progress_width = (widescreen ? 506.0f * widescreen_scale : 506.0f) * progress;
+    if (progress_width > 0.0f)
+    {
+        const float left = (widescreen ? 260.0f * widescreen_scale + offset_x : 260.0f) * scale_x;
+        const float top = 599.0f * scale_y;
+        draw_quad(loading_atlas_, left + half_pixel, top + half_pixel,
+            left + progress_width * scale_x + half_pixel, 603.0f * scale_y + half_pixel,
+            0.0f, normalized(772.0f, loading_atlas_.height()),
+            normalized(506.0f * progress, loading_atlas_.width()),
+            normalized(776.0f, loading_atlas_.height()));
+    }
+
     const float background_left = offset_x * scale_x + half_pixel;
     const float background_width = (widescreen ? 1024.0f * widescreen_scale : 1024.0f) * scale_x;
     draw_quad(loading_atlas_, background_left, half_pixel,
@@ -168,18 +180,6 @@ void R5ApplicationRender::load_draw_internal(CApplication& owner)
             width + half_pixel, height + half_pixel,
             normalized(128.0f, side_panels_.width()), 0.0f,
             normalized(256.0f, side_panels_.width()), normalized(768.0f, side_panels_.height()));
-    }
-
-    const float progress_width = (widescreen ? 506.0f * widescreen_scale : 506.0f) * progress;
-    if (progress_width > 0.0f)
-    {
-        const float left = (widescreen ? 260.0f * widescreen_scale + offset_x : 260.0f) * scale_x;
-        const float top = 599.0f * scale_y;
-        draw_quad(loading_atlas_, left + half_pixel, top + half_pixel,
-            left + progress_width * scale_x + half_pixel, 603.0f * scale_y + half_pixel,
-            0.0f, normalized(772.0f, loading_atlas_.height()),
-            normalized(506.0f * progress, loading_atlas_.width()),
-            normalized(776.0f, loading_atlas_.height()));
     }
 
     if (owner.pFontSystem)
