@@ -547,6 +547,23 @@ void DescriptorWritesValidateBeforeCommit()
     writes[0].buffer = {MakeHandle<VkBuffer>(), 0, 64};
     Require(!owner.write_active_unused(writes, diagnostics),
         "active write bypassed a binding without update-unused-while-pending support");
+
+    const std::size_t updates_before_frame_write = Fake.update_calls.size();
+    Require(owner.write_active_frame(0, writes, diagnostics), diagnostics);
+    Require(Fake.update_calls.size() == updates_before_frame_write + 1,
+        "completed frame-local descriptor update did not reach Vulkan");
+    Require(owner.notify_frame_submitted(0, diagnostics), diagnostics);
+    Require(!owner.write_active_frame(0, writes, diagnostics),
+        "frame-local descriptor update was accepted while its fence was pending");
+    Require(owner.notify_frame_fence_completed(0, diagnostics), diagnostics);
+    Require(owner.write_active_frame(0, writes, diagnostics), diagnostics);
+    writes[0].frame_index = 1;
+    Require(!owner.write_active_frame(0, writes, diagnostics),
+        "frame-local descriptor update targeted another frame slot");
+    writes[0].frame_index = 0;
+    writes[0].descriptor_set = 1;
+    Require(!owner.write_active_frame(0, writes, diagnostics),
+        "frame-local descriptor update targeted the shared material set");
 }
 
 void GraphImagesMaterializeAndRetireWithTheirGeneration()

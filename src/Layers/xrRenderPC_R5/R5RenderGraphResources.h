@@ -44,6 +44,7 @@ struct R5RenderGraphImageDescriptorPlan
     std::string source;
     std::uint32_t binding = 0;
     R5SpirvDescriptorKind kind = R5SpirvDescriptorKind::SampledImage;
+    std::uint32_t descriptor_set = 2;
 
     bool operator==(const R5RenderGraphImageDescriptorPlan&) const = default;
 };

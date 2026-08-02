@@ -108,9 +108,23 @@ bool build_r5_render_graph_resource_plan(
         {
             R5RenderGraphImageResourcePlan* image =
                 image_resource(candidate, input.source);
+            if (!image && input.source.starts_with("builtin.") &&
+                input.type.starts_with("image2d<"))
+            {
+                if (input.type != "image2d<scene_color>")
+                {
+                    diagnostics = "Graph builtin image '" + input.source +
+                        "' uses unsupported type '" + input.type + "'";
+                    return false;
+                }
+                candidate.images.push_back({input.source, input.type,
+                    R5RenderGraphImageFormat::Rgba16Float,
+                    R5RenderGraphImageLifetime::External, 0});
+                image = &candidate.images.back();
+            }
             if (!image)
                 continue;
-            if (image->lifetime == R5RenderGraphImageLifetime::External)
+            if (image->format == R5RenderGraphImageFormat::ExternalPresent)
             {
                 diagnostics = "External present image '" + input.source +
                     "' cannot be consumed inside the graph";
@@ -124,15 +138,18 @@ bool build_r5_render_graph_resource_plan(
                     input.name + "' must use sampled_image or storage_image";
                 return false;
             }
+            const bool builtin = input.source.starts_with("builtin.");
+            const auto& descriptor_layout = builtin ?
+                layout.shared_sets[0] : physical->local_set;
             const auto binding = std::ranges::find_if(
-                physical->local_set.bindings, [&](const auto& value) {
+                descriptor_layout.bindings, [&](const auto& value) {
                     return value.semantic_source == input.source &&
-                        value.shader_resource_name == input.name;
+                        (builtin || value.shader_resource_name == input.name);
                 });
-            if (binding == physical->local_set.bindings.end())
+            if (binding == descriptor_layout.bindings.end())
             {
                 diagnostics = "Graph image input '" + node.id + "." +
-                    input.name + "' has no matching set-2 descriptor";
+                    input.name + "' has no matching Vulkan descriptor";
                 return false;
             }
             const R5SpirvDescriptorKind expected =
@@ -148,7 +165,8 @@ bool build_r5_render_graph_resource_plan(
             image->usage |= expected == R5SpirvDescriptorKind::SampledImage ?
                 R5RenderGraphImageSampled : R5RenderGraphImageStorage;
             candidate.image_descriptors.push_back(
-                {node.id, input.source, binding->binding, expected});
+                {builtin ? std::string{} : node.id, input.source,
+                    binding->binding, expected, builtin ? 0U : 2U});
         }
     }
 
@@ -156,9 +174,14 @@ bool build_r5_render_graph_resource_plan(
         &R5RenderGraphImageResourcePlan::source);
     std::ranges::sort(candidate.image_descriptors,
         [](const auto& left, const auto& right) {
-            return std::tie(left.node_id, left.binding, left.source) <
-                std::tie(right.node_id, right.binding, right.source);
+            return std::tie(left.descriptor_set, left.node_id, left.binding,
+                       left.source) <
+                std::tie(right.descriptor_set, right.node_id, right.binding,
+                       right.source);
         });
+    candidate.image_descriptors.erase(
+        std::ranges::unique(candidate.image_descriptors).begin(),
+        candidate.image_descriptors.end());
     plan = std::move(candidate);
     return true;
 }

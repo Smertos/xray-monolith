@@ -14,7 +14,8 @@ struct ResolvedImage
 };
 
 bool resolve_image(const R5RenderGraphVulkanLayoutGeneration& generation,
-    std::uint32_t frame_index, const R5RenderGraphExternalImage& present,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalImage> external_images,
     std::string_view source, ResolvedImage& resolved,
     std::string& diagnostics)
 {
@@ -37,25 +38,30 @@ bool resolve_image(const R5RenderGraphVulkanLayoutGeneration& generation,
         return true;
     }
 
-    const auto external = std::ranges::find(
+    const auto planned = std::ranges::find(
         generation.resource_plan.images, source,
         &R5RenderGraphImageResourcePlan::source);
-    if (external == generation.resource_plan.images.end() ||
-        external->lifetime != R5RenderGraphImageLifetime::External ||
-        external->format != R5RenderGraphImageFormat::ExternalPresent ||
-        present.image == VK_NULL_HANDLE || present.view == VK_NULL_HANDLE ||
-        present.format == VK_FORMAT_UNDEFINED)
+    const auto external = std::ranges::find(
+        external_images, source, &R5RenderGraphExternalImage::source);
+    if (planned == generation.resource_plan.images.end() ||
+        planned->lifetime != R5RenderGraphImageLifetime::External ||
+        external == external_images.end() ||
+        external->image == VK_NULL_HANDLE || external->view == VK_NULL_HANDLE ||
+        external->format == VK_FORMAT_UNDEFINED ||
+        (planned->format == R5RenderGraphImageFormat::Rgba16Float &&
+            external->format != VK_FORMAT_R16G16B16A16_SFLOAT))
     {
         diagnostics = "Graph image '" + std::string(source) +
             "' could not resolve to an owned or external image";
         return false;
     }
-    resolved = {present.image, present.view, present.format};
+    resolved = {external->image, external->view, external->format};
     return true;
 }
 
 bool resolve_barriers(const R5RenderGraphVulkanLayoutGeneration& generation,
-    std::uint32_t frame_index, const R5RenderGraphExternalImage& present,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalImage> external_images,
     std::span<const R5RenderGraphImageBarrierPlan> barriers,
     std::vector<R5RenderGraphFrameImageBarrier>& resolved,
     std::string& diagnostics)
@@ -63,7 +69,7 @@ bool resolve_barriers(const R5RenderGraphVulkanLayoutGeneration& generation,
     for (const R5RenderGraphImageBarrierPlan& barrier : barriers)
     {
         ResolvedImage image;
-        if (!resolve_image(generation, frame_index, present, barrier.source,
+        if (!resolve_image(generation, frame_index, external_images, barrier.source,
                 image, diagnostics))
         {
             return false;
@@ -93,7 +99,8 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
 
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
-    std::uint32_t frame_index, const R5RenderGraphExternalImage& present,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalImage> external_images,
     R5RenderGraphFrameExecution& execution, std::string& diagnostics)
 {
     diagnostics.clear();
@@ -141,7 +148,7 @@ bool resolve_r5_render_graph_frame_execution(
         node.descriptor_sets = {generation.frame_descriptors[frame_index],
             generation.material_descriptors,
             handles->frame_descriptors[frame_index]};
-        if (!resolve_barriers(generation, frame_index, present,
+        if (!resolve_barriers(generation, frame_index, external_images,
                 synchronization.image_barriers, node.image_barriers,
                 diagnostics))
         {
@@ -151,7 +158,7 @@ bool resolve_r5_render_graph_frame_execution(
             rendering.color_attachments)
         {
             ResolvedImage image;
-            if (!resolve_image(generation, frame_index, present,
+            if (!resolve_image(generation, frame_index, external_images,
                     attachment.source, image, diagnostics) ||
                 image.format != attachment.format)
             {
@@ -168,7 +175,7 @@ bool resolve_r5_render_graph_frame_execution(
         }
         candidate.nodes.push_back(std::move(node));
     }
-    if (!resolve_barriers(generation, frame_index, present,
+    if (!resolve_barriers(generation, frame_index, external_images,
             generation.synchronization_plan.final_image_barriers,
             candidate.final_image_barriers, diagnostics))
     {

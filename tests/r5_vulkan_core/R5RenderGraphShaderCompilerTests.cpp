@@ -476,7 +476,9 @@ bool production_bootstrap_assets_compile_and_lower()
     R5RenderGraphShaderCompiler compiler(
         FilesystemShaderVfs::read, &root);
     R5RenderGraphRuntime runtime(
-        FilesystemShaderVfs::read, &root, {}, &compiler);
+        FilesystemShaderVfs::read, &root,
+        {{"builtin.frame.scene_color", "image2d<scene_color>"}},
+        &compiler);
     std::string diagnostics;
     if (!expect(runtime.stage_reload(
             "r5/rendergraphs/bootstrap.json", diagnostics),
@@ -486,9 +488,9 @@ bool production_bootstrap_assets_compile_and_lower()
         return false;
     }
     const R5LoadedRenderGraph* pending = runtime.pending();
-    return expect(pending && pending->compiled.nodes.size() == 2U,
-               "the production bootstrap graph must contain two live nodes") &&
-        expect(pending->shader_artifacts.size() == 2U &&
+    return expect(pending && pending->compiled.nodes.size() == 1U,
+               "the production bootstrap graph must contain one live node") &&
+        expect(pending->shader_artifacts.size() == 1U &&
                 std::ranges::all_of(pending->shader_artifacts,
                     [](const auto& artifact) {
                         return artifact.stages.size() == 2U &&
@@ -499,23 +501,40 @@ bool production_bootstrap_assets_compile_and_lower()
                                 });
                     }),
             "production graphics SPIR-V must omit reflection-only extensions") &&
-        expect(pending->layout_plan && pending->layout_plan->nodes.size() == 2U,
-            "the production bootstrap graph must lower two Vulkan node layouts") &&
+        expect(pending->layout_plan && pending->layout_plan->nodes.size() == 1U,
+            "the production bootstrap graph must lower one Vulkan node layout") &&
         expect(pending->resource_plan &&
                 pending->resource_plan->images.size() == 2U &&
-                pending->resource_plan->image_descriptors.size() == 1U,
-            "the production bootstrap graph must lower its transient image and descriptor") &&
+                pending->resource_plan->image_descriptors.size() == 1U &&
+                pending->resource_plan->images[0].source ==
+                    "bootstrap_frame.frame" &&
+                pending->resource_plan->images[1].source ==
+                    "builtin.frame.scene_color" &&
+                pending->resource_plan->images[1].lifetime ==
+                    R5RenderGraphImageLifetime::External &&
+                pending->resource_plan->image_descriptors[0].source ==
+                    "builtin.frame.scene_color" &&
+                pending->resource_plan->image_descriptors[0].descriptor_set == 0U &&
+                pending->resource_plan->image_descriptors[0].node_id.empty(),
+            "the production bootstrap graph must lower its builtin image and descriptor") &&
         expect(pending->synchronization_plan &&
-                pending->synchronization_plan->nodes.size() == 2U &&
-                pending->synchronization_plan->nodes[0].image_barriers.size() == 1U &&
-                pending->synchronization_plan->nodes[1].image_barriers.size() == 2U &&
+                pending->synchronization_plan->nodes.size() == 1U &&
+                pending->synchronization_plan->nodes[0].image_barriers.size() == 2U &&
+                pending->synchronization_plan->nodes[0].image_barriers[0].source ==
+                    "bootstrap_frame.frame" &&
+                pending->synchronization_plan->nodes[0].image_barriers[1].source ==
+                    "builtin.frame.scene_color" &&
+                pending->synchronization_plan->nodes[0].image_barriers[1].old_layout ==
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+                pending->synchronization_plan->nodes[0].image_barriers[1].source_access_mask ==
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT &&
                 pending->synchronization_plan->final_image_barriers.size() == 1U,
             "the production bootstrap graph must lower complete image synchronization") &&
         expect(pending->rendering_plan &&
-                pending->rendering_plan->nodes.size() == 2U &&
+                pending->rendering_plan->nodes.size() == 1U &&
                 pending->rendering_plan->nodes[0].stages.size() == 2U &&
                 pending->rendering_plan->nodes[0].color_attachments.size() == 1U &&
-                pending->rendering_plan->nodes[1].color_attachments[0].format ==
+                pending->rendering_plan->nodes[0].color_attachments[0].format ==
                     R5RenderGraphImageFormat::ExternalPresent,
             "the production bootstrap graph must lower dynamic-rendering plans");
 }

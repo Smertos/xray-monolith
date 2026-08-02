@@ -355,6 +355,33 @@ bool R5RenderGraphVulkanLayoutOwner::write_active_unused(
     return write(active_, writes, true, diagnostics);
 }
 
+bool R5RenderGraphVulkanLayoutOwner::write_active_frame(
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
+    std::string& diagnostics)
+{
+    if (active_.descriptor_pool == VK_NULL_HANDLE ||
+        frame_index >= frame_submission_serials_.size())
+    {
+        diagnostics = "No active render-graph frame descriptor slot exists";
+        return false;
+    }
+    if (frame_submission_serials_[frame_index] != 0)
+    {
+        diagnostics = "Render-graph frame descriptors are still in flight";
+        return false;
+    }
+    if (std::ranges::any_of(writes, [frame_index](const auto& write) {
+            return write.descriptor_set == 1 ||
+                write.frame_index != frame_index;
+        }))
+    {
+        diagnostics = "Frame-local descriptor write targets a shared set or another frame slot";
+        return false;
+    }
+    return write(active_, writes, false, diagnostics);
+}
+
 const R5RenderGraphVulkanLayoutGeneration* R5RenderGraphVulkanLayoutOwner::active() const noexcept
 {
     return active_.shared_sets[0] == VK_NULL_HANDLE ? nullptr : &active_;
@@ -842,6 +869,14 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
             &R5RenderGraphVulkanImageResource::source);
         if (resource == generation.images.end())
         {
+            const auto planned = std::ranges::find(
+                generation.resource_plan.images, descriptor.source,
+                &R5RenderGraphImageResourcePlan::source);
+            if (planned != generation.resource_plan.images.end() &&
+                planned->lifetime == R5RenderGraphImageLifetime::External)
+            {
+                continue;
+            }
             diagnostics = "Graph image descriptor references missing image '" +
                 descriptor.source + "'";
             return false;
@@ -849,7 +884,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
         {
             R5RenderGraphVulkanDescriptorWrite write;
-            write.descriptor_set = 2;
+            write.descriptor_set = descriptor.descriptor_set;
             write.frame_index = frame;
             write.node_id = descriptor.node_id;
             write.binding = descriptor.binding;

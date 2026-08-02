@@ -10,6 +10,7 @@ namespace xray::render::r5
 {
 struct R5RenderGraphExternalImage
 {
+    std::string source;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
@@ -67,6 +68,7 @@ struct R5RenderGraphFrameExecution
 
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
-    std::uint32_t frame_index, const R5RenderGraphExternalImage& present,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalImage> external_images,
     R5RenderGraphFrameExecution& execution, std::string& diagnostics);
 } // namespace xray::render::r5

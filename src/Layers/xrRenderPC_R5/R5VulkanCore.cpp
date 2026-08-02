@@ -11818,17 +11818,67 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         frame_resources_.images(R5FrameResource::FinalSdr);
     const auto& present_views =
         frame_resources_.views(R5FrameResource::FinalSdr);
+    const auto& scene_images =
+        frame_resources_.images(R5FrameResource::SceneColor);
+    const auto& scene_views =
+        frame_resources_.views(R5FrameResource::SceneColor);
     if (!generation || image_index_ >= present_images.size() ||
-        image_index_ >= present_views.size())
+        image_index_ >= present_views.size() ||
+        image_index_ >= scene_images.size() ||
+        image_index_ >= scene_views.size())
     {
         return false;
     }
 
+    const auto present_plan = std::ranges::find_if(
+        generation->resource_plan.images, [](const auto& image) {
+            return image.format == R5RenderGraphImageFormat::ExternalPresent;
+        });
+    if (present_plan == generation->resource_plan.images.end())
+        return false;
+    const std::array external_images = {
+        R5RenderGraphExternalImage{present_plan->source,
+            present_images[image_index_], present_views[image_index_],
+            swapchain_format_},
+        R5RenderGraphExternalImage{"builtin.frame.scene_color",
+            scene_images[image_index_], scene_views[image_index_],
+            frame_resources_.format(R5FrameResource::SceneColor)},
+    };
+
+    std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
+    for (const R5RenderGraphImageDescriptorPlan& descriptor :
+        generation->resource_plan.image_descriptors)
+    {
+        const auto external = std::ranges::find(
+            external_images, descriptor.source,
+            &R5RenderGraphExternalImage::source);
+        if (external == external_images.end())
+            continue;
+        R5RenderGraphVulkanDescriptorWrite write;
+        write.descriptor_set = descriptor.descriptor_set;
+        write.frame_index = frame_index_;
+        write.node_id = descriptor.node_id;
+        write.binding = descriptor.binding;
+        write.kind = descriptor.kind;
+        write.image.imageView = external->view;
+        write.image.imageLayout =
+            descriptor.kind == R5SpirvDescriptorKind::StorageImage ?
+            VK_IMAGE_LAYOUT_GENERAL :
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        external_writes.push_back(std::move(write));
+    }
+
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
+    if (!render_graph_layouts_->write_active_frame(
+            frame_index_, external_writes, diagnostics))
+    {
+        emit(DiagnosticSeverity::Error, "record_render_graph descriptors",
+            VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+        return false;
+    }
     if (!resolve_r5_render_graph_frame_execution(*generation, frame_index_,
-            {present_images[image_index_], present_views[image_index_],
-                swapchain_format_},
+            external_images,
             execution, diagnostics))
     {
         emit(DiagnosticSeverity::Error, "record_render_graph",

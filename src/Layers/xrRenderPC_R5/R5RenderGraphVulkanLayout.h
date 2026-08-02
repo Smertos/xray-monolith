@@ -174,6 +174,9 @@ public:
         std::string& diagnostics);
     bool write_pending(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);
+    bool write_active_frame(std::uint32_t frame_index,
+        std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
+        std::string& diagnostics);
     bool write_active_unused(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);
 

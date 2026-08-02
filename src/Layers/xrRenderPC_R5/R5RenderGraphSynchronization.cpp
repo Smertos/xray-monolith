@@ -13,6 +13,7 @@ struct ImageState
     std::string source;
     R5RenderGraphImageLifetime lifetime =
         R5RenderGraphImageLifetime::Transient;
+    R5RenderGraphImageFormat format = R5RenderGraphImageFormat::Rgba16Float;
     bool produced = false;
     bool wrote = false;
     VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
@@ -204,6 +205,16 @@ bool build_r5_render_graph_synchronization_plan(
         ImageState state;
         state.source = image.source;
         state.lifetime = image.lifetime;
+        state.format = image.format;
+        if (image.lifetime == R5RenderGraphImageLifetime::External &&
+            image.format != R5RenderGraphImageFormat::ExternalPresent)
+        {
+            state.produced = true;
+            state.wrote = true;
+            state.stage_mask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+            state.access_mask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+            state.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
         states.push_back(std::move(state));
     }
     std::ranges::sort(states, {}, &ImageState::source);
@@ -262,6 +273,7 @@ bool build_r5_render_graph_synchronization_plan(
     for (const ImageState& state : states)
     {
         if (state.lifetime != R5RenderGraphImageLifetime::External ||
+            state.format != R5RenderGraphImageFormat::ExternalPresent ||
             !state.produced || state.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
         {
             continue;
