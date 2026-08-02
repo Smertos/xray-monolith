@@ -31,6 +31,10 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkBindImageMemory bind_image_memory = nullptr;
     PFN_vkCreateImageView create_image_view = nullptr;
     PFN_vkDestroyImageView destroy_image_view = nullptr;
+    PFN_vkCreateBuffer create_buffer = nullptr;
+    PFN_vkDestroyBuffer destroy_buffer = nullptr;
+    PFN_vkGetBufferMemoryRequirements get_buffer_memory_requirements = nullptr;
+    PFN_vkBindBufferMemory bind_buffer_memory = nullptr;
     PFN_vkCreateShaderModule create_shader_module = nullptr;
     PFN_vkDestroyShaderModule destroy_shader_module = nullptr;
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
@@ -97,6 +101,15 @@ struct R5RenderGraphVulkanImageResource
     std::vector<VkImageView> views;
 };
 
+struct R5RenderGraphVulkanBufferResource
+{
+    std::string source;
+    VkDeviceSize size = 0;
+    VkBufferUsageFlags usage = 0;
+    std::vector<VkBuffer> buffers;
+    std::vector<VkDeviceMemory> memories;
+};
+
 struct R5RenderGraphVulkanLayoutGeneration
 {
     std::uint64_t generation = 0;
@@ -113,6 +126,7 @@ struct R5RenderGraphVulkanLayoutGeneration
     std::vector<R5RenderGraphVulkanWrittenDescriptor> written_descriptors;
     std::vector<R5RenderGraphVulkanBindlessTable> bindless_tables;
     std::vector<R5RenderGraphVulkanImageResource> images;
+    std::vector<R5RenderGraphVulkanBufferResource> buffers;
 };
 
 struct R5RenderGraphBindlessSlot
@@ -197,6 +211,8 @@ private:
         R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
     bool materialize_images(R5RenderGraphVulkanLayoutGeneration& generation,
         VkExtent2D extent, std::string& diagnostics);
+    bool materialize_buffers(R5RenderGraphVulkanLayoutGeneration& generation,
+        std::string& diagnostics);
     bool materialize_graphics_pipelines(
         R5RenderGraphVulkanLayoutGeneration& generation,
         std::string& diagnostics);

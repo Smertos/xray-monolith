@@ -36,6 +36,8 @@ struct UpdateCall
     VkDescriptorType type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
     VkImageView image_view = VK_NULL_HANDLE;
     VkImageLayout image_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize buffer_range = 0;
 };
 
 struct ImageCall
@@ -43,6 +45,12 @@ struct ImageCall
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent3D extent = {};
     VkImageUsageFlags usage = 0;
+};
+
+struct BufferCall
+{
+    VkDeviceSize size = 0;
+    VkBufferUsageFlags usage = 0;
 };
 
 struct ShaderModuleCall
@@ -73,12 +81,14 @@ struct FakeVulkan
     std::vector<std::vector<UpdateCall>> update_calls;
     std::vector<std::uint32_t> pipeline_set_counts;
     std::vector<ImageCall> image_calls;
+    std::vector<BufferCall> buffer_calls;
     std::vector<ShaderModuleCall> shader_module_calls;
     std::vector<GraphicsPipelineCall> graphics_pipeline_calls;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
     std::vector<VkDescriptorPool> destroyed_pools;
     std::vector<VkImage> destroyed_images;
+    std::vector<VkBuffer> destroyed_buffers;
     std::vector<VkDeviceMemory> freed_memories;
     std::vector<VkImageView> destroyed_views;
     std::vector<VkShaderModule> destroyed_shader_modules;
@@ -181,6 +191,11 @@ VKAPI_ATTR void VKAPI_CALL UpdateDescriptorSets(VkDevice, std::uint32_t write_co
             update.image_view = writes[index].pImageInfo->imageView;
             update.image_layout = writes[index].pImageInfo->imageLayout;
         }
+        if (writes[index].pBufferInfo)
+        {
+            update.buffer = writes[index].pBufferInfo->buffer;
+            update.buffer_range = writes[index].pBufferInfo->range;
+        }
         call.push_back(update);
     }
     Fake.update_calls.push_back(std::move(call));
@@ -241,6 +256,34 @@ VKAPI_ATTR void VKAPI_CALL DestroyImageView(
     VkDevice, VkImageView view, const VkAllocationCallbacks*)
 {
     Fake.destroyed_views.push_back(view);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateBuffer(VkDevice,
+    const VkBufferCreateInfo* info, const VkAllocationCallbacks*,
+    VkBuffer* result)
+{
+    Fake.buffer_calls.push_back({info->size, info->usage});
+    *result = MakeHandle<VkBuffer>();
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyBuffer(
+    VkDevice, VkBuffer buffer, const VkAllocationCallbacks*)
+{
+    Fake.destroyed_buffers.push_back(buffer);
+}
+
+VKAPI_ATTR void VKAPI_CALL GetBufferMemoryRequirements(
+    VkDevice, VkBuffer, VkMemoryRequirements* requirements)
+{
+    *requirements = {.size = 2 * 1024 * 1024,
+        .alignment = 256, .memoryTypeBits = 1};
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL BindBufferMemory(
+    VkDevice, VkBuffer, VkDeviceMemory, VkDeviceSize)
+{
+    return VK_SUCCESS;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice,
@@ -366,6 +409,33 @@ R5RenderGraphResourcePlan ImagePlan()
     return plan;
 }
 
+R5RenderGraphLayoutPlan StorageBufferLayoutPlan()
+{
+    R5RenderGraphLayoutPlan plan = Plan();
+    R5RenderGraphDescriptorBindingLayout draws;
+    draws.semantic_source = "graph.cull.visible";
+    draws.shader_resource_name = "visible";
+    draws.binding = 4;
+    draws.kind = R5SpirvDescriptorKind::StorageBuffer;
+    draws.descriptor_count = 1;
+    draws.stages = r5_shader_stage_bit(R5ShaderStage::Compute);
+    plan.nodes[0].local_set.bindings.push_back(std::move(draws));
+    return plan;
+}
+
+R5RenderGraphResourcePlan StorageBufferResourcePlan()
+{
+    R5RenderGraphResourcePlan plan;
+    plan.buffers.push_back({"graph.cull.visible",
+        "storage_buffer<R5DrawRecord>",
+        R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect,
+        32, 65'536});
+    plan.buffer_descriptors.push_back({"gbuffer_opaque",
+        "graph.cull.visible", 4, R5SpirvDescriptorKind::StorageBuffer});
+    return plan;
+}
+
 R5RenderGraphSynchronizationPlan SynchronizationPlan()
 {
     R5RenderGraphSynchronizationPlan plan;
@@ -419,6 +489,10 @@ R5RenderGraphVulkanLayoutOwner Owner()
         .bind_image_memory = BindImageMemory,
         .create_image_view = CreateImageView,
         .destroy_image_view = DestroyImageView,
+        .create_buffer = CreateBuffer,
+        .destroy_buffer = DestroyBuffer,
+        .get_buffer_memory_requirements = GetBufferMemoryRequirements,
+        .bind_buffer_memory = BindBufferMemory,
         .create_shader_module = CreateShaderModule,
         .destroy_shader_module = DestroyShaderModule,
         .create_graphics_pipelines = CreateGraphicsPipelines,
@@ -567,6 +641,38 @@ void DescriptorWritesValidateBeforeCommit()
     writes[0].descriptor_set = 1;
     Require(!owner.write_active_frame(0, writes, diagnostics),
         "frame-local descriptor update targeted the shared material set");
+}
+
+void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(StorageBufferLayoutPlan(),
+                StorageBufferResourcePlan(), {}, diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+    Require(pending && pending->buffers.size() == 1 &&
+            pending->buffers[0].buffers.size() == 2 &&
+            pending->buffers[0].size == 32U * 65'536U,
+        "transient gameplay buffer was not materialized per frame in flight");
+    Require(Fake.buffer_calls.size() == 2 &&
+            Fake.buffer_calls[0].size == 32U * 65'536U &&
+            (Fake.buffer_calls[0].usage &
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0 &&
+            (Fake.buffer_calls[0].usage &
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT) != 0,
+        "gameplay buffer lost its capacity or storage/indirect usage");
+    Require(Fake.update_calls.size() == 1 &&
+            Fake.update_calls[0].size() == 2 &&
+            Fake.update_calls[0][0].destination ==
+                pending->nodes[0].frame_descriptors[0] &&
+            Fake.update_calls[0][1].destination ==
+                pending->nodes[0].frame_descriptors[1] &&
+            Fake.update_calls[0][0].buffer ==
+                pending->buffers[0].buffers[0] &&
+            Fake.update_calls[0][1].buffer ==
+                pending->buffers[0].buffers[1],
+        "gameplay buffer descriptors did not target matching frame slots");
 }
 
 void GraphImagesMaterializeAndRetireWithTheirGeneration()
@@ -898,6 +1004,7 @@ int main()
 {
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
+    GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
     ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely();
     FailedGraphImageStagePreservesPreviousCandidate();

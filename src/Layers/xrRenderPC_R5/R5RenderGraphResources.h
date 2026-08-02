@@ -48,6 +48,7 @@ struct R5RenderGraphBufferResourcePlan
         R5RenderGraphBufferLifetime::Transient;
     std::uint32_t usage = 0;
     std::uint32_t element_size = 0;
+    std::uint32_t element_capacity = 0;
 
     bool operator==(const R5RenderGraphBufferResourcePlan&) const = default;
 };

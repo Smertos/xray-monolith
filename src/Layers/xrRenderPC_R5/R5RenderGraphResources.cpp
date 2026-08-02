@@ -1,5 +1,7 @@
 #include "R5RenderGraphResources.h"
 
+#include "R5GameplayScene.h"
+
 #include <algorithm>
 #include <ranges>
 #include <string_view>
@@ -104,6 +106,7 @@ bool build_r5_render_graph_resource_plan(
                 buffer.source = node.id + "." + output.name;
                 buffer.type = output.type;
                 buffer.element_size = graph_buffer_element_size(output.type);
+                buffer.element_capacity = R5GameplayMaxDraws;
                 if (output.lifetime != "transient" ||
                     buffer.element_size == 0 || !output.binding ||
                     output.binding->resource_class != "storage_buffer")
@@ -192,7 +195,7 @@ bool build_r5_render_graph_resource_plan(
                 {
                     candidate.buffers.push_back({input.source, input.type,
                         R5RenderGraphBufferLifetime::External,
-                        R5RenderGraphBufferStorage, 0});
+                        R5RenderGraphBufferStorage, 0, 0});
                     buffer = &candidate.buffers.back();
                 }
                 if (!buffer || !input.binding ||

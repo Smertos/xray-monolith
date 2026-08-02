@@ -9,6 +9,7 @@
 namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
+inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
 
 enum class R5GameplayShaderFamily : std::uint32_t
 {

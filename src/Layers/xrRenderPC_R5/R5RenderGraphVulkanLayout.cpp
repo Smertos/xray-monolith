@@ -854,6 +854,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         allocated_set += frames_in_flight_;
     }
     return materialize_images(generation, extent, diagnostics) &&
+        materialize_buffers(generation, diagnostics) &&
         materialize_graphics_pipelines(generation, diagnostics);
 }
 
@@ -1035,6 +1036,143 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 descriptor.kind == R5SpirvDescriptorKind::StorageImage ?
                 VK_IMAGE_LAYOUT_GENERAL :
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            writes.push_back(std::move(write));
+        }
+    }
+    return write(generation, writes, false, diagnostics);
+}
+
+bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
+    R5RenderGraphVulkanLayoutGeneration& generation,
+    std::string& diagnostics)
+{
+    const bool owns_buffers = std::ranges::any_of(
+        generation.resource_plan.buffers, [](const auto& buffer) {
+            return buffer.lifetime == R5RenderGraphBufferLifetime::Transient;
+        });
+    if (!owns_buffers)
+        return true;
+    if (!api_.create_buffer || !api_.destroy_buffer ||
+        !api_.get_buffer_memory_requirements || !api_.allocate_memory ||
+        !api_.free_memory || !api_.bind_buffer_memory)
+    {
+        diagnostics = "Graph buffer materialization is missing its Vulkan call table";
+        return false;
+    }
+
+    const auto memory_type = [&](std::uint32_t bits,
+                                 std::uint32_t& index) noexcept {
+        for (std::uint32_t candidate = 0;
+             candidate < memory_properties_.memoryTypeCount; ++candidate)
+        {
+            if ((bits & (1U << candidate)) != 0 &&
+                (memory_properties_.memoryTypes[candidate].propertyFlags &
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0)
+            {
+                index = candidate;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (const R5RenderGraphBufferResourcePlan& planned :
+        generation.resource_plan.buffers)
+    {
+        if (planned.lifetime == R5RenderGraphBufferLifetime::External)
+            continue;
+        if (planned.element_size == 0 || planned.element_capacity == 0 ||
+            planned.element_capacity >
+                std::numeric_limits<VkDeviceSize>::max() / planned.element_size)
+        {
+            diagnostics = "Graph buffer '" + planned.source +
+                "' has an invalid element capacity";
+            return false;
+        }
+        R5RenderGraphVulkanBufferResource resource;
+        resource.source = planned.source;
+        resource.size = static_cast<VkDeviceSize>(planned.element_size) *
+            planned.element_capacity;
+        if ((planned.usage & R5RenderGraphBufferStorage) != 0)
+            resource.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if ((planned.usage & R5RenderGraphBufferIndirect) != 0)
+            resource.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        if (resource.usage == 0)
+        {
+            diagnostics = "Graph buffer '" + planned.source +
+                "' has no Vulkan usage";
+            return false;
+        }
+        resource.buffers.resize(frames_in_flight_, VK_NULL_HANDLE);
+        resource.memories.resize(frames_in_flight_, VK_NULL_HANDLE);
+        generation.buffers.push_back(std::move(resource));
+        R5RenderGraphVulkanBufferResource& created = generation.buffers.back();
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        {
+            const VkBufferCreateInfo buffer_info = {
+                .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                .size = created.size,
+                .usage = created.usage,
+                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            };
+            VkResult result = api_.create_buffer(
+                device_, &buffer_info, nullptr, &created.buffers[frame]);
+            if (result != VK_SUCCESS)
+            {
+                diagnostics = "vkCreateBuffer failed for graph buffer '" +
+                    planned.source + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+            VkMemoryRequirements requirements = {};
+            api_.get_buffer_memory_requirements(
+                device_, created.buffers[frame], &requirements);
+            std::uint32_t type_index = 0;
+            if (!memory_type(requirements.memoryTypeBits, type_index))
+            {
+                diagnostics = "Graph buffer '" + planned.source +
+                    "' has no device-local memory type";
+                return false;
+            }
+            const VkMemoryAllocateInfo allocate_info = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                .allocationSize = requirements.size,
+                .memoryTypeIndex = type_index,
+            };
+            result = api_.allocate_memory(device_, &allocate_info, nullptr,
+                &created.memories[frame]);
+            if (result == VK_SUCCESS)
+            {
+                result = api_.bind_buffer_memory(device_,
+                    created.buffers[frame], created.memories[frame], 0);
+            }
+            if (result != VK_SUCCESS)
+            {
+                diagnostics = "Graph buffer memory setup failed for '" +
+                    planned.source + "' with VkResult " +
+                    std::to_string(static_cast<int>(result));
+                return false;
+            }
+        }
+    }
+
+    std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
+    for (const R5RenderGraphBufferDescriptorPlan& descriptor :
+        generation.resource_plan.buffer_descriptors)
+    {
+        const auto resource = std::ranges::find(generation.buffers,
+            descriptor.source, &R5RenderGraphVulkanBufferResource::source);
+        if (resource == generation.buffers.end())
+            continue;
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        {
+            R5RenderGraphVulkanDescriptorWrite write;
+            write.descriptor_set = descriptor.descriptor_set;
+            write.frame_index = frame;
+            write.node_id = descriptor.node_id;
+            write.binding = descriptor.binding;
+            write.kind = descriptor.kind;
+            write.buffer = {resource->buffers[frame], 0, resource->size};
             writes.push_back(std::move(write));
         }
     }
@@ -1422,6 +1560,19 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
                 api_.destroy_image(device_, handle, nullptr);
         }
         for (VkDeviceMemory memory : image.memories)
+        {
+            if (memory != VK_NULL_HANDLE)
+                api_.free_memory(device_, memory, nullptr);
+        }
+    }
+    for (auto& buffer : generation.buffers)
+    {
+        for (VkBuffer handle : buffer.buffers)
+        {
+            if (handle != VK_NULL_HANDLE)
+                api_.destroy_buffer(device_, handle, nullptr);
+        }
+        for (VkDeviceMemory memory : buffer.memories)
         {
             if (memory != VK_NULL_HANDLE)
                 api_.free_memory(device_, memory, nullptr);
