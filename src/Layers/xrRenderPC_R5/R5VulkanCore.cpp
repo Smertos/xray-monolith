@@ -77,6 +77,9 @@ constexpr VkDeviceSize R4StaticGlobalsSize = 496;
 constexpr VkDeviceSize R4ScreenResolutionOffset = 384;
 constexpr std::uint32_t LuminancePassCount = 3;
 constexpr VkDeviceSize LuminanceGlobalsSize = 176;
+constexpr std::uint32_t FrameProfileMaxNodes = 128;
+constexpr std::uint32_t FrameProfileQueryCount = FrameProfileMaxNodes * 2;
+constexpr std::uint64_t FrameProfileReportInterval = 60;
 std::atomic<std::uint64_t> NextResourceOwner = 1;
 
 bool force_validation_layer_environment() noexcept
@@ -3451,6 +3454,137 @@ bool VulkanCore::create_spot_shadow_resources()
     return true;
 }
 
+void VulkanCore::set_frame_profile_cpu(
+    FrameProfileStage stage, double milliseconds) noexcept
+{
+    FrameProfileSample& sample = frame_profiles_[frame_index_];
+    const std::size_t index = static_cast<std::size_t>(stage);
+    sample.cpu_ms[index] += milliseconds;
+    sample.cpu_present[index] = true;
+}
+
+void VulkanCore::report_frame_profile() noexcept
+{
+    static constexpr std::array<const char*,
+        static_cast<std::size_t>(FrameProfileStage::Count)> StageNames = {
+        "frame_fence_wait", "acquire_image", "present_fence_wait",
+        "image_fence_wait", "command_buffer_begin", "scene_publish",
+        "scene_upload", "scene_scan", "scene_cache_build",
+        "scene_buffer_prepare", "scene_buffer_copy", "scene_descriptors",
+        "graph_setup", "graph_record",
+        "command_buffer_end", "queue_submit", "queue_present"};
+    emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
+        "Completed-frame timings over %llu frames (CPU avg/max ms; GPU node avg/max ms)",
+        static_cast<unsigned long long>(frame_profile_samples_));
+    for (std::size_t index = 0; index < frame_profile_cpu_.size(); ++index)
+    {
+        const FrameProfileMetric& metric = frame_profile_cpu_[index];
+        if (metric.samples == 0)
+            continue;
+        emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
+            "setup %-20s cpu %.3f / %.3f ms (%llu samples)",
+            StageNames[index], metric.total_ms / metric.samples,
+            metric.maximum_ms,
+            static_cast<unsigned long long>(metric.samples));
+    }
+    for (const FrameProfileNodeMetric& node : frame_profile_nodes_)
+    {
+        const double cpu_average = node.cpu.samples == 0 ? 0.0 :
+            node.cpu.total_ms / node.cpu.samples;
+        if (node.gpu.samples != 0)
+        {
+            emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
+                "node  %-20s cpu %.3f / %.3f ms; gpu %.3f / %.3f ms (%llu samples)",
+                node.name.c_str(), cpu_average, node.cpu.maximum_ms,
+                node.gpu.total_ms / node.gpu.samples, node.gpu.maximum_ms,
+                static_cast<unsigned long long>(node.gpu.samples));
+        }
+        else
+        {
+            emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
+                "node  %-20s cpu %.3f / %.3f ms; gpu unavailable (%llu samples)",
+                node.name.c_str(), cpu_average, node.cpu.maximum_ms,
+                static_cast<unsigned long long>(node.cpu.samples));
+        }
+    }
+    frame_profile_cpu_ = {};
+    frame_profile_nodes_.clear();
+    frame_profile_samples_ = 0;
+}
+
+void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
+{
+    FrameProfileSample& sample = frame_profiles_[frame_index];
+    if (!sample.submitted)
+        return;
+    try
+    {
+        std::vector<std::uint64_t> timestamps(sample.query_count);
+        bool gpu_results_available = sample.query_count == 0;
+        if (sample.query_count != 0 && sample.query_pool != VK_NULL_HANDLE)
+        {
+            const VkResult result = vkGetQueryPoolResults(device_,
+                sample.query_pool, 0, sample.query_count,
+                timestamps.size() * sizeof(std::uint64_t), timestamps.data(),
+                sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT);
+            gpu_results_available = result == VK_SUCCESS;
+            if (result != VK_SUCCESS)
+            {
+                emit(DiagnosticSeverity::Warning, "XRAY_R5_FRAME_PROFILE",
+                    result, "GPU timestamp results were unavailable; continuing with CPU timings");
+            }
+        }
+        for (std::size_t index = 0; index < sample.cpu_ms.size(); ++index)
+        {
+            if (!sample.cpu_present[index])
+                continue;
+            FrameProfileMetric& metric = frame_profile_cpu_[index];
+            metric.total_ms += sample.cpu_ms[index];
+            metric.maximum_ms = std::max(metric.maximum_ms, sample.cpu_ms[index]);
+            ++metric.samples;
+        }
+        for (const FrameProfileNodeSample& node_sample : sample.nodes)
+        {
+            auto metric = std::ranges::find(frame_profile_nodes_,
+                node_sample.name, &FrameProfileNodeMetric::name);
+            if (metric == frame_profile_nodes_.end())
+            {
+                frame_profile_nodes_.push_back({.name = node_sample.name});
+                metric = std::prev(frame_profile_nodes_.end());
+            }
+            metric->cpu.total_ms += node_sample.cpu_ms;
+            metric->cpu.maximum_ms =
+                std::max(metric->cpu.maximum_ms, node_sample.cpu_ms);
+            ++metric->cpu.samples;
+            if (gpu_results_available && sample.query_count >= 2 &&
+                node_sample.query_index <= sample.query_count - 2)
+            {
+                const std::uint64_t begin = timestamps[node_sample.query_index];
+                const std::uint64_t end = timestamps[node_sample.query_index + 1];
+                const double gpu_ms = static_cast<double>(end - begin) *
+                    physical_device_properties_.limits.timestampPeriod / 1'000'000.0;
+                metric->gpu.total_ms += gpu_ms;
+                metric->gpu.maximum_ms = std::max(metric->gpu.maximum_ms, gpu_ms);
+                ++metric->gpu.samples;
+            }
+        }
+        ++frame_profile_samples_;
+        if (frame_profile_samples_ >= FrameProfileReportInterval)
+            report_frame_profile();
+    }
+    catch (...)
+    {
+        emit(DiagnosticSeverity::Warning, "XRAY_R5_FRAME_PROFILE",
+            VK_ERROR_OUT_OF_HOST_MEMORY,
+            "Frame timing aggregation failed; the renderer will continue");
+    }
+    sample.cpu_ms = {};
+    sample.cpu_present = {};
+    sample.nodes.clear();
+    sample.query_count = 0;
+    sample.submitted = false;
+}
+
 bool VulkanCore::create_sync_objects()
 {
   const VkSemaphoreCreateInfo semaphore_info = {
@@ -3468,6 +3602,41 @@ bool VulkanCore::create_sync_objects()
                "vkCreateFence")) {
       return false;
     }
+    }
+
+    std::uint32_t queue_family_count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(
+        physical_device_, &queue_family_count, nullptr);
+    std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+    vkGetPhysicalDeviceQueueFamilyProperties(
+        physical_device_, &queue_family_count, queue_families.data());
+    frame_profile_gpu_enabled_ = graphics_family_ < queue_families.size() &&
+        queue_families[graphics_family_].timestampValidBits != 0 &&
+        physical_device_properties_.limits.timestampPeriod > 0.0f;
+    if (frame_profile_gpu_enabled_)
+    {
+        const VkQueryPoolCreateInfo query_info = {
+            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_TIMESTAMP,
+            .queryCount = FrameProfileQueryCount,
+        };
+        for (FrameProfileSample& profile : frame_profiles_)
+        {
+            const VkResult result = vkCreateQueryPool(
+                device_, &query_info, nullptr, &profile.query_pool);
+            if (result == VK_SUCCESS)
+                continue;
+            for (FrameProfileSample& created : frame_profiles_)
+            {
+                if (created.query_pool != VK_NULL_HANDLE)
+                    vkDestroyQueryPool(device_, created.query_pool, nullptr);
+                created.query_pool = VK_NULL_HANDLE;
+            }
+            frame_profile_gpu_enabled_ = false;
+            emit(DiagnosticSeverity::Warning, "XRAY_R5_FRAME_PROFILE", result,
+                "GPU timestamp query creation failed; continuing with CPU timings");
+            break;
+        }
     }
     return true;
 }
@@ -3600,6 +3769,8 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
     mesh.vertex_count = 0;
     mesh.index_count = 0;
     mesh.index_bytes.clear();
+    mesh.canonical_vertices.clear();
+    mesh.canonical_indices.clear();
     mesh.occupied = false;
 }
 
@@ -7590,9 +7761,14 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     }
 
     FrameSync& frame = frames_[frame_index_];
+    auto profile_begin = std::chrono::steady_clock::now();
     if (!check(vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE,
             std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences(frame)"))
         return Status::Fatal;
+    const double frame_fence_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - profile_begin).count();
+    collect_frame_profile(frame_index_);
+    set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
     if (render_graph_layouts_)
     {
         std::string diagnostics;
@@ -7608,8 +7784,12 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     tree_constant_counts_[frame_index_] = 0;
     light_constant_counts_[frame_index_] = 0;
 
+    profile_begin = std::chrono::steady_clock::now();
     const VkResult acquire = vkAcquireNextImageKHR(device_, swapchain_,
         std::numeric_limits<std::uint64_t>::max(), frame.image_available, VK_NULL_HANDLE, &image_index_);
+    set_frame_profile_cpu(FrameProfileStage::AcquireImage,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     const detail::ResultClass acquire_class = detail::classify_acquire_result(acquire);
     if (acquire_class == detail::ResultClass::Fatal)
     {
@@ -7631,6 +7811,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     }
 
     VkFence& present_fence = present_fences_[image_index_];
+    profile_begin = std::chrono::steady_clock::now();
     if (present_fence_pending_[image_index_])
     {
         if (!check(vkWaitForFences(device_, 1, &present_fence, VK_TRUE,
@@ -7640,15 +7821,23 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
             return Status::Fatal;
         present_fence_pending_[image_index_] = false;
     }
+    set_frame_profile_cpu(FrameProfileStage::PresentFenceWait,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
 
     const VkFence image_fence = image_in_flight_[image_index_];
+    profile_begin = std::chrono::steady_clock::now();
     if (image_fence != VK_NULL_HANDLE && image_fence != frame.in_flight)
     {
         if (!check(vkWaitForFences(device_, 1, &image_fence, VK_TRUE,
                 std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences(image)"))
             return Status::Fatal;
     }
+    set_frame_profile_cpu(FrameProfileStage::ImageFenceWait,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
 
+    profile_begin = std::chrono::steady_clock::now();
     const VkCommandBuffer command = command_buffers_[image_index_];
     if (!check(vkResetCommandBuffer(command, 0), "vkResetCommandBuffer"))
         return Status::Fatal;
@@ -7659,6 +7848,9 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     };
     if (!check(vkBeginCommandBuffer(command, &begin_info), "vkBeginCommandBuffer"))
         return Status::Fatal;
+    set_frame_profile_cpu(FrameProfileStage::CommandBufferBegin,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
 
     if (validation_failed_.load(std::memory_order_relaxed))
         return fail("begin_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
@@ -7730,9 +7922,46 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.index_format = mesh.index_format;
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
-        resource.vertex_bytes.assign(mesh.vertex_bytes.data,
-            mesh.vertex_bytes.data + mesh.vertex_bytes.size);
         resource.index_bytes.assign(mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
+        resource.canonical_vertices.resize(
+            resource.vertex_count * sizeof(R5CanonicalVertex));
+        bool canonical_vertices_valid = true;
+        for (std::uint32_t vertex = 0; vertex != resource.vertex_count;
+             ++vertex)
+        {
+            R5CanonicalVertex canonical;
+            const std::byte* source = mesh.vertex_bytes.data +
+                static_cast<std::size_t>(vertex) * resource.vertex_stride;
+            if (!canonicalize_r5_gameplay_vertex(
+                    mesh.vertex_layout, source, canonical))
+            {
+                canonical_vertices_valid = false;
+                break;
+            }
+            std::memcpy(resource.canonical_vertices.data() +
+                    static_cast<std::size_t>(vertex) * sizeof(canonical),
+                &canonical, sizeof(canonical));
+        }
+        if (!canonical_vertices_valid)
+            resource.canonical_vertices.clear();
+        resource.canonical_indices.reserve(resource.index_count);
+        const std::uint32_t source_index_size =
+            index_format_size(resource.index_format);
+        for (std::uint32_t index = 0; index != resource.index_count; ++index)
+        {
+            const std::byte* source = resource.index_bytes.data() +
+                static_cast<std::size_t>(index) * source_index_size;
+            std::uint32_t value = 0;
+            if (resource.index_format == IndexFormat::Uint16)
+            {
+                std::uint16_t narrow = 0;
+                std::memcpy(&narrow, source, sizeof(narrow));
+                value = narrow;
+            }
+            else
+                std::memcpy(&value, source, sizeof(value));
+            resource.canonical_indices.push_back(value);
+        }
 
         const VkDeviceSize vertex_bytes = static_cast<VkDeviceSize>(mesh.vertex_bytes.size);
         const VkDeviceSize index_bytes = static_cast<VkDeviceSize>(mesh.index_bytes.size);
@@ -8262,20 +8491,22 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
     const auto upload_begin = std::chrono::steady_clock::now();
+    auto profile_begin = upload_begin;
     std::vector<std::uint32_t> geometry_generations;
-    if (gameplay_static_cache_.valid && gameplay_static_cache_.geometry_generations.size() == meshes_.size())
+    if (gameplay_static_cache_.valid)
     {
         geometry_generations = gameplay_static_cache_.geometry_generations;
-        bool stale = false;
+        geometry_generations.resize(meshes_.size(), 0);
         for (std::size_t slot = 0; slot != geometry_generations.size(); ++slot)
         {
             const std::uint32_t generation = geometry_generations[slot];
-            stale = generation != 0 && (!meshes_[slot].occupied || meshes_[slot].generation != generation);
-            if (stale)
-                break;
+            if (generation != 0 &&
+                (!meshes_[slot].occupied ||
+                    meshes_[slot].generation != generation))
+            {
+                geometry_generations[slot] = 0;
+            }
         }
-        if (stale)
-            std::ranges::fill(geometry_generations, 0);
     }
     else
         geometry_generations.assign(meshes_.size(), 0);
@@ -8296,21 +8527,20 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     }
 
     std::vector<std::uint32_t> material_generations;
-    if (gameplay_static_cache_.valid &&
-        gameplay_static_cache_.material_generations.size() == sampled_opaque_materials_.size())
+    if (gameplay_static_cache_.valid)
     {
         material_generations = gameplay_static_cache_.material_generations;
-        bool stale = false;
+        material_generations.resize(sampled_opaque_materials_.size(), 0);
         for (std::size_t slot = 0; slot != material_generations.size(); ++slot)
         {
             const std::uint32_t generation = material_generations[slot];
-            stale = generation != 0 && (!sampled_opaque_materials_[slot].occupied ||
-                                        sampled_opaque_materials_[slot].generation != generation);
-            if (stale)
-                break;
+            if (generation != 0 &&
+                (!sampled_opaque_materials_[slot].occupied ||
+                    sampled_opaque_materials_[slot].generation != generation))
+            {
+                material_generations[slot] = 0;
+            }
         }
-        if (stale)
-            std::ranges::fill(material_generations, 0);
     }
     else
         material_generations.assign(sampled_opaque_materials_.size(), 0);
@@ -8332,96 +8562,115 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                                       gameplay_static_cache_.descriptor_generation == descriptor_generation &&
                                       gameplay_static_cache_.geometry_generations == geometry_generations &&
                                       gameplay_static_cache_.material_generations == material_generations;
+    set_frame_profile_cpu(FrameProfileStage::SceneScan,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
 
+    profile_begin = std::chrono::steady_clock::now();
     if (!static_cache_matches)
     {
-        GameplayStaticCache candidate;
-        candidate.geometry_generations = std::move(geometry_generations);
-        candidate.material_generations = std::move(material_generations);
-        candidate.descriptor_generation = descriptor_generation;
-        candidate.revision = gameplay_static_cache_.revision + 1;
-        if (candidate.revision == 0)
-            candidate.revision = 1;
+        GameplayStaticCache& candidate = gameplay_static_cache_;
+        candidate.valid = false;
         candidate.geometries.resize(meshes_.size());
-        std::size_t total_vertex_bytes = 0;
-        std::size_t total_indices = 0;
+        candidate.geometry_generations.resize(meshes_.size(), 0);
+        std::size_t added_vertex_bytes = 0;
+        std::size_t added_indices = 0;
         for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
         {
-            if (candidate.geometry_generations[slot] == 0)
+            if (geometry_generations[slot] == 0 ||
+                candidate.geometry_generations[slot] ==
+                    geometry_generations[slot])
                 continue;
             const MeshResource& mesh = meshes_[slot];
-            if (mesh.vertex_stride == 0 ||
-                mesh.vertex_bytes.size() != static_cast<std::size_t>(mesh.vertex_stride) * mesh.vertex_count)
+            if (mesh.canonical_vertices.size() !=
+                    static_cast<std::size_t>(mesh.vertex_count) *
+                        sizeof(R5CanonicalVertex) ||
+                mesh.canonical_indices.size() != mesh.index_count)
             {
-                diagnostics = "Gameplay mesh slot has no retained CPU geometry";
+                diagnostics =
+                    "Gameplay mesh slot has no cached canonical geometry";
                 return false;
             }
-            const std::size_t vertex_bytes = static_cast<std::size_t>(mesh.vertex_count) * sizeof(R5CanonicalVertex);
-            if (vertex_bytes > std::numeric_limits<std::size_t>::max() - total_vertex_bytes ||
-                mesh.index_count > std::numeric_limits<std::size_t>::max() - total_indices)
+            const std::size_t vertex_bytes = mesh.canonical_vertices.size();
+            if (vertex_bytes > std::numeric_limits<std::size_t>::max() -
+                    added_vertex_bytes ||
+                mesh.index_count > std::numeric_limits<std::size_t>::max() -
+                    added_indices)
             {
                 diagnostics = "Gameplay canonical mega-buffer size overflow";
                 return false;
             }
-            total_vertex_bytes += vertex_bytes;
-            total_indices += mesh.index_count;
+            added_vertex_bytes += vertex_bytes;
+            added_indices += mesh.index_count;
         }
-        if (total_vertex_bytes > std::numeric_limits<std::uint32_t>::max() ||
-            total_indices > std::numeric_limits<std::uint32_t>::max() / sizeof(std::uint32_t))
+        if (added_vertex_bytes > std::numeric_limits<std::size_t>::max() -
+                candidate.vertices.size() ||
+            added_indices > std::numeric_limits<std::size_t>::max() -
+                candidate.indices.size() ||
+            candidate.vertices.size() + added_vertex_bytes >
+                std::numeric_limits<std::uint32_t>::max() ||
+            candidate.indices.size() + added_indices >
+                std::numeric_limits<std::uint32_t>::max() /
+                    sizeof(std::uint32_t))
         {
             diagnostics = "Gameplay canonical mega-buffer exceeds 32-bit ABI offsets";
             return false;
         }
-        candidate.vertices.reserve(total_vertex_bytes);
-        candidate.indices.reserve(total_indices);
+        const std::size_t required_vertices =
+            candidate.vertices.size() + added_vertex_bytes;
+        if (required_vertices > candidate.vertices.capacity())
+        {
+            const std::size_t grown = std::min<std::size_t>(
+                std::numeric_limits<std::uint32_t>::max(),
+                std::max(required_vertices,
+                    std::max<std::size_t>(4U * 1024U * 1024U,
+                        candidate.vertices.capacity() +
+                            candidate.vertices.capacity() / 2U)));
+            candidate.vertices.reserve(grown);
+        }
+        const std::size_t required_indices =
+            candidate.indices.size() + added_indices;
+        if (required_indices > candidate.indices.capacity())
+        {
+            const std::size_t maximum_indices =
+                std::numeric_limits<std::uint32_t>::max() /
+                sizeof(std::uint32_t);
+            const std::size_t grown = std::min(maximum_indices,
+                std::max(required_indices,
+                    std::max<std::size_t>(256U * 1024U,
+                        candidate.indices.capacity() +
+                            candidate.indices.capacity() / 2U)));
+            candidate.indices.reserve(grown);
+        }
         for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
         {
-            if (candidate.geometry_generations[slot] == 0)
+            if (geometry_generations[slot] == 0)
+            {
+                candidate.geometry_generations[slot] = 0;
+                candidate.geometries[slot] = {};
+                continue;
+            }
+            if (candidate.geometry_generations[slot] ==
+                geometry_generations[slot])
                 continue;
             const MeshResource& mesh = meshes_[slot];
             const std::uint32_t vertex_base = static_cast<std::uint32_t>(candidate.vertices.size());
-            candidate.vertices.resize(candidate.vertices.size() +
-                                      static_cast<std::size_t>(mesh.vertex_count) * sizeof(R5CanonicalVertex));
-            const VertexLayout layout = {mesh.vertex_stride, mesh.attributes.data(), mesh.attribute_count};
-            for (std::uint32_t vertex = 0; vertex != mesh.vertex_count; ++vertex)
-            {
-                const std::byte* source =
-                    mesh.vertex_bytes.data() + static_cast<std::size_t>(vertex) * mesh.vertex_stride;
-                R5CanonicalVertex canonical;
-                if (!canonicalize_r5_gameplay_vertex(layout, source, canonical))
-                {
-                    diagnostics = "Gameplay mesh has an unsupported canonical vertex layout";
-                    return false;
-                }
-                std::memcpy(candidate.vertices.data() + vertex_base +
-                                static_cast<std::size_t>(vertex) * sizeof(R5CanonicalVertex),
-                            &canonical, sizeof(canonical));
-            }
+            candidate.vertices.insert(candidate.vertices.end(),
+                mesh.canonical_vertices.begin(),
+                mesh.canonical_vertices.end());
             const std::uint32_t index_base =
                 static_cast<std::uint32_t>(candidate.indices.size() * sizeof(std::uint32_t));
-            for (std::uint32_t index = 0; index != mesh.index_count; ++index)
-            {
-                if (mesh.index_format == IndexFormat::Uint16)
-                {
-                    std::uint16_t value = 0;
-                    std::memcpy(&value, mesh.index_bytes.data() + static_cast<std::size_t>(index) * sizeof(value),
-                                sizeof(value));
-                    candidate.indices.push_back(value);
-                }
-                else
-                {
-                    std::uint32_t value = 0;
-                    std::memcpy(&value, mesh.index_bytes.data() + static_cast<std::size_t>(index) * sizeof(value),
-                                sizeof(value));
-                    candidate.indices.push_back(value);
-                }
-            }
+            candidate.indices.insert(candidate.indices.end(),
+                mesh.canonical_indices.begin(), mesh.canonical_indices.end());
             candidate.geometries[slot] = {
                 vertex_base, vertex_base + 12U, vertex_base + 24U, 0, 0, 0, sizeof(R5CanonicalVertex),
                 index_base,  mesh.vertex_count, mesh.index_count,  0, 0};
+            candidate.geometry_generations[slot] =
+                geometry_generations[slot];
         }
 
         candidate.materials.resize(std::max<std::size_t>(sampled_opaque_materials_.size(), 1));
+        candidate.material_generations = material_generations;
         const R5RenderGraphDescriptorBindingLayout* texture_binding = nullptr;
         if (active_generation)
         {
@@ -8538,9 +8787,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             material.detail_scale =
                 source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
         }
+        candidate.descriptor_generation = descriptor_generation;
+        if (++candidate.revision == 0)
+            candidate.revision = 1;
         candidate.valid = true;
-        gameplay_static_cache_ = std::move(candidate);
     }
+    set_frame_profile_cpu(FrameProfileStage::SceneCacheBuild,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
     const std::vector<std::byte>& vertices = gameplay_static_cache_.vertices;
     const std::vector<std::uint32_t>& indices = gameplay_static_cache_.indices;
@@ -8582,10 +8836,15 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     append("builtin.scene.indexData", indices.data(), indices.size() * sizeof(std::uint32_t), 0, true);
     append("builtin.scene.vertexData", vertices.data(), vertices.size(), 0, true);
 
+    profile_begin = std::chrono::steady_clock::now();
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
     if (!ensure_gameplay_upload_capacity(upload, required_capacity, diagnostics))
         return false;
+    set_frame_profile_cpu(FrameProfileStage::SceneBufferPrepare,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     const bool write_static = upload.static_revision != gameplay_static_cache_.revision;
+    profile_begin = std::chrono::steady_clock::now();
     for (const Segment& segment : segments)
     {
         if (segment.static_data && !write_static)
@@ -8600,6 +8859,10 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     }
     if (write_static)
         upload.static_revision = gameplay_static_cache_.revision;
+    set_frame_profile_cpu(FrameProfileStage::SceneBufferCopy,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
+    profile_begin = std::chrono::steady_clock::now();
     upload.resources.clear();
     upload.resources.reserve(segments.size());
     for (const Segment& segment : segments)
@@ -8625,6 +8888,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     const bool written = writes.empty() ||
         render_graph_layouts_->write_active_frame(
             frame_index_, writes, diagnostics);
+    set_frame_profile_cpu(FrameProfileStage::SceneDescriptors,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     if (written && static_cache_matches && !write_static &&
         !gameplay_static_cache_reported_)
     {
@@ -8651,16 +8917,24 @@ bool VulkanCore::publish_gameplay_scene(
     {
         return false;
     }
+    auto profile_begin = std::chrono::steady_clock::now();
     gameplay_scene_ = std::move(snapshot);
+    set_frame_profile_cpu(FrameProfileStage::ScenePublish,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     std::string diagnostics;
     try
     {
+        profile_begin = std::chrono::steady_clock::now();
         if (!upload_gameplay_scene(diagnostics))
         {
             emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
                 VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
             return false;
         }
+        set_frame_profile_cpu(FrameProfileStage::SceneUpload,
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - profile_begin).count());
     }
     catch (const std::bad_alloc&)
     {
@@ -12387,6 +12661,7 @@ bool VulkanCore::record_post_combine_pass(VkCommandBuffer command)
 
 bool VulkanCore::record_render_graph(VkCommandBuffer command)
 {
+    const auto setup_begin = std::chrono::steady_clock::now();
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
     const auto& present_images =
@@ -12451,6 +12726,16 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
         return false;
     }
+    set_frame_profile_cpu(FrameProfileStage::GraphSetup,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - setup_begin).count());
+
+    FrameProfileSample& profile = frame_profiles_[frame_index_];
+    profile.nodes.clear();
+    profile.query_count = 0;
+    if (frame_profile_gpu_enabled_ && profile.query_pool != VK_NULL_HANDLE)
+        vkCmdResetQueryPool(command, profile.query_pool, 0,
+            FrameProfileQueryCount);
 
     const auto record_barriers = [&](std::span<const R5RenderGraphFrameImageBarrier>
                                          barriers,
@@ -12511,15 +12796,50 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
 
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
+        const auto node_cpu_begin = std::chrono::steady_clock::now();
+        std::string_view node_name;
+        std::uint32_t query_index = std::numeric_limits<std::uint32_t>::max();
         if (step.kind == R5RenderGraphFrameStepKind::Compute)
         {
             if (step.index >= execution.compute_nodes.size())
                 return false;
+            node_name = execution.compute_nodes[step.index].node_id;
+        }
+        else
+        {
+            if (step.index >= execution.nodes.size())
+                return false;
+            node_name = execution.nodes[step.index].node_id;
+        }
+        if (frame_profile_gpu_enabled_ && profile.query_pool != VK_NULL_HANDLE &&
+            profile.query_count + 2 <= FrameProfileQueryCount)
+        {
+            query_index = profile.query_count;
+            vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                profile.query_pool, profile.query_count++);
+        }
+        const auto finish_profile_node = [&]() {
+            if (query_index != std::numeric_limits<std::uint32_t>::max())
+            {
+                vkCmdWriteTimestamp2(command,
+                    VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+                    profile.query_pool, profile.query_count++);
+            }
+            const double cpu_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - node_cpu_begin).count();
+            profile.nodes.push_back(
+                {std::string(node_name), cpu_ms, query_index});
+        };
+        if (step.kind == R5RenderGraphFrameStepKind::Compute)
+        {
             const R5RenderGraphFrameComputeNode& node =
                 execution.compute_nodes[step.index];
             record_barriers(node.image_barriers, node.buffer_barriers);
             if (gameplay_scene_.draws.empty())
+            {
+                finish_profile_node();
                 continue;
+            }
             vkCmdBindPipeline(
                 command, VK_PIPELINE_BIND_POINT_COMPUTE, node.pipeline);
             vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -12533,10 +12853,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 constants.data());
             vkCmdDispatch(command,
                 (constants[0] + 63U) / 64U, 1, 1);
+            finish_profile_node();
             continue;
         }
-        if (step.index >= execution.nodes.size())
-            return false;
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers);
@@ -12620,6 +12939,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 vkCmdDraw(command, 3, 1, 0, 0);
         }
         vkCmdEndRendering(command);
+        finish_profile_node();
     }
     record_barriers(execution.final_image_barriers, {});
     if (!render_graph_execution_reported_)
@@ -12654,9 +12974,13 @@ Status VulkanCore::end_frame_impl()
             "Legacy render-pass command recording is disabled; the active render graph owns the frame");
         graph_only_execution_reported_ = true;
     }
+    auto profile_begin = std::chrono::steady_clock::now();
     if (!record_render_graph(command))
         return fail("record_render_graph", VK_ERROR_INITIALIZATION_FAILED,
             "Failed to record the active R5 render graph");
+    set_frame_profile_cpu(FrameProfileStage::GraphRecord,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
 
     VkBuffer screenshot_buffer = VK_NULL_HANDLE;
     VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;
@@ -12811,11 +13135,15 @@ Status VulkanCore::end_frame_impl()
         }
     }
 
+    profile_begin = std::chrono::steady_clock::now();
     if (!check(vkEndCommandBuffer(command), "vkEndCommandBuffer"))
     {
         destroy_screenshot_staging();
         return Status::Fatal;
     }
+    set_frame_profile_cpu(FrameProfileStage::CommandBufferEnd,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     if (validation_failed_.load(std::memory_order_relaxed))
     {
         destroy_screenshot_staging();
@@ -12841,6 +13169,7 @@ Status VulkanCore::end_frame_impl()
         destroy_screenshot_staging();
         return Status::Fatal;
     }
+    profile_begin = std::chrono::steady_clock::now();
     const VkResult submit_result = vkQueueSubmit(graphics_queue_, 1, &submit, frame.in_flight);
     if (submit_result != VK_SUCCESS)
     {
@@ -12852,6 +13181,10 @@ Status VulkanCore::end_frame_impl()
         std::snprintf(message, sizeof(message), "Unexpected submit result (%d)", static_cast<int>(submit_result));
         return fail("vkQueueSubmit", submit_result, message);
     }
+    set_frame_profile_cpu(FrameProfileStage::QueueSubmit,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
+    frame_profiles_[frame_index_].submitted = true;
     image_in_flight_[image_index_] = frame.in_flight;
     if (render_graph_layouts_ && render_graph_layouts_->active())
     {
@@ -12946,7 +13279,11 @@ Status VulkanCore::end_frame_impl()
         .pSwapchains = &swapchain_,
         .pImageIndices = &image_index_,
     };
+    profile_begin = std::chrono::steady_clock::now();
     const VkResult present_result = vkQueuePresentKHR(present_queue_, &present);
+    set_frame_profile_cpu(FrameProfileStage::QueuePresent,
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profile_begin).count());
     present_fence_pending_[image_index_] = detail::present_result_enqueued(present_result);
     const detail::ResultClass present_class = detail::classify_present_result(present_result);
 
@@ -14080,6 +14417,12 @@ void VulkanCore::shutdown() noexcept
             if (frame.image_available != VK_NULL_HANDLE)
                 vkDestroySemaphore(device_, frame.image_available, nullptr);
             frame = {};
+        }
+        for (FrameProfileSample& profile : frame_profiles_)
+        {
+            if (profile.query_pool != VK_NULL_HANDLE)
+                vkDestroyQueryPool(device_, profile.query_pool, nullptr);
+            profile = {};
         }
         if (command_pool_ != VK_NULL_HANDLE)
             vkDestroyCommandPool(device_, command_pool_, nullptr);

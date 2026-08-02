@@ -242,6 +242,56 @@ public:
 
 private:
     struct FrameSync { VkSemaphore image_available = VK_NULL_HANDLE; VkFence in_flight = VK_NULL_HANDLE; };
+    enum class FrameProfileStage : std::uint8_t
+    {
+        FrameFenceWait,
+        AcquireImage,
+        PresentFenceWait,
+        ImageFenceWait,
+        CommandBufferBegin,
+        ScenePublish,
+        SceneUpload,
+        SceneScan,
+        SceneCacheBuild,
+        SceneBufferPrepare,
+        SceneBufferCopy,
+        SceneDescriptors,
+        GraphSetup,
+        GraphRecord,
+        CommandBufferEnd,
+        QueueSubmit,
+        QueuePresent,
+        Count,
+    };
+    struct FrameProfileMetric
+    {
+        double total_ms = 0.0;
+        double maximum_ms = 0.0;
+        std::uint64_t samples = 0;
+    };
+    struct FrameProfileNodeSample
+    {
+        std::string name;
+        double cpu_ms = 0.0;
+        std::uint32_t query_index = std::numeric_limits<std::uint32_t>::max();
+    };
+    struct FrameProfileNodeMetric
+    {
+        std::string name;
+        FrameProfileMetric cpu;
+        FrameProfileMetric gpu;
+    };
+    struct FrameProfileSample
+    {
+        VkQueryPool query_pool = VK_NULL_HANDLE;
+        std::array<double, static_cast<std::size_t>(FrameProfileStage::Count)>
+            cpu_ms = {};
+        std::array<bool, static_cast<std::size_t>(FrameProfileStage::Count)>
+            cpu_present = {};
+        std::vector<FrameProfileNodeSample> nodes;
+        std::uint32_t query_count = 0;
+        bool submitted = false;
+    };
     struct MeshResource
     {
         VkBuffer vertex_buffer = VK_NULL_HANDLE;
@@ -254,8 +304,9 @@ private:
         IndexFormat index_format = IndexFormat::Uint32;
         std::uint32_t vertex_count = 0;
         std::uint32_t index_count = 0;
-        std::vector<std::byte> vertex_bytes;
         std::vector<std::byte> index_bytes;
+        std::vector<std::byte> canonical_vertices;
+        std::vector<std::uint32_t> canonical_indices;
         std::uint32_t generation = 1;
         bool occupied = false;
     };
@@ -394,6 +445,9 @@ private:
         std::vector<VkDescriptorSet>& descriptor_sets);
     bool create_pipeline_layout();
     bool create_sync_objects();
+    void collect_frame_profile(std::uint32_t frame_index) noexcept;
+    void report_frame_profile() noexcept;
+    void set_frame_profile_cpu(FrameProfileStage stage, double milliseconds) noexcept;
     Status create_swapchain(const FrameWindowState& state, bool recreation);
     Status begin_frame_impl(const FrameWindowState& state);
     Status end_frame_impl();
@@ -638,6 +692,13 @@ private:
     std::vector<bool> present_fence_pending_;
 
     std::array<FrameSync, FramesInFlight> frames_ = {};
+    std::array<FrameProfileSample, FramesInFlight> frame_profiles_ = {};
+    std::array<FrameProfileMetric,
+        static_cast<std::size_t>(FrameProfileStage::Count)>
+        frame_profile_cpu_ = {};
+    std::vector<FrameProfileNodeMetric> frame_profile_nodes_;
+    std::uint64_t frame_profile_samples_ = 0;
+    bool frame_profile_gpu_enabled_ = false;
     std::uint32_t frame_index_ = 0;
     std::uint32_t image_index_ = 0;
     FrameWindowState frame_window_state_ = {};

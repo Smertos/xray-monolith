@@ -1,4 +1,6 @@
 #include "stdafx.h"
+
+#include <atomic>
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
@@ -143,6 +145,7 @@ ref_light precache_light = 0;
 BOOL psLua_ParallelGC = TRUE;
 BOOL psLua_ParallelGC_debug = FALSE;
 int psLua_ParallelGC_CallAmount = 25;
+static std::atomic_bool parallel_gc_rendering{false};
 
 #if defined(_WIN32)
 extern discord::Core* discord_core;
@@ -329,7 +332,8 @@ void mt_Thread(void* ptr)
 						break;
 					}
 
-				} while (Device.isRendering && Device.LuaGCCount < psLua_ParallelGC_CallAmount);
+				} while (parallel_gc_rendering.load(std::memory_order_relaxed) &&
+					Device.LuaGCCount < psLua_ParallelGC_CallAmount);
 			}
 		}
 
@@ -655,6 +659,7 @@ void CRenderDevice::on_idle()
 	STOP_PROFILE;
 
 	Device.isRendering = true;
+	parallel_gc_rendering.store(true, std::memory_order_relaxed);
 	Device.LuaGCCount = 0;
 	Device.LuaGCDone = false;
 
@@ -713,6 +718,7 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameEnd();
 	Statistic->RenderTOTAL.accum = Statistic->RenderTOTAL_Real.accum;
 #endif // #ifndef DEDICATED_SERVER
+	parallel_gc_rendering.store(false, std::memory_order_relaxed);
 	Device.isRendering = false;
 
 	// *** Suspend threads

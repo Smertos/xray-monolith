@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1796,18 +1797,48 @@ struct R5RenderInterface::Impl
         queued_camera_projection.identity();
         previous_view.identity();
         previous_projection.identity();
+        visual_indices.reserve(world_queue_capacity);
     }
 
     bool owns_visual_address(const R5RenderVisual* visual) const noexcept
     {
-        if (!visual)
+        return visual && visual_indices.find(visual) != visual_indices.end();
+    }
+
+    std::size_t acquire_visual_slot() noexcept
+    {
+        if (free_visual_slot_count != 0)
+            return free_visual_slots[--free_visual_slot_count];
+        if (next_visual_slot == visuals.size())
+            return visuals.size();
+        return next_visual_slot++;
+    }
+
+    void release_visual_slot(std::size_t index) noexcept
+    {
+        R_ASSERT(index < visuals.size() && !visuals[index]);
+        R_ASSERT(free_visual_slot_count < free_visual_slots.size());
+        free_visual_slots[free_visual_slot_count++] = index;
+    }
+
+    bool publish_visual(std::size_t index,
+        std::unique_ptr<R5RenderVisual> visual) noexcept
+    {
+        if (index >= visuals.size() || visuals[index] || !visual)
             return false;
-        for (const auto& owned : visuals)
+        R5RenderVisual* address = visual.get();
+        try
         {
-            if (owned.get() == visual)
-                return true;
+            if (!visual_indices.emplace(address, index).second)
+                return false;
         }
-        return false;
+        catch (...)
+        {
+            return false;
+        }
+        visuals[index] = std::move(visual);
+        ++live_visual_count;
+        return true;
     }
 
     MaterialEntry* material_entry(const SampledOpaqueMaterialRecord* record) noexcept
@@ -1870,6 +1901,7 @@ struct R5RenderInterface::Impl
                 return true;
         }
         meshes[mesh_index].release_requested = true;
+        release_scan_pending = true;
         return true;
     }
 
@@ -1899,6 +1931,7 @@ struct R5RenderInterface::Impl
                 material.release_requested = true;
         }
         *entry = {};
+        release_scan_pending = true;
         return true;
     }
 
@@ -1906,9 +1939,14 @@ struct R5RenderInterface::Impl
     {
         for (auto& entry : geometries)
         {
-            if (!entry.record || !entry.pending_release || entry.visual_count != 0 ||
-                queued_geometry(entry.record.get()))
+            if (!entry.record || !entry.pending_release ||
+                entry.visual_count != 0)
             {
+                continue;
+            }
+            if (queued_geometry(entry.record.get()))
+            {
+                release_scan_pending = true;
                 continue;
             }
             if (entry.mesh_index >= meshes.size() || meshes[entry.mesh_index].handle != entry.record->mesh() ||
@@ -1940,9 +1978,14 @@ struct R5RenderInterface::Impl
     {
         for (auto& material : materials)
         {
-            if (!material.record || !material.release_requested || material.geometry_count != 0 ||
+            if (!material.record || !material.release_requested)
+            {
+                continue;
+            }
+            if (material.geometry_count != 0 ||
                 material.record.use_count() != 1)
             {
+                release_scan_pending = true;
                 continue;
             }
             if (!material.backend_retention_released)
@@ -2036,8 +2079,13 @@ struct R5RenderInterface::Impl
     {
         for (auto& mesh : meshes)
         {
-            if (!valid_handle_value(mesh.handle) || !mesh.release_requested || mesh.geometry_count != 0)
+            if (!valid_handle_value(mesh.handle) || !mesh.release_requested)
                 continue;
+            if (mesh.geometry_count != 0)
+            {
+                release_scan_pending = true;
+                continue;
+            }
             const MeshHandle handle = mesh.handle;
             if (!device.destroy_mesh(handle))
                 return false;
@@ -2048,6 +2096,9 @@ struct R5RenderInterface::Impl
 
     bool collect_released_resources() noexcept
     {
+        if (!release_scan_pending && !destroying && !unloading_level)
+            return true;
+        release_scan_pending = false;
         if (!release_unused_geometries())
             return false;
         for (auto& material : materials)
@@ -2056,7 +2107,10 @@ struct R5RenderInterface::Impl
                 material.release_requested = true;
         }
         if (device.recording_active())
+        {
+            release_scan_pending = true;
             return true;
+        }
         if (!destroy_released_materials())
             return false;
         if (!destroy_released_textures())
@@ -2166,6 +2220,13 @@ struct R5RenderInterface::Impl
     std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry = {};
     std::array<std::shared_ptr<const SampledOpaqueMaterialRecord>, world_queue_capacity> world_queue_material = {};
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
+    std::array<std::size_t, world_queue_capacity> free_visual_slots = {};
+    std::unordered_map<const R5RenderVisual*, std::size_t> visual_indices;
+    std::size_t next_visual_slot = 0;
+    std::size_t free_visual_slot_count = 0;
+    std::size_t live_visual_count = 0;
+    std::uint64_t calculate_profile_count = 0;
+    std::uint64_t calculate_slow_count = 0;
     std::array<GeometryEntry, world_queue_capacity> geometries = {};
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
@@ -2232,6 +2293,7 @@ struct R5RenderInterface::Impl
     bool sampled_bootstrap_installed = false;
     bool unloading_level = false;
     bool destroying = false;
+    bool release_scan_pending = false;
     BOOL hud = FALSE;
     BOOL camera_attached = FALSE;
     BOOL invisible = FALSE;
@@ -3972,21 +4034,21 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
     if (is_skeletal_visual_type(header.type))
     {
         R5SkeletalVisual* visual = nullptr;
-        for (auto& slot : m_impl->visuals)
+        std::unique_ptr<R5SkeletalVisual> skeletal = R5SkeletalVisual::Load(
+            *this, m_impl->owner_token, name, reader, header.type, ogf_bounds(header));
+        if (!skeletal || !skeletal->belongs_to(*this, m_impl->owner_token))
+            return nullptr;
+        skeletal->shader_identity_ = shader_identity;
+        skeletal->texture_identity_ = texture_identity;
+        skeletal->default_shader_identity_ = shader_identity;
+        skeletal->default_texture_identity_ = texture_identity;
+        const std::size_t visual_slot = m_impl->acquire_visual_slot();
+        visual = skeletal.get();
+        if (!m_impl->publish_visual(visual_slot, std::move(skeletal)))
         {
-            if (slot)
-                continue;
-            std::unique_ptr<R5SkeletalVisual> skeletal = R5SkeletalVisual::Load(
-                *this, m_impl->owner_token, name, reader, header.type, ogf_bounds(header));
-            if (!skeletal || !skeletal->belongs_to(*this, m_impl->owner_token))
-                return nullptr;
-            skeletal->shader_identity_ = shader_identity;
-            skeletal->texture_identity_ = texture_identity;
-            skeletal->default_shader_identity_ = shader_identity;
-            skeletal->default_texture_identity_ = texture_identity;
-            visual = skeletal.get();
-            slot = std::move(skeletal);
-            break;
+            if (visual_slot < m_impl->visuals.size())
+                m_impl->release_visual_slot(visual_slot);
+            return nullptr;
         }
         if (!visual)
             return nullptr;
@@ -4523,6 +4585,17 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                         !visual->tree_lods_.empty();
                 }
             }
+            valid_tree = valid_tree &&
+                m_impl->device.validate_geometry_slice(tree_mesh, slice);
+            if (valid_tree && header.type == MT_TREE_PM)
+            {
+                valid_tree = std::all_of(visual->tree_lods_.begin(),
+                    visual->tree_lods_.end(),
+                    [this, tree_mesh](const GeometrySlice& lod_slice) {
+                        return m_impl->device.validate_geometry_slice(
+                            tree_mesh, lod_slice);
+                    });
+            }
             if (!valid_tree || !visual->belongs_to(*this, m_impl->owner_token))
             {
                 R5RenderVisual* rollback = visual;
@@ -4777,13 +4850,10 @@ IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
             ++m_impl->model_cache_hits;
             if ((m_impl->model_create_requests & 63u) == 0)
             {
-                const std::size_t live_visuals = static_cast<std::size_t>(std::count_if(
-                    m_impl->visuals.begin(), m_impl->visuals.end(),
-                    [](const auto& visual) { return visual != nullptr; }));
                 Msg("* R5 model cache: requests=%zu hits=%zu misses=%zu prototypes=%zu live=%zu",
                     m_impl->model_create_requests, m_impl->model_cache_hits,
                     m_impl->model_cache_misses, m_impl->model_prototypes.size(),
-                    live_visuals);
+                    m_impl->live_visual_count);
                 FlushLog();
             }
             return prototype.second ? duplicate_visual(*prototype.second) : nullptr;
@@ -4897,6 +4967,25 @@ BOOL R5RenderInterface::occ_visible(sPoly&) { return TRUE; }
 
 void R5RenderInterface::Calculate()
 {
+    using CalculateClock = std::chrono::steady_clock;
+    const auto calculate_begin = CalculateClock::now();
+    auto calculate_phase = calculate_begin;
+    const auto finish_phase = [&calculate_phase]() {
+        const auto now = CalculateClock::now();
+        const double elapsed = std::chrono::duration<double, std::milli>(
+            now - calculate_phase).count();
+        calculate_phase = now;
+        return elapsed;
+    };
+    double setup_ms = 0.0;
+    double portal_ms = 0.0;
+    double static_ms = 0.0;
+    double dynamic_ms = 0.0;
+    double hud_ms = 0.0;
+    double seal_ms = 0.0;
+    std::size_t static_submission_count = 0;
+    std::size_t dynamic_candidate_count = 0;
+
     ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
     if (m_impl->calculate_active)
@@ -5039,6 +5128,7 @@ void R5RenderInterface::Calculate()
         fail_world_collection();
         return;
     }
+    setup_ms = finish_phase();
     const float visibility_fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ?
         Device.fFOV : 83.f;
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
@@ -5166,6 +5256,7 @@ void R5RenderInterface::Calculate()
             };
         traverse_sector(start_sector, world_frustum, 0);
     }
+    portal_ms = finish_phase();
 
     for (VisibleSector& visible : visible_sectors)
     {
@@ -5185,6 +5276,8 @@ void R5RenderInterface::Calculate()
     }
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
+    static_submission_count = m_impl->world_queue_size;
+    static_ms = finish_phase();
     std::unordered_set<IRender_Sector*> visible_sector_set;
     for (const VisibleSector& visible : visible_sectors)
         visible_sector_set.insert(visible.sector);
@@ -5193,6 +5286,7 @@ void R5RenderInterface::Calculate()
     {
         xr_vector<ISpatial*> spatial_results;
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
+        dynamic_candidate_count = spatial_results.size();
         std::sort(spatial_results.begin(), spatial_results.end(),
             [](const ISpatial* left, const ISpatial* right) {
                 return std::less<const ISpatial*>{}(left, right);
@@ -5222,6 +5316,7 @@ void R5RenderInterface::Calculate()
                 break;
         }
     }
+    dynamic_ms = finish_phase();
 
     const bool pp_menu = g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active() && !pp_menu && g_hud)
@@ -5240,6 +5335,7 @@ void R5RenderInterface::Calculate()
             }
         }
     }
+    hud_ms = finish_phase();
 
     if (m_impl->world_collection_failed || !m_impl->device.recording_active())
     {
@@ -5255,6 +5351,27 @@ void R5RenderInterface::Calculate()
         R_ASSERT2(aborted, "R5 world queue seal rollback failed");
     }
     R_ASSERT2(sealed, "R5 world queue seal failed");
+    seal_ms = finish_phase();
+    if (sealed)
+    {
+        ++m_impl->calculate_profile_count;
+        const double total_ms = std::chrono::duration<double, std::milli>(
+            CalculateClock::now() - calculate_begin).count();
+        const bool slow = total_ms >= 100.0;
+        if (slow)
+            ++m_impl->calculate_slow_count;
+        if ((slow && m_impl->calculate_slow_count <= 8) ||
+            (m_impl->calculate_profile_count % 60u) == 0)
+        {
+            Msg("* R5 XRAY_R5_WORLD_PROFILE: frame=%llu total=%.3f ms setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f hud=%.3f seal=%.3f sectors=%zu static_draws=%zu dynamic_candidates=%zu total_draws=%zu%s",
+                static_cast<unsigned long long>(m_impl->calculate_profile_count),
+                total_ms, setup_ms, portal_ms, static_ms, dynamic_ms, hud_ms,
+                seal_ms, visible_sectors.size(), static_submission_count,
+                dynamic_candidate_count, m_impl->world_queue_size,
+                slow ? " SLOW" : "");
+            FlushLog();
+        }
+    }
 }
 
 void R5RenderInterface::Render()
@@ -6472,6 +6589,7 @@ bool R5RenderInterface::destroy_static_mesh(MeshHandle& mesh) noexcept
     if (entry.geometry_count != 0 || entry.release_requested)
         return false;
     entry.release_requested = true;
+    m_impl->release_scan_pending = true;
     if (!m_impl->collect_released_resources())
         return false;
     mesh = {};
@@ -6632,7 +6750,10 @@ bool R5RenderInterface::release_sampled_opaque_material(
         return false;
     }
     if (entry->geometry_count == 0)
+    {
         entry->release_requested = true;
+        m_impl->release_scan_pending = true;
+    }
     material.reset();
     return m_impl->collect_released_resources();
 }
@@ -6796,27 +6917,33 @@ R5RenderVisual* R5RenderInterface::create_visual(std::shared_ptr<const GeometryR
         return nullptr;
     }
 
-    for (auto& slot : m_impl->visuals)
+    const std::size_t visual_slot = m_impl->acquire_visual_slot();
+    if (visual_slot >= m_impl->visuals.size())
+        return nullptr;
+    std::unique_ptr<R5RenderVisual> visual;
+    try
     {
-        if (slot)
-            continue;
-        try
-        {
-            slot = std::make_unique<R5RenderVisual>(*this, m_impl->owner_token, std::move(geometry));
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
-        if (!slot->belongs_to(*this, m_impl->owner_token))
-        {
-            slot.reset();
-            return nullptr;
-        }
-        ++entry->visual_count;
-        return slot.get();
+        visual = std::make_unique<R5RenderVisual>(
+            *this, m_impl->owner_token, std::move(geometry));
     }
-    return nullptr;
+    catch (...)
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    if (!visual->belongs_to(*this, m_impl->owner_token))
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    R5RenderVisual* result = visual.get();
+    if (!m_impl->publish_visual(visual_slot, std::move(visual)))
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    ++entry->visual_count;
+    return result;
 }
 
 R5RenderVisual* R5RenderInterface::create_hierarchy_visual(u32 type,
@@ -6829,27 +6956,32 @@ R5RenderVisual* R5RenderInterface::create_hierarchy_visual(u32 type,
     {
         return nullptr;
     }
-    for (auto& slot : m_impl->visuals)
+    const std::size_t visual_slot = m_impl->acquire_visual_slot();
+    if (visual_slot >= m_impl->visuals.size())
+        return nullptr;
+    std::unique_ptr<R5RenderVisual> visual;
+    try
     {
-        if (slot)
-            continue;
-        try
-        {
-            slot = std::unique_ptr<R5RenderVisual>(
-                new R5RenderVisual(*this, m_impl->owner_token, type, bounds));
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
-        if (!slot->belongs_to(*this, m_impl->owner_token))
-        {
-            slot.reset();
-            return nullptr;
-        }
-        return slot.get();
+        visual = std::unique_ptr<R5RenderVisual>(
+            new R5RenderVisual(*this, m_impl->owner_token, type, bounds));
     }
-    return nullptr;
+    catch (...)
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    if (!visual->belongs_to(*this, m_impl->owner_token))
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    R5RenderVisual* result = visual.get();
+    if (!m_impl->publish_visual(visual_slot, std::move(visual)))
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    return result;
 }
 
 R5RenderVisual* R5RenderInterface::create_tree_visual(u32 type,
@@ -6861,22 +6993,27 @@ R5RenderVisual* R5RenderInterface::create_tree_visual(u32 type,
     {
         return nullptr;
     }
-    for (auto& slot : m_impl->visuals)
+    const std::size_t visual_slot = m_impl->acquire_visual_slot();
+    if (visual_slot >= m_impl->visuals.size())
+        return nullptr;
+    std::unique_ptr<R5RenderVisual> visual;
+    try
     {
-        if (slot)
-            continue;
-        try
-        {
-            slot = std::unique_ptr<R5RenderVisual>(
-                new R5RenderVisual(*this, m_impl->owner_token, type, bounds));
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
-        return slot.get();
+        visual = std::unique_ptr<R5RenderVisual>(
+            new R5RenderVisual(*this, m_impl->owner_token, type, bounds));
     }
-    return nullptr;
+    catch (...)
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    R5RenderVisual* result = visual.get();
+    if (!m_impl->publish_visual(visual_slot, std::move(visual)))
+    {
+        m_impl->release_visual_slot(visual_slot);
+        return nullptr;
+    }
+    return result;
 }
 
 R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual) noexcept
@@ -6889,11 +7026,8 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     ++m_impl->visual_duplicate_count;
     if ((m_impl->visual_duplicate_count & 255u) == 0)
     {
-        const std::size_t live_visuals = static_cast<std::size_t>(std::count_if(
-            m_impl->visuals.begin(), m_impl->visuals.end(),
-            [](const auto& candidate) { return candidate != nullptr; }));
         Msg("* R5 visual duplicates: count=%zu live=%zu",
-            m_impl->visual_duplicate_count, live_visuals);
+            m_impl->visual_duplicate_count, m_impl->live_visual_count);
         FlushLog();
     }
     R5RenderVisual* duplicate = nullptr;
@@ -6941,13 +7075,15 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
             R5SkeletalVisual::Clone(*this, m_impl->owner_token, *skeletal);
         if (!clone || !clone->belongs_to(*this, m_impl->owner_token))
             return nullptr;
-        for (auto& slot : m_impl->visuals)
+        const std::size_t visual_slot = m_impl->acquire_visual_slot();
+        if (visual_slot < m_impl->visuals.size())
         {
-            if (slot)
-                continue;
             duplicate = clone.get();
-            slot = std::move(clone);
-            break;
+            if (!m_impl->publish_visual(visual_slot, std::move(clone)))
+            {
+                duplicate = nullptr;
+                m_impl->release_visual_slot(visual_slot);
+            }
         }
         if (!duplicate)
             return nullptr;
@@ -7100,17 +7236,12 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         return false;
     }
 
-    auto slot = m_impl->visuals.end();
-    for (auto candidate = m_impl->visuals.begin(); candidate != m_impl->visuals.end(); ++candidate)
-    {
-        if (candidate->get() == visual)
-        {
-            slot = candidate;
-            break;
-        }
-    }
-    if (slot == m_impl->visuals.end())
+    const auto registered = m_impl->visual_indices.find(visual);
+    if (registered == m_impl->visual_indices.end() ||
+        registered->second >= m_impl->visuals.size() ||
+        m_impl->visuals[registered->second].get() != visual)
         return false;
+    const std::size_t visual_slot = registered->second;
 
     if (visual->getType() == MT_HIERRARHY || visual->getType() == MT_LOD ||
         visual->getType() == MT_TREE_ST || visual->getType() == MT_TREE_PM ||
@@ -7129,7 +7260,11 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         if (!visual->release_geometry(*this, m_impl->owner_token))
             return false;
         visual->detach_owner();
-        slot->reset();
+        m_impl->visual_indices.erase(registered);
+        m_impl->visuals[visual_slot].reset();
+        R_ASSERT(m_impl->live_visual_count != 0);
+        --m_impl->live_visual_count;
+        m_impl->release_visual_slot(visual_slot);
         visual = nullptr;
         return true;
     }
@@ -7148,7 +7283,11 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         m_impl->bootstrap_visual = nullptr;
     if (m_impl->bootstrap_visual_secondary == visual)
         m_impl->bootstrap_visual_secondary = nullptr;
-    slot->reset();
+    m_impl->visual_indices.erase(registered);
+    m_impl->visuals[visual_slot].reset();
+    R_ASSERT(m_impl->live_visual_count != 0);
+    --m_impl->live_visual_count;
+    m_impl->release_visual_slot(visual_slot);
     visual = nullptr;
     --entry->visual_count;
     if (final_visual)
@@ -7442,9 +7581,6 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
                 xray::render::r5::r4_slide_window_index(
                     lod, visual.tree_lods_.size())];
         }
-        if (!m_impl->device.validate_geometry_slice(
-                visual.tree_mesh_, slice))
-            return false;
         const std::size_t slot = m_impl->world_queue_size;
         WorldSubmission& submission = m_impl->world_queue[slot];
         submission = {};
@@ -7821,13 +7957,8 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     const WorldSubmission submission = { geometry->mesh(), geometry->pipeline(), model,
         slice.first_index, slice.index_count, static_cast<std::int32_t>(slice.first_vertex),
         WorldSubmissionFlags::None, geometry->draw_kind(), geometry->topology(), geometry->material_handle() };
-    const IndexedDraw validation = { submission.mesh, {}, submission.first_index,
-        submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
-        submission.topology, submission.material };
     if (!valid(validate_world_submission(submission)) ||
-        !m_impl->device.validate_geometry_slice(geometry->mesh(), slice) ||
-        !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())) ||
-        !m_impl->device.validate_indexed_draw(validation))
+        !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())))
     {
         return fail_collection();
     }
