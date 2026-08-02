@@ -1,5 +1,6 @@
 #include "R5RenderGraph.h"
 #include "R5RenderGraphLayout.h"
+#include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphShaderContract.h"
 
@@ -12,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -40,6 +42,24 @@ struct FilesystemShaderVfs
         bytes.resize(static_cast<std::size_t>(size));
         return size == 0 || input.read(reinterpret_cast<char*>(bytes.data()), size).good();
     }
+};
+
+struct MemoryShaderVfs
+{
+    static bool read(void* context, std::string_view path, std::vector<std::byte>& bytes)
+    {
+        auto& self = *static_cast<MemoryShaderVfs*>(context);
+        self.requests.emplace_back(path);
+        const auto found = self.files.find(std::string(path));
+        if (found == self.files.end())
+            return false;
+        bytes.assign(reinterpret_cast<const std::byte*>(found->second.data()),
+                     reinterpret_cast<const std::byte*>(found->second.data() + found->second.size()));
+        return true;
+    }
+
+    std::unordered_map<std::string, std::string> files;
+    std::vector<std::string> requests;
 };
 
 bool load_document(std::filesystem::path& root, std::string_view path,
@@ -227,9 +247,102 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       layout.shared_sets[1].descriptor_set == 1U,
                   "the matrix must lower the versioned shared ABI to set zero and one");
 }
+
+bool shader_reload_recompiles_changed_shared_includes()
+{
+    MemoryShaderVfs vfs;
+    vfs.files = {
+        {"graphs/reload.json", R"json({
+            "name": "include_reload",
+            "nodeFiles": ["nodes/reload.json"],
+            "outputs": {"frame": {"source": "reload.frame", "type": "image2d<present_color>"}}
+        })json"},
+        {"nodes/reload.json", R"json({
+            "id": "reload",
+            "kind": "graphics",
+            "program": {
+                "vertex": {"source": "r5/tests/include_reload.hlsl", "entry": "vs_main"},
+                "fragment": {"source": "r5/tests/include_reload.hlsl", "entry": "ps_main"}
+            },
+            "outputs": {
+                "frame": {
+                    "type": "image2d<present_color>",
+                    "extent": "swapchain",
+                    "lifetime": "external",
+                    "binding": {"class": "color_attachment", "visibility": ["fragment"],
+                                "location": 0, "load": "discard", "store": "store"}
+                }
+            },
+            "pipeline": {"topology": "triangle_list", "cull": "none",
+                         "depthTest": "disabled", "depthWrite": false, "blend": false}
+        })json"},
+        {"r5/tests/include_reload.hlsl", R"hlsl(
+#include "common/include_reload_color.hlsl"
+struct VertexOutput { float4 position : SV_Position; };
+VertexOutput vs_main(uint vertex : SV_VertexID)
+{
+    VertexOutput output;
+    output.position = float4(vertex == 2 ? 3.0 : -1.0,
+        vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    return output;
+}
+struct FragmentOutput
+{
+    XRAY_R5_COLOR_OUTPUT_frame float4 frame : SV_Target0;
+};
+FragmentOutput ps_main()
+{
+    FragmentOutput output;
+    output.frame = XRAY_R5_RELOAD_COLOR;
+    return output;
+}
+)hlsl"},
+        {"r5/common/include_reload_color.hlsl",
+         "#define XRAY_R5_RELOAD_COLOR float4(0.1, 0.2, 0.3, 1.0)\n"},
+    };
+
+    R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs);
+    R5RenderGraphRuntime runtime(MemoryShaderVfs::read, &vfs, {}, &compiler);
+    std::string diagnostics;
+    if (!expect(runtime.stage_reload("graphs/reload.json", diagnostics),
+                "the include-reload graph must stage") ||
+        !expect(runtime.publish_pending_at_frame_boundary(),
+                "the include-reload graph must publish"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    const auto previous_spirv = runtime.active()->shader_artifacts[0].stages[1].spirv;
+    vfs.files["r5/common/include_reload_color.hlsl"] =
+        "#define XRAY_R5_RELOAD_COLOR float4(0.8, 0.2, 0.1, 1.0)\n";
+    vfs.requests.clear();
+
+    if (!expect(runtime.stage_shader_reload(diagnostics),
+                "shader-only reload must recompile a changed shared include") ||
+        !expect(std::ranges::none_of(vfs.requests, [](const std::string& path) {
+                    return path.ends_with(".json");
+                }),
+                "shader-only include reload must not reread graph JSON") ||
+        !expect(std::ranges::find(vfs.requests, "r5/common/include_reload_color.hlsl") !=
+                    vfs.requests.end(),
+                "the active shader compile must reread its shared include") ||
+        !expect(runtime.pending()->shader_artifacts[0].stages[1].spirv != previous_spirv,
+                "the changed include must produce replacement fragment SPIR-V") ||
+        !expect(runtime.publish_pending_at_frame_boundary(),
+                "the ABI-compatible include candidate must publish") ||
+        !expect(runtime.active()->generation == 2U,
+                "include publication must advance the active generation"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    return true;
+}
 } // namespace
 
 int main()
 {
-    return compiles_json_driven_gameplay_abi_matrix() ? EXIT_SUCCESS : EXIT_FAILURE;
+    const bool passed = compiles_json_driven_gameplay_abi_matrix() &&
+                        shader_reload_recompiles_changed_shared_includes();
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
