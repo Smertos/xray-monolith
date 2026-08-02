@@ -263,13 +263,13 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 11U,
-                  "the gameplay graph must retain nine builtin and two graph-local buffers") &&
+           expect(resources.buffers.size() == 10U,
+                  "the gameplay graph must retain eight consumed builtins and two graph-local buffers") &&
            expect(indirect != resources.buffers.end() &&
                       indirect->element_size == 16U &&
                       (indirect->usage & R5RenderGraphBufferIndirect) != 0,
                   "the cull output must become a 16-byte indirect draw stream") &&
-           expect(resources.buffer_descriptors.size() == 13U,
+           expect(resources.buffer_descriptors.size() == 12U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 1U &&
                       rendering.compute_nodes[0].node_id == "gameplay_cull" &&
@@ -299,11 +299,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(cull_compute && cull_compute->descriptors.size() == 5U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
-           expect(lighting_fragment && lighting_fragment->descriptors.size() == 5U,
-                  "deferred lighting must retain frame, light, and three G-buffer inputs") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 1U &&
-                      fullscreen_fragment->descriptors[0].descriptor_set == 2U,
-                  "fullscreen copy must expose only its graph-local scene input") &&
+           expect(lighting_fragment && lighting_fragment->descriptors.size() == 4U,
+                  "environment lighting must retain frame and three G-buffer inputs") &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 2U &&
+                      descriptor_matches(*fullscreen_fragment, "frameData", 0U, 1U) &&
+                      descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U),
+                  "fullscreen output must expose frame display settings and scene color") &&
            expect(layout.shared_sets.size() == 2U &&
                       layout.shared_sets[0].descriptor_set == 0U &&
                       layout.shared_sets[1].descriptor_set == 1U,

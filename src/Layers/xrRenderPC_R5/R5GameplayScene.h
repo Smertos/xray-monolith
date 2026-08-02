@@ -35,6 +35,10 @@ struct R5GpuFrameData
     std::array<float, 4> fog_color = {};
     std::array<float, 4> wind_direction_and_strength = {};
     std::array<float, 4> environment_ambient = {};
+    std::array<float, 4> environment_hemi = {};
+    std::array<float, 4> sun_color = {};
+    std::array<float, 4> sun_direction = {0, -1, 0, 0};
+    std::array<float, 4> display_parameters = {1, 0.4f, 0.7f, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
     std::array<std::uint32_t, 4> renderer_settings1 = {};
 };
@@ -71,7 +75,7 @@ struct R5GpuMaterialRecord
 struct R5CanonicalVertex
 {
     std::array<float, 3> position = {};
-    std::array<float, 3> normal = {0, 1, 0};
+    std::uint32_t normal_hemi = 0xff80ff80U;
     std::array<float, 2> uv0 = {};
 };
 
@@ -151,9 +155,9 @@ bool build_r5_gameplay_scene_snapshot(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 128);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 272);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 336);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 64);
-static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 32);
+static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 24);

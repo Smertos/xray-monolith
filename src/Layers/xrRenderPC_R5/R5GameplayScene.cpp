@@ -55,7 +55,8 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
     const std::byte* source, R5CanonicalVertex& vertex) noexcept
 {
     vertex = {};
-    vertex.normal = {0, 1, 0};
+    std::array<float, 3> unpacked_normal = {0, 1, 0};
+    float hemi = 1.f;
     if (!source || layout.stride == 0 || !layout.attributes ||
         layout.attribute_count == 0)
     {
@@ -94,33 +95,46 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
         if (normal->format == VertexFormat::Float32x3 ||
             normal->format == VertexFormat::Float32x4)
         {
-            std::memcpy(vertex.normal.data(), source + normal->offset,
-                sizeof(vertex.normal));
+            std::memcpy(unpacked_normal.data(), source + normal->offset,
+                sizeof(unpacked_normal));
+            if (normal->format == VertexFormat::Float32x4)
+                std::memcpy(&hemi, source + normal->offset + sizeof(unpacked_normal), sizeof(hemi));
         }
         else if (normal->format == VertexFormat::Rgba8Unorm)
         {
             std::uint32_t packed = 0;
             std::memcpy(&packed, source + normal->offset, sizeof(packed));
             constexpr float unpack = 2.f / 255.f;
-            vertex.normal = {
+            unpacked_normal = {
                 static_cast<float>((packed >> 16) & 0xffu) * unpack - 1.f,
                 static_cast<float>((packed >> 8) & 0xffu) * unpack - 1.f,
                 static_cast<float>(packed & 0xffu) * unpack - 1.f,
             };
+            hemi = static_cast<float>((packed >> 24) & 0xffu) / 255.f;
         }
     }
     const float normal_length_squared =
-        vertex.normal[0] * vertex.normal[0] +
-        vertex.normal[1] * vertex.normal[1] +
-        vertex.normal[2] * vertex.normal[2];
+        unpacked_normal[0] * unpacked_normal[0] +
+        unpacked_normal[1] * unpacked_normal[1] +
+        unpacked_normal[2] * unpacked_normal[2];
     if (std::isfinite(normal_length_squared) && normal_length_squared > 1e-12f)
     {
         const float inverse_length = 1.f / std::sqrt(normal_length_squared);
-        for (float& component : vertex.normal)
+        for (float& component : unpacked_normal)
             component *= inverse_length;
     }
     else
-        vertex.normal = {0, 1, 0};
+        unpacked_normal = {0, 1, 0};
+    const auto pack_snorm = [](float value) {
+        return static_cast<std::uint32_t>(
+            std::clamp(value * .5f + .5f, 0.f, 1.f) * 255.f + .5f);
+    };
+    const std::uint32_t packed_hemi = static_cast<std::uint32_t>(
+        std::clamp(hemi, 0.f, 1.f) * 255.f + .5f);
+    vertex.normal_hemi = pack_snorm(unpacked_normal[0]) |
+        (pack_snorm(unpacked_normal[1]) << 8U) |
+        (pack_snorm(unpacked_normal[2]) << 16U) |
+        (packed_hemi << 24U);
 
     const auto texcoord = find_attribute(VertexSemantic::TexCoord);
     if (texcoord != attributes.end())
@@ -158,8 +172,6 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
     }
     return std::ranges::all_of(vertex.position,
                [](float value) { return std::isfinite(value); }) &&
-        std::ranges::all_of(vertex.normal,
-            [](float value) { return std::isfinite(value); }) &&
         std::ranges::all_of(vertex.uv0,
             [](float value) { return std::isfinite(value); });
 }

@@ -23,6 +23,7 @@ struct R5RigidVertexOutput
     float3 worldNormal : TEXCOORD1;
     float2 uv0 : TEXCOORD2;
     nointerpolation uint materialIndex : TEXCOORD3;
+    float hemi : TEXCOORD4;
 };
 
 R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
@@ -43,6 +44,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.uv0 = r5_pull_uv0(vertexData, geometry, vertexIndex);
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
+    output.hemi = r5_pull_hemi(vertexData, geometry, vertexIndex);
     return output;
 }
 
@@ -78,6 +80,7 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     output.uv0 = r5_pull_uv0(vertexData, geometry, vertexIndex);
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
+    output.hemi = r5_pull_hemi(vertexData, geometry, vertexIndex);
     return output;
 }
 #endif
@@ -103,7 +106,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     surface.opacity = base.a;
     surface.worldNormal = normalize(input.worldNormal);
     surface.gloss = material.glossFactor;
-    surface.hemi = material.hemiFactor;
+    surface.hemi = saturate(input.hemi * material.hemiFactor);
     surface.ao = 1.0;
     surface.emissive = base.rgb * material.emissiveFactor;
     surface.materialClass = material.flags;

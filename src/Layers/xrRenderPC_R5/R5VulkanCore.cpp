@@ -8663,7 +8663,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             candidate.indices.insert(candidate.indices.end(),
                 mesh.canonical_indices.begin(), mesh.canonical_indices.end());
             candidate.geometries[slot] = {
-                vertex_base, vertex_base + 12U, vertex_base + 24U, 0, 0, 0, sizeof(R5CanonicalVertex),
+                vertex_base, vertex_base + 12U, vertex_base + 16U, 0, 0, 0, sizeof(R5CanonicalVertex),
                 index_base,  mesh.vertex_count, mesh.index_count,  0, 0};
             candidate.geometry_generations[slot] =
                 geometry_generations[slot];

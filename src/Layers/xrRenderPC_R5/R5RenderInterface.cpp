@@ -5508,8 +5508,25 @@ void R5RenderInterface::Render()
                         minimum_ambient);
                 gameplay_scene.frame.fog_color[component] =
                     m_impl->frame_environment.fog_color[component];
+                gameplay_scene.frame.environment_hemi[component] =
+                    m_impl->frame_environment.hemi_color[component];
+                gameplay_scene.frame.sun_color[component] =
+                    m_impl->frame_environment.sun_color[component];
+                gameplay_scene.frame.sun_direction[component] =
+                    m_impl->frame_environment.sun_direction[component];
             }
             gameplay_scene.frame.environment_ambient[3] = 1.f;
+            gameplay_scene.frame.environment_hemi[3] =
+                m_impl->frame_environment.environment_weight;
+            gameplay_scene.frame.sun_color[3] = 1.f;
+            gameplay_scene.frame.sun_direction[3] = 0.f;
+            gameplay_scene.frame.display_parameters = {
+                ps_r2_tonemap_middlegray,
+                ps_r2_tonemap_low_lum,
+                ps_r2_ls_flags.test(R2FLAG_TONEMAP) ?
+                    ps_r2_tonemap_amount : 0.f,
+                ps_r2_tonemap_adaptation,
+            };
             gameplay_scene.frame.fog_parameters = {
                 m_impl->frame_environment.fog_near,
                 m_impl->frame_environment.fog_far,

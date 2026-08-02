@@ -16,6 +16,10 @@ struct R5FrameData
     float4 fogColor;
     float4 windDirectionAndStrength;
     float4 environmentAmbient;
+    float4 environmentHemi;
+    float4 sunColor;
+    float4 sunDirection;
+    float4 displayParameters;
     uint4 rendererSettings0;
     uint4 rendererSettings1;
 };

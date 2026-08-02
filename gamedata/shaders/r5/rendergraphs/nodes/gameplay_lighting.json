@@ -7,7 +7,6 @@
   },
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
-    "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "gbufferAlbedo": {"source": "gameplay_rigid.albedo", "type": "image2d<gbuffer_albedo>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "gbufferNormalGloss": {"source": "gameplay_rigid.normalGloss", "type": "image2d<gbuffer_normal_gloss>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "gbufferMaterial": {"source": "gameplay_rigid.material", "type": "image2d<gbuffer_material>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}

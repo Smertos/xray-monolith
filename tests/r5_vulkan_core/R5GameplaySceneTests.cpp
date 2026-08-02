@@ -136,13 +136,13 @@ bool canonicalizes_r4_static_vertices()
                "packed R4 static vertices must be canonicalizable") &&
         expect(vertex.position == std::array<float, 3>{3, 4, 5},
             "canonical positions must retain their source values") &&
-        expect(vertex.normal[1] > .999f &&
-                std::abs(vertex.normal[0]) < .01f &&
-                std::abs(vertex.normal[2]) < .01f,
-            "D3DCOLOR normals must be swizzled, unpacked, and normalized") &&
+        expect(vertex.normal_hemi == 0xff80ff80u,
+            "D3DCOLOR normals and hemisphere must retain their canonical packed bytes") &&
         expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
                 std::abs(vertex.uv0[1] - expected_v) < .00001f,
-            "packed base UVs must retain tangent/binormal fractional offsets");
+            "packed base UVs must retain tangent/binormal fractional offsets") &&
+        expect(sizeof(R5CanonicalVertex) == 24,
+            "the pulled gameplay vertex must remain compact");
 }
 } // namespace
 

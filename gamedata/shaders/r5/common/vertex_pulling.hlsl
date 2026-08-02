@@ -29,8 +29,19 @@ float3 r5_pull_position(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
 float3 r5_pull_normal(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
     uint vertexIndex)
 {
-    return normalize(asfloat(vertexData.Load3(
-        r5_vertex_address(geometry, vertexIndex, geometry.normalOffsetBytes))));
+    uint packed = vertexData.Load(
+        r5_vertex_address(geometry, vertexIndex, geometry.normalOffsetBytes));
+    float3 normal = float3(packed & 0xffu, (packed >> 8u) & 0xffu,
+        (packed >> 16u) & 0xffu) * (2.0 / 255.0) - 1.0;
+    return normalize(normal);
+}
+
+float r5_pull_hemi(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
+    uint vertexIndex)
+{
+    uint packed = vertexData.Load(
+        r5_vertex_address(geometry, vertexIndex, geometry.normalOffsetBytes));
+    return float((packed >> 24u) & 0xffu) * (1.0 / 255.0);
 }
 
 float2 r5_pull_uv0(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
