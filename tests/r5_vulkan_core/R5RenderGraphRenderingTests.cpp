@@ -273,6 +273,39 @@ void invalid_ui_work_contract_preserves_previous_plan()
         "invalid UI work contract replaced the previous rendering plan");
 }
 
+void procedural_work_lowers_json_vertex_count()
+{
+    R5RenderGraphDescription description;
+    description.nodes.push_back(graphics_node("rain", "overlay",
+        "image2d<scene_color>", "transient"));
+    description.nodes[0].work = R5RenderGraphWork{
+        "builtin.draw.procedural", "draw<procedural>",
+        "draw_procedural", 15000U};
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"rain", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.images.push_back({"rain.overlay", "image2d<scene_color>",
+        R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+    const std::vector artifacts = {artifact("rain")};
+    R5RenderGraphRenderingPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_rendering_plan(description, compiled,
+                resources, artifacts, plan, diagnostics), diagnostics);
+    require(plan.nodes.size() == 1 &&
+            plan.nodes[0].operation ==
+                R5RenderGraphGraphicsOperation::DrawProcedural &&
+            plan.nodes[0].vertex_count == 15000U,
+        "procedural work did not retain its JSON vertex count");
+
+    R5RenderGraphVulkanRenderingPlan resolved;
+    require(resolve_r5_render_graph_vulkan_rendering_plan(plan, {1280, 720},
+                VK_FORMAT_B8G8R8A8_SRGB, resolved, diagnostics), diagnostics);
+    require(resolved.nodes[0].vertex_count == 15000U,
+        "Vulkan rendering plan lost the procedural vertex count");
+}
+
 void invalid_pipeline_state_preserves_previous_plan()
 {
     R5RenderGraphDescription description;
@@ -328,6 +361,7 @@ int main()
     vulkan_resolution_uses_current_extent_and_present_format();
     ui_work_nodes_lower_without_generic_shader_pipelines();
     invalid_ui_work_contract_preserves_previous_plan();
+    procedural_work_lowers_json_vertex_count();
     invalid_pipeline_state_preserves_previous_plan();
     unresolved_present_format_preserves_previous_vulkan_plan();
     return EXIT_SUCCESS;

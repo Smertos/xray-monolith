@@ -17,6 +17,7 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
 {
     Fullscreen,
     DrawIndirect,
+    DrawProcedural,
     DrawUi,
 };
 
@@ -59,6 +60,7 @@ struct R5RenderGraphGraphicsNodePlan
     R5RenderGraphGraphicsOperation operation =
         R5RenderGraphGraphicsOperation::Fullscreen;
     std::string work_source;
+    std::uint32_t vertex_count = 3;
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
     std::optional<R5RenderGraphDepthAttachmentPlan> depth_attachment;
@@ -128,6 +130,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     R5RenderGraphGraphicsOperation operation =
         R5RenderGraphGraphicsOperation::Fullscreen;
     std::string work_source;
+    std::uint32_t vertex_count = 3;
     VkRect2D render_area = {};
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphVulkanColorAttachmentPlan> color_attachments;
@@ -147,6 +150,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     {
             return node_id == other.node_id && operation == other.operation &&
             work_source == other.work_source &&
+            vertex_count == other.vertex_count &&
             render_area.offset.x == other.render_area.offset.x &&
             render_area.offset.y == other.render_area.offset.y &&
             render_area.extent.width == other.render_area.extent.width &&

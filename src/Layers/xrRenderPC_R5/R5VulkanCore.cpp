@@ -12851,6 +12851,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.cloud_textures[0], false),
         environment_external("builtin.environment.cloud1",
             gameplay_environment_images_.cloud_textures[1], false),
+        environment_external("builtin.environment.rain",
+            gameplay_environment_images_.rain_texture, false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
@@ -13104,7 +13106,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 }
             }
             else
-                vkCmdDraw(command, 3, 1, 0, 0);
+                vkCmdDraw(command, node.vertex_count, 1, 0, 0);
         }
         vkCmdEndRendering(command);
         finish_profile_node();

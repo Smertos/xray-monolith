@@ -312,15 +312,29 @@ bool build_r5_render_graph_rendering_plan(
         }
         else if (node.work)
         {
-            if (!node.work->type.starts_with("draw_stream<") ||
-                node.work->operation != "draw_indirect")
+            if (node.work->operation == "draw_procedural" &&
+                node.work->source == "builtin.draw.procedural" &&
+                node.work->type == "draw<procedural>" &&
+                node.work->vertex_count)
+            {
+                node_plan.operation =
+                    R5RenderGraphGraphicsOperation::DrawProcedural;
+                node_plan.vertex_count = *node.work->vertex_count;
+            }
+            else if (!node.work->type.starts_with("draw_stream<") ||
+                node.work->operation != "draw_indirect" ||
+                node.work->vertex_count)
             {
                 diagnostics = "Graphics node '" + node.id +
-                    "' has an unsupported indirect work contract";
+                    "' has an unsupported work contract";
                 return false;
             }
-            node_plan.operation = R5RenderGraphGraphicsOperation::DrawIndirect;
-            node_plan.work_source = node.work->source;
+            else
+            {
+                node_plan.operation =
+                    R5RenderGraphGraphicsOperation::DrawIndirect;
+                node_plan.work_source = node.work->source;
+            }
         }
         if ((node_plan.operation != R5RenderGraphGraphicsOperation::DrawUi &&
                 (!lower_stages(node, artifacts, node_plan, diagnostics) ||
@@ -357,6 +371,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.node_id = node.node_id;
         lowered.operation = node.operation;
         lowered.work_source = node.work_source;
+        lowered.vertex_count = node.vertex_count;
         lowered.render_area.extent = extent;
         lowered.stages = node.stages;
         lowered.topology = node.topology;

@@ -413,6 +413,7 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
+                    {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
                     {"builtin.frame.drawCount", "uint"},
                     {"builtin.frame.viewIndex", "uint"},
@@ -420,6 +421,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.cloud1", "texture2d<environment>"},
                     {"builtin.environment.sky0", "texture_cube<environment>"},
                     {"builtin.environment.sky1", "texture_cube<environment>"},
+                    {"builtin.environment.rain", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},

@@ -782,6 +782,8 @@ void update_frame_environment(
     std::fill(std::begin(result.fog_color), std::end(result.fog_color), 0.f);
     std::fill(std::begin(result.sky_color), std::end(result.sky_color), 0.f);
     std::fill(std::begin(result.clouds_color), std::end(result.clouds_color), 0.f);
+    std::fill(std::begin(result.rain_color), std::end(result.rain_color), 0.f);
+    result.rain_density = 0.f;
     result.fog_density = 0.f;
     result.fog_near = 0.f;
     result.fog_far = 0.f;
@@ -810,6 +812,8 @@ void update_frame_environment(
     std::copy_n(&source->fog_color.x, 3, result.fog_color);
     std::copy_n(&source->sky_color.x, 3, result.sky_color);
     std::copy_n(&source->clouds_color.x, 4, result.clouds_color);
+    std::copy_n(&source->rain_color.x, 3, result.rain_color);
+    result.rain_density = std::clamp(source->rain_density, 0.f, 1.f);
     result.fog_density = source->fog_density;
     result.fog_near = source->fog_near;
     result.fog_far = source->fog_far;
@@ -2377,6 +2381,7 @@ struct R5RenderInterface::Impl
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
     std::array<std::string, 2> cloud_name_scratch;
+    std::string rain_name_scratch;
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
     bool light_accumulation_reported = false;
@@ -5436,6 +5441,9 @@ void R5RenderInterface::Calculate()
             m_impl->environment_texture(m_impl->frame_environment.cloud_textures[index],
                 m_impl->cloud_name_scratch[index], false);
     }
+    m_impl->frame_environment_images.rain_texture =
+        m_impl->environment_texture("fx\\fx_rain", m_impl->rain_name_scratch,
+            false);
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -6007,6 +6015,10 @@ void R5RenderInterface::Render()
             m_impl->frame_environment.sky_rotation;
         std::copy_n(m_impl->frame_environment.clouds_color, 4,
             gameplay_scene.frame.clouds_color.begin());
+        std::copy_n(m_impl->frame_environment.rain_color, 3,
+            gameplay_scene.frame.rain_color_and_density.begin());
+        gameplay_scene.frame.rain_color_and_density[3] =
+            m_impl->frame_environment.rain_density;
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,

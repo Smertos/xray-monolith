@@ -102,6 +102,7 @@ struct R5RenderGraphFrameGraphicsNode
     VkBuffer indirect_buffer = VK_NULL_HANDLE;
     VkDeviceSize indirect_offset = 0;
     std::uint32_t indirect_max_draw_count = 0;
+    std::uint32_t vertex_count = 3;
 
     bool operator==(const R5RenderGraphFrameGraphicsNode& other) const;
 };

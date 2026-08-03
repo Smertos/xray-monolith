@@ -84,5 +84,11 @@ int main()
     environment.wind_velocity = 0.f;
     environment.clouds_color[3] = std::numeric_limits<float>::quiet_NaN();
     assert(!valid_frame_environment(environment));
+    environment.clouds_color[3] = 0.f;
+    environment.rain_density = 1.25f;
+    assert(!valid_frame_environment(environment));
+    environment.rain_density = 0.5f;
+    environment.rain_color[1] = std::numeric_limits<float>::quiet_NaN();
+    assert(!valid_frame_environment(environment));
     return 0;
 }
