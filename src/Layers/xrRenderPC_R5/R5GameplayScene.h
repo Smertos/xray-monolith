@@ -25,6 +25,7 @@ enum class R5GameplayShaderFamily : std::uint32_t
     Tree,
     Terrain,
     Hud,
+    Lod,
 };
 
 struct R5GpuFrameData
@@ -85,6 +86,12 @@ struct R5CanonicalVertex
     std::uint32_t normal_hemi = 0xff80ff80U;
     std::array<float, 2> uv0 = {};
     float vegetation_rigidity = 0.f;
+    std::array<float, 2> lod_uv1 = {};
+    float lod_factor = 0.f;
+    float lod_opacity = 1.f;
+    float lod_hemi = 1.f;
+
+    bool operator==(const R5CanonicalVertex&) const = default;
 };
 
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
@@ -144,6 +151,7 @@ struct R5GameplayDrawInput
     std::uint32_t skin_palette_offset = R5GameplayInvalidIndex;
     VertexLayout dynamic_vertex_layout = {};
     std::span<const std::byte> dynamic_vertex_bytes;
+    std::span<const R5CanonicalVertex> dynamic_canonical_vertices;
     std::span<const std::uint32_t> dynamic_indices;
 };
 
@@ -185,4 +193,4 @@ static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
-static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 28);
+static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

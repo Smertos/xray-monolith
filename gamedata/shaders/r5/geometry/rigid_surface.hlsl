@@ -33,6 +33,9 @@ struct R5RigidVertexOutput
     float2 uv0 : TEXCOORD2;
     nointerpolation uint materialIndex : TEXCOORD3;
     float hemi : TEXCOORD4;
+    float2 lodUv1 : TEXCOORD5;
+    float3 lodParameters : TEXCOORD6;
+    nointerpolation uint familyIndex : TEXCOORD7;
 };
 
 float r5_tree_cyclic(float phase)
@@ -65,6 +68,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         r5_pull_normal(dynamicVertexData, geometry, vertexIndex) :
         r5_pull_normal(vertexData, geometry, vertexIndex);
     bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
+    bool lod = draw.familyIndex == XRAY_R5_FAMILY_LOD;
     float3 worldPosition = r5_transform_position(instance, localPosition);
     if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
     {
@@ -94,6 +98,16 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.hemi = dynamicGeometry ?
         r5_pull_hemi(dynamicVertexData, geometry, vertexIndex) :
         r5_pull_hemi(vertexData, geometry, vertexIndex);
+    output.lodUv1 = output.uv0;
+    output.lodParameters = float3(0.0, 1.0, 1.0);
+    output.familyIndex = draw.familyIndex;
+    if (lod)
+    {
+        output.lodUv1 = r5_pull_lod_uv1(
+            dynamicVertexData, geometry, vertexIndex);
+        output.lodParameters = r5_pull_lod_parameters(
+            dynamicVertexData, geometry, vertexIndex);
+    }
     if (vegetation)
     {
         output.hemi = output.hemi * instance.vegetationColorScale.w +
@@ -138,6 +152,9 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
     output.hemi = r5_pull_hemi(vertexData, geometry, vertexIndex);
+    output.lodUv1 = output.uv0;
+    output.lodParameters = float3(0.0, 1.0, 1.0);
+    output.familyIndex = draw.familyIndex;
     return output;
 }
 #endif
@@ -209,9 +226,28 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
     float4 base = materialTextures[textureIndex].Sample(
         materialSamplers[samplerIndex], input.uv0);
-    clip(base.a - material.alphaReference);
-
     float3 worldNormal = normalize(input.worldNormal);
+    float hemi = saturate(input.hemi * material.hemiFactor);
+    if (input.familyIndex == XRAY_R5_FAMILY_LOD)
+    {
+        float4 base1 = materialTextures[textureIndex].Sample(
+            materialSamplers[samplerIndex], input.lodUv1);
+        base = lerp(base, base1, input.lodParameters.x);
+        base.a *= input.lodParameters.y;
+        uint normalIndex = NonUniformResourceIndex(material.normalTexture);
+        float4 packedNormal0 = materialTextures[normalIndex].Sample(
+            materialSamplers[samplerIndex], input.uv0);
+        float4 packedNormal1 = materialTextures[normalIndex].Sample(
+            materialSamplers[samplerIndex], input.lodUv1);
+        float4 packedNormal = lerp(
+            packedNormal0, packedNormal1, input.lodParameters.x);
+        worldNormal = normalize(packedNormal.xyz * 2.0 - 1.0);
+        hemi = saturate(packedNormal.w * input.lodParameters.z);
+        clip(base.a - (96.0 / 255.0));
+    }
+    else
+        clip(base.a - material.alphaReference);
+
     float gloss = material.glossFactor;
     if (material.flags == 2u)
     {
@@ -230,7 +266,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     surface.opacity = base.a;
     surface.worldNormal = worldNormal;
     surface.gloss = gloss;
-    surface.hemi = saturate(input.hemi * material.hemiFactor);
+    surface.hemi = hemi;
     surface.ao = 1.0;
     surface.emissive = base.rgb * material.emissiveFactor;
     surface.materialClass = material.flags;

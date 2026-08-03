@@ -141,8 +141,8 @@ bool canonicalizes_r4_static_vertices()
         expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
                 std::abs(vertex.uv0[1] - expected_v) < .00001f,
             "packed base UVs must retain tangent/binormal fractional offsets") &&
-        expect(sizeof(R5CanonicalVertex) == 28,
-            "the pulled gameplay vertex must remain compact");
+        expect(sizeof(R5CanonicalVertex) == 48,
+            "the pulled gameplay vertex must retain the LOD blend payload");
 }
 
 bool preserves_r4_tree_vertex_and_instance_semantics()
@@ -262,6 +262,47 @@ bool builds_transient_hud_geometry_transactionally()
                     published.dynamic_vertices.size(),
             "failed transient publication must retain the prior snapshot");
 }
+
+bool preserves_canonical_lod_geometry_transactionally()
+{
+    std::array<R5CanonicalVertex, 4> vertices = {};
+    for (std::size_t index = 0; index != vertices.size(); ++index)
+    {
+        vertices[index].position = {
+            static_cast<float>(index), 2.f, 3.f};
+        vertices[index].uv0 = {.1f, .2f};
+        vertices[index].lod_uv1 = {.7f, .8f};
+        vertices[index].lod_factor = .25f;
+        vertices[index].lod_opacity = .75f;
+        vertices[index].lod_hemi = 1.5f;
+    }
+    const std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
+    R5GameplayDrawInput input;
+    input.material_index = 12;
+    input.world = transform(0, 0, 0);
+    input.previous_world = input.world;
+    input.bounding_sphere = {4, 5, 6, 7};
+    input.index_count = static_cast<std::uint32_t>(indices.size());
+    input.family = R5GameplayShaderFamily::Lod;
+    input.dynamic_canonical_vertices = vertices;
+    input.dynamic_indices = indices;
+
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    return expect(build_r5_gameplay_scene_snapshot(
+                      std::span<const R5GameplayDrawInput>(&input, 1),
+                      snapshot, diagnostics),
+               diagnostics.c_str()) &&
+        expect(snapshot.dynamic_vertices == std::vector<R5CanonicalVertex>(
+                    vertices.begin(), vertices.end()),
+            "LOD facet blend data must cross the canonical dynamic stream unchanged") &&
+        expect(snapshot.dynamic_indices ==
+                    std::vector<std::uint32_t>(indices.begin(), indices.end()),
+            "LOD quads must become graph triangle-list indices") &&
+        expect(snapshot.draws[0].family_index ==
+                    static_cast<std::uint32_t>(R5GameplayShaderFamily::Lod),
+            "LOD draws must retain their merged surface family selector");
+}
 } // namespace
 
 int main()
@@ -271,6 +312,7 @@ int main()
             transposes_row_vector_frame_matrices_for_hlsl() &&
             canonicalizes_r4_static_vertices() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
-            builds_transient_hud_geometry_transactionally() ?
+            builds_transient_hud_geometry_transactionally() &&
+            preserves_canonical_lod_geometry_transactionally() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -11,6 +11,7 @@ static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 static const uint XRAY_R5_FAMILY_TREE = 4u;
+static const uint XRAY_R5_FAMILY_LOD = 7u;
 
 struct R5FrameData
 {

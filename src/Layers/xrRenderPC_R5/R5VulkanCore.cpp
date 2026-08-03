@@ -8797,6 +8797,12 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                         rollback_texture_slots();
                         return false;
                     }
+                    if (valid_handle_value(material.lightmap) &&
+                        !stage_texture(material.lightmap, "secondary texture"))
+                    {
+                        rollback_texture_slots();
+                        return false;
+                    }
                     if (material.recipe != R4MaterialRecipe::Terrain)
                         continue;
                     for (TextureHandle terrain_texture :
@@ -8831,6 +8837,10 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             const TextureResource& texture = textures_[source.texture.slot];
             R5GpuMaterialRecord& material = candidate.materials[material_index];
             material.texture_and_sampler[0] = texture_binding ? texture.gameplay_descriptor_index : 0;
+            material.texture_and_sampler[1] =
+                texture_binding && valid_handle_value(source.lightmap) ?
+                    textures_[source.lightmap.slot].gameplay_descriptor_index :
+                    material.texture_and_sampler[0];
             material.texture_and_sampler[7] = 0;
             if (source.recipe == R4MaterialRecipe::Terrain)
             {

@@ -11,6 +11,11 @@ float wallmark_range_static = 100.f;
 float wallmark_range_skeleton = 50.f;
 BOOL r_optimize_calculate_bones = TRUE;
 
+float ps_r__LOD = 0.75f;
+float ps_r__ssaDISCARD = 3.5f;
+float ps_r2_ssaLOD_A = 64.f;
+float ps_r2_ssaLOD_B = 48.f;
+
 float sil_glow_max_temp = 0.15f;
 float sil_glow_shot_temp = 0.004f;
 float sil_glow_cool_temp_rate = 0.01f;
@@ -86,6 +91,11 @@ void xrRender_initconsole()
     Fvector maximum;
     minimum.set(-10000.f, -10000.f, 0.f);
     maximum.set(10000.f, 10000.f, 10000.f);
+
+    CMD4(CCC_Float, "r__geometry_lod", &ps_r__LOD, 0.1f, 1.5f);
+    CMD4(CCC_Float, "r__ssa_discard", &ps_r__ssaDISCARD, 0.1f, 64.f);
+    CMD4(CCC_Float, "r2_ssa_lod_a", &ps_r2_ssaLOD_A, 16.f, 96.f);
+    CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
 
     CMD4(CCC_Vector3, "r2_dof", &ps_r2_dof, minimum, maximum);
     CMD4(CCC_Float, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);

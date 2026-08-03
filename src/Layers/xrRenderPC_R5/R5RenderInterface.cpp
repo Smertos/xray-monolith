@@ -433,10 +433,6 @@ bool load_r4_material_recipes(
         recipes.clear();
     return loaded;
 }
-constexpr float r4_default_visibility_lod = 0.75f;
-constexpr float r4_default_ssa_discard = 3.5f;
-constexpr float r4_default_ssa_lod_a = 64.f;
-constexpr float r4_default_ssa_lod_b = 48.f;
 constexpr float r4_default_bone_calculation_ssa = 0.006f;
 
 struct R5LevelPortalDisk
@@ -1838,7 +1834,10 @@ struct R5RenderInterface::Impl
     struct LodWorldSubmission
     {
         std::array<VertexLod, 4> vertices;
+        std::array<xray::render::r5::R5CanonicalVertex, 4> canonical_vertices;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
+        Fvector sphere_center = {};
+        float sphere_radius = 0.f;
     };
 
     explicit Impl(R5RenderDeviceRender& render_device) : device(render_device)
@@ -5233,9 +5232,9 @@ void R5RenderInterface::Calculate()
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
                                     static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
                                     _sqr(90.f / visibility_fov) *
-                                    (EPS_S + r4_default_visibility_lod);
-    const float portal_ssa_discard = _sqr(r4_default_ssa_discard) / visibility_screen;
-    const float portal_ssa_lod_b = _sqr(r4_default_ssa_lod_b / 3.f) / visibility_screen;
+                                    (EPS_S + ps_r__LOD);
+    const float portal_ssa_discard = _sqr(ps_r__ssaDISCARD) / visibility_screen;
+    const float portal_ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / visibility_screen;
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     m_impl->previous_tree_wind = m_impl->tree_wind;
@@ -5507,8 +5506,10 @@ void R5RenderInterface::Render()
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
-    if (gameplay_inputs.capacity() < m_impl->world_queue_size)
-        gameplay_inputs.reserve(m_impl->world_queue_size);
+    const std::size_t gameplay_input_count =
+        m_impl->world_queue_size + m_impl->world_queue_lods.size();
+    if (gameplay_inputs.capacity() < gameplay_input_count)
+        gameplay_inputs.reserve(gameplay_input_count);
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
@@ -5599,6 +5600,26 @@ void R5RenderInterface::Render()
             input.geometry_index = geometry.slot;
         if (input.index_count != 0)
             gameplay_inputs.push_back(input);
+    }
+    static constexpr std::array<std::uint32_t, 6> lod_indices = {
+        0, 1, 2, 2, 1, 3};
+    for (const Impl::LodWorldSubmission& source : m_impl->world_queue_lods)
+    {
+        if (!source.material)
+            continue;
+        xray::render::r5::R5GameplayDrawInput input;
+        input.material_index = source.material->handle().slot;
+        input.world = {1, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, 1, 0, 0, 0, 0, 1};
+        input.previous_world = input.world;
+        input.bounding_sphere = {source.sphere_center.x,
+            source.sphere_center.y, source.sphere_center.z,
+            source.sphere_radius};
+        input.index_count = static_cast<std::uint32_t>(lod_indices.size());
+        input.family = xray::render::r5::R5GameplayShaderFamily::Lod;
+        input.dynamic_canonical_vertices = source.canonical_vertices;
+        input.dynamic_indices = lod_indices;
+        gameplay_inputs.push_back(input);
     }
     xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
     std::string gameplay_diagnostics;
@@ -7499,17 +7520,16 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
         const float screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
                              static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
-                             _sqr(90.f / fov) * (EPS_S + r4_default_visibility_lod);
-        const float ssa_discard = _sqr(r4_default_ssa_discard) / screen;
-        const float ssa_lod_a = _sqr(r4_default_ssa_lod_a / 3.f) / screen;
-        const float ssa_lod_b = _sqr(r4_default_ssa_lod_b / 3.f) / screen;
+                             _sqr(90.f / fov) * (EPS_S + ps_r__LOD);
+        const float ssa_discard = _sqr(ps_r__ssaDISCARD) / screen;
+        const float ssa_lod_a = _sqr(ps_r2_ssaLOD_A / 3.f) / screen;
+        const float ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / screen;
         const vis_data& visibility = visual.visibility_data();
         const float distance_squared =
             Device.vCameraPosition.distance_to_sqr(visibility.sphere.P) + EPS;
         const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
         if (!std::isfinite(ssa))
             return false;
-
         if (ssa < ssa_lod_a && ssa >= ssa_discard)
         {
             const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
@@ -7550,6 +7570,10 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
 
             Impl::LodWorldSubmission submission;
             submission.material = visual.lod_material_;
+            submission.sphere_center = visibility.sphere.P;
+            submission.sphere_radius = visibility.sphere.R;
+            const float facet_blend = static_cast<float>(facet_factor) / 255.f;
+            const float lod_opacity = static_cast<float>(opacity) / 255.f;
             for (std::size_t index = 0; index < submission.vertices.size(); ++index)
             {
                 const u32 source_index = vertex_order[index];
@@ -7571,6 +7595,27 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
                     sizeof(destination.texcoord1));
                 destination.rgb_hemi0 = facet0.vertices[source_index].rgb_hemi;
                 destination.rgb_hemi1 = facet1.vertices[source_index].rgb_hemi;
+
+                xray::render::r5::R5CanonicalVertex& canonical =
+                    submission.canonical_vertices[index];
+                for (std::size_t component = 0; component != 3; ++component)
+                {
+                    canonical.position[component] =
+                        position0[component] +
+                        (position1[component] - position0[component]) * facet_blend;
+                }
+                canonical.uv0 = {facet0.vertices[source_index].texcoord.x,
+                    facet0.vertices[source_index].texcoord.y};
+                canonical.lod_uv1 = {facet1.vertices[source_index].texcoord.x,
+                    facet1.vertices[source_index].texcoord.y};
+                canonical.lod_factor = facet_blend;
+                canonical.lod_opacity = lod_opacity;
+                const float hemi0 = static_cast<float>(
+                    (facet0.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
+                const float hemi1 = static_cast<float>(
+                    (facet1.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
+                canonical.lod_hemi =
+                    (hemi0 + (hemi1 - hemi0) * facet_blend) * 3.1f;
             }
             try
             {
@@ -7663,12 +7708,11 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             tree.color_bias.begin());
         tree.static_tree = visual.tree_static_;
         tree.slice = slice;
+        // Level tree OGF bounds are already in level/world space. R4 uses
+        // vis.sphere directly for static selection; tree_transform_ applies
+        // only to the packed vertex positions consumed by the shader.
         tree.sphere_center = visual.visibility_data().sphere.P;
-        visual.tree_transform_.transform_tiny(tree.sphere_center);
-        const float tree_scale =
-            std::max({visual.tree_transform_.i.magnitude(), visual.tree_transform_.j.magnitude(),
-                visual.tree_transform_.k.magnitude()});
-        tree.sphere_radius = visual.visibility_data().sphere.R * tree_scale;
+        tree.sphere_radius = visual.visibility_data().sphere.R;
         m_impl->world_queue_dynamic[slot] = {};
         m_impl->world_queue_is_dynamic[slot] = false;
         m_impl->world_queue_geometry[slot].reset();

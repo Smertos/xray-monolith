@@ -182,6 +182,7 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
             };
         }
     }
+    vertex.lod_uv1 = vertex.uv0;
     return std::ranges::all_of(vertex.position,
                [](float value) { return std::isfinite(value); }) &&
         std::ranges::all_of(vertex.uv0,
@@ -209,7 +210,9 @@ bool populate_r5_gameplay_scene_snapshot(
     for (std::size_t index = 0; index != inputs.size(); ++index)
     {
         const R5GameplayDrawInput& input = inputs[index];
-        const bool dynamic_geometry = !input.dynamic_vertex_bytes.empty() ||
+        const bool source_vertices = !input.dynamic_vertex_bytes.empty();
+        const bool canonical_vertices = !input.dynamic_canonical_vertices.empty();
+        const bool dynamic_geometry = source_vertices || canonical_vertices ||
             !input.dynamic_indices.empty();
         if ((!dynamic_geometry &&
                 input.geometry_index == R5GameplayInvalidIndex) ||
@@ -220,11 +223,12 @@ bool populate_r5_gameplay_scene_snapshot(
             return false;
         }
         if (dynamic_geometry &&
-            (input.dynamic_vertex_bytes.empty() ||
+            (source_vertices == canonical_vertices ||
                 input.dynamic_indices.empty() ||
-                input.dynamic_vertex_layout.stride == 0 ||
-                input.dynamic_vertex_bytes.size() %
-                    input.dynamic_vertex_layout.stride != 0 ||
+                (source_vertices &&
+                    (input.dynamic_vertex_layout.stride == 0 ||
+                        input.dynamic_vertex_bytes.size() %
+                            input.dynamic_vertex_layout.stride != 0)) ||
                 input.first_index != 0 || input.vertex_offset != 0 ||
                 input.index_count != input.dynamic_indices.size()))
         {
@@ -259,8 +263,10 @@ bool populate_r5_gameplay_scene_snapshot(
         std::uint32_t draw_flags = input.flags;
         if (dynamic_geometry)
         {
-            const std::size_t vertex_count = input.dynamic_vertex_bytes.size() /
-                input.dynamic_vertex_layout.stride;
+            const std::size_t vertex_count = canonical_vertices ?
+                input.dynamic_canonical_vertices.size() :
+                input.dynamic_vertex_bytes.size() /
+                    input.dynamic_vertex_layout.stride;
             constexpr std::size_t max_addressable_vertices =
                 std::numeric_limits<std::uint32_t>::max() /
                 sizeof(R5CanonicalVertex);
@@ -281,21 +287,49 @@ bool populate_r5_gameplay_scene_snapshot(
                 candidate.dynamic_vertices.size() * sizeof(R5CanonicalVertex));
             const std::uint32_t index_base = static_cast<std::uint32_t>(
                 candidate.dynamic_indices.size() * sizeof(std::uint32_t));
-            for (std::size_t vertex_index = 0;
-                 vertex_index != vertex_count; ++vertex_index)
+            if (canonical_vertices)
             {
-                R5CanonicalVertex vertex;
-                if (!canonicalize_r5_gameplay_vertex(
-                        input.dynamic_vertex_layout,
-                        input.dynamic_vertex_bytes.data() +
-                            vertex_index * input.dynamic_vertex_layout.stride,
-                        vertex))
+                for (const R5CanonicalVertex& vertex :
+                    input.dynamic_canonical_vertices)
                 {
-                    diagnostics = "Gameplay draw " + std::to_string(index) +
-                        " has an invalid dynamic vertex";
-                    return false;
+                    const bool finite =
+                        std::ranges::all_of(vertex.position,
+                            [](float value) { return std::isfinite(value); }) &&
+                        std::ranges::all_of(vertex.uv0,
+                            [](float value) { return std::isfinite(value); }) &&
+                        std::ranges::all_of(vertex.lod_uv1,
+                            [](float value) { return std::isfinite(value); }) &&
+                        std::isfinite(vertex.vegetation_rigidity) &&
+                        std::isfinite(vertex.lod_factor) &&
+                        std::isfinite(vertex.lod_opacity) &&
+                        std::isfinite(vertex.lod_hemi);
+                    if (!finite)
+                    {
+                        diagnostics = "Gameplay draw " + std::to_string(index) +
+                            " has an invalid canonical dynamic vertex";
+                        return false;
+                    }
+                    candidate.dynamic_vertices.push_back(vertex);
                 }
-                candidate.dynamic_vertices.push_back(vertex);
+            }
+            else
+            {
+                for (std::size_t vertex_index = 0;
+                    vertex_index != vertex_count; ++vertex_index)
+                {
+                    R5CanonicalVertex vertex;
+                    if (!canonicalize_r5_gameplay_vertex(
+                            input.dynamic_vertex_layout,
+                            input.dynamic_vertex_bytes.data() +
+                                vertex_index * input.dynamic_vertex_layout.stride,
+                            vertex))
+                    {
+                        diagnostics = "Gameplay draw " + std::to_string(index) +
+                            " has an invalid dynamic vertex";
+                        return false;
+                    }
+                    candidate.dynamic_vertices.push_back(vertex);
+                }
             }
             for (std::uint32_t dynamic_index : input.dynamic_indices)
             {
