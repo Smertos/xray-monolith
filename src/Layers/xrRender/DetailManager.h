@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../../xrCore/xrpool.h"
+#include "../../xrEngine/vis_common.h"
 #include "detailformat.h"
 #include "detailmodel.h"
 
@@ -84,7 +85,7 @@ public:
 		Fvector normal;
 		float alpha;
 		float alpha_target;
-#if RENDER==R_R1
+#if RENDER==R_R1 && !defined(XRAY_R5_V1)
 		Fvector c_rgb;
 #endif
 	};
@@ -214,8 +215,16 @@ public:
 	virtual ObjectList* 			GetSnapList		()=0;
 #endif
 
-	IC bool UseVS() { return HW.Caps.geometry_major >= 1; }
+	IC bool UseVS()
+	{
+#ifdef XRAY_R5_V1
+		return true;
+#else
+		return HW.Caps.geometry_major >= 1;
+#endif
+	}
 
+#ifndef XRAY_R5_V1
 	// Software processor
 	ref_geom soft_Geom;
 	void soft_Load();
@@ -244,6 +253,7 @@ public:
 #else	//	USE_DX10
 	void hw_Render_dump(ref_constant array, u32 var_id, u32 lod_id, u32 c_base);
 #endif	//	USE_DX10
+#endif
 
 public:
 	// get unpacked slot
@@ -265,6 +275,14 @@ public:
 	void Load();
 	void Unload();
 	void Render();
+
+#ifdef XRAY_R5_V1
+	// Update the R4-compatible cache/visibility producer without invoking its
+	// legacy graphics backend. The visible buckets remain valid until the next
+	// call and are consumed by R5's graph-owned scene builder.
+	bool r5_UpdateVisible();
+	void r5_ClearVisible();
+#endif
 
 	/// MT stuff
 	xrCriticalSection MT;

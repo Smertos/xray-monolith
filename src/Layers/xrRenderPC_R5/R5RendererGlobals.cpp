@@ -13,8 +13,26 @@ BOOL r_optimize_calculate_bones = TRUE;
 
 float ps_r__LOD = 0.75f;
 float ps_r__ssaDISCARD = 3.5f;
+float r_ssaDISCARD = 0.f;
 float ps_r2_ssaLOD_A = 64.f;
 float ps_r2_ssaLOD_B = 48.f;
+
+float ps_r__Detail_l_ambient = 0.9f;
+float ps_r__Detail_l_aniso = 0.25f;
+float ps_r__Detail_density = 0.3f;
+float ps_r__Detail_height = 1.0f;
+float ps_current_detail_density = 0.6f;
+float ps_current_detail_height = 1.0f;
+u32 dm_size = 24;
+u32 dm_cache1_line = 12;
+u32 dm_cache_line = 49;
+u32 dm_cache_size = 2401;
+float dm_fade = 47.5f;
+u32 dm_current_size = 24;
+u32 dm_current_cache1_line = 12;
+u32 dm_current_cache_line = 49;
+u32 dm_current_cache_size = 2401;
+float dm_current_fade = 47.5f;
 
 float sil_glow_max_temp = 0.15f;
 float sil_glow_shot_temp = 0.004f;
@@ -35,6 +53,8 @@ Fvector4 ps_ssfx_wind_trees = { 11.0f, 0.15f, 0.5f, 0.15f };
 Fvector4 ps_ssfx_grass_interactive = { 0.0f, 0.0f, 2000.0f, 1.0f };
 Fvector4 ps_ssfx_int_grass_params_1 = { 1.0f, 1.0f, 1.0f, 25.0f };
 Fvector4 ps_ssfx_int_grass_params_2 = { 1.0f, 5.0f, 1.0f, 1.0f };
+int ps_ssfx_terrain_grass_align = 0;
+float ps_ssfx_terrain_grass_slope = 1.0f;
 
 Flags32 ps_r2_ls_flags = {
     R2FLAG_SUN |
@@ -96,6 +116,10 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r__ssa_discard", &ps_r__ssaDISCARD, 0.1f, 64.f);
     CMD4(CCC_Float, "r2_ssa_lod_a", &ps_r2_ssaLOD_A, 16.f, 96.f);
     CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
+    CMD4(CCC_Float, "r__detail_density", &ps_current_detail_density, 0.04f, 1.f);
+    CMD4(CCC_Float, "r__detail_height", &ps_current_detail_height, 0.5f, 2.f);
+    CMD4(CCC_Integer, "ssfx_terrain_grass_align", &ps_ssfx_terrain_grass_align, 0, 1);
+    CMD4(CCC_Float, "ssfx_terrain_grass_slope", &ps_ssfx_terrain_grass_slope, 0.f, 1.f);
 
     CMD4(CCC_Vector3, "r2_dof", &ps_r2_dof, minimum, maximum);
     CMD4(CCC_Float, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);

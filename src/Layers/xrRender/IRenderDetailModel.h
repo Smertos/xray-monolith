@@ -29,7 +29,14 @@ public:
 	float m_fMinScale;
 	float m_fMaxScale;
 
+	// The detail archive stores the recipe and texture identities next to the
+	// geometry. R5 consumes those identities directly instead of constructing a
+	// legacy renderer shader object.
+	shared_str shader_name;
+	shared_str texture_name;
+#ifndef XRAY_R5_V1
 	ref_shader shader;
+#endif
 	fvfVertexIn* vertices;
 	u32 number_vertices;
 	u16* indices;

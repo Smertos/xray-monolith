@@ -26,6 +26,7 @@ enum class R5GameplayShaderFamily : std::uint32_t
     Terrain,
     Hud,
     Lod,
+    Detail,
 };
 
 struct R5GpuFrameData

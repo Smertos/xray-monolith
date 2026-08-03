@@ -12,6 +12,7 @@ static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 static const uint XRAY_R5_FAMILY_TREE = 4u;
 static const uint XRAY_R5_FAMILY_LOD = 7u;
+static const uint XRAY_R5_FAMILY_DETAIL = 8u;
 
 struct R5FrameData
 {

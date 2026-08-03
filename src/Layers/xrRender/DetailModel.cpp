@@ -1,4 +1,8 @@
+#ifdef XRAY_R5_V1
+#include "../../xrEngine/stdafx.h"
+#else
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 #include "detailmodel.h"
 
@@ -18,7 +22,9 @@ void CDetail::Unload()
 		xr_free(indices);
 		indices = 0;
 	}
+#ifndef XRAY_R5_V1
 	shader.destroy();
+#endif
 }
 
 void CDetail::transfer(Fmatrix& mXform, fvfVertexOut* vDest, u32 C, u16* iDest, u32 iOffset)
@@ -85,7 +91,11 @@ void CDetail::Load(IReader* S)
 	string256 fnT, fnS;
 	S->r_stringZ(fnS, sizeof(fnS));
 	S->r_stringZ(fnT, sizeof(fnT));
+	shader_name = fnS;
+	texture_name = fnT;
+#ifndef XRAY_R5_V1
 	shader.create(fnS, fnT);
+#endif
 
 	// Params
 	m_Flags.assign(S->r_u32());
@@ -117,12 +127,12 @@ void CDetail::Load(IReader* S)
 		bv_bb.modify(vertices[i].P);
 	bv_bb.getsphere(bv_sphere.P, bv_sphere.R);
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 	Optimize();
 #endif
 }
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 #include "xrstripify.h"
 
 void CDetail::Optimize()

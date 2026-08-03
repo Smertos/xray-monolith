@@ -164,6 +164,12 @@ add_library(xrRenderPC_R5 STATIC
         R5UIShader.cpp
         R5UIShader.h
         R5UIState.h
+        ../xrRender/DetailManager.cpp
+        ../xrRender/DetailManager.h
+        ../xrRender/DetailManager_CACHE.cpp
+        ../xrRender/DetailManager_Decompress.cpp
+        ../xrRender/DetailModel.cpp
+        ../xrRender/DetailModel.h
         ../xrRender/du_sphere.h
 )
 

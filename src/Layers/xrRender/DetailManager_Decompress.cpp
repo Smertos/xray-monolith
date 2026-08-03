@@ -1,8 +1,17 @@
+#ifdef XRAY_R5_V1
+#include "../../xrEngine/stdafx.h"
+#else
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#ifdef XRAY_R5_V1
+#include "../../xrEngine/IGame_Level.h"
+#include "../../xrEngine/xrLevel.h"
+#include "xrRender_console.h"
+#endif
 
 #ifdef _EDITOR
 #	include "scene.h"
@@ -42,7 +51,7 @@ IC bool InterpolateAndDither(float* alpha255, u32 x, u32 y, u32 sx, u32 sy, u32 
 	return c > dither[col][row];
 }
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 #ifdef	DEBUG
 //#include "../../Include/xrRender/DebugRender.h"
 #include "dxDebugRender.h"
@@ -285,7 +294,7 @@ RDEVICE.Statistic->TEST0.End		();
 			ItemBB.xform(Dobj->bv_bb, mXform);
 			Bounds.merge(ItemBB);
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 #ifdef		DEBUG
 			if(det_render_debug)
 				draw_obb(  mXform, color_rgba		(255,0,0,255) );//Fmatrix().mul_43( mXform, Fmatrix().scale(5,5,5) )
@@ -305,7 +314,7 @@ RDEVICE.Statistic->TEST0.End		();
 			//int c_dw						=	255;	//iFloor			(c_f);
 			//clamp							(c_dw,0,255);
 			//Item.C_dw						=	color_rgba		(c_dw,c_dw,c_dw,255);
-#if RENDER==R_R1
+#if RENDER==R_R1 && !defined(XRAY_R5_V1)
 			Item.c_rgb.x = DS.r_qclr(DS.c_r, 15);
 			Item.c_rgb.y = DS.r_qclr(DS.c_g, 15);
 			Item.c_rgb.z = DS.r_qclr(DS.c_b, 15);

@@ -69,6 +69,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         r5_pull_normal(vertexData, geometry, vertexIndex);
     bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
     bool lod = draw.familyIndex == XRAY_R5_FAMILY_LOD;
+    bool detail = draw.familyIndex == XRAY_R5_FAMILY_DETAIL;
     float3 worldPosition = r5_transform_position(instance, localPosition);
     if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
     {
@@ -82,14 +83,31 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         worldPosition.xz += displacement;
         localNormal = normalize(localPosition);
     }
+    if (detail)
+    {
+        float rigidity = r5_pull_vegetation_rigidity(
+            vertexData, geometry, vertexIndex);
+        float cyclic = r5_tree_cyclic(instance.vegetationColorBias.w +
+            dot(worldPosition, instance.vegetationColorBias.xyz));
+        float height = worldPosition.y - instance.worldRow1.w;
+        worldPosition.xz += instance.vegetationColorScale.xz *
+            (height * cyclic * rigidity);
+    }
 
     R5RigidVertexOutput output;
     output.position = r5_apply_draw_depth_range(
         mul(r5_draw_view_projection(frameData[0], draw.flags),
             float4(worldPosition, 1.0)), draw.flags);
     output.worldPosition = worldPosition;
-    output.worldNormal = r5_transform_direction(
-        instance, localNormal);
+    if (detail)
+    {
+        float3 radialNormal = worldPosition - float3(instance.worldRow0.w,
+            instance.worldRow1.w, instance.worldRow2.w);
+        radialNormal.y += 0.75;
+        output.worldNormal = normalize(radialNormal);
+    }
+    else
+        output.worldNormal = r5_transform_direction(instance, localNormal);
     output.uv0 = dynamicGeometry ?
         r5_pull_uv0(dynamicVertexData, geometry, vertexIndex) :
         r5_pull_uv0(vertexData, geometry, vertexIndex);
@@ -113,6 +131,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         output.hemi = output.hemi * instance.vegetationColorScale.w +
             instance.vegetationColorBias.w;
     }
+    if (detail)
+        output.hemi = instance.vegetationColorScale.w;
     return output;
 }
 #endif

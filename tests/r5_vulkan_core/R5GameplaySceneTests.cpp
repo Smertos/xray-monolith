@@ -195,6 +195,36 @@ bool preserves_r4_tree_vertex_and_instance_semantics()
             "static-tree transform selection must cross the draw ABI");
 }
 
+bool preserves_detail_wind_bucket_parameters()
+{
+    R5GameplayDrawInput input;
+    input.geometry_index = 13;
+    input.material_index = 6;
+    input.world = transform(4, 5, 6);
+    input.previous_world = input.world;
+    input.bounding_sphere = {4, 6, 6, 2};
+    input.vegetation_color_scale = {.1f, 0.f, -.2f, .75f};
+    input.vegetation_color_bias = {1.f / 5.f, 1.f / 7.f,
+        1.f / 3.f, 4.5f};
+    input.index_count = 12;
+    input.family = R5GameplayShaderFamily::Detail;
+
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    return expect(build_r5_gameplay_scene_snapshot(
+                      std::span<const R5GameplayDrawInput>(&input, 1),
+                      snapshot, diagnostics),
+               diagnostics.c_str()) &&
+        expect(snapshot.draws[0].family_index ==
+                    static_cast<std::uint32_t>(R5GameplayShaderFamily::Detail),
+            "detail draws must retain their merged vegetation family selector") &&
+        expect(snapshot.instances[0].vegetation_color_scale ==
+                    input.vegetation_color_scale &&
+                snapshot.instances[0].vegetation_color_bias ==
+                    input.vegetation_color_bias,
+            "detail wind bucket and hemisphere parameters must cross the scene ABI");
+}
+
 bool builds_transient_hud_geometry_transactionally()
 {
     const VertexPositionTexcoord vertices[] = {
@@ -312,6 +342,7 @@ int main()
             transposes_row_vector_frame_matrices_for_hlsl() &&
             canonicalizes_r4_static_vertices() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
+            preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
             preserves_canonical_lod_geometry_transactionally() ?
         EXIT_SUCCESS : EXIT_FAILURE;

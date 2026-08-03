@@ -2,11 +2,19 @@
 //
 //////////////////////////////////////////////////////////////////////
 
+#ifdef XRAY_R5_V1
+#include "../../xrEngine/stdafx.h"
+#else
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#ifdef XRAY_R5_V1
+#include "../../xrCDB/Frustum.h"
+#include "xrRender_console.h"
+#endif
 
 #ifdef _EDITOR
 #	include "ESceneClassList.h"
@@ -80,11 +88,13 @@ CDetailManager::CDetailManager()
 {
 	dtFS = 0;
 	dtSlots = 0;
+#ifndef XRAY_R5_V1
 	soft_Geom = 0;
 	hw_Geom = 0;
 	hw_BatchSize = 0;
 	hw_VB = 0;
 	hw_IB = 0;
+#endif
 	m_time_rot_1 = 0;
 	m_time_rot_2 = 0;
 	m_time_pos = 0;
@@ -236,8 +246,10 @@ void CDetailManager::Load()
 	bwdithermap(2, dither);
 
 	// Hardware specific optimizations
+#ifndef XRAY_R5_V1
 	if (UseVS()) hw_Load();
 	else soft_Load();
+#endif
 
 	// swing desc
 	// normal
@@ -256,8 +268,10 @@ void CDetailManager::Load()
 #endif
 void CDetailManager::Unload()
 {
+#ifndef XRAY_R5_V1
 	if (UseVS()) hw_Unload();
 	else soft_Unload();
+#endif
 
 	for (DetailIt it = objects.begin(); it != objects.end(); it++)
 	{
@@ -339,7 +353,7 @@ void CDetailManager::UpdateVisibleM()
 						continue; // invisible-view frustum
 					}
 				}
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 				if (!RImplementation.HOM.visible(S.vis))
 				{
 					continue; // invisible-occlusion
@@ -428,6 +442,11 @@ void CDetailManager::UpdateVisibleM()
 
 void CDetailManager::Render()
 {
+#ifdef XRAY_R5_V1
+	// R5 consumes the visible buckets through r5_UpdateVisible(). It must never
+	// enter the legacy RCache rendering path.
+	return;
+#else
 #ifndef _EDITOR
 	if (0 == dtFS) return;
 	if (!psDeviceFlags.is(rsDetails)) return;
@@ -456,13 +475,14 @@ void CDetailManager::Render()
 	
 	RDEVICE.Statistic->RenderDUMP_DT_Render.End();
 	m_frame_rendered = RDEVICE.dwFrame;
+#endif
 }
 
 void __stdcall CDetailManager::MT_CALC()
 {
 	if (!this || !MT.IsValid()) return; // DIIIRTY HACK !!!
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
 	if (0 == RImplementation.Details) return; // possibly deleted
 	if (0 == dtFS) return;
 	if (!psDeviceFlags.is(rsDetails)) return;
@@ -487,13 +507,47 @@ void __stdcall CDetailManager::MT_CALC()
 	MT.Leave();
 }
 
+#ifdef XRAY_R5_V1
+void CDetailManager::r5_ClearVisible()
+{
+	for (u32 variant = 0; variant < 3; ++variant)
+	{
+		for (auto& object_visibles : m_visibles[variant])
+			object_visibles.clear_not_free();
+	}
+}
+
+bool CDetailManager::r5_UpdateVisible()
+{
+	if (!dtFS || !psDeviceFlags.is(rsDetails))
+	{
+		r5_ClearVisible();
+		return false;
+	}
+
+	MT.Enter();
+	r5_ClearVisible();
+	Fvector eye = RDEVICE.vCameraPosition_saved;
+	const int slot_x = iFloor(eye.x / dm_slot_size + .5f);
+	const int slot_z = iFloor(eye.z / dm_slot_size + .5f);
+	cache_Update(slot_x, slot_z, eye, dm_max_decompress);
+	UpdateVisibleM();
+	m_frame_calc = RDEVICE.dwFrame;
+	m_frame_rendered = RDEVICE.dwFrame;
+	MT.Leave();
+	return true;
+}
+#endif
+
 void CDetailManager::details_clear()
 {
 	// Disable fade, next render will be scene
 	fade_distance = 99999;
 
+#ifndef XRAY_R5_V1
 	if (ps_ssfx_grass_shadows.x <= 0)
 		return;
+#endif
 
 	for (u32 x = 0; x < 3; x++)
 	{

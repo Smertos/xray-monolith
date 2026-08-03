@@ -25,6 +25,7 @@
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../xrRender/blenders/Blender_CLSID.h"
+#include "../xrRender/DetailManager.h"
 #include "../xrRender/du_cone.h"
 #include "../xrRender/du_sphere.h"
 #include "../xrRender/xrRender_console.h"
@@ -47,6 +48,7 @@
 
 extern float psHUD_FOV;
 extern Fvector4 ps_vignette_control;
+extern float r_ssaDISCARD;
 float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
@@ -263,6 +265,7 @@ using xray::render::r5::VertexDeferredStaticLmh;
 using xray::render::r5::VertexLod;
 using xray::render::r5::VertexPositionColor;
 using xray::render::r5::VertexPositionTexcoord;
+using xray::render::r5::VertexTree;
 using xray::render::r5::WorldDrawKind;
 using xray::render::r5::WorldPipelineCompatibility;
 using xray::render::r5::WorldPipelineHandle;
@@ -407,7 +410,9 @@ bool load_r4_material_recipes(
             description.name[sizeof(description.name) - 1] = '\0';
 
             R4MaterialRecipeData recipe;
-            if (description.class_id == B_DEFAULT_AREF || description.class_id == B_VERT_AREF)
+            if (description.class_id == B_DEFAULT_AREF ||
+                description.class_id == B_VERT_AREF ||
+                description.class_id == B_DETAIL)
             {
                 recipe.recipe = R4MaterialRecipe::AlphaTest;
             }
@@ -1840,6 +1845,24 @@ struct R5RenderInterface::Impl
         float sphere_radius = 0.f;
     };
 
+    struct DetailResource
+    {
+        MeshHandle mesh;
+        std::shared_ptr<const SampledOpaqueMaterialRecord> material;
+        std::uint32_t index_count = 0;
+        Fvector sphere_center = {};
+        float sphere_radius = 0.f;
+    };
+
+    struct DetailSubmission
+    {
+        std::uint32_t resource_index = 0;
+        Matrix4x4 world;
+        std::array<float, 4> bounding_sphere = {};
+        std::array<float, 4> wind_and_hemi = {};
+        std::array<float, 4> wave_and_phase = {};
+    };
+
     explicit Impl(R5RenderDeviceRender& render_device) : device(render_device)
     {
         model.identity();
@@ -2272,6 +2295,9 @@ struct R5RenderInterface::Impl
     std::unordered_map<std::uint64_t, std::uint32_t> spot_shadow_cached_sizes;
     std::array<TreeWorldSubmission, world_queue_capacity> world_queue_tree = {};
     std::vector<LodWorldSubmission> world_queue_lods;
+    std::unique_ptr<CDetailManager> details;
+    std::vector<DetailResource> detail_resources;
+    std::vector<DetailSubmission> detail_submissions;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
     std::array<bool, world_queue_capacity> world_queue_is_skeletal_dynamic = {};
     std::array<std::size_t, world_queue_capacity> world_queue_skeletal_scratch_index = {};
@@ -2565,6 +2591,223 @@ void R5RenderInterface::reset_begin()
 void R5RenderInterface::reset_end()
 {
 }
+
+bool R5RenderInterface::load_detail_resources() noexcept
+{
+    unload_detail_resources();
+    try
+    {
+        m_impl->details = std::make_unique<CDetailManager>();
+        m_impl->details->Load();
+        if (!m_impl->details->dtFS)
+        {
+            Msg("* R5 details: level.details unavailable");
+            return true;
+        }
+
+        m_impl->detail_resources.reserve(m_impl->details->objects.size());
+        for (CDetail* object : m_impl->details->objects)
+        {
+            if (!object || object->number_vertices == 0 || object->number_indices == 0)
+                return false;
+
+            std::vector<VertexTree> vertices(object->number_vertices);
+            const float height = object->bv_bb.max.y - object->bv_bb.min.y;
+            const auto quantize = [](float value)
+            {
+                return static_cast<std::int16_t>(std::clamp<long>(
+                    std::lround(value * 2048.f), -32768L, 32767L));
+            };
+            const auto pack_normal = [](Fvector normal)
+            {
+                if (normal.square_magnitude() <= EPS_S)
+                    normal.set(0.f, 1.f, 0.f);
+                else
+                    normal.normalize();
+                const auto channel = [](float value)
+                {
+                    return static_cast<std::uint32_t>(
+                        std::clamp(value * .5f + .5f, 0.f, 1.f) * 255.f + .5f);
+                };
+                return channel(normal.z) | (channel(normal.y) << 8u) |
+                       (channel(normal.x) << 16u) | 0xff000000u;
+            };
+            for (u32 index = 0; index < object->number_vertices; ++index)
+            {
+                const IRender_DetailModel::fvfVertexIn& source = object->vertices[index];
+                VertexTree& destination = vertices[index];
+                std::copy_n(&source.P.x, 3, destination.position);
+                Fvector normal = source.P;
+                normal.y += .75f;
+                destination.normal_hemi = pack_normal(normal);
+                destination.texcoord[0] = quantize(source.u);
+                destination.texcoord[1] = quantize(source.v);
+                destination.texcoord[2] = quantize(height > EPS_S ?
+                    (source.P.y - object->bv_bb.min.y) / height : 0.f);
+                destination.texcoord[3] = 0;
+            }
+
+            // The graph's merged opaque pipeline remains back-face culled.
+            // R4 detail cards use CULL_NONE, so retain the same visible faces
+            // by appending the reversed winding once at upload time.
+            std::vector<std::uint16_t> indices;
+            indices.reserve(static_cast<std::size_t>(object->number_indices) * 2u);
+            indices.insert(indices.end(), object->indices,
+                object->indices + object->number_indices);
+            for (u32 index = 0; index < object->number_indices; index += 3)
+            {
+                indices.push_back(object->indices[index]);
+                indices.push_back(object->indices[index + 2]);
+                indices.push_back(object->indices[index + 1]);
+            }
+
+            const StaticMeshData mesh_data = xray::render::r5::make_typed_static_mesh_data(
+                vertices.data(), vertices.size(), indices.data(), indices.size(),
+                xray::render::r5::vertex_tree_layout());
+            MeshHandle mesh = create_static_mesh(mesh_data);
+            if (!valid_handle_value(mesh))
+                return false;
+            auto material = acquire_world_material(
+                object->shader_name.c_str(), object->texture_name.c_str());
+            if (!material)
+            {
+                const bool destroyed = destroy_static_mesh(mesh);
+                R_ASSERT2(destroyed, "R5 detail mesh rollback failed");
+                return false;
+            }
+
+            Impl::DetailResource resource;
+            resource.mesh = mesh;
+            resource.material = std::move(material);
+            resource.index_count = static_cast<std::uint32_t>(indices.size());
+            resource.sphere_center = object->bv_sphere.P;
+            resource.sphere_radius = object->bv_sphere.R;
+            m_impl->detail_resources.push_back(std::move(resource));
+        }
+        Msg("* R5 details: models=%zu graph_meshes=%zu",
+            m_impl->details->objects.size(), m_impl->detail_resources.size());
+        FlushLog();
+        return true;
+    }
+    catch (...)
+    {
+        unload_detail_resources();
+        return false;
+    }
+}
+
+void R5RenderInterface::unload_detail_resources() noexcept
+{
+    m_impl->detail_submissions.clear();
+    for (Impl::DetailResource& resource : m_impl->detail_resources)
+    {
+        resource.material.reset();
+        if (valid_handle_value(resource.mesh))
+        {
+            MeshHandle mesh = resource.mesh;
+            const bool destroyed = destroy_static_mesh(mesh);
+            R_ASSERT2(destroyed, "R5 detail mesh destruction failed");
+        }
+    }
+    m_impl->detail_resources.clear();
+    if (m_impl->details)
+    {
+        if (m_impl->details->dtFS)
+            m_impl->details->Unload();
+        m_impl->details.reset();
+    }
+}
+
+bool R5RenderInterface::collect_detail_submissions(std::size_t maximum_count) noexcept
+{
+    m_impl->detail_submissions.clear();
+    CDetailManager* details = m_impl->details.get();
+    if (!details || m_impl->detail_resources.size() != details->objects.size() ||
+        maximum_count == 0 || !details->r5_UpdateVisible())
+    {
+        return true;
+    }
+
+    const CEnvironment* environment =
+        g_pGamePersistent ? &g_pGamePersistent->Environment() : nullptr;
+    details->swing_current.lerp(details->swing_desc[0], details->swing_desc[1],
+        environment ? environment->wind_strength_factor : .3f);
+    float delta = Device.fTimeGlobal - details->m_global_time_old;
+    if (delta < 0.f || delta > 1.f)
+        delta = .03f;
+    details->m_global_time_old = Device.fTimeGlobal;
+    details->m_time_rot_1 += PI_MUL_2 * delta /
+        std::max(details->swing_current.rot1, EPS_S);
+    details->m_time_rot_2 += PI_MUL_2 * delta /
+        std::max(details->swing_current.rot2, EPS_S);
+    details->m_time_pos += delta * details->swing_current.speed;
+
+    std::array<Fvector4, 3> winds = {};
+    winds[1].set(_sin(details->m_time_rot_1), 0.f,
+        _cos(details->m_time_rot_1), 0.f).normalize().mul(details->swing_current.amp1);
+    winds[2].set(_sin(details->m_time_rot_2), 0.f,
+        _cos(details->m_time_rot_2), 0.f).normalize().mul(details->swing_current.amp2);
+    std::array<Fvector4, 3> waves = {};
+    waves[1].set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, details->m_time_pos);
+    waves[2].set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, details->m_time_pos);
+    waves[1].div(PI_MUL_2);
+    waves[2].div(PI_MUL_2);
+
+    try
+    {
+        m_impl->detail_submissions.reserve(maximum_count);
+        for (u32 variant = 0; variant < 3 &&
+             m_impl->detail_submissions.size() < maximum_count; ++variant)
+        {
+            CDetailManager::vis_list& visible = details->m_visibles[variant];
+            for (u32 object_index = 0; object_index < visible.size() &&
+                 m_impl->detail_submissions.size() < maximum_count; ++object_index)
+            {
+                const Impl::DetailResource& resource =
+                    m_impl->detail_resources[object_index];
+                for (CDetailManager::SlotItemVec* bucket : visible[object_index])
+                {
+                    if (!bucket)
+                        continue;
+                    for (CDetailManager::SlotItem* item : *bucket)
+                    {
+                        if (!item || item->scale_calculated <= EPS_S)
+                            continue;
+                        Fmatrix scale;
+                        Fmatrix world;
+                        scale.scale(item->scale_calculated, item->scale_calculated,
+                            item->scale_calculated);
+                        world.mul_43(item->mRotY, scale);
+
+                        Impl::DetailSubmission submission;
+                        submission.resource_index = object_index;
+                        submission.world = snapshot_matrix(world);
+                        Fvector center = resource.sphere_center;
+                        world.transform_tiny(center);
+                        submission.bounding_sphere = {center.x, center.y, center.z,
+                            resource.sphere_radius * item->scale_calculated};
+                        submission.wind_and_hemi = {winds[variant].x, winds[variant].y,
+                            winds[variant].z, item->c_hemi};
+                        submission.wave_and_phase = {waves[variant].x, waves[variant].y,
+                            waves[variant].z, waves[variant].w};
+                        m_impl->detail_submissions.push_back(std::move(submission));
+                        if (m_impl->detail_submissions.size() == maximum_count)
+                            break;
+                    }
+                    if (m_impl->detail_submissions.size() == maximum_count)
+                        break;
+                }
+            }
+        }
+    }
+    catch (...)
+    {
+        m_impl->detail_submissions.clear();
+        return false;
+    }
+    return true;
+}
+
 void R5RenderInterface::level_Load(IReader* level)
 {
     if (!level || !m_impl->level_visuals.empty())
@@ -3267,10 +3510,18 @@ void R5RenderInterface::level_Load(IReader* level)
             }
             lights->close();
         }
+        if (!load_detail_resources())
+        {
+            Msg("! R5 level load: detail resource upload failed");
+            FlushLog();
+            level_Unload();
+            return;
+        }
         Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu "
-            "portals=%zu meshes=%zu static_lights=%zu",
+            "portals=%zu meshes=%zu static_lights=%zu detail_models=%zu",
             m_impl->level_visuals.size(), m_impl->level_roots.size(), m_impl->level_sectors.size(),
-            m_impl->level_portals.size(), m_impl->level_mesh_cache.size(), static_light_count);
+            m_impl->level_portals.size(), m_impl->level_mesh_cache.size(), static_light_count,
+            m_impl->detail_resources.size());
         FlushLog();
         // Every level visual now owns a slice of an uploaded cached mesh. The
         // raw level.geom buffers are only an upload source and otherwise keep
@@ -3282,6 +3533,7 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    unload_detail_resources();
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
@@ -5075,10 +5327,12 @@ void R5RenderInterface::Calculate()
     double portal_ms = 0.0;
     double static_ms = 0.0;
     double dynamic_ms = 0.0;
+    double details_ms = 0.0;
     double hud_ms = 0.0;
     double seal_ms = 0.0;
     std::size_t static_submission_count = 0;
     std::size_t dynamic_candidate_count = 0;
+    std::size_t detail_submission_count = 0;
 
     ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
@@ -5234,6 +5488,7 @@ void R5RenderInterface::Calculate()
                                     _sqr(90.f / visibility_fov) *
                                     (EPS_S + ps_r__LOD);
     const float portal_ssa_discard = _sqr(ps_r__ssaDISCARD) / visibility_screen;
+    r_ssaDISCARD = portal_ssa_discard;
     const float portal_ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / visibility_screen;
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
@@ -5416,6 +5671,17 @@ void R5RenderInterface::Calculate()
     }
     dynamic_ms = finish_phase();
 
+    if (!m_impl->world_collection_failed)
+    {
+        const std::size_t occupied = m_impl->world_queue_size + m_impl->world_queue_lods.size();
+        const std::size_t detail_capacity = occupied < xray::render::r5::R5GameplayMaxDraws ?
+            xray::render::r5::R5GameplayMaxDraws - occupied : 0;
+        if (!collect_detail_submissions(detail_capacity))
+            fail_world_collection();
+        detail_submission_count = m_impl->detail_submissions.size();
+    }
+    details_ms = finish_phase();
+
     const bool pp_menu = g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active() && !pp_menu && g_hud)
     {
@@ -5464,11 +5730,13 @@ void R5RenderInterface::Calculate()
         {
             Msg("* R5 XRAY_R5_WORLD_PROFILE: frame=%llu total=%.3f ms "
                 "setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f "
-                "hud=%.3f seal=%.3f sectors=%zu static_draws=%zu "
-                "dynamic_candidates=%zu total_draws=%zu%s",
+                "details=%.3f hud=%.3f seal=%.3f sectors=%zu static_draws=%zu "
+                "dynamic_candidates=%zu detail_draws=%zu total_draws=%zu%s",
                 static_cast<unsigned long long>(m_impl->calculate_profile_count), total_ms,
-                setup_ms, portal_ms, static_ms, dynamic_ms, hud_ms, seal_ms, visible_sectors.size(),
-                static_submission_count, dynamic_candidate_count, m_impl->world_queue_size,
+                setup_ms, portal_ms, static_ms, dynamic_ms, details_ms, hud_ms, seal_ms,
+                visible_sectors.size(), static_submission_count, dynamic_candidate_count,
+                detail_submission_count,
+                m_impl->world_queue_size + detail_submission_count,
                 slow ? " SLOW" : "");
             FlushLog();
         }
@@ -5507,7 +5775,8 @@ void R5RenderInterface::Render()
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
     const std::size_t gameplay_input_count =
-        m_impl->world_queue_size + m_impl->world_queue_lods.size();
+        m_impl->world_queue_size + m_impl->world_queue_lods.size() +
+        m_impl->detail_submissions.size();
     if (gameplay_inputs.capacity() < gameplay_input_count)
         gameplay_inputs.reserve(gameplay_input_count);
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
@@ -5600,6 +5869,26 @@ void R5RenderInterface::Render()
             input.geometry_index = geometry.slot;
         if (input.index_count != 0)
             gameplay_inputs.push_back(input);
+    }
+    for (const Impl::DetailSubmission& source : m_impl->detail_submissions)
+    {
+        if (source.resource_index >= m_impl->detail_resources.size())
+            continue;
+        const Impl::DetailResource& resource =
+            m_impl->detail_resources[source.resource_index];
+        if (!valid_handle_value(resource.mesh) || !resource.material)
+            continue;
+        xray::render::r5::R5GameplayDrawInput input;
+        input.geometry_index = resource.mesh.slot;
+        input.material_index = resource.material->handle().slot;
+        std::copy_n(source.world.elements, 16, input.world.begin());
+        input.previous_world = input.world;
+        input.bounding_sphere = source.bounding_sphere;
+        input.vegetation_color_scale = source.wind_and_hemi;
+        input.vegetation_color_bias = source.wave_and_phase;
+        input.index_count = resource.index_count;
+        input.family = xray::render::r5::R5GameplayShaderFamily::Detail;
+        gameplay_inputs.push_back(input);
     }
     static constexpr std::array<std::uint32_t, 6> lod_indices = {
         0, 1, 2, 2, 1, 3};

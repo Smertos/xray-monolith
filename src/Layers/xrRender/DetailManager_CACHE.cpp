@@ -1,4 +1,8 @@
+#ifdef XRAY_R5_V1
+#include "../../xrEngine/stdafx.h"
+#else
 #include "stdafx.h"
+#endif
 #include "DetailManager.h"
 
 void CDetailManager::cache_Initialize()
