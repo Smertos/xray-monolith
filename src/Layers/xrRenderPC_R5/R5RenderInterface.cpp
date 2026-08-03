@@ -1832,6 +1832,7 @@ struct R5RenderInterface::Impl
         GeometrySlice slice;
         Fvector sphere_center = {};
         float sphere_radius = 0.f;
+        bool static_tree = false;
     };
 
     struct LodWorldSubmission
@@ -4608,6 +4609,9 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             visual->tree_transform_ = tree_transform;
             std::copy(tree_color_scale.begin(), tree_color_scale.end(), visual->tree_color_scale_);
             std::copy(tree_color_bias.begin(), tree_color_bias.end(), visual->tree_color_bias_);
+            visual->tree_static_ =
+                recipe_entry->second.recipe == R4MaterialRecipe::TreeStatic ||
+                recipe_entry->second.recipe == R4MaterialRecipe::TreeStaticBlend;
             visual->shader_identity_ = shader_identity;
             visual->texture_identity_ = texture_identity;
             visual->default_shader_identity_ = shader_identity;
@@ -5556,9 +5560,23 @@ void R5RenderInterface::Render()
         {
             geometry = submission.mesh;
             const Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[index];
+            static_assert(sizeof(tree.transform) == sizeof(input.world));
+            std::memcpy(input.world.data(), &tree.transform,
+                sizeof(tree.transform));
+            input.previous_world = input.world;
             input.first_index = tree.slice.first_index;
             input.index_count = tree.slice.index_count;
             input.family = xray::render::r5::R5GameplayShaderFamily::Tree;
+            if (tree.static_tree)
+                input.flags |= xray::render::r5::R5GameplayDrawTreeStatic;
+            const float scale_bias_correction = ps_r__Tree_SBC * 1.3333f;
+            for (std::size_t component = 0; component != 4; ++component)
+            {
+                input.vegetation_color_scale[component] =
+                    scale_bias_correction * tree.color_scale[component];
+                input.vegetation_color_bias[component] =
+                    scale_bias_correction * tree.color_bias[component];
+            }
             input.bounding_sphere = {tree.sphere_center.x, tree.sphere_center.y,
                 tree.sphere_center.z, tree.sphere_radius};
         }
@@ -5617,6 +5635,10 @@ void R5RenderInterface::Render()
             width, height, width > 0.f ? 1.f / width : 0.f, height > 0.f ? 1.f / height : 0.f};
         gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal, Device.fTimeDelta,
             static_cast<float>(Device.dwFrame), 0.f};
+        std::copy_n(&m_impl->tree_wind.x, 4,
+            gameplay_scene.frame.wind_direction_and_strength.begin());
+        std::copy_n(&m_impl->tree_wave.x, 4,
+            gameplay_scene.frame.vegetation_wave.begin());
         constexpr float minimum_ambient = .001f;
         const float ambient_scale = 2.f * (1.f + g_pGamePersistent->nv_shader_data.lum_factor);
         for (std::size_t component = 0; component != 3; ++component)
@@ -7268,6 +7290,7 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
             std::begin(duplicate->tree_color_scale_));
         std::copy(std::begin(visual.tree_color_bias_), std::end(visual.tree_color_bias_),
             std::begin(duplicate->tree_color_bias_));
+        duplicate->tree_static_ = visual.tree_static_;
     }
     else
     {
@@ -7638,6 +7661,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             tree.color_scale.begin());
         std::copy(std::begin(visual.tree_color_bias_), std::end(visual.tree_color_bias_),
             tree.color_bias.begin());
+        tree.static_tree = visual.tree_static_;
         tree.slice = slice;
         tree.sphere_center = visual.visibility_data().sphere.P;
         visual.tree_transform_.transform_tiny(tree.sphere_center);

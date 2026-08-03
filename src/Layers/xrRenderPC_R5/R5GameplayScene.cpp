@@ -144,8 +144,20 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
             std::memcpy(vertex.uv0.data(), source + texcoord->offset,
                 sizeof(vertex.uv0));
         }
-        else if (texcoord->format == VertexFormat::Sint16x2 ||
-            texcoord->format == VertexFormat::Sint16x4)
+        else if (texcoord->format == VertexFormat::Sint16x4)
+        {
+            std::array<std::int16_t, 4> packed = {};
+            std::memcpy(packed.data(), source + texcoord->offset,
+                sizeof(packed));
+            constexpr float tree_quantization = 1.f / 2048.f;
+            vertex.uv0 = {
+                static_cast<float>(packed[0]) * tree_quantization,
+                static_cast<float>(packed[1]) * tree_quantization,
+            };
+            vertex.vegetation_rigidity =
+                static_cast<float>(packed[2]) * tree_quantization;
+        }
+        else if (texcoord->format == VertexFormat::Sint16x2)
         {
             std::array<std::int16_t, 2> packed = {};
             std::memcpy(packed.data(), source + texcoord->offset,
@@ -236,6 +248,8 @@ bool populate_r5_gameplay_scene_snapshot(
             instance.previous_world_row0, instance.previous_world_row1,
             instance.previous_world_row2);
         instance.bounding_sphere = input.bounding_sphere;
+        instance.vegetation_color_scale = input.vegetation_color_scale;
+        instance.vegetation_color_bias = input.vegetation_color_bias;
         instance.material_index = input.material_index;
         instance.skin_palette_offset = input.skin_palette_offset;
         instance.flags = input.flags;
@@ -296,7 +310,7 @@ bool populate_r5_gameplay_scene_snapshot(
             geometry_index = static_cast<std::uint32_t>(
                 candidate.dynamic_geometries.size());
             candidate.dynamic_geometries.push_back({vertex_base,
-                vertex_base + 12U, vertex_base + 16U, 0, 0, 0,
+                vertex_base + 12U, vertex_base + 16U, vertex_base + 24U, 0, 0,
                 sizeof(R5CanonicalVertex), index_base,
                 static_cast<std::uint32_t>(vertex_count),
                 static_cast<std::uint32_t>(input.dynamic_indices.size()),

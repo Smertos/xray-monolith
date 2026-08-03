@@ -8689,7 +8689,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             candidate.indices.insert(candidate.indices.end(),
                 mesh.canonical_indices.begin(), mesh.canonical_indices.end());
             candidate.geometries[slot] = {
-                vertex_base, vertex_base + 12U, vertex_base + 16U, 0, 0, 0, sizeof(R5CanonicalVertex),
+                vertex_base, vertex_base + 12U, vertex_base + 16U,
+                vertex_base + 24U, 0, 0, sizeof(R5CanonicalVertex),
                 index_base,  mesh.vertex_count, mesh.index_count,  0, 0};
             candidate.geometry_generations[slot] =
                 geometry_generations[slot];
@@ -8847,8 +8848,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             }
             material.flags = static_cast<std::uint32_t>(source.recipe);
             const bool alpha_test =
-                source.recipe == R4MaterialRecipe::AlphaTest || source.recipe == R4MaterialRecipe::TreeWind ||
-                source.recipe == R4MaterialRecipe::TreeStatic || source.recipe == R4MaterialRecipe::TreeWindBlend ||
+                source.recipe == R4MaterialRecipe::AlphaTest ||
+                source.recipe == R4MaterialRecipe::TreeWindBlend ||
                 source.recipe == R4MaterialRecipe::TreeStaticBlend;
             material.alpha_mode = alpha_test ? 1U : 0U;
             material.alpha_reference = alpha_test ? .5f : 0.f;

@@ -9,6 +9,8 @@ static const uint XRAY_R5_DRAW_DOMAIN_WORLD = 0u;
 static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
+static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+static const uint XRAY_R5_FAMILY_TREE = 4u;
 
 struct R5FrameData
 {
@@ -22,6 +24,7 @@ struct R5FrameData
     float4 fogParameters;
     float4 fogColor;
     float4 windDirectionAndStrength;
+    float4 vegetationWave;
     float4 environmentAmbient;
     float4 environmentHemi;
     float4 sunColor;
@@ -53,7 +56,7 @@ struct R5GeometryRecord
     uint positionOffsetBytes;
     uint normalOffsetBytes;
     uint uv0OffsetBytes;
-    uint colorOffsetBytes;
+    uint vegetationOffsetBytes;
     uint boneIndexOffsetBytes;
     uint boneWeightOffsetBytes;
     uint vertexStrideBytes;
@@ -73,6 +76,8 @@ struct R5InstanceRecord
     float4 previousWorldRow1;
     float4 previousWorldRow2;
     float4 boundingSphere;
+    float4 vegetationColorScale;
+    float4 vegetationColorBias;
     uint materialIndex;
     uint skinPaletteOffset;
     uint flags;

@@ -14,6 +14,7 @@ inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
+inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 
 enum class R5GameplayShaderFamily : std::uint32_t
 {
@@ -38,6 +39,7 @@ struct R5GpuFrameData
     std::array<float, 4> fog_parameters = {};
     std::array<float, 4> fog_color = {};
     std::array<float, 4> wind_direction_and_strength = {};
+    std::array<float, 4> vegetation_wave = {};
     std::array<float, 4> environment_ambient = {};
     std::array<float, 4> environment_hemi = {};
     std::array<float, 4> sun_color = {};
@@ -52,7 +54,7 @@ struct R5GpuGeometryRecord
     std::uint32_t position_offset_bytes = 0;
     std::uint32_t normal_offset_bytes = 0;
     std::uint32_t uv0_offset_bytes = 0;
-    std::uint32_t color_offset_bytes = 0;
+    std::uint32_t vegetation_offset_bytes = 0;
     std::uint32_t bone_index_offset_bytes = 0;
     std::uint32_t bone_weight_offset_bytes = 0;
     std::uint32_t vertex_stride_bytes = 0;
@@ -82,6 +84,7 @@ struct R5CanonicalVertex
     std::array<float, 3> position = {};
     std::uint32_t normal_hemi = 0xff80ff80U;
     std::array<float, 2> uv0 = {};
+    float vegetation_rigidity = 0.f;
 };
 
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
@@ -96,6 +99,8 @@ struct R5GpuInstanceRecord
     // World-space center.xyz and radius. A negative radius disables culling
     // when a transitional producer cannot yet provide conservative bounds.
     std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
+    std::array<float, 4> vegetation_color_scale = {};
+    std::array<float, 4> vegetation_color_bias = {};
     std::uint32_t material_index = R5GameplayInvalidIndex;
     std::uint32_t skin_palette_offset = R5GameplayInvalidIndex;
     std::uint32_t flags = 0;
@@ -129,6 +134,8 @@ struct R5GameplayDrawInput
     std::array<float, 16> world = {};
     std::array<float, 16> previous_world = {};
     std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
+    std::array<float, 4> vegetation_color_scale = {};
+    std::array<float, 4> vegetation_color_bias = {};
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
     std::int32_t vertex_offset = 0;
@@ -172,10 +179,10 @@ bool rebuild_r5_gameplay_scene_snapshot(
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
 } // namespace xray::render::r5
 
-static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 128);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 464);
+static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 480);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
-static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 24);
+static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 28);

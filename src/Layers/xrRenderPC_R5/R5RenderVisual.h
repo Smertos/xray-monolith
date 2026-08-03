@@ -180,6 +180,7 @@ private:
     Fmatrix tree_transform_ = {};
     float tree_color_scale_[5] = {};
     float tree_color_bias_[5] = {};
+    bool tree_static_ = false;
     std::array<R5LodFacet, 8> lod_facets_ = {};
     float lod_factor_ = 0.f;
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord>

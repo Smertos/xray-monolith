@@ -51,6 +51,13 @@ float2 r5_pull_uv0(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
         r5_vertex_address(geometry, vertexIndex, geometry.uv0OffsetBytes)));
 }
 
+float r5_pull_vegetation_rigidity(ByteAddressBuffer vertexData,
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(vertexData.Load(r5_vertex_address(geometry, vertexIndex,
+        geometry.vegetationOffsetBytes)));
+}
+
 uint4 r5_pull_bone_indices(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
     uint vertexIndex)
 {

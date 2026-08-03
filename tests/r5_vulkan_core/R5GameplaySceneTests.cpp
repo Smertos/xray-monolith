@@ -141,8 +141,58 @@ bool canonicalizes_r4_static_vertices()
         expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
                 std::abs(vertex.uv0[1] - expected_v) < .00001f,
             "packed base UVs must retain tangent/binormal fractional offsets") &&
-        expect(sizeof(R5CanonicalVertex) == 24,
+        expect(sizeof(R5CanonicalVertex) == 28,
             "the pulled gameplay vertex must remain compact");
+}
+
+bool preserves_r4_tree_vertex_and_instance_semantics()
+{
+    VertexTree source;
+    source.position[0] = 2.f;
+    source.position[1] = 8.f;
+    source.position[2] = -3.f;
+    source.normal_hemi = 0xc080ff80u;
+    source.texcoord[0] = 2048;
+    source.texcoord[1] = -1024;
+    source.texcoord[2] = 512;
+
+    R5CanonicalVertex vertex;
+    if (!expect(canonicalize_r5_gameplay_vertex(vertex_tree_layout(),
+                    reinterpret_cast<const std::byte*>(&source), vertex),
+            "packed R4 tree vertices must be canonicalizable") ||
+        !expect(vertex.uv0 == std::array<float, 2>{1.f, -.5f} &&
+                std::abs(vertex.vegetation_rigidity - .25f) < .00001f,
+            "tree UV and rigidity must retain R4's 1/2048 quantization"))
+    {
+        return false;
+    }
+
+    R5GameplayDrawInput input;
+    input.geometry_index = 9;
+    input.material_index = 5;
+    input.world = transform(10, 20, 30);
+    input.previous_world = input.world;
+    input.bounding_sphere = {10, 25, 30, 8};
+    input.vegetation_color_scale = {1, 2, 3, 4};
+    input.vegetation_color_bias = {5, 6, 7, 8};
+    input.index_count = 6;
+    input.family = R5GameplayShaderFamily::Tree;
+    input.flags = R5GameplayDrawTreeStatic;
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    return expect(build_r5_gameplay_scene_snapshot(
+                      std::span<const R5GameplayDrawInput>(&input, 1),
+                      snapshot, diagnostics),
+               diagnostics.c_str()) &&
+        expect(snapshot.instances[0].world_row1[3] == 20.f,
+            "tree base height must survive affine instance packing") &&
+        expect(snapshot.instances[0].vegetation_color_scale ==
+                    input.vegetation_color_scale &&
+                snapshot.instances[0].vegetation_color_bias ==
+                    input.vegetation_color_bias,
+            "tree color scale and bias must cross the scene ABI") &&
+        expect((snapshot.draws[0].flags & R5GameplayDrawTreeStatic) != 0,
+            "static-tree transform selection must cross the draw ABI");
 }
 
 bool builds_transient_hud_geometry_transactionally()
@@ -220,6 +270,7 @@ int main()
             rejects_invalid_draws_transactionally() &&
             transposes_row_vector_frame_matrices_for_hlsl() &&
             canonicalizes_r4_static_vertices() &&
+            preserves_r4_tree_vertex_and_instance_semantics() &&
             builds_transient_hud_geometry_transactionally() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

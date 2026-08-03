@@ -35,6 +35,13 @@ struct R5RigidVertexOutput
     float hemi : TEXCOORD4;
 };
 
+float r5_tree_cyclic(float phase)
+{
+    const float squareRootTwo = 1.4142136;
+    float cycle = 2.8284271 * frac(phase) - squareRootTwo;
+    return cycle * cycle - 1.0;
+}
+
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     [[vk::builtin("DrawIndex")]] uint drawId : DRAW_ID)
@@ -57,8 +64,20 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     float3 localNormal = dynamicGeometry ?
         r5_pull_normal(dynamicVertexData, geometry, vertexIndex) :
         r5_pull_normal(vertexData, geometry, vertexIndex);
-    float3 worldPosition = r5_transform_position(
-        instance, localPosition);
+    bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
+    float3 worldPosition = r5_transform_position(instance, localPosition);
+    if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
+    {
+        float rigidity = r5_pull_vegetation_rigidity(
+            vertexData, geometry, vertexIndex);
+        float cyclic = r5_tree_cyclic(frameData[0].vegetationWave.w +
+            dot(worldPosition, frameData[0].vegetationWave.xyz));
+        float height = worldPosition.y - instance.worldRow1.w;
+        float2 displacement = frameData[0].windDirectionAndStrength.xz *
+            (height * cyclic * rigidity);
+        worldPosition.xz += displacement;
+        localNormal = normalize(localPosition);
+    }
 
     R5RigidVertexOutput output;
     output.position = r5_apply_draw_depth_range(
@@ -75,6 +94,11 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.hemi = dynamicGeometry ?
         r5_pull_hemi(dynamicVertexData, geometry, vertexIndex) :
         r5_pull_hemi(vertexData, geometry, vertexIndex);
+    if (vegetation)
+    {
+        output.hemi = output.hemi * instance.vegetationColorScale.w +
+            instance.vegetationColorBias.w;
+    }
     return output;
 }
 #endif
