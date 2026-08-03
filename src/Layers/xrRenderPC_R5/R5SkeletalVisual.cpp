@@ -1,13 +1,13 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5SkeletalVisual.h"
 
-#include "R5RenderInterface.h"
-#include "../xrRender/Animation.h"
-#include "../xrRender/AnimationKeyCalculate.h"
-#include "../../xrEngine/cl_intersect.h"
+#include "../../xrCore/xr_ini.h"
 #include "../../xrEngine/EnnumerateVertices.h"
 #include "../../xrEngine/Fmesh.h"
-#include "../../xrCore/xr_ini.h"
+#include "../../xrEngine/cl_intersect.h"
+#include "../xrRender/Animation.h"
+#include "../xrRender/AnimationKeyCalculate.h"
+#include "R5RenderInterface.h"
 
 #include <algorithm>
 #include <cctype>
@@ -75,8 +75,8 @@ bool geometry_has_bone(const vertBoned3W& vertex, u16 bone_id)
 
 bool geometry_has_bone(const vertBoned4W& vertex, u16 bone_id)
 {
-    return vertex.m[0] == bone_id || vertex.m[1] == bone_id ||
-        vertex.m[2] == bone_id || vertex.m[3] == bone_id;
+    return vertex.m[0] == bone_id || vertex.m[1] == bone_id || vertex.m[2] == bone_id ||
+           vertex.m[3] == bone_id;
 }
 
 bool valid_position(const Fvector& position)
@@ -92,33 +92,32 @@ bool valid_texcoord(float u, float v)
 bool geometry_bones_valid(const vertBoned1W& vertex, std::size_t bone_count)
 {
     return vertex.matrix < bone_count && valid_position(vertex.P) &&
-        valid_texcoord(vertex.u, vertex.v);
+           valid_texcoord(vertex.u, vertex.v);
 }
 
 bool geometry_bones_valid(const vertBoned2W& vertex, std::size_t bone_count)
 {
     return vertex.matrix0 < bone_count && vertex.matrix1 < bone_count && valid_position(vertex.P) &&
-        valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w) &&
-        vertex.w >= 0.f && vertex.w <= 1.f;
+           valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w) && vertex.w >= 0.f &&
+           vertex.w <= 1.f;
 }
 
 bool geometry_bones_valid(const vertBoned3W& vertex, std::size_t bone_count)
 {
     return vertex.m[0] < bone_count && vertex.m[1] < bone_count && vertex.m[2] < bone_count &&
-        valid_position(vertex.P) && valid_texcoord(vertex.u, vertex.v) &&
-        std::isfinite(vertex.w[0]) && std::isfinite(vertex.w[1]) &&
-        vertex.w[0] >= 0.f && vertex.w[1] >= 0.f && vertex.w[0] + vertex.w[1] <= 1.f;
+           valid_position(vertex.P) && valid_texcoord(vertex.u, vertex.v) &&
+           std::isfinite(vertex.w[0]) && std::isfinite(vertex.w[1]) && vertex.w[0] >= 0.f &&
+           vertex.w[1] >= 0.f && vertex.w[0] + vertex.w[1] <= 1.f;
 }
 
 bool geometry_bones_valid(const vertBoned4W& vertex, std::size_t bone_count)
 {
-    return vertex.m[0] < bone_count && vertex.m[1] < bone_count &&
-        vertex.m[2] < bone_count && vertex.m[3] < bone_count && valid_position(vertex.P) &&
-        valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w[0]) &&
-        std::isfinite(vertex.w[1]) && std::isfinite(vertex.w[2]) &&
-        vertex.w[0] >= 0.f && vertex.w[1] >= 0.f && vertex.w[2] >= 0.f &&
-        vertex.w[0] + vertex.w[1] + vertex.w[2] <=
-            1.f + std::numeric_limits<float>::epsilon();
+    return vertex.m[0] < bone_count && vertex.m[1] < bone_count && vertex.m[2] < bone_count &&
+           vertex.m[3] < bone_count && valid_position(vertex.P) &&
+           valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w[0]) &&
+           std::isfinite(vertex.w[1]) && std::isfinite(vertex.w[2]) && vertex.w[0] >= 0.f &&
+           vertex.w[1] >= 0.f && vertex.w[2] >= 0.f &&
+           vertex.w[0] + vertex.w[1] + vertex.w[2] <= 1.f + std::numeric_limits<float>::epsilon();
 }
 
 template <typename Geometry>
@@ -132,19 +131,47 @@ bool geometry_valid(const Geometry& geometry, std::size_t bone_count)
             return false;
     }
     return std::all_of(geometry.vertices.begin(), geometry.vertices.end(),
-        [bone_count](const auto& vertex) { return geometry_bones_valid(vertex, bone_count); });
+        [bone_count](const auto& vertex)
+        { return geometry_bones_valid(vertex, bone_count); });
 }
 
 bool source_has_bone(const xray::render::r5::SkeletalSourceGeometryRecord& source, u16 bone_id)
 {
-    return std::visit([bone_id](const auto& geometry) {
-        return std::any_of(geometry.vertices.begin(), geometry.vertices.end(),
-            [bone_id](const auto& vertex) { return geometry_has_bone(vertex, bone_id); });
-    }, source.geometry);
+    return std::visit(
+        [bone_id](const auto& geometry)
+        {
+            return std::any_of(geometry.vertices.begin(), geometry.vertices.end(),
+                [bone_id](const auto& vertex)
+                { return geometry_has_bone(vertex, bone_id); });
+        },
+        source.geometry);
 }
 
-bool skin_vertex(const vertBoned1W& vertex,
-    const std::vector<CBoneInstance>& instances, Fvector& position)
+bool source_has_visible_bone(const xray::render::r5::SkeletalSourceGeometryRecord& source,
+    u64 visible_bones)
+{
+    return std::visit(
+        [visible_bones](const auto& geometry)
+        {
+            return std::any_of(geometry.vertices.begin(), geometry.vertices.end(),
+                [visible_bones](const auto& vertex)
+                {
+                    for (u16 bone_id = 0; bone_id < 64; ++bone_id)
+                    {
+                        if ((visible_bones & (u64(1) << bone_id)) != 0 &&
+                            geometry_has_bone(vertex, bone_id))
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+        },
+        source.geometry);
+}
+
+bool skin_vertex(const vertBoned1W& vertex, const std::vector<CBoneInstance>& instances,
+    Fvector& position)
 {
     if (vertex.matrix >= instances.size())
         return false;
@@ -152,8 +179,8 @@ bool skin_vertex(const vertBoned1W& vertex,
     return true;
 }
 
-bool skin_vertex(const vertBoned2W& vertex,
-    const std::vector<CBoneInstance>& instances, Fvector& position)
+bool skin_vertex(const vertBoned2W& vertex, const std::vector<CBoneInstance>& instances,
+    Fvector& position)
 {
     if (vertex.matrix0 >= instances.size() || vertex.matrix1 >= instances.size())
         return false;
@@ -165,8 +192,8 @@ bool skin_vertex(const vertBoned2W& vertex,
     return true;
 }
 
-bool skin_vertex(const vertBoned3W& vertex,
-    const std::vector<CBoneInstance>& instances, Fvector& position)
+bool skin_vertex(const vertBoned3W& vertex, const std::vector<CBoneInstance>& instances,
+    Fvector& position)
 {
     if (vertex.m[0] >= instances.size() || vertex.m[1] >= instances.size() ||
         vertex.m[2] >= instances.size())
@@ -186,8 +213,8 @@ bool skin_vertex(const vertBoned3W& vertex,
     return true;
 }
 
-bool skin_vertex(const vertBoned4W& vertex,
-    const std::vector<CBoneInstance>& instances, Fvector& position)
+bool skin_vertex(const vertBoned4W& vertex, const std::vector<CBoneInstance>& instances,
+    Fvector& position)
 {
     if (vertex.m[0] >= instances.size() || vertex.m[1] >= instances.size() ||
         vertex.m[2] >= instances.size() || vertex.m[3] >= instances.size())
@@ -211,11 +238,10 @@ bool skin_vertex(const vertBoned4W& vertex,
     return true;
 }
 
-bool skin_surface_vertex(const Fvector& source_position,
-    const Fvector& source_normal, const Fvector& source_tangent,
-    const Fvector& source_binormal, const std::uint32_t* bone_ids,
-    const float* weights, std::size_t influence_count,
-    const std::vector<CBoneInstance>& instances,
+bool skin_surface_vertex(const Fvector& source_position, const Fvector& source_normal,
+    const Fvector& source_tangent, const Fvector& source_binormal,
+    const std::uint32_t* bone_ids, const float* weights,
+    std::size_t influence_count, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
     Fvector position;
@@ -228,13 +254,11 @@ bool skin_surface_vertex(const Fvector& source_position,
     binormal.set(0.f, 0.f, 0.f);
     for (std::size_t influence = 0; influence < influence_count; ++influence)
     {
-        if (bone_ids[influence] >= instances.size() ||
-            !std::isfinite(weights[influence]))
+        if (bone_ids[influence] >= instances.size() || !std::isfinite(weights[influence]))
         {
             return false;
         }
-        const Fmatrix& transform =
-            instances[bone_ids[influence]].mRenderTransform;
+        const Fmatrix& transform = instances[bone_ids[influence]].mRenderTransform;
         Fvector weighted;
         transform.transform_tiny(weighted, source_position);
         weighted.mul(weights[influence]);
@@ -249,8 +273,8 @@ bool skin_surface_vertex(const Fvector& source_position,
         weighted.mul(weights[influence]);
         binormal.add(weighted);
     }
-    if (!valid_position(position) || !valid_position(normal) ||
-        !valid_position(tangent) || !valid_position(binormal))
+    if (!valid_position(position) || !valid_position(normal) || !valid_position(tangent) ||
+        !valid_position(binormal))
     {
         return false;
     }
@@ -273,47 +297,41 @@ bool skin_surface_vertex(const Fvector& source_position,
     return true;
 }
 
-bool skin_surface_vertex(const vertBoned1W& vertex,
-    const std::vector<CBoneInstance>& instances,
+bool skin_surface_vertex(const vertBoned1W& vertex, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
     const std::uint32_t bones[] = {vertex.matrix};
     const float weights[] = {1.f};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
-        bones, weights, 1, instances, result);
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 1, instances,
+        result);
 }
 
-bool skin_surface_vertex(const vertBoned2W& vertex,
-    const std::vector<CBoneInstance>& instances,
+bool skin_surface_vertex(const vertBoned2W& vertex, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
     const std::uint32_t bones[] = {vertex.matrix0, vertex.matrix1};
     const float weights[] = {1.f - vertex.w, vertex.w};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
-        bones, weights, 2, instances, result);
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 2, instances,
+        result);
 }
 
-bool skin_surface_vertex(const vertBoned3W& vertex,
-    const std::vector<CBoneInstance>& instances,
+bool skin_surface_vertex(const vertBoned3W& vertex, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
     const std::uint32_t bones[] = {vertex.m[0], vertex.m[1], vertex.m[2]};
-    const float weights[] = {
-        vertex.w[0], vertex.w[1], 1.f - vertex.w[0] - vertex.w[1]};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
-        bones, weights, 3, instances, result);
+    const float weights[] = {vertex.w[0], vertex.w[1], 1.f - vertex.w[0] - vertex.w[1]};
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 3, instances,
+        result);
 }
 
-bool skin_surface_vertex(const vertBoned4W& vertex,
-    const std::vector<CBoneInstance>& instances,
+bool skin_surface_vertex(const vertBoned4W& vertex, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
-    const std::uint32_t bones[] = {
-        vertex.m[0], vertex.m[1], vertex.m[2], vertex.m[3]};
+    const std::uint32_t bones[] = {vertex.m[0], vertex.m[1], vertex.m[2], vertex.m[3]};
     const float weights[] = {vertex.w[0], vertex.w[1], vertex.w[2],
         1.f - vertex.w[0] - vertex.w[1] - vertex.w[2]};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B,
-        bones, weights, 4, instances, result);
+    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 4, instances,
+        result);
 }
 
 void calculate_bind_m2b(CBoneData& bone, const Fmatrix& parent)
@@ -368,9 +386,9 @@ R5SkeletalVisual::R5SkeletalVisual(R5RenderInterface& owner,
 
 R5SkeletalVisual::~R5SkeletalVisual() = default;
 
-std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(R5RenderInterface& owner,
-    xray::render::r5::GeometryOwnerToken owner_token, LPCSTR name, IReader& reader,
-    u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept
+std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(
+    R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token, LPCSTR name,
+    IReader& reader, u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept
 {
     try
     {
@@ -398,18 +416,18 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(R5RenderInterface& owne
     }
 }
 
-std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Clone(R5RenderInterface& owner,
-    xray::render::r5::GeometryOwnerToken owner_token, const R5SkeletalVisual& source) noexcept
+std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Clone(
+    R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token,
+    const R5SkeletalVisual& source) noexcept
 {
     try
     {
         const vis_data& visibility = source.visibility_data();
         const xray::render::r5::GeometryBounds bounds = {
-            { visibility.sphere.P.x, visibility.sphere.P.y, visibility.sphere.P.z },
+            {visibility.sphere.P.x, visibility.sphere.P.y, visibility.sphere.P.z},
             visibility.sphere.R,
-            { visibility.box.min.x, visibility.box.min.y, visibility.box.min.z },
-            { visibility.box.max.x, visibility.box.max.y, visibility.box.max.z }
-        };
+            {visibility.box.min.x, visibility.box.min.y, visibility.box.min.z},
+            {visibility.box.max.x, visibility.box.max.y, visibility.box.max.z}};
         std::unique_ptr<R5SkeletalVisual> clone;
         if (source.visual_type() == MT_SKELETON_ANIM)
         {
@@ -437,8 +455,9 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Clone(R5RenderInterface& own
             clone->bone_blends_.resize(clone->bones_.size());
             for (CBoneInstance& instance : clone->bone_instances_)
                 instance.construct();
-            clone->visible_bones_ = clone->bones_.size() == 64 ?
-                std::numeric_limits<u64>::max() : ((u64(1) << clone->bones_.size()) - 1);
+            clone->visible_bones_ = clone->bones_.size() == 64
+                                        ? std::numeric_limits<u64>::max()
+                                        : ((u64(1) << clone->bones_.size()) - 1);
             clone->CalculateBones_Invalidate();
             clone->CalculateBones(TRUE);
         }
@@ -478,8 +497,8 @@ bool R5SkeletalVisual::load(LPCSTR name, IReader& reader)
     bone_blends_.resize(bones_.size());
     for (CBoneInstance& instance : bone_instances_)
         instance.construct();
-    visible_bones_ = bones_.size() == 64 ? std::numeric_limits<u64>::max() :
-        ((u64(1) << bones_.size()) - 1);
+    visible_bones_ =
+        bones_.size() == 64 ? std::numeric_limits<u64>::max() : ((u64(1) << bones_.size()) - 1);
     CalculateBones_Invalidate();
     CalculateBones(TRUE);
     return true;
@@ -515,15 +534,17 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
         shared_str bone_name;
         shared_str parent_name;
         valid = read_string(*names, bone_name) && read_string(*names, parent_name) &&
-            names->elapsed() >= static_cast<int>(sizeof(Fobb));
+                names->elapsed() >= static_cast<int>(sizeof(Fobb));
         if (!valid)
             break;
         xr_string lower_name = bone_name.c_str();
         xr_string lower_parent = parent_name.c_str();
         std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(),
-            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            [](unsigned char value)
+            { return static_cast<char>(std::tolower(value)); });
         std::transform(lower_parent.begin(), lower_parent.end(), lower_parent.begin(),
-            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            [](unsigned char value)
+            { return static_cast<char>(std::tolower(value)); });
         auto bone = std::make_unique<CBoneData>(static_cast<u16>(index));
         bone->name = lower_name.c_str();
         bone->game_mtl_idx = BI_NONE;
@@ -539,9 +560,8 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
     if (!valid)
         return false;
 
-    std::sort(bone_map.begin(), bone_map.end(), [](const auto& left, const auto& right) {
-        return xr_strcmp(left.first, right.first) < 0;
-    });
+    std::sort(bone_map.begin(), bone_map.end(), [](const auto& left, const auto& right)
+        { return xr_strcmp(left.first, right.first) < 0; });
     for (std::size_t index = 1; index < bone_map.size(); ++index)
     {
         if (xr_strcmp(bone_map[index - 1].first, bone_map[index].first) == 0)
@@ -559,17 +579,20 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
             continue;
         }
         const auto found = std::lower_bound(bone_map.begin(), bone_map.end(), parents[index],
-            [](const auto& value, const shared_str& key) { return xr_strcmp(value.first, key) < 0; });
-        if (found == bone_map.end() || xr_strcmp(found->first, parents[index]) != 0 || found->second == index)
+            [](const auto& value, const shared_str& key)
+            { return xr_strcmp(value.first, key) < 0; });
+        if (found == bone_map.end() || xr_strcmp(found->first, parents[index]) != 0 ||
+            found->second == index)
             return false;
         bones[index]->SetParentID(found->second);
         bones[found->second]->children.push_back(bones[index]);
     }
     if (root == BI_NONE)
         return false;
-    std::vector<const CBoneData*> hierarchy = { bones[root] };
+    std::vector<const CBoneData*> hierarchy = {bones[root]};
     for (std::size_t index = 0; index < hierarchy.size(); ++index)
-        hierarchy.insert(hierarchy.end(), hierarchy[index]->children.begin(), hierarchy[index]->children.end());
+        hierarchy.insert(hierarchy.end(), hierarchy[index]->children.begin(),
+            hierarchy[index]->children.end());
     if (hierarchy.size() != bones.size())
         return false;
 
@@ -585,7 +608,7 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
         }
         const u16 version = static_cast<u16>(ik->r_u32());
         valid = read_string(*ik, bone->game_mtl_name) &&
-            ik->elapsed() >= static_cast<int>(sizeof(SBoneShape));
+                ik->elapsed() >= static_cast<int>(sizeof(SBoneShape));
         if (!valid)
             break;
         ik->r(&bone->shape, sizeof(SBoneShape));
@@ -630,13 +653,13 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
     IReader* vertices = reader.open_chunk(OGF_VERTICES);
     IReader* indices = reader.open_chunk(OGF_INDICES);
     bool valid = header_chunk && header_chunk->length() == sizeof(header) && vertices && indices &&
-        vertices->elapsed() >= static_cast<int>(2 * sizeof(u32));
+                 vertices->elapsed() >= static_cast<int>(2 * sizeof(u32));
     if (valid)
     {
         header_chunk->r(&header, sizeof(header));
         valid = header.format_version == xrOGF_FormatVersion &&
-            (header.type == MT_SKELETON_ANIM || header.type == MT_SKELETON_RIGID ||
-                header.type == MT_SKELETON_GEOMDEF_ST || header.type == MT_SKELETON_GEOMDEF_PM);
+                (header.type == MT_SKELETON_ANIM || header.type == MT_SKELETON_RIGID ||
+                    header.type == MT_SKELETON_GEOMDEF_ST || header.type == MT_SKELETON_GEOMDEF_PM);
         record.visual_type = header.type;
     }
     if (valid)
@@ -659,7 +682,7 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         {
             xray::render::r5::SkeletalGeometry1W geometry;
             valid = read_skeletal_vertices(*vertices, count, geometry.vertices) &&
-                read_indices(*indices, geometry.indices);
+                    read_indices(*indices, geometry.indices);
             record.geometry = std::move(geometry);
             break;
         }
@@ -668,7 +691,7 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         {
             xray::render::r5::SkeletalGeometry2W geometry;
             valid = read_skeletal_vertices(*vertices, count, geometry.vertices) &&
-                read_indices(*indices, geometry.indices);
+                    read_indices(*indices, geometry.indices);
             record.geometry = std::move(geometry);
             break;
         }
@@ -677,7 +700,7 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         {
             xray::render::r5::SkeletalGeometry3W geometry;
             valid = read_skeletal_vertices(*vertices, count, geometry.vertices) &&
-                read_indices(*indices, geometry.indices);
+                    read_indices(*indices, geometry.indices);
             record.geometry = std::move(geometry);
             break;
         }
@@ -686,7 +709,7 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         {
             xray::render::r5::SkeletalGeometry4W geometry;
             valid = read_skeletal_vertices(*vertices, count, geometry.vertices) &&
-                read_indices(*indices, geometry.indices);
+                    read_indices(*indices, geometry.indices);
             record.geometry = std::move(geometry);
             break;
         }
@@ -697,16 +720,53 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         if (valid)
         {
             const std::size_t bone_count = bones_.empty() ? 64 : bones_.size();
-            valid = std::visit([bone_count](const auto& geometry) {
-                return geometry_valid(geometry, bone_count);
-            }, record.geometry);
+            valid = std::visit([bone_count](const auto& geometry)
+                { return geometry_valid(geometry, bone_count); }, record.geometry);
             if (valid)
             {
                 try
                 {
-                    std::visit([&record](const auto& geometry) {
-                        record.indices32.assign(geometry.indices.begin(), geometry.indices.end());
-                    }, record.geometry);
+                    std::visit(
+                        [&record](const auto& geometry)
+                        {
+                            record.indices32.assign(geometry.indices.begin(),
+                                geometry.indices.end());
+                        },
+                        record.geometry);
+                    if (header.type == MT_SKELETON_GEOMDEF_PM)
+                    {
+                        IReader* slide_windows = reader.open_chunk(OGF_SWIDATA);
+                        valid = slide_windows &&
+                                slide_windows->elapsed() >=
+                                    static_cast<int>(5 * sizeof(u32) + sizeof(FSlideWindow));
+                        if (valid)
+                        {
+                            slide_windows->advance(4 * sizeof(u32));
+                            const u32 window_count = slide_windows->r_u32();
+                            valid = window_count != 0 &&
+                                    window_count <= static_cast<u32>(slide_windows->elapsed() /
+                                                                     sizeof(FSlideWindow));
+                            if (valid)
+                            {
+                                FSlideWindow full_lod = {};
+                                slide_windows->r(&full_lod, sizeof(full_lod));
+                                const std::size_t first_index = full_lod.offset;
+                                const std::size_t index_count =
+                                    static_cast<std::size_t>(full_lod.num_tris) * 3U;
+                                valid = full_lod.num_verts != 0 && index_count != 0 &&
+                                        first_index <= record.indices32.size() &&
+                                        index_count <= record.indices32.size() - first_index;
+                                if (valid)
+                                {
+                                    record.indices32 = std::vector<std::uint32_t>(
+                                        record.indices32.begin() + first_index,
+                                        record.indices32.begin() + first_index + index_count);
+                                }
+                            }
+                        }
+                        if (slide_windows)
+                            slide_windows->close();
+                    }
                 }
                 catch (...)
                 {
@@ -753,7 +813,8 @@ bool R5SkeletalVisual::load_geometry(IReader& reader)
 bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
 {
     std::vector<MotionsSlot> slots;
-    const auto load_motion_file = [&](LPCSTR reference) {
+    const auto load_motion_file = [&](LPCSTR reference)
+    {
         string_path path;
         if (!FS.exist(path, "$level$", reference) && !FS.exist(path, "$game_meshes$", reference))
             return false;
@@ -775,7 +836,8 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
         slots.push_back(std::move(slot));
         return true;
     };
-    const auto load_motion_reference = [&](LPCSTR reference) {
+    const auto load_motion_reference = [&](LPCSTR reference)
+    {
         if (strstr(reference, "\\*.omf"))
         {
             FS_FileSet files;
@@ -906,7 +968,8 @@ void R5SkeletalVisual::calculate_bone_chain(const CBoneData& bone, CBoneInstance
     if (bone.GetParentID() != BI_NONE)
     {
         CBoneInstance parent_instance = LL_GetBoneInstance(bone.GetParentID());
-        calculate_bone_chain(LL_GetData(bone.GetParentID()), parent_instance, channel_mask, ignore_callbacks);
+        calculate_bone_chain(LL_GetData(bone.GetParentID()), parent_instance, channel_mask,
+            ignore_callbacks);
         parent = parent_instance.mTransform;
     }
     const BoneCallback callback = instance.callback();
@@ -919,10 +982,12 @@ void R5SkeletalVisual::calculate_bone_chain(const CBoneData& bone, CBoneInstance
         instance.callback()(&instance);
     instance.mRenderTransform.mul_43(instance.mTransform, bone.m2b_transform);
     if (ignore_callbacks)
-        instance.set_callback(instance.callback_type(), callback, instance.callback_param(), overwrite);
+        instance.set_callback(instance.callback_type(), callback, instance.callback_param(),
+            overwrite);
 }
 
-void R5SkeletalVisual::Bone_GetAnimPos(Fmatrix& position, u16 id, u8 channel_mask, bool ignore_callbacks)
+void R5SkeletalVisual::Bone_GetAnimPos(Fmatrix& position, u16 id, u8 channel_mask,
+    bool ignore_callbacks)
 {
     R_ASSERT(id < LL_BoneCount());
     CBoneInstance instance = LL_GetBoneInstance(id);
@@ -949,41 +1014,45 @@ bool R5SkeletalVisual::PickBone(const Fmatrix& parent_xform, pick_result& result
     Fvector closest_triangle[3];
     for (const auto& record : *source_geometry_)
     {
-        std::visit([&](const auto& geometry) {
-            const auto& vertices = geometry.vertices;
-            const auto& indices = geometry.indices;
-            for (std::size_t index = 0; index + 2 < indices.size(); index += 3)
+        std::visit(
+            [&](const auto& geometry)
             {
-                const u16 first_index = indices[index];
-                const u16 second_index = indices[index + 1];
-                const u16 third_index = indices[index + 2];
-                if (first_index >= vertices.size() || second_index >= vertices.size() ||
-                    third_index >= vertices.size())
-                    continue;
-                if (!geometry_has_bone(vertices[first_index], bone_id) &&
-                    !geometry_has_bone(vertices[second_index], bone_id) &&
-                    !geometry_has_bone(vertices[third_index], bone_id))
-                    continue;
+                const auto& vertices = geometry.vertices;
+                const auto& indices = geometry.indices;
+                for (std::size_t index = 0; index + 2 < indices.size(); index += 3)
+                {
+                    const u16 first_index = indices[index];
+                    const u16 second_index = indices[index + 1];
+                    const u16 third_index = indices[index + 2];
+                    if (first_index >= vertices.size() || second_index >= vertices.size() ||
+                        third_index >= vertices.size())
+                        continue;
+                    if (!geometry_has_bone(vertices[first_index], bone_id) &&
+                        !geometry_has_bone(vertices[second_index], bone_id) &&
+                        !geometry_has_bone(vertices[third_index], bone_id))
+                        continue;
 
-                Fvector triangle[3];
-                if (!skin_vertex(vertices[first_index], bone_instances_, triangle[0]) ||
-                    !skin_vertex(vertices[second_index], bone_instances_, triangle[1]) ||
-                    !skin_vertex(vertices[third_index], bone_instances_, triangle[2]))
-                    continue;
-                float u = 0.f;
-                float v = 0.f;
-                float range = closest;
-                if (!CDB::TestRayTri(model_start, model_direction, triangle, u, v, range, true) ||
-                    range < 0.f || range >= closest)
-                    continue;
+                    Fvector triangle[3];
+                    if (!skin_vertex(vertices[first_index], bone_instances_, triangle[0]) ||
+                        !skin_vertex(vertices[second_index], bone_instances_, triangle[1]) ||
+                        !skin_vertex(vertices[third_index], bone_instances_, triangle[2]))
+                        continue;
+                    float u = 0.f;
+                    float v = 0.f;
+                    float range = closest;
+                    if (!CDB::TestRayTri(model_start, model_direction, triangle, u, v, range,
+                            true) ||
+                        range < 0.f || range >= closest)
+                        continue;
 
-                closest = range;
-                closest_triangle[0] = triangle[0];
-                closest_triangle[1] = triangle[1];
-                closest_triangle[2] = triangle[2];
-                intersected = true;
-            }
-        }, record.geometry);
+                    closest = range;
+                    closest_triangle[0] = triangle[0];
+                    closest_triangle[1] = triangle[1];
+                    closest_triangle[2] = triangle[2];
+                    intersected = true;
+                }
+            },
+            record.geometry);
     }
     if (!intersected)
         return false;
@@ -998,16 +1067,20 @@ bool R5SkeletalVisual::PickBone(const Fmatrix& parent_xform, pick_result& result
 
 void R5SkeletalVisual::EnumBoneVertices(SEnumVerticesCallback& callback, u16 bone_id)
 {
-    const auto enumerate = [&](const R5SkeletalVisual& visual) {
+    const auto enumerate = [&](const R5SkeletalVisual& visual)
+    {
         for (const auto& record : *visual.source_geometry_)
         {
-            std::visit([&](const auto& geometry) {
-                for (const auto& vertex : geometry.vertices)
+            std::visit(
+                [&](const auto& geometry)
                 {
-                    if (geometry_has_bone(vertex, bone_id))
-                        callback(vertex.P);
-                }
-            }, record.geometry);
+                    for (const auto& vertex : geometry.vertices)
+                    {
+                        if (geometry_has_bone(vertex, bone_id))
+                            callback(vertex.P);
+                    }
+                },
+                record.geometry);
         }
     };
     if (!source_geometry_->empty())
@@ -1027,25 +1100,73 @@ u16 R5SkeletalVisual::LL_BoneID(LPCSTR name)
 {
     if (!name)
         return BI_NONE;
-    const auto found = std::lower_bound(bone_map_.begin(), bone_map_.end(), name,
-        [](const auto& value, LPCSTR key) { return xr_strcmp(value.first, key) < 0; });
+    const auto found =
+        std::lower_bound(bone_map_.begin(), bone_map_.end(), name, [](const auto& value, LPCSTR key)
+            { return xr_strcmp(value.first, key) < 0; });
     return found != bone_map_.end() && xr_strcmp(found->first, name) == 0 ? found->second : BI_NONE;
 }
 
-u16 R5SkeletalVisual::LL_BoneID(const shared_str& name) { return LL_BoneID(name.c_str()); }
-LPCSTR R5SkeletalVisual::LL_BoneName_dbg(u16 id) { return id < bones_.size() ? bones_[id]->name.c_str() : nullptr; }
-CInifile* R5SkeletalVisual::LL_UserData() { return user_data_.get(); }
-IKinematics::accel* R5SkeletalVisual::LL_Bones() { return &bone_map_; }
-CBoneInstance& R5SkeletalVisual::LL_GetBoneInstance(u16 id) { R_ASSERT(id < bone_instances_.size()); return bone_instances_[id]; }
-CBoneData& R5SkeletalVisual::LL_GetData(u16 id) { R_ASSERT(id < bones_.size()); return *bones_[id]; }
-const IBoneData& R5SkeletalVisual::GetBoneData(u16 id) const { R_ASSERT(id < bones_.size()); return *bones_[id]; }
-u16 R5SkeletalVisual::LL_BoneCount() const { return static_cast<u16>(bones_.size()); }
-u16 R5SkeletalVisual::LL_VisibleBoneCount() { return static_cast<u16>(btwCount1(visible_bones_)); }
-Fmatrix& R5SkeletalVisual::LL_GetTransform(u16 id) { return LL_GetBoneVisible(id) ? bone_instances_[id].mTransform : bone_instances_[id].mTransformHidden; }
-const Fmatrix& R5SkeletalVisual::LL_GetTransform(u16 id) const { return (visible_bones_ & (u64(1) << id)) ? bone_instances_[id].mTransform : bone_instances_[id].mTransformHidden; }
-Fmatrix& R5SkeletalVisual::LL_GetTransform_R(u16 id) { return bone_instances_[id].mRenderTransform; }
-Fobb& R5SkeletalVisual::LL_GetBox(u16 id) { return bones_[id]->obb; }
-const Fbox& R5SkeletalVisual::GetBox() const { return const_cast<R5SkeletalVisual*>(this)->getVisData().box; }
+u16 R5SkeletalVisual::LL_BoneID(const shared_str& name)
+{
+    return LL_BoneID(name.c_str());
+}
+LPCSTR R5SkeletalVisual::LL_BoneName_dbg(u16 id)
+{
+    return id < bones_.size() ? bones_[id]->name.c_str() : nullptr;
+}
+CInifile* R5SkeletalVisual::LL_UserData()
+{
+    return user_data_.get();
+}
+IKinematics::accel* R5SkeletalVisual::LL_Bones()
+{
+    return &bone_map_;
+}
+CBoneInstance& R5SkeletalVisual::LL_GetBoneInstance(u16 id)
+{
+    R_ASSERT(id < bone_instances_.size());
+    return bone_instances_[id];
+}
+CBoneData& R5SkeletalVisual::LL_GetData(u16 id)
+{
+    R_ASSERT(id < bones_.size());
+    return *bones_[id];
+}
+const IBoneData& R5SkeletalVisual::GetBoneData(u16 id) const
+{
+    R_ASSERT(id < bones_.size());
+    return *bones_[id];
+}
+u16 R5SkeletalVisual::LL_BoneCount() const
+{
+    return static_cast<u16>(bones_.size());
+}
+u16 R5SkeletalVisual::LL_VisibleBoneCount()
+{
+    return static_cast<u16>(btwCount1(visible_bones_));
+}
+Fmatrix& R5SkeletalVisual::LL_GetTransform(u16 id)
+{
+    return LL_GetBoneVisible(id) ? bone_instances_[id].mTransform
+                                 : bone_instances_[id].mTransformHidden;
+}
+const Fmatrix& R5SkeletalVisual::LL_GetTransform(u16 id) const
+{
+    return (visible_bones_ & (u64(1) << id)) ? bone_instances_[id].mTransform
+                                             : bone_instances_[id].mTransformHidden;
+}
+Fmatrix& R5SkeletalVisual::LL_GetTransform_R(u16 id)
+{
+    return bone_instances_[id].mRenderTransform;
+}
+Fobb& R5SkeletalVisual::LL_GetBox(u16 id)
+{
+    return bones_[id]->obb;
+}
+const Fbox& R5SkeletalVisual::GetBox() const
+{
+    return const_cast<R5SkeletalVisual*>(this)->getVisData().box;
+}
 
 void R5SkeletalVisual::LL_GetBindTransform(xr_vector<Fmatrix>& matrices)
 {
@@ -1060,28 +1181,76 @@ int R5SkeletalVisual::LL_GetBoneGroups(xr_vector<xr_vector<u16>>& groups)
     return static_cast<int>(groups.size());
 }
 
-u16 R5SkeletalVisual::LL_GetBoneRoot() { return root_bone_; }
-void R5SkeletalVisual::LL_SetBoneRoot(u16 id) { R_ASSERT(id < bones_.size()); root_bone_ = id; CalculateBones_Invalidate(); }
-BOOL R5SkeletalVisual::LL_GetBoneVisible(u16 id) { return !!(visible_bones_ & (u64(1) << id)); }
+u16 R5SkeletalVisual::LL_GetBoneRoot()
+{
+    return root_bone_;
+}
+void R5SkeletalVisual::LL_SetBoneRoot(u16 id)
+{
+    R_ASSERT(id < bones_.size());
+    root_bone_ = id;
+    CalculateBones_Invalidate();
+}
+BOOL R5SkeletalVisual::LL_GetBoneVisible(u16 id)
+{
+    return !!(visible_bones_ & (u64(1) << id));
+}
 
 void R5SkeletalVisual::LL_SetBoneVisible(u16 id, BOOL visible, BOOL recursive)
 {
     R_ASSERT(id < bones_.size());
+    if (id >= bones_.size())
+        return;
     const u64 bit = u64(1) << id;
     if (visible)
+    {
         visible_bones_ |= bit;
+        bone_instances_[id].mTransform = bone_instances_[id].mTransformHidden;
+        CalculateBones_Invalidate();
+    }
     else
+    {
         visible_bones_ &= ~bit;
+        CBoneInstance& instance = bone_instances_[id];
+        instance.mTransformHidden = instance.mTransform;
+        instance.mTransform.scale(0.f, 0.f, 0.f);
+        const u16 parent_id = bones_[id]->GetParentID();
+        if (parent_id < bones_.size() && parent_id != BI_NONE)
+            instance.mTransform.c = bone_instances_[parent_id].mTransform.c;
+        instance.mRenderTransform.mul_43(instance.mTransform, bones_[id]->m2b_transform);
+    }
     if (recursive)
     {
         for (CBoneData* child : bones_[id]->children)
             LL_SetBoneVisible(child->GetSelfID(), visible, TRUE);
     }
-    CalculateBones_Invalidate();
 }
 
-u64 R5SkeletalVisual::LL_GetBonesVisible() { return visible_bones_; }
-void R5SkeletalVisual::LL_SetBonesVisible(u64 mask) { visible_bones_ = mask & (bones_.size() == 64 ? ~u64(0) : ((u64(1) << bones_.size()) - 1)); CalculateBones_Invalidate(); }
+u64 R5SkeletalVisual::LL_GetBonesVisible()
+{
+    return visible_bones_;
+}
+void R5SkeletalVisual::LL_SetBonesVisible(u64 mask)
+{
+    visible_bones_ = 0;
+    for (u16 id = 0; id < bones_.size(); ++id)
+    {
+        const u64 bit = u64(1) << id;
+        if ((mask & bit) != 0)
+        {
+            visible_bones_ |= bit;
+            continue;
+        }
+        CBoneInstance& instance = bone_instances_[id];
+        instance.mTransformHidden = instance.mTransform;
+        instance.mTransform.scale(0.f, 0.f, 0.f);
+        const u16 parent_id = bones_[id]->GetParentID();
+        if (parent_id < bones_.size() && parent_id != BI_NONE)
+            instance.mTransform.c = bone_instances_[parent_id].mTransform.c;
+        instance.mRenderTransform.mul_43(instance.mTransform, bones_[id]->m2b_transform);
+    }
+    CalculateBones_Invalidate();
+}
 IRenderVisual* R5SkeletalVisual::GetVisualByBone(u16 bone_id)
 {
     if (bone_id >= bones_.size())
@@ -1092,13 +1261,17 @@ IRenderVisual* R5SkeletalVisual::GetVisualByBone(u16 bone_id)
         if (!skeletal || skeletal->has_skeleton_)
             continue;
         if (std::any_of(skeletal->source_geometry_->begin(), skeletal->source_geometry_->end(),
-                [bone_id](const auto& source) { return source_has_bone(source, bone_id); }))
+                [bone_id](const auto& source)
+                { return source_has_bone(source, bone_id); }))
         {
             return skeletal;
         }
     }
     return std::any_of(source_geometry_->begin(), source_geometry_->end(),
-        [bone_id](const auto& source) { return source_has_bone(source, bone_id); }) ? this : nullptr;
+               [bone_id](const auto& source)
+               { return source_has_bone(source, bone_id); })
+               ? this
+               : nullptr;
 }
 IRenderVisual* R5SkeletalVisual::GetVisualByBone(LPCSTR bone_name)
 {
@@ -1109,11 +1282,11 @@ IRenderVisual* R5SkeletalVisual::GetVisualByBone(LPCSTR bone_name)
 void R5SkeletalVisual::CalculateBones(BOOL force_exact)
 {
     if (calculating_ ||
-        (bones_valid_ && last_bone_calculation_time_ == Device.dwTimeGlobal))
+        (bones_valid_ && !bones_dirty_ && last_bone_calculation_time_ == Device.dwTimeGlobal))
         return;
     calculating_ = true;
     OnCalculateBones();
-    if (!force_exact && bones_valid_ &&
+    if (!force_exact && bones_valid_ && !bones_dirty_ &&
         Device.dwTimeGlobal < last_bone_calculation_time_ + UCalc_Interval)
     {
         calculating_ = false;
@@ -1129,33 +1302,73 @@ void R5SkeletalVisual::CalculateBones(BOOL force_exact)
         update_callback_(this);
 }
 
-void R5SkeletalVisual::CalculateBones_Invalidate() { bones_dirty_ = true; }
-void R5SkeletalVisual::Callback(UpdateCallback callback, void* parameter) { update_callback_ = callback; update_callback_parameter_ = parameter; }
-void R5SkeletalVisual::SetUpdateCallback(UpdateCallback callback) { update_callback_ = callback; }
-void R5SkeletalVisual::SetUpdateCallbackParam(void* parameter) { update_callback_parameter_ = parameter; }
-bool R5SkeletalVisual::NeedUCalc() { return !bones_valid_ || bones_dirty_; }
-UpdateCallback R5SkeletalVisual::GetUpdateCallback() { return update_callback_; }
-void* R5SkeletalVisual::GetUpdateCallbackParam() { return update_callback_parameter_; }
-IRenderVisual* R5SkeletalVisual::dcast_RenderVisual() { return this; }
-IKinematics* R5SkeletalVisual::dcast_PKinematics() { return has_skeleton_ ? this : nullptr; }
-IKinematicsAnimated* R5SkeletalVisual::dcast_PKinematicsAnimated() { return nullptr; }
+void R5SkeletalVisual::CalculateBones_Invalidate()
+{
+    bones_dirty_ = true;
+}
+void R5SkeletalVisual::Callback(UpdateCallback callback, void* parameter)
+{
+    update_callback_ = callback;
+    update_callback_parameter_ = parameter;
+}
+void R5SkeletalVisual::SetUpdateCallback(UpdateCallback callback)
+{
+    update_callback_ = callback;
+}
+void R5SkeletalVisual::SetUpdateCallbackParam(void* parameter)
+{
+    update_callback_parameter_ = parameter;
+}
+bool R5SkeletalVisual::NeedUCalc()
+{
+    return !bones_valid_ || bones_dirty_;
+}
+UpdateCallback R5SkeletalVisual::GetUpdateCallback()
+{
+    return update_callback_;
+}
+void* R5SkeletalVisual::GetUpdateCallbackParam()
+{
+    return update_callback_parameter_;
+}
+IRenderVisual* R5SkeletalVisual::dcast_RenderVisual()
+{
+    return this;
+}
+IKinematics* R5SkeletalVisual::dcast_PKinematics()
+{
+    return has_skeleton_ ? this : nullptr;
+}
+IKinematicsAnimated* R5SkeletalVisual::dcast_PKinematicsAnimated()
+{
+    return nullptr;
+}
 #ifdef DEBUG
-void R5SkeletalVisual::DebugRender(Fmatrix&) { CalculateBones(TRUE); }
-shared_str R5SkeletalVisual::getDebugName() { return model_name_; }
+void R5SkeletalVisual::DebugRender(Fmatrix&)
+{
+    CalculateBones(TRUE);
+}
+shared_str R5SkeletalVisual::getDebugName()
+{
+    return model_name_;
+}
 #endif
 
-void R5SkeletalVisual::OnCalculateBones() { UpdateTracks(); }
+void R5SkeletalVisual::OnCalculateBones()
+{
+    UpdateTracks();
+}
 #ifdef DEBUG
 std::pair<LPCSTR, LPCSTR> R5SkeletalVisual::LL_MotionDefName_dbg(MotionID id)
 {
     if (!valid_motion(id))
-        return { nullptr, nullptr };
+        return {nullptr, nullptr};
     for (const auto& entry : *motions_[id.slot].motions.motion_map())
     {
         if (entry.second == id.idx)
-            return { entry.first.c_str(), motions_[id.slot].motions.id().c_str() };
+            return {entry.first.c_str(), motions_[id.slot].motions.id().c_str()};
     }
-    return { nullptr, nullptr };
+    return {nullptr, nullptr};
 }
 void R5SkeletalVisual::LL_DumpBlends_dbg()
 {
@@ -1168,13 +1381,38 @@ void R5SkeletalVisual::LL_DumpBlends_dbg()
 }
 #endif
 
-u32 R5SkeletalVisual::LL_PartBlendsCount(u32 part) { return part < MAX_PARTS ? blend_cycles_[part].size() : 0; }
-CBlend* R5SkeletalVisual::LL_PartBlend(u32 part, u32 index) { return part < MAX_PARTS && index < blend_cycles_[part].size() ? blend_cycles_[part][index] : nullptr; }
-void R5SkeletalVisual::LL_IterateBlends(IterateBlendsCallback& callback) { for (CBlend& blend : blend_pool_) if (blend.blend_state() != CBlend::eFREE_SLOT) callback(blend); }
-u16 R5SkeletalVisual::LL_MotionsSlotCount() { return static_cast<u16>(motions_.size()); }
-const shared_motions& R5SkeletalVisual::LL_MotionsSlot(u16 index) { R_ASSERT(index < motions_.size()); return motions_[index].motions; }
-CMotionDef* R5SkeletalVisual::LL_GetMotionDef(MotionID id) { return valid_motion(id) ? motions_[id.slot].motions.motion_def(id.idx) : nullptr; }
-CMotion* R5SkeletalVisual::LL_GetRootMotion(MotionID id) { return LL_GetMotion(id, root_bone_); }
+u32 R5SkeletalVisual::LL_PartBlendsCount(u32 part)
+{
+    return part < MAX_PARTS ? blend_cycles_[part].size() : 0;
+}
+CBlend* R5SkeletalVisual::LL_PartBlend(u32 part, u32 index)
+{
+    return part < MAX_PARTS && index < blend_cycles_[part].size() ? blend_cycles_[part][index]
+                                                                  : nullptr;
+}
+void R5SkeletalVisual::LL_IterateBlends(IterateBlendsCallback& callback)
+{
+    for (CBlend& blend : blend_pool_)
+        if (blend.blend_state() != CBlend::eFREE_SLOT)
+            callback(blend);
+}
+u16 R5SkeletalVisual::LL_MotionsSlotCount()
+{
+    return static_cast<u16>(motions_.size());
+}
+const shared_motions& R5SkeletalVisual::LL_MotionsSlot(u16 index)
+{
+    R_ASSERT(index < motions_.size());
+    return motions_[index].motions;
+}
+CMotionDef* R5SkeletalVisual::LL_GetMotionDef(MotionID id)
+{
+    return valid_motion(id) ? motions_[id.slot].motions.motion_def(id.idx) : nullptr;
+}
+CMotion* R5SkeletalVisual::LL_GetRootMotion(MotionID id)
+{
+    return LL_GetMotion(id, root_bone_);
+}
 CMotion* R5SkeletalVisual::LL_GetMotion(MotionID id, u16 bone_id)
 {
     if (!valid_motion(id) || bone_id >= bones_.size())
@@ -1183,7 +1421,8 @@ CMotion* R5SkeletalVisual::LL_GetMotion(MotionID id, u16 bone_id)
     return motions && id.idx < motions->size() ? &motions->at(id.idx) : nullptr;
 }
 
-void R5SkeletalVisual::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 channel_mask, SKeyTable& keys)
+void R5SkeletalVisual::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 channel_mask,
+    SKeyTable& keys)
 {
     CKey base_keys[MAX_CHANNELS][MAX_BLENDED];
     for (CBlend* blend : bone_blends_[bone->GetSelfID()])
@@ -1209,7 +1448,9 @@ void R5SkeletalVisual::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 chan
             base_keys[blend->channel][count].T = motion->_initT;
         ++count;
     }
-    for (u16 channel = 1; channel < MAX_CHANNELS; ++channel)
+    // R4 channels 0 and 1 are interpolated against the current pose. Only
+    // channels 2 and 3 are additive and therefore subtract their bind key.
+    for (u16 channel = 2; channel < MAX_CHANNELS; ++channel)
         keys_substruct(keys.keys[channel], base_keys[channel], keys.chanel_blend_conts[channel]);
 }
 
@@ -1225,9 +1466,10 @@ void R5SkeletalVisual::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance,
             continue;
         definitions[channel_count].factor = channel_factors_[channel];
         definitions[channel_count].rule.intern_ = animation::lerp;
-        definitions[channel_count].rule.extern_ = channel == 0 ? animation::lerp : animation::add;
+        definitions[channel_count].rule.extern_ = channel < 2 ? animation::lerp : animation::add;
         process_single_channel(channel_keys[channel_count], definitions[channel_count],
-            keys.keys[channel], keys.blends[channel], keys.chanel_blend_conts[channel]);
+            keys.keys[channel], keys.blends[channel],
+            keys.chanel_blend_conts[channel]);
         ++channel_count;
     }
     CKey result;
@@ -1246,21 +1488,41 @@ void R5SkeletalVisual::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance,
     }
 }
 
-IBlendDestroyCallback* R5SkeletalVisual::GetBlendDestroyCallback() { return blend_destroy_callback_; }
-void R5SkeletalVisual::SetBlendDestroyCallback(IBlendDestroyCallback* callback) { blend_destroy_callback_ = callback; }
-void R5SkeletalVisual::SetUpdateTracksCalback(IUpdateTracksCallback* callback) { update_tracks_callback_ = callback; }
-IUpdateTracksCallback* R5SkeletalVisual::GetUpdateTracksCalback() { return update_tracks_callback_; }
-MotionID R5SkeletalVisual::LL_MotionID(LPCSTR name) { return find_motion(name, true).valid() ? find_motion(name, true) : find_motion(name, false); }
-u16 R5SkeletalVisual::LL_PartID(LPCSTR name) { return partition_ ? partition_->part_id(name) : BI_NONE; }
+IBlendDestroyCallback* R5SkeletalVisual::GetBlendDestroyCallback()
+{
+    return blend_destroy_callback_;
+}
+void R5SkeletalVisual::SetBlendDestroyCallback(IBlendDestroyCallback* callback)
+{
+    blend_destroy_callback_ = callback;
+}
+void R5SkeletalVisual::SetUpdateTracksCalback(IUpdateTracksCallback* callback)
+{
+    update_tracks_callback_ = callback;
+}
+IUpdateTracksCallback* R5SkeletalVisual::GetUpdateTracksCalback()
+{
+    return update_tracks_callback_;
+}
+MotionID R5SkeletalVisual::LL_MotionID(LPCSTR name)
+{
+    return find_motion(name, true).valid() ? find_motion(name, true) : find_motion(name, false);
+}
+u16 R5SkeletalVisual::LL_PartID(LPCSTR name)
+{
+    return partition_ ? partition_->part_id(name) : BI_NONE;
+}
 
 bool R5SkeletalVisual::valid_motion(MotionID id) const noexcept
 {
-    if (!id.valid() || id.slot >= motions_.size() || root_bone_ >= motions_[id.slot].bone_motions.size())
+    if (!id.valid() || id.slot >= motions_.size() ||
+        root_bone_ >= motions_[id.slot].bone_motions.size())
         return false;
     const MotionsSlot& slot = motions_[id.slot];
     MotionVec* root_motions = slot.bone_motions[root_bone_];
     MotionDefVec* definitions = const_cast<shared_motions&>(slot.motions).motion_defs();
-    return root_motions && definitions && id.idx < root_motions->size() && id.idx < definitions->size();
+    return root_motions && definitions && id.idx < root_motions->size() &&
+           id.idx < definitions->size();
 }
 
 MotionID R5SkeletalVisual::find_motion(LPCSTR name, bool cycle) const
@@ -1270,8 +1532,8 @@ MotionID R5SkeletalVisual::find_motion(LPCSTR name, bool cycle) const
         return result;
     for (int slot = static_cast<int>(motions_.size()) - 1; slot >= 0; --slot)
     {
-        accel_map* map = cycle ? const_cast<shared_motions&>(motions_[slot].motions).cycle() :
-            const_cast<shared_motions&>(motions_[slot].motions).fx();
+        accel_map* map = cycle ? const_cast<shared_motions&>(motions_[slot].motions).cycle()
+                               : const_cast<shared_motions&>(motions_[slot].motions).fx();
         const auto found = map->find(name);
         if (found != map->end())
         {
@@ -1299,7 +1561,8 @@ void R5SkeletalVisual::attach_blend(CBoneData& bone, CBlend* blend)
     if (blends.size() == MAX_BLENDED)
     {
         const auto weakest = std::min_element(blends.begin(), blends.end(),
-            [](const CBlend* left, const CBlend* right) { return left->blendAmount < right->blendAmount; });
+            [](const CBlend* left, const CBlend* right)
+            { return left->blendAmount < right->blendAmount; });
         blends.erase(weakest);
     }
     blends.push_back(blend);
@@ -1326,17 +1589,17 @@ void R5SkeletalVisual::destroy_blend(CBlend& blend)
     blend.set_free_state();
 }
 
-CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mixing,
-    float accrue, float falloff, float speed, BOOL no_loop, PlayCallback callback,
-    LPVOID callback_parameter, u8 channel)
+CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mixing, float accrue,
+    float falloff, float speed, BOOL no_loop,
+    PlayCallback callback, LPVOID callback_parameter, u8 channel)
 {
     if (!valid_motion(motion) || !partition_ || channel >= MAX_CHANNELS)
         return nullptr;
     if (part == BI_NONE)
     {
         for (u16 index = 0; index < MAX_PARTS; ++index)
-            LL_PlayCycle(index, motion, mixing, accrue, falloff, speed, no_loop,
-                callback, callback_parameter, channel);
+            LL_PlayCycle(index, motion, mixing, accrue, falloff, speed, no_loop, callback,
+                callback_parameter, channel);
         return nullptr;
     }
     if (part >= MAX_PARTS)
@@ -1393,7 +1656,9 @@ CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mix_in,
 {
     CMotionDef* definition = LL_GetMotionDef(motion);
     return definition ? LL_PlayCycle(part, motion, mix_in, definition->Accrue(),
-        definition->Falloff(), definition->Speed(), definition->StopAtEnd(), callback, parameter, channel) : nullptr;
+                            definition->Falloff(), definition->Speed(),
+                            definition->StopAtEnd(), callback, parameter, channel)
+                      : nullptr;
 }
 
 void R5SkeletalVisual::LL_CloseCycle(u16 part, u8 channel_mask)
@@ -1415,7 +1680,11 @@ void R5SkeletalVisual::LL_CloseCycle(u16 part, u8 channel_mask)
     CalculateBones_Invalidate();
 }
 
-void R5SkeletalVisual::LL_SetChannelFactor(u16 channel, float factor) { if (channel < MAX_CHANNELS) channel_factors_[channel] = factor; }
+void R5SkeletalVisual::LL_SetChannelFactor(u16 channel, float factor)
+{
+    if (channel < MAX_CHANNELS)
+        channel_factors_[channel] = factor;
+}
 
 void R5SkeletalVisual::UpdateTracks()
 {
@@ -1488,15 +1757,57 @@ void R5SkeletalVisual::LL_UpdateTracks(float dt, bool force, bool leave_blends)
     CalculateBones_Invalidate();
 }
 
-MotionID R5SkeletalVisual::ID_Cycle(LPCSTR name) { MotionID id = ID_Cycle_Safe(name); R_ASSERT3(id.valid(), "! MODEL: can't find cycle: ", name); return id; }
-MotionID R5SkeletalVisual::ID_Cycle_Safe(LPCSTR name) { return find_motion(name, true); }
-MotionID R5SkeletalVisual::ID_Cycle(shared_str name) { return ID_Cycle(name.c_str()); }
-MotionID R5SkeletalVisual::ID_Cycle_Safe(shared_str name) { return ID_Cycle_Safe(name.c_str()); }
-CBlend* R5SkeletalVisual::PlayCycle(LPCSTR name, BOOL mix_in, PlayCallback callback, LPVOID parameter, u8 channel) { return PlayCycle(ID_Cycle(name), mix_in, callback, parameter, channel); }
-CBlend* R5SkeletalVisual::PlayCycle(MotionID motion, BOOL mix_in, PlayCallback callback, LPVOID parameter, u8 channel) { CMotionDef* definition = LL_GetMotionDef(motion); return definition ? LL_PlayCycle(definition->bone_or_part, motion, mix_in, callback, parameter, channel) : nullptr; }
-CBlend* R5SkeletalVisual::PlayCycle(u16 part, MotionID motion, BOOL mix_in, PlayCallback callback, LPVOID parameter, u8 channel, float speed) { CMotionDef* definition = LL_GetMotionDef(motion); const float factor = fis_zero(speed) ? 1.f : speed; return definition ? LL_PlayCycle(part, motion, mix_in, definition->Accrue(), definition->Falloff(), definition->Speed() * factor, definition->StopAtEnd(), callback, parameter, channel) : nullptr; }
-MotionID R5SkeletalVisual::ID_FX(LPCSTR name) { MotionID id = ID_FX_Safe(name); R_ASSERT3(id.valid(), "! MODEL: can't find FX: ", name); return id; }
-MotionID R5SkeletalVisual::ID_FX_Safe(LPCSTR name) { return find_motion(name, false); }
+MotionID R5SkeletalVisual::ID_Cycle(LPCSTR name)
+{
+    MotionID id = ID_Cycle_Safe(name);
+    R_ASSERT3(id.valid(), "! MODEL: can't find cycle: ", name);
+    return id;
+}
+MotionID R5SkeletalVisual::ID_Cycle_Safe(LPCSTR name)
+{
+    return find_motion(name, true);
+}
+MotionID R5SkeletalVisual::ID_Cycle(shared_str name)
+{
+    return ID_Cycle(name.c_str());
+}
+MotionID R5SkeletalVisual::ID_Cycle_Safe(shared_str name)
+{
+    return ID_Cycle_Safe(name.c_str());
+}
+CBlend* R5SkeletalVisual::PlayCycle(LPCSTR name, BOOL mix_in, PlayCallback callback,
+    LPVOID parameter, u8 channel)
+{
+    return PlayCycle(ID_Cycle(name), mix_in, callback, parameter, channel);
+}
+CBlend* R5SkeletalVisual::PlayCycle(MotionID motion, BOOL mix_in, PlayCallback callback,
+    LPVOID parameter, u8 channel)
+{
+    CMotionDef* definition = LL_GetMotionDef(motion);
+    return definition ? LL_PlayCycle(definition->bone_or_part, motion, mix_in, callback, parameter,
+                            channel)
+                      : nullptr;
+}
+CBlend* R5SkeletalVisual::PlayCycle(u16 part, MotionID motion, BOOL mix_in, PlayCallback callback,
+    LPVOID parameter, u8 channel, float speed)
+{
+    CMotionDef* definition = LL_GetMotionDef(motion);
+    const float factor = fis_zero(speed) ? 1.f : speed;
+    return definition ? LL_PlayCycle(part, motion, mix_in, definition->Accrue(),
+                            definition->Falloff(), definition->Speed() * factor,
+                            definition->StopAtEnd(), callback, parameter, channel)
+                      : nullptr;
+}
+MotionID R5SkeletalVisual::ID_FX(LPCSTR name)
+{
+    MotionID id = ID_FX_Safe(name);
+    R_ASSERT3(id.valid(), "! MODEL: can't find FX: ", name);
+    return id;
+}
+MotionID R5SkeletalVisual::ID_FX_Safe(LPCSTR name)
+{
+    return find_motion(name, false);
+}
 
 CBlend* R5SkeletalVisual::PlayFX(MotionID motion, float power_scale)
 {
@@ -1527,7 +1838,7 @@ CBlend* R5SkeletalVisual::PlayFX(MotionID motion, float power_scale)
     blend->stop_at_end_callback = TRUE;
     blend->stop_at_end = FALSE;
     blend->fall_at_end = FALSE;
-    std::vector<CBoneData*> stack = { bones_[root] };
+    std::vector<CBoneData*> stack = {bones_[root]};
     while (!stack.empty())
     {
         CBoneData* bone = stack.back();
@@ -1540,11 +1851,24 @@ CBlend* R5SkeletalVisual::PlayFX(MotionID motion, float power_scale)
     return blend;
 }
 
-CBlend* R5SkeletalVisual::PlayFX(LPCSTR name, float power_scale) { return PlayFX(ID_FX(name), power_scale); }
-const CPartition& R5SkeletalVisual::partitions() const { R_ASSERT(partition_); return *partition_; }
-float R5SkeletalVisual::get_animation_length(MotionID motion) { CMotionDef* definition = LL_GetMotionDef(motion); CMotion* root = LL_GetRootMotion(motion); return root ? root->GetLength() / (definition ? definition->Speed() : 1.f) : 0.f; }
+CBlend* R5SkeletalVisual::PlayFX(LPCSTR name, float power_scale)
+{
+    return PlayFX(ID_FX(name), power_scale);
+}
+const CPartition& R5SkeletalVisual::partitions() const
+{
+    R_ASSERT(partition_);
+    return *partition_;
+}
+float R5SkeletalVisual::get_animation_length(MotionID motion)
+{
+    CMotionDef* definition = LL_GetMotionDef(motion);
+    CMotion* root = LL_GetRootMotion(motion);
+    return root ? root->GetLength() / (definition ? definition->Speed() : 1.f) : 0.f;
+}
 
-const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& R5SkeletalVisual::source_geometry() const noexcept
+const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& R5SkeletalVisual::
+    source_geometry() const noexcept
 {
     return *source_geometry_;
 }
@@ -1559,7 +1883,14 @@ bool R5SkeletalVisual::has_skeleton() const noexcept
     return has_skeleton_;
 }
 
-bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
+bool R5SkeletalVisual::surface_has_visible_bones(
+    const xray::render::r5::SkeletalSourceGeometryRecord& source) const noexcept
+{
+    return source_has_visible_bone(source, visible_bones_);
+}
+
+bool R5SkeletalVisual::skin_geometry(
+    const xray::render::r5::SkeletalSourceGeometryRecord& source,
     std::vector<xray::render::r5::VertexPositionTexcoord>& vertices,
     std::vector<std::uint32_t>& indices) const noexcept
 {
@@ -1568,44 +1899,47 @@ bool R5SkeletalVisual::skin_geometry(const xray::render::r5::SkeletalSourceGeome
 
     const std::size_t first_vertex = vertices.size();
     const std::size_t first_index = indices.size();
-    const bool skinned = std::visit([&](const auto& geometry) {
-        if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
-            geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
+    const bool skinned = std::visit(
+        [&](const auto& geometry)
         {
-            return false;
-        }
-        try
-        {
-            vertices.reserve(first_vertex + geometry.vertices.size());
-            indices.reserve(first_index + source.indices32.size());
-            for (const auto& source_vertex : geometry.vertices)
+            if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
+                geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
             {
-                Fvector position;
-                if (!skin_vertex(source_vertex, bone_instances_, position))
-                    return false;
-                xray::render::r5::VertexPositionTexcoord vertex;
-                vertex.position[0] = position.x;
-                vertex.position[1] = position.y;
-                vertex.position[2] = position.z;
-                vertex.texcoord[0] = source_vertex.u;
-                vertex.texcoord[1] = source_vertex.v;
-                vertices.push_back(vertex);
+                return false;
             }
-            const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
-            if (base_vertex == 0 && first_index == 0)
-                indices = source.indices32;
-            else
+            try
             {
-                for (std::uint32_t source_index : source.indices32)
-                    indices.push_back(base_vertex + source_index);
+                vertices.reserve(first_vertex + geometry.vertices.size());
+                indices.reserve(first_index + source.indices32.size());
+                for (const auto& source_vertex : geometry.vertices)
+                {
+                    Fvector position;
+                    if (!skin_vertex(source_vertex, bone_instances_, position))
+                        return false;
+                    xray::render::r5::VertexPositionTexcoord vertex;
+                    vertex.position[0] = position.x;
+                    vertex.position[1] = position.y;
+                    vertex.position[2] = position.z;
+                    vertex.texcoord[0] = source_vertex.u;
+                    vertex.texcoord[1] = source_vertex.v;
+                    vertices.push_back(vertex);
+                }
+                const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
+                if (base_vertex == 0 && first_index == 0)
+                    indices = source.indices32;
+                else
+                {
+                    for (std::uint32_t source_index : source.indices32)
+                        indices.push_back(base_vertex + source_index);
+                }
+                return true;
             }
-            return true;
-        }
-        catch (...)
-        {
-            return false;
-        }
-    }, source.geometry);
+            catch (...)
+            {
+                return false;
+            }
+        },
+        source.geometry);
     if (!skinned)
     {
         vertices.resize(first_vertex);
@@ -1624,45 +1958,45 @@ bool R5SkeletalVisual::skin_surface_geometry(
 
     const std::size_t first_vertex = vertices.size();
     const std::size_t first_index = indices.size();
-    const bool skinned = std::visit([&](const auto& geometry) {
-        if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
-            geometry.vertices.size() >
-                std::numeric_limits<std::uint32_t>::max() - first_vertex)
+    const bool skinned = std::visit(
+        [&](const auto& geometry)
         {
-            return false;
-        }
-        try
-        {
-            vertices.reserve(first_vertex + geometry.vertices.size());
-            indices.reserve(first_index + source.indices32.size());
-            for (const auto& source_vertex : geometry.vertices)
+            if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
+                geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
             {
-                xray::render::r5::VertexDeferredModel vertex = {};
-                if (!skin_surface_vertex(
-                        source_vertex, bone_instances_, vertex))
+                return false;
+            }
+            try
+            {
+                vertices.reserve(first_vertex + geometry.vertices.size());
+                indices.reserve(first_index + source.indices32.size());
+                for (const auto& source_vertex : geometry.vertices)
                 {
-                    return false;
+                    xray::render::r5::VertexDeferredModel vertex = {};
+                    if (!skin_surface_vertex(source_vertex, bone_instances_, vertex))
+                    {
+                        return false;
+                    }
+                    vertex.texcoord[0] = source_vertex.u;
+                    vertex.texcoord[1] = source_vertex.v;
+                    vertices.push_back(vertex);
                 }
-                vertex.texcoord[0] = source_vertex.u;
-                vertex.texcoord[1] = source_vertex.v;
-                vertices.push_back(vertex);
+                const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
+                if (base_vertex == 0 && first_index == 0)
+                    indices = source.indices32;
+                else
+                {
+                    for (std::uint32_t source_index : source.indices32)
+                        indices.push_back(base_vertex + source_index);
+                }
+                return true;
             }
-            const std::uint32_t base_vertex =
-                static_cast<std::uint32_t>(first_vertex);
-            if (base_vertex == 0 && first_index == 0)
-                indices = source.indices32;
-            else
+            catch (...)
             {
-                for (std::uint32_t source_index : source.indices32)
-                    indices.push_back(base_vertex + source_index);
+                return false;
             }
-            return true;
-        }
-        catch (...)
-        {
-            return false;
-        }
-    }, source.geometry);
+        },
+        source.geometry);
     if (!skinned)
     {
         vertices.resize(first_vertex);

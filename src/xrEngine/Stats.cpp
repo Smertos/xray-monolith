@@ -207,7 +207,8 @@ void CStats::Show()
 	}
 
 	CGameFont& F = *pFont;
-	float f_base_size = 0.01f;
+	const float f_base_size = 0.01f;
+	const float f_stats_size = f_base_size + 2.f / float(_max(Device.dwHeight, 1u));
 	F.SetHeightI(f_base_size);
 
 	if (vtune.enabled())
@@ -231,6 +232,7 @@ void CStats::Show()
 
 		CSound_stats snd_stat;
 		::Sound->statistic(&snd_stat, 0);
+		F.SetHeightI(f_stats_size);
 		F.SetColor(0xFFFFFFFF);
 
 		F.OutSet(0, 0);
@@ -354,19 +356,19 @@ void CStats::Show()
 		*/
 		//////////////////////////////////////////////////////////////////////////
 		// Renderer specific
-		F.SetHeightI(f_base_size);
+		F.SetHeightI(f_stats_size);
 		F.OutSet(200, 0);
 		Render->Statistics(&F);
 
 		//////////////////////////////////////////////////////////////////////////
 		// Game specific
-		F.SetHeightI(f_base_size);
+		F.SetHeightI(f_stats_size);
 		F.OutSet(400, 0);
 		g_pGamePersistent->Statistics(&F);
 
 		//////////////////////////////////////////////////////////////////////////
 		// process PURE STATS
-		F.SetHeightI(f_base_size);
+		F.SetHeightI(f_stats_size);
 		seqStats.Process(rp_Stats);
 		pFont->OnRender();
 	};

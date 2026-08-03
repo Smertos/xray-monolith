@@ -139,10 +139,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
     }
 
     const std::vector<R5RenderGraphBuiltin> builtins = {
+        {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+        {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
+        {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
+        {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.indexData", "byte_address_buffer"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
@@ -156,7 +160,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 5U,
+        !expect(compiled.nodes.size() == 6U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -167,11 +171,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
     contracts.reserve(compiled.nodes.size());
     for (const R5CompiledRenderGraphNode& compiled_node : compiled.nodes)
     {
+        const R5RenderGraphNode& node =
+            description.nodes[compiled_node.description_index];
+        if (!node.program)
+            continue;
         contracts.emplace_back();
         if (!expect(build_r5_render_graph_shader_contract(
-                        description.nodes[compiled_node.description_index], contracts.back(),
+                        node, contracts.back(),
                         diagnostics),
-                    "every JSON gameplay node must generate a shader contract"))
+                    "every programmed gameplay node must generate a shader contract"))
         {
             std::cerr << diagnostics << '\n';
             return false;
@@ -187,11 +195,16 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5RenderGraphShaderCompiler compiler(FilesystemShaderVfs::read, &root);
     std::vector<R5RenderGraphShaderArtifact> artifacts;
     std::size_t stage_count = 0U;
-    for (std::size_t index = 0; index != compiled.nodes.size(); ++index)
+    std::size_t contract_index = 0;
+    for (const R5CompiledRenderGraphNode& compiled_node : compiled.nodes)
     {
+        const R5RenderGraphNode& node =
+            description.nodes[compiled_node.description_index];
+        if (!node.program)
+            continue;
         artifacts.emplace_back();
-        if (!expect(compiler.compile(description.nodes[compiled.nodes[index].description_index],
-                                     contracts[index], artifacts.back(), diagnostics),
+        if (!expect(compiler.compile(node, contracts[contract_index++],
+                                     artifacts.back(), diagnostics),
                     "every linked JSON gameplay shader must compile and reflect"))
         {
             std::cerr << diagnostics << '\n';
@@ -258,22 +271,22 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::cerr << diagnostics << '\n';
         return false;
     }
-    return expect(resources.images.size() == 9U &&
+    return expect(resources.images.size() == 10U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 10U,
-                  "the gameplay graph must retain eight consumed builtins and two graph-local buffers") &&
+           expect(resources.buffers.size() == 13U,
+                  "the gameplay graph must retain eleven consumed builtins and two graph-local buffers") &&
            expect(indirect != resources.buffers.end() &&
                       indirect->element_size == 16U &&
                       (indirect->usage & R5RenderGraphBufferIndirect) != 0,
                   "the cull output must become a 16-byte indirect draw stream") &&
-           expect(resources.buffer_descriptors.size() == 12U,
+           expect(resources.buffer_descriptors.size() == 15U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 1U &&
                       rendering.compute_nodes[0].node_id == "gameplay_cull" &&
-                      rendering.nodes.size() == 4U &&
+                      rendering.nodes.size() == 5U &&
                       rendering.nodes[0].operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rendering.nodes[0].work_source ==
@@ -284,11 +297,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rendering.nodes[0].depth_attachment->format ==
                           R5RenderGraphImageFormat::D32Float,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
-           expect(synchronization.nodes.size() == 5U &&
+           expect(synchronization.nodes.size() == 6U &&
                       synchronization.nodes[0].buffer_barriers.size() == 5U &&
-                      synchronization.nodes[1].buffer_barriers.size() == 8U,
+                      synchronization.nodes[1].buffer_barriers.size() == 11U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
-           expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
+           expect(rigid_vertex && rigid_vertex->descriptors.size() == 9U,
                   "rigid pulling must retain frame, geometry, instance, draw, index, and vertex buffers") &&
            expect(skinned_vertex && skinned_vertex->descriptors.size() == 7U,
                   "skinned pulling must add only the palette table") &&
@@ -301,10 +314,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
            expect(lighting_fragment && lighting_fragment->descriptors.size() == 4U,
                   "environment lighting must retain frame and three G-buffer inputs") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 2U &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 3U &&
                       descriptor_matches(*fullscreen_fragment, "frameData", 0U, 1U) &&
-                      descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U),
-                  "fullscreen output must expose frame display settings and scene color") &&
+                      descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
+                      descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),
+                  "fullscreen output must expose frame display settings, scene color, and UI") &&
            expect(layout.shared_sets.size() == 2U &&
                       layout.shared_sets[0].descriptor_set == 0U &&
                       layout.shared_sets[1].descriptor_set == 1U,
@@ -407,10 +421,14 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
     std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
     R5RenderGraphShaderCompiler compiler(FilesystemShaderVfs::read, &root);
     const std::vector<R5RenderGraphBuiltin> builtins = {
+        {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+        {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
+        {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
+        {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.indexData", "byte_address_buffer"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
@@ -431,7 +449,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         return false;
     }
     const auto* pending = runtime.pending();
-    return expect(pending && pending->compiled.nodes.size() == 4U &&
+    return expect(pending && pending->compiled.nodes.size() == 5U &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&

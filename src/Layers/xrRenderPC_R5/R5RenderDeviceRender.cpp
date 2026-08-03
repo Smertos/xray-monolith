@@ -417,6 +417,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.drawCount", "uint"},
                     {"builtin.frame.viewIndex", "uint"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
+                    {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
+                    {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
+                    {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.indexData", "byte_address_buffer"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
@@ -712,7 +715,10 @@ void R5RenderDeviceRender::OnDeviceCreate(LPCSTR)
         m_impl->renderer->destroy();
         if (::Render == m_impl->renderer.get())
             ::Render = nullptr;
+        return;
     }
+
+    Device.Statistic->OnDeviceCreate();
 }
 void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_width, float& half_height, bool)
 {
@@ -923,10 +929,10 @@ bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::Indexed
 }
 
 bool R5RenderDeviceRender::publish_gameplay_scene(
-    xray::render::r5::R5GameplaySceneSnapshot snapshot) noexcept
+    xray::render::r5::R5GameplaySceneSnapshot& snapshot) noexcept
 {
     return m_impl->recording && m_impl->core &&
-        m_impl->core->publish_gameplay_scene(std::move(snapshot));
+        m_impl->core->publish_gameplay_scene(snapshot);
 }
 
 bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept

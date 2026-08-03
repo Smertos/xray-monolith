@@ -12,6 +12,8 @@ namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
+inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
+inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 
 enum class R5GameplayShaderFamily : std::uint32_t
 {
@@ -28,6 +30,8 @@ struct R5GpuFrameData
 {
     std::array<float, 16> view_projection = {};
     std::array<float, 16> previous_view_projection = {};
+    std::array<float, 16> hud_view_projection = {};
+    std::array<float, 16> camera_hud_view_projection = {};
     std::array<float, 4> camera_position = {};
     std::array<float, 4> resolution_and_inverse = {};
     std::array<float, 4> time_and_frame = {};
@@ -131,6 +135,9 @@ struct R5GameplayDrawInput
     R5GameplayShaderFamily family = R5GameplayShaderFamily::RigidOpaque;
     std::uint32_t flags = 0;
     std::uint32_t skin_palette_offset = R5GameplayInvalidIndex;
+    VertexLayout dynamic_vertex_layout = {};
+    std::span<const std::byte> dynamic_vertex_bytes;
+    std::span<const std::uint32_t> dynamic_indices;
 };
 
 struct R5GameplaySceneSnapshot
@@ -138,6 +145,9 @@ struct R5GameplaySceneSnapshot
     R5GpuFrameData frame;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
+    std::vector<R5GpuGeometryRecord> dynamic_geometries;
+    std::vector<R5CanonicalVertex> dynamic_vertices;
+    std::vector<std::uint32_t> dynamic_indices;
     // Dense fallback commands. The cull node overwrites/compacts these before
     // graphics consumes them; keeping them here makes empty/culling-disabled
     // frames deterministic.
@@ -153,10 +163,17 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
 bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
+
+// Runtime-only builder. It preserves vector capacities between frames and may
+// leave a partial snapshot when validation fails. Callers must publish only a
+// successful result.
+bool rebuild_r5_gameplay_scene_snapshot(
+    std::span<const R5GameplayDrawInput> inputs,
+    R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 128);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 336);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 464);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);

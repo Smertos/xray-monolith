@@ -5,10 +5,19 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
+#ifdef XRAY_R5_BINDING_dynamicGeometries
+XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
+#endif
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
 XRAY_R5_BINDING_indexData ByteAddressBuffer indexData;
 XRAY_R5_BINDING_vertexData ByteAddressBuffer vertexData;
+#ifdef XRAY_R5_BINDING_dynamicIndexData
+XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
+#endif
+#ifdef XRAY_R5_BINDING_dynamicVertexData
+XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
+#endif
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
@@ -26,27 +35,49 @@ struct R5RigidVertexOutput
     float hemi : TEXCOORD4;
 };
 
+#ifdef XRAY_R5_BINDING_dynamicGeometries
 R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     [[vk::builtin("DrawIndex")]] uint drawId : DRAW_ID)
 {
     R5DrawRecord draw = draws[drawId];
-    R5GeometryRecord geometry = geometries[draw.geometryIndex];
+    bool dynamicGeometry =
+        (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u;
+    R5GeometryRecord geometry;
+    if (dynamicGeometry)
+        geometry = dynamicGeometries[draw.geometryIndex];
+    else
+        geometry = geometries[draw.geometryIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint vertexIndex = r5_pull_index(indexData, geometry, draw, indirectVertex);
+    uint vertexIndex = dynamicGeometry ?
+        r5_pull_index(dynamicIndexData, geometry, draw, indirectVertex) :
+        r5_pull_index(indexData, geometry, draw, indirectVertex);
+    float3 localPosition = dynamicGeometry ?
+        r5_pull_position(dynamicVertexData, geometry, vertexIndex) :
+        r5_pull_position(vertexData, geometry, vertexIndex);
+    float3 localNormal = dynamicGeometry ?
+        r5_pull_normal(dynamicVertexData, geometry, vertexIndex) :
+        r5_pull_normal(vertexData, geometry, vertexIndex);
     float3 worldPosition = r5_transform_position(
-        instance, r5_pull_position(vertexData, geometry, vertexIndex));
+        instance, localPosition);
 
     R5RigidVertexOutput output;
-    output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));
+    output.position = r5_apply_draw_depth_range(
+        mul(r5_draw_view_projection(frameData[0], draw.flags),
+            float4(worldPosition, 1.0)), draw.flags);
     output.worldPosition = worldPosition;
     output.worldNormal = r5_transform_direction(
-        instance, r5_pull_normal(vertexData, geometry, vertexIndex));
-    output.uv0 = r5_pull_uv0(vertexData, geometry, vertexIndex);
+        instance, localNormal);
+    output.uv0 = dynamicGeometry ?
+        r5_pull_uv0(dynamicVertexData, geometry, vertexIndex) :
+        r5_pull_uv0(vertexData, geometry, vertexIndex);
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
-    output.hemi = r5_pull_hemi(vertexData, geometry, vertexIndex);
+    output.hemi = dynamicGeometry ?
+        r5_pull_hemi(dynamicVertexData, geometry, vertexIndex) :
+        r5_pull_hemi(vertexData, geometry, vertexIndex);
     return output;
 }
+#endif
 
 #ifdef XRAY_R5_BINDING_skins
 R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
@@ -74,7 +105,9 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     float3 worldPosition = r5_transform_position(instance, skinnedPosition);
 
     R5RigidVertexOutput output;
-    output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));
+    output.position = r5_apply_draw_depth_range(
+        mul(r5_draw_view_projection(frameData[0], draw.flags),
+            float4(worldPosition, 1.0)), draw.flags);
     output.worldPosition = worldPosition;
     output.worldNormal = r5_transform_direction(instance, normalize(skinnedNormal));
     output.uv0 = r5_pull_uv0(vertexData, geometry, vertexIndex);

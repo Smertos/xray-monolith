@@ -3,8 +3,6 @@
 #include "../../Include/xrRender/UIShader.h"
 #include "R5DrawPacket.h"
 
-#include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace xray::render::r5
@@ -28,8 +26,8 @@ public:
     R5UiResourceStore(const R5UiResourceStore&) = delete;
     R5UiResourceStore& operator=(const R5UiResourceStore&) = delete;
 
-    bool acquire_texture(LPCSTR identity, R5UiTextureBinding& binding, std::string& canonical_name) noexcept;
-    void release_texture(const std::string& canonical_name,
+    bool acquire_texture(LPCSTR identity, R5UiTextureBinding& binding, xr_string& canonical_name) noexcept;
+    void release_texture(const xr_string& canonical_name,
         xray::render::r5::TextureHandle texture) noexcept;
 
     xray::render::r5::VulkanCore& core() const noexcept;
@@ -46,7 +44,7 @@ private:
     };
 
     xray::render::r5::VulkanCore* core_ = nullptr;
-    std::unordered_map<std::string, TextureEntry> textures_;
+    xr_unordered_map<xr_string, TextureEntry> textures_;
 };
 
 class R5UIShader final : public IUIShader
@@ -75,7 +73,7 @@ private:
     struct SequenceFrame
     {
         R5UiTextureBinding binding;
-        std::string canonical_name;
+        xr_string canonical_name;
     };
 
     R5UiResourceStore* resources_ = nullptr;
@@ -85,8 +83,8 @@ private:
     bool sequence_cycled_ = false;
     u32 width_ = 0;
     u32 height_ = 0;
-    std::string shader_name_;
-    std::string texture_name_;
+    xr_string shader_name_;
+    xr_string texture_name_;
 };
 
 IUIShader* create_r5_ui_shader(R5UiResourceStore& resources);

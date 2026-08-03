@@ -44,6 +44,7 @@ class FrameLightSet
 {
 public:
     bool replace(std::vector<FrameLight> lights) noexcept;
+    bool replace_reusing(std::vector<FrameLight>& lights) noexcept;
     void clear() noexcept;
 
     const std::vector<FrameLight>& lights() const noexcept { return lights_; }

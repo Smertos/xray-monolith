@@ -35,7 +35,7 @@ bool builds_dense_gpu_records_without_backend_handles()
             .index_count = 36,
             .vertex_offset = -4,
             .family = R5GameplayShaderFamily::RigidAlphaTest,
-            .flags = 5},
+            .flags = 1},
         {.geometry_index = 8,
             .material_index = 4,
             .world = transform(1, 2, 3),
@@ -144,6 +144,74 @@ bool canonicalizes_r4_static_vertices()
         expect(sizeof(R5CanonicalVertex) == 24,
             "the pulled gameplay vertex must remain compact");
 }
+
+bool builds_transient_hud_geometry_transactionally()
+{
+    const VertexPositionTexcoord vertices[] = {
+        {{-1.f, -2.f, -3.f}, {.1f, .2f}},
+        {{4.f, 5.f, 6.f}, {.3f, .4f}},
+        {{7.f, 8.f, 9.f}, {.5f, .6f}},
+    };
+    const std::uint32_t indices[] = {0, 2, 1};
+    R5GameplayDrawInput input;
+    input.material_index = 4;
+    input.world = transform(0, 0, 0);
+    input.previous_world = input.world;
+    input.index_count = std::size(indices);
+    input.family = R5GameplayShaderFamily::Hud;
+    input.flags = 1;
+    input.dynamic_vertex_layout = vertex_position_texcoord_layout();
+    input.dynamic_vertex_bytes = std::as_bytes(std::span(vertices));
+    input.dynamic_indices = indices;
+
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    if (!expect(build_r5_gameplay_scene_snapshot(
+                    std::span<const R5GameplayDrawInput>(&input, 1),
+                    snapshot, diagnostics),
+            diagnostics.c_str()))
+    {
+        return false;
+    }
+    const R5GpuDrawRecord& draw = snapshot.draws.front();
+    const R5GpuGeometryRecord& geometry =
+        snapshot.dynamic_geometries.front();
+    if (!expect(snapshot.dynamic_geometries.size() == 1 &&
+                snapshot.dynamic_vertices.size() == std::size(vertices) &&
+                snapshot.dynamic_indices ==
+                    std::vector<std::uint32_t>{0, 2, 1},
+            "one canonical transient mesh must be emitted") ||
+        !expect((draw.flags & R5GameplayDrawDynamicGeometry) != 0 &&
+                (draw.flags & R5GameplayDrawDomainMask) == 1 &&
+                draw.geometry_index == 0,
+            "transient HUD draws must retain their domain and select the dynamic buffers") ||
+        !expect(geometry.position_offset_bytes == 0 &&
+                geometry.normal_offset_bytes == 12 &&
+                geometry.uv0_offset_bytes == 16 &&
+                geometry.vertex_stride_bytes == sizeof(R5CanonicalVertex),
+            "transient geometry records must describe the canonical pulled vertex") ||
+        !expect(snapshot.dynamic_vertices[0].position ==
+                    std::array<float, 3>{-1, -2, -3} &&
+                snapshot.dynamic_vertices[0].uv0 ==
+                    std::array<float, 2>{.1f, .2f} &&
+                snapshot.dynamic_vertices[0].normal_hemi == 0xff80ff80u,
+            "sampled HUD vertices must retain position and UV with a neutral lit normal"))
+    {
+        return false;
+    }
+
+    const R5GameplaySceneSnapshot published = snapshot;
+    input.dynamic_indices =
+        std::span<const std::uint32_t>(indices, std::size(indices) - 1);
+    return expect(!build_r5_gameplay_scene_snapshot(
+                      std::span<const R5GameplayDrawInput>(&input, 1),
+                      snapshot, diagnostics),
+               "a mismatched transient index stream must fail") &&
+        expect(snapshot.draws.size() == published.draws.size() &&
+                snapshot.dynamic_vertices.size() ==
+                    published.dynamic_vertices.size(),
+            "failed transient publication must retain the prior snapshot");
+}
 } // namespace
 
 int main()
@@ -151,6 +219,7 @@ int main()
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
             transposes_row_vector_frame_matrices_for_hlsl() &&
-            canonicalizes_r4_static_vertices() ?
+            canonicalizes_r4_static_vertices() &&
+            builds_transient_hud_geometry_transactionally() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -40,9 +40,9 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 extern float psHUD_FOV;
@@ -104,8 +104,7 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
     cache.clip = ps_r2_GI_clip;
     cache.reflection = ps_r2_GI_refl;
     cache.lights.clear();
-    if (!model || !triangles || !vertices || source.range <= EPS_S ||
-        ps_r2_GI_photons <= 0)
+    if (!model || !triangles || !vertices || source.range <= EPS_S || ps_r2_GI_photons <= 0)
     {
         return true;
     }
@@ -120,13 +119,10 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
     photons.reserve(static_cast<std::size_t>(ps_r2_GI_photons));
     CRandom random;
     random.seed(0x12071980);
-    const Fvector position = {
-        source.position[0], source.position[1], source.position[2]};
-    const Fvector direction = {
-        source.direction[0], source.direction[1], source.direction[2]};
+    const Fvector position = {source.position[0], source.position[1], source.position[2]};
+    const Fvector direction = {source.direction[0], source.direction[1], source.direction[2]};
     collider.ray_options(CDB::OPT_CULL | CDB::OPT_ONLYNEAREST);
-    for (int iteration = 0;
-         iteration < ps_r2_GI_photons * 8; ++iteration)
+    for (int iteration = 0; iteration < ps_r2_GI_photons * 8; ++iteration)
     {
         Fvector ray_direction;
         switch (source.type)
@@ -142,8 +138,7 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
             return true;
         }
         ray_direction.normalize();
-        collider.ray_query(
-            model, position, ray_direction, source.range);
+        collider.ray_query(model, position, ray_direction, source.range);
         if (collider.r_count() == 0)
             continue;
         const CDB::RESULT& result = *collider.r_begin();
@@ -156,25 +151,20 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
             vertices[triangle.verts[2]],
         };
         Fvector normal;
-        normal.mknormal(triangle_vertices[0],
-            triangle_vertices[1], triangle_vertices[2]);
+        normal.mknormal(triangle_vertices[0], triangle_vertices[1], triangle_vertices[2]);
         Fvector inverse_direction;
         inverse_direction.invert(ray_direction);
         Photon photon;
-        photon.position.mad(
-            position, ray_direction, result.range);
+        photon.position.mad(position, ray_direction, result.range);
         photon.direction.reflect(ray_direction, normal);
-        photon.energy = normal.dotproduct(inverse_direction) *
-            (1.f - result.range / source.range);
+        photon.energy = normal.dotproduct(inverse_direction) * (1.f - result.range / source.range);
         if (photon.energy >= ps_r2_GI_clip)
             photons.push_back(photon);
     }
     std::sort(photons.begin(), photons.end(),
-        [](const Photon& left, const Photon& right) {
-            return left.energy > right.energy;
-        });
-    if (photons.size() >
-        static_cast<std::size_t>(ps_r2_GI_photons))
+        [](const Photon& left, const Photon& right)
+        { return left.energy > right.energy; });
+    if (photons.size() > static_cast<std::size_t>(ps_r2_GI_photons))
     {
         photons.resize(static_cast<std::size_t>(ps_r2_GI_photons));
     }
@@ -184,25 +174,20 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
     if (total_energy <= EPS_S)
         return true;
     const float energy_scale = ps_r2_GI_refl / total_energy;
-    const float source_energy =
-        (source.color[0] + source.color[1] + source.color[2]) / 3.f;
+    const float source_energy = (source.color[0] + source.color[1] + source.color[2]) / 3.f;
     cache.lights.reserve(photons.size());
     for (const Photon& photon : photons)
     {
-        const float reflected_energy =
-            photon.energy * energy_scale;
-        const float light_energy =
-            source_energy * reflected_energy;
+        const float reflected_energy = photon.energy * energy_scale;
+        const float light_energy = source_energy * reflected_energy;
         if (light_energy < ps_r2_GI_clip)
             continue;
         constexpr float minimum_energy = 1.f / 255.f;
-        const float range =
-            (light_energy - minimum_energy) / minimum_energy;
+        const float range = (light_energy - minimum_energy) / minimum_energy;
         if (range < 0.1f)
             continue;
         xray::render::r5::FrameLight reflected;
-        reflected.type =
-            xray::render::r5::FrameLightType::Reflected;
+        reflected.type = xray::render::r5::FrameLightType::Reflected;
         reflected.shadow = false;
         reflected.position[0] = photon.position.x;
         reflected.position[1] = photon.position.y;
@@ -210,12 +195,9 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
         reflected.direction[0] = photon.direction.x;
         reflected.direction[1] = photon.direction.y;
         reflected.direction[2] = photon.direction.z;
-        reflected.color[0] =
-            source.color[0] * reflected_energy;
-        reflected.color[1] =
-            source.color[1] * reflected_energy;
-        reflected.color[2] =
-            source.color[2] * reflected_energy;
+        reflected.color[0] = source.color[0] * reflected_energy;
+        reflected.color[1] = source.color[1] * reflected_energy;
+        reflected.color[2] = source.color[2] * reflected_energy;
         reflected.color[3] = source.color[3];
         reflected.range = range;
         reflected.cone = PI;
@@ -224,41 +206,60 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
     return true;
 }
 
-using xray::render::r5::DynamicIndexedDraw;
+using xray::render::r5::CombineDraw;
+using xray::render::r5::CombineGlobalsBlock;
+using xray::render::r5::complete_layout_equal;
 using xray::render::r5::DeferredDynamicDraw;
 using xray::render::r5::DeferredStaticLmhDraw;
 using xray::render::r5::DeferredStaticTransformBlock;
+using xray::render::r5::DynamicIndexedDraw;
+using xray::render::r5::DynamicLightBlock;
 using xray::render::r5::EmissiveDraw;
 using xray::render::r5::GeometryOwnerToken;
 using xray::render::r5::GeometryRecord;
-using xray::render::r5::IndexedDraw;
-using xray::render::r5::LodDraw;
 using xray::render::r5::GeometrySlice;
+using xray::render::r5::IndexedDraw;
+using xray::render::r5::LightVolumeGlobalsBlock;
+using xray::render::r5::LodDraw;
 using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
 using xray::render::r5::PointLightDraw;
-using xray::render::r5::SpotLightDraw;
-using xray::render::r5::SunLightDraw;
-using xray::render::r5::RenderDomain;
-using xray::render::r5::R4MaterialRecipe;
+using xray::render::r5::PostCombineGlobalsBlock;
 using xray::render::r5::R4EmissiveRecipe;
+using xray::render::r5::R4MaterialRecipe;
+using xray::render::r5::R4StaticGlobalsBlock;
 using xray::render::r5::R4TerrainMaterialTextures;
 using xray::render::r5::R4TerrainTextureCount;
+using xray::render::r5::RenderDomain;
 using xray::render::r5::SampledImageInfo;
 using xray::render::r5::SampledOpaqueMaterialHandle;
 using xray::render::r5::SampledOpaqueMaterialRecord;
 using xray::render::r5::ShadowModelDraw;
 using xray::render::r5::ShadowStaticDraw;
 using xray::render::r5::ShadowTreeDraw;
+using xray::render::r5::SpotLightDraw;
+using xray::render::r5::SpotLightGlobalsBlock;
 using xray::render::r5::SpotShadowLightDraw;
 using xray::render::r5::SpotShadowPass;
 using xray::render::r5::StaticMeshData;
+using xray::render::r5::SunLightDraw;
+using xray::render::r5::SunLightGlobalsBlock;
+using xray::render::r5::texture_format_srgb;
 using xray::render::r5::TextureHandle;
-using xray::render::r5::TreeDraw;
 using xray::render::r5::TreeConstantsBlock;
-using xray::render::r5::VertexDeferredStaticLmh;
+using xray::render::r5::TreeDraw;
+using xray::render::r5::valid;
+using xray::render::r5::valid_handle_value;
+using xray::render::r5::valid_owner_token;
+using xray::render::r5::validate_geometry_bounds;
+using xray::render::r5::validate_main_pass_compatibility;
+using xray::render::r5::validate_world_material_contract;
+using xray::render::r5::validate_world_submission;
+using xray::render::r5::vertex_position_texcoord_layout;
+using xray::render::r5::vertex_tree_layout;
 using xray::render::r5::VertexDeferredModel;
+using xray::render::r5::VertexDeferredStaticLmh;
 using xray::render::r5::VertexLod;
 using xray::render::r5::VertexPositionColor;
 using xray::render::r5::VertexPositionTexcoord;
@@ -269,25 +270,6 @@ using xray::render::r5::WorldQueuePhase;
 using xray::render::r5::WorldSubmission;
 using xray::render::r5::WorldSubmissionFlags;
 using xray::render::r5::WorldTopology;
-using xray::render::r5::R4StaticGlobalsBlock;
-using xray::render::r5::DynamicLightBlock;
-using xray::render::r5::LightVolumeGlobalsBlock;
-using xray::render::r5::SpotLightGlobalsBlock;
-using xray::render::r5::SunLightGlobalsBlock;
-using xray::render::r5::CombineDraw;
-using xray::render::r5::CombineGlobalsBlock;
-using xray::render::r5::PostCombineGlobalsBlock;
-using xray::render::r5::complete_layout_equal;
-using xray::render::r5::texture_format_srgb;
-using xray::render::r5::valid;
-using xray::render::r5::valid_handle_value;
-using xray::render::r5::valid_owner_token;
-using xray::render::r5::validate_geometry_bounds;
-using xray::render::r5::validate_main_pass_compatibility;
-using xray::render::r5::validate_world_material_contract;
-using xray::render::r5::validate_world_submission;
-using xray::render::r5::vertex_position_texcoord_layout;
-using xray::render::r5::vertex_tree_layout;
 
 constexpr std::size_t world_queue_capacity = 65536;
 
@@ -312,8 +294,8 @@ struct R4MaterialRecipeData
     std::array<std::string, 4> terrain_layers;
 };
 
-bool read_r4_property(IReader& reader, u32 expected_type,
-    void* data = nullptr, std::size_t size = 0)
+bool read_r4_property(IReader& reader, u32 expected_type, void* data = nullptr,
+    std::size_t size = 0)
 {
     if (reader.elapsed() < static_cast<int>(sizeof(u32)))
         return false;
@@ -327,8 +309,7 @@ bool read_r4_property(IReader& reader, u32 expected_type,
     return true;
 }
 
-bool read_r4_terrain_recipe(IReader& record, u16 version,
-    R4MaterialRecipeData& recipe)
+bool read_r4_terrain_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
 {
     if (version < 3)
         return false;
@@ -365,8 +346,7 @@ bool read_r4_terrain_recipe(IReader& record, u16 version,
     return true;
 }
 
-bool read_r4_tree_recipe(IReader& record, u16 version,
-    R4MaterialRecipeData& recipe)
+bool read_r4_tree_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
 {
     xrP_Integer priority;
     xrP_BOOL strict_sorting;
@@ -385,14 +365,12 @@ bool read_r4_tree_recipe(IReader& record, u16 version,
         return false;
     }
     object_lod.value = FALSE;
-    if (version >= 1 &&
-        !read_r4_property(record, xrPID_BOOL, &object_lod, sizeof(object_lod)))
+    if (version >= 1 && !read_r4_property(record, xrPID_BOOL, &object_lod, sizeof(object_lod)))
         return false;
-    recipe.recipe = object_lod.value ?
-        (alpha_blend.value ? R4MaterialRecipe::TreeStaticBlend :
-                             R4MaterialRecipe::TreeStatic) :
-        (alpha_blend.value ? R4MaterialRecipe::TreeWindBlend :
-                             R4MaterialRecipe::TreeWind);
+    recipe.recipe =
+        object_lod.value
+            ? (alpha_blend.value ? R4MaterialRecipe::TreeStaticBlend : R4MaterialRecipe::TreeStatic)
+            : (alpha_blend.value ? R4MaterialRecipe::TreeWindBlend : R4MaterialRecipe::TreeWind);
     return true;
 }
 
@@ -429,16 +407,15 @@ bool load_r4_material_recipes(
             description.name[sizeof(description.name) - 1] = '\0';
 
             R4MaterialRecipeData recipe;
-            if (description.class_id == B_DEFAULT_AREF ||
-                description.class_id == B_VERT_AREF)
+            if (description.class_id == B_DEFAULT_AREF || description.class_id == B_VERT_AREF)
             {
                 recipe.recipe = R4MaterialRecipe::AlphaTest;
             }
             else if (description.class_id == B_BmmD &&
-                !read_r4_terrain_recipe(*record, description.version, recipe))
+                     !read_r4_terrain_recipe(*record, description.version, recipe))
                 loaded = false;
             else if (description.class_id == B_TREE &&
-                !read_r4_tree_recipe(*record, description.version, recipe))
+                     !read_r4_tree_recipe(*record, description.version, recipe))
                 loaded = false;
             record->close();
             if (!loaded)
@@ -510,8 +487,9 @@ std::uint64_t allocate_geometry_owner_identity() noexcept
 
 class PendingMeshOwner final
 {
-public:
-    PendingMeshOwner(R5RenderDeviceRender& device, MeshHandle mesh, MeshHandle& published_mesh) noexcept
+  public:
+    PendingMeshOwner(R5RenderDeviceRender& device, MeshHandle mesh,
+        MeshHandle& published_mesh) noexcept
         : m_device(device), m_mesh(mesh), m_published_mesh(&published_mesh)
     {
     }
@@ -542,7 +520,7 @@ public:
         m_published_mesh = nullptr;
     }
 
-private:
+  private:
     R5RenderDeviceRender& m_device;
     MeshHandle m_mesh;
     MeshHandle* m_published_mesh = nullptr;
@@ -561,33 +539,76 @@ constexpr u32 magenta = rgba8(255, 0, 255);
 constexpr u32 cyan = rgba8(0, 255, 255);
 
 constexpr std::array<VertexPositionColor, 24> cube_vertices = {{
-    {{-0.5f, -0.5f, -0.5f}, red}, {{-0.5f, 0.5f, -0.5f}, red},
-    {{0.5f, 0.5f, -0.5f}, red}, {{0.5f, -0.5f, -0.5f}, red},
-    {{-0.5f, -0.5f, 0.5f}, green}, {{0.5f, -0.5f, 0.5f}, green},
-    {{0.5f, 0.5f, 0.5f}, green}, {{-0.5f, 0.5f, 0.5f}, green},
-    {{-0.5f, -0.5f, -0.5f}, blue}, {{-0.5f, -0.5f, 0.5f}, blue},
-    {{-0.5f, 0.5f, 0.5f}, blue}, {{-0.5f, 0.5f, -0.5f}, blue},
-    {{0.5f, -0.5f, -0.5f}, yellow}, {{0.5f, 0.5f, -0.5f}, yellow},
-    {{0.5f, 0.5f, 0.5f}, yellow}, {{0.5f, -0.5f, 0.5f}, yellow},
-    {{-0.5f, -0.5f, -0.5f}, magenta}, {{0.5f, -0.5f, -0.5f}, magenta},
-    {{0.5f, -0.5f, 0.5f}, magenta}, {{-0.5f, -0.5f, 0.5f}, magenta},
-    {{-0.5f, 0.5f, -0.5f}, cyan}, {{-0.5f, 0.5f, 0.5f}, cyan},
-    {{0.5f, 0.5f, 0.5f}, cyan}, {{0.5f, 0.5f, -0.5f}, cyan},
+    {{-0.5f, -0.5f, -0.5f}, red},
+    {{-0.5f, 0.5f, -0.5f}, red},
+    {{0.5f, 0.5f, -0.5f}, red},
+    {{0.5f, -0.5f, -0.5f}, red},
+    {{-0.5f, -0.5f, 0.5f}, green},
+    {{0.5f, -0.5f, 0.5f}, green},
+    {{0.5f, 0.5f, 0.5f}, green},
+    {{-0.5f, 0.5f, 0.5f}, green},
+    {{-0.5f, -0.5f, -0.5f}, blue},
+    {{-0.5f, -0.5f, 0.5f}, blue},
+    {{-0.5f, 0.5f, 0.5f}, blue},
+    {{-0.5f, 0.5f, -0.5f}, blue},
+    {{0.5f, -0.5f, -0.5f}, yellow},
+    {{0.5f, 0.5f, -0.5f}, yellow},
+    {{0.5f, 0.5f, 0.5f}, yellow},
+    {{0.5f, -0.5f, 0.5f}, yellow},
+    {{-0.5f, -0.5f, -0.5f}, magenta},
+    {{0.5f, -0.5f, -0.5f}, magenta},
+    {{0.5f, -0.5f, 0.5f}, magenta},
+    {{-0.5f, -0.5f, 0.5f}, magenta},
+    {{-0.5f, 0.5f, -0.5f}, cyan},
+    {{-0.5f, 0.5f, 0.5f}, cyan},
+    {{0.5f, 0.5f, 0.5f}, cyan},
+    {{0.5f, 0.5f, -0.5f}, cyan},
 }};
 
 constexpr std::array<std::uint16_t, 36> cube_indices = {{
-    0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7,
-    8, 9, 10, 8, 10, 11, 0, 1, 2, 0, 2, 3,
-    4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11,
+    0,
+    1,
+    2,
+    0,
+    2,
+    3,
+    4,
+    5,
+    6,
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    8,
+    10,
+    11,
+    0,
+    1,
+    2,
+    0,
+    2,
+    3,
+    4,
+    5,
+    6,
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    8,
+    10,
+    11,
 }};
 
-constexpr GeometrySlice cube_primary_slice = { 0, 12, 0, 18 };
-constexpr GeometrySlice cube_secondary_slice = { 12, 12, 18, 18 };
+constexpr GeometrySlice cube_primary_slice = {0, 12, 0, 18};
+constexpr GeometrySlice cube_secondary_slice = {12, 12, 18, 18};
 
 constexpr xray::render::r5::GeometryBounds cube_bounds = {
-    { 0.f, 0.f, 0.f }, 0.8660254f,
-    { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f }
-};
+    {0.f, 0.f, 0.f}, 0.8660254f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
 
 constexpr std::array<VertexPositionTexcoord, 4> sampled_quad_vertices = {{
     {{-0.5f, -0.5f, 0.f}, {0.f, 1.f}},
@@ -595,12 +616,10 @@ constexpr std::array<VertexPositionTexcoord, 4> sampled_quad_vertices = {{
     {{0.5f, 0.5f, 0.f}, {1.f, 0.f}},
     {{0.5f, -0.5f, 0.f}, {1.f, 1.f}},
 }};
-constexpr std::array<std::uint16_t, 6> sampled_quad_indices = {{ 0, 1, 2, 0, 2, 3 }};
-constexpr GeometrySlice sampled_quad_slice = { 0, 4, 0, 6 };
+constexpr std::array<std::uint16_t, 6> sampled_quad_indices = {{0, 1, 2, 0, 2, 3}};
+constexpr GeometrySlice sampled_quad_slice = {0, 4, 0, 6};
 constexpr xray::render::r5::GeometryBounds sampled_quad_bounds = {
-    { 0.f, 0.f, 0.f }, 0.7071068f,
-    { -0.5f, -0.5f, 0.f }, { 0.5f, 0.5f, 0.f }
-};
+    {0.f, 0.f, 0.f}, 0.7071068f, {-0.5f, -0.5f, 0.f}, {0.5f, 0.5f, 0.f}};
 
 Matrix4x4 snapshot_matrix(const Fmatrix& matrix) noexcept
 {
@@ -631,18 +650,19 @@ struct R4GeometryOptimizationTier
 };
 
 // R4 defaults r__optimize_static_geom and r__optimize_dynamic_geom to level 2.
-// Preserve those established cutoffs until R5 exposes the matching console controls.
+// Preserve those established cutoffs until R5 exposes the matching console
+// controls.
 constexpr std::array<R4GeometryOptimizationTier, 5> r4_default_static_optimization = {{
-    { 25.f, 50.f },
-    { 200.f, 150.f },
-    { 1000.f, 200.f },
-    { 2500.f, 300.f },
-    { 7000.f, 400.f },
+    {25.f, 50.f},
+    {200.f, 150.f},
+    {1000.f, 200.f},
+    {2500.f, 300.f},
+    {7000.f, 400.f},
 }};
 constexpr std::array<R4GeometryOptimizationTier, 3> r4_default_dynamic_optimization = {{
-    { 1.f, 40.f },
-    { 4.f, 100.f },
-    { 4000.f, 200.f },
+    {1.f, 40.f},
+    {4.f, 100.f},
+    {4000.f, 200.f},
 }};
 
 bool r4_default_geometry_is_valuable(const vis_data& visibility, u32 visual_type,
@@ -661,11 +681,14 @@ bool r4_default_geometry_is_valuable(const vis_data& visibility, u32 visual_type
     const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
     const float adjusted_distance = Device.vCameraPosition.distance_to(center) * (fov / 67.f);
     const float sphere_volume = visibility.sphere.volume();
-    const auto rejected_by = [sphere_volume, adjusted_distance](const auto& tiers) {
-        return std::any_of(tiers.begin(), tiers.end(),
-            [sphere_volume, adjusted_distance](const R4GeometryOptimizationTier& tier) {
+    const auto rejected_by = [sphere_volume, adjusted_distance](const auto& tiers)
+    {
+        return std::any_of(
+            tiers.begin(), tiers.end(),
+            [sphere_volume, adjusted_distance](const R4GeometryOptimizationTier& tier)
+            {
                 return sphere_volume < tier.maximum_volume &&
-                    adjusted_distance > tier.maximum_distance;
+                       adjusted_distance > tier.maximum_distance;
             });
     };
     if (is_static)
@@ -685,8 +708,8 @@ Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& p
     return result;
 }
 
-Matrix4x4 to_vulkan_r4_mvp(
-    const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+Matrix4x4 to_vulkan_r4_mvp(const Matrix4x4& model, const Fmatrix& view,
+    const Fmatrix& projection) noexcept
 {
     Fmatrix result = engine_mvp(model, view, projection);
     // The deferred R4 HLSL path is serialized separately below for its
@@ -697,8 +720,8 @@ Matrix4x4 to_vulkan_r4_mvp(
     return snapshot_matrix(result);
 }
 
-Matrix4x4 to_vulkan_glsl_mvp(
-    const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+Matrix4x4 to_vulkan_glsl_mvp(const Matrix4x4& model, const Fmatrix& view,
+    const Fmatrix& projection) noexcept
 {
     Fmatrix result = engine_mvp(model, view, projection);
     // GLSL consumes the row-major engine bytes as a column-major mat4 and
@@ -722,8 +745,7 @@ void store_r4_matrix_4x4(const Matrix4x4& matrix, float (&destination)[16]) noex
 
 void store_r4_matrix_3x4(const Fmatrix& matrix, float (&destination)[12]) noexcept
 {
-    xray::render::r5::r4_pack_matrix_3x4(
-        &matrix.m[0][0], destination);
+    xray::render::r5::r4_pack_matrix_3x4(&matrix.m[0][0], destination);
 }
 
 xray::render::r5::DeferredStaticTransformBlock deferred_static_transforms(
@@ -747,14 +769,34 @@ xray::render::r5::DeferredStaticTransformBlock deferred_static_transforms(
     return result;
 }
 
-xray::render::r5::FrameEnvironment frame_environment(
-    const CEnvironment* environment) noexcept
+void update_frame_environment(
+    const CEnvironment* environment, xray::render::r5::FrameEnvironment& result) noexcept
 {
-    xray::render::r5::FrameEnvironment result;
-    const CEnvDescriptorMixer* source =
-        environment ? environment->CurrentEnv : nullptr;
+    result.sun_direction[0] = 0.f;
+    result.sun_direction[1] = -1.f;
+    result.sun_direction[2] = 0.f;
+    std::fill(std::begin(result.sun_color), std::end(result.sun_color), 0.f);
+    std::fill(std::begin(result.ambient), std::end(result.ambient), 0.f);
+    std::fill(std::begin(result.hemi_color), std::end(result.hemi_color), 0.f);
+    std::fill(std::begin(result.fog_color), std::end(result.fog_color), 0.f);
+    std::fill(std::begin(result.sky_color), std::end(result.sky_color), 0.f);
+    result.fog_density = 0.f;
+    result.fog_near = 0.f;
+    result.fog_far = 0.f;
+    result.fog_distance = 0.f;
+    result.far_plane = 1000.f;
+    result.sky_rotation = 0.f;
+    result.wind_velocity = 0.f;
+    result.wind_direction = 0.f;
+    result.volumetric_intensity_factor = 1.f;
+    result.volumetric_distance_factor = 1.f;
+    result.sky_texture.clear();
+    result.environment_textures[0].clear();
+    result.environment_textures[1].clear();
+    result.environment_weight = 0.f;
+    const CEnvDescriptorMixer* source = environment ? environment->CurrentEnv : nullptr;
     if (!source)
-        return result;
+        return;
     std::copy_n(&source->sun_dir.x, 3, result.sun_direction);
     std::copy_n(&source->sun_color.x, 3, result.sun_color);
     std::copy_n(&source->ambient.x, 3, result.ambient);
@@ -769,22 +811,17 @@ xray::render::r5::FrameEnvironment frame_environment(
     result.sky_rotation = source->sky_rotation;
     result.wind_velocity = source->wind_velocity;
     result.wind_direction = source->wind_direction;
-    result.volumetric_intensity_factor =
-        source->volumetric_intensity_factor;
-    result.volumetric_distance_factor =
-        source->volumetric_distance_factor;
+    result.volumetric_intensity_factor = source->volumetric_intensity_factor;
+    result.volumetric_distance_factor = source->volumetric_distance_factor;
     const LPCSTR sky_texture = source->sky_texture_name.c_str();
     result.sky_texture = sky_texture ? sky_texture : "";
     for (std::size_t index = 0; index != 2; ++index)
     {
-        const CEnvDescriptor* descriptor =
-            environment ? environment->Current[index] : nullptr;
-        const LPCSTR texture = descriptor ?
-            descriptor->sky_texture_env_name.c_str() : nullptr;
+        const CEnvDescriptor* descriptor = environment ? environment->Current[index] : nullptr;
+        const LPCSTR texture = descriptor ? descriptor->sky_texture_env_name.c_str() : nullptr;
         result.environment_textures[index] = texture ? texture : "";
     }
     result.environment_weight = std::clamp(source->weight, 0.f, 1.f);
-    return result;
 }
 
 R4StaticGlobalsBlock tree_static_globals(
@@ -802,13 +839,10 @@ R4StaticGlobalsBlock tree_static_globals(
     identity.elements[5] = 1.f;
     identity.elements[10] = 1.f;
     identity.elements[15] = 1.f;
-    store_r4_matrix_4x4(
-        to_vulkan_r4_mvp(identity, view, projection),
-        result.view_projection);
+    store_r4_matrix_4x4(to_vulkan_r4_mvp(identity, view, projection), result.view_projection);
     std::copy_n(environment.fog_color, 3, result.tail[3]);
     result.tail[3][3] = environment.fog_density;
-    const float fog_range =
-        std::max(environment.fog_far - environment.fog_near, EPS_S);
+    const float fog_range = std::max(environment.fog_far - environment.fog_near, EPS_S);
     const float inverse_fog_range = 1.f / fog_range;
     result.tail[2][0] = -environment.fog_near * inverse_fog_range;
     result.tail[2][1] = environment.fog_near;
@@ -816,14 +850,12 @@ R4StaticGlobalsBlock tree_static_globals(
     result.tail[2][3] = inverse_fog_range;
     constexpr float minimum_ambient = .001f;
     constexpr float r4_ambient_luminance_scale = 1.f;
-    const float ambient_scale = 2.f *
-        (r4_ambient_luminance_scale +
-            g_pGamePersistent->nv_shader_data.lum_factor);
+    const float ambient_scale =
+        2.f * (r4_ambient_luminance_scale + g_pGamePersistent->nv_shader_data.lum_factor);
     for (std::size_t component = 0; component != 3; ++component)
     {
-        result.tail[4][component] = std::max(
-            environment.ambient[component] * ambient_scale,
-            minimum_ambient);
+        result.tail[4][component] =
+            std::max(environment.ambient[component] * ambient_scale, minimum_ambient);
     }
     result.tail[4][3] = 1.f;
     std::copy_n(environment.sun_color, 3, result.tail[5]);
@@ -832,25 +864,19 @@ R4StaticGlobalsBlock tree_static_globals(
     result.tail[8][0] = Device.vCameraPosition.x;
     result.tail[8][1] = Device.vCameraPosition.y;
     result.tail[8][2] = Device.vCameraPosition.z;
-    const float vertical_tangent =
-        -std::tan(deg2rad(Device.fFOV * .5f));
-    const float horizontal_tangent =
-        -vertical_tangent / Device.fASPECT;
+    const float vertical_tangent = -std::tan(deg2rad(Device.fFOV * .5f));
+    const float horizontal_tangent = -vertical_tangent / Device.fASPECT;
     result.tail[9][0] = horizontal_tangent;
     result.tail[9][1] = vertical_tangent;
-    result.tail[9][2] = 2.f * horizontal_tangent /
-        static_cast<float>(std::max<u32>(Device.dwWidth, 1u));
-    result.tail[9][3] = 2.f * vertical_tangent /
-        static_cast<float>(std::max<u32>(Device.dwHeight, 1u));
-    result.tail[10][0] = static_cast<float>(
-        std::max<u32>(Device.dwWidth, 1u));
-    result.tail[10][1] = static_cast<float>(
-        std::max<u32>(Device.dwHeight, 1u));
+    result.tail[9][2] =
+        2.f * horizontal_tangent / static_cast<float>(std::max<u32>(Device.dwWidth, 1u));
+    result.tail[9][3] =
+        2.f * vertical_tangent / static_cast<float>(std::max<u32>(Device.dwHeight, 1u));
+    result.tail[10][0] = static_cast<float>(std::max<u32>(Device.dwWidth, 1u));
+    result.tail[10][1] = static_cast<float>(std::max<u32>(Device.dwHeight, 1u));
     result.tail[10][2] = 1.f / result.tail[10][0];
     result.tail[10][3] = 1.f / result.tail[10][1];
-    Fvector sun_direction = {
-        environment.sun_direction[0],
-        environment.sun_direction[1],
+    Fvector sun_direction = {environment.sun_direction[0], environment.sun_direction[1],
         environment.sun_direction[2]};
     view.transform_dir(sun_direction);
     sun_direction.normalize_safe();
@@ -868,22 +894,19 @@ R4StaticGlobalsBlock tree_static_globals(
     return result;
 }
 
-CombineGlobalsBlock combine_globals(
-    const xray::render::r5::FrameEnvironment& environment) noexcept
+CombineGlobalsBlock combine_globals(const xray::render::r5::FrameEnvironment& environment) noexcept
 {
     CombineGlobalsBlock result;
     constexpr float r4_hemisphere_luminance_scale = 1.f;
     for (std::size_t component = 0; component != 3; ++component)
     {
         result.environment_color[component] =
-            environment.hemi_color[component] *
-            (4.f * r4_hemisphere_luminance_scale);
+            environment.hemi_color[component] * (4.f * r4_hemisphere_luminance_scale);
     }
     result.environment_color[3] = environment.environment_weight;
     constexpr float reference_fov = 67.5f;
-    const float fov_scale =
-        std::tan(deg2rad(reference_fov * .5f)) /
-        std::max(std::tan(deg2rad(Device.fFOV * .5f)), EPS_S);
+    const float fov_scale = std::tan(deg2rad(reference_fov * .5f)) /
+                            std::max(std::tan(deg2rad(Device.fFOV * .5f)), EPS_S);
     result.ssao_noise_tile_factor = 2.f * fov_scale;
     result.ssao_kernel_size = 150.f * fov_scale;
     return result;
@@ -909,8 +932,7 @@ PostCombineGlobalsBlock post_combine_globals() noexcept
     return result;
 }
 
-TreeConstantsBlock tree_constants(
-    const Fmatrix& transform, const std::array<float, 5>& color_scale,
+TreeConstantsBlock tree_constants(const Fmatrix& transform, const std::array<float, 5>& color_scale,
     const std::array<float, 5>& color_bias, const Fmatrix& view,
     const Fvector4& wind, const Fvector4& wave) noexcept
 {
@@ -924,10 +946,8 @@ TreeConstantsBlock tree_constants(
     const float scale_bias_correction = ps_r__Tree_SBC * 1.3333f;
     for (std::size_t component = 0; component != 4; ++component)
     {
-        result.color_scale[component] =
-            scale_bias_correction * color_scale[component];
-        result.color_bias[component] =
-            scale_bias_correction * color_bias[component];
+        result.color_scale[component] = scale_bias_correction * color_scale[component];
+        result.color_bias[component] = scale_bias_correction * color_bias[component];
     }
     std::memcpy(result.wind, &wind, sizeof(wind));
     std::memcpy(result.wave, &wave, sizeof(wave));
@@ -941,35 +961,29 @@ float r4_diffuse_to_specular(const float (&color)[4]) noexcept
     if (ps_ssfx_gloss_method == 0)
     {
         const float value = (color[0] + color[1] + color[2]) / 3.f;
-        return ps_r2_gloss_min + ps_r2_gloss_factor *
-            (value < 1.f ? std::pow(value, 2.f / 3.f) : value);
+        return ps_r2_gloss_min +
+               ps_r2_gloss_factor * (value < 1.f ? std::pow(value, 2.f / 3.f) : value);
     }
     return ps_ssfx_gloss_minmax.x +
-        std::clamp(ps_ssfx_gloss_minmax.y -
-                ps_ssfx_gloss_minmax.x,
-            0.f, 1.f) *
-        ps_ssfx_gloss_factor;
+           std::clamp(ps_ssfx_gloss_minmax.y - ps_ssfx_gloss_minmax.x, 0.f, 1.f) *
+               ps_ssfx_gloss_factor;
 }
 
-Fmatrix point_light_model(
-    const xray::render::r5::FrameLight& light) noexcept
+Fmatrix point_light_model(const xray::render::r5::FrameLight& light) noexcept
 {
     Fmatrix scale;
     scale.scale(light.range, light.range, light.range);
     Fmatrix transform;
     transform.identity();
-    transform.c.set(
-        light.position[0], light.position[1], light.position[2]);
+    transform.c.set(light.position[0], light.position[1], light.position[2]);
     Fmatrix result;
     result.mul_43(transform, scale);
     return result;
 }
 
-Fmatrix spot_light_model(
-    const xray::render::r5::FrameLight& light) noexcept
+Fmatrix spot_light_model(const xray::render::r5::FrameLight& light) noexcept
 {
-    Fvector direction = {
-        light.direction[0], light.direction[1], light.direction[2]};
+    Fvector direction = {light.direction[0], light.direction[1], light.direction[2]};
     const float direction_magnitude = direction.magnitude();
     if (_valid(direction_magnitude) && direction_magnitude > EPS_S)
         direction.div(direction_magnitude);
@@ -977,8 +991,7 @@ Fmatrix spot_light_model(
         direction.set(0.f, 0.f, 1.f);
     Fvector right;
     Fvector up;
-    const Fvector specified_right = {
-        light.right[0], light.right[1], light.right[2]};
+    const Fvector specified_right = {light.right[0], light.right[1], light.right[2]};
     if (specified_right.square_magnitude() > EPS)
     {
         right = specified_right;
@@ -1005,11 +1018,9 @@ Fmatrix spot_light_model(
     rotation._24 = 0.f;
     rotation.k = direction;
     rotation._34 = 0.f;
-    rotation.c.set(
-        light.position[0], light.position[1], light.position[2]);
+    rotation.c.set(light.position[0], light.position[1], light.position[2]);
     rotation._44 = 1.f;
-    const float radius =
-        2.f * light.range * std::tan(light.cone * .5f);
+    const float radius = 2.f * light.range * std::tan(light.cone * .5f);
     Fmatrix scale;
     scale.scale(radius, radius, light.range);
     Fmatrix result;
@@ -1017,8 +1028,7 @@ Fmatrix spot_light_model(
     return result;
 }
 
-LightVolumeGlobalsBlock light_volume_globals(
-    const Matrix4x4& model, const Fmatrix& view,
+LightVolumeGlobalsBlock light_volume_globals(const Matrix4x4& model, const Fmatrix& view,
     const Fmatrix& projection) noexcept
 {
     Fmatrix world_view;
@@ -1026,10 +1036,22 @@ LightVolumeGlobalsBlock light_volume_globals(
     Fmatrix world_view_projection;
     world_view_projection.mul(projection, world_view);
     const Fmatrix texel_adjust = {
-        0.5f, 0.f, 0.f, 0.f,
-        0.f, -0.5f, 0.f, 0.f,
-        0.f, 0.f, 1.f, 0.f,
-        0.5f, 0.5f, 0.f, 1.f,
+        0.5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        -0.5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        1.f,
+        0.f,
+        0.5f,
+        0.5f,
+        0.f,
+        1.f,
     };
     Fmatrix texgen;
     texgen.mul(texel_adjust, world_view_projection);
@@ -1038,20 +1060,17 @@ LightVolumeGlobalsBlock light_volume_globals(
     return result;
 }
 
-void spot_light_view_projection(
-    const xray::render::r5::FrameLight& light,
-    Fmatrix& light_view, Fmatrix& light_projection) noexcept
+void spot_light_view_projection(const xray::render::r5::FrameLight& light, Fmatrix& light_view,
+    Fmatrix& light_projection) noexcept
 {
-    Fvector direction = {
-        light.direction[0], light.direction[1], light.direction[2]};
+    Fvector direction = {light.direction[0], light.direction[1], light.direction[2]};
     const float direction_magnitude = direction.magnitude();
     if (_valid(direction_magnitude) && direction_magnitude > EPS_S)
         direction.div(direction_magnitude);
     else
         direction.set(0.f, 0.f, 1.f);
     Fvector up;
-    const Fvector specified_right = {
-        light.right[0], light.right[1], light.right[2]};
+    const Fvector specified_right = {light.right[0], light.right[1], light.right[2]};
     if (specified_right.square_magnitude() > EPS)
     {
         Fvector right = specified_right;
@@ -1070,46 +1089,60 @@ void spot_light_view_projection(
         up.crossproduct(direction, right);
         up.normalize();
     }
-    const Fvector position = {
-        light.position[0], light.position[1], light.position[2]};
+    const Fvector position = {light.position[0], light.position[1], light.position[2]};
     light_view.build_camera_dir(position, direction, up);
-    light_projection.build_projection(
-        light.cone + 0.0610865f, 1.f,
-        light.virtual_size, light.range + EPS_S);
+    light_projection.build_projection(light.cone + 0.0610865f, 1.f, light.virtual_size,
+        light.range + EPS_S);
 }
 
 SpotLightGlobalsBlock spot_light_globals(
-    const xray::render::r5::FrameLight& light,
-    const Fmatrix& inverse_view,
+    const xray::render::r5::FrameLight& light, const Fmatrix& inverse_view,
     const xray::render::r5::SpotShadowTile* shadow_tile) noexcept
 {
     Fmatrix light_view;
     Fmatrix light_projection;
     spot_light_view_projection(light, light_view, light_projection);
-    constexpr float atlas_extent =
-        static_cast<float>(
-            xray::render::r5::R5SpotShadowAtlasExtent);
+    constexpr float atlas_extent = static_cast<float>(xray::render::r5::R5SpotShadowAtlasExtent);
     constexpr float texel_offset = .5f / atlas_extent;
-    const float view_dimension = shadow_tile ?
-        static_cast<float>(shadow_tile->size - 2) / atlas_extent : 1.f;
-    const float view_x = shadow_tile ?
-        static_cast<float>(shadow_tile->x + 1) / atlas_extent : 0.f;
-    const float view_y = shadow_tile ?
-        static_cast<float>(shadow_tile->y + 1) / atlas_extent : 0.f;
+    const float view_dimension =
+        shadow_tile ? static_cast<float>(shadow_tile->size - 2) / atlas_extent : 1.f;
+    const float view_x = shadow_tile ? static_cast<float>(shadow_tile->x + 1) / atlas_extent : 0.f;
+    const float view_y = shadow_tile ? static_cast<float>(shadow_tile->y + 1) / atlas_extent : 0.f;
     const Fmatrix shadow_adjust = {
-        view_dimension * .5f, 0.f, 0.f, 0.f,
-        0.f, -view_dimension * .5f, 0.f, 0.f,
-        0.f, 0.f, ps_r2_ls_depth_scale, 0.f,
+        view_dimension * .5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        -view_dimension * .5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        ps_r2_ls_depth_scale,
+        0.f,
         view_dimension * .5f + view_x + texel_offset,
         view_dimension * .5f + view_y + texel_offset,
-        ps_r2_ls_depth_bias, 1.f,
+        ps_r2_ls_depth_bias,
+        1.f,
     };
     const Fmatrix lightmap_adjust = {
-        .5f, 0.f, 0.f, 0.f,
-        0.f, -.5f, 0.f, 0.f,
-        0.f, 0.f, ps_r2_ls_depth_scale, 0.f,
-        .5f + texel_offset, .5f + texel_offset,
-        ps_r2_ls_depth_bias, 1.f,
+        .5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        -.5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        ps_r2_ls_depth_scale,
+        0.f,
+        .5f + texel_offset,
+        .5f + texel_offset,
+        ps_r2_ls_depth_bias,
+        1.f,
     };
     Fmatrix adjusted_projection;
     adjusted_projection.mul(shadow_adjust, light_projection);
@@ -1134,24 +1167,20 @@ SpotLightGlobalsBlock spot_light_globals(
     return result;
 }
 
-DynamicLightBlock dynamic_light(
-    const xray::render::r5::FrameLight& light,
+DynamicLightBlock dynamic_light(const xray::render::r5::FrameLight& light,
     const Fmatrix& view) noexcept
 {
     DynamicLightBlock result;
     std::copy_n(light.color, 3, result.color);
     result.color[3] = r4_diffuse_to_specular(light.color);
-    Fvector position = {
-        light.position[0], light.position[1], light.position[2]};
+    Fvector position = {light.position[0], light.position[1], light.position[2]};
     view.transform_tiny(position);
     result.position[0] = position.x;
     result.position[1] = position.y;
     result.position[2] = position.z;
     const float attenuation_range = light.range * 0.95f;
-    result.position[3] =
-        1.f / (attenuation_range * attenuation_range);
-    Fvector direction = {
-        light.direction[0], light.direction[1], light.direction[2]};
+    result.position[3] = 1.f / (attenuation_range * attenuation_range);
+    Fvector direction = {light.direction[0], light.direction[1], light.direction[2]};
     view.transform_dir(direction);
     direction.normalize_safe();
     result.direction[0] = direction.x;
@@ -1160,8 +1189,7 @@ DynamicLightBlock dynamic_light(
     return result;
 }
 
-DynamicLightBlock sun_dynamic_light(
-    const xray::render::r5::FrameEnvironment& environment,
+DynamicLightBlock sun_dynamic_light(const xray::render::r5::FrameEnvironment& environment,
     const Fmatrix& view) noexcept
 {
     DynamicLightBlock result;
@@ -1197,8 +1225,7 @@ DeferredStaticTransformBlock sun_transforms() noexcept
     identity_view.identity();
     Fmatrix identity_projection;
     identity_projection.identity();
-    return deferred_static_transforms(
-        identity, identity_view, identity_projection);
+    return deferred_static_transforms(identity, identity_view, identity_projection);
 }
 
 LightVolumeGlobalsBlock sun_vertex_globals() noexcept
@@ -1212,12 +1239,10 @@ LightVolumeGlobalsBlock sun_vertex_globals() noexcept
     identity_view.identity();
     Fmatrix identity_projection;
     identity_projection.identity();
-    return light_volume_globals(
-        identity, identity_view, identity_projection);
+    return light_volume_globals(identity, identity_view, identity_projection);
 }
 
-void sun_shadow_view_projection(
-    const xray::render::r5::FrameEnvironment& environment,
+void sun_shadow_view_projection(const xray::render::r5::FrameEnvironment& environment,
     Fmatrix& light_view, Fmatrix& light_projection) noexcept
 {
     constexpr float cascade_size = 20.f;
@@ -1232,34 +1257,41 @@ void sun_shadow_view_projection(
     else
         direction.set(0.f, -1.f, 0.f);
     Fvector center;
-    center.mad(Device.vCameraPosition, Device.vCameraDirection,
-        cascade_size * .5f);
+    center.mad(Device.vCameraPosition, Device.vCameraDirection, cascade_size * .5f);
     Fvector position;
     position.mad(center, direction, -(cascade_size + 100.f));
     Fvector up = {0.f, 1.f, 0.f};
     if (_abs(up.dotproduct(direction)) > .99f)
         up.set(0.f, 0.f, 1.f);
     light_view.build_camera_dir(position, direction, up);
-    light_projection.build_projection_ortho(
-        cascade_size, cascade_size, .1f,
+    light_projection.build_projection_ortho(cascade_size, cascade_size, .1f,
         cascade_size * 2.f + 200.f);
 }
 
-SunLightGlobalsBlock sun_light_globals(
-    const Fmatrix& light_view, const Fmatrix& light_projection,
+SunLightGlobalsBlock sun_light_globals(const Fmatrix& light_view, const Fmatrix& light_projection,
     const Fmatrix& inverse_view) noexcept
 {
     constexpr float shadow_map_extent =
-        static_cast<float>(
-            xray::render::r5::R5SpotShadowAtlasExtent);
+        static_cast<float>(xray::render::r5::R5SpotShadowAtlasExtent);
     const float texel_offset = .5f / shadow_map_extent;
     constexpr float cascade_bias = -20.f * .0000025f;
     const Fmatrix texel_adjust = {
-        .5f, 0.f, 0.f, 0.f,
-        0.f, .5f, 0.f, 0.f,
-        0.f, 0.f, 1.f, 0.f,
-        .5f + texel_offset, .5f + texel_offset,
-        cascade_bias, 1.f,
+        .5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        .5f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        1.f,
+        0.f,
+        .5f + texel_offset,
+        .5f + texel_offset,
+        cascade_bias,
+        1.f,
     };
     Fmatrix light_transform;
     light_transform.mul(light_projection, light_view);
@@ -1282,21 +1314,23 @@ SunLightGlobalsBlock sun_light_globals(
 
 xray::render::r5::GeometryBounds ogf_bounds(const ogf_header& header) noexcept
 {
-    return { { header.bs.c.x, header.bs.c.y, header.bs.c.z }, header.bs.r,
-        { header.bb.min.x, header.bb.min.y, header.bb.min.z },
-        { header.bb.max.x, header.bb.max.y, header.bb.max.z } };
+    return {{header.bs.c.x, header.bs.c.y, header.bs.c.z},
+        header.bs.r,
+        {header.bb.min.x, header.bb.min.y, header.bb.min.z},
+        {header.bb.max.x, header.bb.max.y, header.bb.max.z}};
 }
 
 bool is_skeletal_visual_type(u32 type) noexcept
 {
     return type == MT_SKELETON_ANIM || type == MT_SKELETON_GEOMDEF_PM ||
-        type == MT_SKELETON_GEOMDEF_ST || type == MT_SKELETON_RIGID;
+           type == MT_SKELETON_GEOMDEF_ST || type == MT_SKELETON_RIGID;
 }
 
 u32 identity_color(LPCSTR shader, LPCSTR texture) noexcept
 {
     u32 hash = 2166136261u;
-    const auto add = [&hash](LPCSTR text) noexcept {
+    const auto add = [&hash](LPCSTR text) noexcept
+    {
         if (!text)
             return;
         while (*text)
@@ -1307,8 +1341,7 @@ u32 identity_color(LPCSTR shader, LPCSTR texture) noexcept
     };
     add(shader);
     add(texture);
-    return rgba8(64u + (hash & 0x7fu), 64u + ((hash >> 8) & 0x7fu),
-        64u + ((hash >> 16) & 0x7fu));
+    return rgba8(64u + (hash & 0x7fu), 64u + ((hash >> 8) & 0x7fu), 64u + ((hash >> 16) & 0x7fu));
 }
 
 bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_extension) noexcept
@@ -1319,7 +1352,8 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
     try
     {
         const std::size_t length = std::strlen(identity);
-        if (length == 0 || length > sizeof(string_path) - 8 || identity[0] == '/' || identity[0] == '\\')
+        if (length == 0 || length > sizeof(string_path) - 8 || identity[0] == '/' ||
+            identity[0] == '\\')
             return false;
         result.reserve(length);
         bool segment_start = true;
@@ -1329,15 +1363,18 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
             const unsigned char raw = static_cast<unsigned char>(identity[index]);
             if (raw < 0x20u || raw == 0x7fu || raw == ':')
                 return false;
-            const char value = raw == '/' ? '\\' :
-                (raw >= 'A' && raw <= 'Z' ? static_cast<char>(raw - 'A' + 'a') : static_cast<char>(raw));
+            const char value = raw == '/'
+                                   ? '\\'
+                                   : (raw >= 'A' && raw <= 'Z' ? static_cast<char>(raw - 'A' + 'a')
+                                                               : static_cast<char>(raw));
             if (value == '\\')
             {
                 if (segment_start)
                     return false;
                 const std::size_t segment_length = result.size() - segment_offset;
                 if ((segment_length == 1 && result[segment_offset] == '.') ||
-                    (segment_length == 2 && result[segment_offset] == '.' && result[segment_offset + 1] == '.'))
+                    (segment_length == 2 && result[segment_offset] == '.' &&
+                        result[segment_offset + 1] == '.'))
                 {
                     return false;
                 }
@@ -1353,7 +1390,8 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
         }
         if (segment_start)
             return false;
-        if (strip_extension && result.size() > 4 && result.compare(result.size() - 4, 4, ".dds") == 0)
+        if (strip_extension && result.size() > 4 &&
+            result.compare(result.size() - 4, 4, ".dds") == 0)
             result.resize(result.size() - 4);
         return !result.empty() && result.back() != '\\';
     }
@@ -1364,8 +1402,7 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
     }
 }
 
-bool r4_emissive_recipe(
-    std::string_view shader, R4EmissiveRecipe& recipe) noexcept
+bool r4_emissive_recipe(std::string_view shader, R4EmissiveRecipe& recipe) noexcept
 {
     if (shader == "models\\selflight")
     {
@@ -1394,10 +1431,10 @@ bool canonical_model_name(LPCSTR identity, std::string& result) noexcept
     return !result.empty();
 }
 
-bool resolve_world_texture_path(const std::string& canonical_name,
-    string_path& resolved_path, bool& level_local) noexcept
+bool resolve_world_texture_path(const std::string& canonical_name, string_path& resolved_path,
+    bool& level_local) noexcept
 {
-    static constexpr LPCSTR aliases[] = { "$level$", "$game_textures$" };
+    static constexpr LPCSTR aliases[] = {"$level$", "$game_textures$"};
     resolved_path[0] = 0;
     for (std::size_t index = 0; index < 2; ++index)
     {
@@ -1410,8 +1447,7 @@ bool resolve_world_texture_path(const std::string& canonical_name,
     return false;
 }
 
-bool read_world_texture_bytes(LPCSTR resolved_path,
-    std::vector<std::byte>& bytes) noexcept
+bool read_world_texture_bytes(LPCSTR resolved_path, std::vector<std::byte>& bytes) noexcept
 {
     IReader* reader = resolved_path && resolved_path[0] ? FS.r_open(resolved_path) : nullptr;
     if (!reader)
@@ -1432,10 +1468,10 @@ bool read_world_texture_bytes(LPCSTR resolved_path,
     }
 }
 
-bool read_world_texture_detail_scale(
-    const std::string& canonical_name, float& detail_scale) noexcept
+bool read_world_texture_detail_scale(const std::string& canonical_name,
+    float& detail_scale) noexcept
 {
-    static constexpr LPCSTR aliases[] = { "$level$", "$game_textures$" };
+    static constexpr LPCSTR aliases[] = {"$level$", "$game_textures$"};
     static constexpr u32 r4_thm_detail_chunk = 0x0815;
     string_path resolved_path;
     resolved_path[0] = 0;
@@ -1500,9 +1536,10 @@ bool fvf_stride(u32 fvf, u32& stride, u32& texcoord_offset) noexcept
     for (u32 index = 0; index < texture_count; ++index)
     {
         const u32 format = (fvf >> (16 + index * 2)) & 3u;
-        const u32 size = format == D3DFVF_TEXTUREFORMAT1 ? 4u :
-            format == D3DFVF_TEXTUREFORMAT3 ? 12u :
-            format == D3DFVF_TEXTUREFORMAT4 ? 16u : 8u;
+        const u32 size = format == D3DFVF_TEXTUREFORMAT1   ? 4u
+                         : format == D3DFVF_TEXTUREFORMAT3 ? 12u
+                         : format == D3DFVF_TEXTUREFORMAT4 ? 16u
+                                                           : 8u;
         if (index == 0 && size != 8u)
             return false;
         result += size;
@@ -1515,10 +1552,14 @@ u32 declaration_type_size(u8 type) noexcept
 {
     switch (type)
     {
-    case D3DDECLTYPE_FLOAT1: return 4;
-    case D3DDECLTYPE_FLOAT2: return 8;
-    case D3DDECLTYPE_FLOAT3: return 12;
-    case D3DDECLTYPE_FLOAT4: return 16;
+    case D3DDECLTYPE_FLOAT1:
+        return 4;
+    case D3DDECLTYPE_FLOAT2:
+        return 8;
+    case D3DDECLTYPE_FLOAT3:
+        return 12;
+    case D3DDECLTYPE_FLOAT4:
+        return 16;
     case D3DDECLTYPE_D3DCOLOR:
     case D3DDECLTYPE_UBYTE4:
     case D3DDECLTYPE_UBYTE4N:
@@ -1527,17 +1568,21 @@ u32 declaration_type_size(u8 type) noexcept
     case D3DDECLTYPE_SHORT2:
     case D3DDECLTYPE_SHORT2N:
     case D3DDECLTYPE_USHORT2N:
-    case D3DDECLTYPE_FLOAT16_2: return 4;
+    case D3DDECLTYPE_FLOAT16_2:
+        return 4;
     case D3DDECLTYPE_SHORT4:
     case D3DDECLTYPE_SHORT4N:
     case D3DDECLTYPE_USHORT4N:
-    case D3DDECLTYPE_FLOAT16_4: return 8;
-    default: return 0;
+    case D3DDECLTYPE_FLOAT16_4:
+        return 8;
+    default:
+        return 0;
     }
 }
 
-bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declaration,
-    u32& stride, u32& position_offset, u32& texcoord_offset, u8& texcoord_type) noexcept
+bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declaration, u32& stride,
+    u32& position_offset, u32& texcoord_offset,
+    u8& texcoord_type) noexcept
 {
     stride = 0;
     bool found_position = false;
@@ -1554,16 +1599,18 @@ bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declara
         stride = std::max(stride, static_cast<u32>(element.Offset) + size);
         if (element.Usage == D3DDECLUSAGE_POSITION && element.UsageIndex == 0)
         {
-            if (found_position || (element.Type != D3DDECLTYPE_FLOAT3 && element.Type != D3DDECLTYPE_FLOAT4))
+            if (found_position ||
+                (element.Type != D3DDECLTYPE_FLOAT3 && element.Type != D3DDECLTYPE_FLOAT4))
                 return false;
             found_position = true;
             position_offset = element.Offset;
         }
         else if (element.Usage == D3DDECLUSAGE_TEXCOORD && element.UsageIndex == 0)
         {
-            if (found_texcoord || (element.Type != D3DDECLTYPE_FLOAT2 &&
-                element.Type != D3DDECLTYPE_SHORT2 && element.Type != D3DDECLTYPE_SHORT4 &&
-                element.Type != D3DDECLTYPE_SHORT2N && element.Type != D3DDECLTYPE_SHORT4N))
+            if (found_texcoord ||
+                (element.Type != D3DDECLTYPE_FLOAT2 && element.Type != D3DDECLTYPE_SHORT2 &&
+                    element.Type != D3DDECLTYPE_SHORT4 && element.Type != D3DDECLTYPE_SHORT2N &&
+                    element.Type != D3DDECLTYPE_SHORT4N))
                 return false;
             found_texcoord = true;
             texcoord_offset = element.Offset;
@@ -1572,7 +1619,8 @@ bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declara
     }
     const u32 texcoord_size = declaration_type_size(texcoord_type);
     return found_position && found_texcoord && stride >= 12 && texcoord_size != 0 &&
-        position_offset <= stride - 12 && texcoord_size <= stride && texcoord_offset <= stride - texcoord_size;
+           position_offset <= stride - 12 && texcoord_size <= stride &&
+           texcoord_offset <= stride - texcoord_size;
 }
 
 bool declaration_deferred_static_lmh(const std::vector<D3DVERTEXELEMENT9>& declaration,
@@ -1586,15 +1634,15 @@ bool declaration_deferred_static_lmh(const std::vector<D3DVERTEXELEMENT9>& decla
         u8 usage_index;
     };
     static constexpr Expected expected[] = {
-        { 0, D3DDECLTYPE_FLOAT3, D3DDECLUSAGE_POSITION, 0 },
-        { 12, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_NORMAL, 0 },
-        { 16, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_TANGENT, 0 },
-        { 20, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_BINORMAL, 0 },
-        { 24, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 0 },
-        { 28, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 1 },
+        {0, D3DDECLTYPE_FLOAT3, D3DDECLUSAGE_POSITION, 0},
+        {12, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_NORMAL, 0},
+        {16, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_TANGENT, 0},
+        {20, D3DDECLTYPE_D3DCOLOR, D3DDECLUSAGE_BINORMAL, 0},
+        {24, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 0},
+        {28, D3DDECLTYPE_SHORT2, D3DDECLUSAGE_TEXCOORD, 1},
     };
-    if (stride != sizeof(VertexDeferredStaticLmh) || declaration.size() != std::size(expected) + 1 ||
-        declaration.back().Stream != 0xff)
+    if (stride != sizeof(VertexDeferredStaticLmh) ||
+        declaration.size() != std::size(expected) + 1 || declaration.back().Stream != 0xff)
     {
         return false;
     }
@@ -1602,9 +1650,9 @@ bool declaration_deferred_static_lmh(const std::vector<D3DVERTEXELEMENT9>& decla
     {
         const D3DVERTEXELEMENT9& element = declaration[index];
         const Expected& contract = expected[index];
-        if (element.Stream != 0 || element.Offset != contract.offset || element.Type != contract.type ||
-            element.Method != D3DDECLMETHOD_DEFAULT || element.Usage != contract.usage ||
-            element.UsageIndex != contract.usage_index)
+        if (element.Stream != 0 || element.Offset != contract.offset ||
+            element.Type != contract.type || element.Method != D3DDECLMETHOD_DEFAULT ||
+            element.Usage != contract.usage || element.UsageIndex != contract.usage_index)
         {
             return false;
         }
@@ -1612,8 +1660,9 @@ bool declaration_deferred_static_lmh(const std::vector<D3DVERTEXELEMENT9>& decla
     return true;
 }
 
-bool declaration_deferred_static_base(const std::vector<D3DVERTEXELEMENT9>& declaration,
-    u32 stride, u32 position_offset, u32 texcoord_offset, u8 texcoord_type) noexcept
+bool declaration_deferred_static_base(const std::vector<D3DVERTEXELEMENT9>& declaration, u32 stride,
+    u32 position_offset, u32 texcoord_offset,
+    u8 texcoord_type) noexcept
 {
     if (stride != sizeof(VertexDeferredStaticLmh) || position_offset != 0 ||
         (texcoord_type != D3DDECLTYPE_SHORT2 && texcoord_type != D3DDECLTYPE_SHORT4))
@@ -1636,8 +1685,7 @@ bool declaration_deferred_static_base(const std::vector<D3DVERTEXELEMENT9>& decl
             binormal |= element.Offset == 20 && element.Usage == D3DDECLUSAGE_BINORMAL;
         }
     }
-    return normal && tangent && binormal &&
-        (texcoord_offset == 24 || texcoord_offset == 28);
+    return normal && tangent && binormal && (texcoord_offset == 24 || texcoord_offset == 28);
 }
 
 bool declaration_tree(const std::vector<D3DVERTEXELEMENT9>& declaration) noexcept
@@ -1651,10 +1699,9 @@ bool declaration_tree(const std::vector<D3DVERTEXELEMENT9>& declaration) noexcep
         D3DDECL_END(),
     }};
     return declaration.size() == expected.size() &&
-        std::equal(declaration.begin(), declaration.end(), expected.begin(),
-            [](const D3DVERTEXELEMENT9& left, const D3DVERTEXELEMENT9& right) {
-                return std::memcmp(&left, &right, sizeof(left)) == 0;
-            });
+           std::equal(declaration.begin(), declaration.end(), expected.begin(),
+               [](const D3DVERTEXELEMENT9& left, const D3DVERTEXELEMENT9& right)
+               { return std::memcmp(&left, &right, sizeof(left)) == 0; });
 }
 
 void unsupported(const char* operation)
@@ -1768,6 +1815,13 @@ struct R5RenderInterface::Impl
         std::vector<VertexPositionTexcoord> sampled_vertices;
         std::vector<VertexDeferredModel> deferred_vertices;
         std::vector<std::uint32_t> indices;
+        bool skeletal_scratch_in_use = false;
+    };
+
+    struct VisibleSector
+    {
+        R5LevelSector* sector = nullptr;
+        CFrustum frustum;
     };
 
     struct TreeWorldSubmission
@@ -1805,6 +1859,23 @@ struct R5RenderInterface::Impl
         return visual && visual_indices.find(visual) != visual_indices.end();
     }
 
+    bool mark_static_collected(const R5RenderVisual* visual, bool& first_visit) noexcept
+    {
+        try
+        {
+            const auto [entry, inserted] =
+                static_collection_marks.try_emplace(visual, static_collection_generation);
+            first_visit = inserted || entry->second != static_collection_generation;
+            entry->second = static_collection_generation;
+            return true;
+        }
+        catch (...)
+        {
+            first_visit = false;
+            return false;
+        }
+    }
+
     std::size_t acquire_visual_slot() noexcept
     {
         if (free_visual_slot_count != 0)
@@ -1821,8 +1892,7 @@ struct R5RenderInterface::Impl
         free_visual_slots[free_visual_slot_count++] = index;
     }
 
-    bool publish_visual(std::size_t index,
-        std::unique_ptr<R5RenderVisual> visual) noexcept
+    bool publish_visual(std::size_t index, std::unique_ptr<R5RenderVisual> visual) noexcept
     {
         if (index >= visuals.size() || visuals[index] || !visual)
             return false;
@@ -1916,7 +1986,8 @@ struct R5RenderInterface::Impl
             return false;
         }
         if (entry->material_index < materials.size() &&
-            (!materials[entry->material_index].record || materials[entry->material_index].geometry_count == 0 ||
+            (!materials[entry->material_index].record ||
+                materials[entry->material_index].geometry_count == 0 ||
                 entry->record->material().get() != materials[entry->material_index].record.get()))
         {
             return false;
@@ -1939,8 +2010,7 @@ struct R5RenderInterface::Impl
     {
         for (auto& entry : geometries)
         {
-            if (!entry.record || !entry.pending_release ||
-                entry.visual_count != 0)
+            if (!entry.record || !entry.pending_release || entry.visual_count != 0)
             {
                 continue;
             }
@@ -1949,13 +2019,15 @@ struct R5RenderInterface::Impl
                 release_scan_pending = true;
                 continue;
             }
-            if (entry.mesh_index >= meshes.size() || meshes[entry.mesh_index].handle != entry.record->mesh() ||
+            if (entry.mesh_index >= meshes.size() ||
+                meshes[entry.mesh_index].handle != entry.record->mesh() ||
                 meshes[entry.mesh_index].geometry_count == 0)
             {
                 return false;
             }
             if (entry.material_index < materials.size() &&
-                (!materials[entry.material_index].record || materials[entry.material_index].geometry_count == 0 ||
+                (!materials[entry.material_index].record ||
+                    materials[entry.material_index].geometry_count == 0 ||
                     entry.record->material().get() != materials[entry.material_index].record.get()))
             {
                 return false;
@@ -1982,8 +2054,7 @@ struct R5RenderInterface::Impl
             {
                 continue;
             }
-            if (material.geometry_count != 0 ||
-                material.record.use_count() != 1)
+            if (material.geometry_count != 0 || material.record.use_count() != 1)
             {
                 release_scan_pending = true;
                 continue;
@@ -2015,11 +2086,9 @@ struct R5RenderInterface::Impl
                     return false;
                 --world_textures[material.lightmap_texture_index].material_count;
             }
-            for (std::size_t index = 0;
-                 index < material.auxiliary_texture_count; ++index)
+            for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
             {
-                const std::size_t texture_index =
-                    material.auxiliary_texture_indices[index];
+                const std::size_t texture_index = material.auxiliary_texture_indices[index];
                 if (texture_index >= world_textures.size() ||
                     world_textures[texture_index].material_count == 0)
                     return false;
@@ -2034,8 +2103,8 @@ struct R5RenderInterface::Impl
     {
         for (auto entry = world_textures.begin(); entry != world_textures.end();)
         {
-            const bool lifetime_ended = destroying ||
-                (unloading_level && entry->source_generation == level_generation);
+            const bool lifetime_ended =
+                destroying || (unloading_level && entry->source_generation == level_generation);
             if (entry->material_count != 0 || !lifetime_ended)
             {
                 ++entry;
@@ -2044,10 +2113,11 @@ struct R5RenderInterface::Impl
             ++texture_destroy_count;
             if (texture_destroy_count <= 16 || (texture_destroy_count & 31u) == 0)
             {
-                Msg("* R5 texture destroys: count=%zu name='%s' generation=%llu renderer=%u level=%u",
+                Msg("* R5 texture destroys: count=%zu name='%s' generation=%llu "
+                    "renderer=%u level=%u",
                     texture_destroy_count, entry->canonical_name.c_str(),
-                    static_cast<unsigned long long>(entry->source_generation),
-                    destroying ? 1u : 0u, unloading_level ? 1u : 0u);
+                    static_cast<unsigned long long>(entry->source_generation), destroying ? 1u : 0u,
+                    unloading_level ? 1u : 0u);
                 FlushLog();
             }
             if (!device.destroy_sampled_image(entry->handle))
@@ -2063,8 +2133,7 @@ struct R5RenderInterface::Impl
                     --material.lightmap_texture_index;
                 if (material.record)
                 {
-                    for (std::size_t index = 0;
-                         index < material.auxiliary_texture_count; ++index)
+                    for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
                     {
                         if (material.auxiliary_texture_indices[index] > removed)
                             --material.auxiliary_texture_indices[index];
@@ -2119,19 +2188,15 @@ struct R5RenderInterface::Impl
     }
 
     TextureHandle environment_texture(
-        const std::string& identity) noexcept
+        const std::string& identity, std::string& canonical_name) noexcept
     {
-        std::string canonical_name;
-        if (!canonical_world_name(
-                identity.c_str(), canonical_name, true))
+        if (!canonical_world_name(identity.c_str(), canonical_name, true))
         {
             return {};
         }
-        const auto cached = std::find_if(
-            environment_textures.begin(), environment_textures.end(),
-            [&canonical_name](const EnvironmentTextureEntry& entry) {
-                return entry.canonical_name == canonical_name;
-            });
+        const auto cached = std::find_if(environment_textures.begin(), environment_textures.end(),
+            [&canonical_name](const EnvironmentTextureEntry& entry)
+            { return entry.canonical_name == canonical_name; });
         if (cached != environment_textures.end())
             return cached->handle;
         try
@@ -2145,47 +2210,38 @@ struct R5RenderInterface::Impl
         EnvironmentTextureEntry& entry = environment_textures.back();
         string_path resolved_path;
         bool level_local = false;
-        if (!resolve_world_texture_path(
-                canonical_name, resolved_path, level_local))
+        if (!resolve_world_texture_path(canonical_name, resolved_path, level_local))
         {
-            Msg("! R5 environment cubemap unavailable: '%s'",
-                canonical_name.c_str());
+            Msg("! R5 environment cubemap unavailable: '%s'", canonical_name.c_str());
             return {};
         }
         std::vector<std::byte> bytes;
         if (!read_world_texture_bytes(resolved_path, bytes))
         {
-            Msg("! R5 environment cubemap read failed: '%s'",
-                canonical_name.c_str());
+            Msg("! R5 environment cubemap read failed: '%s'", canonical_name.c_str());
             return {};
         }
         const xray::render::r5::DdsParseResult parsed =
-            xray::render::r5::parse_dds(
-                bytes.data(), bytes.size(), true);
-        if (!parsed || !parsed.info.cube ||
-            parsed.info.array_layers != 6)
+            xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
+        if (!parsed || !parsed.info.cube || parsed.info.array_layers != 6)
         {
             Msg("! R5 environment cubemap invalid: '%s' failure=%s "
                 "layers=%u cube=%u",
-                canonical_name.c_str(),
-                xray::render::r5::dds_failure_string(parsed.failure),
+                canonical_name.c_str(), xray::render::r5::dds_failure_string(parsed.failure),
                 parsed.info.array_layers, parsed.info.cube ? 1u : 0u);
             return {};
         }
-        entry.handle =
-            device.create_sampled_image(parsed.image_description());
+        entry.handle = device.create_sampled_image(parsed.image_description());
         SampledImageInfo uploaded;
         if (!valid_handle_value(entry.handle) ||
-            !device.sampled_image_info(entry.handle, uploaded) ||
-            !uploaded.cube || uploaded.array_layers != 6)
+            !device.sampled_image_info(entry.handle, uploaded) || !uploaded.cube ||
+            uploaded.array_layers != 6)
         {
-            Msg("! R5 environment cubemap upload failed: '%s'",
-                canonical_name.c_str());
+            Msg("! R5 environment cubemap upload failed: '%s'", canonical_name.c_str());
             return {};
         }
-        Msg("* R5 environment cubemap: '%s' %ux%u mips=%u",
-            canonical_name.c_str(), uploaded.width, uploaded.height,
-            uploaded.mip_levels);
+        Msg("* R5 environment cubemap: '%s' %ux%u mips=%u", canonical_name.c_str(), uploaded.width,
+            uploaded.height, uploaded.mip_levels);
         FlushLog();
         return entry.handle;
     }
@@ -2208,17 +2264,21 @@ struct R5RenderInterface::Impl
     float tree_lod_end = 0.f;
     std::array<WorldSubmission, world_queue_capacity> world_queue = {};
     std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
+    std::vector<DynamicWorldGeometry> skeletal_geometry_scratch;
     std::vector<ShadowModelDraw> spot_shadow_casters;
     std::vector<ShadowStaticDraw> spot_shadow_static_casters;
     std::vector<ShadowTreeDraw> spot_shadow_tree_casters;
     std::vector<SpotShadowLightDraw> spot_shadow_lights;
-    std::unordered_map<std::uint64_t, std::uint32_t>
-        spot_shadow_cached_sizes;
+    std::unordered_map<std::uint64_t, std::uint32_t> spot_shadow_cached_sizes;
     std::array<TreeWorldSubmission, world_queue_capacity> world_queue_tree = {};
     std::vector<LodWorldSubmission> world_queue_lods;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
-    std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry = {};
-    std::array<std::shared_ptr<const SampledOpaqueMaterialRecord>, world_queue_capacity> world_queue_material = {};
+    std::array<bool, world_queue_capacity> world_queue_is_skeletal_dynamic = {};
+    std::array<std::size_t, world_queue_capacity> world_queue_skeletal_scratch_index = {};
+    std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry =
+        {};
+    std::array<std::shared_ptr<const SampledOpaqueMaterialRecord>, world_queue_capacity>
+        world_queue_material = {};
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
     std::array<std::size_t, world_queue_capacity> free_visual_slots = {};
     std::unordered_map<const R5RenderVisual*, std::size_t> visual_indices;
@@ -2227,6 +2287,8 @@ struct R5RenderInterface::Impl
     std::size_t live_visual_count = 0;
     std::uint64_t calculate_profile_count = 0;
     std::uint64_t calculate_slow_count = 0;
+    xray::render::r5::R5GameplaySceneSnapshot gameplay_scene_scratch;
+    std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
     std::array<GeometryEntry, world_queue_capacity> geometries = {};
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
@@ -2257,14 +2319,21 @@ struct R5RenderInterface::Impl
     bool static_collection_active = false;
     const CFrustum* static_frustum = nullptr;
     u32 static_frustum_mask = 0;
-    std::unordered_set<const R5RenderVisual*> static_collected;
+    std::unordered_map<const R5RenderVisual*, std::uint64_t> static_collection_marks;
+    std::uint64_t static_collection_generation = 0;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
     std::unordered_set<R5Light*> light_adapters;
-    std::unordered_map<const R5Light*, R5IndirectLightCache>
-        indirect_light_cache;
+    std::unordered_map<const R5Light*, R5IndirectLightCache> indirect_light_cache;
     CDB::COLLIDER indirect_light_collider;
     xr_vector<ref_light> level_static_lights;
     xr_vector<ISpatial*> visible_light_spatials;
+    std::vector<xray::render::r5::FrameLight> visible_lights_scratch;
+    std::vector<const R5Light*> collected_lights_scratch;
+    std::vector<VisibleSector> visible_sectors_scratch;
+    std::vector<bool> traversed_portals_scratch;
+    std::vector<IRender_Sector*> visible_sector_set_scratch;
+    xr_vector<ISpatial*> spatial_results_scratch;
+    std::array<std::string, 2> environment_name_scratch;
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
     bool light_accumulation_reported = false;
@@ -2300,7 +2369,8 @@ struct R5RenderInterface::Impl
     bool created = false;
 };
 
-R5RenderInterface::R5RenderInterface(R5RenderDeviceRender& device) : m_impl(std::make_unique<Impl>(device))
+R5RenderInterface::R5RenderInterface(R5RenderDeviceRender& device)
+    : m_impl(std::make_unique<Impl>(device))
 {
     m_impl->owner_token.identity = allocate_geometry_owner_identity();
     m_impl->owner_token.generation = 1;
@@ -2324,7 +2394,10 @@ IRender_interface::GenerationLevel R5RenderInterface::get_generation()
     return GENERATION_R2;
 }
 
-bool R5RenderInterface::is_sun_static() { return false; }
+bool R5RenderInterface::is_sun_static()
+{
+    return false;
+}
 
 DWORD R5RenderInterface::get_dx_level()
 {
@@ -2353,7 +2426,8 @@ void R5RenderInterface::create()
     PendingMeshOwner pending_mesh(m_impl->device, cube_mesh, mesh_entry->handle);
 
     const WorldPipelineHandle pipeline = m_impl->device.bootstrap_world_pipeline();
-    auto primary_geometry = create_geometry_record(cube_mesh, pipeline, cube_primary_slice, cube_bounds);
+    auto primary_geometry =
+        create_geometry_record(cube_mesh, pipeline, cube_primary_slice, cube_bounds);
     R_ASSERT2(primary_geometry, "R5 primary bootstrap geometry publication failed");
     if (!primary_geometry)
     {
@@ -2372,7 +2446,8 @@ void R5RenderInterface::create()
 
     pending_mesh.release();
 
-    auto secondary_geometry = create_geometry_record(cube_mesh, pipeline, cube_secondary_slice, cube_bounds);
+    auto secondary_geometry =
+        create_geometry_record(cube_mesh, pipeline, cube_secondary_slice, cube_bounds);
     R_ASSERT2(secondary_geometry, "R5 secondary bootstrap geometry publication failed");
     if (!secondary_geometry)
     {
@@ -2430,10 +2505,8 @@ void R5RenderInterface::destroy()
     {
         if (!valid_handle_value(entry.handle))
             continue;
-        const bool destroyed =
-            m_impl->device.destroy_sampled_image(entry.handle);
-        R_ASSERT2(destroyed,
-            "R5 environment cubemap destruction failed");
+        const bool destroyed = m_impl->device.destroy_sampled_image(entry.handle);
+        R_ASSERT2(destroyed, "R5 environment cubemap destruction failed");
     }
     m_impl->environment_textures.clear();
     m_impl->frame_environment_textures = {};
@@ -2486,8 +2559,12 @@ void R5RenderInterface::destroy()
     R_ASSERT2(resources_destroyed, "R5 geometry or mesh destruction failed");
 }
 
-void R5RenderInterface::reset_begin() {}
-void R5RenderInterface::reset_end() {}
+void R5RenderInterface::reset_begin()
+{
+}
+void R5RenderInterface::reset_end()
+{
+}
 void R5RenderInterface::level_Load(IReader* level)
 {
     if (!level || !m_impl->level_visuals.empty())
@@ -2505,8 +2582,7 @@ void R5RenderInterface::level_Load(IReader* level)
             FlushLog();
             return;
         }
-        Msg("* R5 level load: R4 blender recipes=%zu",
-            m_impl->r4_material_recipes.size());
+        Msg("* R5 level load: R4 blender recipes=%zu", m_impl->r4_material_recipes.size());
         FlushLog();
     }
 
@@ -2560,8 +2636,8 @@ void R5RenderInterface::level_Load(IReader* level)
     {
         if (geometry_valid)
         {
-            geometry_valid = vertex_chunk->elapsed() >= sizeof(u32) &&
-                index_chunk->elapsed() >= sizeof(u32);
+            geometry_valid =
+                vertex_chunk->elapsed() >= sizeof(u32) && index_chunk->elapsed() >= sizeof(u32);
             if (!geometry_valid)
                 throw std::runtime_error("truncated R5 level geometry header");
             const u32 vertex_buffer_count = vertex_chunk->r_u32();
@@ -2585,47 +2661,59 @@ void R5RenderInterface::level_Load(IReader* level)
                 }
                 Impl::LevelVertexBuffer& destination = m_impl->level_vertex_buffers[buffer];
                 destination.declaration = declaration;
-                const bool declaration_terminated = !declaration.empty() && declaration.back().Stream == 0xff;
-                const bool declaration_supported = declaration_terminated &&
-                    declaration_position_texcoord(declaration, destination.stride,
-                        destination.position_offset, destination.texcoord_offset, destination.texcoord_type);
-                destination.deferred_static_lmh = declaration_supported &&
+                const bool declaration_terminated =
+                    !declaration.empty() && declaration.back().Stream == 0xff;
+                const bool declaration_supported =
+                    declaration_terminated &&
+                    declaration_position_texcoord(
+                        declaration, destination.stride, destination.position_offset,
+                        destination.texcoord_offset, destination.texcoord_type);
+                destination.deferred_static_lmh =
+                    declaration_supported &&
                     declaration_deferred_static_lmh(declaration, destination.stride);
-                destination.deferred_static_compatible = declaration_supported &&
+                destination.deferred_static_compatible =
+                    declaration_supported &&
                     (destination.deferred_static_lmh ||
-                        declaration_deferred_static_base(declaration, destination.stride,
-                            destination.position_offset, destination.texcoord_offset,
-                            destination.texcoord_type));
+                        declaration_deferred_static_base(
+                            declaration, destination.stride, destination.position_offset,
+                            destination.texcoord_offset, destination.texcoord_type));
                 geometry_valid = geometry_valid && declaration_supported &&
-                    vertex_chunk->elapsed() >= sizeof(u32);
+                                 vertex_chunk->elapsed() >= sizeof(u32);
                 if (!geometry_valid)
                 {
-                    Msg("! R5 level load: invalid vertex declaration buffer=%u elements=%zu terminated=%u remaining=%d",
-                        buffer, declaration.size(), declaration_terminated ? 1u : 0u, vertex_chunk->elapsed());
-                    for (std::size_t element_index = 0; element_index < declaration.size(); ++element_index)
+                    Msg("! R5 level load: invalid vertex declaration buffer=%u "
+                        "elements=%zu terminated=%u remaining=%d",
+                        buffer, declaration.size(), declaration_terminated ? 1u : 0u,
+                        vertex_chunk->elapsed());
+                    for (std::size_t element_index = 0; element_index < declaration.size();
+                        ++element_index)
                     {
                         const D3DVERTEXELEMENT9& element = declaration[element_index];
-                        Msg("! R5 level load: decl[%zu] stream=%u offset=%u type=%u method=%u usage=%u usage_index=%u",
-                            element_index, element.Stream, element.Offset, element.Type, element.Method,
-                            element.Usage, element.UsageIndex);
+                        Msg("! R5 level load: decl[%zu] stream=%u offset=%u type=%u "
+                            "method=%u usage=%u usage_index=%u",
+                            element_index, element.Stream, element.Offset, element.Type,
+                            element.Method, element.Usage, element.UsageIndex);
                     }
                     FlushLog();
                     break;
                 }
                 destination.vertex_count = vertex_chunk->r_u32();
-                const std::uint64_t byte_count = static_cast<std::uint64_t>(destination.vertex_count) * destination.stride;
+                const std::uint64_t byte_count =
+                    static_cast<std::uint64_t>(destination.vertex_count) * destination.stride;
                 geometry_valid = destination.vertex_count != 0 &&
-                    byte_count <= static_cast<std::uint64_t>(vertex_chunk->elapsed());
+                                 byte_count <= static_cast<std::uint64_t>(vertex_chunk->elapsed());
                 if (!geometry_valid)
                 {
-                    Msg("! R5 level load: invalid vertex payload buffer=%u count=%u stride=%u bytes=%llu remaining=%d",
+                    Msg("! R5 level load: invalid vertex payload buffer=%u count=%u "
+                        "stride=%u bytes=%llu remaining=%d",
                         buffer, destination.vertex_count, destination.stride,
                         static_cast<unsigned long long>(byte_count), vertex_chunk->elapsed());
                     FlushLog();
                     break;
                 }
                 destination.bytes.resize(static_cast<std::size_t>(byte_count));
-                vertex_chunk->r(destination.bytes.data(), static_cast<int>(destination.bytes.size()));
+                vertex_chunk->r(destination.bytes.data(),
+                    static_cast<int>(destination.bytes.size()));
             }
 
             const u32 index_buffer_count = index_chunk->r_u32();
@@ -2638,12 +2726,16 @@ void R5RenderInterface::level_Load(IReader* level)
                     break;
                 }
                 const u32 count = index_chunk->r_u32();
-                const std::uint64_t byte_count = static_cast<std::uint64_t>(count) * sizeof(std::uint16_t);
-                geometry_valid = count != 0 && byte_count <= static_cast<std::uint64_t>(index_chunk->elapsed());
+                const std::uint64_t byte_count =
+                    static_cast<std::uint64_t>(count) * sizeof(std::uint16_t);
+                geometry_valid =
+                    count != 0 && byte_count <= static_cast<std::uint64_t>(index_chunk->elapsed());
                 if (!geometry_valid)
                 {
-                    Msg("! R5 level load: invalid index payload buffer=%u count=%u bytes=%llu remaining=%d",
-                        buffer, count, static_cast<unsigned long long>(byte_count), index_chunk->elapsed());
+                    Msg("! R5 level load: invalid index payload buffer=%u count=%u "
+                        "bytes=%llu remaining=%d",
+                        buffer, count, static_cast<unsigned long long>(byte_count),
+                        index_chunk->elapsed());
                     FlushLog();
                     break;
                 }
@@ -2674,8 +2766,7 @@ void R5RenderInterface::level_Load(IReader* level)
                     }
                     auto& windows = m_impl->level_slide_windows[item].windows;
                     windows.resize(window_count);
-                    slide_window_chunk->r(
-                        windows.data(), static_cast<int>(window_bytes));
+                    slide_window_chunk->r(windows.data(), static_cast<int>(window_bytes));
                 }
             }
         }
@@ -2735,20 +2826,24 @@ void R5RenderInterface::level_Load(IReader* level)
             source.shared_first_vertex = static_cast<u32>(vertex_cursor);
             for (u32 index = 0; index < source.vertex_count; ++index)
             {
-                const std::byte* vertex = source.bytes.data() +
-                    static_cast<std::size_t>(index) * source.stride;
+                const std::byte* vertex =
+                    source.bytes.data() + static_cast<std::size_t>(index) * source.stride;
                 VertexPositionTexcoord& destination = shared_vertices[vertex_cursor + index];
-                std::memcpy(destination.position, vertex + source.position_offset, 3 * sizeof(float));
+                std::memcpy(destination.position, vertex + source.position_offset,
+                    3 * sizeof(float));
                 if (source.texcoord_type == D3DDECLTYPE_FLOAT2)
                 {
-                    std::memcpy(destination.texcoord, vertex + source.texcoord_offset, 2 * sizeof(float));
+                    std::memcpy(destination.texcoord, vertex + source.texcoord_offset,
+                        2 * sizeof(float));
                 }
                 else
                 {
                     std::int16_t packed[2] = {};
                     std::memcpy(packed, vertex + source.texcoord_offset, sizeof(packed));
-                    destination.texcoord[0] = std::max(-1.f, static_cast<float>(packed[0]) / 32767.f);
-                    destination.texcoord[1] = std::max(-1.f, static_cast<float>(packed[1]) / 32767.f);
+                    destination.texcoord[0] =
+                        std::max(-1.f, static_cast<float>(packed[0]) / 32767.f);
+                    destination.texcoord[1] =
+                        std::max(-1.f, static_cast<float>(packed[1]) / 32767.f);
                 }
             }
             if (source.deferred_static_compatible)
@@ -2756,8 +2851,8 @@ void R5RenderInterface::level_Load(IReader* level)
                 source.deferred_first_vertex = static_cast<u32>(deferred_vertex_cursor);
                 for (u32 index = 0; index < source.vertex_count; ++index)
                 {
-                    const std::byte* vertex = source.bytes.data() +
-                        static_cast<std::size_t>(index) * source.stride;
+                    const std::byte* vertex =
+                        source.bytes.data() + static_cast<std::size_t>(index) * source.stride;
                     VertexDeferredStaticLmh& destination =
                         shared_deferred_vertices[deferred_vertex_cursor + index];
                     std::memcpy(&destination, vertex, 24);
@@ -2778,7 +2873,8 @@ void R5RenderInterface::level_Load(IReader* level)
         for (Impl::LevelIndexBuffer& source : m_impl->level_index_buffers)
         {
             source.shared_first_index = static_cast<u32>(index_cursor);
-            std::copy(source.indices.begin(), source.indices.end(), shared_indices.begin() + index_cursor);
+            std::copy(source.indices.begin(), source.indices.end(),
+                shared_indices.begin() + index_cursor);
             index_cursor += source.indices.size();
         }
     }
@@ -2789,8 +2885,9 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    m_impl->level_sampled_mesh = create_static_mesh(xray::render::r5::make_static_mesh_data(
-        shared_vertices.data(), shared_vertices.size(), shared_indices.data(), shared_indices.size()));
+    m_impl->level_sampled_mesh = create_static_mesh(
+        xray::render::r5::make_static_mesh_data(shared_vertices.data(), shared_vertices.size(),
+            shared_indices.data(), shared_indices.size()));
     if (!valid_handle_value(m_impl->level_sampled_mesh))
     {
         Msg("! R5 level load: shared level geometry upload failed");
@@ -2802,9 +2899,10 @@ void R5RenderInterface::level_Load(IReader* level)
         shared_vertices.size(), shared_indices.size(), m_impl->level_sampled_mesh.slot);
     if (!shared_deferred_vertices.empty())
     {
-        m_impl->level_deferred_static_lmh_mesh = create_static_mesh(
-            xray::render::r5::make_static_mesh_data(shared_deferred_vertices.data(),
-                shared_deferred_vertices.size(), shared_indices.data(), shared_indices.size()));
+        m_impl->level_deferred_static_lmh_mesh =
+            create_static_mesh(xray::render::r5::make_static_mesh_data(
+                shared_deferred_vertices.data(), shared_deferred_vertices.size(),
+                shared_indices.data(), shared_indices.size()));
         if (!valid_handle_value(m_impl->level_deferred_static_lmh_mesh))
         {
             Msg("! R5 level load: deferred-static shared geometry upload failed");
@@ -2815,22 +2913,16 @@ void R5RenderInterface::level_Load(IReader* level)
         Msg("* R5 level load: deferred-static-lmh vertices=%zu mesh_slot=%u",
             shared_deferred_vertices.size(), m_impl->level_deferred_static_lmh_mesh.slot);
     }
-    std::array<VertexPositionColor, DU_SPHERE_NUMVERTEX>
-        light_sphere_vertices = {};
-    for (std::size_t index = 0; index < light_sphere_vertices.size();
-         ++index)
+    std::array<VertexPositionColor, DU_SPHERE_NUMVERTEX> light_sphere_vertices = {};
+    for (std::size_t index = 0; index < light_sphere_vertices.size(); ++index)
     {
-        light_sphere_vertices[index].position[0] =
-            du_sphere_vertices[index].x;
-        light_sphere_vertices[index].position[1] =
-            du_sphere_vertices[index].y;
-        light_sphere_vertices[index].position[2] =
-            du_sphere_vertices[index].z;
+        light_sphere_vertices[index].position[0] = du_sphere_vertices[index].x;
+        light_sphere_vertices[index].position[1] = du_sphere_vertices[index].y;
+        light_sphere_vertices[index].position[2] = du_sphere_vertices[index].z;
     }
-    m_impl->light_sphere_mesh = create_static_mesh(
-        xray::render::r5::make_static_mesh_data(
-            light_sphere_vertices.data(), light_sphere_vertices.size(),
-            du_sphere_faces, DU_SPHERE_NUMFACES * 3));
+    m_impl->light_sphere_mesh = create_static_mesh(xray::render::r5::make_static_mesh_data(
+        light_sphere_vertices.data(), light_sphere_vertices.size(), du_sphere_faces,
+        DU_SPHERE_NUMFACES * 3));
     if (!valid_handle_value(m_impl->light_sphere_mesh))
     {
         Msg("! R5 level load: R4 light sphere upload failed");
@@ -2838,28 +2930,20 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    m_impl->light_sphere_slice = {
-        0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES * 3};
+    m_impl->light_sphere_slice = {0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES * 3};
     Msg("* R5 level load: R4 light sphere vertices=%u faces=%u mesh_slot=%u",
-        static_cast<u32>(DU_SPHERE_NUMVERTEX),
-        static_cast<u32>(DU_SPHERE_NUMFACES),
+        static_cast<u32>(DU_SPHERE_NUMVERTEX), static_cast<u32>(DU_SPHERE_NUMFACES),
         m_impl->light_sphere_mesh.slot);
-    std::array<VertexPositionColor, DU_CONE_NUMVERTEX>
-        light_cone_vertices = {};
-    for (std::size_t index = 0; index < light_cone_vertices.size();
-         ++index)
+    std::array<VertexPositionColor, DU_CONE_NUMVERTEX> light_cone_vertices = {};
+    for (std::size_t index = 0; index < light_cone_vertices.size(); ++index)
     {
-        light_cone_vertices[index].position[0] =
-            du_cone_vertices[index].x;
-        light_cone_vertices[index].position[1] =
-            du_cone_vertices[index].y;
-        light_cone_vertices[index].position[2] =
-            du_cone_vertices[index].z;
+        light_cone_vertices[index].position[0] = du_cone_vertices[index].x;
+        light_cone_vertices[index].position[1] = du_cone_vertices[index].y;
+        light_cone_vertices[index].position[2] = du_cone_vertices[index].z;
     }
-    m_impl->light_cone_mesh = create_static_mesh(
-        xray::render::r5::make_static_mesh_data(
-            light_cone_vertices.data(), light_cone_vertices.size(),
-            du_cone_faces, DU_CONE_NUMFACES * 3));
+    m_impl->light_cone_mesh = create_static_mesh(xray::render::r5::make_static_mesh_data(
+        light_cone_vertices.data(), light_cone_vertices.size(), du_cone_faces,
+        DU_CONE_NUMFACES * 3));
     if (!valid_handle_value(m_impl->light_cone_mesh))
     {
         Msg("! R5 level load: R4 light cone upload failed");
@@ -2867,11 +2951,9 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    m_impl->light_cone_slice = {
-        0, DU_CONE_NUMVERTEX, 0, DU_CONE_NUMFACES * 3};
+    m_impl->light_cone_slice = {0, DU_CONE_NUMVERTEX, 0, DU_CONE_NUMFACES * 3};
     Msg("* R5 level load: R4 light cone vertices=%u faces=%u mesh_slot=%u",
-        static_cast<u32>(DU_CONE_NUMVERTEX),
-        static_cast<u32>(DU_CONE_NUMFACES),
+        static_cast<u32>(DU_CONE_NUMVERTEX), static_cast<u32>(DU_CONE_NUMFACES),
         m_impl->light_cone_mesh.slot);
     FlushLog();
 
@@ -2926,8 +3008,7 @@ void R5RenderInterface::level_Load(IReader* level)
         R5RenderVisual* visual = m_impl->level_visuals[visual_index];
         if (!visual || visual->linked_child_ids_.empty())
             continue;
-        if (visual->getType() != MT_HIERRARHY &&
-            visual->getType() != MT_LOD &&
+        if (visual->getType() != MT_HIERRARHY && visual->getType() != MT_LOD &&
             !is_skeletal_visual_type(visual->getType()))
         {
             visual_valid = false;
@@ -2961,7 +3042,8 @@ void R5RenderInterface::level_Load(IReader* level)
     if (visual_valid)
     {
         std::vector<u8> visit_state(m_impl->level_visuals.size(), 0);
-        std::function<bool(std::size_t, u32)> acyclic = [&](std::size_t visual_index, u32 depth) {
+        std::function<bool(std::size_t, u32)> acyclic = [&](std::size_t visual_index, u32 depth)
+        {
             if (depth > 64 || visit_state[visual_index] == 1)
                 return false;
             if (visit_state[visual_index] == 2)
@@ -3069,7 +3151,8 @@ void R5RenderInterface::level_Load(IReader* level)
                     if (sectors_valid)
                         sector->root = m_impl->level_visuals[root_id];
                 }
-                const u32 portal_id_bytes = sectors_valid ? sector_reader->find_chunk(fsP_Portals) : 0;
+                const u32 portal_id_bytes =
+                    sectors_valid ? sector_reader->find_chunk(fsP_Portals) : 0;
                 sectors_valid = sectors_valid && (portal_id_bytes & 1u) == 0;
                 if (sectors_valid)
                 {
@@ -3125,7 +3208,8 @@ void R5RenderInterface::level_Load(IReader* level)
             }
             m_impl->level_portal_model = std::make_unique<CDB::MODEL>();
             m_impl->level_portal_model->build(collector.getV(), static_cast<int>(collector.getVS()),
-                collector.getT(), static_cast<int>(collector.getTS()));
+                collector.getT(),
+                static_cast<int>(collector.getTS()));
         }
     }
     catch (...)
@@ -3146,8 +3230,7 @@ void R5RenderInterface::level_Load(IReader* level)
         IReader* lights = level->open_chunk(fsL_LIGHT_DYNAMIC);
         if (lights)
         {
-            const u32 element_size =
-                sizeof(u32) + sizeof(R5LevelLightRecord);
+            const u32 element_size = sizeof(u32) + sizeof(R5LevelLightRecord);
             if (lights->length() % element_size == 0)
             {
                 const u32 light_count = lights->length() / element_size;
@@ -3180,15 +3263,14 @@ void R5RenderInterface::level_Load(IReader* level)
             }
             else
             {
-                Msg("! R5 level load: dynamic-light chunk has invalid size=%u",
-                    lights->length());
+                Msg("! R5 level load: dynamic-light chunk has invalid size=%u", lights->length());
             }
             lights->close();
         }
-        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu portals=%zu meshes=%zu static_lights=%zu",
-            m_impl->level_visuals.size(), m_impl->level_roots.size(),
-            m_impl->level_sectors.size(), m_impl->level_portals.size(),
-            m_impl->level_mesh_cache.size(), static_light_count);
+        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu "
+            "portals=%zu meshes=%zu static_lights=%zu",
+            m_impl->level_visuals.size(), m_impl->level_roots.size(), m_impl->level_sectors.size(),
+            m_impl->level_portals.size(), m_impl->level_mesh_cache.size(), static_light_count);
         FlushLog();
         // Every level visual now owns a slice of an uploaded cached mesh. The
         // raw level.geom buffers are only an upload source and otherwise keep
@@ -3203,10 +3285,12 @@ void R5RenderInterface::level_Unload()
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
+    m_impl->skeletal_geometry_scratch.clear();
     m_impl->active_sector = nullptr;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
-    m_impl->static_collected.clear();
+    m_impl->static_collection_marks.clear();
+    m_impl->static_collection_generation = 0;
     m_impl->level_sectors.clear();
     m_impl->level_portals.clear();
     m_impl->level_portal_model.reset();
@@ -3277,7 +3361,8 @@ void R5RenderInterface::level_Unload()
     for (auto& material : m_impl->materials)
     {
         if (material.record && material.texture_index < m_impl->world_textures.size() &&
-            m_impl->world_textures[material.texture_index].source_generation == m_impl->level_generation)
+            m_impl->world_textures[material.texture_index].source_generation ==
+                m_impl->level_generation)
         {
             material.release_requested = true;
         }
@@ -3288,7 +3373,8 @@ void R5RenderInterface::level_Unload()
     R_ASSERT2(collected, "R5 level-local resource collection failed");
 }
 
-HRESULT R5RenderInterface::shader_compile(LPCSTR, DWORD const*, UINT, LPCSTR, LPCSTR, DWORD, void*& result)
+HRESULT R5RenderInterface::shader_compile(LPCSTR, DWORD const*, UINT, LPCSTR, LPCSTR, DWORD,
+    void*& result)
 {
     result = nullptr;
     unsupported("shader_compile");
@@ -3303,13 +3389,15 @@ LPCSTR R5RenderInterface::getShaderPath()
 
 IRender_Sector* R5RenderInterface::getSector(int id)
 {
-    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_sectors.size() ?
-        m_impl->level_sectors[static_cast<std::size_t>(id)].get() : nullptr;
+    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_sectors.size()
+               ? m_impl->level_sectors[static_cast<std::size_t>(id)].get()
+               : nullptr;
 }
 IRenderVisual* R5RenderInterface::getVisual(int id)
 {
-    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_visuals.size() ?
-        m_impl->level_visuals[static_cast<std::size_t>(id)] : nullptr;
+    return id >= 0 && static_cast<std::size_t>(id) < m_impl->level_visuals.size()
+               ? m_impl->level_visuals[static_cast<std::size_t>(id)]
+               : nullptr;
 }
 IRender_Sector* R5RenderInterface::detectSector(const Fvector& position)
 {
@@ -3321,14 +3409,15 @@ IRender_Sector* R5RenderInterface::detectSector(const Fvector& position)
     if (!model || !triangles || model->get_tris_count() <= 0)
         return nullptr;
 
-    const auto detect_in_direction = [&](const Fvector& direction) -> R5LevelSector* {
+    const auto detect_in_direction = [&](const Fvector& direction) -> R5LevelSector*
+    {
         int portal_triangle = -1;
         float portal_range = 500.f;
         if (m_impl->level_portal_model)
         {
             m_impl->sector_collider.ray_options(CDB::OPT_ONLYNEAREST);
-            m_impl->sector_collider.ray_query(
-                m_impl->level_portal_model.get(), position, direction, portal_range);
+            m_impl->sector_collider.ray_query(m_impl->level_portal_model.get(), position, direction,
+                portal_range);
             if (m_impl->sector_collider.r_count() != 0)
             {
                 const CDB::RESULT& result = *m_impl->sector_collider.r_begin();
@@ -3348,30 +3437,31 @@ IRender_Sector* R5RenderInterface::detectSector(const Fvector& position)
             geometry_range = result.range;
         }
 
-        const bool use_portal = portal_triangle >= 0 &&
-            (geometry_triangle < 0 || portal_range <= geometry_range + EPS);
+        const bool use_portal =
+            portal_triangle >= 0 && (geometry_triangle < 0 || portal_range <= geometry_range + EPS);
         if (use_portal)
         {
             const CDB::TRI* portal_triangles = m_impl->level_portal_model->get_tris();
-            if (!portal_triangles || portal_triangle >= m_impl->level_portal_model->get_tris_count())
+            if (!portal_triangles ||
+                portal_triangle >= m_impl->level_portal_model->get_tris_count())
                 return nullptr;
             const u32 portal_id = portal_triangles[portal_triangle].dummy;
             if (portal_id >= m_impl->level_portals.size())
                 return nullptr;
             const R5LevelPortal& portal = m_impl->level_portals[portal_id];
-            const u32 sector_id = portal.plane.classify(position) > 0.f ?
-                portal.sector_front : portal.sector_back;
-            return sector_id < m_impl->level_sectors.size() ?
-                m_impl->level_sectors[sector_id].get() : nullptr;
+            const u32 sector_id =
+                portal.plane.classify(position) > 0.f ? portal.sector_front : portal.sector_back;
+            return sector_id < m_impl->level_sectors.size() ? m_impl->level_sectors[sector_id].get()
+                                                            : nullptr;
         }
         if (geometry_triangle < 0 || geometry_triangle >= model->get_tris_count())
             return nullptr;
         const u32 sector_id = triangles[geometry_triangle].sector;
-        return sector_id < m_impl->level_sectors.size() ?
-            m_impl->level_sectors[sector_id].get() : nullptr;
+        return sector_id < m_impl->level_sectors.size() ? m_impl->level_sectors[sector_id].get()
+                                                        : nullptr;
     };
 
-    for (float direction_y : { -1.f, 1.f })
+    for (float direction_y : {-1.f, 1.f})
     {
         Fvector direction;
         direction.set(0.f, direction_y, 0.f);
@@ -3393,13 +3483,32 @@ void R5RenderInterface::set_Transform(Fmatrix* transform)
         m_impl->model = *transform;
 }
 
-void R5RenderInterface::set_HUD(BOOL value) { m_impl->hud = value; }
-BOOL R5RenderInterface::get_HUD() { return m_impl->hud; }
-void R5RenderInterface::set_CamAttached(BOOL value) { m_impl->camera_attached = value; }
-BOOL R5RenderInterface::get_CamAttached() { return m_impl->camera_attached; }
-void R5RenderInterface::set_Invisible(BOOL value) { m_impl->invisible = value; }
-void R5RenderInterface::flush() {}
-void R5RenderInterface::set_Object(IRenderable*) {}
+void R5RenderInterface::set_HUD(BOOL value)
+{
+    m_impl->hud = value;
+}
+BOOL R5RenderInterface::get_HUD()
+{
+    return m_impl->hud;
+}
+void R5RenderInterface::set_CamAttached(BOOL value)
+{
+    m_impl->camera_attached = value;
+}
+BOOL R5RenderInterface::get_CamAttached()
+{
+    return m_impl->camera_attached;
+}
+void R5RenderInterface::set_Invisible(BOOL value)
+{
+    m_impl->invisible = value;
+}
+void R5RenderInterface::flush()
+{
+}
+void R5RenderInterface::set_Object(IRenderable*)
+{
+}
 void R5RenderInterface::add_Occluder(Fbox2&)
 {
     if (m_impl->world_queue_phase == WorldQueuePhase::Collecting)
@@ -3430,9 +3539,11 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
         m_impl->world_collection_failed = true;
         return;
     }
-    const RenderDomain domain = m_impl->camera_attached ? RenderDomain::CameraAttachedHud :
-        (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
-    const bool collected = collect_visual_tree(*owned_visual, snapshot_matrix(m_impl->model), domain, 0);
+    const RenderDomain domain = m_impl->camera_attached
+                                    ? RenderDomain::CameraAttachedHud
+                                    : (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
+    const bool collected =
+        collect_visual_tree(*owned_visual, snapshot_matrix(m_impl->model), domain, 0);
     m_impl->world_collection_failed = m_impl->world_collection_failed || !collected;
     R_ASSERT2(collected, "R5 world submission admission failed");
 }
@@ -3441,14 +3552,25 @@ void R5RenderInterface::add_Geometry(IRenderVisual* visual)
 {
     add_Visual(visual);
 }
-void R5RenderInterface::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*) {}
-void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float,
-    bool, bool) {}
-void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*, float,
-    bool, float) {}
-void R5RenderInterface::clear_static_wallmarks() {}
-void R5RenderInterface::add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWallMarkArray*, const Fvector&,
-    const Fvector&, float, float, bool) {}
+void R5RenderInterface::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*,
+    Fvector*)
+{
+}
+void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*,
+    Fvector*, float, bool, bool)
+{
+}
+void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*,
+    Fvector*, float, bool, float)
+{
+}
+void R5RenderInterface::clear_static_wallmarks()
+{
+}
+void R5RenderInterface::add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWallMarkArray*,
+    const Fvector&, const Fvector&, float, float, bool)
+{
+}
 
 std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_world_material(
     LPCSTR shader, LPCSTR texture) noexcept
@@ -3532,12 +3654,13 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         m_impl->texture_upload_bytes += parsed.image_description().data_size;
         if (m_impl->texture_upload_count <= 16 || (m_impl->texture_upload_count & 31u) == 0)
         {
-            Msg("* R5 texture uploads: count=%zu payload_mb=%llu cached=%zu generation=%llu latest='%s' %ux%u mips=%u",
+            Msg("* R5 texture uploads: count=%zu payload_mb=%llu cached=%zu "
+                "generation=%llu latest='%s' %ux%u mips=%u",
                 m_impl->texture_upload_count,
                 static_cast<unsigned long long>(m_impl->texture_upload_bytes / (1024 * 1024)),
-                m_impl->world_textures.size(),
-                static_cast<unsigned long long>(source_generation),
-                canonical_texture.c_str(), parsed.info.width, parsed.info.height, parsed.info.mip_levels);
+                m_impl->world_textures.size(), static_cast<unsigned long long>(source_generation),
+                canonical_texture.c_str(), parsed.info.width, parsed.info.height,
+                parsed.info.mip_levels);
             FlushLog();
         }
         texture_handle = m_impl->device.create_sampled_image(parsed.image_description());
@@ -3560,13 +3683,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     {
         string_path lightmap_path;
         bool lightmap_level_local = false;
-        if (!resolve_world_texture_path(canonical_lightmap, lightmap_path,
-                lightmap_level_local))
+        if (!resolve_world_texture_path(canonical_lightmap, lightmap_path, lightmap_level_local))
             canonical_lightmap.clear();
         else
         {
-            lightmap_source_generation =
-                lightmap_level_local ? m_impl->level_generation : 0;
+            lightmap_source_generation = lightmap_level_local ? m_impl->level_generation : 0;
             for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
             {
                 if (m_impl->world_textures[index].canonical_name == canonical_lightmap &&
@@ -3612,8 +3733,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         std::uint64_t source_generation = 0;
         bool owns_handle = false;
     };
-    std::array<PendingTerrainTexture, R4TerrainTextureCount>
-        pending_terrain_textures = {};
+    std::array<PendingTerrainTexture, R4TerrainTextureCount> pending_terrain_textures = {};
     R4TerrainMaterialTextures terrain_textures;
     const auto rollback_terrain_textures = [&]() noexcept
     {
@@ -3621,9 +3741,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         for (const PendingTerrainTexture& pending : pending_terrain_textures)
         {
             if (pending.owns_handle && valid_handle_value(pending.handle))
-                destroyed =
-                    m_impl->device.destroy_sampled_image(pending.handle) &&
-                    destroyed;
+                destroyed = m_impl->device.destroy_sampled_image(pending.handle) && destroyed;
         }
         return destroyed;
     };
@@ -3631,13 +3749,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     {
         bool destroyed = rollback_terrain_textures();
         if (new_lightmap)
-            destroyed =
-                m_impl->device.destroy_sampled_image(lightmap_handle) &&
-                destroyed;
+            destroyed = m_impl->device.destroy_sampled_image(lightmap_handle) && destroyed;
         if (new_texture)
-            destroyed =
-                m_impl->device.destroy_sampled_image(texture_handle) &&
-                destroyed;
+            destroyed = m_impl->device.destroy_sampled_image(texture_handle) && destroyed;
         return destroyed;
     };
     if (recipe == R4MaterialRecipe::Terrain)
@@ -3647,8 +3761,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             rollback_unpublished_textures();
             return {};
         }
-        if (!read_world_texture_detail_scale(
-                canonical_texture, terrain_textures.detail_scale))
+        if (!read_world_texture_detail_scale(canonical_texture, terrain_textures.detail_scale))
         {
             rollback_unpublished_textures();
             return {};
@@ -3663,27 +3776,23 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         for (std::size_t index = 0; index < names.size(); ++index)
         {
             PendingTerrainTexture& pending = pending_terrain_textures[index];
-            if (!canonical_world_name(
-                    names[index].c_str(), pending.canonical_name, true))
+            if (!canonical_world_name(names[index].c_str(), pending.canonical_name, true))
             {
                 rollback_unpublished_textures();
                 return {};
             }
             string_path path;
             bool level_local_texture = false;
-            if (!resolve_world_texture_path(
-                    pending.canonical_name, path, level_local_texture))
+            if (!resolve_world_texture_path(pending.canonical_name, path, level_local_texture))
             {
                 rollback_unpublished_textures();
                 return {};
             }
-            pending.source_generation =
-                level_local_texture ? m_impl->level_generation : 0;
+            pending.source_generation = level_local_texture ? m_impl->level_generation : 0;
             for (const auto& world_texture : m_impl->world_textures)
             {
                 if (world_texture.canonical_name == pending.canonical_name &&
-                    world_texture.source_generation ==
-                        pending.source_generation)
+                    world_texture.source_generation == pending.source_generation)
                 {
                     pending.handle = world_texture.handle;
                     pending.image = world_texture.image;
@@ -3694,11 +3803,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             {
                 for (std::size_t previous = 0; previous < index; ++previous)
                 {
-                    const PendingTerrainTexture& candidate =
-                        pending_terrain_textures[previous];
+                    const PendingTerrainTexture& candidate = pending_terrain_textures[previous];
                     if (candidate.canonical_name == pending.canonical_name &&
-                        candidate.source_generation ==
-                            pending.source_generation)
+                        candidate.source_generation == pending.source_generation)
                     {
                         pending.handle = candidate.handle;
                         pending.image = candidate.image;
@@ -3715,22 +3822,17 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                     return {};
                 }
                 const xray::render::r5::DdsParseResult parsed =
-                    xray::render::r5::parse_dds(
-                        bytes.data(), bytes.size(), true);
-                if (!parsed || parsed.info.array_layers != 1 ||
-                    parsed.info.cube)
+                    xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
+                if (!parsed || parsed.info.array_layers != 1 || parsed.info.cube)
                 {
                     rollback_unpublished_textures();
                     return {};
                 }
                 ++m_impl->texture_upload_count;
-                m_impl->texture_upload_bytes +=
-                    parsed.image_description().data_size;
-                pending.handle = m_impl->device.create_sampled_image(
-                    parsed.image_description());
+                m_impl->texture_upload_bytes += parsed.image_description().data_size;
+                pending.handle = m_impl->device.create_sampled_image(parsed.image_description());
                 if (!valid_handle_value(pending.handle) ||
-                    !m_impl->device.sampled_image_info(
-                        pending.handle, pending.image))
+                    !m_impl->device.sampled_image_info(pending.handle, pending.image))
                 {
                     if (valid_handle_value(pending.handle))
                         m_impl->device.destroy_sampled_image(pending.handle);
@@ -3745,15 +3847,13 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
     try
     {
-        std::size_t additional_textures =
-            (new_texture ? 1u : 0u) + (new_lightmap ? 1u : 0u);
+        std::size_t additional_textures = (new_texture ? 1u : 0u) + (new_lightmap ? 1u : 0u);
         for (const PendingTerrainTexture& pending : pending_terrain_textures)
         {
             if (pending.owns_handle)
                 ++additional_textures;
         }
-        m_impl->world_textures.reserve(
-            m_impl->world_textures.size() + additional_textures);
+        m_impl->world_textures.reserve(m_impl->world_textures.size() + additional_textures);
     }
     catch (...)
     {
@@ -3761,24 +3861,21 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         return {};
     }
 
-    const SampledOpaqueMaterialHandle handle =
-        m_impl->device.create_sampled_opaque_material(
-            texture_handle, lightmap_handle, recipe, terrain_textures);
+    const SampledOpaqueMaterialHandle handle = m_impl->device.create_sampled_opaque_material(
+        texture_handle, lightmap_handle, recipe, terrain_textures);
     if (!valid_handle_value(handle))
     {
         rollback_unpublished_textures();
         return {};
     }
     const WorldPipelineHandle pipeline = m_impl->device.bootstrap_sampled_opaque_pipeline();
-    auto material = publish_sampled_opaque_material(
-        handle, texture_handle, lightmap_handle, pipeline, image);
+    auto material =
+        publish_sampled_opaque_material(handle, texture_handle, lightmap_handle, pipeline, image);
     if (!material)
     {
         const bool material_destroyed = m_impl->device.destroy_sampled_opaque_material(handle);
-        const bool textures_destroyed =
-            material_destroyed && rollback_unpublished_textures();
-        R_ASSERT2(material_destroyed && textures_destroyed,
-            "R5 world material rollback failed");
+        const bool textures_destroyed = material_destroyed && rollback_unpublished_textures();
+        R_ASSERT2(material_destroyed && textures_destroyed, "R5 world material rollback failed");
         return {};
     }
 
@@ -3796,8 +3893,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             if (!valid_handle_value(pending.handle))
                 continue;
             std::size_t index = m_impl->world_textures.size();
-            for (std::size_t candidate = 0;
-                 candidate < m_impl->world_textures.size(); ++candidate)
+            for (std::size_t candidate = 0; candidate < m_impl->world_textures.size(); ++candidate)
             {
                 if (m_impl->world_textures[candidate].handle == pending.handle)
                 {
@@ -3816,8 +3912,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 });
                 pending.owns_handle = false;
             }
-            material_entry->auxiliary_texture_indices[
-                material_entry->auxiliary_texture_count++] = index;
+            material_entry->auxiliary_texture_indices[material_entry->auxiliary_texture_count++] =
+                index;
             ++m_impl->world_textures[index].material_count;
         }
         material_entry->shader_identity = canonical_shader;
@@ -3846,8 +3942,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
 
 void R5RenderInterface::report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept
 {
-    const std::pair<std::string, std::string> identity = {
-        shader ? shader : "", texture ? texture : "" };
+    const std::pair<std::string, std::string> identity = {shader ? shader : "",
+        texture ? texture : ""};
     if (std::find(m_impl->material_fallbacks.begin(), m_impl->material_fallbacks.end(), identity) !=
         m_impl->material_fallbacks.end())
     {
@@ -3861,15 +3957,14 @@ void R5RenderInterface::report_material_fallback_once(LPCSTR shader, LPCSTR text
     {
         return;
     }
-    Msg("! R5 uses identity-color fallback for world material '%s' / '%s'",
-        shader ? shader : "", texture ? texture : "");
+    Msg("! R5 uses identity-color fallback for world material '%s' / '%s'", shader ? shader : "",
+        texture ? texture : "");
 }
 
-bool R5RenderInterface::replace_visual_material(
-    R5RenderVisual& visual, LPCSTR shader, LPCSTR texture) noexcept
+bool R5RenderInterface::replace_visual_material(R5RenderVisual& visual, LPCSTR shader,
+    LPCSTR texture) noexcept
 {
-    if (!visual.belongs_to(*this, m_impl->owner_token) ||
-        !m_impl->owns_visual_address(&visual))
+    if (!visual.belongs_to(*this, m_impl->owner_token) || !m_impl->owns_visual_address(&visual))
     {
         return false;
     }
@@ -3885,10 +3980,11 @@ bool R5RenderInterface::replace_visual_material(
     if (current->material().get() == material.get())
         return true;
 
-    auto replacement = create_sampled_opaque_geometry_record(
-        current->mesh(), std::move(material), current->slice(), current->bounds());
+    auto replacement = create_sampled_opaque_geometry_record(current->mesh(), std::move(material),
+        current->slice(), current->bounds());
     Impl::GeometryEntry* old_entry = m_impl->geometry_entry(current.get());
-    Impl::GeometryEntry* new_entry = replacement ? m_impl->geometry_entry(replacement.get()) : nullptr;
+    Impl::GeometryEntry* new_entry =
+        replacement ? m_impl->geometry_entry(replacement.get()) : nullptr;
     if (!old_entry || !new_entry || old_entry == new_entry || old_entry->visual_count == 0 ||
         new_entry->pending_release)
     {
@@ -3941,10 +4037,9 @@ IRender_Light* R5RenderInterface::light_create()
 
 void R5RenderInterface::light_destroy(IRender_Light* light)
 {
-    const auto found = std::find_if(m_impl->light_adapters.begin(),
-        m_impl->light_adapters.end(), [light](R5Light* candidate) {
-            return static_cast<IRender_Light*>(candidate) == light;
-        });
+    const auto found = std::find_if(m_impl->light_adapters.begin(), m_impl->light_adapters.end(),
+        [light](R5Light* candidate)
+        { return static_cast<IRender_Light*>(candidate) == light; });
     if (found != m_impl->light_adapters.end())
     {
         m_impl->indirect_light_cache.erase(*found);
@@ -3961,15 +4056,16 @@ IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
 {
     if (!name || !*name)
         return nullptr;
-    R5RenderVisual* visual = create_hierarchy_visual(MT_PARTICLE_EFFECT,
-        { { 0.f, 0.f, 0.f }, 0.5f, { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } });
+    R5RenderVisual* visual = create_hierarchy_visual(
+        MT_PARTICLE_EFFECT, {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
     if (!visual)
         return nullptr;
     visual->particle_name_ = name;
     return visual;
 }
 
-R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept
+R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
+    bool level_visual) noexcept
 {
     ogf_header header = {};
     IReader* header_chunk = reader.open_chunk(OGF_HEADER);
@@ -3995,9 +4091,9 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
     if (tree_visual)
     {
         IReader* tree = reader.open_chunk(OGF_TREEDEF2);
-        const std::size_t tree_definition_size =
-            sizeof(Fmatrix) + tree_color_scale.size() * sizeof(float) +
-            tree_color_bias.size() * sizeof(float);
+        const std::size_t tree_definition_size = sizeof(Fmatrix) +
+                                                 tree_color_scale.size() * sizeof(float) +
+                                                 tree_color_bias.size() * sizeof(float);
         if (!tree || tree->elapsed() < static_cast<int>(tree_definition_size))
         {
             if (tree)
@@ -4005,10 +4101,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             return nullptr;
         }
         tree->r(&tree_transform, sizeof(tree_transform));
-        tree->r(tree_color_scale.data(),
-            static_cast<int>(tree_color_scale.size() * sizeof(float)));
-        tree->r(tree_color_bias.data(),
-            static_cast<int>(tree_color_bias.size() * sizeof(float)));
+        tree->r(tree_color_scale.data(), static_cast<int>(tree_color_scale.size() * sizeof(float)));
+        tree->r(tree_color_bias.data(), static_cast<int>(tree_color_bias.size() * sizeof(float)));
         tree->close();
         for (std::size_t index = 0; index < tree_color_scale.size(); ++index)
         {
@@ -4058,7 +4152,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             bool valid_children = linked->elapsed() >= static_cast<int>(sizeof(u32));
             const u32 count = valid_children ? linked->r_u32() : 0;
             valid_children = valid_children && count != 0 &&
-                count <= static_cast<u32>(linked->elapsed() / sizeof(u32));
+                             count <= static_cast<u32>(linked->elapsed() / sizeof(u32));
             try
             {
                 if (valid_children)
@@ -4081,6 +4175,12 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             visual->owns_children_ = false;
             return visual;
         }
+
+        // R5SkeletalVisual retains embedded skeletal child geometry as shared
+        // surface records. Creating a second visual tree for the same chunks
+        // only duplicates ownership; collection already submits these records.
+        if (!visual->source_geometry().empty())
+            return visual;
 
         IReader* children = reader.open_chunk(OGF_CHILDREN);
         if (!children)
@@ -4125,12 +4225,10 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
     if (header.type == MT_LOD)
     {
         IReader* lod = reader.open_chunk(OGF_LODDEF2);
-        constexpr std::size_t lod_definition_size =
-            8 * 4 * sizeof(R5LodVertex);
+        constexpr std::size_t lod_definition_size = 8 * 4 * sizeof(R5LodVertex);
         static_assert(sizeof(R5LodVertex) == 28,
             "R5 must read the exact R4 FLOD::_vertex archive ABI");
-        if (!lod || lod->length() !=
-                static_cast<int>(lod_definition_size))
+        if (!lod || lod->length() != static_cast<int>(lod_definition_size))
         {
             if (lod)
                 lod->close();
@@ -4145,25 +4243,20 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
         bool valid_lod = true;
         for (R5LodFacet& facet : visual->lod_facets_)
         {
-            lod->r(facet.vertices.data(),
-                static_cast<int>(sizeof(facet.vertices)));
+            lod->r(facet.vertices.data(), static_cast<int>(sizeof(facet.vertices)));
             Fvector normal;
             Fvector triangle;
             normal.set(0.f, 0.f, 0.f);
-            triangle.mknormal(facet.vertices[0].position,
-                facet.vertices[1].position,
+            triangle.mknormal(facet.vertices[0].position, facet.vertices[1].position,
                 facet.vertices[2].position);
             normal.add(triangle);
-            triangle.mknormal(facet.vertices[1].position,
-                facet.vertices[2].position,
+            triangle.mknormal(facet.vertices[1].position, facet.vertices[2].position,
                 facet.vertices[3].position);
             normal.add(triangle);
-            triangle.mknormal(facet.vertices[2].position,
-                facet.vertices[3].position,
+            triangle.mknormal(facet.vertices[2].position, facet.vertices[3].position,
                 facet.vertices[0].position);
             normal.add(triangle);
-            triangle.mknormal(facet.vertices[3].position,
-                facet.vertices[0].position,
+            triangle.mknormal(facet.vertices[3].position, facet.vertices[0].position,
                 facet.vertices[1].position);
             normal.add(triangle);
             normal.div(4.f);
@@ -4178,32 +4271,26 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
 
         Fvector radius;
         visual->visibility_.box.getradius(radius);
-        std::array<float, 3> sorted_radius = {
-            radius.x, radius.y, radius.z};
+        std::array<float, 3> sorted_radius = {radius.x, radius.y, radius.z};
         std::sort(sorted_radius.begin(), sorted_radius.end());
         const float sphere_radius = visual->visibility_.sphere.R;
         const float middle_radius = sorted_radius[1];
-        const float ratio = sphere_radius > EPS_S ?
-            std::clamp(middle_radius / sphere_radius, -1.f, 1.f) : 0.f;
-        const float radicand = std::max(0.f,
-            sphere_radius * sphere_radius -
-                middle_radius * middle_radius);
-        const float projected_area = 2.f *
-            (sphere_radius * sphere_radius * std::asin(ratio) +
-                middle_radius * std::sqrt(radicand));
-        const float sphere_area =
-            PI * sphere_radius * sphere_radius;
-        visual->lod_factor_ = sphere_area > EPS_S ?
-            projected_area / sphere_area : 0.f;
-        valid_lod = valid_lod && std::isfinite(visual->lod_factor_) &&
-            visual->lod_factor_ > 0.f;
+        const float ratio =
+            sphere_radius > EPS_S ? std::clamp(middle_radius / sphere_radius, -1.f, 1.f) : 0.f;
+        const float radicand =
+            std::max(0.f, sphere_radius * sphere_radius - middle_radius * middle_radius);
+        const float projected_area = 2.f * (sphere_radius * sphere_radius * std::asin(ratio) +
+                                               middle_radius * std::sqrt(radicand));
+        const float sphere_area = PI * sphere_radius * sphere_radius;
+        visual->lod_factor_ = sphere_area > EPS_S ? projected_area / sphere_area : 0.f;
+        valid_lod = valid_lod && std::isfinite(visual->lod_factor_) && visual->lod_factor_ > 0.f;
 
         std::string lod_textures = texture_identity.c_str();
         lod_textures += ",";
         lod_textures += texture_identity.c_str();
         lod_textures += "_nm";
-        visual->lod_material_ = acquire_world_material(
-            shader_identity.c_str(), lod_textures.c_str());
+        visual->lod_material_ =
+            acquire_world_material(shader_identity.c_str(), lod_textures.c_str());
         valid_lod = valid_lod && static_cast<bool>(visual->lod_material_);
         if (!valid_lod)
         {
@@ -4218,19 +4305,16 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
 
         if (IReader* linked = reader.open_chunk(OGF_CHILDREN_L))
         {
-            bool valid_children =
-                linked->elapsed() >= static_cast<int>(sizeof(u32));
+            bool valid_children = linked->elapsed() >= static_cast<int>(sizeof(u32));
             const u32 count = valid_children ? linked->r_u32() : 0;
             valid_children = valid_children && count != 0 &&
-                count <= static_cast<u32>(
-                    linked->elapsed() / sizeof(u32));
+                             count <= static_cast<u32>(linked->elapsed() / sizeof(u32));
             try
             {
                 if (valid_children)
                 {
                     visual->linked_child_ids_.resize(count);
-                    linked->r(visual->linked_child_ids_.data(),
-                        count * sizeof(u32));
+                    linked->r(visual->linked_child_ids_.data(), count * sizeof(u32));
                 }
             }
             catch (...)
@@ -4262,10 +4346,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             if (!child_reader)
                 break;
             string_path child_name;
-            xr_sprintf(child_name, "%s:%u",
-                name ? name : "<lod>", index + 1);
-            R5RenderVisual* child =
-                load_visual(child_name, *child_reader, false);
+            xr_sprintf(child_name, "%s:%u", name ? name : "<lod>", index + 1);
+            R5RenderVisual* child = load_visual(child_name, *child_reader, false);
             child_reader->close();
             if (!child)
             {
@@ -4390,8 +4472,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
         return hierarchy;
     }
 
-    if (header.type != MT_NORMAL && header.type != MT_PROGRESSIVE &&
-        header.type != MT_TREE_ST && header.type != MT_TREE_PM)
+    if (header.type != MT_NORMAL && header.type != MT_PROGRESSIVE && header.type != MT_TREE_ST &&
+        header.type != MT_TREE_PM)
     {
         return nullptr;
     }
@@ -4411,7 +4493,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
     GeometrySlice deferred_slice = {};
     bool new_mesh = false;
     GeometrySlice slice = {};
-    const auto rollback_new_mesh = [&]() noexcept {
+    const auto rollback_new_mesh = [&]() noexcept
+    {
         if (!new_mesh || !valid_handle_value(mesh))
             return true;
         for (Impl::LevelMeshCacheEntry& cached : m_impl->level_mesh_cache)
@@ -4457,32 +4540,26 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
         }
         if (tree_visual)
         {
-            const auto recipe_entry =
-                m_impl->r4_material_recipes.find(shader_identity.c_str());
-            const bool tree_recipe = recipe_entry !=
-                    m_impl->r4_material_recipes.end() &&
+            const auto recipe_entry = m_impl->r4_material_recipes.find(shader_identity.c_str());
+            const bool tree_recipe =
+                recipe_entry != m_impl->r4_material_recipes.end() &&
                 (recipe_entry->second.recipe == R4MaterialRecipe::TreeWind ||
                     recipe_entry->second.recipe == R4MaterialRecipe::TreeStatic ||
-                    recipe_entry->second.recipe ==
-                        R4MaterialRecipe::TreeWindBlend ||
-                    recipe_entry->second.recipe ==
-                        R4MaterialRecipe::TreeStaticBlend);
-            if (!level_visual || !material || !tree_recipe ||
-                !declaration_tree(source.declaration))
+                    recipe_entry->second.recipe == R4MaterialRecipe::TreeWindBlend ||
+                    recipe_entry->second.recipe == R4MaterialRecipe::TreeStaticBlend);
+            if (!level_visual || !material || !tree_recipe || !declaration_tree(source.declaration))
             {
-                Msg("! R5 tree load rejected: name='%s' level=%u material=%u recipe=%u declaration=%u",
-                    name ? name : "<tree>", level_visual ? 1u : 0u,
-                    material ? 1u : 0u, tree_recipe ? 1u : 0u,
-                    declaration_tree(source.declaration) ? 1u : 0u);
+                Msg("! R5 tree load rejected: name='%s' level=%u material=%u recipe=%u "
+                    "declaration=%u",
+                    name ? name : "<tree>", level_visual ? 1u : 0u, material ? 1u : 0u,
+                    tree_recipe ? 1u : 0u, declaration_tree(source.declaration) ? 1u : 0u);
                 return nullptr;
             }
 
             MeshHandle tree_mesh;
-            for (const Impl::LevelTreeMesh& cached :
-                m_impl->level_tree_meshes)
+            for (const Impl::LevelTreeMesh& cached : m_impl->level_tree_meshes)
             {
-                if (cached.vertex_buffer == vertex_buffer &&
-                    cached.index_buffer == index_buffer)
+                if (cached.vertex_buffer == vertex_buffer && cached.index_buffer == index_buffer)
                 {
                     tree_mesh = cached.mesh;
                     break;
@@ -4506,8 +4583,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                 new_tree_mesh = true;
                 try
                 {
-                    m_impl->level_tree_meshes.push_back(
-                        {vertex_buffer, index_buffer, tree_mesh});
+                    m_impl->level_tree_meshes.push_back({vertex_buffer, index_buffer, tree_mesh});
                 }
                 catch (...)
                 {
@@ -4516,8 +4592,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                 }
             }
 
-            R5RenderVisual* visual =
-                create_tree_visual(header.type, ogf_bounds(header));
+            R5RenderVisual* visual = create_tree_visual(header.type, ogf_bounds(header));
             if (!visual)
             {
                 if (new_tree_mesh)
@@ -4531,10 +4606,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             visual->tree_slice_ = slice;
             visual->tree_material_ = material;
             visual->tree_transform_ = tree_transform;
-            std::copy(tree_color_scale.begin(), tree_color_scale.end(),
-                visual->tree_color_scale_);
-            std::copy(tree_color_bias.begin(), tree_color_bias.end(),
-                visual->tree_color_bias_);
+            std::copy(tree_color_scale.begin(), tree_color_scale.end(), visual->tree_color_scale_);
+            std::copy(tree_color_bias.begin(), tree_color_bias.end(), visual->tree_color_bias_);
             visual->shader_identity_ = shader_identity;
             visual->texture_identity_ = texture_identity;
             visual->default_shader_identity_ = shader_identity;
@@ -4548,22 +4621,18 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                 const u32 swi_id = valid_tree ? swi->r_u32() : 0;
                 if (swi)
                     swi->close();
-                valid_tree = valid_tree &&
-                    swi_id < m_impl->level_slide_windows.size();
+                valid_tree = valid_tree && swi_id < m_impl->level_slide_windows.size();
                 if (valid_tree)
                 {
-                    const auto& windows =
-                        m_impl->level_slide_windows[swi_id].windows;
+                    const auto& windows = m_impl->level_slide_windows[swi_id].windows;
                     try
                     {
                         visual->tree_lods_.reserve(windows.size());
                         for (const FSlideWindow& window : windows)
                         {
-                            const u32 window_index_count =
-                                static_cast<u32>(window.num_tris) * 3u;
+                            const u32 window_index_count = static_cast<u32>(window.num_tris) * 3u;
                             if (window.offset > slice.index_count ||
-                                window_index_count >
-                                    slice.index_count - window.offset ||
+                                window_index_count > slice.index_count - window.offset ||
                                 window.num_verts > slice.vertex_count)
                             {
                                 valid_tree = false;
@@ -4581,20 +4650,16 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                     {
                         valid_tree = false;
                     }
-                    valid_tree = valid_tree &&
-                        !visual->tree_lods_.empty();
+                    valid_tree = valid_tree && !visual->tree_lods_.empty();
                 }
             }
-            valid_tree = valid_tree &&
-                m_impl->device.validate_geometry_slice(tree_mesh, slice);
+            valid_tree = valid_tree && m_impl->device.validate_geometry_slice(tree_mesh, slice);
             if (valid_tree && header.type == MT_TREE_PM)
             {
-                valid_tree = std::all_of(visual->tree_lods_.begin(),
-                    visual->tree_lods_.end(),
-                    [this, tree_mesh](const GeometrySlice& lod_slice) {
-                        return m_impl->device.validate_geometry_slice(
-                            tree_mesh, lod_slice);
-                    });
+                valid_tree = std::all_of(
+                    visual->tree_lods_.begin(), visual->tree_lods_.end(),
+                    [this, tree_mesh](const GeometrySlice& lod_slice)
+                    { return m_impl->device.validate_geometry_slice(tree_mesh, lod_slice); });
             }
             if (!valid_tree || !visual->belongs_to(*this, m_impl->owner_token))
             {
@@ -4620,10 +4685,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             {
                 deferred_mesh = m_impl->level_deferred_static_lmh_mesh;
                 deferred_slice = {
-                    source.deferred_first_vertex + upload_first_vertex,
-                    upload_vertex_count,
-                    indices.shared_first_index + upload_first_index,
-                    upload_index_count };
+                    source.deferred_first_vertex + upload_first_vertex, upload_vertex_count,
+                    indices.shared_first_index + upload_first_index, upload_index_count};
             }
         }
         else
@@ -4631,11 +4694,13 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             for (const Impl::LevelMeshCacheEntry& cached : m_impl->level_mesh_cache)
             {
                 if (cached.vertex_buffer == vertex_buffer && cached.index_buffer == index_buffer &&
-                    cached.first_vertex == slice.first_vertex && cached.vertex_count == slice.vertex_count &&
-                    cached.first_index == slice.first_index && cached.index_count == slice.index_count &&
-                    cached.tree_visual == tree_visual && !cached.sampled &&
-                    cached.fallback_color == level_mesh_fallback_color &&
-                    (!tree_visual || std::memcmp(&cached.tree_transform, &tree_transform, sizeof(Fmatrix)) == 0))
+                    cached.first_vertex == slice.first_vertex &&
+                    cached.vertex_count == slice.vertex_count &&
+                    cached.first_index == slice.first_index &&
+                    cached.index_count == slice.index_count && cached.tree_visual == tree_visual &&
+                    !cached.sampled && cached.fallback_color == level_mesh_fallback_color &&
+                    (!tree_visual ||
+                        std::memcmp(&cached.tree_transform, &tree_transform, sizeof(Fmatrix)) == 0))
                 {
                     mesh = cached.mesh;
                     break;
@@ -4649,7 +4714,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                     for (u32 index = 0; index < upload_vertex_count; ++index)
                     {
                         const u32 source_index = upload_first_vertex + index;
-                        const std::byte* vertex = source.bytes.data() +
+                        const std::byte* vertex =
+                            source.bytes.data() +
                             static_cast<std::size_t>(source_index) * source.stride;
                         Fvector position;
                         std::memcpy(&position, vertex + source.position_offset, 3 * sizeof(float));
@@ -4662,18 +4728,19 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                     return nullptr;
                 }
                 const std::uint16_t* upload_indices = indices.indices.data() + upload_first_index;
-                const StaticMeshData mesh_data =
-                    xray::render::r5::make_static_mesh_data(color_vertices.data(), color_vertices.size(),
-                    upload_indices, upload_index_count);
+                const StaticMeshData mesh_data = xray::render::r5::make_static_mesh_data(
+                    color_vertices.data(), color_vertices.size(), upload_indices,
+                    upload_index_count);
                 mesh = create_static_mesh(mesh_data);
                 if (!valid_handle_value(mesh))
                     return nullptr;
                 new_mesh = true;
                 try
                 {
-                    m_impl->level_mesh_cache.push_back({ vertex_buffer, index_buffer,
-                        slice.first_vertex, slice.vertex_count, slice.first_index, slice.index_count,
-                        tree_transform, tree_visual, false, level_mesh_fallback_color, mesh });
+                    m_impl->level_mesh_cache.push_back(
+                        {vertex_buffer, index_buffer, slice.first_vertex, slice.vertex_count,
+                            slice.first_index, slice.index_count, tree_transform, tree_visual, false,
+                            level_mesh_fallback_color, mesh});
                 }
                 catch (...)
                 {
@@ -4710,7 +4777,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
             return nullptr;
         }
         const u32 index_count = indices->r_u32();
-        if (index_count == 0 || index_count > static_cast<u32>(indices->elapsed() / sizeof(std::uint16_t)))
+        if (index_count == 0 ||
+            index_count > static_cast<u32>(indices->elapsed() / sizeof(std::uint16_t)))
         {
             vertices->close();
             indices->close();
@@ -4734,8 +4802,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
                 if (sampled)
                 {
                     std::memcpy(sampled_vertices[index].position, &position, 3 * sizeof(float));
-                    std::memcpy(sampled_vertices[index].texcoord,
-                        vertex + texcoord_offset, 2 * sizeof(float));
+                    std::memcpy(sampled_vertices[index].texcoord, vertex + texcoord_offset,
+                        2 * sizeof(float));
                 }
                 else
                 {
@@ -4753,12 +4821,14 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
         }
         vertices->close();
         indices->close();
-        slice = { 0, vertex_count, 0, index_count };
-        const StaticMeshData mesh_data = sampled ?
-            xray::render::r5::make_static_mesh_data(sampled_vertices.data(), sampled_vertices.size(),
-                embedded_indices.data(), embedded_indices.size()) :
-            xray::render::r5::make_static_mesh_data(color_vertices.data(), color_vertices.size(),
-                embedded_indices.data(), embedded_indices.size());
+        slice = {0, vertex_count, 0, index_count};
+        const StaticMeshData mesh_data =
+            sampled ? xray::render::r5::make_static_mesh_data(
+                          sampled_vertices.data(), sampled_vertices.size(), embedded_indices.data(),
+                          embedded_indices.size())
+                    : xray::render::r5::make_static_mesh_data(
+                          color_vertices.data(), color_vertices.size(), embedded_indices.data(),
+                          embedded_indices.size());
         mesh = create_static_mesh(mesh_data);
         if (!valid_handle_value(mesh))
             return nullptr;
@@ -4804,10 +4874,10 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader, boo
         }
     }
 
-    auto geometry = sampled ? create_sampled_opaque_geometry_record(
-        mesh, material, slice, ogf_bounds(header)) :
-        create_geometry_record(mesh, m_impl->device.bootstrap_world_pipeline(),
-            slice, ogf_bounds(header));
+    auto geometry =
+        sampled ? create_sampled_opaque_geometry_record(mesh, material, slice, ogf_bounds(header))
+                : create_geometry_record(mesh, m_impl->device.bootstrap_world_pipeline(), slice,
+                      ogf_bounds(header));
     if (!geometry)
     {
         rollback_new_mesh();
@@ -4850,7 +4920,8 @@ IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
             ++m_impl->model_cache_hits;
             if ((m_impl->model_create_requests & 63u) == 0)
             {
-                Msg("* R5 model cache: requests=%zu hits=%zu misses=%zu prototypes=%zu live=%zu",
+                Msg("* R5 model cache: requests=%zu hits=%zu misses=%zu prototypes=%zu "
+                    "live=%zu",
                     m_impl->model_create_requests, m_impl->model_cache_hits,
                     m_impl->model_cache_misses, m_impl->model_prototypes.size(),
                     m_impl->live_visual_count);
@@ -4935,9 +5006,15 @@ void R5RenderInterface::model_Delete(IRenderVisual*& visual, BOOL)
     }
 }
 
-void R5RenderInterface::model_Logging(BOOL) {}
-void R5RenderInterface::models_Prefetch() {}
-void R5RenderInterface::models_PrefetchOne(LPCSTR, bool) {}
+void R5RenderInterface::model_Logging(BOOL)
+{
+}
+void R5RenderInterface::models_Prefetch()
+{
+}
+void R5RenderInterface::models_PrefetchOne(LPCSTR, bool)
+{
+}
 void R5RenderInterface::models_Clear(BOOL)
 {
     std::vector<R5RenderVisual*> prototypes;
@@ -4958,22 +5035,36 @@ bool R5RenderInterface::models_Exists(LPCSTR name)
     if (!canonical_model_name(name, canonical_name))
         return false;
     return std::any_of(m_impl->model_prototypes.begin(), m_impl->model_prototypes.end(),
-        [&canonical_name](const auto& entry) { return entry.first == canonical_name; });
+        [&canonical_name](const auto& entry)
+        { return entry.first == canonical_name; });
 }
-void R5RenderInterface::TakeScreenshot(LPCSTR, Fvector2, DxEncoding) { unsupported("TakeScreenshot"); }
-BOOL R5RenderInterface::occ_visible(vis_data&) { return TRUE; }
-BOOL R5RenderInterface::occ_visible(Fbox&) { return TRUE; }
-BOOL R5RenderInterface::occ_visible(sPoly&) { return TRUE; }
+void R5RenderInterface::TakeScreenshot(LPCSTR, Fvector2, DxEncoding)
+{
+    unsupported("TakeScreenshot");
+}
+BOOL R5RenderInterface::occ_visible(vis_data&)
+{
+    return TRUE;
+}
+BOOL R5RenderInterface::occ_visible(Fbox&)
+{
+    return TRUE;
+}
+BOOL R5RenderInterface::occ_visible(sPoly&)
+{
+    return TRUE;
+}
 
 void R5RenderInterface::Calculate()
 {
     using CalculateClock = std::chrono::steady_clock;
     const auto calculate_begin = CalculateClock::now();
     auto calculate_phase = calculate_begin;
-    const auto finish_phase = [&calculate_phase]() {
+    const auto finish_phase = [&calculate_phase]()
+    {
         const auto now = CalculateClock::now();
-        const double elapsed = std::chrono::duration<double, std::milli>(
-            now - calculate_phase).count();
+        const double elapsed =
+            std::chrono::duration<double, std::milli>(now - calculate_phase).count();
         calculate_phase = now;
         return elapsed;
     };
@@ -4997,8 +5088,11 @@ void R5RenderInterface::Calculate()
     struct CalculateGuard final
     {
         bool& active;
-        ~CalculateGuard() { active = false; }
-    } calculate_guard{ m_impl->calculate_active };
+        ~CalculateGuard()
+        {
+            active = false;
+        }
+    } calculate_guard{m_impl->calculate_active};
 
     if (!m_impl->created || !m_impl->device.recording_active())
     {
@@ -5027,19 +5121,20 @@ void R5RenderInterface::Calculate()
     const CEnvDescriptorMixer* environment =
         environment_state ? environment_state->CurrentEnv : nullptr;
     const float far_plane = environment && std::isfinite(environment->far_plane) &&
-            environment->far_plane > R_VIEWPORT_NEAR ?
-        environment->far_plane : 1000.f;
-    const float aspect = std::isfinite(Device.fASPECT) && Device.fASPECT > 0.f ?
-        Device.fASPECT : (16.f / 9.f);
+                                    environment->far_plane > R_VIEWPORT_NEAR
+                                ? environment->far_plane
+                                : 1000.f;
+    const float aspect =
+        std::isfinite(Device.fASPECT) && Device.fASPECT > 0.f ? Device.fASPECT : (16.f / 9.f);
     m_impl->queued_hud_projection = Device.mProjectHud;
     if (!finite_matrix(m_impl->queued_hud_projection))
     {
         const float hud_fov = std::isfinite(psHUD_FOV) && psHUD_FOV > 0.f ? psHUD_FOV : 0.45f;
-        m_impl->queued_hud_projection.build_projection(
-            deg2rad(hud_fov * 83.f), aspect, R_VIEWPORT_NEAR, far_plane);
+        m_impl->queued_hud_projection.build_projection(deg2rad(hud_fov * 83.f), aspect,
+            R_VIEWPORT_NEAR, far_plane);
     }
-    m_impl->queued_camera_projection.build_projection(
-        deg2rad(83.f), aspect, R_VIEWPORT_NEAR, far_plane);
+    m_impl->queued_camera_projection.build_projection(deg2rad(83.f), aspect, R_VIEWPORT_NEAR,
+        far_plane);
     Matrix4x4 identity = {};
     identity.elements[0] = 1.f;
     identity.elements[5] = 1.f;
@@ -5049,105 +5144,101 @@ void R5RenderInterface::Calculate()
     full_transform.mul(m_impl->projection, m_impl->view);
     CFrustum world_frustum;
     world_frustum.CreateFromMatrix(full_transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-    m_impl->frame_environment = frame_environment(environment_state);
-    if (!xray::render::r5::valid_frame_environment(
-            m_impl->frame_environment))
+    update_frame_environment(environment_state, m_impl->frame_environment);
+    if (!xray::render::r5::valid_frame_environment(m_impl->frame_environment))
     {
-        m_impl->frame_environment = {};
+        update_frame_environment(nullptr, m_impl->frame_environment);
     }
-    for (std::size_t index = 0; index !=
-            m_impl->frame_environment_textures.size(); ++index)
+    for (std::size_t index = 0; index != m_impl->frame_environment_textures.size(); ++index)
     {
         m_impl->frame_environment_textures[index] =
-            m_impl->environment_texture(
-                m_impl->frame_environment
-                    .environment_textures[index]);
+            m_impl->environment_texture(m_impl->frame_environment.environment_textures[index],
+                m_impl->environment_name_scratch[index]);
     }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
-        g_SpatialSpace->q_frustum(m_impl->visible_light_spatials, 0,
-            STYPE_LIGHTSOURCE, world_frustum);
+        g_SpatialSpace->q_frustum(m_impl->visible_light_spatials, 0, STYPE_LIGHTSOURCE,
+            world_frustum);
     }
-    std::vector<xray::render::r5::FrameLight> visible_lights;
-    std::unordered_set<const R5Light*> collected_lights;
-    visible_lights.reserve(
-        m_impl->visible_light_spatials.size() +
-        m_impl->light_adapters.size());
-    const CDB::MODEL* static_model = g_pGameLevel ?
-        g_pGameLevel->ObjectSpace.GetStaticModel() : nullptr;
-    const CDB::TRI* static_triangles = g_pGameLevel ?
-        g_pGameLevel->ObjectSpace.GetStaticTris() : nullptr;
-    const Fvector* static_vertices = g_pGameLevel ?
-        g_pGameLevel->ObjectSpace.GetStaticVerts() : nullptr;
-    const auto append_frame_light = [&](R5Light& light) {
-        const xray::render::r5::FrameLight& source =
-            light.frame_light();
+    auto& visible_lights = m_impl->visible_lights_scratch;
+    auto& collected_lights = m_impl->collected_lights_scratch;
+    visible_lights.clear();
+    collected_lights.clear();
+    const std::size_t visible_light_capacity =
+        m_impl->visible_light_spatials.size() + m_impl->light_adapters.size();
+    if (visible_lights.capacity() < visible_light_capacity)
+        visible_lights.reserve(visible_light_capacity);
+    if (collected_lights.capacity() < visible_light_capacity)
+        collected_lights.reserve(visible_light_capacity);
+    const CDB::MODEL* static_model =
+        g_pGameLevel ? g_pGameLevel->ObjectSpace.GetStaticModel() : nullptr;
+    const CDB::TRI* static_triangles =
+        g_pGameLevel ? g_pGameLevel->ObjectSpace.GetStaticTris() : nullptr;
+    const Fvector* static_vertices =
+        g_pGameLevel ? g_pGameLevel->ObjectSpace.GetStaticVerts() : nullptr;
+    const auto append_frame_light = [&](R5Light& light)
+    {
+        const xray::render::r5::FrameLight& source = light.frame_light();
         visible_lights.push_back(source);
         if (!ps_r2_ls_flags.test(R2FLAG_GI) || source.hud)
             return;
-        R5IndirectLightCache& cache =
-            m_impl->indirect_light_cache[&light];
-        if (cache.source_revision != light.revision() ||
-            cache.static_model != static_model ||
-            cache.photons != ps_r2_GI_photons ||
-            cache.clip != ps_r2_GI_clip ||
+        R5IndirectLightCache& cache = m_impl->indirect_light_cache[&light];
+        if (cache.source_revision != light.revision() || cache.static_model != static_model ||
+            cache.photons != ps_r2_GI_photons || cache.clip != ps_r2_GI_clip ||
             cache.reflection != ps_r2_GI_refl)
         {
-            rebuild_r4_indirect_lights(cache, source,
-                light.revision(), m_impl->indirect_light_collider,
-                static_model, static_triangles, static_vertices);
+            rebuild_r4_indirect_lights(cache, source, light.revision(),
+                m_impl->indirect_light_collider, static_model,
+                static_triangles, static_vertices);
         }
-        visible_lights.insert(visible_lights.end(),
-            cache.lights.begin(), cache.lights.end());
+        visible_lights.insert(visible_lights.end(), cache.lights.begin(), cache.lights.end());
     };
     for (ISpatial* spatial : m_impl->visible_light_spatials)
     {
-        R5Light* light = spatial ?
-            dynamic_cast<R5Light*>(spatial->dcast_Light()) : nullptr;
+        R5Light* light = spatial ? dynamic_cast<R5Light*>(spatial->dcast_Light()) : nullptr;
         if (!light || !light->get_active() ||
-            !collected_lights.insert(light).second)
+            std::find(collected_lights.begin(), collected_lights.end(), light) !=
+                collected_lights.end())
         {
             continue;
         }
+        collected_lights.push_back(light);
         append_frame_light(*light);
     }
     for (R5Light* light : m_impl->light_adapters)
     {
-        if (!light || !light->get_active() ||
-            !light->get_hud_mode() ||
-            !collected_lights.insert(light).second)
+        if (!light || !light->get_active() || !light->get_hud_mode() ||
+            std::find(collected_lights.begin(), collected_lights.end(), light) !=
+                collected_lights.end())
         {
             continue;
         }
+        collected_lights.push_back(light);
         append_frame_light(*light);
     }
-    if (!m_impl->frame_lights.replace(std::move(visible_lights)))
+    if (!m_impl->frame_lights.replace_reusing(visible_lights))
     {
         m_impl->frame_lights.clear();
         fail_world_collection();
         return;
     }
     setup_ms = finish_phase();
-    const float visibility_fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ?
-        Device.fFOV : 83.f;
+    const float visibility_fov =
+        std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 83.f;
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
-        static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
-        _sqr(90.f / visibility_fov) * (EPS_S + r4_default_visibility_lod);
+                                    static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
+                                    _sqr(90.f / visibility_fov) *
+                                    (EPS_S + r4_default_visibility_lod);
     const float portal_ssa_discard = _sqr(r4_default_ssa_discard) / visibility_screen;
     const float portal_ssa_lod_b = _sqr(r4_default_ssa_lod_b / 3.f) / visibility_screen;
-    m_impl->tree_lod_start =
-        _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
-    m_impl->tree_lod_end =
-        _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
+    m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
+    m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     m_impl->previous_tree_wind = m_impl->tree_wind;
     m_impl->previous_tree_wave = m_impl->tree_wave;
-    const float tree_rotation_period =
-        std::max(ps_r__Tree_w_rot, EPS_S);
-    const float tree_rotation =
-        PI_MUL_2 * Device.fTimeGlobal / tree_rotation_period;
-    m_impl->tree_wind.set(
-        _sin(tree_rotation), 0.f, _cos(tree_rotation), 0.f);
+    const float tree_rotation_period = std::max(ps_r__Tree_w_rot, EPS_S);
+    const float tree_rotation = PI_MUL_2 * Device.fTimeGlobal / tree_rotation_period;
+    m_impl->tree_wind.set(_sin(tree_rotation), 0.f, _cos(tree_rotation), 0.f);
     m_impl->tree_wind.normalize();
     float tree_amplitude = ps_r__Tree_w_amp;
 #ifdef TREE_WIND_EFFECT
@@ -5155,8 +5246,8 @@ void R5RenderInterface::Calculate()
         tree_amplitude = environment->m_fTreeAmplitudeIntensity;
 #endif
     m_impl->tree_wind.mul(tree_amplitude);
-    m_impl->tree_wave.set(ps_r__Tree_Wave.x, ps_r__Tree_Wave.y,
-        ps_r__Tree_Wave.z, Device.fTimeGlobal * ps_r__Tree_w_speed);
+    m_impl->tree_wave.set(ps_r__Tree_Wave.x, ps_r__Tree_Wave.y, ps_r__Tree_Wave.z,
+        Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
 
     if (R5LevelSector* detected = static_cast<R5LevelSector*>(detectSector(Device.vCameraPosition)))
@@ -5169,8 +5260,8 @@ void R5RenderInterface::Calculate()
         const float portal_probe_extent = R_VIEWPORT_NEAR + EPS_L;
         portal_probe_radius.set(portal_probe_extent, portal_probe_extent, portal_probe_extent);
         m_impl->sector_collider.box_options(CDB::OPT_FULL_TEST);
-        m_impl->sector_collider.box_query(
-            m_impl->level_portal_model.get(), Device.vCameraPosition, portal_probe_radius);
+        m_impl->sector_collider.box_query(m_impl->level_portal_model.get(), Device.vCameraPosition,
+            portal_probe_radius);
         const CDB::TRI* portal_triangles = m_impl->level_portal_model->get_tris();
         const int result_count = m_impl->sector_collider.r_count();
         CDB::RESULT* results = result_count != 0 ? m_impl->sector_collider.r_begin() : nullptr;
@@ -5185,80 +5276,79 @@ void R5RenderInterface::Calculate()
         }
     }
 
-    struct VisibleSector
-    {
-        R5LevelSector* sector = nullptr;
-        CFrustum frustum;
-    };
-    std::vector<VisibleSector> visible_sectors;
+    auto& visible_sectors = m_impl->visible_sectors_scratch;
+    visible_sectors.clear();
+    if (visible_sectors.capacity() < m_impl->level_sectors.size())
+        visible_sectors.reserve(m_impl->level_sectors.size());
     if (m_impl->active_sector)
     {
-        std::vector<bool> traversed_portals(m_impl->level_portals.size(), false);
+        auto& traversed_portals = m_impl->traversed_portals_scratch;
+        traversed_portals.assign(m_impl->level_portals.size(), false);
         const u32 start_sector = m_impl->active_sector->id;
-        std::function<void(u32, CFrustum, u32)> traverse_sector =
-            [&](u32 sector_id, CFrustum frustum, u32 depth) {
-                if (sector_id >= m_impl->level_sectors.size() ||
-                    depth > m_impl->level_portals.size())
+        const auto traverse_sector =
+            [&](auto&& self, u32 sector_id, CFrustum frustum, u32 depth) -> void
+        {
+            if (sector_id >= m_impl->level_sectors.size() || depth > m_impl->level_portals.size())
+            {
+                return;
+            }
+            R5LevelSector* sector = m_impl->level_sectors[sector_id].get();
+            visible_sectors.push_back({sector, frustum});
+            for (u16 portal_id : sector->portals)
+            {
+                if (portal_id >= m_impl->level_portals.size() || traversed_portals[portal_id])
+                    continue;
+                R5LevelPortal& portal = m_impl->level_portals[portal_id];
+                const float camera_side = portal.plane.classify(Device.vCameraPosition);
+                u32 next_sector = sector_id;
+                if (portal.dual_render)
                 {
-                    return;
+                    next_sector =
+                        portal.sector_front == sector_id ? portal.sector_back : portal.sector_front;
                 }
-                R5LevelSector* sector = m_impl->level_sectors[sector_id].get();
-                visible_sectors.push_back({ sector, frustum });
-                for (u16 portal_id : sector->portals)
+                else
                 {
-                    if (portal_id >= m_impl->level_portals.size() || traversed_portals[portal_id])
-                        continue;
-                    R5LevelPortal& portal = m_impl->level_portals[portal_id];
-                    const float camera_side = portal.plane.classify(Device.vCameraPosition);
-                    u32 next_sector = sector_id;
-                    if (portal.dual_render)
-                    {
-                        next_sector = portal.sector_front == sector_id ?
-                            portal.sector_back : portal.sector_front;
-                    }
-                    else
-                    {
-                        next_sector = camera_side > 0.f ? portal.sector_back : portal.sector_front;
-                    }
-                    if (next_sector == sector_id ||
-                        (!portal.dual_render && next_sector == start_sector) ||
-                        !frustum.testSphere_dirty(portal.sphere.P, portal.sphere.R))
-                    {
-                        continue;
-                    }
-
-                    Fvector direction_to_portal;
-                    direction_to_portal.sub(portal.sphere.P, Device.vCameraPosition);
-                    const float distance_squared = direction_to_portal.square_magnitude();
-                    if (distance_squared > EPS_S)
-                    {
-                        const float inverse_distance = 1.f / _sqrt(distance_squared);
-                        direction_to_portal.mul(inverse_distance);
-                        const float portal_ssa = portal.sphere.R * portal.sphere.R /
-                            distance_squared * _abs(portal.plane.n.dotproduct(direction_to_portal));
-                        if (portal_ssa < portal_ssa_discard || portal_ssa < portal_ssa_lod_b)
-                            continue;
-                    }
-
-                    sPoly source;
-                    sPoly destination;
-                    source.assign(portal.vertices.begin(), portal.vertices.size());
-                    sPoly* clipped = frustum.ClipPoly(source, destination);
-                    if (!clipped)
-                        continue;
-
-                    CFrustum portal_frustum;
-                    portal_frustum.CreateFromPortal(
-                        clipped, portal.plane.n, Device.vCameraPosition, full_transform);
-                    traversed_portals[portal_id] = true;
-                    traverse_sector(next_sector, portal_frustum, depth + 1);
+                    next_sector = camera_side > 0.f ? portal.sector_back : portal.sector_front;
                 }
-            };
-        traverse_sector(start_sector, world_frustum, 0);
+                if (next_sector == sector_id ||
+                    (!portal.dual_render && next_sector == start_sector) ||
+                    !frustum.testSphere_dirty(portal.sphere.P, portal.sphere.R))
+                {
+                    continue;
+                }
+
+                Fvector direction_to_portal;
+                direction_to_portal.sub(portal.sphere.P, Device.vCameraPosition);
+                const float distance_squared = direction_to_portal.square_magnitude();
+                if (distance_squared > EPS_S)
+                {
+                    const float inverse_distance = 1.f / _sqrt(distance_squared);
+                    direction_to_portal.mul(inverse_distance);
+                    const float portal_ssa = portal.sphere.R * portal.sphere.R / distance_squared *
+                                             _abs(portal.plane.n.dotproduct(direction_to_portal));
+                    if (portal_ssa < portal_ssa_discard || portal_ssa < portal_ssa_lod_b)
+                        continue;
+                }
+
+                sPoly source;
+                sPoly destination;
+                source.assign(portal.vertices.begin(), portal.vertices.size());
+                sPoly* clipped = frustum.ClipPoly(source, destination);
+                if (!clipped)
+                    continue;
+
+                CFrustum portal_frustum;
+                portal_frustum.CreateFromPortal(clipped, portal.plane.n, Device.vCameraPosition,
+                    full_transform);
+                traversed_portals[portal_id] = true;
+                self(self, next_sector, portal_frustum, depth + 1);
+            }
+        };
+        traverse_sector(traverse_sector, start_sector, world_frustum, 0);
     }
     portal_ms = finish_phase();
 
-    for (VisibleSector& visible : visible_sectors)
+    for (Impl::VisibleSector& visible : visible_sectors)
     {
         if (!visible.sector || !visible.sector->root)
         {
@@ -5278,19 +5368,22 @@ void R5RenderInterface::Calculate()
     m_impl->static_frustum = nullptr;
     static_submission_count = m_impl->world_queue_size;
     static_ms = finish_phase();
-    std::unordered_set<IRender_Sector*> visible_sector_set;
-    for (const VisibleSector& visible : visible_sectors)
-        visible_sector_set.insert(visible.sector);
+    auto& visible_sector_set = m_impl->visible_sector_set_scratch;
+    visible_sector_set.clear();
+    if (visible_sector_set.capacity() < visible_sectors.size())
+        visible_sector_set.reserve(visible_sectors.size());
+    for (const Impl::VisibleSector& visible : visible_sectors)
+        visible_sector_set.push_back(visible.sector);
 
     if (!m_impl->world_collection_failed && g_SpatialSpace)
     {
-        xr_vector<ISpatial*> spatial_results;
+        auto& spatial_results = m_impl->spatial_results_scratch;
+        spatial_results.clear();
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
         dynamic_candidate_count = spatial_results.size();
         std::sort(spatial_results.begin(), spatial_results.end(),
-            [](const ISpatial* left, const ISpatial* right) {
-                return std::less<const ISpatial*>{}(left, right);
-            });
+            [](const ISpatial* left, const ISpatial* right)
+            { return std::less<const ISpatial*>{}(left, right); });
         ISpatial* previous = nullptr;
         for (ISpatial* spatial : spatial_results)
         {
@@ -5299,7 +5392,8 @@ void R5RenderInterface::Calculate()
             previous = spatial;
             spatial->spatial_updatesector();
             if (!spatial->spatial.sector ||
-                visible_sector_set.find(spatial->spatial.sector) == visible_sector_set.end())
+                std::find(visible_sector_set.begin(), visible_sector_set.end(),
+                    spatial->spatial.sector) == visible_sector_set.end())
             {
                 continue;
             }
@@ -5307,7 +5401,8 @@ void R5RenderInterface::Calculate()
             if (!renderable)
                 continue;
             const bool previous_force_exact_bones = m_impl->dynamic_force_exact_bones;
-            m_impl->dynamic_force_exact_bones = !spatial->canOptimizeCalculateBones() ||
+            m_impl->dynamic_force_exact_bones =
+                !spatial->canOptimizeCalculateBones() ||
                 Device.CalcSSADynamic(spatial->spatial.sphere.P, spatial->spatial.sphere.R) >=
                     r4_default_bone_calculation_ssa;
             renderable->renderable_Render();
@@ -5355,19 +5450,22 @@ void R5RenderInterface::Calculate()
     if (sealed)
     {
         ++m_impl->calculate_profile_count;
-        const double total_ms = std::chrono::duration<double, std::milli>(
-            CalculateClock::now() - calculate_begin).count();
+        const double total_ms =
+            std::chrono::duration<double, std::milli>(CalculateClock::now() - calculate_begin)
+                .count();
         const bool slow = total_ms >= 100.0;
         if (slow)
             ++m_impl->calculate_slow_count;
         if ((slow && m_impl->calculate_slow_count <= 8) ||
             (m_impl->calculate_profile_count % 60u) == 0)
         {
-            Msg("* R5 XRAY_R5_WORLD_PROFILE: frame=%llu total=%.3f ms setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f hud=%.3f seal=%.3f sectors=%zu static_draws=%zu dynamic_candidates=%zu total_draws=%zu%s",
-                static_cast<unsigned long long>(m_impl->calculate_profile_count),
-                total_ms, setup_ms, portal_ms, static_ms, dynamic_ms, hud_ms,
-                seal_ms, visible_sectors.size(), static_submission_count,
-                dynamic_candidate_count, m_impl->world_queue_size,
+            Msg("* R5 XRAY_R5_WORLD_PROFILE: frame=%llu total=%.3f ms "
+                "setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f "
+                "hud=%.3f seal=%.3f sectors=%zu static_draws=%zu "
+                "dynamic_candidates=%zu total_draws=%zu%s",
+                static_cast<unsigned long long>(m_impl->calculate_profile_count), total_ms,
+                setup_ms, portal_ms, static_ms, dynamic_ms, hud_ms, seal_ms, visible_sectors.size(),
+                static_submission_count, dynamic_candidate_count, m_impl->world_queue_size,
                 slow ? " SLOW" : "");
             FlushLog();
         }
@@ -5402,8 +5500,11 @@ void R5RenderInterface::Render()
 
     m_impl->device.request_gameplay_graph(true);
 
-    std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs;
-    gameplay_inputs.reserve(m_impl->world_queue_size);
+    std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
+        m_impl->gameplay_inputs_scratch;
+    gameplay_inputs.clear();
+    if (gameplay_inputs.capacity() < m_impl->world_queue_size)
+        gameplay_inputs.reserve(m_impl->world_queue_size);
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
@@ -5411,15 +5512,41 @@ void R5RenderInterface::Render()
             continue;
         xray::render::r5::R5GameplayDrawInput input;
         MeshHandle geometry;
-        input.material_index = valid_handle_value(submission.material) ?
-            submission.material.slot : xray::render::r5::R5GameplayInvalidIndex;
+        input.material_index = valid_handle_value(submission.material)
+                                   ? submission.material.slot
+                                   : xray::render::r5::R5GameplayInvalidIndex;
         std::copy_n(submission.model.elements, 16, input.world.begin());
         input.previous_world = input.world;
         input.first_index = submission.first_index;
         input.index_count = submission.index_count;
         input.vertex_offset = submission.vertex_offset;
         input.bounding_sphere[3] = -1.f;
-        if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
+        input.flags = static_cast<std::uint32_t>(submission.domain) &
+                      xray::render::r5::R5GameplayDrawDomainMask;
+        if (submission.domain != RenderDomain::World)
+            input.family = xray::render::r5::R5GameplayShaderFamily::Hud;
+        if (m_impl->world_queue_is_dynamic[index])
+        {
+            const Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
+            if (!dynamic.deferred_vertices.empty())
+            {
+                input.dynamic_vertex_layout = xray::render::r5::vertex_deferred_model_layout();
+                input.dynamic_vertex_bytes = std::as_bytes(std::span(dynamic.deferred_vertices));
+                input.family = xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
+            }
+            else if (!dynamic.sampled_vertices.empty())
+            {
+                input.dynamic_vertex_layout = xray::render::r5::vertex_position_texcoord_layout();
+                input.dynamic_vertex_bytes = std::as_bytes(std::span(dynamic.sampled_vertices));
+            }
+            else
+                continue;
+            input.dynamic_indices = dynamic.indices;
+            input.first_index = 0;
+            input.index_count = static_cast<std::uint32_t>(dynamic.indices.size());
+            input.vertex_offset = 0;
+        }
+        else if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
             geometry = submission.deferred_mesh;
             input.first_index = submission.deferred_slice.first_index;
@@ -5428,136 +5555,121 @@ void R5RenderInterface::Render()
         else if (submission.flags == WorldSubmissionFlags::Tree)
         {
             geometry = submission.mesh;
-            const Impl::TreeWorldSubmission& tree =
-                m_impl->world_queue_tree[index];
+            const Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[index];
             input.first_index = tree.slice.first_index;
             input.index_count = tree.slice.index_count;
             input.family = xray::render::r5::R5GameplayShaderFamily::Tree;
-            input.bounding_sphere = {tree.sphere_center.x,
-                tree.sphere_center.y, tree.sphere_center.z,
-                tree.sphere_radius};
-        }
-        else if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
-        {
-            // Dynamic/skinned geometry joins the mega-buffer path after its
-            // canonical CPU vertex conversion is published.
-            continue;
+            input.bounding_sphere = {tree.sphere_center.x, tree.sphere_center.y,
+                tree.sphere_center.z, tree.sphere_radius};
         }
         else
             geometry = submission.mesh;
-        if (submission.flags != WorldSubmissionFlags::Tree &&
-            m_impl->world_queue_geometry[index])
+        if (submission.flags != WorldSubmissionFlags::Tree && m_impl->world_queue_geometry[index])
         {
-            const auto& bounds =
-                m_impl->world_queue_geometry[index]->bounds();
+            const auto& bounds = m_impl->world_queue_geometry[index]->bounds();
             Fvector center;
-            center.set(bounds.sphere_center[0], bounds.sphere_center[1],
-                bounds.sphere_center[2]);
+            center.set(bounds.sphere_center[0], bounds.sphere_center[1], bounds.sphere_center[2]);
             const Fmatrix world = restore_matrix(submission.model);
             world.transform_tiny(center);
-            const float scale = std::max({world.i.magnitude(),
-                world.j.magnitude(), world.k.magnitude()});
-            input.bounding_sphere = {center.x, center.y, center.z,
-                bounds.sphere_radius * scale};
+            const float scale =
+                std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
+            input.bounding_sphere = {center.x, center.y, center.z, bounds.sphere_radius * scale};
         }
-        if (!valid_handle_value(geometry))
+        if (!m_impl->world_queue_is_dynamic[index] && !valid_handle_value(geometry))
             continue;
-        input.geometry_index = geometry.slot;
+        if (!m_impl->world_queue_is_dynamic[index])
+            input.geometry_index = geometry.slot;
         if (input.index_count != 0)
             gameplay_inputs.push_back(input);
     }
-    xray::render::r5::R5GameplaySceneSnapshot gameplay_scene;
+    xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
     std::string gameplay_diagnostics;
-    const bool gameplay_built =
-        xray::render::r5::build_r5_gameplay_scene_snapshot(
-            gameplay_inputs, gameplay_scene, gameplay_diagnostics);
-    const bool gameplay_published = gameplay_built &&
-        [&]() {
-            Matrix4x4 identity = {};
-            identity.elements[0] = 1.f;
-            identity.elements[5] = 1.f;
-            identity.elements[10] = 1.f;
-            identity.elements[15] = 1.f;
-            const Matrix4x4 view_projection = to_vulkan_glsl_mvp(identity,
-                m_impl->queued_view, m_impl->queued_projection);
-            // Render-graph HLSL is compiled with DXC -Zpr. X-Ray transforms
-            // row vectors, while the shader executes matrix * vector, so the
-            // frame matrix must be transposed at the upload boundary.
-            xray::render::r5::store_r5_gameplay_matrix(
-                view_projection.elements,
-                gameplay_scene.frame.view_projection);
-            gameplay_scene.frame.previous_view_projection =
-                gameplay_scene.frame.view_projection;
-            gameplay_scene.frame.camera_position = {Device.vCameraPosition.x,
-                Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f};
-            const float width = static_cast<float>(Device.dwWidth);
-            const float height = static_cast<float>(Device.dwHeight);
-            gameplay_scene.frame.resolution_and_inverse = {width, height,
-                width > 0.f ? 1.f / width : 0.f,
-                height > 0.f ? 1.f / height : 0.f};
-            gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal,
-                Device.fTimeDelta, static_cast<float>(Device.dwFrame), 0.f};
-            constexpr float minimum_ambient = .001f;
-            const float ambient_scale = 2.f *
-                (1.f + g_pGamePersistent->nv_shader_data.lum_factor);
-            for (std::size_t component = 0; component != 3; ++component)
-            {
-                gameplay_scene.frame.environment_ambient[component] =
-                    std::max(m_impl->frame_environment.ambient[component] *
-                            ambient_scale,
-                        minimum_ambient);
-                gameplay_scene.frame.fog_color[component] =
-                    m_impl->frame_environment.fog_color[component];
-                gameplay_scene.frame.environment_hemi[component] =
-                    m_impl->frame_environment.hemi_color[component];
-                gameplay_scene.frame.sun_color[component] =
-                    m_impl->frame_environment.sun_color[component];
-                gameplay_scene.frame.sun_direction[component] =
-                    m_impl->frame_environment.sun_direction[component];
-            }
-            gameplay_scene.frame.environment_ambient[3] = 1.f;
-            gameplay_scene.frame.environment_hemi[3] =
-                m_impl->frame_environment.environment_weight;
-            gameplay_scene.frame.sun_color[3] = 1.f;
-            gameplay_scene.frame.sun_direction[3] = 0.f;
-            gameplay_scene.frame.display_parameters = {
-                ps_r2_tonemap_middlegray,
-                ps_r2_tonemap_low_lum,
-                ps_r2_ls_flags.test(R2FLAG_TONEMAP) ?
-                    ps_r2_tonemap_amount : 0.f,
-                ps_r2_tonemap_adaptation,
-            };
-            gameplay_scene.frame.fog_parameters = {
-                m_impl->frame_environment.fog_near,
-                m_impl->frame_environment.fog_far,
-                m_impl->frame_environment.fog_density,
-                m_impl->frame_environment.far_plane};
-            return m_impl->device.publish_gameplay_scene(
-                std::move(gameplay_scene));
-        }();
+    const bool gameplay_built = xray::render::r5::rebuild_r5_gameplay_scene_snapshot(
+        gameplay_inputs, gameplay_scene, gameplay_diagnostics);
+    const bool gameplay_published = gameplay_built && [&]()
+    {
+        Matrix4x4 identity = {};
+        identity.elements[0] = 1.f;
+        identity.elements[5] = 1.f;
+        identity.elements[10] = 1.f;
+        identity.elements[15] = 1.f;
+        const Matrix4x4 view_projection =
+            to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_projection);
+        // Render-graph HLSL is compiled with DXC -Zpr. X-Ray transforms
+        // row vectors, while the shader executes matrix * vector, so the
+        // frame matrix must be transposed at the upload boundary.
+        xray::render::r5::store_r5_gameplay_matrix(view_projection.elements,
+            gameplay_scene.frame.view_projection);
+        gameplay_scene.frame.previous_view_projection = gameplay_scene.frame.view_projection;
+        const Matrix4x4 hud_view_projection =
+            to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_hud_projection);
+        xray::render::r5::store_r5_gameplay_matrix(hud_view_projection.elements,
+            gameplay_scene.frame.hud_view_projection);
+        const Matrix4x4 camera_hud_view_projection =
+            to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_camera_projection);
+        xray::render::r5::store_r5_gameplay_matrix(camera_hud_view_projection.elements,
+            gameplay_scene.frame.camera_hud_view_projection);
+        gameplay_scene.frame.camera_position = {Device.vCameraPosition.x, Device.vCameraPosition.y,
+            Device.vCameraPosition.z, 1.f};
+        const float width = static_cast<float>(Device.dwWidth);
+        const float height = static_cast<float>(Device.dwHeight);
+        gameplay_scene.frame.resolution_and_inverse = {
+            width, height, width > 0.f ? 1.f / width : 0.f, height > 0.f ? 1.f / height : 0.f};
+        gameplay_scene.frame.time_and_frame = {Device.fTimeGlobal, Device.fTimeDelta,
+            static_cast<float>(Device.dwFrame), 0.f};
+        constexpr float minimum_ambient = .001f;
+        const float ambient_scale = 2.f * (1.f + g_pGamePersistent->nv_shader_data.lum_factor);
+        for (std::size_t component = 0; component != 3; ++component)
+        {
+            gameplay_scene.frame.environment_ambient[component] = std::max(
+                m_impl->frame_environment.ambient[component] * ambient_scale, minimum_ambient);
+            gameplay_scene.frame.fog_color[component] =
+                m_impl->frame_environment.fog_color[component];
+            gameplay_scene.frame.environment_hemi[component] =
+                m_impl->frame_environment.hemi_color[component];
+            gameplay_scene.frame.sun_color[component] =
+                m_impl->frame_environment.sun_color[component];
+            gameplay_scene.frame.sun_direction[component] =
+                m_impl->frame_environment.sun_direction[component];
+        }
+        gameplay_scene.frame.environment_ambient[3] = 1.f;
+        gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
+        gameplay_scene.frame.sun_color[3] = 1.f;
+        gameplay_scene.frame.sun_direction[3] = 0.f;
+        gameplay_scene.frame.display_parameters = {
+            ps_r2_tonemap_middlegray,
+            ps_r2_tonemap_low_lum,
+            ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0.f,
+            ps_r2_tonemap_adaptation,
+        };
+        gameplay_scene.frame.fog_parameters = {
+            m_impl->frame_environment.fog_near, m_impl->frame_environment.fog_far,
+            m_impl->frame_environment.fog_density, m_impl->frame_environment.far_plane};
+        return m_impl->device.publish_gameplay_scene(gameplay_scene);
+    }();
     if (!gameplay_published)
     {
         Msg("! R5 graph gameplay snapshot failed: %s",
-            gameplay_diagnostics.empty() ? "publication rejected" :
-                                           gameplay_diagnostics.c_str());
+            gameplay_diagnostics.empty() ? "publication rejected" : gameplay_diagnostics.c_str());
         const bool frame_aborted = m_impl->device.abort_frame();
         const bool discarded = consume_world_queue();
         R_ASSERT2(frame_aborted, "R5 gameplay snapshot frame abort failed");
         R_ASSERT2(discarded, "R5 gameplay snapshot queue discard failed");
         return;
     }
-    R_ASSERT2(consume_world_queue(),
-        "R5 graph-owned gameplay queue consume failed");
+    R_ASSERT2(consume_world_queue(), "R5 graph-owned gameplay queue consume failed");
     return;
 
-    const auto projection_for = [this](RenderDomain domain) -> const Fmatrix& {
+    const auto projection_for = [this](RenderDomain domain) -> const Fmatrix&
+    {
         if (domain == RenderDomain::Hud)
             return m_impl->queued_hud_projection;
         if (domain == RenderDomain::CameraAttachedHud)
             return m_impl->queued_camera_projection;
         return m_impl->queued_projection;
     };
-    const auto dynamic_draw = [&](std::size_t index, const Matrix4x4& mvp) {
+    const auto dynamic_draw = [&](std::size_t index, const Matrix4x4& mvp)
+    {
         const WorldSubmission& submission = m_impl->world_queue[index];
         const auto& geometry = m_impl->world_queue_dynamic[index];
         if (submission.draw_kind == WorldDrawKind::SampledOpaque)
@@ -5568,9 +5680,8 @@ void R5RenderInterface::Render()
                 submission.material, submission.domain);
         }
         return xray::render::r5::make_dynamic_indexed_draw(
-            geometry.color_vertices.data(), geometry.color_vertices.size(),
-            geometry.indices.data(), geometry.indices.size(), mvp, submission.pipeline,
-            submission.domain);
+            geometry.color_vertices.data(), geometry.color_vertices.size(), geometry.indices.data(),
+            geometry.indices.size(), mvp, submission.pipeline, submission.domain);
     };
 
     bool recorded = true;
@@ -5582,34 +5693,28 @@ void R5RenderInterface::Render()
         if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
             const DeferredStaticLmhDraw draw = {
-                submission.deferred_mesh,
-                submission.material,
-                submission.deferred_slice,
-                deferred_static_transforms(submission.model,
-                    m_impl->queued_view, m_impl->queued_projection) };
-            recorded =
-                m_impl->device.record_deferred_static_lmh_draw(draw);
+                submission.deferred_mesh, submission.material, submission.deferred_slice,
+                deferred_static_transforms(submission.model, m_impl->queued_view,
+                    m_impl->queued_projection)};
+            recorded = m_impl->device.record_deferred_static_lmh_draw(draw);
             if (!recorded)
                 Msg("! R5 deferred-static-lmh recording failed: index=%u indices=%u",
-                    static_cast<u32>(index),
-                    submission.deferred_slice.index_count);
+                    static_cast<u32>(index), submission.deferred_slice.index_count);
             continue;
         }
         if (submission.flags == WorldSubmissionFlags::DeferredDynamic)
         {
-            const Impl::DynamicWorldGeometry& geometry =
-                m_impl->world_queue_dynamic[index];
+            const Impl::DynamicWorldGeometry& geometry = m_impl->world_queue_dynamic[index];
             const DeferredDynamicDraw draw = {
                 geometry.deferred_vertices.data(),
                 geometry.deferred_vertices.size(),
                 geometry.indices.data(),
                 geometry.indices.size(),
                 submission.material,
-                deferred_static_transforms(submission.model,
-                    m_impl->queued_view, m_impl->queued_projection),
+                deferred_static_transforms(submission.model, m_impl->queued_view,
+                    m_impl->queued_projection),
             };
-            recorded =
-                m_impl->device.record_deferred_dynamic_draw(draw);
+            recorded = m_impl->device.record_deferred_dynamic_draw(draw);
             if (!recorded)
                 Msg("! R5 deferred-dynamic recording failed: index=%u indices=%u",
                     static_cast<u32>(index), submission.index_count);
@@ -5617,8 +5722,7 @@ void R5RenderInterface::Render()
         }
         if (submission.flags == WorldSubmissionFlags::Tree)
         {
-            const Impl::TreeWorldSubmission& source =
-                m_impl->world_queue_tree[index];
+            const Impl::TreeWorldSubmission& source = m_impl->world_queue_tree[index];
             Matrix4x4 identity = {};
             identity.elements[0] = 1.f;
             identity.elements[5] = 1.f;
@@ -5628,30 +5732,24 @@ void R5RenderInterface::Render()
                 submission.mesh,
                 submission.material,
                 source.slice,
-                deferred_static_transforms(identity,
-                    m_impl->queued_view, m_impl->queued_projection),
-                tree_static_globals(
-                    m_impl->queued_view, m_impl->queued_projection,
+                deferred_static_transforms(identity, m_impl->queued_view,
+                    m_impl->queued_projection),
+                tree_static_globals(m_impl->queued_view, m_impl->queued_projection,
                     m_impl->frame_environment),
-                tree_constants(source.transform, source.color_scale,
-                    source.color_bias, m_impl->queued_view,
-                    m_impl->tree_wind, m_impl->tree_wave),
+                tree_constants(source.transform, source.color_scale, source.color_bias,
+                    m_impl->queued_view, m_impl->tree_wind, m_impl->tree_wave),
             };
             recorded = m_impl->device.record_tree_draw(draw);
             if (!recorded)
-                Msg("! R5 tree recording failed: index=%u indices=%u",
-                    static_cast<u32>(index), source.slice.index_count);
+                Msg("! R5 tree recording failed: index=%u indices=%u", static_cast<u32>(index),
+                    source.slice.index_count);
         }
     }
-    const R4StaticGlobalsBlock lod_static_globals =
-        tree_static_globals(
-            m_impl->queued_view, m_impl->queued_projection,
-            m_impl->frame_environment);
-    for (std::size_t index = 0;
-         recorded && index < m_impl->world_queue_lods.size(); ++index)
+    const R4StaticGlobalsBlock lod_static_globals = tree_static_globals(
+        m_impl->queued_view, m_impl->queued_projection, m_impl->frame_environment);
+    for (std::size_t index = 0; recorded && index < m_impl->world_queue_lods.size(); ++index)
     {
-        const Impl::LodWorldSubmission& source =
-            m_impl->world_queue_lods[index];
+        const Impl::LodWorldSubmission& source = m_impl->world_queue_lods[index];
         if (!source.material)
         {
             recorded = false;
@@ -5664,136 +5762,105 @@ void R5RenderInterface::Render()
         };
         recorded = m_impl->device.record_lod_draw(draw);
         if (!recorded)
-            Msg("! R5 LOD recording failed: index=%u",
-                static_cast<u32>(index));
+            Msg("! R5 LOD recording failed: index=%u", static_cast<u32>(index));
     }
-    std::unordered_map<std::uint64_t,
-        xray::render::r5::SpotShadowTile> rendered_shadow_tiles;
+    std::unordered_map<std::uint64_t, xray::render::r5::SpotShadowTile> rendered_shadow_tiles;
     std::uint32_t rendered_shadow_pages = 0;
     std::size_t rendered_shadow_casters = 0;
     Fmatrix sun_shadow_view;
     Fmatrix sun_shadow_projection;
-    sun_shadow_view_projection(m_impl->frame_environment,
-        sun_shadow_view, sun_shadow_projection);
+    sun_shadow_view_projection(m_impl->frame_environment, sun_shadow_view, sun_shadow_projection);
     const auto shadow_caster_sphere =
-        [this](std::size_t index, Fvector& center,
-            float& radius) noexcept {
-            if (index >= m_impl->world_queue_size)
-                return false;
-            const WorldSubmission& submission =
-                m_impl->world_queue[index];
-            if (submission.domain != RenderDomain::World)
-            {
-                return false;
-            }
-            if (submission.flags == WorldSubmissionFlags::Tree)
-            {
-                const Impl::TreeWorldSubmission& tree =
-                    m_impl->world_queue_tree[index];
-                center = tree.sphere_center;
-                radius = tree.sphere_radius;
-                return _valid(radius) && radius >= 0.f;
-            }
-            if (submission.flags !=
-                WorldSubmissionFlags::DeferredStaticLmh)
-                return false;
-            const auto& geometry =
-                m_impl->world_queue_geometry[index];
-            if (!geometry)
-                return false;
-            const auto& bounds = geometry->bounds();
-            center.set(bounds.sphere_center[0],
-                bounds.sphere_center[1],
-                bounds.sphere_center[2]);
-            const Fmatrix world =
-                restore_matrix(submission.model);
-            world.transform_tiny(center);
-            const float scale = std::max({
-                world.i.magnitude(),
-                world.j.magnitude(),
-                world.k.magnitude()});
-            radius = bounds.sphere_radius * scale;
+        [this](std::size_t index, Fvector& center, float& radius) noexcept
+    {
+        if (index >= m_impl->world_queue_size)
+            return false;
+        const WorldSubmission& submission = m_impl->world_queue[index];
+        if (submission.domain != RenderDomain::World)
+        {
+            return false;
+        }
+        if (submission.flags == WorldSubmissionFlags::Tree)
+        {
+            const Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[index];
+            center = tree.sphere_center;
+            radius = tree.sphere_radius;
             return _valid(radius) && radius >= 0.f;
-        };
+        }
+        if (submission.flags != WorldSubmissionFlags::DeferredStaticLmh)
+            return false;
+        const auto& geometry = m_impl->world_queue_geometry[index];
+        if (!geometry)
+            return false;
+        const auto& bounds = geometry->bounds();
+        center.set(bounds.sphere_center[0], bounds.sphere_center[1], bounds.sphere_center[2]);
+        const Fmatrix world = restore_matrix(submission.model);
+        world.transform_tiny(center);
+        const float scale =
+            std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
+        radius = bounds.sphere_radius * scale;
+        return _valid(radius) && radius >= 0.f;
+    };
     const auto shadow_overlap_count =
-        [this, &shadow_caster_sphere](
-            const xray::render::r5::FrameLight& light) noexcept {
-            Fmatrix light_view;
-            Fmatrix light_projection;
-            spot_light_view_projection(
-                light, light_view, light_projection);
-            Fmatrix light_transform;
-            light_transform.mul(light_projection, light_view);
-            CFrustum light_frustum;
-            light_frustum.CreateFromMatrix(light_transform,
-                FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
-            std::size_t count = 0;
-            for (std::size_t index = 0;
-                 index < m_impl->world_queue_size; ++index)
+        [this, &shadow_caster_sphere](const xray::render::r5::FrameLight& light) noexcept
+    {
+        Fmatrix light_view;
+        Fmatrix light_projection;
+        spot_light_view_projection(light, light_view, light_projection);
+        Fmatrix light_transform;
+        light_transform.mul(light_projection, light_view);
+        CFrustum light_frustum;
+        light_frustum.CreateFromMatrix(light_transform, FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
+        std::size_t count = 0;
+        for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
+        {
+            Fvector center;
+            float radius = 0.f;
+            if (shadow_caster_sphere(index, center, radius) &&
+                light_frustum.testSphere_dirty(center, radius))
             {
-                Fvector center;
-                float radius = 0.f;
-                if (shadow_caster_sphere(index, center, radius) &&
-                    light_frustum.testSphere_dirty(center, radius))
-                {
-                    ++count;
-                }
+                ++count;
             }
-            return count;
-        };
-    std::vector<xray::render::r5::SpotShadowTileRequest>
-        shadow_requests;
-    std::unordered_map<std::uint64_t,
-        const xray::render::r5::FrameLight*> shadow_candidates;
+        }
+        return count;
+    };
+    std::vector<xray::render::r5::SpotShadowTileRequest> shadow_requests;
+    std::unordered_map<std::uint64_t, const xray::render::r5::FrameLight*> shadow_candidates;
     if (recorded)
     {
-        for (const xray::render::r5::FrameLight& light :
-             m_impl->frame_lights.lights())
+        for (const xray::render::r5::FrameLight& light : m_impl->frame_lights.lights())
         {
-            if (light.identity == 0 ||
-                light.type !=
-                    xray::render::r5::FrameLightType::Spot ||
-                !light.shadow || light.hud ||
-                shadow_overlap_count(light) == 0)
+            if (light.identity == 0 || light.type != xray::render::r5::FrameLightType::Spot ||
+                !light.shadow || light.hud || shadow_overlap_count(light) == 0)
             {
                 continue;
             }
             xray::render::r5::SpotShadowSizeInput size_input;
-            std::copy_n(&Device.vCameraPosition.x, 3,
-                size_input.camera_position);
-            std::copy_n(light.position, 3,
-                size_input.light_position);
-            std::copy_n(light.direction, 3,
-                size_input.light_direction);
+            std::copy_n(&Device.vCameraPosition.x, 3, size_input.camera_position);
+            std::copy_n(light.position, 3, size_input.light_position);
+            std::copy_n(light.direction, 3, size_input.light_direction);
             std::copy_n(light.color, 3, size_input.color);
             size_input.range = light.range;
             size_input.cone = light.cone;
-            const auto cached =
-                m_impl->spot_shadow_cached_sizes.try_emplace(
-                    light.identity,
-                    xray::render::r5::R5SpotShadowInitialSize);
+            const auto cached = m_impl->spot_shadow_cached_sizes.try_emplace(
+                light.identity, xray::render::r5::R5SpotShadowInitialSize);
             const xray::render::r5::SpotShadowSizeSettings settings = {
                 ps_r2_ls_squality,
-                static_cast<std::uint32_t>(
-                    std::max(ps_ssfx_shadows.x, 5.f)),
+                static_cast<std::uint32_t>(std::max(ps_ssfx_shadows.x, 5.f)),
                 static_cast<std::uint32_t>(
                     std::min(ps_ssfx_shadows.y,
-                        static_cast<float>(
-                            xray::render::r5::
-                                R5SpotShadowAtlasExtent))),
+                        static_cast<float>(xray::render::r5::R5SpotShadowAtlasExtent))),
             };
             cached.first->second =
-                xray::render::r5::r4_spot_shadow_size(
-                    size_input, settings, cached.first->second);
-            shadow_requests.push_back(
-                {light.identity, cached.first->second});
+                xray::render::r5::r4_spot_shadow_size(size_input, settings, cached.first->second);
+            shadow_requests.push_back({light.identity, cached.first->second});
             shadow_candidates.emplace(light.identity, &light);
         }
     }
     std::vector<xray::render::r5::SpotShadowTile> shadow_tiles;
     if (recorded && !shadow_requests.empty() &&
-        !xray::render::r5::pack_r4_spot_shadow_tiles(
-            shadow_requests, shadow_tiles, rendered_shadow_pages))
+        !xray::render::r5::pack_r4_spot_shadow_tiles(shadow_requests, shadow_tiles,
+            rendered_shadow_pages))
     {
         recorded = false;
         Msg("! R5 local spot shadow atlas packing failed: lights=%u",
@@ -5806,18 +5873,13 @@ void R5RenderInterface::Render()
     if (recorded)
     {
         Fmatrix sun_transform;
-        sun_transform.mul(
-            sun_shadow_projection, sun_shadow_view);
+        sun_transform.mul(sun_shadow_projection, sun_shadow_view);
         CFrustum sun_frustum;
         sun_frustum.CreateFromMatrix(sun_transform, FRUSTUM_P_ALL);
-        const std::size_t model_first =
-            m_impl->spot_shadow_casters.size();
-        const std::size_t static_first =
-            m_impl->spot_shadow_static_casters.size();
-        const std::size_t tree_first =
-            m_impl->spot_shadow_tree_casters.size();
-        for (std::size_t index = 0;
-             index < m_impl->world_queue_size; ++index)
+        const std::size_t model_first = m_impl->spot_shadow_casters.size();
+        const std::size_t static_first = m_impl->spot_shadow_static_casters.size();
+        const std::size_t tree_first = m_impl->spot_shadow_tree_casters.size();
+        for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
         {
             Fvector center;
             float radius = 0.f;
@@ -5826,24 +5888,21 @@ void R5RenderInterface::Render()
             {
                 continue;
             }
-            const WorldSubmission& submission =
-                m_impl->world_queue[index];
-            if (submission.flags ==
-                WorldSubmissionFlags::DeferredStaticLmh)
+            const WorldSubmission& submission = m_impl->world_queue[index];
+            if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
             {
                 m_impl->spot_shadow_static_casters.push_back({
                     submission.deferred_mesh,
                     submission.material,
                     submission.deferred_slice,
-                    deferred_static_transforms(submission.model,
-                        sun_shadow_view, sun_shadow_projection),
+                    deferred_static_transforms(submission.model, sun_shadow_view,
+                        sun_shadow_projection),
                 });
                 continue;
             }
             if (submission.flags == WorldSubmissionFlags::Tree)
             {
-                const Impl::TreeWorldSubmission& source =
-                    m_impl->world_queue_tree[index];
+                const Impl::TreeWorldSubmission& source = m_impl->world_queue_tree[index];
                 Matrix4x4 identity = {};
                 identity.elements[0] = 1.f;
                 identity.elements[5] = 1.f;
@@ -5853,24 +5912,18 @@ void R5RenderInterface::Render()
                     submission.mesh,
                     submission.material,
                     source.slice,
-                    deferred_static_transforms(identity,
-                        sun_shadow_view, sun_shadow_projection),
-                    tree_constants(source.transform,
-                        source.color_scale, source.color_bias,
-                        sun_shadow_view, m_impl->tree_wind,
-                        m_impl->tree_wave),
+                    deferred_static_transforms(identity, sun_shadow_view, sun_shadow_projection),
+                    tree_constants(source.transform, source.color_scale, source.color_bias,
+                        sun_shadow_view, m_impl->tree_wind, m_impl->tree_wave),
                 });
                 continue;
             }
-            if (submission.flags !=
-                WorldSubmissionFlags::DeferredDynamic)
+            if (submission.flags != WorldSubmissionFlags::DeferredDynamic)
             {
                 continue;
             }
-            const Impl::DynamicWorldGeometry& geometry =
-                m_impl->world_queue_dynamic[index];
-            if (geometry.deferred_vertices.empty() ||
-                geometry.indices.empty())
+            const Impl::DynamicWorldGeometry& geometry = m_impl->world_queue_dynamic[index];
+            if (geometry.deferred_vertices.empty() || geometry.indices.empty())
             {
                 continue;
             }
@@ -5880,67 +5933,55 @@ void R5RenderInterface::Render()
                 geometry.indices.data(),
                 geometry.indices.size(),
                 submission.material,
-                deferred_static_transforms(submission.model,
-                    sun_shadow_view, sun_shadow_projection),
+                deferred_static_transforms(submission.model, sun_shadow_view,
+                    sun_shadow_projection),
             });
         }
-        const std::size_t model_count =
-            m_impl->spot_shadow_casters.size() - model_first;
-        const std::size_t static_count =
-            m_impl->spot_shadow_static_casters.size() - static_first;
-        const std::size_t tree_count =
-            m_impl->spot_shadow_tree_casters.size() - tree_first;
-        if (model_count != 0 || static_count != 0 ||
-            tree_count != 0)
+        const std::size_t model_count = m_impl->spot_shadow_casters.size() - model_first;
+        const std::size_t static_count = m_impl->spot_shadow_static_casters.size() - static_first;
+        const std::size_t tree_count = m_impl->spot_shadow_tree_casters.size() - tree_first;
+        if (model_count != 0 || static_count != 0 || tree_count != 0)
         {
             m_impl->spot_shadow_lights.push_back({
-                0, 0, 0,
+                0,
+                0,
+                0,
                 xray::render::r5::R5SpotShadowAtlasExtent,
-                tree_static_globals(sun_shadow_view,
-                    sun_shadow_projection,
+                tree_static_globals(sun_shadow_view, sun_shadow_projection,
                     m_impl->frame_environment),
-                model_first, model_count,
-                static_first, static_count,
-                tree_first, tree_count,
+                model_first,
+                model_count,
+                static_first,
+                static_count,
+                tree_first,
+                tree_count,
             });
-            rendered_shadow_casters +=
-                model_count + static_count + tree_count;
+            rendered_shadow_casters += model_count + static_count + tree_count;
         }
     }
-    for (const xray::render::r5::SpotShadowTile& tile :
-         shadow_tiles)
+    for (const xray::render::r5::SpotShadowTile& tile : shadow_tiles)
     {
-        const auto candidate =
-            shadow_candidates.find(tile.light_identity);
+        const auto candidate = shadow_candidates.find(tile.light_identity);
         if (candidate == shadow_candidates.end())
         {
             recorded = false;
             break;
         }
-        const xray::render::r5::FrameLight& light =
-            *candidate->second;
+        const xray::render::r5::FrameLight& light = *candidate->second;
         Fmatrix light_view;
         Fmatrix light_projection;
-        spot_light_view_projection(light,
-            light_view, light_projection);
+        spot_light_view_projection(light, light_view, light_projection);
         Fmatrix light_transform;
         light_transform.mul(light_projection, light_view);
         CFrustum light_frustum;
-        light_frustum.CreateFromMatrix(light_transform,
-            FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
-        const std::size_t model_first =
-            m_impl->spot_shadow_casters.size();
-        const std::size_t static_first =
-            m_impl->spot_shadow_static_casters.size();
-        const std::size_t tree_first =
-            m_impl->spot_shadow_tree_casters.size();
-        for (std::size_t index = 0;
-             index < m_impl->world_queue_size; ++index)
+        light_frustum.CreateFromMatrix(light_transform, FRUSTUM_P_ALL & (~FRUSTUM_P_NEAR));
+        const std::size_t model_first = m_impl->spot_shadow_casters.size();
+        const std::size_t static_first = m_impl->spot_shadow_static_casters.size();
+        const std::size_t tree_first = m_impl->spot_shadow_tree_casters.size();
+        for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
         {
-            const WorldSubmission& submission =
-                m_impl->world_queue[index];
-            if (submission.flags ==
-                    WorldSubmissionFlags::DeferredStaticLmh &&
+            const WorldSubmission& submission = m_impl->world_queue[index];
+            if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh &&
                 submission.domain == RenderDomain::World)
             {
                 Fvector center;
@@ -5954,8 +5995,7 @@ void R5RenderInterface::Render()
                     submission.deferred_mesh,
                     submission.material,
                     submission.deferred_slice,
-                    deferred_static_transforms(submission.model,
-                        light_view, light_projection),
+                    deferred_static_transforms(submission.model, light_view, light_projection),
                 });
                 continue;
             }
@@ -5969,8 +6009,7 @@ void R5RenderInterface::Render()
                 {
                     continue;
                 }
-                const Impl::TreeWorldSubmission& source =
-                    m_impl->world_queue_tree[index];
+                const Impl::TreeWorldSubmission& source = m_impl->world_queue_tree[index];
                 Matrix4x4 identity = {};
                 identity.elements[0] = 1.f;
                 identity.elements[5] = 1.f;
@@ -5980,25 +6019,19 @@ void R5RenderInterface::Render()
                     submission.mesh,
                     submission.material,
                     source.slice,
-                    deferred_static_transforms(
-                        identity, light_view, light_projection),
-                    tree_constants(source.transform,
-                        source.color_scale, source.color_bias,
-                        light_view, m_impl->tree_wind,
-                        m_impl->tree_wave),
+                    deferred_static_transforms(identity, light_view, light_projection),
+                    tree_constants(source.transform, source.color_scale, source.color_bias,
+                        light_view, m_impl->tree_wind, m_impl->tree_wave),
                 });
                 continue;
             }
-            if (submission.flags !=
-                    WorldSubmissionFlags::DeferredDynamic ||
+            if (submission.flags != WorldSubmissionFlags::DeferredDynamic ||
                 submission.domain != RenderDomain::World)
             {
                 continue;
             }
-            const Impl::DynamicWorldGeometry& geometry =
-                m_impl->world_queue_dynamic[index];
-            if (geometry.deferred_vertices.empty() ||
-                geometry.indices.empty())
+            const Impl::DynamicWorldGeometry& geometry = m_impl->world_queue_dynamic[index];
+            if (geometry.deferred_vertices.empty() || geometry.indices.empty())
             {
                 continue;
             }
@@ -6008,58 +6041,47 @@ void R5RenderInterface::Render()
                 geometry.indices.data(),
                 geometry.indices.size(),
                 submission.material,
-                deferred_static_transforms(submission.model,
-                    light_view, light_projection),
+                deferred_static_transforms(submission.model, light_view, light_projection),
             });
         }
-        const std::size_t model_count =
-            m_impl->spot_shadow_casters.size() - model_first;
-        const std::size_t static_count =
-            m_impl->spot_shadow_static_casters.size() - static_first;
-        const std::size_t tree_count =
-            m_impl->spot_shadow_tree_casters.size() - tree_first;
-        if (model_count != 0 || static_count != 0 ||
-            tree_count != 0)
+        const std::size_t model_count = m_impl->spot_shadow_casters.size() - model_first;
+        const std::size_t static_count = m_impl->spot_shadow_static_casters.size() - static_first;
+        const std::size_t tree_count = m_impl->spot_shadow_tree_casters.size() - tree_first;
+        if (model_count != 0 || static_count != 0 || tree_count != 0)
         {
-            xray::render::r5::SpotShadowTile adjusted_tile =
-                tile;
+            xray::render::r5::SpotShadowTile adjusted_tile = tile;
             ++adjusted_tile.page;
             m_impl->spot_shadow_lights.push_back({
-                adjusted_tile.page, adjusted_tile.x,
-                adjusted_tile.y, adjusted_tile.size,
-                tree_static_globals(light_view, light_projection,
-                    m_impl->frame_environment),
-                model_first, model_count,
-                static_first, static_count,
-                tree_first, tree_count,
+                adjusted_tile.page,
+                adjusted_tile.x,
+                adjusted_tile.y,
+                adjusted_tile.size,
+                tree_static_globals(light_view, light_projection, m_impl->frame_environment),
+                model_first,
+                model_count,
+                static_first,
+                static_count,
+                tree_first,
+                tree_count,
             });
-            rendered_shadow_tiles.emplace(
-                adjusted_tile.light_identity, adjusted_tile);
-            rendered_shadow_casters +=
-                model_count + static_count + tree_count;
+            rendered_shadow_tiles.emplace(adjusted_tile.light_identity, adjusted_tile);
+            rendered_shadow_casters += model_count + static_count + tree_count;
         }
     }
-    const std::size_t tree_submission_count =
-        static_cast<std::size_t>(std::count_if(
-            m_impl->world_queue.begin(),
-            m_impl->world_queue.begin() +
-                m_impl->world_queue_size,
-            [](const WorldSubmission& submission) {
-                return submission.domain == RenderDomain::World &&
-                    submission.flags ==
-                        WorldSubmissionFlags::Tree;
-            }));
-    static std::size_t reported_tree_caster_count =
-        std::numeric_limits<std::size_t>::max();
-    if (m_impl->spot_shadow_tree_casters.size() !=
-            reported_tree_caster_count)
+    const std::size_t tree_submission_count = static_cast<std::size_t>(std::count_if(
+        m_impl->world_queue.begin(), m_impl->world_queue.begin() + m_impl->world_queue_size,
+        [](const WorldSubmission& submission)
+        {
+            return submission.domain == RenderDomain::World &&
+                   submission.flags == WorldSubmissionFlags::Tree;
+        }));
+    static std::size_t reported_tree_caster_count = std::numeric_limits<std::size_t>::max();
+    if (m_impl->spot_shadow_tree_casters.size() != reported_tree_caster_count)
     {
         Msg("* R5 local shadow tree collection: submissions=%u casters=%u",
             static_cast<u32>(tree_submission_count),
-            static_cast<u32>(
-                m_impl->spot_shadow_tree_casters.size()));
-        reported_tree_caster_count =
-            m_impl->spot_shadow_tree_casters.size();
+            static_cast<u32>(m_impl->spot_shadow_tree_casters.size()));
+        reported_tree_caster_count = m_impl->spot_shadow_tree_casters.size();
     }
     if (recorded && !m_impl->spot_shadow_lights.empty())
     {
@@ -6076,9 +6098,9 @@ void R5RenderInterface::Render()
         };
         recorded = m_impl->device.render_spot_shadow(shadow_pass);
         if (!recorded)
-            Msg("! R5 local spot shadow recording failed: lights=%u pages=%u casters=%u",
-                static_cast<u32>(m_impl->spot_shadow_lights.size()),
-                rendered_shadow_pages + 1,
+            Msg("! R5 local spot shadow recording failed: lights=%u pages=%u "
+                "casters=%u",
+                static_cast<u32>(m_impl->spot_shadow_lights.size()), rendered_shadow_pages + 1,
                 static_cast<u32>(rendered_shadow_casters));
     }
     if (recorded)
@@ -6088,14 +6110,11 @@ void R5RenderInterface::Render()
     std::size_t recorded_emissive_draws = 0;
     std::size_t skipped_lights = 0;
     bool recorded_sun = false;
-    const R4StaticGlobalsBlock light_static_globals =
-        tree_static_globals(
-            m_impl->queued_view, m_impl->queued_projection,
-            m_impl->frame_environment);
-    const float sun_energy =
-        m_impl->frame_environment.sun_color[0] +
-        m_impl->frame_environment.sun_color[1] +
-        m_impl->frame_environment.sun_color[2];
+    const R4StaticGlobalsBlock light_static_globals = tree_static_globals(
+        m_impl->queued_view, m_impl->queued_projection, m_impl->frame_environment);
+    const float sun_energy = m_impl->frame_environment.sun_color[0] +
+                             m_impl->frame_environment.sun_color[1] +
+                             m_impl->frame_environment.sun_color[2];
     if (recorded && sun_energy > EPS_S)
     {
         Fmatrix inverse_view;
@@ -6104,33 +6123,25 @@ void R5RenderInterface::Render()
             sun_transforms(),
             light_static_globals,
             sun_vertex_globals(),
-            sun_light_globals(sun_shadow_view,
-                sun_shadow_projection, inverse_view),
-            sun_dynamic_light(
-                m_impl->frame_environment, m_impl->queued_view),
+            sun_light_globals(sun_shadow_view, sun_shadow_projection, inverse_view),
+            sun_dynamic_light(m_impl->frame_environment, m_impl->queued_view),
         };
         recorded = m_impl->device.record_sun_light(draw);
         recorded_sun = recorded;
     }
     for (RenderDomain domain :
-         {RenderDomain::World, RenderDomain::Hud,
-             RenderDomain::CameraAttachedHud})
+        {RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud})
     {
-        for (std::size_t index = 0;
-             recorded && index < m_impl->world_queue_size; ++index)
+        for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
         {
-            const WorldSubmission& submission =
-                m_impl->world_queue[index];
-            if (submission.flags !=
-                    WorldSubmissionFlags::DeferredDynamic ||
+            const WorldSubmission& submission = m_impl->world_queue[index];
+            if (submission.flags != WorldSubmissionFlags::DeferredDynamic ||
                 submission.domain != domain)
             {
                 continue;
             }
-            const auto& material =
-                m_impl->world_queue_material[index];
-            if (!material ||
-                material->registry_index() >= m_impl->materials.size())
+            const auto& material = m_impl->world_queue_material[index];
+            if (!material || material->registry_index() >= m_impl->materials.size())
             {
                 continue;
             }
@@ -6138,15 +6149,12 @@ void R5RenderInterface::Render()
                 m_impl->materials[material->registry_index()];
             R4EmissiveRecipe emissive_recipe;
             if (material_entry.record.get() != material.get() ||
-                !r4_emissive_recipe(
-                    material_entry.shader_identity, emissive_recipe))
+                !r4_emissive_recipe(material_entry.shader_identity, emissive_recipe))
             {
                 continue;
             }
-            const Impl::DynamicWorldGeometry& source =
-                m_impl->world_queue_dynamic[index];
-            if (source.deferred_vertices.empty() ||
-                source.indices.empty())
+            const Impl::DynamicWorldGeometry& source = m_impl->world_queue_dynamic[index];
+            if (source.deferred_vertices.empty() || source.indices.empty())
             {
                 recorded = false;
                 break;
@@ -6156,28 +6164,24 @@ void R5RenderInterface::Render()
                 source.deferred_vertices.size(),
                 source.indices.data(),
                 source.indices.size(),
-                deferred_static_transforms(submission.model,
-                    m_impl->queued_view, projection_for(domain)),
+                deferred_static_transforms(submission.model, m_impl->queued_view,
+                    projection_for(domain)),
                 {},
                 emissive_recipe,
                 domain,
             };
             if (g_pGamePersistent)
             {
-                draw.pda_params[0] =
-                    g_pGamePersistent->pda_shader_data.pda_display_factor;
-                draw.pda_params[1] =
-                    g_pGamePersistent->pda_shader_data.pda_psy_influence;
-                draw.pda_params[2] =
-                    g_pGamePersistent->pda_shader_data.pda_displaybrightness;
+                draw.pda_params[0] = g_pGamePersistent->pda_shader_data.pda_display_factor;
+                draw.pda_params[1] = g_pGamePersistent->pda_shader_data.pda_psy_influence;
+                draw.pda_params[2] = g_pGamePersistent->pda_shader_data.pda_displaybrightness;
             }
             recorded = m_impl->device.record_emissive(draw);
             if (recorded)
                 ++recorded_emissive_draws;
         }
     }
-    for (const xray::render::r5::FrameLight& light :
-        m_impl->frame_lights.lights())
+    for (const xray::render::r5::FrameLight& light : m_impl->frame_lights.lights())
     {
         xray::render::r5::FrameLight hud_light;
         const xray::render::r5::FrameLight* render_light = &light;
@@ -6200,13 +6204,9 @@ void R5RenderInterface::Render()
             std::copy_n(&direction.x, 3, hud_light.direction);
             render_light = &hud_light;
         }
-        const bool point =
-            render_light->type == xray::render::r5::FrameLightType::Point;
-        const bool reflected =
-            render_light->type ==
-            xray::render::r5::FrameLightType::Reflected;
-        const bool spot =
-            render_light->type == xray::render::r5::FrameLightType::Spot;
+        const bool point = render_light->type == xray::render::r5::FrameLightType::Point;
+        const bool reflected = render_light->type == xray::render::r5::FrameLightType::Reflected;
+        const bool spot = render_light->type == xray::render::r5::FrameLightType::Spot;
         if (!point && !reflected && !spot)
         {
             ++skipped_lights;
@@ -6214,8 +6214,7 @@ void R5RenderInterface::Render()
         }
         if (spot)
         {
-            if (!recorded ||
-                !valid_handle_value(m_impl->light_cone_mesh))
+            if (!recorded || !valid_handle_value(m_impl->light_cone_mesh))
             {
                 recorded = false;
                 break;
@@ -6224,32 +6223,27 @@ void R5RenderInterface::Render()
             const Matrix4x4 model_snapshot = snapshot_matrix(model);
             Fmatrix inverse_view;
             inverse_view.invert(m_impl->queued_view);
-            const auto shadow_tile =
-                rendered_shadow_tiles.find(light.identity);
+            const auto shadow_tile = rendered_shadow_tiles.find(light.identity);
             const xray::render::r5::SpotShadowTile* tile =
-                shadow_tile != rendered_shadow_tiles.end() ?
-                &shadow_tile->second : nullptr;
+                shadow_tile != rendered_shadow_tiles.end() ? &shadow_tile->second : nullptr;
             const SpotLightDraw draw = {
                 m_impl->light_cone_mesh,
                 m_impl->light_cone_slice,
-                deferred_static_transforms(model_snapshot,
-                    m_impl->queued_view, m_impl->queued_projection),
+                deferred_static_transforms(model_snapshot, m_impl->queued_view,
+                    m_impl->queued_projection),
                 light_static_globals,
-                light_volume_globals(model_snapshot,
-                    m_impl->queued_view, m_impl->queued_projection),
-                spot_light_globals(
-                    *render_light, inverse_view, tile),
+                light_volume_globals(model_snapshot, m_impl->queued_view,
+                    m_impl->queued_projection),
+                spot_light_globals(*render_light, inverse_view, tile),
                 dynamic_light(*render_light, m_impl->queued_view),
-                tile ? tile->page :
-                    std::numeric_limits<std::uint32_t>::max(),
+                tile ? tile->page : std::numeric_limits<std::uint32_t>::max(),
             };
             recorded = m_impl->device.record_spot_light(draw);
             if (recorded)
                 ++recorded_spot_lights;
             continue;
         }
-        if (!recorded ||
-            !valid_handle_value(m_impl->light_sphere_mesh))
+        if (!recorded || !valid_handle_value(m_impl->light_sphere_mesh))
         {
             recorded = false;
             break;
@@ -6259,11 +6253,10 @@ void R5RenderInterface::Render()
         const PointLightDraw draw = {
             m_impl->light_sphere_mesh,
             m_impl->light_sphere_slice,
-            deferred_static_transforms(model_snapshot,
-                m_impl->queued_view, m_impl->queued_projection),
+            deferred_static_transforms(model_snapshot, m_impl->queued_view,
+                m_impl->queued_projection),
             light_static_globals,
-            light_volume_globals(model_snapshot,
-                m_impl->queued_view, m_impl->queued_projection),
+            light_volume_globals(model_snapshot, m_impl->queued_view, m_impl->queued_projection),
             dynamic_light(*render_light, m_impl->queued_view),
             reflected,
         };
@@ -6276,14 +6269,10 @@ void R5RenderInterface::Render()
         Msg("* R5 FP16 lighting accumulation: sun=%u point=%zu spot=%zu "
             "emissive=%zu skipped=%zu shadowed_spot=%zu "
             "shadow_pages=%u shadow_casters=%zu unsupported_shadowed=%zu",
-            recorded_sun ? 1u : 0u,
-            recorded_point_lights, recorded_spot_lights,
-            recorded_emissive_draws, skipped_lights,
-            rendered_shadow_tiles.size(),
-            rendered_shadow_pages,
-            rendered_shadow_casters,
-            m_impl->frame_lights.shadowed_count() -
-                rendered_shadow_tiles.size());
+            recorded_sun ? 1u : 0u, recorded_point_lights, recorded_spot_lights,
+            recorded_emissive_draws, skipped_lights, rendered_shadow_tiles.size(),
+            rendered_shadow_pages, rendered_shadow_casters,
+            m_impl->frame_lights.shadowed_count() - rendered_shadow_tiles.size());
         FlushLog();
         m_impl->light_accumulation_reported = true;
     }
@@ -6301,14 +6290,14 @@ void R5RenderInterface::Render()
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_adaptation,
             ps_r2_tonemap_low_lum,
-            ps_r2_ls_flags.test(R2FLAG_TONEMAP) ?
-                ps_r2_tonemap_amount : 0.f,
+            ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0.f,
         };
         recorded = m_impl->device.begin_forward_subpass(&combine);
     }
     if (!recorded)
         Msg("! R5 world queue forward-subpass transition failed");
-    for (RenderDomain domain : { RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud })
+    for (RenderDomain domain :
+        {RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud})
     {
         for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
         {
@@ -6317,33 +6306,38 @@ void R5RenderInterface::Render()
                 continue;
             if (submission.domain != domain)
                 continue;
-            const Matrix4x4 mvp = to_vulkan_glsl_mvp(
-                submission.model, m_impl->queued_view, projection_for(domain));
+            const Matrix4x4 mvp =
+                to_vulkan_glsl_mvp(submission.model, m_impl->queued_view, projection_for(domain));
             if (m_impl->world_queue_is_dynamic[index])
             {
                 const DynamicIndexedDraw draw = dynamic_draw(index, mvp);
                 const auto packet_validation = validate_dynamic_indexed_draw(draw);
                 recorded = m_impl->device.validate_dynamic_indexed_draw(draw);
                 if (!recorded)
-                    Msg("! R5 world queue validation failed: index=%u domain=%u dynamic=1 "
+                    Msg("! R5 world queue validation failed: index=%u domain=%u "
+                        "dynamic=1 "
                         "indices=%u packet=%u",
                         static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
                         static_cast<u32>(packet_validation));
             }
             else
             {
-                const IndexedDraw draw = { submission.mesh, mvp, submission.first_index,
-                    submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
-                    submission.topology, submission.material, submission.domain };
+                const IndexedDraw draw = {submission.mesh, mvp,
+                    submission.first_index, submission.index_count,
+                    submission.vertex_offset, submission.pipeline,
+                    submission.draw_kind, submission.topology,
+                    submission.material, submission.domain};
                 recorded = m_impl->device.validate_indexed_draw(draw);
                 if (!recorded)
-                    Msg("! R5 world queue validation failed: index=%u domain=%u dynamic=0 indices=%u kind=%u",
+                    Msg("! R5 world queue validation failed: index=%u domain=%u "
+                        "dynamic=0 indices=%u kind=%u",
                         static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
                         static_cast<u32>(submission.draw_kind));
             }
         }
     }
-    for (RenderDomain domain : { RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud })
+    for (RenderDomain domain :
+        {RenderDomain::World, RenderDomain::Hud, RenderDomain::CameraAttachedHud})
     {
         for (std::size_t index = 0; recorded && index < m_impl->world_queue_size; ++index)
         {
@@ -6352,23 +6346,27 @@ void R5RenderInterface::Render()
                 continue;
             if (submission.domain != domain)
                 continue;
-            const Matrix4x4 mvp = to_vulkan_glsl_mvp(
-                submission.model, m_impl->queued_view, projection_for(domain));
+            const Matrix4x4 mvp =
+                to_vulkan_glsl_mvp(submission.model, m_impl->queued_view, projection_for(domain));
             if (m_impl->world_queue_is_dynamic[index])
             {
                 recorded = m_impl->device.record_dynamic_indexed_draw(dynamic_draw(index, mvp));
                 if (!recorded)
-                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=1 indices=%u",
+                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=1 "
+                        "indices=%u",
                         static_cast<u32>(index), static_cast<u32>(domain), submission.index_count);
             }
             else
             {
-                const IndexedDraw draw = { submission.mesh, mvp, submission.first_index,
-                    submission.index_count, submission.vertex_offset, submission.pipeline, submission.draw_kind,
-                    submission.topology, submission.material, submission.domain };
+                const IndexedDraw draw = {submission.mesh, mvp,
+                    submission.first_index, submission.index_count,
+                    submission.vertex_offset, submission.pipeline,
+                    submission.draw_kind, submission.topology,
+                    submission.material, submission.domain};
                 recorded = m_impl->device.record_indexed_draw(draw);
                 if (!recorded)
-                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=0 indices=%u kind=%u",
+                    Msg("! R5 world queue recording failed: index=%u domain=%u dynamic=0 "
+                        "indices=%u kind=%u",
                         static_cast<u32>(index), static_cast<u32>(domain), submission.index_count,
                         static_cast<u32>(submission.draw_kind));
             }
@@ -6391,16 +6389,43 @@ void R5RenderInterface::Render()
     R_ASSERT2(consume_world_queue(), "R5 world queue consume failed");
 }
 
-void R5RenderInterface::Screenshot(ScreenshotMode mode, LPCSTR name) { ScreenshotImpl(mode, name, nullptr); }
-void R5RenderInterface::Screenshot(ScreenshotMode mode, CMemoryWriter& writer) { ScreenshotImpl(mode, nullptr, &writer); }
-void R5RenderInterface::ScreenshotAsyncBegin() { unsupported("ScreenshotAsyncBegin"); }
-void R5RenderInterface::ScreenshotAsyncEnd(CMemoryWriter&) { unsupported("ScreenshotAsyncEnd"); }
-void R5RenderInterface::rmNear() {}
-void R5RenderInterface::rmFar() {}
-void R5RenderInterface::rmNormal() {}
-u32 R5RenderInterface::memory_usage() { return 0; }
-u32 R5RenderInterface::active_phase() { return 0; }
-void R5RenderInterface::RenderToTarget(RRT) { unsupported("RenderToTarget"); }
+void R5RenderInterface::Screenshot(ScreenshotMode mode, LPCSTR name)
+{
+    ScreenshotImpl(mode, name, nullptr);
+}
+void R5RenderInterface::Screenshot(ScreenshotMode mode, CMemoryWriter& writer)
+{
+    ScreenshotImpl(mode, nullptr, &writer);
+}
+void R5RenderInterface::ScreenshotAsyncBegin()
+{
+    unsupported("ScreenshotAsyncBegin");
+}
+void R5RenderInterface::ScreenshotAsyncEnd(CMemoryWriter&)
+{
+    unsupported("ScreenshotAsyncEnd");
+}
+void R5RenderInterface::rmNear()
+{
+}
+void R5RenderInterface::rmFar()
+{
+}
+void R5RenderInterface::rmNormal()
+{
+}
+u32 R5RenderInterface::memory_usage()
+{
+    return 0;
+}
+u32 R5RenderInterface::active_phase()
+{
+    return 0;
+}
+void R5RenderInterface::RenderToTarget(RRT)
+{
+    unsupported("RenderToTarget");
+}
 void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR, CMemoryWriter* writer)
 {
     if (mode != SM_NORMAL || writer)
@@ -6443,9 +6468,8 @@ bool R5RenderInterface::drain_released_resources() noexcept
 bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     std::size_t dds_size) noexcept
 {
-    if (!m_impl || m_impl->sampled_bootstrap_installed ||
-        !m_impl->controlled_renderables[0] || !m_impl->controlled_renderables[0]->valid() ||
-        !m_impl->controlled_renderables[0]->visual())
+    if (!m_impl || m_impl->sampled_bootstrap_installed || !m_impl->controlled_renderables[0] ||
+        !m_impl->controlled_renderables[0]->valid() || !m_impl->controlled_renderables[0]->visual())
     {
         return false;
     }
@@ -6462,9 +6486,10 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     xray::render::r5::SampledImageInfo uploaded_info;
     if (!m_impl->device.sampled_image_info(texture, uploaded_info) ||
         uploaded_info.format != parsed.info.format || uploaded_info.width != parsed.info.width ||
-        uploaded_info.height != parsed.info.height || uploaded_info.mip_levels != parsed.info.mip_levels ||
-        uploaded_info.array_layers != parsed.info.array_layers || uploaded_info.cube != parsed.info.cube ||
-        uploaded_info.srgb != parsed.info.srgb)
+        uploaded_info.height != parsed.info.height ||
+        uploaded_info.mip_levels != parsed.info.mip_levels ||
+        uploaded_info.array_layers != parsed.info.array_layers ||
+        uploaded_info.cube != parsed.info.cube || uploaded_info.srgb != parsed.info.srgb)
     {
         const bool destroyed = m_impl->device.destroy_sampled_image(texture);
         R_ASSERT2(destroyed, "R5 sampled bootstrap texture rollback failed");
@@ -6472,8 +6497,7 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     xray::render::r5::SampledOpaqueMaterialHandle backend_material =
-        m_impl->device.create_sampled_opaque_material(
-            texture, {}, R4MaterialRecipe::Opaque, {});
+        m_impl->device.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::Opaque, {});
     if (!valid_handle_value(backend_material))
     {
         const bool destroyed = m_impl->device.destroy_sampled_image(texture);
@@ -6482,20 +6506,22 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     const WorldPipelineHandle pipeline = m_impl->device.bootstrap_sampled_opaque_pipeline();
-    auto material = publish_sampled_opaque_material(
-        backend_material, texture, {}, pipeline, uploaded_info);
+    auto material =
+        publish_sampled_opaque_material(backend_material, texture, {}, pipeline, uploaded_info);
     if (!material)
     {
-        const bool material_destroyed = m_impl->device.destroy_sampled_opaque_material(backend_material);
-        const bool texture_destroyed = material_destroyed && m_impl->device.destroy_sampled_image(texture);
+        const bool material_destroyed =
+            m_impl->device.destroy_sampled_opaque_material(backend_material);
+        const bool texture_destroyed =
+            material_destroyed && m_impl->device.destroy_sampled_image(texture);
         R_ASSERT2(material_destroyed && texture_destroyed,
             "R5 sampled bootstrap material publication rollback failed");
         return false;
     }
 
     const StaticMeshData mesh_data = xray::render::r5::make_static_mesh_data(
-        sampled_quad_vertices.data(), sampled_quad_vertices.size(),
-        sampled_quad_indices.data(), sampled_quad_indices.size());
+        sampled_quad_vertices.data(), sampled_quad_vertices.size(), sampled_quad_indices.data(),
+        sampled_quad_indices.size());
     MeshHandle mesh = create_static_mesh(mesh_data);
     std::shared_ptr<const GeometryRecord> geometry;
     R5RenderVisual* visual = nullptr;
@@ -6526,8 +6552,8 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
         R_ASSERT2(clean, "R5 sampled bootstrap mesh rollback failed");
         return false;
     }
-    geometry = create_sampled_opaque_geometry_record(mesh, material,
-        sampled_quad_slice, sampled_quad_bounds);
+    geometry = create_sampled_opaque_geometry_record(mesh, material, sampled_quad_slice,
+        sampled_quad_bounds);
     if (!geometry)
     {
         const bool clean = rollback();
@@ -6542,8 +6568,9 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
         return false;
     }
 
-    // Publication is the final fallible operation. All owned resources are complete
-    // and privately retained until the existing producer accepts this visual.
+    // Publication is the final fallible operation. All owned resources are
+    // complete and privately retained until the existing producer accepts this
+    // visual.
     R5RenderVisual* displaced_visual = m_impl->controlled_renderables[0]->visual();
     if (!m_impl->controlled_renderables[0]->replace_visual(*visual))
     {
@@ -6585,8 +6612,7 @@ MeshHandle R5RenderInterface::create_static_mesh(const StaticMeshData& mesh) noe
     m_impl->mesh_upload_bytes += mesh.vertex_bytes.size + mesh.index_bytes.size;
     if (m_impl->mesh_upload_count <= 16 || (m_impl->mesh_upload_count & 255u) == 0)
     {
-        Msg("* R5 mesh uploads: count=%zu payload_mb=%llu",
-            m_impl->mesh_upload_count,
+        Msg("* R5 mesh uploads: count=%zu payload_mb=%llu", m_impl->mesh_upload_count,
             static_cast<unsigned long long>(m_impl->mesh_upload_bytes / (1024 * 1024)));
         FlushLog();
     }
@@ -6613,16 +6639,17 @@ bool R5RenderInterface::destroy_static_mesh(MeshHandle& mesh) noexcept
     return true;
 }
 
-std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sampled_opaque_material(
-    SampledOpaqueMaterialHandle handle, TextureHandle texture, TextureHandle lightmap,
-    WorldPipelineHandle pipeline, const SampledImageInfo& image) noexcept
+std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
+    publish_sampled_opaque_material(SampledOpaqueMaterialHandle handle, TextureHandle texture,
+        TextureHandle lightmap, WorldPipelineHandle pipeline,
+        const SampledImageInfo& image) noexcept
 {
     if (!valid_owner_token(m_impl->owner_token) || !valid_handle_value(handle) ||
         !valid_handle_value(texture) || !valid_handle_value(pipeline) ||
         handle.owner != texture.owner || pipeline.owner != texture.owner ||
-        (valid_handle_value(lightmap) && lightmap.owner != texture.owner) ||
-        image.width == 0 || image.height == 0 || image.mip_levels == 0 ||
-        image.array_layers != 1 || image.cube || image.srgb != texture_format_srgb(image.format))
+        (valid_handle_value(lightmap) && lightmap.owner != texture.owner) || image.width == 0 ||
+        image.height == 0 || image.mip_levels == 0 || image.array_layers != 1 || image.cube ||
+        image.srgb != texture_format_srgb(image.format))
     {
         return {};
     }
@@ -6642,7 +6669,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     WorldPipelineCompatibility compatibility;
     const MainPassCompatibility main_pass = m_impl->device.main_pass_compatibility();
     if (!m_impl->device.world_pipeline_compatibility(pipeline, compatibility) ||
-        compatibility.handle != pipeline || compatibility.draw_kind != WorldDrawKind::SampledOpaque ||
+        compatibility.handle != pipeline ||
+        compatibility.draw_kind != WorldDrawKind::SampledOpaque ||
         compatibility.topology != WorldTopology::TriangleList ||
         !complete_layout_equal(compatibility.vertex_layout, vertex_position_texcoord_layout()) ||
         !valid(validate_main_pass_compatibility(main_pass)) || compatibility.main_pass != main_pass)
@@ -6654,11 +6682,17 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     {
         if (entry.record && entry.record->handle() == handle)
             return !entry.release_requested && entry.record->texture() == texture &&
-                    entry.record->lightmap() == lightmap && entry.record->pipeline() == pipeline &&
-                    entry.record->image().format == image.format && entry.record->image().width == image.width &&
-                    entry.record->image().height == image.height && entry.record->image().mip_levels == image.mip_levels &&
-                    entry.record->image().array_layers == image.array_layers && entry.record->image().cube == image.cube &&
-                    entry.record->image().srgb == image.srgb ? entry.record : std::shared_ptr<const SampledOpaqueMaterialRecord>{};
+                           entry.record->lightmap() == lightmap &&
+                           entry.record->pipeline() == pipeline &&
+                           entry.record->image().format == image.format &&
+                           entry.record->image().width == image.width &&
+                           entry.record->image().height == image.height &&
+                           entry.record->image().mip_levels == image.mip_levels &&
+                           entry.record->image().array_layers == image.array_layers &&
+                           entry.record->image().cube == image.cube &&
+                           entry.record->image().srgb == image.srgb
+                       ? entry.record
+                       : std::shared_ptr<const SampledOpaqueMaterialRecord>{};
     }
 
     if (!m_impl->device.retain_sampled_opaque_material(handle))
@@ -6695,16 +6729,16 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
             return {};
         }
     }
-    const bool new_lightmap = valid_handle_value(lightmap) &&
-        lightmap_index >= m_impl->world_textures.size();
+    const bool new_lightmap =
+        valid_handle_value(lightmap) && lightmap_index >= m_impl->world_textures.size();
     try
     {
         if (new_texture)
-            m_impl->world_textures.push_back({ {}, texture, image, 0 });
+            m_impl->world_textures.push_back({{}, texture, image, 0});
         if (new_lightmap)
         {
             lightmap_index = m_impl->world_textures.size();
-            m_impl->world_textures.push_back({ {}, lightmap, lightmap_image, 0 });
+            m_impl->world_textures.push_back({{}, lightmap, lightmap_image, 0});
         }
     }
     catch (...)
@@ -6718,12 +6752,13 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::publish_sa
     {
         if (entry.record)
             continue;
-        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->materials.data());
+        const std::size_t registry_index =
+            static_cast<std::size_t>(&entry - m_impl->materials.data());
         try
         {
             entry.record = std::shared_ptr<const SampledOpaqueMaterialRecord>(
-                new SampledOpaqueMaterialRecord(
-                    m_impl->owner_token, registry_index, handle, texture, lightmap, pipeline, image));
+                new SampledOpaqueMaterialRecord(m_impl->owner_token, registry_index, handle,
+                    texture, lightmap, pipeline, image));
             entry.texture_index = texture_index;
             ++m_impl->world_textures[texture_index].material_count;
             if (valid_handle_value(lightmap))
@@ -6775,8 +6810,8 @@ bool R5RenderInterface::release_sampled_opaque_material(
     return m_impl->collect_released_resources();
 }
 
-std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(MeshHandle mesh,
-    WorldPipelineHandle pipeline, const GeometrySlice& slice,
+std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
+    MeshHandle mesh, WorldPipelineHandle pipeline, const GeometrySlice& slice,
     const xray::render::r5::GeometryBounds& bounds) noexcept
 {
     const std::size_t mesh_index = m_impl->mesh_entry_index(mesh);
@@ -6790,10 +6825,15 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
 
     WorldPipelineCompatibility compatibility;
     const MainPassCompatibility main_pass = m_impl->device.main_pass_compatibility();
-    const IndexedDraw validation = { mesh, {}, slice.first_index, slice.index_count,
-        static_cast<std::int32_t>(slice.first_vertex), pipeline };
+    const IndexedDraw validation = {mesh,
+        {},
+        slice.first_index,
+        slice.index_count,
+        static_cast<std::int32_t>(slice.first_vertex),
+        pipeline};
     if (!m_impl->device.world_pipeline_compatibility(pipeline, compatibility) ||
-        compatibility.handle != pipeline || compatibility.draw_kind != WorldDrawKind::PositionColor ||
+        compatibility.handle != pipeline ||
+        compatibility.draw_kind != WorldDrawKind::PositionColor ||
         compatibility.topology != WorldTopology::TriangleList ||
         !valid(xray::render::r5::validate_world_pipeline_compatibility(compatibility)) ||
         !valid(xray::render::r5::validate_main_pass_compatibility(main_pass)) ||
@@ -6817,11 +6857,12 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
     {
         if (entry.record)
             continue;
-        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->geometries.data());
+        const std::size_t registry_index =
+            static_cast<std::size_t>(&entry - m_impl->geometries.data());
         try
         {
-            entry.record = std::shared_ptr<const GeometryRecord>(
-                new GeometryRecord(m_impl->owner_token, registry_index, mesh, pipeline, slice, bounds));
+            entry.record = std::shared_ptr<const GeometryRecord>(new GeometryRecord(
+                m_impl->owner_token, registry_index, mesh, pipeline, slice, bounds));
             entry.mesh_index = mesh_index;
             ++m_impl->meshes[mesh_index].geometry_count;
             return entry.record;
@@ -6835,37 +6876,47 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_geometry_record(
     return {};
 }
 
-std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_geometry_record(MeshHandle mesh,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const GeometrySlice& slice,
-    const xray::render::r5::GeometryBounds& bounds) noexcept
+std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_geometry_record(
+    MeshHandle mesh, std::shared_ptr<const SampledOpaqueMaterialRecord> material,
+    const GeometrySlice& slice, const xray::render::r5::GeometryBounds& bounds) noexcept
 {
     const std::size_t mesh_index = m_impl->mesh_entry_index(mesh);
-    const std::size_t material_index = material ? m_impl->material_entry_index(material.get()) : m_impl->materials.size();
+    const std::size_t material_index =
+        material ? m_impl->material_entry_index(material.get()) : m_impl->materials.size();
     if (!valid_owner_token(m_impl->owner_token) || mesh_index >= m_impl->meshes.size() ||
-        m_impl->meshes[mesh_index].release_requested || material_index >= m_impl->materials.size() ||
+        m_impl->meshes[mesh_index].release_requested ||
+        material_index >= m_impl->materials.size() ||
         m_impl->materials[material_index].release_requested ||
         m_impl->materials[material_index].record.get() != material.get() ||
         material->owner() != m_impl->owner_token ||
         material->handle().owner != material->texture().owner ||
         material->pipeline().owner != material->texture().owner ||
-        !valid(validate_world_material_contract(WorldDrawKind::SampledOpaque, WorldTopology::TriangleList,
-            material->handle())) ||
-        !valid(validate_geometry_bounds(bounds)) || !m_impl->device.validate_geometry_slice(mesh, slice))
+        !valid(validate_world_material_contract(WorldDrawKind::SampledOpaque,
+            WorldTopology::TriangleList, material->handle())) ||
+        !valid(validate_geometry_bounds(bounds)) ||
+        !m_impl->device.validate_geometry_slice(mesh, slice))
     {
         return {};
     }
 
     WorldPipelineCompatibility compatibility;
     const MainPassCompatibility main_pass = m_impl->device.main_pass_compatibility();
-    const IndexedDraw validation = { mesh, {}, slice.first_index, slice.index_count,
-        static_cast<std::int32_t>(slice.first_vertex), material->pipeline(), WorldDrawKind::SampledOpaque,
-        WorldTopology::TriangleList, material->handle() };
+    const IndexedDraw validation = {mesh,
+        {},
+        slice.first_index,
+        slice.index_count,
+        static_cast<std::int32_t>(slice.first_vertex),
+        material->pipeline(),
+        WorldDrawKind::SampledOpaque,
+        WorldTopology::TriangleList,
+        material->handle()};
     if (!m_impl->device.world_pipeline_compatibility(material->pipeline(), compatibility) ||
-        compatibility.handle != material->pipeline() || compatibility.draw_kind != WorldDrawKind::SampledOpaque ||
+        compatibility.handle != material->pipeline() ||
+        compatibility.draw_kind != WorldDrawKind::SampledOpaque ||
         compatibility.topology != WorldTopology::TriangleList ||
         !complete_layout_equal(compatibility.vertex_layout, vertex_position_texcoord_layout()) ||
-        !valid(validate_main_pass_compatibility(main_pass)) || compatibility.main_pass != main_pass ||
-        !m_impl->device.validate_indexed_draw(validation))
+        !valid(validate_main_pass_compatibility(main_pass)) ||
+        compatibility.main_pass != main_pass || !m_impl->device.validate_indexed_draw(validation))
     {
         return {};
     }
@@ -6874,7 +6925,8 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_g
     {
         if (entry.record && !entry.pending_release && entry.record->mesh() == mesh &&
             entry.record->pipeline() == material->pipeline() && entry.record->slice() == slice &&
-            entry.record->bounds() == bounds && entry.record->draw_kind() == WorldDrawKind::SampledOpaque &&
+            entry.record->bounds() == bounds &&
+            entry.record->draw_kind() == WorldDrawKind::SampledOpaque &&
             entry.record->material().get() == material.get())
         {
             return entry.record;
@@ -6885,12 +6937,12 @@ std::shared_ptr<const GeometryRecord> R5RenderInterface::create_sampled_opaque_g
     {
         if (entry.record)
             continue;
-        const std::size_t registry_index = static_cast<std::size_t>(&entry - m_impl->geometries.data());
+        const std::size_t registry_index =
+            static_cast<std::size_t>(&entry - m_impl->geometries.data());
         try
         {
-            entry.record = std::shared_ptr<const GeometryRecord>(
-                new GeometryRecord(
-                    m_impl->owner_token, registry_index, mesh, std::move(material), slice, bounds));
+            entry.record = std::shared_ptr<const GeometryRecord>(new GeometryRecord(
+                m_impl->owner_token, registry_index, mesh, std::move(material), slice, bounds));
             entry.mesh_index = mesh_index;
             entry.material_index = material_index;
             ++m_impl->meshes[mesh_index].geometry_count;
@@ -6925,7 +6977,8 @@ bool R5RenderInterface::release_geometry(std::shared_ptr<const GeometryRecord>& 
     return m_impl->collect_released_resources();
 }
 
-R5RenderVisual* R5RenderInterface::create_visual(std::shared_ptr<const GeometryRecord> geometry) noexcept
+R5RenderVisual* R5RenderInterface::create_visual(
+    std::shared_ptr<const GeometryRecord> geometry) noexcept
 {
     Impl::GeometryEntry* entry = geometry ? m_impl->geometry_entry(geometry.get()) : nullptr;
     if (!entry || entry->pending_release || geometry->owner() != m_impl->owner_token ||
@@ -6940,8 +6993,7 @@ R5RenderVisual* R5RenderInterface::create_visual(std::shared_ptr<const GeometryR
     std::unique_ptr<R5RenderVisual> visual;
     try
     {
-        visual = std::make_unique<R5RenderVisual>(
-            *this, m_impl->owner_token, std::move(geometry));
+        visual = std::make_unique<R5RenderVisual>(*this, m_impl->owner_token, std::move(geometry));
     }
     catch (...)
     {
@@ -6963,13 +7015,12 @@ R5RenderVisual* R5RenderInterface::create_visual(std::shared_ptr<const GeometryR
     return result;
 }
 
-R5RenderVisual* R5RenderInterface::create_hierarchy_visual(u32 type,
-    const xray::render::r5::GeometryBounds& bounds) noexcept
+R5RenderVisual* R5RenderInterface::create_hierarchy_visual(
+    u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept
 {
     if ((type != MT_HIERRARHY && type != MT_LOD && type != MT_PARTICLE_EFFECT &&
             !is_skeletal_visual_type(type)) ||
-        !valid_owner_token(m_impl->owner_token) ||
-        !valid(validate_geometry_bounds(bounds)))
+        !valid_owner_token(m_impl->owner_token) || !valid(validate_geometry_bounds(bounds)))
     {
         return nullptr;
     }
@@ -7001,11 +7052,10 @@ R5RenderVisual* R5RenderInterface::create_hierarchy_visual(u32 type,
     return result;
 }
 
-R5RenderVisual* R5RenderInterface::create_tree_visual(u32 type,
-    const xray::render::r5::GeometryBounds& bounds) noexcept
+R5RenderVisual* R5RenderInterface::create_tree_visual(
+    u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept
 {
-    if ((type != MT_TREE_ST && type != MT_TREE_PM) ||
-        !valid_owner_token(m_impl->owner_token) ||
+    if ((type != MT_TREE_ST && type != MT_TREE_PM) || !valid_owner_token(m_impl->owner_token) ||
         !valid(validate_geometry_bounds(bounds)))
     {
         return nullptr;
@@ -7035,26 +7085,28 @@ R5RenderVisual* R5RenderInterface::create_tree_visual(u32 type,
 
 R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual) noexcept
 {
-    if (!m_impl->owns_visual_address(&visual) ||
-        !visual.belongs_to(*this, m_impl->owner_token))
+    if (!m_impl->owns_visual_address(&visual) || !visual.belongs_to(*this, m_impl->owner_token))
     {
         return nullptr;
     }
     ++m_impl->visual_duplicate_count;
     if ((m_impl->visual_duplicate_count & 255u) == 0)
     {
-        Msg("* R5 visual duplicates: count=%zu live=%zu",
-            m_impl->visual_duplicate_count, m_impl->live_visual_count);
+        Msg("* R5 visual duplicates: count=%zu live=%zu", m_impl->visual_duplicate_count,
+            m_impl->live_visual_count);
         FlushLog();
     }
     R5RenderVisual* duplicate = nullptr;
     if (visual.visual_type() == MT_HIERRARHY)
     {
-        duplicate = create_hierarchy_visual(MT_HIERRARHY, {
-            { visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y, visual.visibility_.sphere.P.z },
-            visual.visibility_.sphere.R,
-            { visual.visibility_.box.min.x, visual.visibility_.box.min.y, visual.visibility_.box.min.z },
-            { visual.visibility_.box.max.x, visual.visibility_.box.max.y, visual.visibility_.box.max.z } });
+        duplicate = create_hierarchy_visual(
+            MT_HIERRARHY, {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
+                               visual.visibility_.sphere.P.z},
+                              visual.visibility_.sphere.R,
+                              {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
+                                  visual.visibility_.box.min.z},
+                              {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
+                                  visual.visibility_.box.max.z}});
         if (!duplicate)
             return nullptr;
         duplicate->owns_children_ = true;
@@ -7133,11 +7185,14 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     }
     else if (visual.visual_type() == MT_LOD)
     {
-        duplicate = create_hierarchy_visual(visual.visual_type(), {
-            { visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y, visual.visibility_.sphere.P.z },
-            visual.visibility_.sphere.R,
-            { visual.visibility_.box.min.x, visual.visibility_.box.min.y, visual.visibility_.box.min.z },
-            { visual.visibility_.box.max.x, visual.visibility_.box.max.y, visual.visibility_.box.max.z } });
+        duplicate = create_hierarchy_visual(
+            visual.visual_type(), {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
+                                       visual.visibility_.sphere.P.z},
+                                      visual.visibility_.sphere.R,
+                                      {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
+                                          visual.visibility_.box.min.z},
+                                      {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
+                                          visual.visibility_.box.max.z}});
         if (!duplicate)
             return nullptr;
         duplicate->lod_facets_ = visual.lod_facets_;
@@ -7146,14 +7201,12 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
         duplicate->owns_children_ = true;
         for (R5RenderVisual* child : visual.children_)
         {
-            R5RenderVisual* child_copy =
-                child ? duplicate_visual(*child) : nullptr;
+            R5RenderVisual* child_copy = child ? duplicate_visual(*child) : nullptr;
             if (!child_copy)
             {
                 R5RenderVisual* rollback = duplicate;
                 const bool destroyed = destroy_visual(rollback);
-                R_ASSERT2(destroyed,
-                    "R5 LOD duplication rollback failed");
+                R_ASSERT2(destroyed, "R5 LOD duplication rollback failed");
                 return nullptr;
             }
             try
@@ -7166,33 +7219,34 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
                 destroy_visual(orphan);
                 R5RenderVisual* rollback = duplicate;
                 const bool destroyed = destroy_visual(rollback);
-                R_ASSERT2(destroyed,
-                    "R5 LOD duplication allocation rollback failed");
+                R_ASSERT2(destroyed, "R5 LOD duplication allocation rollback failed");
                 return nullptr;
             }
         }
     }
     else if (visual.visual_type() == MT_PARTICLE_EFFECT)
     {
-        duplicate = create_hierarchy_visual(visual.visual_type(), {
-            { visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y, visual.visibility_.sphere.P.z },
-            visual.visibility_.sphere.R,
-            { visual.visibility_.box.min.x, visual.visibility_.box.min.y, visual.visibility_.box.min.z },
-            { visual.visibility_.box.max.x, visual.visibility_.box.max.y, visual.visibility_.box.max.z } });
+        duplicate = create_hierarchy_visual(
+            visual.visual_type(), {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
+                                       visual.visibility_.sphere.P.z},
+                                      visual.visibility_.sphere.R,
+                                      {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
+                                          visual.visibility_.box.min.z},
+                                      {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
+                                          visual.visibility_.box.max.z}});
         if (!duplicate)
             return nullptr;
     }
-    else if (visual.visual_type() == MT_TREE_ST ||
-        visual.visual_type() == MT_TREE_PM)
+    else if (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM)
     {
-        duplicate = create_tree_visual(visual.visual_type(), {
-            {visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
-                visual.visibility_.sphere.P.z},
-            visual.visibility_.sphere.R,
-            {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
-                visual.visibility_.box.min.z},
-            {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
-                visual.visibility_.box.max.z}});
+        duplicate = create_tree_visual(
+            visual.visual_type(), {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
+                                       visual.visibility_.sphere.P.z},
+                                      visual.visibility_.sphere.R,
+                                      {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
+                                          visual.visibility_.box.min.z},
+                                      {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
+                                          visual.visibility_.box.max.z}});
         if (!duplicate)
             return nullptr;
         duplicate->tree_mesh_ = visual.tree_mesh_;
@@ -7205,17 +7259,14 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
         {
             R5RenderVisual* rollback = duplicate;
             const bool destroyed = destroy_visual(rollback);
-            R_ASSERT2(destroyed,
-                "R5 tree duplication allocation rollback failed");
+            R_ASSERT2(destroyed, "R5 tree duplication allocation rollback failed");
             return nullptr;
         }
         duplicate->tree_material_ = visual.tree_material_;
         duplicate->tree_transform_ = visual.tree_transform_;
-        std::copy(std::begin(visual.tree_color_scale_),
-            std::end(visual.tree_color_scale_),
+        std::copy(std::begin(visual.tree_color_scale_), std::end(visual.tree_color_scale_),
             std::begin(duplicate->tree_color_scale_));
-        std::copy(std::begin(visual.tree_color_bias_),
-            std::end(visual.tree_color_bias_),
+        std::copy(std::begin(visual.tree_color_bias_), std::end(visual.tree_color_bias_),
             std::begin(duplicate->tree_color_bias_));
     }
     else
@@ -7345,7 +7396,11 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->dynamic_force_exact_bones = true;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
-    m_impl->static_collected.clear();
+    if (++m_impl->static_collection_generation == 0)
+    {
+        m_impl->static_collection_marks.clear();
+        m_impl->static_collection_generation = 1;
+    }
     m_impl->hud = FALSE;
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
@@ -7353,13 +7408,13 @@ bool R5RenderInterface::reset_world_queue() noexcept
     return true;
 }
 
-bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
-    const Matrix4x4& model, RenderDomain domain, u32 depth) noexcept
+bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix4x4& model,
+    RenderDomain domain, u32 depth) noexcept
 {
     if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
         return false;
-    const bool tree_visual = visual.visual_type() == MT_TREE_ST ||
-        visual.visual_type() == MT_TREE_PM;
+    const bool tree_visual =
+        visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM;
     if (domain == RenderDomain::World && !tree_visual &&
         !visual.flags.is(IRenderVisualFlags::eIgnoreOptimization) &&
         !r4_default_geometry_is_valuable(visual.getVisData(), visual.visual_type(), model,
@@ -7402,52 +7457,44 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
     }
     if (visual.visual_type() == MT_LOD)
     {
-        if (domain != RenderDomain::World || !visual.lod_material_ ||
-            visual.children_.empty() || visual.lod_factor_ <= 0.f)
+        if (domain != RenderDomain::World || !visual.lod_material_ || visual.children_.empty() ||
+            visual.lod_factor_ <= 0.f)
         {
             return false;
         }
+        bool first_static_visit = true;
         if (m_impl->static_collection_active &&
-            !m_impl->static_collected.insert(&visual).second)
+            !m_impl->mark_static_collected(&visual, first_static_visit))
+        {
+            return false;
+        }
+        if (!first_static_visit)
         {
             return true;
         }
 
-        const float fov = std::isfinite(Device.fFOV) &&
-                Device.fFOV > EPS_S ?
-            Device.fFOV : 67.f;
-        const float screen = static_cast<float>(
-                std::max<u32>(Device.dwWidth, 1u)) *
-            static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
-            _sqr(90.f / fov) *
-            (EPS_S + r4_default_visibility_lod);
-        const float ssa_discard =
-            _sqr(r4_default_ssa_discard) / screen;
-        const float ssa_lod_a =
-            _sqr(r4_default_ssa_lod_a / 3.f) / screen;
-        const float ssa_lod_b =
-            _sqr(r4_default_ssa_lod_b / 3.f) / screen;
+        const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
+        const float screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
+                             static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
+                             _sqr(90.f / fov) * (EPS_S + r4_default_visibility_lod);
+        const float ssa_discard = _sqr(r4_default_ssa_discard) / screen;
+        const float ssa_lod_a = _sqr(r4_default_ssa_lod_a / 3.f) / screen;
+        const float ssa_lod_b = _sqr(r4_default_ssa_lod_b / 3.f) / screen;
         const vis_data& visibility = visual.visibility_data();
         const float distance_squared =
-            Device.vCameraPosition.distance_to_sqr(
-                visibility.sphere.P) + EPS;
-        const float ssa = visibility.sphere.R /
-            distance_squared * visual.lod_factor_;
+            Device.vCameraPosition.distance_to_sqr(visibility.sphere.P) + EPS;
+        const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
         if (!std::isfinite(ssa))
             return false;
 
         if (ssa < ssa_lod_a && ssa >= ssa_discard)
         {
-            const float ssa_range =
-                std::max(ssa_lod_a - ssa_lod_b, EPS_S);
-            const int alpha_value = iFloor(
-                (1.f - (ssa - ssa_lod_b) / ssa_range) * 255.f);
-            const u32 opacity = static_cast<u32>(
-                std::clamp(alpha_value, 0, 255));
+            const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
+            const int alpha_value = iFloor((1.f - (ssa - ssa_lod_b) / ssa_range) * 255.f);
+            const u32 opacity = static_cast<u32>(std::clamp(alpha_value, 0, 255));
 
             Fvector direction;
-            direction.sub(visibility.sphere.P,
-                Device.vCameraPosition);
+            direction.sub(visibility.sphere.P, Device.vCameraPosition);
             if (direction.square_magnitude() <= EPS_S)
                 return false;
             direction.normalize();
@@ -7458,72 +7505,53 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
             for (u32 index = 0; index < selector.size(); ++index)
             {
                 selector[index] = {
-                    direction.dotproduct(
-                        visual.lod_facets_[index].normal),
+                    direction.dotproduct(visual.lod_facets_[index].normal),
                     index,
                 };
             }
             std::sort(selector.begin(), selector.end(),
-                [](const auto& left, const auto& right) {
-                    return left.first < right.first;
-                });
+                [](const auto& left, const auto& right)
+                { return left.first < right.first; });
             const float best = selector[7].first;
             const float next = selector[6].first;
             const float third = selector[5].first;
             const float denominator = best - third;
-            const float facet_alpha = std::abs(denominator) > EPS_S ?
-                0.5f + 0.5f *
-                    (1.f - (next - third) / denominator) :
-                1.f;
-            const u32 facet_factor = static_cast<u32>(std::clamp(
-                iFloor(facet_alpha * 255.5f), 0, 255));
-            const R5LodFacet& facet0 =
-                visual.lod_facets_[selector[6].second];
-            const R5LodFacet& facet1 =
-                visual.lod_facets_[selector[7].second];
-            static constexpr std::array<u32, 4> vertex_order = {
-                3, 0, 2, 1};
+            const float facet_alpha = std::abs(denominator) > EPS_S
+                                          ? 0.5f + 0.5f * (1.f - (next - third) / denominator)
+                                          : 1.f;
+            const u32 facet_factor =
+                static_cast<u32>(std::clamp(iFloor(facet_alpha * 255.5f), 0, 255));
+            const R5LodFacet& facet0 = visual.lod_facets_[selector[6].second];
+            const R5LodFacet& facet1 = visual.lod_facets_[selector[7].second];
+            static constexpr std::array<u32, 4> vertex_order = {3, 0, 2, 1};
 
             Impl::LodWorldSubmission submission;
             submission.material = visual.lod_material_;
-            for (std::size_t index = 0;
-                 index < submission.vertices.size(); ++index)
+            for (std::size_t index = 0; index < submission.vertices.size(); ++index)
             {
                 const u32 source_index = vertex_order[index];
                 VertexLod& destination = submission.vertices[index];
                 Fvector position0;
                 Fvector position1;
-                position0.add(
-                    facet0.vertices[source_index].position, shift);
-                position1.add(
-                    facet1.vertices[source_index].position, shift);
-                std::memcpy(destination.position0,
-                    &position0, sizeof(position0));
-                std::memcpy(destination.position1,
-                    &position1, sizeof(position1));
-                std::memcpy(destination.normal0,
-                    &facet0.normal, sizeof(facet0.normal));
-                std::memcpy(destination.normal1,
-                    &facet1.normal, sizeof(facet1.normal));
-                destination.sun_alpha_factor = color_rgba(
-                    facet0.vertices[source_index].sun,
-                    facet1.vertices[source_index].sun,
-                    opacity, facet_factor);
-                std::memcpy(destination.texcoord0,
-                    &facet0.vertices[source_index].texcoord,
+                position0.add(facet0.vertices[source_index].position, shift);
+                position1.add(facet1.vertices[source_index].position, shift);
+                std::memcpy(destination.position0, &position0, sizeof(position0));
+                std::memcpy(destination.position1, &position1, sizeof(position1));
+                std::memcpy(destination.normal0, &facet0.normal, sizeof(facet0.normal));
+                std::memcpy(destination.normal1, &facet1.normal, sizeof(facet1.normal));
+                destination.sun_alpha_factor =
+                    color_rgba(facet0.vertices[source_index].sun, facet1.vertices[source_index].sun,
+                        opacity, facet_factor);
+                std::memcpy(destination.texcoord0, &facet0.vertices[source_index].texcoord,
                     sizeof(destination.texcoord0));
-                std::memcpy(destination.texcoord1,
-                    &facet1.vertices[source_index].texcoord,
+                std::memcpy(destination.texcoord1, &facet1.vertices[source_index].texcoord,
                     sizeof(destination.texcoord1));
-                destination.rgb_hemi0 =
-                    facet0.vertices[source_index].rgb_hemi;
-                destination.rgb_hemi1 =
-                    facet1.vertices[source_index].rgb_hemi;
+                destination.rgb_hemi0 = facet0.vertices[source_index].rgb_hemi;
+                destination.rgb_hemi1 = facet1.vertices[source_index].rgb_hemi;
             }
             try
             {
-                m_impl->world_queue_lods.push_back(
-                    std::move(submission));
+                m_impl->world_queue_lods.push_back(std::move(submission));
             }
             catch (...)
             {
@@ -7533,23 +7561,18 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
 
         if (ssa > ssa_lod_b)
         {
-            const CFrustum* parent_frustum =
-                m_impl->static_frustum;
-            const u32 parent_frustum_mask =
-                m_impl->static_frustum_mask;
+            const CFrustum* parent_frustum = m_impl->static_frustum;
+            const u32 parent_frustum_mask = m_impl->static_frustum_mask;
             if (frustum_visibility == fcvFully)
                 m_impl->static_frustum = nullptr;
             else
                 m_impl->static_frustum_mask = child_frustum_mask;
             for (R5RenderVisual* child : visual.children_)
             {
-                if (!child ||
-                    !collect_visual_tree(
-                        *child, model, domain, depth + 1))
+                if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
                 {
                     m_impl->static_frustum = parent_frustum;
-                    m_impl->static_frustum_mask =
-                        parent_frustum_mask;
+                    m_impl->static_frustum_mask = parent_frustum_mask;
                     return false;
                 }
             }
@@ -7567,18 +7590,21 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
     {
         return false;
     }
+    bool first_static_visit = true;
     if (domain == RenderDomain::World && m_impl->static_collection_active &&
-        !m_impl->static_collected.insert(&visual).second)
+        !m_impl->mark_static_collected(&visual, first_static_visit))
+    {
+        return false;
+    }
+    if (!first_static_visit)
     {
         return true;
     }
-    if (visual.visual_type() == MT_TREE_ST ||
-        visual.visual_type() == MT_TREE_PM)
+    if (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM)
     {
         if (domain != RenderDomain::World ||
             m_impl->world_queue_size >= m_impl->world_queue.size() ||
-            !valid_handle_value(visual.tree_mesh_) ||
-            !visual.tree_material_)
+            !valid_handle_value(visual.tree_mesh_) || !visual.tree_material_)
         {
             return false;
         }
@@ -7589,14 +7615,11 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
                 return false;
             const vis_data& visibility = visual.visibility_data();
             const float ssa = visibility.sphere.R /
-                (Device.vCameraPosition.distance_to_sqr(
-                     visibility.sphere.P) +
-                    EPS);
-            const float lod = xray::render::r5::r4_progressive_lod(
-                ssa, m_impl->tree_lod_start, m_impl->tree_lod_end);
-            slice = visual.tree_lods_[
-                xray::render::r5::r4_slide_window_index(
-                    lod, visual.tree_lods_.size())];
+                              (Device.vCameraPosition.distance_to_sqr(visibility.sphere.P) + EPS);
+            const float lod = xray::render::r5::r4_progressive_lod(ssa, m_impl->tree_lod_start,
+                m_impl->tree_lod_end);
+            slice = visual.tree_lods_[xray::render::r5::r4_slide_window_index(
+                lod, visual.tree_lods_.size())];
         }
         const std::size_t slot = m_impl->world_queue_size;
         WorldSubmission& submission = m_impl->world_queue[slot];
@@ -7604,28 +7627,24 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
         submission.mesh = visual.tree_mesh_;
         submission.first_index = slice.first_index;
         submission.index_count = slice.index_count;
-        submission.vertex_offset =
-            static_cast<std::int32_t>(slice.first_vertex);
+        submission.vertex_offset = static_cast<std::int32_t>(slice.first_vertex);
         submission.flags = WorldSubmissionFlags::Tree;
         submission.draw_kind = WorldDrawKind::SampledOpaque;
         submission.material = visual.tree_material_->handle();
         submission.domain = domain;
-        Impl::TreeWorldSubmission& tree =
-            m_impl->world_queue_tree[slot];
+        Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[slot];
         tree.transform = visual.tree_transform_;
-        std::copy(std::begin(visual.tree_color_scale_),
-            std::end(visual.tree_color_scale_), tree.color_scale.begin());
-        std::copy(std::begin(visual.tree_color_bias_),
-            std::end(visual.tree_color_bias_), tree.color_bias.begin());
+        std::copy(std::begin(visual.tree_color_scale_), std::end(visual.tree_color_scale_),
+            tree.color_scale.begin());
+        std::copy(std::begin(visual.tree_color_bias_), std::end(visual.tree_color_bias_),
+            tree.color_bias.begin());
         tree.slice = slice;
         tree.sphere_center = visual.visibility_data().sphere.P;
         visual.tree_transform_.transform_tiny(tree.sphere_center);
-        const float tree_scale = std::max({
-            visual.tree_transform_.i.magnitude(),
-            visual.tree_transform_.j.magnitude(),
-            visual.tree_transform_.k.magnitude()});
-        tree.sphere_radius =
-            visual.visibility_data().sphere.R * tree_scale;
+        const float tree_scale =
+            std::max({visual.tree_transform_.i.magnitude(), visual.tree_transform_.j.magnitude(),
+                visual.tree_transform_.k.magnitude()});
+        tree.sphere_radius = visual.visibility_data().sphere.R * tree_scale;
         m_impl->world_queue_dynamic[slot] = {};
         m_impl->world_queue_is_dynamic[slot] = false;
         m_impl->world_queue_geometry[slot].reset();
@@ -7637,56 +7656,101 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual,
     if (!collect_world_submission(visual, model))
         return false;
     m_impl->world_queue[before].domain = domain;
-    if (domain == RenderDomain::World &&
-        valid_handle_value(visual.deferred_static_lmh_mesh_) &&
+    if (domain == RenderDomain::World && valid_handle_value(visual.deferred_static_lmh_mesh_) &&
         visual.geometry() && visual.geometry()->material())
     {
         m_impl->world_queue[before].flags = WorldSubmissionFlags::DeferredStaticLmh;
-        m_impl->world_queue[before].deferred_mesh =
-            visual.deferred_static_lmh_mesh_;
-        m_impl->world_queue[before].deferred_slice =
-            visual.deferred_static_lmh_slice_;
+        m_impl->world_queue[before].deferred_mesh = visual.deferred_static_lmh_mesh_;
+        m_impl->world_queue[before].deferred_slice = visual.deferred_static_lmh_slice_;
     }
     return true;
 }
 
-bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
-    const Matrix4x4& model, RenderDomain domain) noexcept
+bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Matrix4x4& model,
+    RenderDomain domain) noexcept
 {
     R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
     if (!skeleton || !skeleton->has_skeleton())
         return false;
     skeleton->CalculateBones(m_impl->dynamic_force_exact_bones ? TRUE : FALSE);
 
-    const auto submit_geometry = [&](const R5SkeletalVisual& source_visual) {
+    const auto submit_geometry = [&](const R5SkeletalVisual& source_visual)
+    {
         for (const auto& source : source_visual.source_geometry())
         {
+            if (!skeleton->surface_has_visible_bones(source))
+                continue;
             if (m_impl->world_queue_size >= m_impl->world_queue_dynamic.size())
                 return false;
+            const std::size_t required_vertices = std::visit(
+                [](const auto& geometry) { return geometry.vertices.size(); }, source.geometry);
+            const std::size_t required_indices = source.indices32.size();
+            std::size_t scratch_index = m_impl->skeletal_geometry_scratch.size();
+            std::size_t fallback_index = m_impl->skeletal_geometry_scratch.size();
+            std::size_t fallback_capacity = 0;
+            for (std::size_t index = 0; index < m_impl->skeletal_geometry_scratch.size(); ++index)
+            {
+                const Impl::DynamicWorldGeometry& candidate =
+                    m_impl->skeletal_geometry_scratch[index];
+                if (candidate.skeletal_scratch_in_use)
+                    continue;
+                if (candidate.deferred_vertices.capacity() >= required_vertices &&
+                    candidate.indices.capacity() >= required_indices)
+                {
+                    scratch_index = index;
+                    break;
+                }
+                const std::size_t capacity = candidate.deferred_vertices.capacity() +
+                                             candidate.indices.capacity();
+                if (fallback_index == m_impl->skeletal_geometry_scratch.size() ||
+                    capacity > fallback_capacity)
+                {
+                    fallback_index = index;
+                    fallback_capacity = capacity;
+                }
+            }
+            if (scratch_index == m_impl->skeletal_geometry_scratch.size())
+                scratch_index = fallback_index;
+            try
+            {
+                if (scratch_index == m_impl->skeletal_geometry_scratch.size())
+                {
+                    m_impl->skeletal_geometry_scratch.emplace_back();
+                    scratch_index = m_impl->skeletal_geometry_scratch.size() - 1;
+                }
+            }
+            catch (...)
+            {
+                return false;
+            }
             Impl::DynamicWorldGeometry& scratch =
-                m_impl->world_queue_dynamic[m_impl->world_queue_size];
+                m_impl->skeletal_geometry_scratch[scratch_index];
+            scratch.skeletal_scratch_in_use = true;
             std::vector<VertexDeferredModel> vertices;
             std::vector<std::uint32_t> indices;
             vertices.swap(scratch.deferred_vertices);
             indices.swap(scratch.indices);
             vertices.clear();
             indices.clear();
-            const bool skinned =
-                skeleton->skin_surface_geometry(source, vertices, indices);
-            if (!skinned ||
-                vertices.empty() || indices.empty())
+            const bool skinned = skeleton->skin_surface_geometry(source, vertices, indices);
+            if (!skinned || vertices.empty() || indices.empty())
             {
+                vertices.swap(scratch.deferred_vertices);
+                indices.swap(scratch.indices);
+                scratch.skeletal_scratch_in_use = false;
                 return false;
             }
 
-            LPCSTR effective_shader = source_visual.shader_override_ ?
-                source_visual.shader_identity_.c_str() : source.shader.c_str();
-            LPCSTR effective_texture = source_visual.texture_override_ ?
-                source_visual.texture_identity_.c_str() : source.texture.c_str();
-            const bool cacheable = !source_visual.shader_override_ &&
-                !source_visual.texture_override_;
-            auto material = cacheable ? source.cached_material :
-                std::shared_ptr<const SampledOpaqueMaterialRecord>{};
+            LPCSTR effective_shader = source_visual.shader_override_
+                                          ? source_visual.shader_identity_.c_str()
+                                          : source.shader.c_str();
+            LPCSTR effective_texture = source_visual.texture_override_
+                                           ? source_visual.texture_identity_.c_str()
+                                           : source.texture.c_str();
+            const bool cacheable =
+                !source_visual.shader_override_ && !source_visual.texture_override_;
+            auto material = cacheable ? source.cached_material
+                                      : std::shared_ptr<const SampledOpaqueMaterialRecord>{};
             if (!material)
             {
                 material = acquire_world_material(effective_shader, effective_texture);
@@ -7695,12 +7759,14 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
             }
             if (material && domain == RenderDomain::World)
             {
+                const std::size_t slot = m_impl->world_queue_size;
                 if (!collect_deferred_dynamic_world_submission(
-                        std::move(vertices), std::move(indices),
-                        std::move(material), model))
+                        std::move(vertices), std::move(indices), std::move(material), model))
                 {
                     return false;
                 }
+                m_impl->world_queue_is_skeletal_dynamic[slot] = true;
+                m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
                 continue;
             }
 
@@ -7713,21 +7779,25 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
                     sampled_vertices.resize(vertices.size());
                     for (std::size_t index = 0; index < vertices.size(); ++index)
                     {
-                        std::copy_n(vertices[index].position, 3,
-                            sampled_vertices[index].position);
-                        std::copy_n(vertices[index].texcoord, 2,
-                            sampled_vertices[index].texcoord);
+                        std::copy_n(vertices[index].position, 3, sampled_vertices[index].position);
+                        std::copy_n(vertices[index].texcoord, 2, sampled_vertices[index].texcoord);
                     }
                 }
                 catch (...)
                 {
                     return false;
                 }
+                const std::size_t slot = m_impl->world_queue_size;
                 if (!collect_dynamic_world_submission(std::move(sampled_vertices),
-                        std::move(indices), std::move(material), model, domain))
+                        std::move(indices), std::move(material),
+                        model, domain))
                 {
                     return false;
                 }
+                vertices.clear();
+                m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
+                m_impl->world_queue_is_skeletal_dynamic[slot] = true;
+                m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
                 continue;
             }
 
@@ -7740,8 +7810,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
                 const u32 color = identity_color(effective_shader, effective_texture);
                 for (std::size_t index = 0; index < vertices.size(); ++index)
                 {
-                    std::memcpy(fallback_vertices[index].position,
-                        vertices[index].position, sizeof(fallback_vertices[index].position));
+                    std::memcpy(fallback_vertices[index].position, vertices[index].position,
+                        sizeof(fallback_vertices[index].position));
                     fallback_vertices[index].color = color;
                 }
             }
@@ -7749,11 +7819,16 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual,
             {
                 return false;
             }
-            if (!collect_dynamic_world_submission(
-                    std::move(fallback_vertices), std::move(indices), model, domain))
+            const std::size_t slot = m_impl->world_queue_size;
+            if (!collect_dynamic_world_submission(std::move(fallback_vertices), std::move(indices),
+                    model, domain))
             {
                 return false;
             }
+            vertices.clear();
+            m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
+            m_impl->world_queue_is_skeletal_dynamic[slot] = true;
+            m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
         }
         return true;
     };
@@ -7810,14 +7885,16 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
     m_impl->world_queue[slot].domain = domain;
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
+    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
     return true;
 }
 
 bool R5RenderInterface::collect_dynamic_world_submission(
     std::vector<VertexPositionTexcoord>&& vertices, std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material,
-    const Matrix4x4& model, RenderDomain domain) noexcept
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model,
+    RenderDomain domain) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
         m_impl->world_queue_size >= m_impl->world_queue.size() || !material)
@@ -7865,19 +7942,19 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     m_impl->world_queue[slot].domain = domain;
     m_impl->world_queue_material[slot] = std::move(material);
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
+    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
     return true;
 }
 
 bool R5RenderInterface::collect_deferred_dynamic_world_submission(
-    std::vector<VertexDeferredModel>&& vertices,
-    std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material,
-    const Matrix4x4& model) noexcept
+    std::vector<VertexDeferredModel>&& vertices, std::vector<std::uint32_t>&& indices,
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue_size >= m_impl->world_queue.size() || !material ||
-        vertices.empty() || indices.empty())
+        m_impl->world_queue_size >= m_impl->world_queue.size() || !material || vertices.empty() ||
+        indices.empty())
     {
         m_impl->world_collection_failed = true;
         return false;
@@ -7895,8 +7972,7 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     const std::size_t slot = m_impl->world_queue_size;
     try
     {
-        m_impl->world_queue_dynamic[slot].deferred_vertices =
-            std::move(vertices);
+        m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
         m_impl->world_queue_dynamic[slot].indices = std::move(indices);
     }
     catch (...)
@@ -7907,8 +7983,7 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     }
     m_impl->world_queue[slot].model = model;
     m_impl->world_queue[slot].index_count =
-        static_cast<std::uint32_t>(
-            m_impl->world_queue_dynamic[slot].indices.size());
+        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
     m_impl->world_queue[slot].draw_kind = WorldDrawKind::SampledOpaque;
     m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
     m_impl->world_queue[slot].material = material->handle();
@@ -7916,6 +7991,8 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     m_impl->world_queue[slot].flags = WorldSubmissionFlags::DeferredDynamic;
     m_impl->world_queue_material[slot] = std::move(material);
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
+    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
     return true;
 }
@@ -7925,7 +8002,8 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;
-    const auto fail_collection = [this]() noexcept {
+    const auto fail_collection = [this]() noexcept
+    {
         m_impl->world_collection_failed = true;
         return false;
     };
@@ -7952,13 +8030,15 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     if (geometry->draw_kind() == WorldDrawKind::SampledOpaque)
     {
         const auto& material = geometry->material();
-        const std::size_t material_index = material ? material->registry_index() : m_impl->materials.size();
+        const std::size_t material_index =
+            material ? material->registry_index() : m_impl->materials.size();
         if (material_index >= m_impl->materials.size() ||
             m_impl->materials[material_index].record.get() != material.get() ||
             material->owner() != m_impl->owner_token ||
             material->handle().owner != material->texture().owner ||
             material->pipeline().owner != material->texture().owner ||
-            material->handle() != geometry->material_handle() || material->pipeline() != geometry->pipeline() ||
+            material->handle() != geometry->material_handle() ||
+            material->pipeline() != geometry->pipeline() ||
             !valid(validate_world_material_contract(geometry->draw_kind(), geometry->topology(),
                 geometry->material_handle())))
         {
@@ -7971,9 +8051,16 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     }
 
     const GeometrySlice& slice = geometry->slice();
-    const WorldSubmission submission = { geometry->mesh(), geometry->pipeline(), model,
-        slice.first_index, slice.index_count, static_cast<std::int32_t>(slice.first_vertex),
-        WorldSubmissionFlags::None, geometry->draw_kind(), geometry->topology(), geometry->material_handle() };
+    const WorldSubmission submission = {geometry->mesh(),
+        geometry->pipeline(),
+        model,
+        slice.first_index,
+        slice.index_count,
+        static_cast<std::int32_t>(slice.first_vertex),
+        WorldSubmissionFlags::None,
+        geometry->draw_kind(),
+        geometry->topology(),
+        geometry->material_handle()};
     if (!valid(validate_world_submission(submission)) ||
         !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())))
     {
@@ -8014,11 +8101,30 @@ bool R5RenderInterface::abort_world_queue() noexcept
     {
         m_impl->world_queue[index] = {};
         m_impl->world_queue_tree[index] = {};
-        m_impl->world_queue_dynamic[index].color_vertices.clear();
-        m_impl->world_queue_dynamic[index].sampled_vertices.clear();
-        m_impl->world_queue_dynamic[index].deferred_vertices.clear();
-        m_impl->world_queue_dynamic[index].indices.clear();
+        Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
+        const std::size_t scratch_index = m_impl->world_queue_skeletal_scratch_index[index];
+        if (m_impl->world_queue_is_skeletal_dynamic[index] &&
+            scratch_index < m_impl->skeletal_geometry_scratch.size())
+        {
+            Impl::DynamicWorldGeometry& scratch =
+                m_impl->skeletal_geometry_scratch[scratch_index];
+            scratch.color_vertices = std::move(dynamic.color_vertices);
+            scratch.sampled_vertices = std::move(dynamic.sampled_vertices);
+            scratch.deferred_vertices = std::move(dynamic.deferred_vertices);
+            scratch.indices = std::move(dynamic.indices);
+            scratch.skeletal_scratch_in_use = false;
+        }
+        else
+        {
+            dynamic.color_vertices.clear();
+            dynamic.sampled_vertices.clear();
+            dynamic.deferred_vertices.clear();
+            dynamic.indices.clear();
+        }
         m_impl->world_queue_is_dynamic[index] = false;
+        m_impl->world_queue_is_skeletal_dynamic[index] = false;
+        m_impl->world_queue_skeletal_scratch_index[index] =
+            m_impl->skeletal_geometry_scratch.size();
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }
@@ -8041,11 +8147,30 @@ bool R5RenderInterface::consume_world_queue() noexcept
     {
         m_impl->world_queue[index] = {};
         m_impl->world_queue_tree[index] = {};
-        m_impl->world_queue_dynamic[index].color_vertices.clear();
-        m_impl->world_queue_dynamic[index].sampled_vertices.clear();
-        m_impl->world_queue_dynamic[index].deferred_vertices.clear();
-        m_impl->world_queue_dynamic[index].indices.clear();
+        Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
+        const std::size_t scratch_index = m_impl->world_queue_skeletal_scratch_index[index];
+        if (m_impl->world_queue_is_skeletal_dynamic[index] &&
+            scratch_index < m_impl->skeletal_geometry_scratch.size())
+        {
+            Impl::DynamicWorldGeometry& scratch =
+                m_impl->skeletal_geometry_scratch[scratch_index];
+            scratch.color_vertices = std::move(dynamic.color_vertices);
+            scratch.sampled_vertices = std::move(dynamic.sampled_vertices);
+            scratch.deferred_vertices = std::move(dynamic.deferred_vertices);
+            scratch.indices = std::move(dynamic.indices);
+            scratch.skeletal_scratch_in_use = false;
+        }
+        else
+        {
+            dynamic.color_vertices.clear();
+            dynamic.sampled_vertices.clear();
+            dynamic.deferred_vertices.clear();
+            dynamic.indices.clear();
+        }
         m_impl->world_queue_is_dynamic[index] = false;
+        m_impl->world_queue_is_skeletal_dynamic[index] = false;
+        m_impl->world_queue_skeletal_scratch_index[index] =
+            m_impl->skeletal_geometry_scratch.size();
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }

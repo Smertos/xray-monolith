@@ -4,11 +4,18 @@
 #include "common/abi_version.hlsl"
 
 static const uint XRAY_R5_INVALID_INDEX = 0xffffffffu;
+static const uint XRAY_R5_DRAW_DOMAIN_MASK = 3u;
+static const uint XRAY_R5_DRAW_DOMAIN_WORLD = 0u;
+static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
+static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
+static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 
 struct R5FrameData
 {
     row_major float4x4 viewProjection;
     row_major float4x4 previousViewProjection;
+    row_major float4x4 hudViewProjection;
+    row_major float4x4 cameraHudViewProjection;
     float4 cameraPosition;
     float4 resolutionAndInvResolution;
     float4 timeAndFrame;
@@ -23,6 +30,23 @@ struct R5FrameData
     uint4 rendererSettings0;
     uint4 rendererSettings1;
 };
+
+float4x4 r5_draw_view_projection(R5FrameData frame, uint flags)
+{
+    uint domain = flags & XRAY_R5_DRAW_DOMAIN_MASK;
+    if (domain == XRAY_R5_DRAW_DOMAIN_HUD)
+        return frame.hudViewProjection;
+    if (domain == XRAY_R5_DRAW_DOMAIN_CAMERA_HUD)
+        return frame.cameraHudViewProjection;
+    return frame.viewProjection;
+}
+
+float4 r5_apply_draw_depth_range(float4 clipPosition, uint flags)
+{
+    if ((flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
+        clipPosition.z *= 0.02;
+    return clipPosition;
+}
 
 struct R5GeometryRecord
 {

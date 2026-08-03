@@ -175,7 +175,7 @@ public:
         WorldPipelineCompatibility& compatibility) const noexcept;
     MainPassCompatibility main_pass_compatibility() const noexcept;
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
-    bool publish_gameplay_scene(R5GameplaySceneSnapshot snapshot) noexcept;
+    bool publish_gameplay_scene(R5GameplaySceneSnapshot& snapshot) noexcept;
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
@@ -603,6 +603,7 @@ private:
     std::vector<TextureResource> textures_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
+    GameplayUploadFrame gameplay_static_upload_;
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
     GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};

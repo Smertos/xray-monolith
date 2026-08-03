@@ -40,6 +40,11 @@ bool valid_frame_light(const FrameLight& light) noexcept
 
 bool FrameLightSet::replace(std::vector<FrameLight> lights) noexcept
 {
+    return replace_reusing(lights);
+}
+
+bool FrameLightSet::replace_reusing(std::vector<FrameLight>& lights) noexcept
+{
     if (!std::all_of(lights.begin(), lights.end(), valid_frame_light))
         return false;
     std::size_t shadowed = 0;
@@ -53,7 +58,7 @@ bool FrameLightSet::replace(std::vector<FrameLight> lights) noexcept
         hud += light.hud ? 1u : 0u;
         player += light.player_light ? 1u : 0u;
     }
-    lights_ = std::move(lights);
+    lights_.swap(lights);
     shadowed_count_ = shadowed;
     volumetric_count_ = volumetric;
     hud_count_ = hud;

@@ -13,7 +13,7 @@
 
 namespace
 {
-bool canonical_relative_name(LPCSTR identity, std::string& result, bool strip_texture_extension) noexcept
+bool canonical_relative_name(LPCSTR identity, xr_string& result, bool strip_texture_extension) noexcept
 {
     result.clear();
     if (!identity || !identity[0])
@@ -101,7 +101,7 @@ struct SequenceDescriptor
 {
     bool cycled = false;
     u32 fps = 0;
-    std::vector<std::string> frames;
+    xr_vector<xr_string> frames;
 };
 
 bool parse_positive_fps(LPCSTR text, u32& fps) noexcept
@@ -127,7 +127,7 @@ bool parse_positive_fps(LPCSTR text, u32& fps) noexcept
 }
 
 SequenceProbeResult read_sequence_descriptor(
-    const std::string& canonical_name, SequenceDescriptor& descriptor) noexcept
+    const xr_string& canonical_name, SequenceDescriptor& descriptor) noexcept
 {
     descriptor = {};
     string_path resolved_path;
@@ -179,7 +179,7 @@ SequenceProbeResult read_sequence_descriptor(
             if (!line[0])
                 continue;
 
-            std::string canonical_frame;
+            xr_string canonical_frame;
             if (!canonical_relative_name(line, canonical_frame, true))
             {
                 Msg("! R5 UI sequence descriptor has non-canonical frame '%s': '%s'", line, resolved_path);
@@ -206,7 +206,7 @@ SequenceProbeResult read_sequence_descriptor(
     }
 }
 
-bool read_texture_bytes(const std::string& canonical_name,
+bool read_texture_bytes(const xr_string& canonical_name,
     std::vector<std::byte>& bytes, string_path& resolved_path) noexcept
 {
     static constexpr LPCSTR aliases[] = { "$level$", "$game_saves$", "$game_textures$" };
@@ -265,7 +265,7 @@ void R5UiResourceStore::collect_unused_textures() noexcept
 }
 
 bool R5UiResourceStore::acquire_texture(
-    LPCSTR identity, R5UiTextureBinding& binding, std::string& canonical_name) noexcept
+    LPCSTR identity, R5UiTextureBinding& binding, xr_string& canonical_name) noexcept
 {
     binding = {};
     if (!canonical_relative_name(identity, canonical_name, true))
@@ -371,7 +371,7 @@ bool R5UiResourceStore::acquire_texture(
 }
 
 void R5UiResourceStore::release_texture(
-    const std::string& canonical_name, xray::render::r5::TextureHandle texture) noexcept
+    const xr_string& canonical_name, xray::render::r5::TextureHandle texture) noexcept
 {
     const auto entry = textures_.find(canonical_name);
     if (entry == textures_.end() || entry->second.texture != texture || entry->second.references == 0)
@@ -417,8 +417,8 @@ void R5UIShader::Copy(IUIShader& source)
         return;
     }
 
-    std::string shader_name;
-    std::string texture_name;
+    xr_string shader_name;
+    xr_string texture_name;
     std::vector<SequenceFrame> frames;
     try
     {
@@ -428,7 +428,7 @@ void R5UIShader::Copy(IUIShader& source)
         for (const SequenceFrame& source_frame : r5_source->sequence_frames_)
         {
             R5UiTextureBinding binding;
-            std::string canonical_name;
+            xr_string canonical_name;
             if (!resources_->acquire_texture(source_frame.canonical_name.c_str(), binding, canonical_name))
             {
                 for (const SequenceFrame& frame : frames)
@@ -466,7 +466,7 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
 {
     release();
 
-    std::string canonical_shader;
+    xr_string canonical_shader;
     if (!canonical_relative_name(shader_name, canonical_shader, false))
     {
         Msg("! R5 UI rejected non-canonical shader identity '%s'", shader_name ? shader_name : "(null)");
@@ -474,7 +474,7 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
     }
 
     const LPCSTR requested_texture = texture_name ? texture_name : "$null";
-    std::string canonical_texture;
+    xr_string canonical_texture;
     if (!canonical_relative_name(requested_texture, canonical_texture, true))
     {
         Msg("! R5 UI rejected non-canonical texture identity '%s'",
@@ -502,10 +502,10 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
         try
         {
             frames.reserve(descriptor.frames.size());
-            for (const std::string& frame_name : descriptor.frames)
+            for (const xr_string& frame_name : descriptor.frames)
             {
                 R5UiTextureBinding frame_binding;
-                std::string admitted_name;
+                xr_string admitted_name;
                 if (!resources_->acquire_texture(frame_name.c_str(), frame_binding, admitted_name))
                 {
                     release_frames(frames);
@@ -551,7 +551,7 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
     }
 
     R5UiTextureBinding binding;
-    std::string admitted_name;
+    xr_string admitted_name;
     if (!resources_->acquire_texture(canonical_texture.c_str(), binding, admitted_name))
         return;
 

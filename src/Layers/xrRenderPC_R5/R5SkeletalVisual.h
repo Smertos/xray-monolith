@@ -4,8 +4,8 @@
 
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../Include/xrRender/KinematicsAnimated.h"
-#include "../../xrEngine/bone.h"
 #include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/bone.h"
 
 #include <array>
 #include <cstddef>
@@ -43,8 +43,8 @@ struct SkeletalGeometry4W
     std::vector<u16> indices;
 };
 
-using SkeletalSourceGeometry = std::variant<SkeletalGeometry1W, SkeletalGeometry2W,
-    SkeletalGeometry3W, SkeletalGeometry4W>;
+using SkeletalSourceGeometry =
+    std::variant<SkeletalGeometry1W, SkeletalGeometry2W, SkeletalGeometry3W, SkeletalGeometry4W>;
 
 struct SkeletalSourceGeometryRecord
 {
@@ -59,12 +59,13 @@ struct SkeletalSourceGeometryRecord
 
 class R5SkeletalVisual : public R5RenderVisual, public IKinematics
 {
-public:
-    static std::unique_ptr<R5SkeletalVisual> Load(R5RenderInterface& owner,
-        xray::render::r5::GeometryOwnerToken owner_token, LPCSTR name, IReader& reader,
-        u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept;
+  public:
+    static std::unique_ptr<R5SkeletalVisual> Load(
+        R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token, LPCSTR name,
+        IReader& reader, u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept;
     static std::unique_ptr<R5SkeletalVisual> Clone(R5RenderInterface& owner,
-        xray::render::r5::GeometryOwnerToken owner_token, const R5SkeletalVisual& source) noexcept;
+        xray::render::r5::GeometryOwnerToken owner_token,
+        const R5SkeletalVisual& source) noexcept;
 
     ~R5SkeletalVisual() override;
 
@@ -72,7 +73,8 @@ public:
     R5SkeletalVisual& operator=(const R5SkeletalVisual&) = delete;
 
     void Bone_Calculate(CBoneData* bone, Fmatrix* parent) override;
-    void Bone_GetAnimPos(Fmatrix& position, u16 id, u8 channel_mask, bool ignore_callbacks) override;
+    void Bone_GetAnimPos(Fmatrix& position, u16 id, u8 channel_mask,
+        bool ignore_callbacks) override;
     bool PickBone(const Fmatrix& parent_xform, pick_result& result, float distance,
         const Fvector& start, const Fvector& direction, u16 bone_id) override;
     void EnumBoneVertices(SEnumVerticesCallback& callback, u16 bone_id) override;
@@ -132,19 +134,19 @@ public:
     CMotion* LL_GetRootMotion(MotionID id);
     CMotion* LL_GetMotion(MotionID id, u16 bone_id);
     void LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 channel_mask, SKeyTable& keys);
-    void LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance,
-        const Fmatrix* parent, const SKeyTable& keys);
+    void LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance, const Fmatrix* parent,
+        const SKeyTable& keys);
     IBlendDestroyCallback* GetBlendDestroyCallback();
     void SetBlendDestroyCallback(IBlendDestroyCallback* callback);
     void SetUpdateTracksCalback(IUpdateTracksCallback* callback);
     IUpdateTracksCallback* GetUpdateTracksCalback();
     MotionID LL_MotionID(LPCSTR name);
     u16 LL_PartID(LPCSTR name);
-    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mixing,
-        float blend_accrue, float blend_falloff, float speed, BOOL no_loop,
-        PlayCallback callback, LPVOID callback_parameter, u8 channel = 0);
-    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mix_in,
-        PlayCallback callback, LPVOID callback_parameter, u8 channel = 0);
+    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mixing, float blend_accrue,
+        float blend_falloff, float speed, BOOL no_loop, PlayCallback callback,
+        LPVOID callback_parameter, u8 channel = 0);
+    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mix_in, PlayCallback callback,
+        LPVOID callback_parameter, u8 channel = 0);
     void LL_CloseCycle(u16 partition, u8 channel_mask = (1 << 0));
     void LL_SetChannelFactor(u16 channel, float factor);
     void UpdateTracks();
@@ -153,10 +155,10 @@ public:
     MotionID ID_Cycle_Safe(LPCSTR name);
     MotionID ID_Cycle(shared_str name);
     MotionID ID_Cycle_Safe(shared_str name);
-    CBlend* PlayCycle(LPCSTR name, BOOL mix_in = TRUE,
-        PlayCallback callback = nullptr, LPVOID callback_parameter = nullptr, u8 channel = 0);
-    CBlend* PlayCycle(MotionID motion, BOOL mix_in = TRUE,
-        PlayCallback callback = nullptr, LPVOID callback_parameter = nullptr, u8 channel = 0);
+    CBlend* PlayCycle(LPCSTR name, BOOL mix_in = TRUE, PlayCallback callback = nullptr,
+        LPVOID callback_parameter = nullptr, u8 channel = 0);
+    CBlend* PlayCycle(MotionID motion, BOOL mix_in = TRUE, PlayCallback callback = nullptr,
+        LPVOID callback_parameter = nullptr, u8 channel = 0);
     CBlend* PlayCycle(u16 partition, MotionID motion, BOOL mix_in = TRUE,
         PlayCallback callback = nullptr, LPVOID callback_parameter = nullptr,
         u8 channel = 0, float speed = 0);
@@ -167,18 +169,20 @@ public:
     const CPartition& partitions() const;
     float get_animation_length(MotionID motion);
 
-    const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& source_geometry() const noexcept;
+    const std::vector<xray::render::r5::SkeletalSourceGeometryRecord>& source_geometry()
+        const noexcept;
     const shared_str& model_identity() const noexcept;
     bool has_skeleton() const noexcept;
+    bool surface_has_visible_bones(
+        const xray::render::r5::SkeletalSourceGeometryRecord& source) const noexcept;
     bool skin_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
         std::vector<xray::render::r5::VertexPositionTexcoord>& vertices,
         std::vector<std::uint32_t>& indices) const noexcept;
-    bool skin_surface_geometry(
-        const xray::render::r5::SkeletalSourceGeometryRecord& source,
+    bool skin_surface_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
         std::vector<xray::render::r5::VertexDeferredModel>& vertices,
         std::vector<std::uint32_t>& indices) const noexcept;
 
-private:
+  private:
     struct MotionsSlot
     {
         shared_motions motions;
@@ -196,10 +200,10 @@ private:
     bool load_geometry_record(IReader& reader,
         xray::render::r5::SkeletalSourceGeometryRecord& record);
     bool load_motions(LPCSTR name, IReader& reader);
-    void build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,
-        const Fmatrix& parent, u8 channel_mask);
-    void calculate_bone_chain(const CBoneData& bone, CBoneInstance& instance,
-        u8 channel_mask, bool ignore_callbacks);
+    void build_bone_matrix(const CBoneData& bone, CBoneInstance& instance, const Fmatrix& parent,
+        u8 channel_mask);
+    void calculate_bone_chain(const CBoneData& bone, CBoneInstance& instance, u8 channel_mask,
+        bool ignore_callbacks);
     void attach_blend(CBoneData& bone, CBlend* blend);
     void detach_blend(CBoneData& bone, CBlend* blend);
     CBlend* create_blend();
@@ -218,7 +222,7 @@ private:
     std::array<CBlend, MAX_BLENDED_POOL> blend_pool_ = {};
     std::array<BlendSVec, MAX_PARTS> blend_cycles_;
     BlendSVec blend_fx_;
-    std::array<float, MAX_CHANNELS> channel_factors_ = { 1.f, 1.f, 1.f, 1.f };
+    std::array<float, MAX_CHANNELS> channel_factors_ = {1.f, 1.f, 1.f, 1.f};
     std::shared_ptr<std::vector<xray::render::r5::SkeletalSourceGeometryRecord>> source_geometry_ =
         std::make_shared<std::vector<xray::render::r5::SkeletalSourceGeometryRecord>>();
     std::shared_ptr<CInifile> user_data_;
@@ -239,7 +243,7 @@ private:
 
 class R5AnimatedSkeletalVisual final : public R5SkeletalVisual, public IKinematicsAnimated
 {
-public:
+  public:
     R5AnimatedSkeletalVisual(R5RenderInterface& owner,
         xray::render::r5::GeometryOwnerToken owner_token, u32 type,
         const xray::render::r5::GeometryBounds& bounds) noexcept
@@ -247,13 +251,19 @@ public:
     {
     }
 
-    void OnCalculateBones() override { R5SkeletalVisual::OnCalculateBones(); }
+    void OnCalculateBones() override
+    {
+        R5SkeletalVisual::OnCalculateBones();
+    }
 #ifdef DEBUG
     std::pair<LPCSTR, LPCSTR> LL_MotionDefName_dbg(MotionID id) override
     {
         return R5SkeletalVisual::LL_MotionDefName_dbg(id);
     }
-    void LL_DumpBlends_dbg() override { R5SkeletalVisual::LL_DumpBlends_dbg(); }
+    void LL_DumpBlends_dbg() override
+    {
+        R5SkeletalVisual::LL_DumpBlends_dbg();
+    }
 #endif
     u32 LL_PartBlendsCount(u32 part) override
     {
@@ -267,7 +277,10 @@ public:
     {
         R5SkeletalVisual::LL_IterateBlends(callback);
     }
-    u16 LL_MotionsSlotCount() override { return R5SkeletalVisual::LL_MotionsSlotCount(); }
+    u16 LL_MotionsSlotCount() override
+    {
+        return R5SkeletalVisual::LL_MotionsSlotCount();
+    }
     const shared_motions& LL_MotionsSlot(u16 index) override
     {
         return R5SkeletalVisual::LL_MotionsSlot(index);
@@ -289,8 +302,8 @@ public:
     {
         R5SkeletalVisual::LL_BuldBoneMatrixDequatize(bone, channel_mask, keys);
     }
-    void LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance,
-        const Fmatrix* parent, const SKeyTable& keys) override
+    void LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance, const Fmatrix* parent,
+        const SKeyTable& keys) override
     {
         R5SkeletalVisual::LL_BoneMatrixBuild(bone_id, instance, parent, keys);
     }
@@ -314,19 +327,22 @@ public:
     {
         return R5SkeletalVisual::LL_MotionID(name);
     }
-    u16 LL_PartID(LPCSTR name) override { return R5SkeletalVisual::LL_PartID(name); }
-    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mixing,
-        float accrue, float falloff, float speed, BOOL no_loop,
-        PlayCallback callback, LPVOID parameter, u8 channel = 0) override
+    u16 LL_PartID(LPCSTR name) override
     {
-        return R5SkeletalVisual::LL_PlayCycle(partition, motion, mixing,
-            accrue, falloff, speed, no_loop, callback, parameter, channel);
+        return R5SkeletalVisual::LL_PartID(name);
     }
-    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mix_in,
-        PlayCallback callback, LPVOID parameter, u8 channel = 0) override
+    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mixing, float accrue, float falloff,
+        float speed, BOOL no_loop, PlayCallback callback, LPVOID parameter,
+        u8 channel = 0) override
     {
-        return R5SkeletalVisual::LL_PlayCycle(
-            partition, motion, mix_in, callback, parameter, channel);
+        return R5SkeletalVisual::LL_PlayCycle(partition, motion, mixing, accrue, falloff, speed,
+            no_loop, callback, parameter, channel);
+    }
+    CBlend* LL_PlayCycle(u16 partition, MotionID motion, BOOL mix_in, PlayCallback callback,
+        LPVOID parameter, u8 channel = 0) override
+    {
+        return R5SkeletalVisual::LL_PlayCycle(partition, motion, mix_in, callback, parameter,
+            channel);
     }
     void LL_CloseCycle(u16 partition, u8 channel_mask = (1 << 0)) override
     {
@@ -336,12 +352,18 @@ public:
     {
         R5SkeletalVisual::LL_SetChannelFactor(channel, factor);
     }
-    void UpdateTracks() override { R5SkeletalVisual::UpdateTracks(); }
+    void UpdateTracks() override
+    {
+        R5SkeletalVisual::UpdateTracks();
+    }
     void LL_UpdateTracks(float dt, bool force, bool leave_blends) override
     {
         R5SkeletalVisual::LL_UpdateTracks(dt, force, leave_blends);
     }
-    MotionID ID_Cycle(LPCSTR name) override { return R5SkeletalVisual::ID_Cycle(name); }
+    MotionID ID_Cycle(LPCSTR name) override
+    {
+        return R5SkeletalVisual::ID_Cycle(name);
+    }
     MotionID ID_Cycle_Safe(LPCSTR name) override
     {
         return R5SkeletalVisual::ID_Cycle_Safe(name);
@@ -354,26 +376,27 @@ public:
     {
         return R5SkeletalVisual::ID_Cycle_Safe(name);
     }
-    CBlend* PlayCycle(LPCSTR name, BOOL mix_in = TRUE,
-        PlayCallback callback = nullptr, LPVOID parameter = nullptr,
-        u8 channel = 0) override
+    CBlend* PlayCycle(LPCSTR name, BOOL mix_in = TRUE, PlayCallback callback = nullptr,
+        LPVOID parameter = nullptr, u8 channel = 0) override
     {
         return R5SkeletalVisual::PlayCycle(name, mix_in, callback, parameter, channel);
     }
-    CBlend* PlayCycle(MotionID motion, BOOL mix_in = TRUE,
-        PlayCallback callback = nullptr, LPVOID parameter = nullptr,
-        u8 channel = 0) override
+    CBlend* PlayCycle(MotionID motion, BOOL mix_in = TRUE, PlayCallback callback = nullptr,
+        LPVOID parameter = nullptr, u8 channel = 0) override
     {
         return R5SkeletalVisual::PlayCycle(motion, mix_in, callback, parameter, channel);
     }
     CBlend* PlayCycle(u16 partition, MotionID motion, BOOL mix_in = TRUE,
-        PlayCallback callback = nullptr, LPVOID parameter = nullptr,
-        u8 channel = 0, float speed = 0) override
+        PlayCallback callback = nullptr, LPVOID parameter = nullptr, u8 channel = 0,
+        float speed = 0) override
     {
-        return R5SkeletalVisual::PlayCycle(
-            partition, motion, mix_in, callback, parameter, channel, speed);
+        return R5SkeletalVisual::PlayCycle(partition, motion, mix_in, callback, parameter, channel,
+            speed);
     }
-    MotionID ID_FX(LPCSTR name) override { return R5SkeletalVisual::ID_FX(name); }
+    MotionID ID_FX(LPCSTR name) override
+    {
+        return R5SkeletalVisual::ID_FX(name);
+    }
     MotionID ID_FX_Safe(LPCSTR name) override
     {
         return R5SkeletalVisual::ID_FX_Safe(name);
@@ -398,7 +421,10 @@ public:
     {
         return R5SkeletalVisual::dcast_PKinematics();
     }
-    IKinematicsAnimated* dcast_PKinematicsAnimated() override { return this; }
+    IKinematicsAnimated* dcast_PKinematicsAnimated() override
+    {
+        return this;
+    }
     float get_animation_length(MotionID motion) override
     {
         return R5SkeletalVisual::get_animation_length(motion);

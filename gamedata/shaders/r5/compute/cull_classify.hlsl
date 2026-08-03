@@ -22,12 +22,14 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     R5DrawRecord draw = sourceDraws[drawIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
     float4 sphere = instance.boundingSphere;
-    float4 clipCenter = mul(frameData[0].viewProjection,
+    float4x4 viewProjection = r5_draw_view_projection(
+        frameData[0], draw.flags);
+    float4 clipCenter = mul(viewProjection,
         float4(sphere.xyz, 1.0));
     float4 clipExtent =
-        abs(mul(frameData[0].viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
-        abs(mul(frameData[0].viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
-        abs(mul(frameData[0].viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
+        abs(mul(viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
+        abs(mul(viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
+        abs(mul(viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
     float3 homogeneousExtent = clipExtent.xyz + clipExtent.www;
     bool visible = sphere.w < 0.0 ||
         (clipCenter.w + clipExtent.w > 0.0 &&

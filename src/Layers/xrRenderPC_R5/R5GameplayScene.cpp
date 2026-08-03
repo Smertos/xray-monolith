@@ -176,15 +176,17 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
             [](float value) { return std::isfinite(value); });
 }
 
-bool build_r5_gameplay_scene_snapshot(
+namespace
+{
+bool populate_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
-    R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
+    R5GameplaySceneSnapshot& candidate, std::string& diagnostics)
 {
     diagnostics.clear();
-    R5GameplaySceneSnapshot candidate;
     candidate.instances.reserve(inputs.size());
     candidate.draws.reserve(inputs.size());
     candidate.indirect_draws.reserve(inputs.size());
+    candidate.dynamic_geometries.reserve(inputs.size());
 
     if (inputs.size() > std::numeric_limits<std::uint32_t>::max())
     {
@@ -195,11 +197,27 @@ bool build_r5_gameplay_scene_snapshot(
     for (std::size_t index = 0; index != inputs.size(); ++index)
     {
         const R5GameplayDrawInput& input = inputs[index];
-        if (input.geometry_index == R5GameplayInvalidIndex ||
+        const bool dynamic_geometry = !input.dynamic_vertex_bytes.empty() ||
+            !input.dynamic_indices.empty();
+        if ((!dynamic_geometry &&
+                input.geometry_index == R5GameplayInvalidIndex) ||
             input.index_count == 0)
         {
             diagnostics = "Gameplay draw " + std::to_string(index) +
                 " has no geometry or indices";
+            return false;
+        }
+        if (dynamic_geometry &&
+            (input.dynamic_vertex_bytes.empty() ||
+                input.dynamic_indices.empty() ||
+                input.dynamic_vertex_layout.stride == 0 ||
+                input.dynamic_vertex_bytes.size() %
+                    input.dynamic_vertex_layout.stride != 0 ||
+                input.first_index != 0 || input.vertex_offset != 0 ||
+                input.index_count != input.dynamic_indices.size()))
+        {
+            diagnostics = "Gameplay draw " + std::to_string(index) +
+                " has an incomplete dynamic geometry stream";
             return false;
         }
         if (!finite_matrix(input.world) ||
@@ -223,18 +241,106 @@ bool build_r5_gameplay_scene_snapshot(
         instance.flags = input.flags;
         candidate.instances.push_back(instance);
 
+        std::uint32_t geometry_index = input.geometry_index;
+        std::uint32_t draw_flags = input.flags;
+        if (dynamic_geometry)
+        {
+            const std::size_t vertex_count = input.dynamic_vertex_bytes.size() /
+                input.dynamic_vertex_layout.stride;
+            constexpr std::size_t max_addressable_vertices =
+                std::numeric_limits<std::uint32_t>::max() /
+                sizeof(R5CanonicalVertex);
+            constexpr std::size_t max_addressable_indices =
+                std::numeric_limits<std::uint32_t>::max() /
+                sizeof(std::uint32_t);
+            if (vertex_count == 0 ||
+                vertex_count > max_addressable_vertices -
+                    candidate.dynamic_vertices.size() ||
+                input.dynamic_indices.size() > max_addressable_indices -
+                    candidate.dynamic_indices.size())
+            {
+                diagnostics = "Gameplay draw " + std::to_string(index) +
+                    " exceeds the 32-bit dynamic geometry address space";
+                return false;
+            }
+            const std::uint32_t vertex_base = static_cast<std::uint32_t>(
+                candidate.dynamic_vertices.size() * sizeof(R5CanonicalVertex));
+            const std::uint32_t index_base = static_cast<std::uint32_t>(
+                candidate.dynamic_indices.size() * sizeof(std::uint32_t));
+            for (std::size_t vertex_index = 0;
+                 vertex_index != vertex_count; ++vertex_index)
+            {
+                R5CanonicalVertex vertex;
+                if (!canonicalize_r5_gameplay_vertex(
+                        input.dynamic_vertex_layout,
+                        input.dynamic_vertex_bytes.data() +
+                            vertex_index * input.dynamic_vertex_layout.stride,
+                        vertex))
+                {
+                    diagnostics = "Gameplay draw " + std::to_string(index) +
+                        " has an invalid dynamic vertex";
+                    return false;
+                }
+                candidate.dynamic_vertices.push_back(vertex);
+            }
+            for (std::uint32_t dynamic_index : input.dynamic_indices)
+            {
+                if (dynamic_index >= vertex_count)
+                {
+                    diagnostics = "Gameplay draw " + std::to_string(index) +
+                        " has an out-of-range dynamic index";
+                    return false;
+                }
+                candidate.dynamic_indices.push_back(dynamic_index);
+            }
+            geometry_index = static_cast<std::uint32_t>(
+                candidate.dynamic_geometries.size());
+            candidate.dynamic_geometries.push_back({vertex_base,
+                vertex_base + 12U, vertex_base + 16U, 0, 0, 0,
+                sizeof(R5CanonicalVertex), index_base,
+                static_cast<std::uint32_t>(vertex_count),
+                static_cast<std::uint32_t>(input.dynamic_indices.size()),
+                0, 0});
+            draw_flags |= R5GameplayDrawDynamicGeometry;
+        }
+
         const std::uint32_t draw_index = static_cast<std::uint32_t>(index);
         const std::uint32_t vertex_offset =
             std::bit_cast<std::uint32_t>(input.vertex_offset);
-        candidate.draws.push_back({input.geometry_index, draw_index,
+        candidate.draws.push_back({geometry_index, draw_index,
             input.material_index, input.first_index, input.index_count,
             vertex_offset, static_cast<std::uint32_t>(input.family),
-            input.flags});
+            draw_flags});
         candidate.indirect_draws.push_back({input.index_count, 1,
             0, draw_index});
     }
 
+    return true;
+}
+} // namespace
+
+bool build_r5_gameplay_scene_snapshot(
+    std::span<const R5GameplayDrawInput> inputs,
+    R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
+{
+    R5GameplaySceneSnapshot candidate;
+    if (!populate_r5_gameplay_scene_snapshot(inputs, candidate, diagnostics))
+        return false;
     snapshot = std::move(candidate);
     return true;
+}
+
+bool rebuild_r5_gameplay_scene_snapshot(
+    std::span<const R5GameplayDrawInput> inputs,
+    R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
+{
+    snapshot.frame = {};
+    snapshot.instances.clear();
+    snapshot.draws.clear();
+    snapshot.dynamic_geometries.clear();
+    snapshot.dynamic_vertices.clear();
+    snapshot.dynamic_indices.clear();
+    snapshot.indirect_draws.clear();
+    return populate_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics);
 }
 } // namespace xray::render::r5

@@ -2,6 +2,7 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
+XRAY_R5_BINDING_uiColor Texture2D<float4> uiColor;
 
 struct R5FullscreenOutput
 {
@@ -34,8 +35,13 @@ R5CopyOutput ps_copy(R5FullscreenOutput input)
     float3 mapped = max(scene.rgb, 0.0) * scale;
     const float whiteSquared = 1.7 * 1.7;
     mapped = mapped * (1.0 + mapped / whiteSquared) / (1.0 + mapped);
+    // UI is blended into a transparent FP16 target. Its RGB is therefore
+    // already premultiplied by accumulated alpha even though individual UI
+    // packets use conventional source-alpha blending.
+    float4 ui = uiColor.Load(int3(int2(input.position.xy), 0));
+    mapped = ui.rgb + mapped * (1.0 - ui.a);
 
     R5CopyOutput output;
-    output.frame = float4(mapped, scene.a);
+    output.frame = float4(mapped, 1.0);
     return output;
 }

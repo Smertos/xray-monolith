@@ -40,10 +40,24 @@ int main()
     assert(lights.hud_count() == 1);
     assert(lights.player_light_count() == 1);
 
+    std::vector<FrameLight> reusable;
+    reusable.reserve(4);
+    reusable.push_back(point);
+    const FrameLight* first_storage = reusable.data();
+    assert(lights.replace_reusing(reusable));
+    assert(lights.lights().data() == first_storage);
+    assert(reusable.size() == 2);
+    reusable.clear();
+    reusable.push_back(hud);
+    const FrameLight* second_storage = reusable.data();
+    assert(lights.replace_reusing(reusable));
+    assert(lights.lights().data() == second_storage);
+    assert(reusable.data() == first_storage);
+
     FrameLight invalid = point;
     invalid.range = -1.f;
     assert(!lights.replace({invalid}));
-    assert(lights.lights().size() == 2);
+    assert(lights.lights().size() == 1);
 
     FrameEnvironment environment;
     environment.sun_color[0] = 1.f;
