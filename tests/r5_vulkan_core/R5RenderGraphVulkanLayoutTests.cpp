@@ -66,6 +66,11 @@ struct GraphicsPipelineCall
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
     std::vector<VkFormat> color_formats;
     std::vector<VkDynamicState> dynamic_states;
+    VkBool32 blend_enable = VK_FALSE;
+    VkBlendFactor source_color_blend = VK_BLEND_FACTOR_ZERO;
+    VkBlendFactor destination_color_blend = VK_BLEND_FACTOR_ZERO;
+    VkBlendFactor source_alpha_blend = VK_BLEND_FACTOR_ZERO;
+    VkBlendFactor destination_alpha_blend = VK_BLEND_FACTOR_ZERO;
 };
 
 struct ComputePipelineCall
@@ -337,6 +342,16 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice,
             call.dynamic_states.assign(dynamic->pDynamicStates,
                 dynamic->pDynamicStates + dynamic->dynamicStateCount);
         }
+        const auto* color_blend = infos[index].pColorBlendState;
+        if (color_blend && color_blend->attachmentCount != 0)
+        {
+            const auto& attachment = color_blend->pAttachments[0];
+            call.blend_enable = attachment.blendEnable;
+            call.source_color_blend = attachment.srcColorBlendFactor;
+            call.destination_color_blend = attachment.dstColorBlendFactor;
+            call.source_alpha_blend = attachment.srcAlphaBlendFactor;
+            call.destination_alpha_blend = attachment.dstAlphaBlendFactor;
+        }
         Fake.graphics_pipeline_calls.push_back(std::move(call));
         results[index] = MakeHandle<VkPipeline>();
     }
@@ -487,6 +502,7 @@ R5RenderGraphRenderingPlan RenderingPlan()
         R5RenderGraphImageFormat::Rgba16Float,
         VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE,
         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
+    node.blend_enable = true;
     plan.nodes.push_back(std::move(node));
     return plan;
 }
@@ -758,7 +774,16 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
                 std::vector<VkFormat>{VK_FORMAT_R16G16B16A16_SFLOAT} &&
             Fake.graphics_pipeline_calls[0].dynamic_states ==
                 std::vector<VkDynamicState>{VK_DYNAMIC_STATE_VIEWPORT,
-                    VK_DYNAMIC_STATE_SCISSOR},
+                    VK_DYNAMIC_STATE_SCISSOR} &&
+            Fake.graphics_pipeline_calls[0].blend_enable == VK_TRUE &&
+            Fake.graphics_pipeline_calls[0].source_color_blend ==
+                VK_BLEND_FACTOR_SRC_ALPHA &&
+            Fake.graphics_pipeline_calls[0].destination_color_blend ==
+                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA &&
+            Fake.graphics_pipeline_calls[0].source_alpha_blend ==
+                VK_BLEND_FACTOR_ONE &&
+            Fake.graphics_pipeline_calls[0].destination_alpha_blend ==
+                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         "graph pipeline was not created for dynamic rendering");
     Require(Fake.image_calls.size() == 2 &&
             Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&

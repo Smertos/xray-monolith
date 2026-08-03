@@ -315,8 +315,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(rain_node != rendering.nodes.end() &&
                       rain_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawProcedural &&
-                      rain_node->vertex_count == 15000U,
-                  "rain must lower to one JSON-sized procedural draw") &&
+                      rain_node->vertex_count == 15000U &&
+                      rain_node->blend_enable,
+                  "rain must lower to one blended JSON-sized procedural draw") &&
            expect(synchronization.nodes.size() == 10U &&
                       synchronization.nodes[0].buffer_barriers.size() == 5U &&
                       synchronization.nodes[1].buffer_barriers.size() == 11U,

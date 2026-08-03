@@ -27,6 +27,7 @@ R5CompositeOutput ps_composite(R5FullscreenOutput input)
     float4 scene = sceneColor.Load(pixel);
     float4 rain = rainOverlay.Load(pixel);
     R5CompositeOutput output;
-    output.sceneColor = float4(lerp(scene.rgb, rain.rgb, saturate(rain.a)), 1.0);
+    output.sceneColor = float4(rain.rgb + scene.rgb * (1.0 - saturate(rain.a)),
+        1.0);
     return output;
 }

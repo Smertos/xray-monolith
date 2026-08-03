@@ -34,9 +34,23 @@ each drop lifetime. It uses R4's 30 metre fall distance, 40--80 m/s speed range,
 five metre camera-forward bias, and density curve. Its 30 metre square spawn
 field approximates R4's wider steady-state wrapping envelope rather than
 trapping every stateless drop inside R4's narrower initial birth square.
-The R4-sized atlas billboard is preserved beyond six metres. Inside that range
-its dimensions smoothly clamp down to 25 percent, preventing a near-camera
-cluster from filling the screen while leaving distant weather scale unchanged.
+The generated quad preserves R4's geometry and texture contract exactly: its
+head is the simulated drop position, its trail extends five metres times the
+visual-density factor opposite the fall direction, and its half-width is 0.30
+metres. The atlas X axis runs from trail to head and its Y axis runs across the
+billboard. This mapping matters because `fx_rain` stores horizontal streaks;
+transposing the axes turns them into bright, oversized fragments. Apparent
+size must therefore be corrected through the source geometry and UV contract,
+not a camera-distance scale clamp.
+
+R4's `effects\\rain` particle recipe uses source-alpha blending. The R5 overlay
+therefore accumulates streak RGB and coverage with source-alpha blending into
+a transparent target. Its composite treats the accumulated RGB as
+premultiplied and applies it over the scene once. Overlapping streaks must not
+overwrite one another or apply their accumulated alpha a second time.
+The fragment path also preserves R4's particle fades: squared environment fog
+attenuates alpha, while reconstructed scene depth supplies the soft-particle
+separation fade for both RGB and alpha near intersecting geometry.
 
 Rain consumes actual environment wind direction and velocity through a separate
 frame field. The vegetation oscillator is not a weather input. A persistent GPU
