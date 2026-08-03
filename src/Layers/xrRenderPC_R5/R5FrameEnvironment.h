@@ -23,6 +23,7 @@ struct FrameEnvironment
     float volumetric_intensity_factor = 1.f;
     float volumetric_distance_factor = 1.f;
     std::string sky_texture;
+    std::string sky_textures[2];
     std::string environment_textures[2];
     float environment_weight = 0.f;
 };

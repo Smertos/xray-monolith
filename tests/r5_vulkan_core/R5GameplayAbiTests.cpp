@@ -143,6 +143,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
+        {"builtin.environment.sky0", "texture_cube<environment>"},
+        {"builtin.environment.sky1", "texture_cube<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -160,7 +162,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 6U,
+        !expect(compiled.nodes.size() == 7U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -212,8 +214,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         }
         stage_count += artifacts.back().stages.size();
     }
-    if (!expect(stage_count == 9U,
-                "the JSON matrix must compile one compute and four graphics programs"))
+    if (!expect(stage_count == 11U,
+                "the JSON matrix must compile one compute and five graphics programs"))
     {
         return false;
     }
@@ -230,8 +232,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* skinned = artifact_for(artifacts, "gameplay_skinned");
     const auto* cull = artifact_for(artifacts, "gameplay_cull");
     const auto* lighting = artifact_for(artifacts, "gameplay_lighting");
+    const auto* sky = artifact_for(artifacts, "gameplay_sky");
     const auto* fullscreen = artifact_for(artifacts, "gameplay_fullscreen");
-    if (!expect(rigid && skinned && cull && lighting && fullscreen,
+    if (!expect(rigid && skinned && cull && lighting && sky && fullscreen,
                 "every representative artifact must be retained"))
     {
         return false;
@@ -241,6 +244,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* skinned_vertex = stage_for(*skinned, R5ShaderStage::Vertex);
     const auto* cull_compute = stage_for(*cull, R5ShaderStage::Compute);
     const auto* lighting_fragment = stage_for(*lighting, R5ShaderStage::Fragment);
+    const auto* sky_fragment = stage_for(*sky, R5ShaderStage::Fragment);
     const auto* fullscreen_fragment = stage_for(*fullscreen, R5ShaderStage::Fragment);
     R5RenderGraphResourcePlan resources;
     if (!expect(build_r5_render_graph_resource_plan(
@@ -271,7 +275,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         std::cerr << diagnostics << '\n';
         return false;
     }
-    return expect(resources.images.size() == 10U &&
+    return expect(resources.images.size() == 13U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -286,7 +290,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 1U &&
                       rendering.compute_nodes[0].node_id == "gameplay_cull" &&
-                      rendering.nodes.size() == 5U &&
+                      rendering.nodes.size() == 6U &&
                       rendering.nodes[0].operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rendering.nodes[0].work_source ==
@@ -297,7 +301,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rendering.nodes[0].depth_attachment->format ==
                           R5RenderGraphImageFormat::D32Float,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
-           expect(synchronization.nodes.size() == 6U &&
+           expect(synchronization.nodes.size() == 7U &&
                       synchronization.nodes[0].buffer_barriers.size() == 5U &&
                       synchronization.nodes[1].buffer_barriers.size() == 11U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
@@ -314,6 +318,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
            expect(lighting_fragment && lighting_fragment->descriptors.size() == 4U,
                   "environment lighting must retain frame and three G-buffer inputs") &&
+           expect(sky_fragment && sky_fragment->descriptors.size() == 6U &&
+                      descriptor_matches(*sky_fragment, "sky0", 0U, 1U) &&
+                      descriptor_matches(*sky_fragment, "sky1", 0U, 1U) &&
+                      descriptor_matches(*sky_fragment, "materialSamplers", 1U, 16U),
+                  "sky rendering must retain frame, depth, lighting, cubemaps, and samplers") &&
            expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 3U &&
                       descriptor_matches(*fullscreen_fragment, "frameData", 0U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
@@ -425,6 +434,8 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
+        {"builtin.environment.sky0", "texture_cube<environment>"},
+        {"builtin.environment.sky1", "texture_cube<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -449,12 +460,29 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         return false;
     }
     const auto* pending = runtime.pending();
-    return expect(pending && pending->compiled.nodes.size() == 5U &&
+    const bool has_sky = pending && std::ranges::any_of(
+        pending->compiled.nodes, [pending](const auto& compiled_node) {
+            return pending->description.nodes[compiled_node.description_index].id ==
+                "gameplay_sky";
+        });
+    const bool has_sky0 = pending && pending->resource_plan &&
+        std::ranges::any_of(pending->resource_plan->images, [](const auto& image) {
+            return image.source == "builtin.environment.sky0" &&
+                image.lifetime == R5RenderGraphImageLifetime::External;
+        });
+    const bool has_sky1 = pending && pending->resource_plan &&
+        std::ranges::any_of(pending->resource_plan->images, [](const auto& image) {
+            return image.source == "builtin.environment.sky1" &&
+                image.lifetime == R5RenderGraphImageLifetime::External;
+        });
+    return expect(pending && pending->compiled.nodes.size() == 6U &&
+                      has_sky && has_sky0 && has_sky1 &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 1U,
-        "the runtime gameplay candidate must retain all executable plans");
+                      pending->rendering_plan->compute_nodes.size() == 1U &&
+                      pending->rendering_plan->nodes.size() == 5U,
+        "the runtime gameplay candidate must retain the executable sky pass");
 }
 } // namespace
 

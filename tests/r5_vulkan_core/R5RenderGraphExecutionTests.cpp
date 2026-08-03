@@ -175,6 +175,40 @@ void resolves_a_complete_frame_in_graph_order()
         "final present transition did not resolve");
 }
 
+void resolves_compressed_external_sampled_images()
+{
+    R5RenderGraphVulkanLayoutGeneration source = generation();
+    source.resource_plan.images.push_back({"builtin.environment.sky0",
+        "texture_cube<environment>",
+        R5RenderGraphImageFormat::ExternalSampled,
+        R5RenderGraphImageLifetime::External, R5RenderGraphImageSampled});
+    source.synchronization_plan.nodes[0].image_barriers.insert(
+        source.synchronization_plan.nodes[0].image_barriers.begin(),
+        {"builtin.environment.sky0", VK_PIPELINE_STAGE_2_NONE,
+            VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+    const std::array external_images = {
+        R5RenderGraphExternalImage{"frame.frame", handle<VkImage>(60),
+            handle<VkImageView>(61), VK_FORMAT_B8G8R8A8_SRGB},
+        R5RenderGraphExternalImage{"builtin.frame.scene_color",
+            handle<VkImage>(62), handle<VkImageView>(63),
+            VK_FORMAT_R16G16B16A16_SFLOAT},
+        R5RenderGraphExternalImage{"builtin.environment.sky0",
+            handle<VkImage>(64), handle<VkImageView>(65),
+            VK_FORMAT_BC3_UNORM_BLOCK},
+    };
+    R5RenderGraphFrameExecution execution;
+    std::string diagnostics;
+    require(resolve_r5_render_graph_frame_execution(
+                source, 1, external_images, {}, execution, diagnostics),
+        diagnostics);
+    require(execution.nodes[0].image_barriers[0].image ==
+                external_images[2].image,
+        "compressed external sampled image did not resolve by semantic name");
+}
+
 void resolves_compute_steps_and_named_buffer_barriers()
 {
     R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -261,6 +295,7 @@ void invalid_frame_preserves_previous_execution()
 int main()
 {
     resolves_a_complete_frame_in_graph_order();
+    resolves_compressed_external_sampled_images();
     resolves_compute_steps_and_named_buffer_barriers();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();

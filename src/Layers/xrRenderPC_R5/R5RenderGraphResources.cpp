@@ -231,16 +231,20 @@ bool build_r5_render_graph_resource_plan(
             R5RenderGraphImageResourcePlan* image =
                 image_resource(candidate, input.source);
             if (!image && input.source.starts_with("builtin.") &&
-                input.type.starts_with("image2d<"))
+                (input.type.starts_with("image2d<") ||
+                    input.type.starts_with("texture_cube<")))
             {
-                if (input.type != "image2d<scene_color>")
+                if (input.type != "image2d<scene_color>" &&
+                    input.type != "texture_cube<environment>")
                 {
                     diagnostics = "Graph builtin image '" + input.source +
                         "' uses unsupported type '" + input.type + "'";
                     return false;
                 }
                 candidate.images.push_back({input.source, input.type,
-                    R5RenderGraphImageFormat::Rgba16Float,
+                    input.type == "texture_cube<environment>" ?
+                        R5RenderGraphImageFormat::ExternalSampled :
+                        R5RenderGraphImageFormat::Rgba16Float,
                     R5RenderGraphImageLifetime::External, 0});
                 image = &candidate.images.back();
             }

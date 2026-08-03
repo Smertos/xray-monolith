@@ -1,0 +1,20 @@
+{
+  "id": "gameplay_sky",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/environment/sky.hlsl", "entry": "vs_fullscreen"},
+    "fragment": {"source": "r5/environment/sky.hlsl", "entry": "ps_sky"}
+  },
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
+    "litScene": {"source": "gameplay_lighting.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sky0": {"source": "builtin.environment.sky0", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sky1": {"source": "builtin.environment.sky1", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "sceneColor": {"type": "image2d<scene_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

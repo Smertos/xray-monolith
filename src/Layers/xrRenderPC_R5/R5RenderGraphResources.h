@@ -13,6 +13,7 @@ enum class R5RenderGraphImageFormat : std::uint8_t
     Rgba8Unorm,
     Rgba16Float,
     D32Float,
+    ExternalSampled,
     ExternalPresent,
 };
 

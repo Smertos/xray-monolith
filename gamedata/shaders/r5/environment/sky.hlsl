@@ -1,0 +1,57 @@
+#include "common/abi_types.hlsl"
+
+XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
+XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
+XRAY_R5_BINDING_sky0 TextureCube<float4> sky0;
+XRAY_R5_BINDING_sky1 TextureCube<float4> sky1;
+XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+
+struct R5FullscreenOutput
+{
+    float4 position : SV_Position;
+};
+
+R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
+{
+    R5FullscreenOutput output;
+    output.position = float4(vertex == 2 ? 3.0 : -1.0,
+        vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    return output;
+}
+
+struct R5SkyOutput
+{
+    XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
+};
+
+R5SkyOutput ps_sky(R5FullscreenOutput input)
+{
+    int2 pixel = int2(input.position.xy);
+    float4 color = litScene.Load(int3(pixel, 0));
+    if (sceneDepth.Load(int3(pixel, 0)) >= 0.999999)
+    {
+        R5FrameData frame = frameData[0];
+        float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
+        float2 ndc = uv * 2.0 - 1.0;
+        float4 world = mul(frame.inverseViewProjection,
+            float4(ndc, 1.0, 1.0));
+        float3 direction = normalize(world.xyz / world.w -
+            frame.cameraPosition.xyz);
+        float angle = -frame.skyRotationAndPadding.x;
+        float sine;
+        float cosine;
+        sincos(angle, sine, cosine);
+        direction = float3(cosine * direction.x + sine * direction.z,
+            direction.y, -sine * direction.x + cosine * direction.z);
+        float3 first = sky0.Sample(materialSamplers[0], direction).rgb;
+        float3 second = sky1.Sample(materialSamplers[0], direction).rgb;
+        float weight = saturate(frame.skyColorAndWeight.w);
+        color = float4(lerp(first, second, weight) *
+            frame.skyColorAndWeight.rgb * 1.7, 1.0);
+    }
+
+    R5SkyOutput output;
+    output.sceneColor = color;
+    return output;
+}

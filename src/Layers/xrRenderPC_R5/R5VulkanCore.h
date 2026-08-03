@@ -175,7 +175,8 @@ public:
         WorldPipelineCompatibility& compatibility) const noexcept;
     MainPassCompatibility main_pass_compatibility() const noexcept;
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
-    bool publish_gameplay_scene(R5GameplaySceneSnapshot& snapshot) noexcept;
+    bool publish_gameplay_scene(R5GameplaySceneSnapshot& snapshot,
+        const R5GameplayEnvironmentImages& environment) noexcept;
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
@@ -718,6 +719,7 @@ private:
     bool render_graph_execution_reported_ = false;
     bool graph_only_execution_reported_ = false;
     R5GameplaySceneSnapshot gameplay_scene_;
+    std::array<TextureHandle, 2> gameplay_sky_textures_ = {};
     bool gameplay_scene_reported_ = false;
     bool gameplay_static_cache_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;

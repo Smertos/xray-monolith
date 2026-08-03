@@ -416,6 +416,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
                     {"builtin.frame.drawCount", "uint"},
                     {"builtin.frame.viewIndex", "uint"},
+                    {"builtin.environment.sky0", "texture_cube<environment>"},
+                    {"builtin.environment.sky1", "texture_cube<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -929,10 +931,11 @@ bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::Indexed
 }
 
 bool R5RenderDeviceRender::publish_gameplay_scene(
-    xray::render::r5::R5GameplaySceneSnapshot& snapshot) noexcept
+    xray::render::r5::R5GameplaySceneSnapshot& snapshot,
+    const xray::render::r5::R5GameplayEnvironmentImages& environment) noexcept
 {
     return m_impl->recording && m_impl->core &&
-        m_impl->core->publish_gameplay_scene(snapshot);
+        m_impl->core->publish_gameplay_scene(snapshot, environment);
 }
 
 bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept

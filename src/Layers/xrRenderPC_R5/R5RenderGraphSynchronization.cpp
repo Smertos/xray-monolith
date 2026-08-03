@@ -321,9 +321,13 @@ bool build_r5_render_graph_synchronization_plan(
             image.format != R5RenderGraphImageFormat::ExternalPresent)
         {
             state.produced = true;
-            state.wrote = true;
-            state.stage_mask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-            state.access_mask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+            state.wrote = image.format !=
+                R5RenderGraphImageFormat::ExternalSampled;
+            state.stage_mask = state.wrote ?
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT :
+                VK_PIPELINE_STAGE_2_NONE;
+            state.access_mask = state.wrote ?
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_NONE;
             state.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
         states.push_back(std::move(state));

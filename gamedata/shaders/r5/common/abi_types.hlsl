@@ -17,6 +17,7 @@ static const uint XRAY_R5_FAMILY_DETAIL = 8u;
 struct R5FrameData
 {
     row_major float4x4 viewProjection;
+    row_major float4x4 inverseViewProjection;
     row_major float4x4 previousViewProjection;
     row_major float4x4 hudViewProjection;
     row_major float4x4 cameraHudViewProjection;
@@ -31,6 +32,8 @@ struct R5FrameData
     float4 environmentHemi;
     float4 sunColor;
     float4 sunDirection;
+    float4 skyColorAndWeight;
+    float4 skyRotationAndPadding;
     float4 displayParameters;
     uint4 rendererSettings0;
     uint4 rendererSettings1;

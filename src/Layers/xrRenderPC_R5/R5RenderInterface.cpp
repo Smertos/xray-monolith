@@ -792,6 +792,8 @@ void update_frame_environment(
     result.volumetric_intensity_factor = 1.f;
     result.volumetric_distance_factor = 1.f;
     result.sky_texture.clear();
+    result.sky_textures[0].clear();
+    result.sky_textures[1].clear();
     result.environment_textures[0].clear();
     result.environment_textures[1].clear();
     result.environment_weight = 0.f;
@@ -819,7 +821,9 @@ void update_frame_environment(
     for (std::size_t index = 0; index != 2; ++index)
     {
         const CEnvDescriptor* descriptor = environment ? environment->Current[index] : nullptr;
+        const LPCSTR sky = descriptor ? descriptor->sky_texture_name.c_str() : nullptr;
         const LPCSTR texture = descriptor ? descriptor->sky_texture_env_name.c_str() : nullptr;
+        result.sky_textures[index] = sky ? sky : "";
         result.environment_textures[index] = texture ? texture : "";
     }
     result.environment_weight = std::clamp(source->weight, 0.f, 1.f);
@@ -2321,6 +2325,7 @@ struct R5RenderInterface::Impl
     std::vector<WorldTextureEntry> world_textures;
     std::vector<EnvironmentTextureEntry> environment_textures;
     std::array<TextureHandle, 2> frame_environment_textures = {};
+    xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
     std::vector<LevelVertexBuffer> level_vertex_buffers;
@@ -2360,6 +2365,7 @@ struct R5RenderInterface::Impl
     std::vector<IRender_Sector*> visible_sector_set_scratch;
     xr_vector<ISpatial*> spatial_results_scratch;
     std::array<std::string, 2> environment_name_scratch;
+    std::array<std::string, 2> sky_name_scratch;
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
     bool light_accumulation_reported = false;
@@ -2536,6 +2542,7 @@ void R5RenderInterface::destroy()
     }
     m_impl->environment_textures.clear();
     m_impl->frame_environment_textures = {};
+    m_impl->frame_environment_images = {};
     for (R5Light* light : m_impl->light_adapters)
     {
         if (light)
@@ -5411,6 +5418,9 @@ void R5RenderInterface::Calculate()
         m_impl->frame_environment_textures[index] =
             m_impl->environment_texture(m_impl->frame_environment.environment_textures[index],
                 m_impl->environment_name_scratch[index]);
+        m_impl->frame_environment_images.sky_textures[index] =
+            m_impl->environment_texture(m_impl->frame_environment.sky_textures[index],
+                m_impl->sky_name_scratch[index]);
     }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
@@ -5928,6 +5938,13 @@ void R5RenderInterface::Render()
         // frame matrix must be transposed at the upload boundary.
         xray::render::r5::store_r5_gameplay_matrix(view_projection.elements,
             gameplay_scene.frame.view_projection);
+        Fmatrix inverse_view_projection;
+        inverse_view_projection.invert(restore_matrix(view_projection));
+        const Matrix4x4 inverse_view_projection_snapshot =
+            snapshot_matrix(inverse_view_projection);
+        xray::render::r5::store_r5_gameplay_matrix(
+            inverse_view_projection_snapshot.elements,
+            gameplay_scene.frame.inverse_view_projection);
         gameplay_scene.frame.previous_view_projection = gameplay_scene.frame.view_projection;
         const Matrix4x4 hud_view_projection =
             to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_hud_projection);
@@ -5963,11 +5980,17 @@ void R5RenderInterface::Render()
                 m_impl->frame_environment.sun_color[component];
             gameplay_scene.frame.sun_direction[component] =
                 m_impl->frame_environment.sun_direction[component];
+            gameplay_scene.frame.sky_color_and_weight[component] =
+                m_impl->frame_environment.sky_color[component];
         }
         gameplay_scene.frame.environment_ambient[3] = 1.f;
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         gameplay_scene.frame.sun_color[3] = 1.f;
         gameplay_scene.frame.sun_direction[3] = 0.f;
+        gameplay_scene.frame.sky_color_and_weight[3] =
+            m_impl->frame_environment.environment_weight;
+        gameplay_scene.frame.sky_rotation_and_padding[0] =
+            m_impl->frame_environment.sky_rotation;
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,
@@ -5977,7 +6000,8 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.fog_parameters = {
             m_impl->frame_environment.fog_near, m_impl->frame_environment.fog_far,
             m_impl->frame_environment.fog_density, m_impl->frame_environment.far_plane};
-        return m_impl->device.publish_gameplay_scene(gameplay_scene);
+        return m_impl->device.publish_gameplay_scene(
+            gameplay_scene, m_impl->frame_environment_images);
     }();
     if (!gameplay_published)
     {
