@@ -6798,8 +6798,14 @@ void R5RenderInterface::RenderToTarget(RRT)
 {
     unsupported("RenderToTarget");
 }
-void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR, CMemoryWriter* writer)
+void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* writer)
 {
+    if (mode == SM_FOR_GAMESAVE && !writer)
+    {
+        Msg("! R5 game-save thumbnail skipped; DDS encoding is not implemented: %s",
+            name && name[0] ? name : "(unnamed)");
+        return;
+    }
     if (mode != SM_NORMAL || writer)
     {
         unsupported("this screenshot mode");

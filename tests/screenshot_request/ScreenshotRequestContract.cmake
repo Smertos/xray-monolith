@@ -4,6 +4,7 @@ file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRender/r__screenshot.cpp" screen
 file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRender/dxRenderDeviceRender.cpp" device_render_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRenderPC_R4/R4ScreenshotCapture.cpp" capture_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRenderPC_R4/R4ScreenshotCapture.h" capture_header)
+file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRenderPC_R5/R5RenderInterface.cpp" r5_render_interface_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/xrEngine/Device_destroy.cpp" engine_device_destroy_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/xrEngine/x_ray.cpp" engine_lifetime_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/Layers/xrRenderPC_R4/CMakeLists.txt" r4_cmake)
@@ -312,3 +313,18 @@ require_count(r4_filters "R4ScreenshotCapture.cpp" 1 "VS filters contain one R4 
 require_count(r4_filters "R4ScreenshotCapture.h" 1 "VS filters contain one R4 capture header")
 require_count(r4_filters "ScreenshotRequestQueue.cpp" 1 "VS filters contain one neutral queue source")
 require_count(r4_filters "ScreenshotRequestQueue.h" 1 "VS filters contain one neutral queue header")
+
+# R5 has no DDS/BC1 encoder yet. A save-game thumbnail request must therefore
+# retire without entering the fatal unsupported-mode path or writing PNG bytes
+# under the caller-provided .dds name.
+slice_between(r5_gamesave_route r5_render_interface_source
+    "void R5RenderInterface::ScreenshotImpl" "string64 timestamp_buffer"
+    "R5 ScreenshotImpl game-save routing")
+require_order(r5_gamesave_route "R5 retires game-save thumbnails before generic rejection"
+    "mode == SM_FOR_GAMESAVE && !writer"
+    "R5 game-save thumbnail skipped"
+    "return"
+    "mode != SM_NORMAL || writer"
+    "unsupported(\"this screenshot mode\")")
+forbid_source(r5_gamesave_route "queue_screenshot("
+    "R5 writes PNG screenshot data to a game-save DDS path")
