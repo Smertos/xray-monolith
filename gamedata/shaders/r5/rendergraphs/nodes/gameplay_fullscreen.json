@@ -7,7 +7,7 @@
   },
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
-    "sceneColor": {"source": "gameplay_sky.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "uiColor": {"source": "gameplay_ui.color", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
   "outputs": {

@@ -12,6 +12,7 @@ struct FrameEnvironment
     float hemi_color[4] = {};
     float fog_color[3] = {};
     float sky_color[3] = {};
+    float clouds_color[4] = {};
     float fog_density = 0.f;
     float fog_near = 0.f;
     float fog_far = 0.f;
@@ -24,6 +25,7 @@ struct FrameEnvironment
     float volumetric_distance_factor = 1.f;
     std::string sky_texture;
     std::string sky_textures[2];
+    std::string cloud_textures[2];
     std::string environment_textures[2];
     float environment_weight = 0.f;
 };

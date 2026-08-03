@@ -22,6 +22,7 @@ bool valid_frame_environment(const FrameEnvironment& environment) noexcept
         finite_values(environment.hemi_color, 4) &&
         finite_values(environment.fog_color, 3) &&
         finite_values(environment.sky_color, 3) &&
+        finite_values(environment.clouds_color, 4) &&
         std::isfinite(environment.fog_density) &&
         environment.fog_density >= 0.f &&
         std::isfinite(environment.fog_near) &&

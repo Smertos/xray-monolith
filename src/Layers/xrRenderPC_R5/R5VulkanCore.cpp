@@ -9052,7 +9052,7 @@ bool VulkanCore::publish_gameplay_scene(
     }
     auto profile_begin = std::chrono::steady_clock::now();
     std::swap(gameplay_scene_, snapshot);
-    gameplay_sky_textures_ = environment.sky_textures;
+    gameplay_environment_images_ = environment;
     set_frame_profile_cpu(FrameProfileStage::ScenePublish,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
@@ -12814,11 +12814,12 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         });
     if (present_plan == generation->resource_plan.images.end())
         return false;
-    const auto sky_external = [this](std::string source,
-                                  TextureHandle handle)
+    const auto environment_external =
+        [this](std::string source, TextureHandle handle, bool cube)
     {
         R5RenderGraphExternalImage image{std::move(source),
-            neutral_environment_image_, neutral_environment_view_,
+            cube ? neutral_environment_image_ : neutral_light_image_,
+            cube ? neutral_environment_view_ : neutral_black_view_,
             VK_FORMAT_R8G8B8A8_UNORM};
         if (!valid_handle_value(handle) || handle.owner != resource_owner_ ||
             handle.slot >= textures_.size())
@@ -12827,7 +12828,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         }
         const TextureResource& texture = textures_[handle.slot];
         if (!texture.occupied || texture.generation != handle.generation ||
-            !texture.info.cube || texture.info.array_layers != 6 ||
+            texture.info.cube != cube ||
+            texture.info.array_layers != (cube ? 6U : 1U) ||
             texture.image == VK_NULL_HANDLE || texture.view == VK_NULL_HANDLE)
         {
             return image;
@@ -12841,8 +12843,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         R5RenderGraphExternalImage{present_plan->source,
             present_images[image_index_], present_views[image_index_],
             swapchain_format_},
-        sky_external("builtin.environment.sky0", gameplay_sky_textures_[0]),
-        sky_external("builtin.environment.sky1", gameplay_sky_textures_[1]),
+        environment_external("builtin.environment.sky0",
+            gameplay_environment_images_.sky_textures[0], true),
+        environment_external("builtin.environment.sky1",
+            gameplay_environment_images_.sky_textures[1], true),
+        environment_external("builtin.environment.cloud0",
+            gameplay_environment_images_.cloud_textures[0], false),
+        environment_external("builtin.environment.cloud1",
+            gameplay_environment_images_.cloud_textures[1], false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

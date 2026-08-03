@@ -781,6 +781,7 @@ void update_frame_environment(
     std::fill(std::begin(result.hemi_color), std::end(result.hemi_color), 0.f);
     std::fill(std::begin(result.fog_color), std::end(result.fog_color), 0.f);
     std::fill(std::begin(result.sky_color), std::end(result.sky_color), 0.f);
+    std::fill(std::begin(result.clouds_color), std::end(result.clouds_color), 0.f);
     result.fog_density = 0.f;
     result.fog_near = 0.f;
     result.fog_far = 0.f;
@@ -794,6 +795,8 @@ void update_frame_environment(
     result.sky_texture.clear();
     result.sky_textures[0].clear();
     result.sky_textures[1].clear();
+    result.cloud_textures[0].clear();
+    result.cloud_textures[1].clear();
     result.environment_textures[0].clear();
     result.environment_textures[1].clear();
     result.environment_weight = 0.f;
@@ -806,6 +809,7 @@ void update_frame_environment(
     std::copy_n(&source->hemi_color.x, 4, result.hemi_color);
     std::copy_n(&source->fog_color.x, 3, result.fog_color);
     std::copy_n(&source->sky_color.x, 3, result.sky_color);
+    std::copy_n(&source->clouds_color.x, 4, result.clouds_color);
     result.fog_density = source->fog_density;
     result.fog_near = source->fog_near;
     result.fog_far = source->fog_far;
@@ -822,8 +826,10 @@ void update_frame_environment(
     {
         const CEnvDescriptor* descriptor = environment ? environment->Current[index] : nullptr;
         const LPCSTR sky = descriptor ? descriptor->sky_texture_name.c_str() : nullptr;
+        const LPCSTR cloud = descriptor ? descriptor->clouds_texture_name.c_str() : nullptr;
         const LPCSTR texture = descriptor ? descriptor->sky_texture_env_name.c_str() : nullptr;
         result.sky_textures[index] = sky ? sky : "";
+        result.cloud_textures[index] = cloud ? cloud : "";
         result.environment_textures[index] = texture ? texture : "";
     }
     result.environment_weight = std::clamp(source->weight, 0.f, 1.f);
@@ -2214,8 +2220,8 @@ struct R5RenderInterface::Impl
         return destroy_released_meshes();
     }
 
-    TextureHandle environment_texture(
-        const std::string& identity, std::string& canonical_name) noexcept
+    TextureHandle environment_texture(const std::string& identity,
+        std::string& canonical_name, bool cube = true) noexcept
     {
         if (!canonical_world_name(identity.c_str(), canonical_name, true))
         {
@@ -2239,20 +2245,23 @@ struct R5RenderInterface::Impl
         bool level_local = false;
         if (!resolve_world_texture_path(canonical_name, resolved_path, level_local))
         {
-            Msg("! R5 environment cubemap unavailable: '%s'", canonical_name.c_str());
+            Msg("! R5 environment texture unavailable: '%s'", canonical_name.c_str());
             return {};
         }
         std::vector<std::byte> bytes;
         if (!read_world_texture_bytes(resolved_path, bytes))
         {
-            Msg("! R5 environment cubemap read failed: '%s'", canonical_name.c_str());
+            Msg("! R5 environment texture read failed: '%s'", canonical_name.c_str());
             return {};
         }
         const xray::render::r5::DdsParseResult parsed =
             xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
-        if (!parsed || !parsed.info.cube || parsed.info.array_layers != 6)
+        const bool dimensions_valid = cube ?
+            parsed.info.cube && parsed.info.array_layers == 6 :
+            !parsed.info.cube && parsed.info.array_layers == 1;
+        if (!parsed || !dimensions_valid)
         {
-            Msg("! R5 environment cubemap invalid: '%s' failure=%s "
+            Msg("! R5 environment texture invalid: '%s' failure=%s "
                 "layers=%u cube=%u",
                 canonical_name.c_str(), xray::render::r5::dds_failure_string(parsed.failure),
                 parsed.info.array_layers, parsed.info.cube ? 1u : 0u);
@@ -2261,14 +2270,15 @@ struct R5RenderInterface::Impl
         entry.handle = device.create_sampled_image(parsed.image_description());
         SampledImageInfo uploaded;
         if (!valid_handle_value(entry.handle) ||
-            !device.sampled_image_info(entry.handle, uploaded) || !uploaded.cube ||
-            uploaded.array_layers != 6)
+            !device.sampled_image_info(entry.handle, uploaded) ||
+            uploaded.cube != cube || uploaded.array_layers != (cube ? 6U : 1U))
         {
-            Msg("! R5 environment cubemap upload failed: '%s'", canonical_name.c_str());
+            Msg("! R5 environment texture upload failed: '%s'", canonical_name.c_str());
             return {};
         }
-        Msg("* R5 environment cubemap: '%s' %ux%u mips=%u", canonical_name.c_str(), uploaded.width,
-            uploaded.height, uploaded.mip_levels);
+        Msg("* R5 environment %s: '%s' %ux%u mips=%u",
+            cube ? "cubemap" : "texture", canonical_name.c_str(),
+            uploaded.width, uploaded.height, uploaded.mip_levels);
         FlushLog();
         return entry.handle;
     }
@@ -2366,6 +2376,7 @@ struct R5RenderInterface::Impl
     xr_vector<ISpatial*> spatial_results_scratch;
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
+    std::array<std::string, 2> cloud_name_scratch;
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
     bool light_accumulation_reported = false;
@@ -5421,6 +5432,9 @@ void R5RenderInterface::Calculate()
         m_impl->frame_environment_images.sky_textures[index] =
             m_impl->environment_texture(m_impl->frame_environment.sky_textures[index],
                 m_impl->sky_name_scratch[index]);
+        m_impl->frame_environment_images.cloud_textures[index] =
+            m_impl->environment_texture(m_impl->frame_environment.cloud_textures[index],
+                m_impl->cloud_name_scratch[index], false);
     }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
@@ -5991,6 +6005,8 @@ void R5RenderInterface::Render()
             m_impl->frame_environment.environment_weight;
         gameplay_scene.frame.sky_rotation_and_padding[0] =
             m_impl->frame_environment.sky_rotation;
+        std::copy_n(m_impl->frame_environment.clouds_color, 4,
+            gameplay_scene.frame.clouds_color.begin());
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,

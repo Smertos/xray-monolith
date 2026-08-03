@@ -81,5 +81,8 @@ int main()
     environment.fog_far = 300.f;
     environment.wind_velocity = std::numeric_limits<float>::quiet_NaN();
     assert(!valid_frame_environment(environment));
+    environment.wind_velocity = 0.f;
+    environment.clouds_color[3] = std::numeric_limits<float>::quiet_NaN();
+    assert(!valid_frame_environment(environment));
     return 0;
 }

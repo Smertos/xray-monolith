@@ -416,6 +416,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
                     {"builtin.frame.drawCount", "uint"},
                     {"builtin.frame.viewIndex", "uint"},
+                    {"builtin.environment.cloud0", "texture2d<environment>"},
+                    {"builtin.environment.cloud1", "texture2d<environment>"},
                     {"builtin.environment.sky0", "texture_cube<environment>"},
                     {"builtin.environment.sky1", "texture_cube<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},

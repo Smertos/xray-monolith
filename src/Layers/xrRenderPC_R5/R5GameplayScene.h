@@ -32,6 +32,7 @@ enum class R5GameplayShaderFamily : std::uint32_t
 struct R5GameplayEnvironmentImages
 {
     std::array<TextureHandle, 2> sky_textures = {};
+    std::array<TextureHandle, 2> cloud_textures = {};
 };
 
 struct R5GpuFrameData
@@ -54,6 +55,7 @@ struct R5GpuFrameData
     std::array<float, 4> sun_direction = {0, -1, 0, 0};
     std::array<float, 4> sky_color_and_weight = {};
     std::array<float, 4> sky_rotation_and_padding = {};
+    std::array<float, 4> clouds_color = {};
     std::array<float, 4> display_parameters = {1, 0.4f, 0.7f, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
     std::array<std::uint32_t, 4> renderer_settings1 = {};
@@ -197,7 +199,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 576);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 592);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);

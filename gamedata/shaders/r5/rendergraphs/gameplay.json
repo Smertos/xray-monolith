@@ -5,6 +5,7 @@
     "r5/rendergraphs/nodes/gameplay_rigid.json",
     "r5/rendergraphs/nodes/gameplay_lighting.json",
     "r5/rendergraphs/nodes/gameplay_sky.json",
+    "r5/rendergraphs/nodes/gameplay_clouds.json",
     "r5/rendergraphs/nodes/gameplay_ui.json",
     "r5/rendergraphs/nodes/gameplay_fullscreen.json"
   ],

@@ -719,7 +719,7 @@ private:
     bool render_graph_execution_reported_ = false;
     bool graph_only_execution_reported_ = false;
     R5GameplaySceneSnapshot gameplay_scene_;
-    std::array<TextureHandle, 2> gameplay_sky_textures_ = {};
+    R5GameplayEnvironmentImages gameplay_environment_images_;
     bool gameplay_scene_reported_ = false;
     bool gameplay_static_cache_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
