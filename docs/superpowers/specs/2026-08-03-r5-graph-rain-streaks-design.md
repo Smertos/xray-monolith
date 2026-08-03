@@ -24,6 +24,25 @@ The shared frame ABI gains rain color and density. The fixed R4 `fx/fx_rain`
 texture is exposed as an external sampled image, while placement, wind tilt,
 length, width, animation, and opacity are shader-owned.
 
+## Distribution Correction
+
+The first implementation assigned every drop one permanent horizontal position
+and wrapped only its height. In motion this exposed the camera-local volume as a
+cylinder with a scrolling texture. The corrected stateless simulation hashes a
+new horizontal spawn, direction perturbation, speed, and UV orientation for
+each drop lifetime. It uses R4's 30 metre fall distance, 40--80 m/s speed range,
+five metre camera-forward bias, and density curve. Its 30 metre square spawn
+field approximates R4's wider steady-state wrapping envelope rather than
+trapping every stateless drop inside R4's narrower initial birth square.
+The R4-sized atlas billboard is preserved beyond six metres. Inside that range
+its dimensions smoothly clamp down to 25 percent, preventing a near-camera
+cluster from filling the screen while leaving distant weather scale unchanged.
+
+Rain consumes actual environment wind direction and velocity through a separate
+frame field. The vegetation oscillator is not a weather input. A persistent GPU
+particle buffer remains deferred until collision splashes require per-drop hit
+state; this correction must not add that state only to hide a distribution bug.
+
 ## Alternatives Rejected
 
 - Porting R4's CPU simulation would preserve collision-selected endpoints but

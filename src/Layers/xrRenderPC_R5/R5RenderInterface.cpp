@@ -6019,6 +6019,13 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.rain_color_and_density.begin());
         gameplay_scene.frame.rain_color_and_density[3] =
             m_impl->frame_environment.rain_density;
+        const float rain_wind_direction =
+            -m_impl->frame_environment.wind_direction;
+        gameplay_scene.frame.weather_wind = {
+            _sin(rain_wind_direction), _cos(rain_wind_direction),
+            std::clamp(m_impl->frame_environment.wind_velocity * 0.001f,
+                0.f, 1.f),
+            0.f};
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,

@@ -36,6 +36,7 @@ struct R5FrameData
     float4 skyRotationAndPadding;
     float4 cloudsColor;
     float4 rainColorAndDensity;
+    float4 weatherWind;
     float4 displayParameters;
     uint4 rendererSettings0;
     uint4 rendererSettings1;
