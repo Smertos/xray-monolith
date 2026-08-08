@@ -673,6 +673,35 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
         Require(!present_result_enqueued(result), "uncertain present result incorrectly claimed a pending fence");
     }
 }
+
+void FrameStatisticsRespondQuicklyAndExposeStableStageNames()
+{
+    FrameStatisticsMetric metric;
+    update_frame_statistics_metric(metric, 2.0);
+    Require(metric.available && metric.samples == 1 && metric.milliseconds == 2.0,
+        "first R5 frame-statistics sample was not published directly");
+
+    update_frame_statistics_metric(metric, 1.0);
+    Require(metric.samples == 2 && metric.milliseconds > 1.89 && metric.milliseconds < 1.91,
+        "lower R5 frame-statistics sample did not use the responsive decay");
+
+    update_frame_statistics_metric(metric, 3.0);
+    Require(metric.samples == 3 && metric.milliseconds == 3.0,
+        "R5 frame-statistics spike was not visible immediately");
+
+    for (std::size_t index = 0; index < 30; ++index)
+        update_frame_statistics_metric(metric, 1.0);
+    Require(metric.milliseconds < 1.1,
+        "R5 frame-statistics display retained a spike for too long");
+
+    for (std::size_t index = 0;
+         index < static_cast<std::size_t>(FrameProfileStage::Count); ++index)
+    {
+        Require(std::string(frame_profile_stage_name(
+                    static_cast<FrameProfileStage>(index))) != "unknown",
+            "R5 frame-statistics stage lost its display name");
+    }
+}
 } // namespace
 
 int main()
@@ -690,5 +719,6 @@ int main()
     TreeRecipesPreserveR4DeferredState();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
+    FrameStatisticsRespondQuicklyAndExposeStableStageNames();
     return EXIT_SUCCESS;
 }

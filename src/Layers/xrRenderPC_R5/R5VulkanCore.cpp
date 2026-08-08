@@ -562,6 +562,31 @@ bool present_result_enqueued(VkResult result) noexcept
 }
 } // namespace detail
 
+const char* frame_profile_stage_name(FrameProfileStage stage) noexcept
+{
+    static constexpr std::array<const char*,
+        static_cast<std::size_t>(FrameProfileStage::Count)> StageNames = {
+        "frame_fence_wait", "acquire_image", "present_fence_wait",
+        "image_fence_wait", "command_buffer_begin", "scene_publish",
+        "scene_upload", "scene_scan", "scene_cache_build",
+        "scene_buffer_prepare", "scene_buffer_copy", "scene_descriptors",
+        "graph_setup", "graph_record", "command_buffer_end", "queue_submit",
+        "queue_present"};
+    const std::size_t index = static_cast<std::size_t>(stage);
+    return index < StageNames.size() ? StageNames[index] : "unknown";
+}
+
+void detail::update_frame_statistics_metric(
+    FrameStatisticsMetric& metric, double milliseconds) noexcept
+{
+    if (metric.samples == 0 || milliseconds > metric.milliseconds)
+        metric.milliseconds = milliseconds;
+    else
+        metric.milliseconds = .90 * metric.milliseconds + .10 * milliseconds;
+    ++metric.samples;
+    metric.available = true;
+}
+
 VulkanCore::VulkanCore(VulkanSurfaceProvider& surface_provider,
     DiagnosticCallback diagnostic_callback, void* diagnostic_user,
     R5ShaderProgramProvider* shader_program_provider) noexcept
@@ -3364,14 +3389,6 @@ void VulkanCore::set_frame_profile_cpu(
 
 void VulkanCore::report_frame_profile() noexcept
 {
-    static constexpr std::array<const char*,
-        static_cast<std::size_t>(FrameProfileStage::Count)> StageNames = {
-        "frame_fence_wait", "acquire_image", "present_fence_wait",
-        "image_fence_wait", "command_buffer_begin", "scene_publish",
-        "scene_upload", "scene_scan", "scene_cache_build",
-        "scene_buffer_prepare", "scene_buffer_copy", "scene_descriptors",
-        "graph_setup", "graph_record",
-        "command_buffer_end", "queue_submit", "queue_present"};
     emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
         "Completed-frame timings over %llu frames (CPU avg/max ms; GPU node avg/max ms)",
         static_cast<unsigned long long>(frame_profile_samples_));
@@ -3382,7 +3399,8 @@ void VulkanCore::report_frame_profile() noexcept
             continue;
         emit(DiagnosticSeverity::Info, "XRAY_R5_FRAME_PROFILE", VK_SUCCESS,
             "setup %-20s cpu %.3f / %.3f ms (%llu samples)",
-            StageNames[index], metric.total_ms / metric.samples,
+            frame_profile_stage_name(static_cast<FrameProfileStage>(index)),
+            metric.total_ms / metric.samples,
             metric.maximum_ms,
             static_cast<unsigned long long>(metric.samples));
     }
@@ -3433,6 +3451,14 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
                     result, "GPU timestamp results were unavailable; continuing with CPU timings");
             }
         }
+        for (FrameStatisticsMetric& metric : frame_statistics_.cpu)
+            metric.available = false;
+        for (FrameStatisticsNode& node : frame_statistics_.nodes)
+        {
+            node.active = false;
+            node.cpu.available = false;
+            node.gpu.available = false;
+        }
         for (std::size_t index = 0; index < sample.cpu_ms.size(); ++index)
         {
             if (!sample.cpu_present[index])
@@ -3441,6 +3467,8 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             metric.total_ms += sample.cpu_ms[index];
             metric.maximum_ms = std::max(metric.maximum_ms, sample.cpu_ms[index]);
             ++metric.samples;
+            detail::update_frame_statistics_metric(
+                frame_statistics_.cpu[index], sample.cpu_ms[index]);
         }
         for (const FrameProfileNodeSample& node_sample : sample.nodes)
         {
@@ -3455,6 +3483,16 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             metric->cpu.maximum_ms =
                 std::max(metric->cpu.maximum_ms, node_sample.cpu_ms);
             ++metric->cpu.samples;
+            auto displayed = std::ranges::find(frame_statistics_.nodes,
+                node_sample.name, &FrameStatisticsNode::name);
+            if (displayed == frame_statistics_.nodes.end())
+            {
+                frame_statistics_.nodes.push_back({.name = node_sample.name});
+                displayed = std::prev(frame_statistics_.nodes.end());
+            }
+            displayed->active = true;
+            detail::update_frame_statistics_metric(
+                displayed->cpu, node_sample.cpu_ms);
             if (gpu_results_available && sample.query_count >= 2 &&
                 node_sample.query_index <= sample.query_count - 2)
             {
@@ -3465,8 +3503,10 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
                 metric->gpu.total_ms += gpu_ms;
                 metric->gpu.maximum_ms = std::max(metric->gpu.maximum_ms, gpu_ms);
                 ++metric->gpu.samples;
+                detail::update_frame_statistics_metric(displayed->gpu, gpu_ms);
             }
         }
+        ++frame_statistics_.completed_frames;
         ++frame_profile_samples_;
         if (frame_profile_samples_ >= FrameProfileReportInterval)
             report_frame_profile();
@@ -14251,5 +14291,10 @@ bool VulkanCore::fatal_failed() const noexcept
 bool VulkanCore::shutdown_failed() const noexcept
 {
     return shutdown_failed_;
+}
+
+const FrameStatisticsSnapshot& VulkanCore::frame_statistics() const noexcept
+{
+    return frame_statistics_;
 }
 } // namespace xray::render::r5

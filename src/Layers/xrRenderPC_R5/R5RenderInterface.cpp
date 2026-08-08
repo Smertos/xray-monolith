@@ -12,6 +12,7 @@
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
+#include "R5VulkanCore.h"
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
@@ -19,6 +20,7 @@
 #include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/Properties.h"
@@ -6812,6 +6814,85 @@ u32 R5RenderInterface::memory_usage()
 u32 R5RenderInterface::active_phase()
 {
     return 0;
+}
+bool R5RenderInterface::FrameStatistics(CGameFont* font)
+{
+    using namespace xray::render::r5;
+
+    if (!font)
+        return true;
+
+    const FrameStatisticsSnapshot* statistics = m_impl->device.frame_statistics();
+    if (!statistics || statistics->completed_frames == 0)
+    {
+        font->OutNext("R5 timings: pending");
+        return true;
+    }
+
+    const auto cpu = [statistics](FrameProfileStage stage)
+    {
+        const FrameStatisticsMetric& metric =
+            statistics->cpu[static_cast<std::size_t>(stage)];
+        return metric.available ? metric.milliseconds : 0.0;
+    };
+    const double waits = cpu(FrameProfileStage::FrameFenceWait) +
+        cpu(FrameProfileStage::PresentFenceWait) +
+        cpu(FrameProfileStage::ImageFenceWait);
+    const double commands = cpu(FrameProfileStage::CommandBufferBegin) +
+        cpu(FrameProfileStage::CommandBufferEnd);
+    const double scene = cpu(FrameProfileStage::ScenePublish) +
+        cpu(FrameProfileStage::SceneUpload) + cpu(FrameProfileStage::SceneScan) +
+        cpu(FrameProfileStage::SceneCacheBuild) +
+        cpu(FrameProfileStage::SceneBufferPrepare) +
+        cpu(FrameProfileStage::SceneBufferCopy) +
+        cpu(FrameProfileStage::SceneDescriptors);
+
+    font->OutNext("R5 CPU:");
+    font->OutNext("  waits:     %2.3fms", waits);
+    font->OutNext("  acquire:   %2.3fms", cpu(FrameProfileStage::AcquireImage));
+    font->OutNext("  commands:  %2.3fms", commands);
+    font->OutNext("  scene:     %2.3fms", scene);
+    font->OutNext("  graph set: %2.3fms", cpu(FrameProfileStage::GraphSetup));
+    font->OutNext("  graph rec: %2.3fms", cpu(FrameProfileStage::GraphRecord));
+    font->OutNext("  submit:    %2.3fms", cpu(FrameProfileStage::QueueSubmit));
+    font->OutNext("  present:   %2.3fms", cpu(FrameProfileStage::QueuePresent));
+
+    double gpu_total = 0.0;
+    bool gpu_available = false;
+    for (const FrameStatisticsNode& node : statistics->nodes)
+    {
+        if (node.active && node.gpu.available)
+        {
+            gpu_total += node.gpu.milliseconds;
+            gpu_available = true;
+        }
+    }
+
+    if (gpu_available)
+        font->OutNext("R5 GRAPH: %2.3fms GPU", gpu_total);
+    else
+        font->OutNext("R5 GRAPH: GPU n/a");
+    font->OutNext("  nodes: CPU/GPU ms");
+
+    constexpr std::string_view gameplay_prefix = "gameplay_";
+    for (const FrameStatisticsNode& node : statistics->nodes)
+    {
+        if (!node.active)
+            continue;
+
+        const char* name = node.name.rfind(gameplay_prefix, 0) == 0 ?
+            node.name.c_str() + gameplay_prefix.size() : node.name.c_str();
+        if (node.gpu.available)
+        {
+            font->OutNext("  %-13s %2.3f/%2.3f", name,
+                node.cpu.milliseconds, node.gpu.milliseconds);
+        }
+        else
+        {
+            font->OutNext("  %-13s %2.3f/n/a", name, node.cpu.milliseconds);
+        }
+    }
+    return true;
 }
 void R5RenderInterface::RenderToTarget(RRT)
 {

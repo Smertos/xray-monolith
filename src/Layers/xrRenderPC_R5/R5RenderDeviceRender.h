@@ -15,6 +15,7 @@ namespace render::r5
 enum class R4MaterialRecipe : std::uint8_t;
 struct R4TerrainMaterialTextures;
 struct DynamicIndexedDraw;
+struct FrameStatisticsSnapshot;
 struct DeferredStaticLmhDraw;
 struct DeferredDynamicDraw;
 struct TreeDraw;
@@ -141,6 +142,7 @@ public:
     bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;
     bool recording_active() const noexcept;
+    const xray::render::r5::FrameStatisticsSnapshot* frame_statistics() const noexcept;
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;
     u32 render_target_height() const noexcept;

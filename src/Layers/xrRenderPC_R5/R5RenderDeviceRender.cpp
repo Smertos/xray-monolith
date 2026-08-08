@@ -1054,6 +1054,12 @@ bool R5RenderDeviceRender::recording_active() const noexcept
     return m_impl->recording;
 }
 
+const xray::render::r5::FrameStatisticsSnapshot*
+R5RenderDeviceRender::frame_statistics() const noexcept
+{
+    return m_impl->core ? &m_impl->core->frame_statistics() : nullptr;
+}
+
 IRender_Target* R5RenderDeviceRender::render_target() noexcept
 {
     return &m_impl->target;

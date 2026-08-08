@@ -64,8 +64,57 @@ struct ScreenshotImage
     std::vector<std::uint8_t> pixels;
 };
 
+enum class FrameProfileStage : std::uint8_t
+{
+    FrameFenceWait,
+    AcquireImage,
+    PresentFenceWait,
+    ImageFenceWait,
+    CommandBufferBegin,
+    ScenePublish,
+    SceneUpload,
+    SceneScan,
+    SceneCacheBuild,
+    SceneBufferPrepare,
+    SceneBufferCopy,
+    SceneDescriptors,
+    GraphSetup,
+    GraphRecord,
+    CommandBufferEnd,
+    QueueSubmit,
+    QueuePresent,
+    Count,
+};
+
+struct FrameStatisticsMetric
+{
+    double milliseconds = 0.0;
+    std::uint64_t samples = 0;
+    bool available = false;
+};
+
+struct FrameStatisticsNode
+{
+    std::string name;
+    FrameStatisticsMetric cpu;
+    FrameStatisticsMetric gpu;
+    bool active = false;
+};
+
+struct FrameStatisticsSnapshot
+{
+    std::array<FrameStatisticsMetric,
+        static_cast<std::size_t>(FrameProfileStage::Count)> cpu = {};
+    std::vector<FrameStatisticsNode> nodes;
+    std::uint64_t completed_frames = 0;
+};
+
+const char* frame_profile_stage_name(FrameProfileStage stage) noexcept;
+
 namespace detail
 {
+void update_frame_statistics_metric(
+    FrameStatisticsMetric& metric, double milliseconds) noexcept;
 enum class CapabilityRejection : std::uint32_t
 {
     None = 0, Vulkan13 = 1u << 0, SwapchainExtension = 1u << 1, GraphicsQueue = 1u << 2,
@@ -241,30 +290,10 @@ public:
     bool validation_failed() const noexcept;
     bool fatal_failed() const noexcept;
     bool shutdown_failed() const noexcept;
+    const FrameStatisticsSnapshot& frame_statistics() const noexcept;
 
 private:
     struct FrameSync { VkSemaphore image_available = VK_NULL_HANDLE; VkFence in_flight = VK_NULL_HANDLE; };
-    enum class FrameProfileStage : std::uint8_t
-    {
-        FrameFenceWait,
-        AcquireImage,
-        PresentFenceWait,
-        ImageFenceWait,
-        CommandBufferBegin,
-        ScenePublish,
-        SceneUpload,
-        SceneScan,
-        SceneCacheBuild,
-        SceneBufferPrepare,
-        SceneBufferCopy,
-        SceneDescriptors,
-        GraphSetup,
-        GraphRecord,
-        CommandBufferEnd,
-        QueueSubmit,
-        QueuePresent,
-        Count,
-    };
     struct FrameProfileMetric
     {
         double total_ms = 0.0;
@@ -700,6 +729,7 @@ private:
         frame_profile_cpu_ = {};
     std::vector<FrameProfileNodeMetric> frame_profile_nodes_;
     std::uint64_t frame_profile_samples_ = 0;
+    FrameStatisticsSnapshot frame_statistics_;
     bool frame_profile_gpu_enabled_ = false;
     std::uint32_t frame_index_ = 0;
     std::uint32_t image_index_ = 0;

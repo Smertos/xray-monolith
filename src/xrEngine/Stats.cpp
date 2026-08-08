@@ -287,25 +287,28 @@ void CStats::Show()
 #undef  PPP
 #define PPP(a) (100.f*float(a)/float(RenderTOTAL.result))
 		F.OutNext("*** RENDER:  %2.2fms", RenderTOTAL.result);
-		F.OutNext("R_CALC:      %2.2fms, %2.1f%%", RenderCALC.result, PPP(RenderCALC.result));
-		F.OutNext("  HOM:       %2.2fms, %d", RenderCALC_HOM.result, RenderCALC_HOM.count);
-		F.OutNext("  Skeletons: %2.2fms, %d", Animation.result, Animation.count);
-		F.OutNext("R_DUMP:      %2.2fms, %2.1f%%", RenderDUMP.result, PPP(RenderDUMP.result));
-		F.OutNext("  Wait-L:    %2.2fms", RenderDUMP_Wait.result);
-		F.OutNext("  Wait-S:    %2.2fms", RenderDUMP_Wait_S.result);
-		F.OutNext("  Skinning:  %2.2fms", RenderDUMP_SKIN.result);
-		F.OutNext("  DT_Vis/Cnt:%2.2fms/%d", RenderDUMP_DT_VIS.result, RenderDUMP_DT_Count);
-		F.OutNext("  DT_Render: %2.2fms", RenderDUMP_DT_Render.result);
-		F.OutNext("  DT_Cache:  %2.2fms", RenderDUMP_DT_Cache.result);
-		F.OutNext("  Wallmarks: %2.2fms, %d/%d - %d", RenderDUMP_WM.result, RenderDUMP_WMS_Count, RenderDUMP_WMD_Count,
-		          RenderDUMP_WMT_Count);
-		F.OutNext("  Glows:     %2.2fms", RenderDUMP_Glows.result);
-		F.OutNext("  Lights:    %2.2fms, %d", RenderDUMP_Lights.result, RenderDUMP_Lights.count);
-		F.OutNext("  RT:        %2.2fms, %d", RenderDUMP_RT.result, RenderDUMP_RT.count);
-		F.OutNext("  HUD:       %2.2fms", RenderDUMP_HUD.result);
-		F.OutNext("  P_calc:    %2.2fms", RenderDUMP_Pcalc.result);
-		F.OutNext("  S_calc:    %2.2fms", RenderDUMP_Scalc.result);
-		F.OutNext("  S_render:  %2.2fms, %d", RenderDUMP_Srender.result, RenderDUMP_Srender.count);
+		if (!Render->FrameStatistics(&F))
+		{
+			F.OutNext("R_CALC:      %2.2fms, %2.1f%%", RenderCALC.result, PPP(RenderCALC.result));
+			F.OutNext("  HOM:       %2.2fms, %d", RenderCALC_HOM.result, RenderCALC_HOM.count);
+			F.OutNext("  Skeletons: %2.2fms, %d", Animation.result, Animation.count);
+			F.OutNext("R_DUMP:      %2.2fms, %2.1f%%", RenderDUMP.result, PPP(RenderDUMP.result));
+			F.OutNext("  Wait-L:    %2.2fms", RenderDUMP_Wait.result);
+			F.OutNext("  Wait-S:    %2.2fms", RenderDUMP_Wait_S.result);
+			F.OutNext("  Skinning:  %2.2fms", RenderDUMP_SKIN.result);
+			F.OutNext("  DT_Vis/Cnt:%2.2fms/%d", RenderDUMP_DT_VIS.result, RenderDUMP_DT_Count);
+			F.OutNext("  DT_Render: %2.2fms", RenderDUMP_DT_Render.result);
+			F.OutNext("  DT_Cache:  %2.2fms", RenderDUMP_DT_Cache.result);
+			F.OutNext("  Wallmarks: %2.2fms, %d/%d - %d", RenderDUMP_WM.result, RenderDUMP_WMS_Count, RenderDUMP_WMD_Count,
+			          RenderDUMP_WMT_Count);
+			F.OutNext("  Glows:     %2.2fms", RenderDUMP_Glows.result);
+			F.OutNext("  Lights:    %2.2fms, %d", RenderDUMP_Lights.result, RenderDUMP_Lights.count);
+			F.OutNext("  RT:        %2.2fms, %d", RenderDUMP_RT.result, RenderDUMP_RT.count);
+			F.OutNext("  HUD:       %2.2fms", RenderDUMP_HUD.result);
+			F.OutNext("  P_calc:    %2.2fms", RenderDUMP_Pcalc.result);
+			F.OutNext("  S_calc:    %2.2fms", RenderDUMP_Scalc.result);
+			F.OutNext("  S_render:  %2.2fms, %d", RenderDUMP_Srender.result, RenderDUMP_Srender.count);
+		}
 		F.OutSkip();
 		F.OutNext("*** SOUND:   %2.2fms", Sound.result);
 		F.OutNext("  TGT/SIM/E: %d/%d/%d", snd_stat._rendered, snd_stat._simulated, snd_stat._events);

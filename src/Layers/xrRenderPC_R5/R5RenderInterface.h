@@ -93,6 +93,7 @@ public:
     void rmNormal() override;
     u32 memory_usage() override;
     u32 active_phase() override;
+    bool FrameStatistics(CGameFont*) override;
     void RenderToTarget(RRT) override;
 
     void set_view_projection(const Fmatrix& view, const Fmatrix& projection);

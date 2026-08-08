@@ -266,6 +266,8 @@ public:
 	virtual void Statistics(CGameFont* F)
 	{
 	};
+	// Returns true when the renderer supplied its own frame-timing breakdown.
+	virtual bool FrameStatistics(CGameFont*) { return false; }
 
 	virtual LPCSTR getShaderPath() = 0;
 	// virtual ref_shader getShader (int id) = 0;
