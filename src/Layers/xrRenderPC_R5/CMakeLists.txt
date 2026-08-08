@@ -69,6 +69,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5SpotShadowAtlas.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    R5VulkanMemory.cpp
+    R5VulkanMemory.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
     Shaders/canonical_deffer_base_flat.frag.spv
     Shaders/canonical_deffer_base_flat.frag.spv.inc
@@ -124,6 +126,7 @@ target_link_libraries(xrRenderPC_R5Core
     PRIVATE
         xrRenderPC_R5ShaderRuntime
         xray::volk
+        xray::vulkan_memory_allocator
 )
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
 

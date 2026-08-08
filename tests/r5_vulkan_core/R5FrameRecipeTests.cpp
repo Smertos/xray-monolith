@@ -154,15 +154,14 @@ bool publishes_extent_resources_transactionally()
 {
     const VkExtent2D extent = {1920, 1080};
     R5FrameResources active;
-    R5FrameResources candidate(VK_NULL_HANDLE, extent, 2);
+    R5FrameResources candidate(VK_NULL_HANDLE, nullptr, extent, 2);
     const std::vector<VkImage> external_images = {reinterpret_cast<VkImage>(1),
                                                   reinterpret_cast<VkImage>(2)};
     const std::vector<VkImageView> external_views = {reinterpret_cast<VkImageView>(3),
                                                      reinterpret_cast<VkImageView>(4)};
     const std::vector<VkImage> owned_images = {reinterpret_cast<VkImage>(5),
                                                reinterpret_cast<VkImage>(6)};
-    const std::vector<VkDeviceMemory> owned_memories = {reinterpret_cast<VkDeviceMemory>(7),
-                                                        reinterpret_cast<VkDeviceMemory>(8)};
+    const std::vector<R5VulkanAllocation> owned_memories(2);
     const std::vector<VkImageView> owned_views = {reinterpret_cast<VkImageView>(9),
                                                   reinterpret_cast<VkImageView>(10)};
 
@@ -197,7 +196,7 @@ bool publishes_extent_resources_transactionally()
         return false;
     }
 
-    R5FrameResources incomplete(VK_NULL_HANDLE, {1280, 720}, 2);
+    R5FrameResources incomplete(VK_NULL_HANDLE, nullptr, {1280, 720}, 2);
     incomplete.adopt_external(R5FrameResource::FinalSdr, VK_FORMAT_B8G8R8A8_SRGB, external_images,
                               external_views);
     return expect(!publish_r5_frame_resources(active, std::move(incomplete),

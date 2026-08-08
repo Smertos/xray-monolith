@@ -119,6 +119,9 @@ read_required("xrR5LinuxTracer/CMakeLists.txt" tracer_cmake)
 read_required("Layers/CMakeLists.txt" layers_cmake)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
 read_required("Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("Layers/xrRenderPC_R5/R5VulkanMemory.cpp" memory_source)
+read_required("Layers/xrRenderPC_R5/R5RenderGraphVulkanLayout.cpp" graph_vulkan_source)
+read_required("Layers/xrRenderPC_R5/R5FrameResources.cpp" frame_resources_source)
 read_required("Layers/xrRenderPC_R5/R5RenderDeviceRender.cpp" render_device_source)
 read_required("xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_platform_source)
 read_required("xrR5LinuxTracer/main.cpp" tracer_source)
@@ -128,6 +131,7 @@ read_required("xrPlatformRuntime/PlatformRuntime.cpp" platform_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/cmake/XRayVulkan.cmake" vulkan_cmake)
 
 set(core_sources "${core_header}\n${core_source}")
+set(r5_memory_owners "${core_source}\n${graph_vulkan_source}\n${frame_resources_source}")
 set(native_sources "${core_sources}\n${tracer_source}")
 set(platform_sources "${platform_header}\n${platform_backend_header}\n${platform_source}")
 
@@ -159,6 +163,13 @@ require_regex(vulkan_cmake "3rd party/vulkan-headers/include"
     "vendored Vulkan-Headers include root")
 require_regex(vulkan_cmake "3rd party/volk"
     "vendored Volk source root")
+require_regex(vulkan_cmake "3rd party/vulkan-memory-allocator/include"
+    "vendored Vulkan Memory Allocator include root")
+require_regex(memory_source "vmaCreateAllocator[ \t\r\n]*\\("
+    "R5 VMA allocator creation")
+forbid_regex(r5_memory_owners
+    "vk(AllocateMemory|FreeMemory|BindBufferMemory|BindImageMemory)[ \t\r\n]*\\("
+    "raw Vulkan device-memory ownership outside R5VulkanMemory")
 require_regex(vulkan_cmake "VK_NO_PROTOTYPES"
     "Vulkan prototypes disabled for Volk dispatch")
 require_regex(core_source
@@ -225,6 +236,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h
+    R5GameplayScene.cpp
+    R5GameplayScene.h
     R5FrameEnvironment.cpp
     R5FrameEnvironment.h
     R5FrameRecipe.cpp
@@ -259,6 +272,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5SpotShadowAtlas.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    R5VulkanMemory.cpp
+    R5VulkanMemory.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
     Shaders/canonical_deffer_base_flat.frag.spv
     Shaders/canonical_deffer_base_flat.frag.spv.inc

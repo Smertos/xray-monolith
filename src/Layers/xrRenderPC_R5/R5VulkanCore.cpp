@@ -887,6 +887,7 @@ bool VulkanCore::select_physical_device()
         detail::CapabilityFacts facts;
         std::uint32_t graphics_family = 0;
         std::uint32_t present_family = 0;
+        bool memory_budget = false;
     };
 
     std::vector<VkPhysicalDevice> devices;
@@ -960,6 +961,8 @@ bool VulkanCore::select_physical_device()
         if (!check(result, "vkEnumerateDeviceExtensionProperties"))
             return false;
         candidate.facts.swapchain_extension = has_name(VK_KHR_SWAPCHAIN_EXTENSION_NAME, extensions);
+        candidate.memory_budget =
+            has_name(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_khr_extension = khr_surface_maintenance1_enabled_ &&
             has_name(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_ext_extension = ext_surface_maintenance1_enabled_ &&
@@ -1082,7 +1085,7 @@ bool VulkanCore::select_physical_device()
     present_family_ = candidates[selected].present_family;
     swapchain_maintenance1_flavor_ =
         detail::choose_swapchain_maintenance1_flavor(candidates[selected].facts);
-    vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory_properties_);
+    memory_budget_enabled_ = candidates[selected].memory_budget;
     const detail::CapabilityFacts& selected_facts = candidates[selected].facts;
     emit(DiagnosticSeverity::Info, "XRAY_R5_V1", VK_SUCCESS,
         "Selected GPU %s, Vulkan %u.%u, graphics queue %u, present queue %u",
@@ -1116,10 +1119,12 @@ bool VulkanCore::create_device()
     const char* maintenance_extension = swapchain_maintenance1_flavor_ ==
             detail::SwapchainMaintenance1Flavor::Khr ?
         VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME : VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
-    const std::array<const char*, 2> extensions = {
+    std::vector<const char*> extensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME,
         maintenance_extension,
     };
+    if (memory_budget_enabled_)
+        extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR maintenance_features = {
         .sType =
             swapchain_maintenance1_flavor_ ==
@@ -1216,6 +1221,9 @@ bool VulkanCore::create_device()
     if (!check(vkCreateDevice(physical_device_, &create_info, nullptr, &device_), "vkCreateDevice"))
         return false;
     volkLoadDevice(device_);
+    if (!check(memory_allocator_.initialize(instance_, physical_device_, device_,
+            VK_API_VERSION_1_3, memory_budget_enabled_), "vmaCreateAllocator"))
+        return false;
     emit(base_sampler_anisotropy_enabled_ ? DiagnosticSeverity::Info :
                                            DiagnosticSeverity::Warning,
         "XRAY_R5_SAMPLER", VK_SUCCESS,
@@ -1257,18 +1265,33 @@ bool VulkanCore::create_device()
         .destroy_descriptor_pool = vkDestroyDescriptorPool,
         .allocate_descriptor_sets = vkAllocateDescriptorSets,
         .update_descriptor_sets = vkUpdateDescriptorSets,
-        .create_image = vkCreateImage,
-        .destroy_image = vkDestroyImage,
-        .get_image_memory_requirements = vkGetImageMemoryRequirements,
-        .allocate_memory = vkAllocateMemory,
-        .free_memory = vkFreeMemory,
-        .bind_image_memory = vkBindImageMemory,
+        .memory_context = &memory_allocator_,
+        .create_image_resource = [](void* context,
+            const VkImageCreateInfo* create_info, const char* label,
+            VkImage* image, R5VulkanAllocation* allocation) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->create_image(
+                *create_info, R5VulkanMemoryUsage::Device, label, *image,
+                *allocation);
+        },
+        .destroy_image_resource = [](void* context, VkImage* image,
+            R5VulkanAllocation* allocation) {
+            static_cast<R5VulkanMemoryAllocator*>(context)->destroy_image(
+                *image, *allocation);
+        },
         .create_image_view = vkCreateImageView,
         .destroy_image_view = vkDestroyImageView,
-        .create_buffer = vkCreateBuffer,
-        .destroy_buffer = vkDestroyBuffer,
-        .get_buffer_memory_requirements = vkGetBufferMemoryRequirements,
-        .bind_buffer_memory = vkBindBufferMemory,
+        .create_buffer_resource = [](void* context,
+            const VkBufferCreateInfo* create_info, const char* label,
+            VkBuffer* buffer, R5VulkanAllocation* allocation) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->create_buffer(
+                *create_info, R5VulkanMemoryUsage::Device, label, *buffer,
+                *allocation);
+        },
+        .destroy_buffer_resource = [](void* context, VkBuffer* buffer,
+            R5VulkanAllocation* allocation) {
+            static_cast<R5VulkanMemoryAllocator*>(context)->destroy_buffer(
+                *buffer, *allocation);
+        },
         .create_shader_module = vkCreateShaderModule,
         .destroy_shader_module = vkDestroyShaderModule,
         .create_graphics_pipelines = vkCreateGraphicsPipelines,
@@ -1279,8 +1302,7 @@ bool VulkanCore::create_device()
         std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
             r5_render_graph_vulkan_descriptor_limits(
                 properties.properties, descriptor_indexing_properties),
-            R5RenderGraphBindlessCapacities{}, FramesInFlight,
-            memory_properties_);
+            R5RenderGraphBindlessCapacities{}, FramesInFlight);
     return true;
 }
 
@@ -1896,34 +1918,19 @@ bool VulkanCore::create_descriptor_resources()
                             &deferred_transform_buffer_),
              "vkCreateBuffer(deferred transforms)"))
     return false;
-  VkMemoryRequirements requirements = {};
-  vkGetBufferMemoryRequirements(device_, deferred_transform_buffer_,
-                                &requirements);
-  std::uint32_t memory_type = 0;
-  if (!find_memory_type(requirements.memoryTypeBits,
-                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type,
-                        deferred_transform_memory_properties_))
+  if (!check(memory_allocator_.allocate_for_buffer(
+                 deferred_transform_buffer_, R5VulkanMemoryUsage::Upload,
+                 "deferred transforms", deferred_transform_memory_),
+          "VMA allocate(deferred transforms)") ||
+      !check(memory_allocator_.map(deferred_transform_memory_, &deferred_transform_mapped_),
+          "vmaMapMemory(deferred transforms)"))
     return false;
-  VkMemoryAllocateInfo allocate_info = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = requirements.size,
-      .memoryTypeIndex = memory_type,
-  };
-  if (!check(vkAllocateMemory(device_, &allocate_info, nullptr,
-                 &deferred_transform_memory_),
-          "vkAllocateMemory(deferred transforms)") ||
-      !check(vkBindBufferMemory(device_, deferred_transform_buffer_,
-                 deferred_transform_memory_, 0),
-          "vkBindBufferMemory(deferred transforms)") ||
-      !check(vkMapMemory(device_, deferred_transform_memory_, 0,
-                 requirements.size, 0, &deferred_transform_mapped_),
-          "vkMapMemory(deferred transforms)"))
-    return false;
+  deferred_transform_memory_properties_ =
+      deferred_transform_memory_.properties;
 
   const auto create_mapped_uniform_buffer =
       [&](VkDeviceSize size, const char* label, VkBuffer& buffer,
-          VkDeviceMemory& memory, void*& mapped,
+          R5VulkanAllocation& memory, void*& mapped,
           VkMemoryPropertyFlags& properties) noexcept {
         VkBufferCreateInfo tree_buffer_info = {
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -1934,24 +1941,12 @@ bool VulkanCore::create_descriptor_resources()
         if (!check(vkCreateBuffer(device_, &tree_buffer_info, nullptr, &buffer),
                 label))
             return false;
-        VkMemoryRequirements tree_requirements = {};
-        vkGetBufferMemoryRequirements(device_, buffer, &tree_requirements);
-        std::uint32_t tree_memory_type = 0;
-        if (!find_memory_type(tree_requirements.memoryTypeBits,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, tree_memory_type,
-                properties))
+        if (!check(memory_allocator_.allocate_for_buffer(buffer,
+                       R5VulkanMemoryUsage::Upload, label, memory), label) ||
+            !check(memory_allocator_.map(memory, &mapped), label))
             return false;
-        const VkMemoryAllocateInfo tree_allocate_info = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = tree_requirements.size,
-            .memoryTypeIndex = tree_memory_type,
-        };
-        return check(vkAllocateMemory(device_, &tree_allocate_info, nullptr,
-                         &memory), label) &&
-            check(vkBindBufferMemory(device_, buffer, memory, 0), label) &&
-            check(vkMapMemory(device_, memory, 0, tree_requirements.size, 0,
-                      &mapped), label);
+        properties = memory.properties;
+        return true;
       };
   tree_static_globals_stride_ =
       align_up(sizeof(R4StaticGlobalsBlock), alignment);
@@ -2026,26 +2021,16 @@ bool VulkanCore::create_descriptor_resources()
                  &ui_constants_buffer_),
           "vkCreateBuffer(R4 UI constants)"))
     return false;
-  vkGetBufferMemoryRequirements(device_, ui_constants_buffer_, &requirements);
-  if (!find_memory_type(requirements.memoryTypeBits,
-          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type,
-          ui_constants_memory_properties_))
-    return false;
-  allocate_info.allocationSize = requirements.size;
-  allocate_info.memoryTypeIndex = memory_type;
-  if (!check(vkAllocateMemory(device_, &allocate_info, nullptr,
-                 &ui_constants_memory_),
-          "vkAllocateMemory(R4 UI constants)") ||
-      !check(vkBindBufferMemory(device_, ui_constants_buffer_,
-                 ui_constants_memory_, 0),
-          "vkBindBufferMemory(R4 UI constants)") ||
-      !check(vkMapMemory(device_, ui_constants_memory_, 0, requirements.size,
-                 0, &ui_constants_mapped_),
-          "vkMapMemory(R4 UI constants)"))
+  if (!check(memory_allocator_.allocate_for_buffer(ui_constants_buffer_,
+                 R5VulkanMemoryUsage::Upload, "R4 UI constants",
+                 ui_constants_memory_),
+          "VMA allocate(R4 UI constants)") ||
+      !check(memory_allocator_.map(ui_constants_memory_, &ui_constants_mapped_),
+          "vmaMapMemory(R4 UI constants)"))
   {
     return false;
   }
+  ui_constants_memory_properties_ = ui_constants_memory_.properties;
   return create_material_lut() && create_neutral_light_texture() &&
       create_neutral_environment_texture();
 }
@@ -2116,9 +2101,9 @@ bool VulkanCore::create_material_lut()
         }
     }
     VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    R5VulkanAllocation memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
     const auto cleanup = [&]() noexcept {
@@ -2129,11 +2114,11 @@ bool VulkanCore::create_material_lut()
         if (image != VK_NULL_HANDLE)
             vkDestroyImage(device_, image, nullptr);
         if (memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, memory, nullptr);
+            memory_allocator_.free(memory);
         if (staging != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, staging, nullptr);
         if (staging_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, staging_memory, nullptr);
+            memory_allocator_.free(staging_memory);
     };
 
     if (!create_uploaded_buffer(pixels.data(),
@@ -2161,26 +2146,9 @@ bool VulkanCore::create_material_lut()
         cleanup();
         return false;
     }
-    VkMemoryRequirements requirements = {};
-    vkGetImageMemoryRequirements(device_, image, &requirements);
-    std::uint32_t memory_type = 0;
-    VkMemoryPropertyFlags memory_flags = 0;
-    if (!find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-    {
-        cleanup();
-        return false;
-    }
-    const VkMemoryAllocateInfo allocation = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &allocation, nullptr, &memory),
-            "vkAllocateMemory(R4 material LUT)") ||
-        !check(vkBindImageMemory(device_, image, memory, 0),
-            "vkBindImageMemory(R4 material LUT)"))
+    if (!check(memory_allocator_.allocate_for_image(image,
+            R5VulkanMemoryUsage::Device, "R4 material LUT", memory),
+            "VMA allocate(R4 material LUT)"))
     {
         cleanup();
         return false;
@@ -2263,7 +2231,7 @@ bool VulkanCore::create_material_lut()
     }
     vkDestroyBuffer(device_, staging, nullptr);
     staging = VK_NULL_HANDLE;
-    vkFreeMemory(device_, staging_memory, nullptr);
+    memory_allocator_.free(staging_memory);
     staging_memory = VK_NULL_HANDLE;
     material_lut_image_ = image;
     material_lut_memory_ = memory;
@@ -2275,9 +2243,9 @@ bool VulkanCore::create_neutral_light_texture()
 {
     constexpr std::uint32_t pixel = 0xffffffffu;
     VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    R5VulkanAllocation memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
     const auto cleanup = [&]() noexcept {
@@ -2288,11 +2256,11 @@ bool VulkanCore::create_neutral_light_texture()
         if (image != VK_NULL_HANDLE)
             vkDestroyImage(device_, image, nullptr);
         if (memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, memory, nullptr);
+            memory_allocator_.free(memory);
         if (staging != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, staging, nullptr);
         if (staging_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, staging_memory, nullptr);
+            memory_allocator_.free(staging_memory);
     };
     if (!create_uploaded_buffer(&pixel, sizeof(pixel),
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -2319,26 +2287,9 @@ bool VulkanCore::create_neutral_light_texture()
         cleanup();
         return false;
     }
-    VkMemoryRequirements requirements = {};
-    vkGetImageMemoryRequirements(device_, image, &requirements);
-    std::uint32_t memory_type = 0;
-    VkMemoryPropertyFlags memory_flags = 0;
-    if (!find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-    {
-        cleanup();
-        return false;
-    }
-    const VkMemoryAllocateInfo allocation = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &allocation, nullptr, &memory),
-            "vkAllocateMemory(R4 neutral projected light)") ||
-        !check(vkBindImageMemory(device_, image, memory, 0),
-            "vkBindImageMemory(R4 neutral projected light)"))
+    if (!check(memory_allocator_.allocate_for_image(image,
+            R5VulkanMemoryUsage::Device, "R4 neutral projected light",
+            memory), "VMA allocate(R4 neutral projected light)"))
     {
         cleanup();
         return false;
@@ -2420,7 +2371,7 @@ bool VulkanCore::create_neutral_light_texture()
         return false;
     }
     vkDestroyBuffer(device_, staging, nullptr);
-    vkFreeMemory(device_, staging_memory, nullptr);
+    memory_allocator_.free(staging_memory);
     neutral_light_image_ = image;
     neutral_light_memory_ = memory;
     neutral_light_view_ = view;
@@ -2439,7 +2390,7 @@ bool VulkanCore::create_neutral_light_texture()
     }
 
     VkImage shadow = VK_NULL_HANDLE;
-    VkDeviceMemory shadow_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation shadow_memory = VK_NULL_HANDLE;
     VkImageView shadow_view = VK_NULL_HANDLE;
     VkCommandBuffer shadow_command = VK_NULL_HANDLE;
     VkFormatProperties shadow_format_properties = {};
@@ -2466,7 +2417,7 @@ bool VulkanCore::create_neutral_light_texture()
         if (shadow != VK_NULL_HANDLE)
             vkDestroyImage(device_, shadow, nullptr);
         if (shadow_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, shadow_memory, nullptr);
+            memory_allocator_.free(shadow_memory);
     };
     const VkImageCreateInfo shadow_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -2486,23 +2437,9 @@ bool VulkanCore::create_neutral_light_texture()
             device_, &shadow_info, nullptr, &shadow),
             "vkCreateImage(R4 neutral shadow)"))
         return false;
-    vkGetImageMemoryRequirements(device_, shadow, &requirements);
-    if (!find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-    {
-        cleanup_shadow();
-        return false;
-    }
-    VkMemoryAllocateInfo shadow_allocation = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &shadow_allocation, nullptr,
-            &shadow_memory), "vkAllocateMemory(R4 neutral shadow)") ||
-        !check(vkBindImageMemory(device_, shadow, shadow_memory, 0),
-            "vkBindImageMemory(R4 neutral shadow)"))
+    if (!check(memory_allocator_.allocate_for_image(shadow,
+            R5VulkanMemoryUsage::Device, "R4 neutral shadow",
+            shadow_memory), "VMA allocate(R4 neutral shadow)"))
     {
         cleanup_shadow();
         return false;
@@ -2584,7 +2521,7 @@ bool VulkanCore::create_neutral_light_texture()
 bool VulkanCore::create_neutral_environment_texture()
 {
     VkImage image = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    R5VulkanAllocation memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
     const auto cleanup = [&]() noexcept {
@@ -2595,7 +2532,7 @@ bool VulkanCore::create_neutral_environment_texture()
         if (image != VK_NULL_HANDLE)
             vkDestroyImage(device_, image, nullptr);
         if (memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, memory, nullptr);
+            memory_allocator_.free(memory);
     };
     const VkImageCreateInfo image_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -2615,26 +2552,9 @@ bool VulkanCore::create_neutral_environment_texture()
     if (!check(vkCreateImage(device_, &image_info, nullptr, &image),
             "vkCreateImage(R4 neutral environment)"))
         return false;
-    VkMemoryRequirements requirements = {};
-    vkGetImageMemoryRequirements(device_, image, &requirements);
-    std::uint32_t memory_type = 0;
-    VkMemoryPropertyFlags memory_flags = 0;
-    if (!find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-    {
-        cleanup();
-        return false;
-    }
-    const VkMemoryAllocateInfo allocation = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &allocation, nullptr, &memory),
-            "vkAllocateMemory(R4 neutral environment)") ||
-        !check(vkBindImageMemory(device_, image, memory, 0),
-            "vkBindImageMemory(R4 neutral environment)"))
+    if (!check(memory_allocator_.allocate_for_image(image,
+            R5VulkanMemoryUsage::Device, "R4 neutral environment", memory),
+            "VMA allocate(R4 neutral environment)"))
     {
         cleanup();
         return false;
@@ -2966,7 +2886,7 @@ bool VulkanCore::ensure_spot_shadow_pages(std::uint32_t page_count)
         if (page.image != VK_NULL_HANDLE)
             vkDestroyImage(device_, page.image, nullptr);
         if (page.memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, page.memory, nullptr);
+            memory_allocator_.free(page.memory);
         page = {};
     };
     const VkImageCreateInfo image_info = {
@@ -2994,30 +2914,9 @@ bool VulkanCore::ensure_spot_shadow_pages(std::uint32_t page_count)
         if (!check(vkCreateImage(device_, &image_info, nullptr,
                 &page.image), "vkCreateImage(R4 shadow atlas page)"))
             break;
-        VkMemoryRequirements requirements = {};
-        vkGetImageMemoryRequirements(
-            device_, page.image, &requirements);
-        std::uint32_t memory_type = 0;
-        VkMemoryPropertyFlags properties = 0;
-        if (!find_memory_type(requirements.memoryTypeBits,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                memory_type, properties))
-        {
-            destroy_page(page);
-            break;
-        }
-        const VkMemoryAllocateInfo memory_info = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = requirements.size,
-            .memoryTypeIndex = memory_type,
-        };
-        if (!check(vkAllocateMemory(device_, &memory_info, nullptr,
-                &page.memory),
-                "vkAllocateMemory(R4 shadow atlas page)") ||
-            !check(vkBindImageMemory(
-                device_, page.image, page.memory, 0),
-                "vkBindImageMemory(R4 shadow atlas page)"))
+        if (!check(memory_allocator_.allocate_for_image(page.image,
+                R5VulkanMemoryUsage::Device, "R4 shadow atlas page",
+                page.memory), "VMA allocate(R4 shadow atlas page)"))
         {
             destroy_page(page);
             break;
@@ -3641,38 +3540,11 @@ bool VulkanCore::create_sync_objects()
     return true;
 }
 
-bool VulkanCore::find_memory_type(std::uint32_t type_bits, VkMemoryPropertyFlags required,
-    VkMemoryPropertyFlags preferred, std::uint32_t& type_index, VkMemoryPropertyFlags& properties) const noexcept
-{
-    std::uint32_t fallback = memory_properties_.memoryTypeCount;
-    for (std::uint32_t index = 0; index < memory_properties_.memoryTypeCount; ++index)
-    {
-        if (!(type_bits & (1u << index)))
-            continue;
-        const VkMemoryPropertyFlags flags = memory_properties_.memoryTypes[index].propertyFlags;
-        if ((flags & required) != required)
-            continue;
-        if ((flags & preferred) == preferred)
-        {
-            type_index = index;
-            properties = flags;
-            return true;
-        }
-        if (fallback == memory_properties_.memoryTypeCount)
-            fallback = index;
-    }
-    if (fallback == memory_properties_.memoryTypeCount)
-        return false;
-    type_index = fallback;
-    properties = memory_properties_.memoryTypes[fallback].propertyFlags;
-    return true;
-}
-
 bool VulkanCore::create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
-    const char* label, VkBuffer& buffer, VkDeviceMemory& memory) noexcept
+    const char* label, VkBuffer& buffer, R5VulkanAllocation& memory) noexcept
 {
     VkBuffer new_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory new_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation new_memory = VK_NULL_HANDLE;
     VkBufferCreateInfo buffer_info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = size,
@@ -3685,64 +3557,36 @@ bool VulkanCore::create_uploaded_buffer(const void* data, VkDeviceSize size, VkB
     if (!check(vkCreateBuffer(device_, &buffer_info, nullptr, &new_buffer), operation))
         return false;
 
-    VkMemoryRequirements requirements = {};
-    vkGetBufferMemoryRequirements(device_, new_buffer, &requirements);
-    std::uint32_t memory_type = 0;
     VkMemoryPropertyFlags memory_flags = 0;
-    if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type, memory_flags))
-    {
-        vkDestroyBuffer(device_, new_buffer, nullptr);
-        fail("vkGetBufferMemoryRequirements", VK_ERROR_FEATURE_NOT_PRESENT,
-            "No host-visible memory type satisfies an R5 mesh buffer");
-        return false;
-    }
-
-    VkMemoryAllocateInfo allocate_info = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    std::snprintf(operation, sizeof(operation), "vkAllocateMemory(%s)", label);
-    if (!check(vkAllocateMemory(device_, &allocate_info, nullptr, &new_memory), operation))
+    std::snprintf(operation, sizeof(operation), "VMA allocate(%s)", label);
+    if (!check(memory_allocator_.allocate_for_buffer(new_buffer,
+            R5VulkanMemoryUsage::Upload, label, new_memory), operation))
     {
         vkDestroyBuffer(device_, new_buffer, nullptr);
         return false;
     }
-    std::snprintf(operation, sizeof(operation), "vkBindBufferMemory(%s)", label);
-    if (!check(vkBindBufferMemory(device_, new_buffer, new_memory, 0), operation))
-    {
-        vkDestroyBuffer(device_, new_buffer, nullptr);
-        vkFreeMemory(device_, new_memory, nullptr);
-        return false;
-    }
+    memory_flags = new_memory.properties;
 
     void* mapped = nullptr;
-    std::snprintf(operation, sizeof(operation), "vkMapMemory(%s)", label);
-    if (!check(vkMapMemory(device_, new_memory, 0, requirements.size, 0, &mapped), operation))
+    std::snprintf(operation, sizeof(operation), "vmaMapMemory(%s)", label);
+    if (!check(memory_allocator_.map(new_memory, &mapped), operation))
     {
         vkDestroyBuffer(device_, new_buffer, nullptr);
-        vkFreeMemory(device_, new_memory, nullptr);
+        memory_allocator_.free(new_memory);
         return false;
     }
     std::memcpy(mapped, data, static_cast<std::size_t>(size));
     if (!(memory_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-      VkMappedMemoryRange range = {
-          .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-          .memory = new_memory,
-          .offset = 0,
-          .size = VK_WHOLE_SIZE,
-      };
-      if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                 "vkFlushMappedMemoryRanges")) {
-        vkUnmapMemory(device_, new_memory);
+      if (!check(memory_allocator_.flush(new_memory),
+                 "vmaFlushAllocation")) {
+        memory_allocator_.unmap(new_memory);
         vkDestroyBuffer(device_, new_buffer, nullptr);
-        vkFreeMemory(device_, new_memory, nullptr);
+        memory_allocator_.free(new_memory);
         return false;
       }
     }
-    vkUnmapMemory(device_, new_memory);
+    memory_allocator_.unmap(new_memory);
     buffer = new_buffer;
     memory = new_memory;
     return true;
@@ -3753,11 +3597,11 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
     if (device_ != VK_NULL_HANDLE && mesh.index_buffer != VK_NULL_HANDLE)
         vkDestroyBuffer(device_, mesh.index_buffer, nullptr);
     if (device_ != VK_NULL_HANDLE && mesh.index_memory != VK_NULL_HANDLE)
-        vkFreeMemory(device_, mesh.index_memory, nullptr);
+        memory_allocator_.free(mesh.index_memory);
     if (device_ != VK_NULL_HANDLE && mesh.vertex_buffer != VK_NULL_HANDLE)
         vkDestroyBuffer(device_, mesh.vertex_buffer, nullptr);
     if (device_ != VK_NULL_HANDLE && mesh.vertex_memory != VK_NULL_HANDLE)
-        vkFreeMemory(device_, mesh.vertex_memory, nullptr);
+        memory_allocator_.free(mesh.vertex_memory);
     mesh.vertex_buffer = VK_NULL_HANDLE;
     mesh.vertex_memory = VK_NULL_HANDLE;
     mesh.index_buffer = VK_NULL_HANDLE;
@@ -3804,26 +3648,9 @@ bool VulkanCore::create_luminance_resources()
                 device_, &image_info, nullptr, &target.image),
                 "vkCreateImage(R4 luminance)"))
             return false;
-        VkMemoryRequirements requirements = {};
-        vkGetImageMemoryRequirements(device_, target.image, &requirements);
-        std::uint32_t memory_type = 0;
-        VkMemoryPropertyFlags properties = 0;
-        if (!find_memory_type(requirements.memoryTypeBits,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                memory_type, properties))
-            return false;
-        const VkMemoryAllocateInfo allocation = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = requirements.size,
-            .memoryTypeIndex = memory_type,
-        };
-        if (!check(vkAllocateMemory(
-                device_, &allocation, nullptr, &target.memory),
-                "vkAllocateMemory(R4 luminance)") ||
-            !check(vkBindImageMemory(
-                device_, target.image, target.memory, 0),
-                "vkBindImageMemory(R4 luminance)"))
+        if (!check(memory_allocator_.allocate_for_image(target.image,
+                R5VulkanMemoryUsage::Device, "R4 luminance", target.memory),
+                "VMA allocate(R4 luminance)"))
             return false;
         const VkImageViewCreateInfo view_info = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -4303,14 +4130,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     if (!(ui_constants_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = ui_constants_memory_,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 UI constants)"))
+        if (!check(memory_allocator_.flush(ui_constants_memory_),
+                "vmaFlushAllocation(R4 UI constants)"))
             return Status::Fatal;
     }
     const VkSurfaceFormatKHR format = detail::choose_surface_format(formats);
@@ -4431,19 +4252,19 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     std::vector<VkImage> new_images;
     std::vector<VkImageView> new_image_views;
     std::vector<VkImage> new_scene_color_images;
-    std::vector<VkDeviceMemory> new_scene_color_memories;
+    std::vector<R5VulkanAllocation> new_scene_color_memories;
     std::vector<VkImageView> new_scene_color_views;
     std::vector<VkImage> new_gbuffer_position_images;
-    std::vector<VkDeviceMemory> new_gbuffer_position_memories;
+    std::vector<R5VulkanAllocation> new_gbuffer_position_memories;
     std::vector<VkImageView> new_gbuffer_position_views;
     std::vector<VkImage> new_gbuffer_albedo_images;
-    std::vector<VkDeviceMemory> new_gbuffer_albedo_memories;
+    std::vector<R5VulkanAllocation> new_gbuffer_albedo_memories;
     std::vector<VkImageView> new_gbuffer_albedo_views;
     std::vector<VkImage> new_light_accumulator_images;
-    std::vector<VkDeviceMemory> new_light_accumulator_memories;
+    std::vector<R5VulkanAllocation> new_light_accumulator_memories;
     std::vector<VkImageView> new_light_accumulator_views;
     std::vector<VkImage> new_depth_images;
-    std::vector<VkDeviceMemory> new_depth_memories;
+    std::vector<R5VulkanAllocation> new_depth_memories;
     std::vector<VkImageView> new_depth_views;
     VkRenderPass new_render_pass = VK_NULL_HANDLE;
     VkPipeline new_surface_copy_pipeline = VK_NULL_HANDLE;
@@ -4458,11 +4279,11 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     VkPipeline new_sun_light_pipeline = VK_NULL_HANDLE;
     std::array<VkPipeline, 3> new_emissive_pipelines = {};
     VkBuffer new_surface_copy_vertex_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory new_surface_copy_vertex_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation new_surface_copy_vertex_memory = VK_NULL_HANDLE;
     VkBuffer new_post_combine_vertex_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory new_post_combine_vertex_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation new_post_combine_vertex_memory = VK_NULL_HANDLE;
     VkBuffer new_sun_volume_vertex_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory new_sun_volume_vertex_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation new_sun_volume_vertex_memory = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> new_surface_copy_descriptor_sets;
     std::vector<VkDescriptorSet> new_post_combine_descriptor_sets;
     std::vector<VkDescriptorSet> new_point_light_descriptor_sets;
@@ -4660,7 +4481,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
         if (new_surface_copy_vertex_memory != VK_NULL_HANDLE)
         {
-            vkFreeMemory(device_, new_surface_copy_vertex_memory, nullptr);
+            memory_allocator_.free(new_surface_copy_vertex_memory);
             new_surface_copy_vertex_memory = VK_NULL_HANDLE;
         }
         if (new_post_combine_vertex_buffer != VK_NULL_HANDLE)
@@ -4671,7 +4492,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
         if (new_post_combine_vertex_memory != VK_NULL_HANDLE)
         {
-            vkFreeMemory(device_, new_post_combine_vertex_memory, nullptr);
+            memory_allocator_.free(new_post_combine_vertex_memory);
             new_post_combine_vertex_memory = VK_NULL_HANDLE;
         }
         if (new_sun_volume_vertex_buffer != VK_NULL_HANDLE)
@@ -4682,8 +4503,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         }
         if (new_sun_volume_vertex_memory != VK_NULL_HANDLE)
         {
-            vkFreeMemory(
-                device_, new_sun_volume_vertex_memory, nullptr);
+            memory_allocator_.free(new_sun_volume_vertex_memory);
             new_sun_volume_vertex_memory = VK_NULL_HANDLE;
         }
         if (new_sampled_opaque_pipeline != VK_NULL_HANDLE)
@@ -4764,10 +4584,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyImage(device_, image, nullptr);
         }
         new_scene_color_images.clear();
-        for (VkDeviceMemory memory : new_scene_color_memories)
+        for (R5VulkanAllocation memory : new_scene_color_memories)
         {
             if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
+                memory_allocator_.free(memory);
         }
         new_scene_color_memories.clear();
         for (VkImageView view : new_gbuffer_position_views)
@@ -4782,10 +4602,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyImage(device_, image, nullptr);
         }
         new_gbuffer_position_images.clear();
-        for (VkDeviceMemory memory : new_gbuffer_position_memories)
+        for (R5VulkanAllocation memory : new_gbuffer_position_memories)
         {
             if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
+                memory_allocator_.free(memory);
         }
         new_gbuffer_position_memories.clear();
         for (VkImageView view : new_gbuffer_albedo_views)
@@ -4800,10 +4620,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyImage(device_, image, nullptr);
         }
         new_gbuffer_albedo_images.clear();
-        for (VkDeviceMemory memory : new_gbuffer_albedo_memories)
+        for (R5VulkanAllocation memory : new_gbuffer_albedo_memories)
         {
             if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
+                memory_allocator_.free(memory);
         }
         new_gbuffer_albedo_memories.clear();
         for (VkImageView view : new_light_accumulator_views)
@@ -4818,10 +4638,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyImage(device_, image, nullptr);
         }
         new_light_accumulator_images.clear();
-        for (VkDeviceMemory memory : new_light_accumulator_memories)
+        for (R5VulkanAllocation memory : new_light_accumulator_memories)
         {
             if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
+                memory_allocator_.free(memory);
         }
         new_light_accumulator_memories.clear();
         for (VkImageView view : new_depth_views)
@@ -4836,10 +4656,10 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 vkDestroyImage(device_, image, nullptr);
         }
         new_depth_images.clear();
-        for (VkDeviceMemory memory : new_depth_memories)
+        for (R5VulkanAllocation memory : new_depth_memories)
         {
             if (memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, memory, nullptr);
+                memory_allocator_.free(memory);
         }
         new_depth_memories.clear();
         for (VkImageView view : new_image_views)
@@ -4927,7 +4747,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
 
           const auto create_gbuffer_attachment =
               [&](VkFormat attachment_format, VkImage &image,
-                  VkDeviceMemory &memory, VkImageView &view,
+                  R5VulkanAllocation &memory, VkImageView &view,
                   const char *operation) noexcept {
                 VkImageCreateInfo image_info = {
                     .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -4949,22 +4769,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 };
                 if (!check(vkCreateImage(device_, &image_info, nullptr, &image), operation))
                   return false;
-                VkMemoryRequirements requirements = {};
-                vkGetImageMemoryRequirements(device_, image, &requirements);
-                std::uint32_t memory_type = 0;
-                VkMemoryPropertyFlags memory_flags = 0;
-                if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-                {
-                  return false;
-                }
-                VkMemoryAllocateInfo allocate_info = {
-                    .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                    .allocationSize = requirements.size,
-                    .memoryTypeIndex = memory_type,
-                };
-                if (!check(vkAllocateMemory(device_, &allocate_info, nullptr, &memory), operation) ||
-                    !check(vkBindImageMemory(device_, image, memory, 0), operation))
+                if (!check(memory_allocator_.allocate_for_image(image,
+                        R5VulkanMemoryUsage::Device, operation, memory), operation))
                 {
                   return false;
                 }
@@ -5041,30 +4847,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             clean_new_swapchain();
             return Status::Fatal;
           }
-            VkMemoryRequirements requirements = {};
-            vkGetImageMemoryRequirements(device_, new_depth_images[index], &requirements);
-            std::uint32_t memory_type = 0;
-            VkMemoryPropertyFlags memory_flags = 0;
-            if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-            {
-                clean_new_swapchain();
-                return fail("vkGetImageMemoryRequirements(depth)", VK_ERROR_FEATURE_NOT_PRESENT,
-                    "No device-local memory type satisfies the R5 depth image");
-            }
-            VkMemoryAllocateInfo allocate_info = {
-                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                .allocationSize = requirements.size,
-                .memoryTypeIndex = memory_type,
-            };
-            if (!check(vkAllocateMemory(device_, &allocate_info, nullptr, &new_depth_memories[index]),
-                    "vkAllocateMemory(depth)"))
-            {
-                clean_new_swapchain();
-                return Status::Fatal;
-            }
-            if (!check(vkBindImageMemory(device_, new_depth_images[index], new_depth_memories[index], 0),
-                    "vkBindImageMemory(depth)"))
+            if (!check(memory_allocator_.allocate_for_image(new_depth_images[index],
+                    R5VulkanMemoryUsage::Device, "depth",
+                    new_depth_memories[index]), "VMA allocate(depth)"))
             {
                 clean_new_swapchain();
                 return Status::Fatal;
@@ -7330,7 +7115,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     }
 
     R5FrameResources new_frame_resources(
-        device_, extent, new_images.size());
+        device_, &memory_allocator_, extent, new_images.size());
     if (!new_frame_resources.adopt_external(R5FrameResource::FinalSdr,
             format.format, new_images, std::move(new_image_views)) ||
         !new_frame_resources.adopt_owned(R5FrameResource::SceneColor,
@@ -7890,7 +7675,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
 
     MeshResource resource;
     VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
     void* staging_mapped = nullptr;
     VkCommandBuffer command = VK_NULL_HANDLE;
     const auto cleanup = [&]() noexcept
@@ -7898,11 +7683,11 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         if (command != VK_NULL_HANDLE)
             vkFreeCommandBuffers(device_, command_pool_, 1, &command);
         if (staging_mapped)
-            vkUnmapMemory(device_, staging_memory);
+            memory_allocator_.unmap(staging_memory);
         if (staging_buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, staging_buffer, nullptr);
         if (staging_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, staging_memory, nullptr);
+            memory_allocator_.free(staging_memory);
         destroy_mesh_resource(resource);
     };
 
@@ -7989,7 +7774,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
 
         const auto create_device_buffer =
             [&](VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer &buffer,
-                VkDeviceMemory &memory, const char *label) noexcept -> bool {
+                R5VulkanAllocation &memory, const char *label) noexcept -> bool {
           VkBufferCreateInfo buffer_info = {
               .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
               .size = size,
@@ -7999,29 +7784,9 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
           if (!check(vkCreateBuffer(device_, &buffer_info, nullptr, &buffer),
                      label))
             return false;
-          VkMemoryRequirements requirements = {};
-          vkGetBufferMemoryRequirements(device_, buffer, &requirements);
-          std::uint32_t memory_type = 0;
-          VkMemoryPropertyFlags memory_flags = 0;
-          if (!find_memory_type(requirements.memoryTypeBits,
-                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                memory_type, memory_flags)) {
-            emit(DiagnosticSeverity::Error, label, VK_ERROR_FEATURE_NOT_PRESENT,
-                 "No device-local memory type satisfies an R5 static mesh "
-                 "buffer");
-            return false;
-          }
-          VkMemoryAllocateInfo allocate_info = {
-              .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-              .allocationSize = requirements.size,
-              .memoryTypeIndex = memory_type,
-          };
-          if (!check(
-                  vkAllocateMemory(device_, &allocate_info, nullptr, &memory),
-                  label))
-            return false;
-          return check(vkBindBufferMemory(device_, buffer, memory, 0), label);
+          return check(memory_allocator_.allocate_for_buffer(buffer,
+                           R5VulkanMemoryUsage::Device, label, memory),
+              label);
         };
 
         if (!create_device_buffer(vertex_copy_size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -8045,52 +7810,30 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             cleanup();
             return {};
         }
-        VkMemoryRequirements staging_requirements = {};
-        vkGetBufferMemoryRequirements(device_, staging_buffer, &staging_requirements);
-        std::uint32_t staging_type = 0;
         VkMemoryPropertyFlags staging_flags = 0;
-        if (!find_memory_type(staging_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging_type, staging_flags))
-        {
-            cleanup();
-            emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_FEATURE_NOT_PRESENT,
-                "No host-visible memory type satisfies R5 static mesh staging");
-            return {};
-        }
-        VkMemoryAllocateInfo staging_allocate = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = staging_requirements.size,
-            .memoryTypeIndex = staging_type,
-        };
-        if (!check(vkAllocateMemory(device_, &staging_allocate, nullptr, &staging_memory),
-                "vkAllocateMemory(static mesh staging)") ||
-            !check(vkBindBufferMemory(device_, staging_buffer, staging_memory, 0),
-                "vkBindBufferMemory(static mesh staging)") ||
-            !check(vkMapMemory(device_, staging_memory, 0, staging_requirements.size, 0, &staging_mapped),
-                "vkMapMemory(static mesh staging)"))
+        if (!check(memory_allocator_.allocate_for_buffer(staging_buffer,
+                R5VulkanMemoryUsage::Upload, "static mesh staging",
+                staging_memory), "VMA allocate(static mesh staging)") ||
+            !check(memory_allocator_.map(staging_memory, &staging_mapped),
+                "vmaMapMemory(static mesh staging)"))
         {
             cleanup();
             return {};
         }
+        staging_flags = staging_memory.properties;
         std::memset(staging_mapped, 0, static_cast<std::size_t>(staging_size));
         std::memcpy(staging_mapped, mesh.vertex_bytes.data, mesh.vertex_bytes.size);
         std::memcpy(static_cast<std::byte*>(staging_mapped) + index_offset,
             mesh.index_bytes.data, mesh.index_bytes.size);
         if (!(staging_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
         {
-          VkMappedMemoryRange range = {
-              .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-              .memory = staging_memory,
-              .offset = 0,
-              .size = VK_WHOLE_SIZE,
-          };
-          if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                     "vkFlushMappedMemoryRanges(static mesh staging)")) {
+          if (!check(memory_allocator_.flush(staging_memory),
+                     "vmaFlushAllocation(static mesh staging)")) {
             cleanup();
             return {};
           }
         }
-        vkUnmapMemory(device_, staging_memory);
+        memory_allocator_.unmap(staging_memory);
         staging_mapped = nullptr;
 
         VkCommandBufferAllocateInfo command_info = {
@@ -8154,7 +7897,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         command = VK_NULL_HANDLE;
         vkDestroyBuffer(device_, staging_buffer, nullptr);
         staging_buffer = VK_NULL_HANDLE;
-        vkFreeMemory(device_, staging_memory, nullptr);
+        memory_allocator_.free(staging_memory);
         staging_memory = VK_NULL_HANDLE;
 
         resource.occupied = true;
@@ -8435,7 +8178,7 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
         upload.capacity > std::numeric_limits<VkDeviceSize>::max() - growth ?
             capacity : upload.capacity + growth);
     VkBuffer buffer = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    R5VulkanAllocation memory = VK_NULL_HANDLE;
     void* mapped = nullptr;
     const VkBufferCreateInfo buffer_info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -8444,47 +8187,37 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
     VkResult result = vkCreateBuffer(device_, &buffer_info, nullptr, &buffer);
-    VkMemoryRequirements requirements = {};
-    if (result == VK_SUCCESS)
-        vkGetBufferMemoryRequirements(device_, buffer, &requirements);
-    std::uint32_t memory_type = 0;
     VkMemoryPropertyFlags properties = 0;
-    if (result != VK_SUCCESS || !find_memory_type(requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            VK_MEMORY_PROPERTY_HOST_CACHED_BIT, memory_type, properties))
+    if (result != VK_SUCCESS)
     {
         if (buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, buffer, nullptr);
-        diagnostics = "No coherent host-visible memory is available for gameplay scene uploads";
+        diagnostics = "Gameplay scene upload buffer creation failed with VkResult " +
+            std::to_string(static_cast<int>(result));
         return false;
     }
-    const VkMemoryAllocateInfo allocate_info = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    result = vkAllocateMemory(device_, &allocate_info, nullptr, &memory);
+    result = memory_allocator_.allocate_for_buffer(buffer,
+        R5VulkanMemoryUsage::Upload, "gameplay scene upload", memory);
     if (result == VK_SUCCESS)
-        result = vkBindBufferMemory(device_, buffer, memory, 0);
+        result = memory_allocator_.map(memory, &mapped);
     if (result == VK_SUCCESS)
-        result = vkMapMemory(device_, memory, 0, grown, 0, &mapped);
+        properties = memory.properties;
     if (result != VK_SUCCESS)
     {
         if (buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, buffer, nullptr);
         if (memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, memory, nullptr);
+            memory_allocator_.free(memory);
         diagnostics = "Gameplay scene upload buffer creation failed with VkResult " +
             std::to_string(static_cast<int>(result));
         return false;
     }
     if (upload.mapped)
-        vkUnmapMemory(device_, upload.memory);
+        memory_allocator_.unmap(upload.memory);
     if (upload.buffer != VK_NULL_HANDLE)
         vkDestroyBuffer(device_, upload.buffer, nullptr);
     if (upload.memory != VK_NULL_HANDLE)
-        vkFreeMemory(device_, upload.memory, nullptr);
+        memory_allocator_.free(upload.memory);
     upload.buffer = buffer;
     upload.memory = memory;
     upload.mapped = mapped;
@@ -9248,14 +8981,8 @@ bool VulkanCore::record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& dr
         &transforms, sizeof(transforms));
     if (!(deferred_transform_memory_properties_ & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-      const VkMappedMemoryRange range = {
-          .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-          .pNext = nullptr,
-          .memory = deferred_transform_memory_,
-          .offset = 0,
-          .size = VK_WHOLE_SIZE};
-      if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                 "vkFlushMappedMemoryRanges(deferred transforms)"))
+      if (!check(memory_allocator_.flush(deferred_transform_memory_),
+                 "vmaFlushAllocation(deferred transforms)"))
         return false;
     }
 
@@ -9379,14 +9106,8 @@ bool VulkanCore::record_deferred_dynamic_draw(
     if (!(deferred_transform_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .pNext = nullptr,
-            .memory = deferred_transform_memory_,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE};
-        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                "vkFlushMappedMemoryRanges(deferred dynamic transforms)"))
+        if (!check(memory_allocator_.flush(deferred_transform_memory_),
+                "vmaFlushAllocation(deferred dynamic transforms)"))
         {
             return false;
         }
@@ -9509,29 +9230,22 @@ bool VulkanCore::record_tree_draw(const TreeDraw& draw) noexcept
             constants_offset,
         &draw.constants, sizeof(draw.constants));
 
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(deferred_transform_memory_,
             deferred_transform_memory_properties_,
-            "vkFlushMappedMemoryRanges(tree transforms)") ||
+            "vmaFlushAllocation(tree transforms)") ||
         !flush_memory(tree_static_globals_memory_,
             tree_static_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(tree static globals)") ||
+            "vmaFlushAllocation(tree static globals)") ||
         !flush_memory(tree_constants_memory_,
             tree_constants_memory_properties_,
-            "vkFlushMappedMemoryRanges(tree constants)"))
+            "vmaFlushAllocation(tree constants)"))
     {
         return false;
     }
@@ -9634,14 +9348,8 @@ bool VulkanCore::record_lod_draw(const LodDraw& draw) noexcept
     if (!(tree_static_globals_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = tree_static_globals_memory_,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                "vkFlushMappedMemoryRanges(LOD static globals)"))
+        if (!check(memory_allocator_.flush(tree_static_globals_memory_),
+                "vmaFlushAllocation(LOD static globals)"))
         {
             return false;
         }
@@ -10396,14 +10104,8 @@ bool VulkanCore::render_spot_shadow(
     if (!(deferred_transform_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = deferred_transform_memory_,
-            .offset = 0, .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(
-                device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 shadow atlas transforms)"))
+        if (!check(memory_allocator_.flush(deferred_transform_memory_),
+                "vmaFlushAllocation(R4 shadow atlas transforms)"))
         {
             return false;
         }
@@ -10412,14 +10114,8 @@ bool VulkanCore::render_spot_shadow(
         !(tree_static_globals_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = tree_static_globals_memory_,
-            .offset = 0, .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(
-                device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 tree shadow globals)"))
+        if (!check(memory_allocator_.flush(tree_static_globals_memory_),
+                "vmaFlushAllocation(R4 tree shadow globals)"))
         {
             return false;
         }
@@ -10428,14 +10124,8 @@ bool VulkanCore::render_spot_shadow(
         !(tree_constants_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = tree_constants_memory_,
-            .offset = 0, .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(
-                device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 tree shadow constants)"))
+        if (!check(memory_allocator_.flush(tree_constants_memory_),
+                "vmaFlushAllocation(R4 tree shadow constants)"))
         {
             return false;
         }
@@ -10531,26 +10221,19 @@ bool VulkanCore::record_emissive(const EmissiveDraw& draw) noexcept
     std::memcpy(static_cast<std::byte*>(tree_constants_mapped_) +
             params_offset,
         &emissive_globals, sizeof(emissive_globals));
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(deferred_transform_memory_,
             deferred_transform_memory_properties_,
-            "vkFlushMappedMemoryRanges(emissive transforms)") ||
+            "vmaFlushAllocation(emissive transforms)") ||
         !flush_memory(tree_constants_memory_,
             tree_constants_memory_properties_,
-            "vkFlushMappedMemoryRanges(emissive params)"))
+            "vmaFlushAllocation(emissive params)"))
         return false;
 
     const VkCommandBuffer command = command_buffers_[image_index_];
@@ -10664,32 +10347,25 @@ bool VulkanCore::record_point_light(const PointLightDraw& draw) noexcept
     std::memcpy(static_cast<std::byte*>(dynamic_light_mapped_) +
             light_offset,
         &draw.light, sizeof(draw.light));
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(deferred_transform_memory_,
             deferred_transform_memory_properties_,
-            "vkFlushMappedMemoryRanges(light transforms)") ||
+            "vmaFlushAllocation(light transforms)") ||
         !flush_memory(tree_static_globals_memory_,
             tree_static_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(light static globals)") ||
+            "vmaFlushAllocation(light static globals)") ||
         !flush_memory(tree_constants_memory_,
             tree_constants_memory_properties_,
-            "vkFlushMappedMemoryRanges(light volume globals)") ||
+            "vmaFlushAllocation(light volume globals)") ||
         !flush_memory(dynamic_light_memory_,
             dynamic_light_memory_properties_,
-            "vkFlushMappedMemoryRanges(dynamic light)"))
+            "vmaFlushAllocation(dynamic light)"))
     {
         return false;
     }
@@ -10849,32 +10525,25 @@ bool VulkanCore::record_spot_light(const SpotLightDraw& draw) noexcept
     std::memcpy(static_cast<std::byte*>(dynamic_light_mapped_) +
             light_offset,
         &draw.light, sizeof(draw.light));
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(deferred_transform_memory_,
             deferred_transform_memory_properties_,
-            "vkFlushMappedMemoryRanges(spot transforms)") ||
+            "vmaFlushAllocation(spot transforms)") ||
         !flush_memory(tree_static_globals_memory_,
             tree_static_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(spot static globals)") ||
+            "vmaFlushAllocation(spot static globals)") ||
         !flush_memory(tree_constants_memory_,
             tree_constants_memory_properties_,
-            "vkFlushMappedMemoryRanges(spot globals)") ||
+            "vmaFlushAllocation(spot globals)") ||
         !flush_memory(dynamic_light_memory_,
             dynamic_light_memory_properties_,
-            "vkFlushMappedMemoryRanges(spot dynamic light)"))
+            "vmaFlushAllocation(spot dynamic light)"))
     {
         return false;
     }
@@ -11045,32 +10714,25 @@ bool VulkanCore::record_sun_light(const SunLightDraw& draw) noexcept
     std::memcpy(static_cast<std::byte*>(dynamic_light_mapped_) +
             light_offset,
         &draw.light, sizeof(draw.light));
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(deferred_transform_memory_,
             deferred_transform_memory_properties_,
-            "vkFlushMappedMemoryRanges(sun transforms)") ||
+            "vmaFlushAllocation(sun transforms)") ||
         !flush_memory(tree_static_globals_memory_,
             tree_static_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(sun static globals)") ||
+            "vmaFlushAllocation(sun static globals)") ||
         !flush_memory(tree_constants_memory_,
             tree_constants_memory_properties_,
-            "vkFlushMappedMemoryRanges(sun globals)") ||
+            "vmaFlushAllocation(sun globals)") ||
         !flush_memory(dynamic_light_memory_,
             dynamic_light_memory_properties_,
-            "vkFlushMappedMemoryRanges(sun dynamic light)"))
+            "vmaFlushAllocation(sun dynamic light)"))
     {
         return false;
     }
@@ -11177,26 +10839,19 @@ bool VulkanCore::begin_forward_subpass(const CombineDraw* combine) noexcept
     std::memcpy(static_cast<std::byte*>(combine_globals_mapped_) +
             combine_globals_offset,
         &constants.globals, sizeof(constants.globals));
-    const auto flush_memory = [&](VkDeviceMemory memory,
+    const auto flush_memory = [&](R5VulkanAllocation memory,
                                   VkMemoryPropertyFlags properties,
                                   const char* operation) noexcept {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush_memory(tree_static_globals_memory_,
             tree_static_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(combine static globals)") ||
+            "vmaFlushAllocation(combine static globals)") ||
         !flush_memory(combine_globals_memory_,
             combine_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(combine globals)"))
+            "vmaFlushAllocation(combine globals)"))
     {
         return false;
     }
@@ -11350,7 +11005,7 @@ TextureHandle VulkanCore::create_sampled_image(const TextureImageDescription& im
 
     TextureResource resource;
     VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
     const auto cleanup = [&]() noexcept
     {
@@ -11359,7 +11014,7 @@ TextureHandle VulkanCore::create_sampled_image(const TextureImageDescription& im
         if (staging != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, staging, nullptr);
         if (staging_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, staging_memory, nullptr);
+            memory_allocator_.free(staging_memory);
         destroy_texture_resource(resource);
     };
 
@@ -11417,38 +11072,20 @@ TextureHandle VulkanCore::create_sampled_image(const TextureImageDescription& im
             cleanup();
             return {};
         }
-        VkMemoryRequirements requirements = {};
-        vkGetImageMemoryRequirements(device_, resource.image, &requirements);
-        std::uint32_t memory_type = 0;
-        VkMemoryPropertyFlags memory_flags = 0;
-        if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_type, memory_flags))
-        {
-            cleanup();
-            emit(DiagnosticSeverity::Error, "create_sampled_image", VK_ERROR_FEATURE_NOT_PRESENT,
-                "No device-local memory type satisfies the R5 sampled image");
-            return {};
-        }
-        VkMemoryAllocateInfo allocate_info = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = requirements.size,
-            .memoryTypeIndex = memory_type,
-        };
-        const VkResult allocation_result =
-            vkAllocateMemory(device_, &allocate_info, nullptr, &resource.memory);
+        const VkResult allocation_result = memory_allocator_.allocate_for_image(
+            resource.image, R5VulkanMemoryUsage::Device, "sampled image",
+            resource.memory);
         if (allocation_result == VK_ERROR_OUT_OF_HOST_MEMORY ||
             allocation_result == VK_ERROR_OUT_OF_DEVICE_MEMORY ||
             allocation_result == VK_ERROR_TOO_MANY_OBJECTS)
         {
             sampled_image_allocation_exhausted_ = true;
-            emit(DiagnosticSeverity::Warning, "vkAllocateMemory(sampled)", allocation_result,
+            emit(DiagnosticSeverity::Warning, "VMA allocate(sampled)", allocation_result,
                 "Sampled-image allocation capacity exhausted; later world materials use fallback color");
             cleanup();
             return {};
         }
-        if (!check(allocation_result, "vkAllocateMemory(sampled)") ||
-            !check(vkBindImageMemory(device_, resource.image, resource.memory, 0),
-                "vkBindImageMemory(sampled)"))
+        if (!check(allocation_result, "VMA allocate(sampled)"))
         {
             cleanup();
             return {};
@@ -11528,7 +11165,7 @@ TextureHandle VulkanCore::create_sampled_image(const TextureImageDescription& im
         command = VK_NULL_HANDLE;
         vkDestroyBuffer(device_, staging, nullptr);
         staging = VK_NULL_HANDLE;
-        vkFreeMemory(device_, staging_memory, nullptr);
+        memory_allocator_.free(staging_memory);
         staging_memory = VK_NULL_HANDLE;
 
         VkImageViewCreateInfo view_info = {
@@ -11692,7 +11329,7 @@ void VulkanCore::destroy_texture_resource(TextureResource& texture) noexcept
     if (device_ != VK_NULL_HANDLE && texture.image != VK_NULL_HANDLE)
         vkDestroyImage(device_, texture.image, nullptr);
     if (device_ != VK_NULL_HANDLE && texture.memory != VK_NULL_HANDLE)
-        vkFreeMemory(device_, texture.memory, nullptr);
+        memory_allocator_.free(texture.memory);
     texture.descriptor_set = VK_NULL_HANDLE;
     texture.ui_descriptor_set = VK_NULL_HANDLE;
     texture.view = VK_NULL_HANDLE;
@@ -12293,31 +11930,18 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
     };
     if (!check(vkCreateBuffer(device_, &buffer_info, nullptr, &chunk.buffer), "vkCreateBuffer(ui upload)"))
         return false;
-    VkMemoryRequirements requirements = {};
-    vkGetBufferMemoryRequirements(device_, chunk.buffer, &requirements);
-    std::uint32_t memory_type = 0;
-    if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type, chunk.properties))
-    {
-        vkDestroyBuffer(device_, chunk.buffer, nullptr);
-        return false;
-    }
-    VkMemoryAllocateInfo allocate_info = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = requirements.size,
-        .memoryTypeIndex = memory_type,
-    };
-    if (!check(vkAllocateMemory(device_, &allocate_info, nullptr, &chunk.memory),
-            "vkAllocateMemory(ui upload)") ||
-        !check(vkBindBufferMemory(device_, chunk.buffer, chunk.memory, 0), "vkBindBufferMemory(ui upload)") ||
-        !check(vkMapMemory(device_, chunk.memory, 0, requirements.size, 0, &chunk.mapped),
-            "vkMapMemory(ui upload)"))
+    if (!check(memory_allocator_.allocate_for_buffer(chunk.buffer,
+            R5VulkanMemoryUsage::Upload, "ui upload", chunk.memory),
+            "VMA allocate(ui upload)") ||
+        !check(memory_allocator_.map(chunk.memory, &chunk.mapped),
+            "vmaMapMemory(ui upload)"))
     {
         vkDestroyBuffer(device_, chunk.buffer, nullptr);
         if (chunk.memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, chunk.memory, nullptr);
+            memory_allocator_.free(chunk.memory);
         return false;
     }
+    chunk.properties = chunk.memory.properties;
     chunk.capacity = capacity;
     try
     {
@@ -12325,9 +11949,9 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
     }
     catch (...)
     {
-        vkUnmapMemory(device_, chunk.memory);
+        memory_allocator_.unmap(chunk.memory);
         vkDestroyBuffer(device_, chunk.buffer, nullptr);
-        vkFreeMemory(device_, chunk.memory, nullptr);
+        memory_allocator_.free(chunk.memory);
         emit(DiagnosticSeverity::Error, "allocate_dynamic_upload", VK_ERROR_OUT_OF_HOST_MEMORY,
             "Host memory allocation failed while retaining a dynamic upload chunk");
         return false;
@@ -12346,18 +11970,10 @@ bool VulkanCore::flush_dynamic_upload(const DynamicUploadChunk& chunk,
 {
     if (chunk.properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
         return true;
-    const VkDeviceSize atom = physical_device_properties_.limits.nonCoherentAtomSize;
-    if (atom == 0 || offset > chunk.capacity || size > chunk.capacity - offset)
+    if (offset > chunk.capacity || size > chunk.capacity - offset)
         return false;
-    const VkDeviceSize flush_offset = offset - offset % atom;
-    const VkDeviceSize flush_end = std::min(chunk.capacity, align_up(offset + size, atom));
-    VkMappedMemoryRange range = {
-        .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-        .memory = chunk.memory,
-        .offset = flush_offset,
-        .size = flush_end - flush_offset,
-    };
-    return check(vkFlushMappedMemoryRanges(device_, 1, &range), "vkFlushMappedMemoryRanges(ui upload)");
+    return check(memory_allocator_.flush(chunk.memory, offset, size),
+        "vmaFlushAllocation(ui upload)");
 }
 
 void VulkanCore::reset_dynamic_upload(std::uint32_t frame) noexcept
@@ -12393,11 +12009,11 @@ void VulkanCore::destroy_dynamic_upload() noexcept
         for (DynamicUploadChunk& chunk : frame.chunks)
         {
             if (device_ != VK_NULL_HANDLE && chunk.mapped)
-                vkUnmapMemory(device_, chunk.memory);
+                memory_allocator_.unmap(chunk.memory);
             if (device_ != VK_NULL_HANDLE && chunk.buffer != VK_NULL_HANDLE)
                 vkDestroyBuffer(device_, chunk.buffer, nullptr);
             if (device_ != VK_NULL_HANDLE && chunk.memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, chunk.memory, nullptr);
+                memory_allocator_.free(chunk.memory);
         }
         frame.chunks.clear();
     }
@@ -12557,26 +12173,19 @@ bool VulkanCore::record_luminance_passes(VkCommandBuffer command)
         frame_index_ * luminance_globals_stride_;
     std::memcpy(static_cast<std::byte*>(luminance_globals_mapped_) +
             globals_offset, &globals, sizeof(globals));
-    const auto flush = [&](VkDeviceMemory memory,
+    const auto flush = [&](R5VulkanAllocation memory,
                            VkMemoryPropertyFlags properties,
                            const char* operation) {
         if (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
             return true;
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = memory,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        return check(vkFlushMappedMemoryRanges(device_, 1, &range),
-            operation);
+        return check(memory_allocator_.flush(memory), operation);
     };
     if (!flush(luminance_vertex_globals_memory_,
             luminance_vertex_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(luminance vertex globals)") ||
+            "vmaFlushAllocation(luminance vertex globals)") ||
         !flush(luminance_globals_memory_,
             luminance_globals_memory_properties_,
-            "vkFlushMappedMemoryRanges(luminance globals)"))
+            "vmaFlushAllocation(luminance globals)"))
         return false;
 
     const std::uint32_t source_history =
@@ -12710,14 +12319,8 @@ bool VulkanCore::record_post_combine_pass(VkCommandBuffer command)
     if (!(post_combine_globals_memory_properties_ &
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     {
-        const VkMappedMemoryRange range = {
-            .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-            .memory = post_combine_globals_memory_,
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        };
-        if (!check(vkFlushMappedMemoryRanges(device_, 1, &range),
-                "vkFlushMappedMemoryRanges(R4 combine_2_NAA globals)"))
+        if (!check(memory_allocator_.flush(post_combine_globals_memory_),
+                "vmaFlushAllocation(R4 combine_2_NAA globals)"))
             return false;
     }
 
@@ -13153,7 +12756,7 @@ Status VulkanCore::end_frame_impl()
             std::chrono::steady_clock::now() - profile_begin).count());
 
     VkBuffer screenshot_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory screenshot_memory = VK_NULL_HANDLE;
+    R5VulkanAllocation screenshot_memory = VK_NULL_HANDLE;
     VkMemoryPropertyFlags screenshot_memory_properties = 0;
     VkDeviceSize screenshot_allocation_size = 0;
     std::size_t screenshot_byte_size = 0;
@@ -13164,7 +12767,7 @@ Status VulkanCore::end_frame_impl()
         if (screenshot_buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, screenshot_buffer, nullptr);
         if (screenshot_memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, screenshot_memory, nullptr);
+            memory_allocator_.free(screenshot_memory);
         screenshot_buffer = VK_NULL_HANDLE;
         screenshot_memory = VK_NULL_HANDLE;
     };
@@ -13217,40 +12820,18 @@ Status VulkanCore::end_frame_impl()
             }
             else
             {
-                VkMemoryRequirements requirements = {};
-                vkGetBufferMemoryRequirements(device_, screenshot_buffer, &requirements);
-                std::uint32_t memory_type = 0;
-                if (!find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_type, screenshot_memory_properties))
+                screenshot_result = memory_allocator_.allocate_for_buffer(
+                    screenshot_buffer, R5VulkanMemoryUsage::Readback,
+                    "screenshot readback", screenshot_memory);
+                if (screenshot_result != VK_SUCCESS)
                 {
-                    fail_screenshot("no host-visible staging memory is available");
+                    fail_screenshot("staging memory allocation failed", screenshot_result);
                     destroy_screenshot_staging();
                 }
                 else
                 {
-                    screenshot_allocation_size = requirements.size;
-                    VkMemoryAllocateInfo allocate_info = {
-                        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                        .allocationSize = requirements.size,
-                        .memoryTypeIndex = memory_type,
-                    };
-                    screenshot_result =
-                        vkAllocateMemory(device_, &allocate_info, nullptr, &screenshot_memory);
-                    if (screenshot_result != VK_SUCCESS)
-                    {
-                        fail_screenshot("staging memory allocation failed", screenshot_result);
-                        destroy_screenshot_staging();
-                    }
-                    else
-                    {
-                        screenshot_result =
-                            vkBindBufferMemory(device_, screenshot_buffer, screenshot_memory, 0);
-                        if (screenshot_result != VK_SUCCESS)
-                        {
-                            fail_screenshot("staging buffer binding failed", screenshot_result);
-                            destroy_screenshot_staging();
-                        }
-                    }
+                    screenshot_allocation_size = screenshot_memory.size;
+                    screenshot_memory_properties = screenshot_memory.properties;
                 }
             }
         }
@@ -13383,8 +12964,7 @@ Status VulkanCore::end_frame_impl()
         }
 
         void* mapped = nullptr;
-        VkResult screenshot_result = vkMapMemory(device_, screenshot_memory, 0,
-            screenshot_allocation_size, 0, &mapped);
+        VkResult screenshot_result = memory_allocator_.map(screenshot_memory, &mapped);
         if (screenshot_result != VK_SUCCESS || !mapped)
         {
             fail_screenshot("staging memory mapping failed", screenshot_result);
@@ -13393,14 +12973,8 @@ Status VulkanCore::end_frame_impl()
         {
             if (!(screenshot_memory_properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
             {
-              VkMappedMemoryRange range = {
-                  .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-                  .memory = screenshot_memory,
-                  .offset = 0,
-                  .size = VK_WHOLE_SIZE,
-              };
               screenshot_result =
-                  vkInvalidateMappedMemoryRanges(device_, 1, &range);
+                  memory_allocator_.invalidate(screenshot_memory);
             }
 
             if (screenshot_result != VK_SUCCESS)
@@ -13427,7 +13001,7 @@ Status VulkanCore::end_frame_impl()
                         VK_ERROR_OUT_OF_HOST_MEMORY);
                 }
             }
-            vkUnmapMemory(device_, screenshot_memory);
+            memory_allocator_.unmap(screenshot_memory);
         }
         destroy_screenshot_staging();
     }
@@ -13865,7 +13439,7 @@ void VulkanCore::destroy_luminance_resources() noexcept
             if (image.image != VK_NULL_HANDLE)
                 vkDestroyImage(device_, image.image, nullptr);
             if (image.memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, image.memory, nullptr);
+                memory_allocator_.free(image.memory);
             image = {};
         };
         for (LuminanceImage& image : luminance_64_)
@@ -13879,14 +13453,12 @@ void VulkanCore::destroy_luminance_resources() noexcept
             vkDestroyBuffer(
                 device_, luminance_build_vertex_buffer_, nullptr);
         if (luminance_build_vertex_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, luminance_build_vertex_memory_, nullptr);
+            memory_allocator_.free(luminance_build_vertex_memory_);
         if (luminance_filter_vertex_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(
                 device_, luminance_filter_vertex_buffer_, nullptr);
         if (luminance_filter_vertex_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, luminance_filter_vertex_memory_, nullptr);
+            memory_allocator_.free(luminance_filter_vertex_memory_);
     }
     luminance_64_descriptor_sets_.clear();
     luminance_8_descriptor_sets_.fill(VK_NULL_HANDLE);
@@ -14087,21 +13659,21 @@ void VulkanCore::destroy_swapchain() noexcept
                 device_, surface_copy_vertex_buffer_, nullptr);
         surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
         if (surface_copy_vertex_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, surface_copy_vertex_memory_, nullptr);
+            memory_allocator_.free(surface_copy_vertex_memory_);
         surface_copy_vertex_memory_ = VK_NULL_HANDLE;
         if (post_combine_vertex_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(
                 device_, post_combine_vertex_buffer_, nullptr);
         post_combine_vertex_buffer_ = VK_NULL_HANDLE;
         if (post_combine_vertex_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, post_combine_vertex_memory_, nullptr);
+            memory_allocator_.free(post_combine_vertex_memory_);
         post_combine_vertex_memory_ = VK_NULL_HANDLE;
         if (sun_volume_vertex_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(
                 device_, sun_volume_vertex_buffer_, nullptr);
         sun_volume_vertex_buffer_ = VK_NULL_HANDLE;
         if (sun_volume_vertex_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, sun_volume_vertex_memory_, nullptr);
+            memory_allocator_.free(sun_volume_vertex_memory_);
         sun_volume_vertex_memory_ = VK_NULL_HANDLE;
         frame_resources_.reset();
     }
@@ -14211,20 +13783,20 @@ void VulkanCore::shutdown() noexcept
     {
         destroy_dynamic_upload();
         if (gameplay_static_upload_.mapped)
-            vkUnmapMemory(device_, gameplay_static_upload_.memory);
+            memory_allocator_.unmap(gameplay_static_upload_.memory);
         if (gameplay_static_upload_.buffer != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, gameplay_static_upload_.buffer, nullptr);
         if (gameplay_static_upload_.memory != VK_NULL_HANDLE)
-            vkFreeMemory(device_, gameplay_static_upload_.memory, nullptr);
+            memory_allocator_.free(gameplay_static_upload_.memory);
         gameplay_static_upload_ = {};
         for (GameplayUploadFrame& upload : gameplay_uploads_)
         {
             if (upload.mapped)
-                vkUnmapMemory(device_, upload.memory);
+                memory_allocator_.unmap(upload.memory);
             if (upload.buffer != VK_NULL_HANDLE)
                 vkDestroyBuffer(device_, upload.buffer, nullptr);
             if (upload.memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, upload.memory, nullptr);
+                memory_allocator_.free(upload.memory);
             upload = {};
         }
         gameplay_static_cache_ = {};
@@ -14346,97 +13918,95 @@ void VulkanCore::shutdown() noexcept
                 device_, shadow_compare_sampler_, nullptr);
         shadow_compare_sampler_ = VK_NULL_HANDLE;
         if (deferred_transform_mapped_)
-            vkUnmapMemory(device_, deferred_transform_memory_);
+            memory_allocator_.unmap(deferred_transform_memory_);
         deferred_transform_mapped_ = nullptr;
         if (deferred_transform_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, deferred_transform_buffer_, nullptr);
         deferred_transform_buffer_ = VK_NULL_HANDLE;
         if (deferred_transform_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, deferred_transform_memory_, nullptr);
+            memory_allocator_.free(deferred_transform_memory_);
         deferred_transform_memory_ = VK_NULL_HANDLE;
         deferred_transform_stride_ = 0;
         deferred_transform_memory_properties_ = 0;
         deferred_transform_counts_.fill(0);
         if (tree_static_globals_mapped_)
-            vkUnmapMemory(device_, tree_static_globals_memory_);
+            memory_allocator_.unmap(tree_static_globals_memory_);
         tree_static_globals_mapped_ = nullptr;
         if (tree_static_globals_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, tree_static_globals_buffer_, nullptr);
         tree_static_globals_buffer_ = VK_NULL_HANDLE;
         if (tree_static_globals_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, tree_static_globals_memory_, nullptr);
+            memory_allocator_.free(tree_static_globals_memory_);
         tree_static_globals_memory_ = VK_NULL_HANDLE;
         tree_static_globals_stride_ = 0;
         tree_static_globals_memory_properties_ = 0;
         if (tree_constants_mapped_)
-            vkUnmapMemory(device_, tree_constants_memory_);
+            memory_allocator_.unmap(tree_constants_memory_);
         tree_constants_mapped_ = nullptr;
         if (tree_constants_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, tree_constants_buffer_, nullptr);
         tree_constants_buffer_ = VK_NULL_HANDLE;
         if (tree_constants_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, tree_constants_memory_, nullptr);
+            memory_allocator_.free(tree_constants_memory_);
         tree_constants_memory_ = VK_NULL_HANDLE;
         tree_constants_stride_ = 0;
         tree_constants_memory_properties_ = 0;
         tree_constant_counts_.fill(0);
         if (dynamic_light_mapped_)
-            vkUnmapMemory(device_, dynamic_light_memory_);
+            memory_allocator_.unmap(dynamic_light_memory_);
         dynamic_light_mapped_ = nullptr;
         if (dynamic_light_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, dynamic_light_buffer_, nullptr);
         dynamic_light_buffer_ = VK_NULL_HANDLE;
         if (dynamic_light_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, dynamic_light_memory_, nullptr);
+            memory_allocator_.free(dynamic_light_memory_);
         dynamic_light_memory_ = VK_NULL_HANDLE;
         dynamic_light_stride_ = 0;
         dynamic_light_memory_properties_ = 0;
         light_constant_counts_.fill(0);
         if (combine_globals_mapped_)
-            vkUnmapMemory(device_, combine_globals_memory_);
+            memory_allocator_.unmap(combine_globals_memory_);
         combine_globals_mapped_ = nullptr;
         if (combine_globals_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, combine_globals_buffer_, nullptr);
         combine_globals_buffer_ = VK_NULL_HANDLE;
         if (combine_globals_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, combine_globals_memory_, nullptr);
+            memory_allocator_.free(combine_globals_memory_);
         combine_globals_memory_ = VK_NULL_HANDLE;
         combine_globals_stride_ = 0;
         combine_globals_memory_properties_ = 0;
         if (post_combine_globals_mapped_)
-            vkUnmapMemory(device_, post_combine_globals_memory_);
+            memory_allocator_.unmap(post_combine_globals_memory_);
         post_combine_globals_mapped_ = nullptr;
         if (post_combine_globals_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(
                 device_, post_combine_globals_buffer_, nullptr);
         post_combine_globals_buffer_ = VK_NULL_HANDLE;
         if (post_combine_globals_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, post_combine_globals_memory_, nullptr);
+            memory_allocator_.free(post_combine_globals_memory_);
         post_combine_globals_memory_ = VK_NULL_HANDLE;
         post_combine_globals_stride_ = 0;
         post_combine_globals_memory_properties_ = 0;
         if (luminance_vertex_globals_mapped_)
-            vkUnmapMemory(device_, luminance_vertex_globals_memory_);
+            memory_allocator_.unmap(luminance_vertex_globals_memory_);
         luminance_vertex_globals_mapped_ = nullptr;
         if (luminance_vertex_globals_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(
                 device_, luminance_vertex_globals_buffer_, nullptr);
         luminance_vertex_globals_buffer_ = VK_NULL_HANDLE;
         if (luminance_vertex_globals_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, luminance_vertex_globals_memory_, nullptr);
+            memory_allocator_.free(luminance_vertex_globals_memory_);
         luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
         luminance_vertex_globals_stride_ = 0;
         luminance_vertex_globals_memory_properties_ = 0;
         if (luminance_globals_mapped_)
-            vkUnmapMemory(device_, luminance_globals_memory_);
+            memory_allocator_.unmap(luminance_globals_memory_);
         luminance_globals_mapped_ = nullptr;
         if (luminance_globals_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, luminance_globals_buffer_, nullptr);
         luminance_globals_buffer_ = VK_NULL_HANDLE;
         if (luminance_globals_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, luminance_globals_memory_, nullptr);
+            memory_allocator_.free(luminance_globals_memory_);
         luminance_globals_memory_ = VK_NULL_HANDLE;
         luminance_globals_stride_ = 0;
         luminance_globals_memory_properties_ = 0;
@@ -14447,7 +14017,7 @@ void VulkanCore::shutdown() noexcept
             vkDestroyImage(device_, material_lut_image_, nullptr);
         material_lut_image_ = VK_NULL_HANDLE;
         if (material_lut_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, material_lut_memory_, nullptr);
+            memory_allocator_.free(material_lut_memory_);
         material_lut_memory_ = VK_NULL_HANDLE;
         if (neutral_black_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, neutral_black_view_, nullptr);
@@ -14459,7 +14029,7 @@ void VulkanCore::shutdown() noexcept
             vkDestroyImage(device_, neutral_light_image_, nullptr);
         neutral_light_image_ = VK_NULL_HANDLE;
         if (neutral_light_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, neutral_light_memory_, nullptr);
+            memory_allocator_.free(neutral_light_memory_);
         neutral_light_memory_ = VK_NULL_HANDLE;
         if (neutral_environment_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(
@@ -14470,8 +14040,7 @@ void VulkanCore::shutdown() noexcept
                 device_, neutral_environment_image_, nullptr);
         neutral_environment_image_ = VK_NULL_HANDLE;
         if (neutral_environment_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, neutral_environment_memory_, nullptr);
+            memory_allocator_.free(neutral_environment_memory_);
         neutral_environment_memory_ = VK_NULL_HANDLE;
         if (neutral_shadow_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(
@@ -14482,8 +14051,7 @@ void VulkanCore::shutdown() noexcept
                 device_, neutral_shadow_image_, nullptr);
         neutral_shadow_image_ = VK_NULL_HANDLE;
         if (neutral_shadow_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(
-                device_, neutral_shadow_memory_, nullptr);
+            memory_allocator_.free(neutral_shadow_memory_);
         neutral_shadow_memory_ = VK_NULL_HANDLE;
         if (spot_shadow_pipeline_ != VK_NULL_HANDLE)
             vkDestroyPipeline(device_, spot_shadow_pipeline_, nullptr);
@@ -14516,7 +14084,7 @@ void VulkanCore::shutdown() noexcept
             if (page.image != VK_NULL_HANDLE)
                 vkDestroyImage(device_, page.image, nullptr);
             if (page.memory != VK_NULL_HANDLE)
-                vkFreeMemory(device_, page.memory, nullptr);
+                memory_allocator_.free(page.memory);
         }
         spot_shadow_pages_.clear();
         for (VkFence& fence : spot_shadow_fences_)
@@ -14531,13 +14099,13 @@ void VulkanCore::shutdown() noexcept
             casters.clear();
         spot_shadow_query_reported_ = false;
         if (ui_constants_mapped_)
-            vkUnmapMemory(device_, ui_constants_memory_);
+            memory_allocator_.unmap(ui_constants_memory_);
         ui_constants_mapped_ = nullptr;
         if (ui_constants_buffer_ != VK_NULL_HANDLE)
             vkDestroyBuffer(device_, ui_constants_buffer_, nullptr);
         ui_constants_buffer_ = VK_NULL_HANDLE;
         if (ui_constants_memory_ != VK_NULL_HANDLE)
-            vkFreeMemory(device_, ui_constants_memory_, nullptr);
+            memory_allocator_.free(ui_constants_memory_);
         ui_constants_memory_ = VK_NULL_HANDLE;
         ui_constants_memory_properties_ = 0;
         if (descriptor_pool_ != VK_NULL_HANDLE)
@@ -14604,6 +14172,7 @@ void VulkanCore::shutdown() noexcept
         if (command_pool_ != VK_NULL_HANDLE)
             vkDestroyCommandPool(device_, command_pool_, nullptr);
         command_pool_ = VK_NULL_HANDLE;
+        memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
     }
@@ -14611,12 +14180,12 @@ void VulkanCore::shutdown() noexcept
     present_queue_ = VK_NULL_HANDLE;
     physical_device_ = VK_NULL_HANDLE;
     physical_device_properties_ = {};
-    memory_properties_ = {};
     graphics_family_ = 0;
     present_family_ = 0;
     swapchain_maintenance1_flavor_ = detail::SwapchainMaintenance1Flavor::None;
     khr_surface_maintenance1_enabled_ = false;
     ext_surface_maintenance1_enabled_ = false;
+    memory_budget_enabled_ = false;
 
     if (surface_ != VK_NULL_HANDLE && instance_ != VK_NULL_HANDLE)
         surface_provider_.destroy_surface(instance_, surface_);

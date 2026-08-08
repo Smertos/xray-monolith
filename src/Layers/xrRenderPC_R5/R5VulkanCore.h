@@ -5,6 +5,7 @@
 #include "R5GameplayScene.h"
 #include "R5RenderGraphExecution.h"
 #include "R5ShaderProgramProvider.h"
+#include "R5VulkanMemory.h"
 
 #include <vulkan/vulkan.h>
 
@@ -296,9 +297,9 @@ private:
     struct MeshResource
     {
         VkBuffer vertex_buffer = VK_NULL_HANDLE;
-        VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+        R5VulkanAllocation vertex_memory = VK_NULL_HANDLE;
         VkBuffer index_buffer = VK_NULL_HANDLE;
-        VkDeviceMemory index_memory = VK_NULL_HANDLE;
+        R5VulkanAllocation index_memory = VK_NULL_HANDLE;
         std::array<VertexAttribute, VertexLayout::MaxAttributes> attributes = {};
         std::uint32_t vertex_stride = 0;
         std::uint32_t attribute_count = 0;
@@ -347,7 +348,7 @@ private:
     struct TextureResource
     {
         VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
         VkDescriptorSet ui_descriptor_set = VK_NULL_HANDLE;
@@ -363,7 +364,7 @@ private:
     struct DynamicUploadChunk
     {
         VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize capacity = 0;
         VkDeviceSize used = 0;
@@ -373,7 +374,7 @@ private:
     struct GameplayUploadFrame
     {
         VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize capacity = 0;
         std::uint64_t static_revision = 0;
@@ -407,7 +408,7 @@ private:
     struct SpotShadowPageResource
     {
         VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         VkQueryPool query_pool = VK_NULL_HANDLE;
         bool initialized = false;
@@ -455,10 +456,8 @@ private:
     Status recreate_swapchain_impl(const FrameWindowState& state);
     VkResult wait_pending_present_fences(const std::vector<VkFence>& fences,
         std::vector<bool>& pending) noexcept;
-    bool find_memory_type(std::uint32_t type_bits, VkMemoryPropertyFlags required,
-        VkMemoryPropertyFlags preferred, std::uint32_t& type_index, VkMemoryPropertyFlags& properties) const noexcept;
     bool create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
-        const char* label, VkBuffer& buffer, VkDeviceMemory& memory) noexcept;
+        const char* label, VkBuffer& buffer, R5VulkanAllocation& memory) noexcept;
     bool immediate_submit(VkCommandBuffer command) noexcept;
     bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
         DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
@@ -482,6 +481,7 @@ private:
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
+    R5VulkanMemoryAllocator memory_allocator_;
     VkQueue graphics_queue_ = VK_NULL_HANDLE;
     VkQueue present_queue_ = VK_NULL_HANDLE;
     std::unique_ptr<R5RenderGraphVulkanLayoutOwner>
@@ -491,6 +491,7 @@ private:
     detail::SwapchainMaintenance1Flavor swapchain_maintenance1_flavor_ = detail::SwapchainMaintenance1Flavor::None;
     bool khr_surface_maintenance1_enabled_ = false;
     bool ext_surface_maintenance1_enabled_ = false;
+    bool memory_budget_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
@@ -512,49 +513,49 @@ private:
     bool base_sampler_anisotropy_enabled_ = false;
     float base_sampler_anisotropy_ = 1.0f;
     VkBuffer deferred_transform_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory deferred_transform_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation deferred_transform_memory_ = VK_NULL_HANDLE;
     void* deferred_transform_mapped_ = nullptr;
     VkDeviceSize deferred_transform_stride_ = 0;
     VkMemoryPropertyFlags deferred_transform_memory_properties_ = 0;
     std::array<std::uint32_t, FramesInFlight> deferred_transform_counts_ = {};
     VkBuffer tree_static_globals_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory tree_static_globals_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation tree_static_globals_memory_ = VK_NULL_HANDLE;
     void* tree_static_globals_mapped_ = nullptr;
     VkDeviceSize tree_static_globals_stride_ = 0;
     VkMemoryPropertyFlags tree_static_globals_memory_properties_ = 0;
     VkBuffer tree_constants_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory tree_constants_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation tree_constants_memory_ = VK_NULL_HANDLE;
     void* tree_constants_mapped_ = nullptr;
     VkDeviceSize tree_constants_stride_ = 0;
     VkMemoryPropertyFlags tree_constants_memory_properties_ = 0;
     std::array<std::uint32_t, FramesInFlight> tree_constant_counts_ = {};
     VkBuffer dynamic_light_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory dynamic_light_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation dynamic_light_memory_ = VK_NULL_HANDLE;
     void* dynamic_light_mapped_ = nullptr;
     VkDeviceSize dynamic_light_stride_ = 0;
     VkMemoryPropertyFlags dynamic_light_memory_properties_ = 0;
     std::array<std::uint32_t, FramesInFlight> light_constant_counts_ = {};
     VkBuffer ui_constants_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory ui_constants_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation ui_constants_memory_ = VK_NULL_HANDLE;
     void* ui_constants_mapped_ = nullptr;
     VkMemoryPropertyFlags ui_constants_memory_properties_ = 0;
     VkBuffer combine_globals_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory combine_globals_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation combine_globals_memory_ = VK_NULL_HANDLE;
     void* combine_globals_mapped_ = nullptr;
     VkDeviceSize combine_globals_stride_ = 0;
     VkMemoryPropertyFlags combine_globals_memory_properties_ = 0;
     VkBuffer post_combine_globals_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory post_combine_globals_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation post_combine_globals_memory_ = VK_NULL_HANDLE;
     void* post_combine_globals_mapped_ = nullptr;
     VkDeviceSize post_combine_globals_stride_ = 0;
     VkMemoryPropertyFlags post_combine_globals_memory_properties_ = 0;
     VkBuffer luminance_vertex_globals_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
     void* luminance_vertex_globals_mapped_ = nullptr;
     VkDeviceSize luminance_vertex_globals_stride_ = 0;
     VkMemoryPropertyFlags luminance_vertex_globals_memory_properties_ = 0;
     VkBuffer luminance_globals_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory luminance_globals_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation luminance_globals_memory_ = VK_NULL_HANDLE;
     void* luminance_globals_mapped_ = nullptr;
     VkDeviceSize luminance_globals_stride_ = 0;
     VkMemoryPropertyFlags luminance_globals_memory_properties_ = 0;
@@ -571,17 +572,17 @@ private:
     VkPipelineLayout sun_light_pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout emissive_pipeline_layout_ = VK_NULL_HANDLE;
     VkImage material_lut_image_ = VK_NULL_HANDLE;
-    VkDeviceMemory material_lut_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation material_lut_memory_ = VK_NULL_HANDLE;
     VkImageView material_lut_view_ = VK_NULL_HANDLE;
     VkImage neutral_light_image_ = VK_NULL_HANDLE;
-    VkDeviceMemory neutral_light_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
     VkImageView neutral_black_view_ = VK_NULL_HANDLE;
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
-    VkDeviceMemory neutral_environment_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation neutral_environment_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
     VkImage neutral_shadow_image_ = VK_NULL_HANDLE;
-    VkDeviceMemory neutral_shadow_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation neutral_shadow_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;
     std::vector<SpotShadowPageResource> spot_shadow_pages_;
     VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
@@ -597,7 +598,6 @@ private:
     std::array<std::vector<std::size_t>, FramesInFlight>
         spot_shadow_query_casters_;
     bool spot_shadow_query_reported_ = false;
-    VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
     std::vector<std::uint32_t> retired_mesh_generations_;
@@ -624,7 +624,7 @@ private:
     struct LuminanceImage
     {
         VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
     };
     std::array<LuminanceImage, FramesInFlight> luminance_64_;
@@ -635,9 +635,9 @@ private:
     VkPipeline luminance_8_pipeline_ = VK_NULL_HANDLE;
     VkPipeline luminance_adapt_pipeline_ = VK_NULL_HANDLE;
     VkBuffer luminance_build_vertex_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory luminance_build_vertex_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation luminance_build_vertex_memory_ = VK_NULL_HANDLE;
     VkBuffer luminance_filter_vertex_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory luminance_filter_vertex_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation luminance_filter_vertex_memory_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> luminance_64_descriptor_sets_;
     std::array<VkDescriptorSet, FramesInFlight>
         luminance_8_descriptor_sets_ = {};
@@ -658,11 +658,11 @@ private:
     VkPipeline sun_light_pipeline_ = VK_NULL_HANDLE;
     std::array<VkPipeline, 3> emissive_pipelines_ = {};
     VkBuffer surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory surface_copy_vertex_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation surface_copy_vertex_memory_ = VK_NULL_HANDLE;
     VkBuffer post_combine_vertex_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory post_combine_vertex_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation post_combine_vertex_memory_ = VK_NULL_HANDLE;
     VkBuffer sun_volume_vertex_buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory sun_volume_vertex_memory_ = VK_NULL_HANDLE;
+    R5VulkanAllocation sun_volume_vertex_memory_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> surface_copy_descriptor_sets_;
     std::vector<VkDescriptorSet> post_combine_descriptor_sets_;
     std::vector<VkDescriptorSet> point_light_descriptor_sets_;

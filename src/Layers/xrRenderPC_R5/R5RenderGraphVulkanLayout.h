@@ -2,6 +2,7 @@
 
 #include "R5RenderGraphRendering.h"
 #include "R5RenderGraphSynchronization.h"
+#include "R5VulkanMemory.h"
 
 #include <vulkan/vulkan.h>
 
@@ -15,6 +16,17 @@ namespace xray::render::r5
 {
 struct R5RenderGraphVulkanLayoutApi
 {
+    using CreateImageResource = VkResult (*)(void*,
+        const VkImageCreateInfo*, const char*, VkImage*,
+        R5VulkanAllocation*);
+    using DestroyImageResource = void (*)(void*, VkImage*,
+        R5VulkanAllocation*);
+    using CreateBufferResource = VkResult (*)(void*,
+        const VkBufferCreateInfo*, const char*, VkBuffer*,
+        R5VulkanAllocation*);
+    using DestroyBufferResource = void (*)(void*, VkBuffer*,
+        R5VulkanAllocation*);
+
     PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout = nullptr;
     PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout = nullptr;
     PFN_vkCreatePipelineLayout create_pipeline_layout = nullptr;
@@ -23,18 +35,13 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkDestroyDescriptorPool destroy_descriptor_pool = nullptr;
     PFN_vkAllocateDescriptorSets allocate_descriptor_sets = nullptr;
     PFN_vkUpdateDescriptorSets update_descriptor_sets = nullptr;
-    PFN_vkCreateImage create_image = nullptr;
-    PFN_vkDestroyImage destroy_image = nullptr;
-    PFN_vkGetImageMemoryRequirements get_image_memory_requirements = nullptr;
-    PFN_vkAllocateMemory allocate_memory = nullptr;
-    PFN_vkFreeMemory free_memory = nullptr;
-    PFN_vkBindImageMemory bind_image_memory = nullptr;
+    void* memory_context = nullptr;
+    CreateImageResource create_image_resource = nullptr;
+    DestroyImageResource destroy_image_resource = nullptr;
     PFN_vkCreateImageView create_image_view = nullptr;
     PFN_vkDestroyImageView destroy_image_view = nullptr;
-    PFN_vkCreateBuffer create_buffer = nullptr;
-    PFN_vkDestroyBuffer destroy_buffer = nullptr;
-    PFN_vkGetBufferMemoryRequirements get_buffer_memory_requirements = nullptr;
-    PFN_vkBindBufferMemory bind_buffer_memory = nullptr;
+    CreateBufferResource create_buffer_resource = nullptr;
+    DestroyBufferResource destroy_buffer_resource = nullptr;
     PFN_vkCreateShaderModule create_shader_module = nullptr;
     PFN_vkDestroyShaderModule destroy_shader_module = nullptr;
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
@@ -99,7 +106,7 @@ struct R5RenderGraphVulkanImageResource
     VkExtent2D extent = {};
     VkImageUsageFlags usage = 0;
     std::vector<VkImage> images;
-    std::vector<VkDeviceMemory> memories;
+    std::vector<R5VulkanAllocation> memories;
     std::vector<VkImageView> views;
 };
 
@@ -109,7 +116,7 @@ struct R5RenderGraphVulkanBufferResource
     VkDeviceSize size = 0;
     VkBufferUsageFlags usage = 0;
     std::vector<VkBuffer> buffers;
-    std::vector<VkDeviceMemory> memories;
+    std::vector<R5VulkanAllocation> memories;
 };
 
 struct R5RenderGraphVulkanLayoutGeneration
@@ -161,8 +168,7 @@ public:
     R5RenderGraphVulkanLayoutOwner(VkDevice device, R5RenderGraphVulkanLayoutApi api,
         R5RenderGraphVulkanDescriptorLimits limits,
         R5RenderGraphBindlessCapacities capacities = {},
-        std::uint32_t frames_in_flight = DefaultFramesInFlight,
-        VkPhysicalDeviceMemoryProperties memory_properties = {});
+        std::uint32_t frames_in_flight = DefaultFramesInFlight);
     ~R5RenderGraphVulkanLayoutOwner();
 
     R5RenderGraphVulkanLayoutOwner(const R5RenderGraphVulkanLayoutOwner&) = delete;
@@ -252,7 +258,6 @@ private:
     R5RenderGraphVulkanLayoutApi api_;
     R5RenderGraphVulkanDescriptorLimits limits_;
     R5RenderGraphBindlessCapacities capacities_;
-    VkPhysicalDeviceMemoryProperties memory_properties_ = {};
     std::uint32_t frames_in_flight_ = DefaultFramesInFlight;
     std::uint64_t next_generation_ = 1;
     std::uint64_t last_submission_serial_ = 0;

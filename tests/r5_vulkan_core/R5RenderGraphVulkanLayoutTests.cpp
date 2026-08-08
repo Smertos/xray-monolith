@@ -101,7 +101,7 @@ struct FakeVulkan
     std::vector<VkDescriptorPool> destroyed_pools;
     std::vector<VkImage> destroyed_images;
     std::vector<VkBuffer> destroyed_buffers;
-    std::vector<VkDeviceMemory> freed_memories;
+    std::vector<std::uintptr_t> freed_memories;
     std::vector<VkImageView> destroyed_views;
     std::vector<VkShaderModule> destroyed_shader_modules;
     std::vector<VkPipeline> destroyed_graphics_pipelines;
@@ -245,13 +245,37 @@ VKAPI_ATTR VkResult VKAPI_CALL AllocateMemory(VkDevice,
 VKAPI_ATTR void VKAPI_CALL FreeMemory(
     VkDevice, VkDeviceMemory memory, const VkAllocationCallbacks*)
 {
-    Fake.freed_memories.push_back(memory);
+    Fake.freed_memories.push_back(
+        reinterpret_cast<std::uintptr_t>(memory));
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL BindImageMemory(
     VkDevice, VkImage, VkDeviceMemory, VkDeviceSize)
 {
     return VK_SUCCESS;
+}
+
+VkResult CreateImageResource(void*, const VkImageCreateInfo* info,
+    const char*, VkImage* image, R5VulkanAllocation* allocation)
+{
+    const VkResult result = CreateImage(
+        VK_NULL_HANDLE, info, nullptr, image);
+    if (result == VK_SUCCESS)
+        allocation->handle = reinterpret_cast<VmaAllocation_T*>(
+            Fake.next_handle++);
+    return result;
+}
+
+void DestroyImageResource(
+    void*, VkImage* image, R5VulkanAllocation* allocation)
+{
+    if (*image != VK_NULL_HANDLE)
+        Fake.destroyed_images.push_back(*image);
+    if (*allocation)
+        Fake.freed_memories.push_back(
+            reinterpret_cast<std::uintptr_t>(allocation->handle));
+    *image = VK_NULL_HANDLE;
+    *allocation = {};
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateImageView(VkDevice,
@@ -296,6 +320,29 @@ VKAPI_ATTR VkResult VKAPI_CALL BindBufferMemory(
     VkDevice, VkBuffer, VkDeviceMemory, VkDeviceSize)
 {
     return VK_SUCCESS;
+}
+
+VkResult CreateBufferResource(void*, const VkBufferCreateInfo* info,
+    const char*, VkBuffer* buffer, R5VulkanAllocation* allocation)
+{
+    const VkResult result = CreateBuffer(
+        VK_NULL_HANDLE, info, nullptr, buffer);
+    if (result == VK_SUCCESS)
+        allocation->handle = reinterpret_cast<VmaAllocation_T*>(
+            Fake.next_handle++);
+    return result;
+}
+
+void DestroyBufferResource(
+    void*, VkBuffer* buffer, R5VulkanAllocation* allocation)
+{
+    if (*buffer != VK_NULL_HANDLE)
+        Fake.destroyed_buffers.push_back(*buffer);
+    if (*allocation)
+        Fake.freed_memories.push_back(
+            reinterpret_cast<std::uintptr_t>(allocation->handle));
+    *buffer = VK_NULL_HANDLE;
+    *allocation = {};
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice,
@@ -518,18 +565,12 @@ R5RenderGraphVulkanLayoutOwner Owner()
         .destroy_descriptor_pool = DestroyDescriptorPool,
         .allocate_descriptor_sets = AllocateDescriptorSets,
         .update_descriptor_sets = UpdateDescriptorSets,
-        .create_image = CreateImage,
-        .destroy_image = DestroyImage,
-        .get_image_memory_requirements = GetImageMemoryRequirements,
-        .allocate_memory = AllocateMemory,
-        .free_memory = FreeMemory,
-        .bind_image_memory = BindImageMemory,
+        .create_image_resource = CreateImageResource,
+        .destroy_image_resource = DestroyImageResource,
         .create_image_view = CreateImageView,
         .destroy_image_view = DestroyImageView,
-        .create_buffer = CreateBuffer,
-        .destroy_buffer = DestroyBuffer,
-        .get_buffer_memory_requirements = GetBufferMemoryRequirements,
-        .bind_buffer_memory = BindBufferMemory,
+        .create_buffer_resource = CreateBufferResource,
+        .destroy_buffer_resource = DestroyBufferResource,
         .create_shader_module = CreateShaderModule,
         .destroy_shader_module = DestroyShaderModule,
         .create_graphics_pipelines = CreateGraphicsPipelines,
@@ -545,13 +586,8 @@ R5RenderGraphVulkanLayoutOwner Owner()
     limits.per_stage_resources = 1'000;
     limits.update_after_bind_descriptors = 1'000;
     limits.max_push_constants_size = 128;
-    VkPhysicalDeviceMemoryProperties memory = {};
-    memory.memoryTypeCount = 1;
-    memory.memoryTypes[0].propertyFlags =
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     return R5RenderGraphVulkanLayoutOwner(MakeHandle<VkDevice>(), api,
-        limits, {}, R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight,
-        memory);
+        limits, {}, R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight);
 }
 
 void RuntimeArraysAreResolvedAndMaterialized()

@@ -96,6 +96,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5SpotShadowAtlas.h
     R5VulkanCore.cpp
     R5VulkanCore.h
+    R5VulkanMemory.cpp
+    R5VulkanMemory.h
     Shaders/canonical_deffer_base_flat.frag.hlsl
     Shaders/canonical_deffer_base_flat.frag.spv
     Shaders/canonical_deffer_base_flat.frag.spv.inc

@@ -12,8 +12,11 @@ const std::vector<VkImage> EmptyImages;
 const std::vector<VkImageView> EmptyViews;
 } // namespace
 
-R5FrameResources::R5FrameResources(VkDevice device, VkExtent2D extent, std::size_t image_count)
-    : device_(device), extent_(extent), image_count_(image_count)
+R5FrameResources::R5FrameResources(VkDevice device,
+    R5VulkanMemoryAllocator* memory_allocator, VkExtent2D extent,
+    std::size_t image_count)
+    : device_(device), memory_allocator_(memory_allocator), extent_(extent),
+      image_count_(image_count)
 {
 }
 
@@ -50,14 +53,14 @@ bool R5FrameResources::adopt_external(R5FrameResource semantic, VkFormat format,
 
 bool R5FrameResources::adopt_owned(R5FrameResource semantic, VkFormat format,
                                    std::vector<VkImage> images,
-                                   std::vector<VkDeviceMemory> memories,
+                                   std::vector<R5VulkanAllocation> memories,
                                    std::vector<VkImageView> views)
 {
     return adopt(semantic, format, std::move(images), std::move(memories), std::move(views), true);
 }
 
 bool R5FrameResources::adopt(R5FrameResource semantic, VkFormat format, std::vector<VkImage> images,
-                             std::vector<VkDeviceMemory> memories, std::vector<VkImageView> views,
+                             std::vector<R5VulkanAllocation> memories, std::vector<VkImageView> views,
                              bool owns_images)
 {
     const std::size_t plane_index = index(semantic);
@@ -127,21 +130,18 @@ void R5FrameResources::reset() noexcept
             }
             if (plane.owns_images)
             {
-                for (VkImage image : plane.images)
+                for (std::size_t index = 0; index < plane.images.size(); ++index)
                 {
-                    if (image != VK_NULL_HANDLE)
-                        vkDestroyImage(device_, image, nullptr);
-                }
-                for (VkDeviceMemory memory : plane.memories)
-                {
-                    if (memory != VK_NULL_HANDLE)
-                        vkFreeMemory(device_, memory, nullptr);
+                    if (memory_allocator_)
+                        memory_allocator_->destroy_image(
+                            plane.images[index], plane.memories[index]);
                 }
             }
         }
         plane = {};
     }
     device_ = VK_NULL_HANDLE;
+    memory_allocator_ = nullptr;
     extent_ = {};
     image_count_ = 0;
 }
@@ -177,6 +177,7 @@ const std::vector<VkImageView>& R5FrameResources::views(R5FrameResource semantic
 void R5FrameResources::move_from(R5FrameResources&& other) noexcept
 {
     device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+    memory_allocator_ = std::exchange(other.memory_allocator_, nullptr);
     extent_ = std::exchange(other.extent_, {});
     image_count_ = std::exchange(other.image_count_, 0);
     planes_ = std::move(other.planes_);

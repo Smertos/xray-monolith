@@ -95,6 +95,10 @@ read_required("cmake/XRayVulkan.cmake" vulkan_cmake)
 read_required("src/Layers/xrRenderPC_R5/CMakeLists.txt" r5_cmake)
 read_required("src/Layers/xrRenderPC_R5/R5VulkanCore.h" core_header)
 read_required("src/Layers/xrRenderPC_R5/R5VulkanCore.cpp" core_source)
+read_required("src/Layers/xrRenderPC_R5/R5VulkanMemory.cpp" memory_source)
+read_required("src/Layers/xrRenderPC_R5/R5RenderGraphVulkanLayout.cpp" graph_vulkan_source)
+read_required("src/Layers/xrRenderPC_R5/R5FrameResources.cpp" frame_resources_source)
+set(r5_memory_owners "${core_source}\n${graph_vulkan_source}\n${frame_resources_source}")
 read_required("src/Layers/xrRenderPC_R5/R5RenderDeviceRender.cpp" render_device_source)
 read_required("src/xrEngine/Platform/SdlPlatformRuntime.cpp" sdl_platform_source)
 
@@ -115,6 +119,13 @@ require_regex(r5_cmake "xray::vulkan_headers"
     "vendored Vulkan-Headers target")
 require_regex(r5_cmake "xray::volk"
     "vendored Volk target")
+require_regex(vulkan_cmake "3rd party/vulkan-memory-allocator/include"
+    "vendored Vulkan Memory Allocator include root")
+require_regex(memory_source "vmaCreateAllocator[ \t\r\n]*\\("
+    "R5 VMA allocator creation")
+forbid_regex(r5_memory_owners
+    "vk(AllocateMemory|FreeMemory|BindBufferMemory|BindImageMemory)[ \t\r\n]*\\("
+    "raw Vulkan device-memory ownership outside R5VulkanMemory")
 require_regex(core_header "PFN_vkGetInstanceProcAddr[ \t\r\n]+get_instance_proc_addr"
     "surface provider loader entry-point seam")
 require_regex(sdl_platform_source "SDL_Vulkan_GetVkGetInstanceProcAddr[ \t\r\n]*\\("

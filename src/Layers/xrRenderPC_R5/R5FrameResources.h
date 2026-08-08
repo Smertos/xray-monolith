@@ -1,6 +1,7 @@
 #pragma once
 
 #include "R5FrameRecipe.h"
+#include "R5VulkanMemory.h"
 
 #include <array>
 #include <cstddef>
@@ -13,7 +14,8 @@ class R5FrameResources final
 {
   public:
     R5FrameResources() = default;
-    R5FrameResources(VkDevice device, VkExtent2D extent, std::size_t image_count);
+    R5FrameResources(VkDevice device, R5VulkanMemoryAllocator* memory_allocator,
+        VkExtent2D extent, std::size_t image_count);
     ~R5FrameResources();
 
     R5FrameResources(const R5FrameResources&) = delete;
@@ -24,7 +26,7 @@ class R5FrameResources final
     bool adopt_external(R5FrameResource semantic, VkFormat format, std::vector<VkImage> images,
                         std::vector<VkImageView> views);
     bool adopt_owned(R5FrameResource semantic, VkFormat format, std::vector<VkImage> images,
-                     std::vector<VkDeviceMemory> memories, std::vector<VkImageView> views);
+                     std::vector<R5VulkanAllocation> memories, std::vector<VkImageView> views);
 
     bool complete_for(const R5FrameRecipe& recipe, std::string& diagnostics) const;
     void reset() noexcept;
@@ -40,7 +42,7 @@ class R5FrameResources final
     {
         VkFormat format = VK_FORMAT_UNDEFINED;
         std::vector<VkImage> images;
-        std::vector<VkDeviceMemory> memories;
+        std::vector<R5VulkanAllocation> memories;
         std::vector<VkImageView> views;
         bool owns_images = false;
         bool present = false;
@@ -49,11 +51,12 @@ class R5FrameResources final
     static constexpr std::size_t ResourceCount = static_cast<std::size_t>(R5FrameResource::Count);
     static std::size_t index(R5FrameResource semantic) noexcept;
     bool adopt(R5FrameResource semantic, VkFormat format, std::vector<VkImage> images,
-               std::vector<VkDeviceMemory> memories, std::vector<VkImageView> views,
+               std::vector<R5VulkanAllocation> memories, std::vector<VkImageView> views,
                bool owns_images);
     void move_from(R5FrameResources&& other) noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
+    R5VulkanMemoryAllocator* memory_allocator_ = nullptr;
     VkExtent2D extent_ = {};
     std::size_t image_count_ = 0;
     std::array<Plane, ResourceCount> planes_;
