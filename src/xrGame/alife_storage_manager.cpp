@@ -129,7 +129,16 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 	::luabind::functor<void> funct;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_load", funct))
+	{
+#if defined(XR_PLATFORM_POSIX)
+		string_path native_file_name;
+		xr_strcpy(native_file_name, file_name);
+		convert_path_separators(native_file_name);
+		funct(native_file_name);
+#else
 		funct(file_name);
+#endif
+	}
 #endif
 	//-Alundaio
 
