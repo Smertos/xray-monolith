@@ -143,6 +143,12 @@ struct R5RenderGraphFrameExecution
     bool operator==(const R5RenderGraphFrameExecution&) const = default;
 };
 
+std::vector<R5RenderGraphVulkanDescriptorWrite>
+build_r5_render_graph_external_buffer_descriptor_writes(
+    const R5RenderGraphVulkanLayoutGeneration& generation,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers);
+
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
     std::uint32_t frame_index,

@@ -275,6 +275,47 @@ void resolves_compute_steps_and_named_buffer_barriers()
         "compute execution did not preserve graph order or named buffers");
 }
 
+void maps_external_buffers_to_a_new_generations_frame_descriptors()
+{
+    R5RenderGraphVulkanLayoutGeneration source = generation();
+    source.resource_plan.buffer_descriptors = {
+        {"", "builtin.frame.data", 5,
+            R5SpirvDescriptorKind::StorageBuffer, 0},
+        {"", "builtin.scene.draws", 6,
+            R5SpirvDescriptorKind::StorageBuffer, 0},
+        {"cull", "cull.indirect", 0,
+            R5SpirvDescriptorKind::StorageBuffer, 2},
+    };
+    const std::array external_buffers = {
+        R5RenderGraphExternalBuffer{"builtin.frame.data",
+            handle<VkBuffer>(90), 64, 256},
+        R5RenderGraphExternalBuffer{"builtin.scene.draws",
+            handle<VkBuffer>(91), 320, 1024},
+    };
+
+    const auto writes =
+        build_r5_render_graph_external_buffer_descriptor_writes(
+            source, 1, external_buffers);
+
+    require(writes.size() == 2,
+        "external scene buffers did not map to descriptor writes");
+    require(writes[0].descriptor_set == 0 &&
+            writes[0].frame_index == 1 && writes[0].node_id.empty() &&
+            writes[0].binding == 5 &&
+            writes[0].kind == R5SpirvDescriptorKind::StorageBuffer &&
+            writes[0].buffer.buffer == handle<VkBuffer>(90) &&
+            writes[0].buffer.offset == 64 &&
+            writes[0].buffer.range == 256,
+        "frame-data descriptor write lost its generation ABI or buffer slice");
+    require(writes[1].descriptor_set == 0 &&
+            writes[1].frame_index == 1 && writes[1].node_id.empty() &&
+            writes[1].binding == 6 &&
+            writes[1].buffer.buffer == handle<VkBuffer>(91) &&
+            writes[1].buffer.offset == 320 &&
+            writes[1].buffer.range == 1024,
+        "draw descriptor write lost its generation ABI or buffer slice");
+}
+
 void invalid_frame_preserves_previous_execution()
 {
     const R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -297,6 +338,7 @@ int main()
     resolves_a_complete_frame_in_graph_order();
     resolves_compressed_external_sampled_images();
     resolves_compute_steps_and_named_buffer_barriers();
+    maps_external_buffers_to_a_new_generations_frame_descriptors();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();
     return EXIT_SUCCESS;

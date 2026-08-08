@@ -150,6 +150,30 @@ bool resolve_buffer_barriers(
 }
 } // namespace
 
+std::vector<R5RenderGraphVulkanDescriptorWrite>
+build_r5_render_graph_external_buffer_descriptor_writes(
+    const R5RenderGraphVulkanLayoutGeneration& generation,
+    std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers)
+{
+    std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
+    writes.reserve(generation.resource_plan.buffer_descriptors.size());
+    for (const R5RenderGraphBufferDescriptorPlan& descriptor :
+        generation.resource_plan.buffer_descriptors)
+    {
+        if (descriptor.descriptor_set == 1)
+            continue;
+        const auto external = std::ranges::find(external_buffers,
+            descriptor.source, &R5RenderGraphExternalBuffer::source);
+        if (external == external_buffers.end())
+            continue;
+        writes.push_back({descriptor.descriptor_set, frame_index,
+            descriptor.node_id, descriptor.binding, 0, descriptor.kind, {},
+            {external->buffer, external->offset, external->size}});
+    }
+    return writes;
+}
+
 bool R5RenderGraphFrameGraphicsNode::operator==(
     const R5RenderGraphFrameGraphicsNode& other) const
 {

@@ -8737,19 +8737,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
     if (!generation)
         return true;
-    std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
-    for (const R5RenderGraphBufferDescriptorPlan& descriptor : generation->resource_plan.buffer_descriptors)
-    {
-        if (descriptor.descriptor_set == 1)
-            continue;
-        const auto segment =
-            std::ranges::find(upload.resources, descriptor.source, &R5RenderGraphExternalBuffer::source);
-        if (segment == upload.resources.end())
-            continue;
-        writes.push_back({descriptor.descriptor_set, frame_index_,
-            descriptor.node_id, descriptor.binding, 0, descriptor.kind, {},
-            {segment->buffer, segment->offset, segment->size}});
-    }
+    const std::vector<R5RenderGraphVulkanDescriptorWrite> writes =
+        build_r5_render_graph_external_buffer_descriptor_writes(
+            *generation, frame_index_, upload.resources);
     const bool written = writes.empty() ||
         render_graph_layouts_->write_active_frame(
             frame_index_, writes, diagnostics);
@@ -13203,6 +13193,17 @@ bool VulkanCore::stage_render_graph_layout(
                         writes.push_back(write);
                     }
                 }
+            }
+            for (std::uint32_t frame_index = 0;
+                 frame_index != FramesInFlight; ++frame_index)
+            {
+                auto frame_writes =
+                    build_r5_render_graph_external_buffer_descriptor_writes(
+                        *pending, frame_index,
+                        gameplay_uploads_[frame_index].resources);
+                writes.insert(writes.end(),
+                    std::make_move_iterator(frame_writes.begin()),
+                    std::make_move_iterator(frame_writes.end()));
             }
         }
         return writes.empty() ||
