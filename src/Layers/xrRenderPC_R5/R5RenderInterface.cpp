@@ -6841,21 +6841,35 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     const double commands = cpu(FrameProfileStage::CommandBufferBegin) +
         cpu(FrameProfileStage::CommandBufferEnd);
     const double scene = cpu(FrameProfileStage::ScenePublish) +
-        cpu(FrameProfileStage::SceneUpload) + cpu(FrameProfileStage::SceneScan) +
-        cpu(FrameProfileStage::SceneCacheBuild) +
-        cpu(FrameProfileStage::SceneBufferPrepare) +
-        cpu(FrameProfileStage::SceneBufferCopy) +
-        cpu(FrameProfileStage::SceneDescriptors);
+        cpu(FrameProfileStage::SceneUpload);
 
-    font->OutNext("R5 CPU:");
+    const auto print_cpu = [font, statistics](
+                               const char* label, FrameProfileStage stage)
+    {
+        const FrameStatisticsMetric& metric =
+            statistics->cpu[static_cast<std::size_t>(stage)];
+        if (metric.available)
+            font->OutNext("    %-12s %2.3fms", label, metric.milliseconds);
+        else
+            font->OutNext("    %-12s n/a", label);
+    };
+
+    font->OutNext("R5 CPU (latest completed frame):");
     font->OutNext("  waits:     %2.3fms", waits);
     font->OutNext("  acquire:   %2.3fms", cpu(FrameProfileStage::AcquireImage));
     font->OutNext("  commands:  %2.3fms", commands);
     font->OutNext("  scene:     %2.3fms", scene);
+    print_cpu("publish", FrameProfileStage::ScenePublish);
+    print_cpu("upload total", FrameProfileStage::SceneUpload);
+    print_cpu("scan", FrameProfileStage::SceneScan);
+    print_cpu("cache build", FrameProfileStage::SceneCacheBuild);
+    print_cpu("buffer prep", FrameProfileStage::SceneBufferPrepare);
+    print_cpu("buffer copy", FrameProfileStage::SceneBufferCopy);
+    print_cpu("descriptors", FrameProfileStage::SceneDescriptors);
     font->OutNext("  graph set: %2.3fms", cpu(FrameProfileStage::GraphSetup));
     font->OutNext("  graph rec: %2.3fms", cpu(FrameProfileStage::GraphRecord));
     font->OutNext("  submit:    %2.3fms", cpu(FrameProfileStage::QueueSubmit));
-    font->OutNext("  present:   %2.3fms", cpu(FrameProfileStage::QueuePresent));
+    font->OutNext("  present call: %2.3fms", cpu(FrameProfileStage::QueuePresent));
 
     double gpu_total = 0.0;
     bool gpu_available = false;
@@ -6869,10 +6883,10 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     }
 
     if (gpu_available)
-        font->OutNext("R5 GRAPH: %2.3fms GPU", gpu_total);
+        font->OutNext("R5 GRAPH GPU node sum: %2.3fms", gpu_total);
     else
-        font->OutNext("R5 GRAPH: GPU n/a");
-    font->OutNext("  nodes: CPU/GPU ms");
+        font->OutNext("R5 GRAPH GPU node sum: n/a");
+    font->OutNext("  node                CPU ms   GPU ms");
 
     constexpr std::string_view gameplay_prefix = "gameplay_";
     for (const FrameStatisticsNode& node : statistics->nodes)
@@ -6884,12 +6898,12 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
             node.name.c_str() + gameplay_prefix.size() : node.name.c_str();
         if (node.gpu.available)
         {
-            font->OutNext("  %-13s %2.3f/%2.3f", name,
+            font->OutNext("  %-17s %7.3f  %7.3f", name,
                 node.cpu.milliseconds, node.gpu.milliseconds);
         }
         else
         {
-            font->OutNext("  %-13s %2.3f/n/a", name, node.cpu.milliseconds);
+            font->OutNext("  %-17s %7.3f      n/a", name, node.cpu.milliseconds);
         }
     }
     return true;

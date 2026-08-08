@@ -579,10 +579,7 @@ const char* frame_profile_stage_name(FrameProfileStage stage) noexcept
 void detail::update_frame_statistics_metric(
     FrameStatisticsMetric& metric, double milliseconds) noexcept
 {
-    if (metric.samples == 0 || milliseconds > metric.milliseconds)
-        metric.milliseconds = milliseconds;
-    else
-        metric.milliseconds = .90 * metric.milliseconds + .10 * milliseconds;
+    metric.milliseconds = milliseconds;
     ++metric.samples;
     metric.available = true;
 }

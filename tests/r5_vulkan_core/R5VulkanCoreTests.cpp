@@ -674,7 +674,7 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
     }
 }
 
-void FrameStatisticsRespondQuicklyAndExposeStableStageNames()
+void FrameStatisticsPublishLatestSampleAndExposeStableStageNames()
 {
     FrameStatisticsMetric metric;
     update_frame_statistics_metric(metric, 2.0);
@@ -682,17 +682,16 @@ void FrameStatisticsRespondQuicklyAndExposeStableStageNames()
         "first R5 frame-statistics sample was not published directly");
 
     update_frame_statistics_metric(metric, 1.0);
-    Require(metric.samples == 2 && metric.milliseconds > 1.89 && metric.milliseconds < 1.91,
-        "lower R5 frame-statistics sample did not use the responsive decay");
+    Require(metric.samples == 2 && metric.milliseconds == 1.0,
+        "live R5 frame statistics retained an older sample");
 
     update_frame_statistics_metric(metric, 3.0);
     Require(metric.samples == 3 && metric.milliseconds == 3.0,
         "R5 frame-statistics spike was not visible immediately");
 
-    for (std::size_t index = 0; index < 30; ++index)
-        update_frame_statistics_metric(metric, 1.0);
-    Require(metric.milliseconds < 1.1,
-        "R5 frame-statistics display retained a spike for too long");
+    update_frame_statistics_metric(metric, 1.0);
+    Require(metric.milliseconds == 1.0,
+        "live R5 frame statistics decayed instead of publishing the latest frame");
 
     for (std::size_t index = 0;
          index < static_cast<std::size_t>(FrameProfileStage::Count); ++index)
@@ -719,6 +718,6 @@ int main()
     TreeRecipesPreserveR4DeferredState();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
-    FrameStatisticsRespondQuicklyAndExposeStableStageNames();
+    FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
     return EXIT_SUCCESS;
 }

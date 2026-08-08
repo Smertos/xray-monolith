@@ -284,9 +284,9 @@ void CStats::Show()
 		F.OutNext("  RayCast:   %2.2fms", AI_Vis_RayTests.result);
 		F.OutSkip();
 
-#undef  PPP
-#define PPP(a) (100.f*float(a)/float(RenderTOTAL.result))
-		F.OutNext("*** RENDER:  %2.2fms", RenderTOTAL.result);
+	#undef  PPP
+	#define PPP(a) (100.f*float(a)/float(RenderTOTAL.result))
+			F.OutNext("*** RENDER:  %2.2fms", RenderTOTAL.result);
 		if (!Render->FrameStatistics(&F))
 		{
 			F.OutNext("R_CALC:      %2.2fms, %2.1f%%", RenderCALC.result, PPP(RenderCALC.result));
