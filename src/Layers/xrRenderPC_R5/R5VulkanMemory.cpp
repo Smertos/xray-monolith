@@ -12,9 +12,35 @@ namespace xray::render::r5
 namespace
 {
 VmaAllocationCreateInfo allocation_create_info(
-    R5VulkanMemoryUsage usage) noexcept
+    R5VulkanMemoryUsage usage, bool resource_info_known) noexcept
 {
     VmaAllocationCreateInfo info = {};
+    if (!resource_info_known)
+    {
+        // vmaAllocateMemoryForBuffer/Image cannot infer resource usage, so
+        // VMA_MEMORY_USAGE_AUTO* deliberately fails for these entry points.
+        info.usage = VMA_MEMORY_USAGE_UNKNOWN;
+        switch (usage)
+        {
+        case R5VulkanMemoryUsage::Device:
+            info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            break;
+        case R5VulkanMemoryUsage::Upload:
+            info.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+            info.preferredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            break;
+        case R5VulkanMemoryUsage::Readback:
+            info.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+            info.preferredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+            break;
+        }
+        return info;
+    }
+
     switch (usage)
     {
     case R5VulkanMemoryUsage::Device:
@@ -104,7 +130,7 @@ VkResult R5VulkanMemoryAllocator::create_buffer(
         return VK_ERROR_INITIALIZATION_FAILED;
 
     const VmaAllocationCreateInfo allocation_info =
-        allocation_create_info(usage);
+        allocation_create_info(usage, true);
     VmaAllocation handle = nullptr;
     VmaAllocationInfo result_info = {};
     const VkResult result = vmaCreateBuffer(allocator_, &create_info,
@@ -131,7 +157,7 @@ VkResult R5VulkanMemoryAllocator::create_image(
         return VK_ERROR_INITIALIZATION_FAILED;
 
     const VmaAllocationCreateInfo allocation_info =
-        allocation_create_info(usage);
+        allocation_create_info(usage, true);
     VmaAllocation handle = nullptr;
     VmaAllocationInfo result_info = {};
     const VkResult result = vmaCreateImage(allocator_, &create_info,
@@ -155,7 +181,7 @@ VkResult R5VulkanMemoryAllocator::allocate_for_buffer(VkBuffer buffer,
     if (!allocator_ || buffer == VK_NULL_HANDLE)
         return VK_ERROR_INITIALIZATION_FAILED;
     const VmaAllocationCreateInfo allocation_info =
-        allocation_create_info(usage);
+        allocation_create_info(usage, false);
     VmaAllocation handle = nullptr;
     VmaAllocationInfo result_info = {};
     VkResult result = vmaAllocateMemoryForBuffer(allocator_, buffer,
@@ -182,7 +208,7 @@ VkResult R5VulkanMemoryAllocator::allocate_for_image(VkImage image,
     if (!allocator_ || image == VK_NULL_HANDLE)
         return VK_ERROR_INITIALIZATION_FAILED;
     const VmaAllocationCreateInfo allocation_info =
-        allocation_create_info(usage);
+        allocation_create_info(usage, false);
     VmaAllocation handle = nullptr;
     VmaAllocationInfo result_info = {};
     VkResult result = vmaAllocateMemoryForImage(allocator_, image,
