@@ -9,6 +9,7 @@ public:
     {
         Running,
         Requested,
+        DesktopExit,
         Completed,
     };
 
@@ -21,6 +22,15 @@ public:
         return true;
     }
 
+    bool TryDesktopExit() noexcept
+    {
+        if (m_state != State::Running)
+            return false;
+
+        m_state = State::DesktopExit;
+        return true;
+    }
+
     bool Complete() noexcept
     {
         if (m_state == State::Completed)
@@ -30,7 +40,11 @@ public:
         return true;
     }
 
-    bool IsComplete() const noexcept { return m_state == State::Completed; }
+    bool IsComplete() const noexcept
+    {
+        return m_state == State::DesktopExit || m_state == State::Completed;
+    }
+    bool IsDesktopExit() const noexcept { return m_state == State::DesktopExit; }
 
 private:
     State m_state = State::Running;

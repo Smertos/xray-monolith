@@ -761,6 +761,12 @@ void Startup()
 	Memory.mem_usage();
 
 	Device.Run();
+	if (Device.DesktopExitRequested())
+	{
+		Console->Execute("cfg_save");
+		FlushLog();
+		std::_Exit(EXIT_SUCCESS);
+	}
 
 	// Discord
 	clearDiscordPresence();

@@ -36,6 +36,20 @@ bool direct_completion_is_idempotent()
         expect(!lifecycle.Complete(), "direct completion remains idempotent") &&
         expect(!lifecycle.TryRequest(), "a completed lifecycle cannot be requested");
 }
+
+bool desktop_exit_is_immediate_and_distinct()
+{
+    xray::engine::QuitLifecycle lifecycle;
+
+    return expect(lifecycle.TryDesktopExit(), "the first desktop-exit request succeeds") &&
+        expect(lifecycle.IsDesktopExit(), "desktop exit is observable") &&
+        expect(lifecycle.IsComplete(), "desktop exit completes the frame loop immediately") &&
+        expect(!lifecycle.TryDesktopExit(), "a duplicate desktop-exit request is rejected") &&
+        expect(!lifecycle.TryRequest(), "desktop exit cannot become an orderly quit") &&
+        expect(lifecycle.Complete(), "completion can seal a desktop exit") &&
+        expect(!lifecycle.IsDesktopExit(), "sealed desktop exit is no longer pending") &&
+        expect(lifecycle.IsComplete(), "sealed desktop exit remains complete");
+}
 } // namespace
 
 int main()
@@ -43,6 +57,8 @@ int main()
     if (!request_then_complete_is_idempotent())
         return 1;
     if (!direct_completion_is_idempotent())
+        return 1;
+    if (!desktop_exit_is_immediate_and_distinct())
         return 1;
     return 0;
 }

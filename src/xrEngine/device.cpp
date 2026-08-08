@@ -777,17 +777,26 @@ void CRenderDevice::Screenshot()
 
 bool CRenderDevice::RequestQuit()
 {
-	if (!m_quit_lifecycle.TryRequest())
-		return false;
-
-	Engine.Event.Defer("KERNEL:disconnect");
-	Engine.Event.Defer("KERNEL:quit");
-	return true;
+#ifdef INGAME_EDITOR
+	if (editor())
+	{
+		if (!m_quit_lifecycle.TryRequest())
+			return false;
+		Engine.Event.Defer("KERNEL:quit");
+		return true;
+	}
+#endif
+	return m_quit_lifecycle.TryDesktopExit();
 }
 
 bool CRenderDevice::CompleteQuit()
 {
 	return m_quit_lifecycle.Complete();
+}
+
+bool CRenderDevice::DesktopExitRequested() const noexcept
+{
+	return m_quit_lifecycle.IsDesktopExit();
 }
 
 void CRenderDevice::message_loop()
@@ -802,6 +811,8 @@ void CRenderDevice::message_loop()
 	while (!m_quit_lifecycle.IsComplete())
 	{
 		process_platform_events();
+		if (m_quit_lifecycle.IsComplete())
+			break;
 		on_idle();
 	}
 }
@@ -933,6 +944,8 @@ void CRenderDevice::Run()
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
 	message_loop();
+	if (DesktopExitRequested())
+		return;
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread
 	mt_bMustExit = TRUE;

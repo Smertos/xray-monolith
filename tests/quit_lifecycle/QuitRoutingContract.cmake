@@ -1,5 +1,5 @@
 # Source-routing invariants complement the behavioral QuitLifecycle test. They
-# keep every desktop quit entry point on the same request/completion pipeline.
+# keep desktop exit separate from the orderly disconnect pipeline.
 file(READ "${XRAY_REPOSITORY_ROOT}/src/xrEngine/device.cpp" device_source)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/xrEngine/device.h" device_header)
 file(READ "${XRAY_REPOSITORY_ROOT}/src/xrEngine/xr_ioc_cmd.cpp" console_source)
@@ -111,18 +111,12 @@ slice_between(request_quit device_source
     "bool CRenderDevice::RequestQuit()"
     "bool CRenderDevice::CompleteQuit()"
     "CRenderDevice::RequestQuit")
-set(request_guard_pattern
-    "if${ws}*\\(${ws}*!${ws}*m_quit_lifecycle\\.TryRequest${ws}*\\(${ws}*\\)${ws}*\\)${ws}*(return${ws}+false${ws}*;|\\{${ws}*return${ws}+false${ws}*;${ws}*\\})")
-require_regex(request_quit "${request_guard_pattern}"
-    "RequestQuit rejects a duplicate as the guarded statement")
-require_regex_order(request_quit
-    "${request_guard_pattern}"
-    "Engine${ws}*\\.${ws}*Event${ws}*\\.${ws}*Defer${ws}*\\(${ws}*\"KERNEL:disconnect\""
-    "RequestQuit returns from the duplicate path before deferring events")
-require_order(request_quit
-    "Engine.Event.Defer(\"KERNEL:disconnect\")"
-    "Engine.Event.Defer(\"KERNEL:quit\")"
-    "RequestQuit defers disconnect before quit")
+require_source(request_quit "return m_quit_lifecycle.TryDesktopExit();"
+    "desktop quit transitions directly to the process-exit state")
+forbid_source(request_quit "Engine.Event.Defer(\"KERNEL:disconnect\")"
+    "desktop quit performs gameplay disconnect teardown")
+require_source(request_quit "Engine.Event.Defer(\"KERNEL:quit\")"
+    "the in-game editor retains its orderly quit event")
 
 slice_between(complete_quit device_source
     "bool CRenderDevice::CompleteQuit()"
@@ -179,8 +173,8 @@ slice_between(message_loop device_source
     "CRenderDevice::message_loop")
 require_source(message_loop "while (!m_quit_lifecycle.IsComplete())"
     "the SDL message loop terminates on completed quit lifecycle")
-require_match_count(message_loop "m_quit_lifecycle\\.IsComplete${ws}*\\(" 1
-    "the message loop has exactly one lifecycle completion check")
+require_match_count(message_loop "m_quit_lifecycle\\.IsComplete${ws}*\\(" 2
+    "the message loop checks completion before and after event draining")
 require_order(message_loop
     "while (!m_quit_lifecycle.IsComplete())"
     "process_platform_events();"
@@ -192,8 +186,9 @@ require_order(message_loop
 substring_from(message_loop_body message_loop
     "while (!m_quit_lifecycle.IsComplete())"
     "message-loop body")
-forbid_regex(message_loop_body "break${ws}*;"
-    "the lifecycle loop bypasses completion with break")
+require_regex(message_loop_body
+    "process_platform_events${ws}*\\(${ws}*\\)${ws}*;${ws}*if${ws}*\\(${ws}*m_quit_lifecycle\\.IsComplete${ws}*\\(${ws}*\\)${ws}*\\)${ws}*break${ws}*;"
+    "desktop exit skips the next idle/render tick")
 forbid_regex(message_loop_body "return${ws}*;"
     "the lifecycle loop bypasses completion with return")
 forbid_regex(message_loop_body "continue${ws}*;"
@@ -204,26 +199,38 @@ forbid_regex(message_loop_body "continue${ws}*;"
 # must leave no lifecycle references in the complete device implementation.
 set(device_lifecycle_residue "${device_source}")
 string(REPLACE "m_quit_lifecycle.TryRequest()" "" device_lifecycle_residue "${device_lifecycle_residue}")
+string(REPLACE "m_quit_lifecycle.TryDesktopExit()" "" device_lifecycle_residue "${device_lifecycle_residue}")
 string(REPLACE "m_quit_lifecycle.Complete()" "" device_lifecycle_residue "${device_lifecycle_residue}")
 string(REPLACE "m_quit_lifecycle.IsComplete()" "" device_lifecycle_residue "${device_lifecycle_residue}")
+string(REPLACE "m_quit_lifecycle.IsDesktopExit()" "" device_lifecycle_residue "${device_lifecycle_residue}")
 forbid_source(device_lifecycle_residue "m_quit_lifecycle"
     "device implementation resets, reassigns, or recreates the quit lifecycle")
 require_source(device_header "xray::engine::QuitLifecycle m_quit_lifecycle;"
     "the device declares one default-constructed quit lifecycle")
 require_match_count(device_header "m_quit_lifecycle" 1
-    "the device header contains no lifecycle initializer or duplicate state")
+    "the device header contains one lifecycle state")
 slice_between(device_run device_source
     "void CRenderDevice::Run()"
     "u32 app_inactive_time"
     "CRenderDevice::Run")
 require_source(device_run "message_loop();"
     "Run enters the lifecycle-controlled message loop")
-forbid_source(device_run "m_quit_lifecycle"
-    "Run resets lifecycle state and loses a pre-loop quit request")
+require_order(device_run "message_loop();" "if (DesktopExitRequested())"
+    "Run checks fast desktop exit immediately after the message loop")
+require_order(device_run "if (DesktopExitRequested())" "seqAppEnd.Process(rp_AppEnd);"
+    "desktop exit bypasses application-end teardown")
 forbid_regex(device_run "\\*${ws}*this${ws}*="
     "Run reconstructs the render device and loses a pre-loop quit request")
 forbid_regex(device_run "new${ws}*\\(${ws}*this${ws}*\\)"
     "Run reconstructs the render device and loses a pre-loop quit request")
+
+substring_from(startup application_source
+    "void Startup()"
+    "Startup desktop-exit handoff")
+require_order(startup "Device.Run();" "if (Device.DesktopExitRequested())"
+    "Startup checks desktop exit immediately after Device.Run")
+require_order(startup "Console->Execute(\"cfg_save\");" "std::_Exit(EXIT_SUCCESS);"
+    "desktop exit saves configuration before process termination")
 
 # Scan every first-party engine implementation so no other entry point can
 # bypass RequestQuit or reintroduce an unguarded Win32 loop termination.

@@ -473,10 +473,11 @@ public:
 public:
 	void xr_stdcall on_idle();
 	bool xr_stdcall on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
-	// Main-thread only. Admits the first quit request and defers orderly shutdown events.
+	// Main-thread only. Requests a process-level desktop exit without disconnect teardown.
 	bool RequestQuit();
 	// Main-thread only. Marks shutdown complete once; duplicate completion is ignored.
 	bool CompleteQuit();
+	bool DesktopExitRequested() const noexcept;
 
 private:
 	void process_platform_events();
