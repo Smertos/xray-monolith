@@ -1,0 +1,195 @@
+#include "R5SampledImageStreaming.h"
+
+#include <algorithm>
+
+namespace xray::render::r5
+{
+namespace
+{
+std::size_t align_up(std::size_t value, std::size_t alignment) noexcept
+{
+    if (alignment <= 1)
+        return value;
+    const std::size_t remainder = value % alignment;
+    return remainder == 0 ? value : value + (alignment - remainder);
+}
+}
+
+R5SampledImageStreamingEntry* R5SampledImageStreamingLedger::mutable_entry(
+    R5SampledImageTicket ticket) noexcept
+{
+    if (ticket.slot >= entries_.size())
+        return nullptr;
+    auto& candidate = entries_[ticket.slot];
+    return candidate.occupied && candidate.generation == ticket.generation
+        ? &candidate : nullptr;
+}
+
+const R5SampledImageStreamingEntry* R5SampledImageStreamingLedger::entry(
+    R5SampledImageTicket ticket) const noexcept
+{
+    if (ticket.slot >= entries_.size())
+        return nullptr;
+    const auto& candidate = entries_[ticket.slot];
+    return candidate.occupied && candidate.generation == ticket.generation
+        ? &candidate : nullptr;
+}
+
+R5SampledImageTicket R5SampledImageStreamingLedger::reserve()
+{
+    for (std::uint32_t slot = 0; slot < entries_.size(); ++slot)
+    {
+        auto& candidate = entries_[slot];
+        if (candidate.occupied)
+            continue;
+        candidate.occupied = true;
+        candidate.residency = R5SampledImageResidency::Preparing;
+        candidate.upload_value = 0;
+        candidate.retire_value = 0;
+        return {slot, candidate.generation};
+    }
+    entries_.push_back({1, R5SampledImageResidency::Preparing, 0, 0, true});
+    return {static_cast<std::uint32_t>(entries_.size() - 1), 1};
+}
+
+bool R5SampledImageStreamingLedger::mark_uploading(
+    R5SampledImageTicket ticket, std::uint64_t upload_value) noexcept
+{
+    auto* candidate = mutable_entry(ticket);
+    if (!candidate || candidate->residency != R5SampledImageResidency::Preparing || upload_value == 0)
+        return false;
+    candidate->residency = R5SampledImageResidency::Uploading;
+    candidate->upload_value = upload_value;
+    return true;
+}
+
+bool R5SampledImageStreamingLedger::mark_failed(
+    R5SampledImageTicket ticket) noexcept
+{
+    auto* candidate = mutable_entry(ticket);
+    if (!candidate || candidate->residency == R5SampledImageResidency::Retiring)
+        return false;
+    candidate->residency = R5SampledImageResidency::Failed;
+    return true;
+}
+
+std::vector<R5SampledImageTicket> R5SampledImageStreamingLedger::collect_resident(
+    std::uint64_t completed_upload_value) noexcept
+{
+    std::vector<R5SampledImageTicket> completed;
+    for (std::uint32_t slot = 0; slot < entries_.size(); ++slot)
+    {
+        auto& candidate = entries_[slot];
+        if (!candidate.occupied || candidate.residency != R5SampledImageResidency::Uploading ||
+            candidate.upload_value > completed_upload_value)
+            continue;
+        candidate.residency = R5SampledImageResidency::Resident;
+        completed.push_back({slot, candidate.generation});
+    }
+    return completed;
+}
+
+bool R5SampledImageStreamingLedger::retire(
+    R5SampledImageTicket ticket, std::uint64_t retire_value) noexcept
+{
+    auto* candidate = mutable_entry(ticket);
+    if (!candidate || candidate->residency == R5SampledImageResidency::Retiring)
+        return false;
+    candidate->residency = R5SampledImageResidency::Retiring;
+    candidate->retire_value = retire_value;
+    return true;
+}
+
+std::vector<R5SampledImageTicket> R5SampledImageStreamingLedger::collect_retired(
+    std::uint64_t completed_retire_value) noexcept
+{
+    std::vector<R5SampledImageTicket> completed;
+    for (std::uint32_t slot = 0; slot < entries_.size(); ++slot)
+    {
+        auto& candidate = entries_[slot];
+        if (!candidate.occupied || candidate.residency != R5SampledImageResidency::Retiring ||
+            candidate.retire_value > completed_retire_value)
+            continue;
+        completed.push_back({slot, candidate.generation});
+        candidate.occupied = false;
+        candidate.upload_value = 0;
+        candidate.retire_value = 0;
+        candidate.residency = R5SampledImageResidency::Failed;
+        if (++candidate.generation == 0)
+            candidate.generation = 1;
+    }
+    return completed;
+}
+
+R5SampledImageStagingLayout::R5SampledImageStagingLayout(
+    std::size_t regular_chunk_size) noexcept
+    : regular_chunk_size_(std::max<std::size_t>(regular_chunk_size, 1))
+{
+}
+
+bool R5SampledImageStagingLayout::reserve(std::size_t size,
+    std::size_t alignment, std::uint64_t completed_value,
+    R5SampledImageStagingRange& range)
+{
+    if (size == 0)
+        return false;
+    collect(completed_value);
+    for (std::uint32_t index = 0; index < chunks_.size(); ++index)
+    {
+        auto& chunk = chunks_[index];
+        if (chunk.retire_value != 0)
+            continue;
+        const std::size_t offset = align_up(chunk.used, alignment);
+        if (offset <= chunk.capacity && size <= chunk.capacity - offset)
+        {
+            chunk.used = offset + size;
+            range = {index, offset, size};
+            return true;
+        }
+    }
+    const bool dedicated = size > regular_chunk_size_;
+    const std::size_t capacity = dedicated ? align_up(size, alignment) : regular_chunk_size_;
+    chunks_.push_back({capacity, size, 0, dedicated});
+    range = {static_cast<std::uint32_t>(chunks_.size() - 1), 0, size};
+    return true;
+}
+
+void R5SampledImageStagingLayout::submit(
+    const R5SampledImageStagingRange& range, std::uint64_t retire_value) noexcept
+{
+    if (range.chunk < chunks_.size())
+        chunks_[range.chunk].retire_value = std::max(
+            chunks_[range.chunk].retire_value, retire_value);
+}
+
+void R5SampledImageStagingLayout::cancel(
+    std::uint64_t retire_value) noexcept
+{
+    for (auto& chunk : chunks_)
+    {
+        if (chunk.retire_value == retire_value)
+        {
+            chunk.retire_value = 0;
+            chunk.used = 0;
+        }
+    }
+}
+
+void R5SampledImageStagingLayout::collect(std::uint64_t completed_value) noexcept
+{
+    for (auto& chunk : chunks_)
+    {
+        if (chunk.retire_value != 0 && chunk.retire_value <= completed_value)
+        {
+            chunk.retire_value = 0;
+            chunk.used = 0;
+        }
+    }
+}
+
+const std::vector<R5SampledImageStagingChunk>&
+R5SampledImageStagingLayout::chunks() const noexcept
+{
+    return chunks_;
+}
+}

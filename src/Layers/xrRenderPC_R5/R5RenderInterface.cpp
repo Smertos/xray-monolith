@@ -37,12 +37,16 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -277,6 +281,22 @@ using xray::render::r5::WorldSubmissionFlags;
 using xray::render::r5::WorldTopology;
 
 constexpr std::size_t world_queue_capacity = 65536;
+
+constexpr std::size_t r4_terrain_mask_texture_index = 0;
+constexpr std::size_t r4_terrain_detail_texture_first = 1;
+constexpr std::size_t r4_terrain_normal_texture_first = 5;
+constexpr std::array<bool, R4TerrainTextureCount> r4_terrain_texture_srgb_intent = {
+    false, true, true, true, true, false, false, false, false
+};
+
+static_assert(r4_terrain_detail_texture_first == r4_terrain_mask_texture_index + 1);
+static_assert(r4_terrain_normal_texture_first == r4_terrain_detail_texture_first + 4);
+static_assert(r4_terrain_normal_texture_first + 4 == R4TerrainTextureCount);
+static_assert(!r4_terrain_texture_srgb_intent[r4_terrain_mask_texture_index]);
+static_assert(r4_terrain_texture_srgb_intent[1] && r4_terrain_texture_srgb_intent[2] &&
+    r4_terrain_texture_srgb_intent[3] && r4_terrain_texture_srgb_intent[4]);
+static_assert(!r4_terrain_texture_srgb_intent[5] && !r4_terrain_texture_srgb_intent[6] &&
+    !r4_terrain_texture_srgb_intent[7] && !r4_terrain_texture_srgb_intent[8]);
 
 #pragma pack(push, 4)
 struct R4BlenderDescription
@@ -1731,6 +1751,19 @@ void unsupported(const char* operation)
 
 struct R5RenderInterface::Impl
 {
+    struct DdsPreparationJob
+    {
+        TextureHandle handle;
+        std::string path;
+        bool srgb = true;
+        bool cube = false;
+    };
+    struct DdsPreparationResult
+    {
+        TextureHandle handle;
+        xray::render::r5::R5PreparedSampledImage image;
+        bool success = false;
+    };
     struct MeshEntry
     {
         MeshHandle handle;
@@ -1891,6 +1924,141 @@ struct R5RenderInterface::Impl
         previous_view.identity();
         previous_projection.identity();
         visual_indices.reserve(world_queue_capacity);
+        for (std::thread& worker : dds_workers)
+            worker = std::thread([this] { dds_worker_main(); });
+    }
+
+    ~Impl()
+    {
+        stop_dds_workers();
+    }
+
+    void dds_worker_main() noexcept
+    {
+        for (;;)
+        {
+            DdsPreparationJob job;
+            {
+                std::unique_lock lock(dds_mutex);
+                dds_wake.wait(lock, [this] { return dds_stop || !dds_jobs.empty(); });
+                if (dds_stop)
+                {
+                    while (!dds_jobs.empty())
+                    {
+                        dds_results.push_back({dds_jobs.front().handle, {}, false});
+                        dds_jobs.pop_front();
+                    }
+                    return;
+                }
+                job = std::move(dds_jobs.front());
+                dds_jobs.pop_front();
+            }
+            DdsPreparationResult result;
+            result.handle = job.handle;
+            std::vector<std::byte> bytes;
+            if (read_world_texture_bytes(job.path.c_str(), bytes))
+            {
+                const auto parsed = xray::render::r5::parse_dds(
+                    bytes.data(), bytes.size(), job.srgb);
+                if (parsed && parsed.info.cube == job.cube &&
+                    parsed.info.array_layers == (job.cube ? 6u : 1u))
+                {
+                    const auto description = parsed.image_description();
+                    result.image.format = description.format;
+                    result.image.width = description.width;
+                    result.image.height = description.height;
+                    result.image.mip_levels = description.mip_levels;
+                    result.image.array_layers = description.array_layers;
+                    result.image.cube = description.cube;
+                    result.image.data.assign(description.data,
+                        description.data + description.data_size);
+                    result.image.subresources.assign(description.subresources,
+                        description.subresources + description.subresource_count);
+                    result.success = true;
+                }
+            }
+            {
+                std::unique_lock lock(dds_mutex);
+                constexpr std::size_t ReadyByteLimit = 256u * 1024u * 1024u;
+                dds_wake.wait(lock, [this, &result]
+                {
+                    return dds_stop || !result.success ||
+                        dds_ready_bytes + result.image.data.size() <= ReadyByteLimit;
+                });
+                if (dds_stop && result.success &&
+                    dds_ready_bytes + result.image.data.size() > ReadyByteLimit)
+                {
+                    result.image = {};
+                    result.success = false;
+                }
+                dds_ready_bytes += result.image.data.size();
+                dds_results.push_back(std::move(result));
+            }
+        }
+    }
+
+    TextureHandle request_dds_sampled_image(
+        LPCSTR resolved_path, bool srgb, bool cube) noexcept
+    {
+        const SampledImageInfo anticipated = {
+            .format = srgb ? xray::render::r5::TextureFormat::Rgba8Srgb :
+                xray::render::r5::TextureFormat::Rgba8Unorm,
+            .width = 1, .height = 1, .mip_levels = 1,
+            .array_layers = cube ? 6u : 1u, .cube = cube, .srgb = srgb};
+        const TextureHandle handle = device.reserve_sampled_image(anticipated);
+        if (!valid_handle_value(handle))
+            return {};
+        try
+        {
+            std::lock_guard lock(dds_mutex);
+            if (dds_jobs.size() >= 4096)
+            {
+                device.fail_sampled_image(handle);
+                return handle;
+            }
+            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", srgb, cube});
+        }
+        catch (...)
+        {
+            device.fail_sampled_image(handle);
+            return handle;
+        }
+        dds_wake.notify_one();
+        return handle;
+    }
+
+    void publish_prepared_dds() noexcept
+    {
+        std::deque<DdsPreparationResult> ready;
+        {
+            std::lock_guard lock(dds_mutex);
+            ready.swap(dds_results);
+            dds_ready_bytes = 0;
+        }
+        dds_wake.notify_all();
+        for (auto& result : ready)
+        {
+            if (result.success)
+                texture_upload_bytes += result.image.data.size();
+            if (!result.success ||
+                !device.enqueue_sampled_image(result.handle, std::move(result.image)))
+                device.fail_sampled_image(result.handle);
+        }
+    }
+
+    void stop_dds_workers() noexcept
+    {
+        {
+            std::lock_guard lock(dds_mutex);
+            dds_stop = true;
+        }
+        dds_wake.notify_all();
+        for (std::thread& worker : dds_workers)
+        {
+            if (worker.joinable())
+                worker.join();
+        }
+        publish_prepared_dds();
     }
 
     bool owns_visual_address(const R5RenderVisual* visual) const noexcept
@@ -2254,26 +2422,7 @@ struct R5RenderInterface::Impl
             Msg("! R5 environment texture unavailable: '%s'", canonical_name.c_str());
             return {};
         }
-        std::vector<std::byte> bytes;
-        if (!read_world_texture_bytes(resolved_path, bytes))
-        {
-            Msg("! R5 environment texture read failed: '%s'", canonical_name.c_str());
-            return {};
-        }
-        const xray::render::r5::DdsParseResult parsed =
-            xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
-        const bool dimensions_valid = cube ?
-            parsed.info.cube && parsed.info.array_layers == 6 :
-            !parsed.info.cube && parsed.info.array_layers == 1;
-        if (!parsed || !dimensions_valid)
-        {
-            Msg("! R5 environment texture invalid: '%s' failure=%s "
-                "layers=%u cube=%u",
-                canonical_name.c_str(), xray::render::r5::dds_failure_string(parsed.failure),
-                parsed.info.array_layers, parsed.info.cube ? 1u : 0u);
-            return {};
-        }
-        entry.handle = device.create_sampled_image(parsed.image_description());
+        entry.handle = request_dds_sampled_image(resolved_path, true, cube);
         SampledImageInfo uploaded;
         if (!valid_handle_value(entry.handle) ||
             !device.sampled_image_info(entry.handle, uploaded) ||
@@ -2290,6 +2439,13 @@ struct R5RenderInterface::Impl
     }
 
     R5RenderDeviceRender& device;
+    std::mutex dds_mutex;
+    std::condition_variable dds_wake;
+    std::deque<DdsPreparationJob> dds_jobs;
+    std::deque<DdsPreparationResult> dds_results;
+    std::array<std::thread, 2> dds_workers;
+    std::size_t dds_ready_bytes = 0;
+    bool dds_stop = false;
     Fmatrix model;
     Fmatrix view;
     Fmatrix projection;
@@ -2530,6 +2686,8 @@ void R5RenderInterface::destroy()
 {
     if (!m_impl)
         return;
+
+    m_impl->stop_dds_workers();
 
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
     {
@@ -3920,27 +4078,18 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     bool new_texture = false;
     if (!valid_handle_value(texture_handle))
     {
-        std::vector<std::byte> bytes;
-        if (!read_world_texture_bytes(resolved_path, bytes))
-            return {};
-        const xray::render::r5::DdsParseResult parsed =
-            xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
-        if (!parsed || parsed.info.array_layers != 1 || parsed.info.cube)
-            return {};
         ++m_impl->texture_upload_count;
-        m_impl->texture_upload_bytes += parsed.image_description().data_size;
         if (m_impl->texture_upload_count <= 16 || (m_impl->texture_upload_count & 31u) == 0)
         {
-            Msg("* R5 texture uploads: count=%zu payload_mb=%llu cached=%zu "
-                "generation=%llu latest='%s' %ux%u mips=%u",
+            Msg("* R5 texture requests: count=%zu prepared_payload_mb=%llu cached=%zu "
+                "generation=%llu latest='%s'",
                 m_impl->texture_upload_count,
                 static_cast<unsigned long long>(m_impl->texture_upload_bytes / (1024 * 1024)),
                 m_impl->world_textures.size(), static_cast<unsigned long long>(source_generation),
-                canonical_texture.c_str(), parsed.info.width, parsed.info.height,
-                parsed.info.mip_levels);
+                canonical_texture.c_str());
             FlushLog();
         }
-        texture_handle = m_impl->device.create_sampled_image(parsed.image_description());
+        texture_handle = m_impl->request_dds_sampled_image(resolved_path, true, false);
         if (!valid_handle_value(texture_handle) ||
             !m_impl->device.sampled_image_info(texture_handle, image))
         {
@@ -3978,24 +4127,16 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             }
             if (!valid_handle_value(lightmap_handle))
             {
-                std::vector<std::byte> bytes;
-                if (read_world_texture_bytes(lightmap_path, bytes))
+                ++m_impl->texture_upload_count;
+                lightmap_handle = m_impl->request_dds_sampled_image(
+                    lightmap_path, true, false);
+                if (valid_handle_value(lightmap_handle) &&
+                    m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
                 {
-                    const xray::render::r5::DdsParseResult parsed =
-                        xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
-                    if (parsed && parsed.info.array_layers == 1 && !parsed.info.cube)
-                    {
-                        ++m_impl->texture_upload_count;
-                        m_impl->texture_upload_bytes += parsed.image_description().data_size;
-                        lightmap_handle =
-                            m_impl->device.create_sampled_image(parsed.image_description());
-                        if (valid_handle_value(lightmap_handle) &&
-                            m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
-                            new_lightmap = true;
-                        else
-                            lightmap_handle = {};
-                    }
+                    new_lightmap = true;
                 }
+                else
+                    lightmap_handle = {};
             }
             if (!valid_handle_value(lightmap_handle))
                 canonical_lightmap.clear();
@@ -4044,11 +4185,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             return {};
         }
         std::array<std::string, R4TerrainTextureCount> names;
-        names[0] = canonical_texture + "_mask";
+        names[r4_terrain_mask_texture_index] = canonical_texture + "_mask";
         for (std::size_t layer = 0; layer < recipe_data->terrain_layers.size(); ++layer)
         {
-            names[1 + layer] = recipe_data->terrain_layers[layer];
-            names[5 + layer] = recipe_data->terrain_layers[layer] + "_bump";
+            names[r4_terrain_detail_texture_first + layer] = recipe_data->terrain_layers[layer];
+            names[r4_terrain_normal_texture_first + layer] =
+                recipe_data->terrain_layers[layer] + "_bump";
         }
         for (std::size_t index = 0; index < names.size(); ++index)
         {
@@ -4092,22 +4234,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             }
             if (!valid_handle_value(pending.handle))
             {
-                std::vector<std::byte> bytes;
-                if (!read_world_texture_bytes(path, bytes))
-                {
-                    rollback_unpublished_textures();
-                    return {};
-                }
-                const xray::render::r5::DdsParseResult parsed =
-                    xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
-                if (!parsed || parsed.info.array_layers != 1 || parsed.info.cube)
-                {
-                    rollback_unpublished_textures();
-                    return {};
-                }
                 ++m_impl->texture_upload_count;
-                m_impl->texture_upload_bytes += parsed.image_description().data_size;
-                pending.handle = m_impl->device.create_sampled_image(parsed.image_description());
+                pending.handle = m_impl->request_dds_sampled_image(path,
+                    r4_terrain_texture_srgb_intent[index], false);
                 if (!valid_handle_value(pending.handle) ||
                     !m_impl->device.sampled_image_info(pending.handle, pending.image))
                 {
@@ -5339,6 +5468,7 @@ void R5RenderInterface::Calculate()
 {
     using CalculateClock = std::chrono::steady_clock;
     const auto calculate_begin = CalculateClock::now();
+    m_impl->publish_prepared_dds();
     auto calculate_phase = calculate_begin;
     const auto finish_phase = [&calculate_phase]()
     {

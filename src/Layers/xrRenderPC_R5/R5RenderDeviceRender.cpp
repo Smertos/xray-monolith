@@ -882,6 +882,27 @@ xray::render::r5::TextureHandle R5RenderDeviceRender::create_sampled_image(
     return m_impl->core ? m_impl->core->create_sampled_image(image) : xray::render::r5::TextureHandle{};
 }
 
+xray::render::r5::TextureHandle R5RenderDeviceRender::reserve_sampled_image(
+    const xray::render::r5::SampledImageInfo& anticipated) noexcept
+{
+    return m_impl->core ? m_impl->core->reserve_sampled_image(anticipated) :
+        xray::render::r5::TextureHandle{};
+}
+
+bool R5RenderDeviceRender::enqueue_sampled_image(
+    xray::render::r5::TextureHandle texture,
+    xray::render::r5::R5PreparedSampledImage&& image) noexcept
+{
+    return m_impl->core && m_impl->core->enqueue_sampled_image(
+        texture, std::move(image));
+}
+
+bool R5RenderDeviceRender::fail_sampled_image(
+    xray::render::r5::TextureHandle texture) noexcept
+{
+    return m_impl->core && m_impl->core->fail_sampled_image(texture);
+}
+
 bool R5RenderDeviceRender::destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept
 {
     return m_impl->core && m_impl->core->destroy_sampled_image(texture);

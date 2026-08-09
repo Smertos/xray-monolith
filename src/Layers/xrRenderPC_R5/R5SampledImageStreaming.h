@@ -1,0 +1,119 @@
+#pragma once
+
+#include "R5DrawPacket.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+namespace xray::render::r5
+{
+struct R5PreparedSampledImage
+{
+    TextureFormat format = TextureFormat::Rgba8Unorm;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t mip_levels = 0;
+    std::uint32_t array_layers = 0;
+    bool cube = false;
+    std::vector<std::byte> data;
+    std::vector<TextureSubresource> subresources;
+
+    TextureImageDescription description() const noexcept
+    {
+        return {format, width, height, mip_levels, array_layers, cube,
+            data.data(), data.size(), subresources.data(), subresources.size()};
+    }
+};
+
+enum class R5SampledImageResidency : std::uint8_t
+{
+    Preparing,
+    Uploading,
+    Resident,
+    Failed,
+    Retiring,
+};
+
+struct R5SampledImageTicket
+{
+    std::uint32_t slot = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t generation = 0;
+
+    auto operator<=>(const R5SampledImageTicket&) const = default;
+};
+
+struct R5SampledImageStreamingEntry
+{
+    std::uint32_t generation = 1;
+    R5SampledImageResidency residency = R5SampledImageResidency::Failed;
+    std::uint64_t upload_value = 0;
+    std::uint64_t retire_value = 0;
+    bool occupied = false;
+};
+
+// Pure state ledger shared by the Vulkan runtime and unit tests. All callbacks
+// carry a generation-qualified ticket so a late worker result can never
+// publish into a recycled texture slot.
+class R5SampledImageStreamingLedger
+{
+public:
+    R5SampledImageTicket reserve();
+    bool mark_uploading(R5SampledImageTicket ticket,
+        std::uint64_t upload_value) noexcept;
+    bool mark_failed(R5SampledImageTicket ticket) noexcept;
+    std::vector<R5SampledImageTicket> collect_resident(
+        std::uint64_t completed_upload_value) noexcept;
+    bool retire(R5SampledImageTicket ticket,
+        std::uint64_t retire_value) noexcept;
+    std::vector<R5SampledImageTicket> collect_retired(
+        std::uint64_t completed_retire_value) noexcept;
+    const R5SampledImageStreamingEntry* entry(
+        R5SampledImageTicket ticket) const noexcept;
+
+private:
+    R5SampledImageStreamingEntry* mutable_entry(
+        R5SampledImageTicket ticket) noexcept;
+    std::vector<R5SampledImageStreamingEntry> entries_;
+};
+
+struct R5SampledImageStagingRange
+{
+    std::uint32_t chunk = 0;
+    std::size_t offset = 0;
+    std::size_t size = 0;
+
+    auto operator<=>(const R5SampledImageStagingRange&) const = default;
+};
+
+struct R5SampledImageStagingChunk
+{
+    std::size_t capacity = 0;
+    std::size_t used = 0;
+    std::uint64_t retire_value = 0;
+    bool dedicated = false;
+};
+
+// Persistent staging layout. Chunks are reset only after their batch timeline
+// value completes; oversized uploads receive one reusable dedicated chunk.
+class R5SampledImageStagingLayout
+{
+public:
+    explicit R5SampledImageStagingLayout(
+        std::size_t regular_chunk_size = 64u * 1024u * 1024u) noexcept;
+
+    bool reserve(std::size_t size, std::size_t alignment,
+        std::uint64_t completed_value,
+        R5SampledImageStagingRange& range);
+    void submit(const R5SampledImageStagingRange& range,
+        std::uint64_t retire_value) noexcept;
+    void cancel(std::uint64_t retire_value) noexcept;
+    void collect(std::uint64_t completed_value) noexcept;
+    const std::vector<R5SampledImageStagingChunk>& chunks() const noexcept;
+
+private:
+    std::size_t regular_chunk_size_ = 0;
+    std::vector<R5SampledImageStagingChunk> chunks_;
+};
+}

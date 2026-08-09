@@ -30,6 +30,7 @@ struct IndexedDraw;
 struct GeometrySlice;
 struct R5GameplaySceneSnapshot;
 struct R5GameplayEnvironmentImages;
+struct R5PreparedSampledImage;
 struct MainPassCompatibility;
 struct SampledImageInfo;
 struct StaticMeshData;
@@ -97,6 +98,11 @@ public:
     xray::render::r5::MainPassCompatibility main_pass_compatibility() const noexcept;
     xray::render::r5::TextureHandle create_sampled_image(
         const xray::render::r5::TextureImageDescription& image) noexcept;
+    xray::render::r5::TextureHandle reserve_sampled_image(
+        const xray::render::r5::SampledImageInfo& anticipated) noexcept;
+    bool enqueue_sampled_image(xray::render::r5::TextureHandle texture,
+        xray::render::r5::R5PreparedSampledImage&& image) noexcept;
+    bool fail_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
     bool destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
     bool sampled_image_info(xray::render::r5::TextureHandle texture,
         xray::render::r5::SampledImageInfo& info) const noexcept;

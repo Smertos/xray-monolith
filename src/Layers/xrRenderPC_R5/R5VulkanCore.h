@@ -4,6 +4,7 @@
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
 #include "R5RenderGraphExecution.h"
+#include "R5SampledImageStreaming.h"
 #include "R5ShaderProgramProvider.h"
 #include "R5VulkanMemory.h"
 
@@ -17,8 +18,11 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace xray::render::r5
@@ -243,6 +247,10 @@ public:
     bool begin_forward_subpass(const CombineDraw* combine = nullptr) noexcept;
     bool restore_world_depth_range() noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
+    TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
+    bool enqueue_sampled_image(TextureHandle texture,
+        R5PreparedSampledImage&& image) noexcept;
+    bool fail_sampled_image(TextureHandle texture) noexcept;
     bool destroy_sampled_image(TextureHandle texture) noexcept;
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
@@ -388,7 +396,44 @@ private:
             std::numeric_limits<std::uint32_t>::max();
         std::uint32_t material_ref_count = 0;
         std::uint32_t generation = 1;
+        R5SampledImageResidency residency = R5SampledImageResidency::Failed;
+        bool owns_image = false;
         bool occupied = false;
+    };
+    struct PendingTextureUpload
+    {
+        R5SampledImageTicket ticket;
+        R5PreparedSampledImage image;
+    };
+    struct SampledImageStagingChunk
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+        VkMemoryPropertyFlags properties = 0;
+    };
+    struct SubmittedTextureUpload
+    {
+        R5SampledImageTicket ticket;
+        VkImage image = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+    };
+    struct SampledImageUploadBatch
+    {
+        VkCommandBuffer command = VK_NULL_HANDLE;
+        std::uint64_t timeline_value = 0;
+        std::vector<SubmittedTextureUpload> uploads;
+    };
+    struct RetiredTextureResource
+    {
+        TextureResource resource;
+        std::uint64_t timeline_value = 0;
+    };
+    struct RetiredDescriptorSets
+    {
+        std::vector<VkDescriptorSet> sets;
+        std::uint64_t timeline_value = 0;
     };
     struct DynamicUploadChunk
     {
@@ -488,6 +533,17 @@ private:
     bool create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
         const char* label, VkBuffer& buffer, R5VulkanAllocation& memory) noexcept;
     bool immediate_submit(VkCommandBuffer command) noexcept;
+    bool create_sampled_image_descriptors(TextureResource& texture,
+        VkImageView view) noexcept;
+    bool create_sampled_image_streaming_resources() noexcept;
+    bool process_sampled_image_streaming() noexcept;
+    void sampled_image_upload_worker() noexcept;
+    void stop_sampled_image_upload_worker() noexcept;
+    bool submit_sampled_image_uploads(std::uint64_t completed_value) noexcept;
+    bool publish_completed_sampled_image_uploads(
+        std::uint64_t completed_value) noexcept;
+    void collect_retired_sampled_images(std::uint64_t completed_value) noexcept;
+    void destroy_sampled_image_streaming_resources() noexcept;
     bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
         DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
     bool flush_dynamic_upload(const DynamicUploadChunk& chunk, VkDeviceSize offset, VkDeviceSize size) noexcept;
@@ -522,6 +578,7 @@ private:
     bool ext_surface_maintenance1_enabled_ = false;
     bool memory_budget_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
+    VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
@@ -631,6 +688,21 @@ private:
     std::vector<MeshResource> meshes_;
     std::vector<std::uint32_t> retired_mesh_generations_;
     std::vector<TextureResource> textures_;
+    R5SampledImageStreamingLedger sampled_image_ledger_;
+    R5SampledImageStagingLayout sampled_image_staging_layout_;
+    std::vector<SampledImageStagingChunk> sampled_image_staging_chunks_;
+    std::vector<PendingTextureUpload> pending_texture_uploads_;
+    std::vector<SampledImageUploadBatch> submitted_texture_uploads_;
+    std::vector<RetiredTextureResource> retired_textures_;
+    std::vector<RetiredDescriptorSets> retired_texture_descriptor_sets_;
+    VkSemaphore graphics_timeline_ = VK_NULL_HANDLE;
+    std::uint64_t next_graphics_timeline_value_ = 1;
+    std::uint64_t last_graphics_timeline_value_ = 0;
+    std::mutex sampled_image_streaming_mutex_;
+    std::condition_variable sampled_image_streaming_wake_;
+    std::thread sampled_image_upload_thread_;
+    bool sampled_image_upload_stop_ = false;
+    std::mutex graphics_queue_mutex_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
     GameplayUploadFrame gameplay_static_upload_;

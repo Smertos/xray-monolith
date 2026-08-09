@@ -254,6 +254,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5RenderGraphRendering.h
     R5RenderGraphSynchronization.cpp
     R5RenderGraphSynchronization.h
+    R5SampledImageStreaming.cpp
+    R5SampledImageStreaming.h
     R5RenderGraphVulkanLayout.cpp
     R5RenderGraphVulkanLayout.h
     R5RenderGraphRuntime.cpp
