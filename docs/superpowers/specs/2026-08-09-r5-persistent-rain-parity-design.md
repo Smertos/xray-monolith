@@ -1,178 +1,200 @@
-# R5 Persistent GPU Rain Parity Design
+# R5 Persistent GPU Rain Plan
 
 ## Objective
 
-Replace R5's stateless procedural rain and camera-wide shelter switch with a
-persistent GPU rain system that reproduces R4's drop lifecycle, spatial
-occlusion, collision impacts, and splash behavior. Rain beneath one tree branch
-must disappear only beneath that branch. Nearby unblocked rain must remain
-visible.
+R5 must reproduce the drop behavior of the R4 renderer. The new system must remain GPU-driven and owned by the render graph.
 
-The implementation remains graph-owned and GPU-driven. It must not restore
-R4's per-drop CPU ray casts or per-frame CPU vertex generation.
+One tree branch must hide only the rain below that branch. Rain beside the branch must remain visible.
 
-## Existing Behavior
+This work replaces the stateless R5 rain shader. It also removes the shelter test at the camera position.
 
-R4 owns up to 2,500 persistent rain items. Each item has a position, direction,
-speed, lifetime, collision time, and collision point. New and wrapped drops ray
-cast along their individual fall directions against static and dynamic
-geometry. A hit clips that drop's lifetime and has a 50 percent chance to spawn
-a shrinking 0.3-second splash. The renderer expands each live drop into a
-camera-facing textured quad with a five-metre trail and 0.30-metre half-width.
+## Current behavior
 
-R5 currently reconstructs 2,500 stateless drops from time and hashes in the
-vertex shader. The fragment shader rejects pixels behind camera depth, but it
-does not know whether a world-space drop is below a roof. A separate upward ray
-from the camera scales the density of the entire rain pass. Any roof or branch
-above the player therefore removes all surrounding rain.
+The R4 renderer keeps state for a maximum of 2,500 drops. Each drop has a position, direction, speed, lifetime, and impact point.
 
-## Selected Architecture
+The R4 engine casts one ray for each new or moved drop. The ray includes static objects and dynamic objects.
 
-### Directional rain-occlusion map
+An impact stops that drop at the object. Half of the impacts create a splash with a lifetime of 0.3 seconds.
 
-R5 renders a 512 by 512 depth map over a 64 by 64 metre camera-local area. The
-orthographic view points along the current wind-adjusted rain direction, so an
-awning can block vertical rain while allowing sufficiently wind-blown rain to
-pass beneath its edge. The projection origin snaps to rain-map texels to prevent
-occlusion boundaries from crawling as the camera moves.
+The R4 renderer draws each drop as a camera-facing quad. The quad has a 5-meter trail and a 0.30-meter half-width.
 
-The pass includes rigid, skinned, terrain, tree, and other alpha-tested scene
-geometry. Alpha-tested blockers sample their base texture and apply the same
-material alpha reference as the gameplay geometry pass. This makes opaque
-branches and leaves block rain without turning the complete foliage quad into a
-solid roof.
+The current R5 shader creates all drop positions from time and hash values. Thus, a drop has no persistent state or impact point.
 
-The map stores the first surface reached from the rain source. A small depth
-bias and at most a 2 by 2 conservative sample prevent edge leaks. No broad PCF
-filter is used because rain exposure is a binary geometric result.
+The R5 fragment shader uses the scene depth. This depth hides a drop behind a visible object, but it cannot find a roof above the drop.
 
-### Persistent drop simulation
+R5 also casts one upward ray from the camera. An object above the camera sets the density of all rain to zero.
 
-A graph compute node owns persistent state for 2,500 drops. Each state record
-contains position, previous position, direction, speed, remaining lifetime,
-collision position, collision state, UV orientation, and random seed.
+## Selected design
 
-The compute node reproduces R4's behavioral constants:
+### Rain map
 
-- density-dependent active count up to 2,500;
-- 15-metre camera-local horizontal radius;
-- source plane 20 metres above the camera and 30-metre fall range;
-- five-metre camera-forward spawn bias;
-- 40 to 80 metres per second base speed;
-- wind tilt up to 35 degrees and per-drop deviation up to 15 degrees;
-- five-metre visual trail and 0.30-metre half-width;
-- renewal after impact, expiry, or horizontal wrapping.
+R5 will render a rain-occlusion depth map. This document uses the short name "rain map" for this texture.
 
-Environment wind and a continuous gust value are frame inputs. Random values
-remain stable for each drop lifetime and change only when that drop renews.
-Level load, graph replacement, and renderer recreation initialize all drops;
-level unload and renderer teardown release the persistent resources.
+The rain map will use a 512 by 512 depth image. It will cover a 64-meter by 64-meter area around the camera.
 
-For every live drop, the simulation transforms its current and next positions
-into rain-map space. Crossing the stored blocker depth records the world-space
-impact point, ends the visible streak at that point, and requests a splash with
-R4's 50 percent probability. Drops below an existing blocker never become
-visible, while drops beside that blocker continue normally.
+An orthographic view will point in the rain direction. The wind direction will change this view and the drop direction together.
 
-### Persistent splash simulation
+The map origin will align with world-space texels. Thus, camera movement will not move the shelter edges.
 
-A second persistent pool contains at most 1,000 splashes. A collision request
-allocates an available entry, assigns the impact position and random rotation,
-and gives it R4's 0.3-second lifetime. The compute pass advances and retires
-entries. Exhausting the pool drops new requests rather than stalling or
-overwriting a live splash.
+The rain map will store the first surface in the rain direction. A small depth bias will prevent leaks at object edges.
 
-The splash graphics node draws only active entries. Its first implementation
-uses R5's published legacy rain image and a camera-facing shrinking impact
-quad. If the existing R5 model publication can consume `dm\\rain.dm` without a
-new general model path, the node uses that legacy mesh instead. Failure to load
-the optional legacy mesh must retain the quad fallback and report one focused
-diagnostic.
+The shader can read four adjacent texels for a conservative result. The shader will not use a large PCF filter.
 
-### Streak rendering
+### Objects in the rain map
 
-The current stateless position reconstruction is removed. The vertex shader
-pulls persistent drop state and expands each active drop into a camera-facing
-quad. It projects the current and previous drop positions, allowing trail
-length to reflect velocity and frame exposure while retaining R4's five-metre
-maximum. Length, width, and brightness receive bounded per-lifetime variation
-so repeated streaks are not visually identical.
+The rain map will include these object types:
 
-The fragment shader retains the `fx\\fx_rain` texture, environment rain color,
-source-alpha blending, and squared fog fade. It uses the camera depth buffer for
-a soft intersection fade near visible surfaces and a hard rejection behind
-opaque geometry. The rain-occlusion decision comes from persistent simulation,
-not from the camera position or a fragment-only indoor heuristic.
+- rigid objects
+- skinned objects
+- terrain
+- trees and other vegetation
+- alpha-tested objects
 
-Streak and splash draws use graph-produced indirect commands. Inactive entries
-do not generate visible geometry. The current FP16 rain overlay and explicit
-composite remain because they preserve graph ownership and avoid aliasing the
-scene-color producer.
+The alpha-tested pass will use the base texture and the material alpha reference. Thus, the complete foliage quad will not become solid.
 
-## Render-Graph Order and Synchronization
+The rain view will use its own culling result. The camera culling result is not correct for objects above or behind the camera.
 
-The gameplay graph orders the new work as follows:
+### Drop state
+
+The render graph will own a persistent buffer for 2,500 drops. Each record will contain these values:
+
+- current position
+- previous position
+- direction and speed
+- remaining lifetime
+- impact position and impact state
+- texture orientation
+- random seed
+
+The compute shader will use these R4 values:
+
+- a maximum of 2,500 active drops
+- a 15-meter horizontal radius
+- a source plane 20 meters above the camera
+- a 30-meter travel distance
+- a 5-meter forward offset from the camera
+- a speed from 40 meters per second to 80 meters per second
+- a maximum wind angle of 35 degrees
+- a maximum random direction change of 15 degrees
+- a maximum trail length of 5 meters
+- a half-width of 0.30 meters
+
+The environment will supply rain density, rain color, wind, time, and a continuous gust value. A random value will remain stable during one lifetime.
+
+The compute shader will renew a drop after an impact, an expired lifetime, or a volume wrap. A renewed drop will get new random values.
+
+### Drop collision
+
+The compute shader will transform each drop position into rain-map space. It will compare the drop depth with the first surface depth.
+
+A crossing of that depth will create an impact. The shader will record the impact position and stop the visible streak there.
+
+A drop below an existing blocker will remain invisible. A drop beside that blocker will continue to move and remain visible.
+
+### Splash state
+
+The render graph will own a persistent buffer for 1,000 splashes. Each record will contain a position, rotation, age, and lifetime.
+
+Half of the drop impacts will request a splash. A request will use a free record from the splash buffer.
+
+If no free record exists, the shader will discard the request. It will not stop the GPU or replace a live splash.
+
+Each splash will shrink during its 0.3-second lifetime. Then the compute shader will return its record to the free pool.
+
+The first splash pass will use a camera-facing quad and the rain texture. If R5 supports `dm\\rain.dm`, the implementation can use it.
+
+If R5 cannot load that mesh, the quad will remain active. The renderer will write one diagnostic message for the mesh failure.
+
+### Streak shader
+
+The vertex shader will read the persistent drop buffer. It will not create a drop position from the frame time.
+
+The vertex shader will project the current and previous positions. This projection will produce a motion-blurred streak.
+
+The streak length will follow the speed and frame exposure. The 5-meter R4 length will remain the maximum length.
+
+Each lifetime will get small changes to width, length, and brightness. These changes will prevent identical streaks.
+
+The fragment shader will use `fx\\fx_rain`, the environment color, source-alpha blending, and the squared fog value.
+
+The fragment shader will use scene depth for a soft intersection. It will also reject fragments behind opaque scene geometry.
+
+The rain map will control shelter. The camera position will not control shelter.
+
+### Draw commands
+
+The compute shader will write indirect commands for streaks and splashes. Inactive records will not create visible geometry.
+
+The rain pass will keep the FP16 overlay and the separate composite pass. This structure keeps the graph resource owners clear.
+
+## Graph order
+
+Implement the graph nodes in this order:
 
 1. Cull scene draws for the rain view.
-2. Render opaque and alpha-tested blockers into the rain-occlusion depth map.
-3. Advance persistent drops and splashes and write indirect commands.
-4. Render the ordinary gameplay scene.
-5. Render rain streaks using rain state and camera depth.
-6. Render splash particles into the rain overlay.
-7. Composite the rain overlay over scene color.
+2. Render opaque blockers into the rain map.
+3. Render alpha-tested blockers into the rain map.
+4. Advance the drops and splashes in a compute node.
+5. Write the indirect commands in the compute node.
+6. Render the normal gameplay scene.
+7. Render the rain streaks into the rain overlay.
+8. Render the splashes into the rain overlay.
+9. Composite the rain overlay over the scene color.
 
-All image and buffer dependencies are declared in graph JSON. Existing sync2
-planning provides depth-attachment-to-compute-sampled, compute-write-to-vertex-
-read, compute-write-to-indirect-read, and color-attachment-to-fragment-sampled
-transitions. The implementation must not add queue-idle or device-idle waits.
+The graph will declare all image and buffer dependencies. The existing sync2 code will create the required barriers.
 
-## Failure and Reload Behavior
+The implementation must not add `vkDeviceWaitIdle`, `vkQueueWaitIdle`, or a wait for each frame.
 
-Graph compilation fails transactionally if a rain shader, binding, resource,
-or synchronization contract is invalid. The previously published graph remains
-active. Shader reload that changes persistent rain resource shape requires a
-backend-generation replacement; a compatible shader-only reload retains
-simulation state.
+## Resource lifetime
 
-When rain density reaches zero, compute retires visible drops and splashes but
-keeps allocated buffers for later weather changes. An unavailable level scene
-publishes zero active commands rather than accessing stale geometry.
+A level load or a new graph generation will initialize the drop state. A compatible shader reload will keep the drop state.
 
-## Validation
+A level unload or renderer shutdown will release the rain resources. A frame without level geometry will publish zero rain commands.
 
-Static and automated validation must cover:
+Zero rain density will retire all visible drops and splashes. The allocated buffers will remain ready for the next weather change.
 
-- CPU and HLSL ABI sizes and offsets for drop, splash, and rain-view records;
-- graph parsing and shader compilation for all new compute and graphics nodes;
-- persistent buffer lifetime and graph-reload compatibility;
-- sync2 barriers for the depth map, state buffers, counters, and indirect draws;
-- alpha-tested rain blocker bindings;
-- deterministic initialization, renewal, collision crossing, splash
-  probability, and pool-exhaustion policy at a testable simulation seam;
-- absence of the camera-wide rain-density multiplier;
-- one serialized native R5 build with at most four compiler jobs.
+If graph compilation fails, the current graph will remain active. A change to a persistent resource shape will require a new backend generation.
 
-Runtime acceptance uses the Anomaly smoke copy and checks these scenes:
+## Tests
 
-- beneath a tree branch, only rain geometrically beneath the branch disappears;
-- beneath a roof or inside the basement, rain remains absent;
-- rain remains visible through doors and other openings;
-- wind changes the shelter boundary in the same direction as streak motion;
-- drops terminate at visible surfaces and produce short-lived impact splashes;
-- validation and synchronization-validation logs remain clean.
+Add tests for these contracts:
 
-The test game must be stopped after evidence is collected.
+- the CPU and HLSL record sizes and offsets
+- the new compute shaders and graphics shaders
+- the persistent buffer lifetime
+- the graph reload rules
+- the sync2 barriers
+- the alpha-tested blocker inputs
+- the initial drop state
+- drop renewal and rain-map collision
+- the 50-percent splash rule
+- splash pool exhaustion
+- removal of the camera-wide density multiplier
 
-## Boundaries
+Run the focused R5 tests. Then run one serialized native R5 build with a maximum of four compiler jobs.
 
-This tranche implements R4 parity for falling streak state, collision-based
-spatial shelter, and collision splashes. It does not add wet-material response,
-puddles, rain audio changes, temporal upsampling, multi-cascade rain maps, ray
-queries, or a general-purpose particle framework. The rain map is declared so a
-later wetness pass can consume it without changing its ownership contract.
+Use the Anomaly smoke copy for the runtime test. Make sure that these results occur:
 
-## Stop Condition
+- A branch hides only the rain below the branch.
+- A roof and the basement hide the rain below them.
+- Rain remains visible through a door or another opening.
+- Wind moves the shelter boundary in the same direction as the streaks.
+- Drops stop at visible surfaces.
+- Impacts create short splash effects.
+- The validation log and the synchronization-validation log contain no new errors.
 
-Stop when the focused tests and native R5 build pass and runtime evidence meets
-the branch, basement, opening, wind, and splash checks above. Report any runtime
-check that still requires user reproduction rather than expanding this tranche.
+Stop the test game after the runtime test.
+
+## Limits
+
+This work includes persistent drops, the rain map, collision, shelter, and splashes. It does not include wet materials, puddles, or rain audio changes.
+
+This work does not add temporal upsampling, rain-map cascades, ray queries, or a general particle system.
+
+The rain map will have a resource contract that a later wet-surface pass can use.
+
+## Stop condition
+
+When the tests, build, and runtime requirements pass, stop the work.
+
+If a runtime result requires the user, report that result as not complete. Do not add unrelated renderer work.
