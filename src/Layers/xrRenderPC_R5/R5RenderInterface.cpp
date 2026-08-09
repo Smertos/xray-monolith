@@ -4279,8 +4279,28 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         publish_sampled_opaque_material(handle, texture_handle, lightmap_handle, pipeline, image);
     if (!material)
     {
+        Msg("[DEBUG-r5-material-publish] acquire failed shader='%s' texture='%s' "
+            "lightmap='%s' recipe=%u material=%llu:%u:%u texture_handle=%llu:%u:%u "
+            "lightmap_handle=%llu:%u:%u pipeline=%llu:%u:%u image=%ux%u mips=%u "
+            "layers=%u format=%u cube=%u srgb=%u new_texture=%u new_lightmap=%u",
+            canonical_shader.c_str(), canonical_texture.c_str(), canonical_lightmap.c_str(),
+            static_cast<unsigned>(recipe), static_cast<unsigned long long>(handle.owner),
+            handle.slot, handle.generation,
+            static_cast<unsigned long long>(texture_handle.owner), texture_handle.slot,
+            texture_handle.generation, static_cast<unsigned long long>(lightmap_handle.owner),
+            lightmap_handle.slot, lightmap_handle.generation,
+            static_cast<unsigned long long>(pipeline.owner), pipeline.slot, pipeline.generation,
+            image.width, image.height,
+            image.mip_levels, image.array_layers, static_cast<unsigned>(image.format),
+            image.cube ? 1u : 0u, image.srgb ? 1u : 0u,
+            new_texture ? 1u : 0u, new_lightmap ? 1u : 0u);
+        FlushLog();
         const bool material_destroyed = m_impl->device.destroy_sampled_opaque_material(handle);
         const bool textures_destroyed = material_destroyed && rollback_unpublished_textures();
+        Msg("[DEBUG-r5-material-publish] rollback material_destroyed=%u "
+            "textures_destroyed=%u",
+            material_destroyed ? 1u : 0u, textures_destroyed ? 1u : 0u);
+        FlushLog();
         R_ASSERT2(material_destroyed && textures_destroyed, "R5 world material rollback failed");
         return {};
     }
@@ -7266,6 +7286,23 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         TextureHandle lightmap, WorldPipelineHandle pipeline,
         const SampledImageInfo& image) noexcept
 {
+    const auto reject = [&](LPCSTR reason) noexcept
+        -> std::shared_ptr<const SampledOpaqueMaterialRecord>
+    {
+        Msg("[DEBUG-r5-material-publish] publish rejected reason='%s' "
+            "material=%llu:%u:%u texture=%llu:%u:%u lightmap=%llu:%u:%u "
+            "pipeline=%llu:%u:%u image=%ux%u mips=%u layers=%u format=%u "
+            "cube=%u srgb=%u",
+            reason, static_cast<unsigned long long>(handle.owner), handle.slot, handle.generation,
+            static_cast<unsigned long long>(texture.owner), texture.slot, texture.generation,
+            static_cast<unsigned long long>(lightmap.owner), lightmap.slot, lightmap.generation,
+            static_cast<unsigned long long>(pipeline.owner), pipeline.slot, pipeline.generation,
+            image.width, image.height, image.mip_levels, image.array_layers,
+            static_cast<unsigned>(image.format), image.cube ? 1u : 0u,
+            image.srgb ? 1u : 0u);
+        FlushLog();
+        return {};
+    };
     if (!valid_owner_token(m_impl->owner_token) || !valid_handle_value(handle) ||
         !valid_handle_value(texture) || !valid_handle_value(pipeline) ||
         handle.owner != texture.owner || pipeline.owner != texture.owner ||
@@ -7273,7 +7310,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         image.height == 0 || image.mip_levels == 0 || image.array_layers != 1 || image.cube ||
         image.srgb != texture_format_srgb(image.format))
     {
-        return {};
+        return reject("input contract");
     }
 
     TextureHandle backend_texture;
@@ -7285,7 +7322,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         backend_image.array_layers != image.array_layers || backend_image.cube != image.cube ||
         backend_image.srgb != image.srgb)
     {
-        return {};
+        return reject("backend material or image mismatch");
     }
 
     WorldPipelineCompatibility compatibility;
@@ -7297,28 +7334,27 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         !complete_layout_equal(compatibility.vertex_layout, vertex_position_texcoord_layout()) ||
         !valid(validate_main_pass_compatibility(main_pass)) || compatibility.main_pass != main_pass)
     {
-        return {};
+        return reject("pipeline compatibility mismatch");
     }
 
     for (const auto& entry : m_impl->materials)
     {
         if (entry.record && entry.record->handle() == handle)
-            return !entry.release_requested && entry.record->texture() == texture &&
-                           entry.record->lightmap() == lightmap &&
-                           entry.record->pipeline() == pipeline &&
-                           entry.record->image().format == image.format &&
-                           entry.record->image().width == image.width &&
-                           entry.record->image().height == image.height &&
-                           entry.record->image().mip_levels == image.mip_levels &&
-                           entry.record->image().array_layers == image.array_layers &&
-                           entry.record->image().cube == image.cube &&
-                           entry.record->image().srgb == image.srgb
-                       ? entry.record
-                       : std::shared_ptr<const SampledOpaqueMaterialRecord>{};
+        {
+            const bool matches = !entry.release_requested && entry.record->texture() == texture &&
+                entry.record->lightmap() == lightmap && entry.record->pipeline() == pipeline &&
+                entry.record->image().format == image.format &&
+                entry.record->image().width == image.width &&
+                entry.record->image().height == image.height &&
+                entry.record->image().mip_levels == image.mip_levels &&
+                entry.record->image().array_layers == image.array_layers &&
+                entry.record->image().cube == image.cube && entry.record->image().srgb == image.srgb;
+            return matches ? entry.record : reject("existing material record mismatch");
+        }
     }
 
     if (!m_impl->device.retain_sampled_opaque_material(handle))
-        return {};
+        return reject("backend material retain failed");
 
     std::size_t texture_index = m_impl->world_textures.size();
     for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
@@ -7348,7 +7384,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         {
             const bool released = m_impl->device.release_sampled_opaque_material(handle);
             R_ASSERT2(released, "R5 sampled material retain rollback failed");
-            return {};
+            return reject("new lightmap metadata unavailable");
         }
     }
     const bool new_lightmap =
@@ -7367,7 +7403,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
     {
         const bool released = m_impl->device.release_sampled_opaque_material(handle);
         R_ASSERT2(released, "R5 sampled material retain rollback failed");
-        return {};
+        return reject("world texture registry allocation failed");
     }
 
     for (auto& entry : m_impl->materials)
@@ -7399,7 +7435,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
                 m_impl->world_textures.pop_back();
             const bool released = m_impl->device.release_sampled_opaque_material(handle);
             R_ASSERT2(released, "R5 sampled material retain rollback failed");
-            return {};
+            return reject("material record allocation failed");
         }
     }
     if (new_lightmap)
@@ -7408,7 +7444,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
         m_impl->world_textures.pop_back();
     const bool released = m_impl->device.release_sampled_opaque_material(handle);
     R_ASSERT2(released, "R5 sampled material retain rollback failed");
-    return {};
+    return reject("material registry exhausted");
 }
 
 bool R5RenderInterface::release_sampled_opaque_material(
