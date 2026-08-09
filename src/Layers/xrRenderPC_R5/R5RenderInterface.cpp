@@ -4070,7 +4070,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         {
             texture_index = index;
             texture_handle = m_impl->world_textures[index].handle;
-            image = m_impl->world_textures[index].image;
+            if (!m_impl->device.sampled_image_info(texture_handle, image))
+                return {};
+            m_impl->world_textures[index].image = image;
             break;
         }
     }
@@ -4121,7 +4123,13 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 {
                     lightmap_texture_index = index;
                     lightmap_handle = m_impl->world_textures[index].handle;
-                    lightmap_image = m_impl->world_textures[index].image;
+                    if (!m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
+                    {
+                        if (new_texture)
+                            m_impl->device.destroy_sampled_image(texture_handle);
+                        return {};
+                    }
+                    m_impl->world_textures[index].image = lightmap_image;
                     break;
                 }
             }
@@ -4208,13 +4216,18 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 return {};
             }
             pending.source_generation = level_local_texture ? m_impl->level_generation : 0;
-            for (const auto& world_texture : m_impl->world_textures)
+            for (auto& world_texture : m_impl->world_textures)
             {
                 if (world_texture.canonical_name == pending.canonical_name &&
                     world_texture.source_generation == pending.source_generation)
                 {
                     pending.handle = world_texture.handle;
-                    pending.image = world_texture.image;
+                    if (!m_impl->device.sampled_image_info(pending.handle, pending.image))
+                    {
+                        rollback_unpublished_textures();
+                        return {};
+                    }
+                    world_texture.image = pending.image;
                     break;
                 }
             }
