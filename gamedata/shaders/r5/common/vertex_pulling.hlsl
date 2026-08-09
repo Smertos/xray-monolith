@@ -3,6 +3,35 @@
 
 #include "common/abi_types.hlsl"
 
+struct R5PhysicalUint { uint value; };
+typedef vk::BufferPointer<R5PhysicalUint> R5PhysicalUintPointer;
+
+uint r5_physical_uint(uint64_t address)
+{
+    return R5PhysicalUintPointer(address).Get().value;
+}
+
+uint2 r5_physical_uint2(uint64_t address)
+{
+    return uint2(r5_physical_uint(address),
+        r5_physical_uint(address + 4u));
+}
+
+uint3 r5_physical_uint3(uint64_t address)
+{
+    return uint3(r5_physical_uint(address),
+        r5_physical_uint(address + 4u),
+        r5_physical_uint(address + 8u));
+}
+
+uint4 r5_physical_uint4(uint64_t address)
+{
+    return uint4(r5_physical_uint(address),
+        r5_physical_uint(address + 4u),
+        r5_physical_uint(address + 8u),
+        r5_physical_uint(address + 12u));
+}
+
 uint r5_pull_index(ByteAddressBuffer indexData, R5GeometryRecord geometry,
     R5DrawRecord draw, uint vertexInDraw)
 {
@@ -14,9 +43,86 @@ uint r5_pull_index(ByteAddressBuffer indexData, R5GeometryRecord geometry,
     return relativeIndex + draw.vertexOffset;
 }
 
+uint r5_pull_physical_index(R5GeometryRecord geometry,
+    R5DrawRecord draw, uint vertexInDraw)
+{
+    uint relativeIndex = r5_physical_uint(geometry.indexAddress +
+        uint64_t(draw.firstIndex + vertexInDraw) * 4u);
+    return relativeIndex + draw.vertexOffset;
+}
+
 uint r5_vertex_address(R5GeometryRecord geometry, uint vertexIndex, uint attributeOffset)
 {
     return attributeOffset + vertexIndex * geometry.vertexStrideBytes;
+}
+
+uint64_t r5_physical_vertex_address(R5GeometryRecord geometry,
+    uint vertexIndex, uint attributeOffset)
+{
+    return geometry.vertexAddress + uint64_t(attributeOffset) +
+        uint64_t(vertexIndex) * uint64_t(geometry.vertexStrideBytes);
+}
+
+float3 r5_pull_physical_position(R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint3(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.positionOffsetBytes)));
+}
+
+float3 r5_pull_physical_normal(R5GeometryRecord geometry, uint vertexIndex)
+{
+    uint packed = r5_physical_uint(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.normalOffsetBytes));
+    float3 normal = float3(packed & 0xffu, (packed >> 8u) & 0xffu,
+        (packed >> 16u) & 0xffu) * (2.0 / 255.0) - 1.0;
+    return normalize(normal);
+}
+
+float r5_pull_physical_hemi(R5GeometryRecord geometry, uint vertexIndex)
+{
+    uint packed = r5_physical_uint(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.normalOffsetBytes));
+    return float((packed >> 24u) & 0xffu) * (1.0 / 255.0);
+}
+
+float2 r5_pull_physical_uv0(R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint2(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.uv0OffsetBytes)));
+}
+
+float r5_pull_physical_vegetation_rigidity(
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.vegetationOffsetBytes)));
+}
+
+float2 r5_pull_physical_lod_uv1(R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint2(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.positionOffsetBytes + 28u)));
+}
+
+float3 r5_pull_physical_lod_parameters(
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint3(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.positionOffsetBytes + 36u)));
+}
+
+uint4 r5_pull_physical_bone_indices(
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return r5_physical_uint4(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.boneIndexOffsetBytes));
+}
+
+float4 r5_pull_physical_bone_weights(
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return asfloat(r5_physical_uint4(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.boneWeightOffsetBytes)));
 }
 
 float3 r5_pull_position(ByteAddressBuffer vertexData, R5GeometryRecord geometry,

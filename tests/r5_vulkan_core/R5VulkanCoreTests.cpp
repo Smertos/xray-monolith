@@ -1,10 +1,12 @@
 #include "R5VulkanCore.h"
+#include "R5DdsImage.h"
 #include "R5RenderGraphVulkanLayout.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -50,6 +52,10 @@ CapabilityFacts SupportedCapability(const char* name = "supported")
     facts.dynamic_rendering = true;
     facts.synchronization2 = true;
     facts.descriptor_indexing = true;
+    facts.draw_indirect_count = true;
+    facts.timeline_semaphore = true;
+    facts.buffer_device_address = true;
+    facts.shader_int64 = true;
     facts.device_name = name;
     return facts;
 }
@@ -351,6 +357,30 @@ void CapabilityContractRejectsEveryMissingRequirement()
         cases.push_back({"missing Vulkan 1.2 descriptor indexing", facts,
             CapabilityRejection::DescriptorIndexing});
     }
+    {
+        auto facts = supported;
+        facts.draw_indirect_count = false;
+        cases.push_back({"missing Vulkan 1.2 draw indirect count", facts,
+            CapabilityRejection::DrawIndirectCount});
+    }
+    {
+        auto facts = supported;
+        facts.timeline_semaphore = false;
+        cases.push_back({"missing Vulkan 1.2 timeline semaphore", facts,
+            CapabilityRejection::TimelineSemaphore});
+    }
+    {
+        auto facts = supported;
+        facts.buffer_device_address = false;
+        cases.push_back({"missing Vulkan 1.2 buffer device address", facts,
+            CapabilityRejection::BufferDeviceAddress});
+    }
+    {
+        auto facts = supported;
+        facts.shader_int64 = false;
+        cases.push_back({"missing shaderInt64", facts,
+            CapabilityRejection::ShaderInt64});
+    }
 
     for (const Case& test : cases)
     {
@@ -368,13 +398,21 @@ void CapabilityContractRejectsEveryMissingRequirement()
     multiple.dynamic_rendering = false;
     multiple.synchronization2 = false;
     multiple.descriptor_indexing = false;
+    multiple.draw_indirect_count = false;
+    multiple.timeline_semaphore = false;
+    multiple.buffer_device_address = false;
+    multiple.shader_int64 = false;
     const CapabilityRejections expected = Rejection(CapabilityRejection::Vulkan13) |
         Rejection(CapabilityRejection::SwapchainExtension) |
         Rejection(CapabilityRejection::SwapchainMaintenance1Extension) |
         Rejection(CapabilityRejection::ColorAttachment) |
         Rejection(CapabilityRejection::DynamicRendering) |
         Rejection(CapabilityRejection::Synchronization2) |
-        Rejection(CapabilityRejection::DescriptorIndexing);
+        Rejection(CapabilityRejection::DescriptorIndexing) |
+        Rejection(CapabilityRejection::DrawIndirectCount) |
+        Rejection(CapabilityRejection::TimelineSemaphore) |
+        Rejection(CapabilityRejection::BufferDeviceAddress) |
+        Rejection(CapabilityRejection::ShaderInt64);
     Require(capability_rejections(multiple) == expected, "multiple XRAY_R5_V1 failures were not accumulated");
 
     Require(choose_swapchain_maintenance1_flavor(supported) == SwapchainMaintenance1Flavor::Khr,
@@ -701,6 +739,35 @@ void FrameStatisticsPublishLatestSampleAndExposeStableStageNames()
             "R5 frame-statistics stage lost its display name");
     }
 }
+
+void LegacyDdsMipTailCompletesDeclaredPartialChain()
+{
+    constexpr std::size_t complete_bc1_size = 699192;
+    std::vector<std::byte> bytes(complete_bc1_size);
+    const auto write_u32 = [&](std::size_t offset, std::uint32_t value)
+    {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    };
+    write_u32(0, 0x20534444u); // "DDS "
+    write_u32(4, 124u);
+    write_u32(12, 1024u);
+    write_u32(16, 1024u);
+    write_u32(28, 8u);
+    write_u32(76, 32u);
+    write_u32(80, 4u);
+    write_u32(84, 0x31545844u); // "DXT1"
+
+    const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size(), true);
+    Require(parsed && parsed.info.mip_levels == 11u &&
+            parsed.subresources.size() == 11u &&
+            parsed.payload_size == complete_bc1_size - 128u,
+        "legacy DDS full mip tail was not recovered from its partial header count");
+
+    bytes.push_back(std::byte{});
+    Require(parse_dds(bytes.data(), bytes.size(), true).failure ==
+            DdsFailure::TrailingLayoutMismatch,
+        "arbitrary DDS trailing data was accepted as a valid mip tail");
+}
 } // namespace
 
 int main()
@@ -719,5 +786,6 @@ int main()
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
+    LegacyDdsMipTailCompletesDeclaredPartialChain();
     return EXIT_SUCCESS;
 }

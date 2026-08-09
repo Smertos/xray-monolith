@@ -90,9 +90,10 @@ VkResult R5VulkanMemoryAllocator::initialize(VkInstance instance,
     }
 
     VmaAllocatorCreateInfo create_info = {
-        .flags = memory_budget_enabled ?
-            static_cast<VmaAllocatorCreateFlags>(
-                VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT) : 0U,
+        .flags = static_cast<VmaAllocatorCreateFlags>(
+            VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT |
+            (memory_budget_enabled ?
+                VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0U)),
         .physicalDevice = physical_device,
         .device = device,
         .instance = instance,

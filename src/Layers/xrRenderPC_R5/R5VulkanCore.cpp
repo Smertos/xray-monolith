@@ -406,6 +406,14 @@ CapabilityRejections capability_rejections(const CapabilityFacts& facts) noexcep
         reject(CapabilityRejection::Synchronization2);
     if (!facts.descriptor_indexing)
         reject(CapabilityRejection::DescriptorIndexing);
+    if (!facts.draw_indirect_count)
+        reject(CapabilityRejection::DrawIndirectCount);
+    if (!facts.timeline_semaphore)
+        reject(CapabilityRejection::TimelineSemaphore);
+    if (!facts.buffer_device_address)
+        reject(CapabilityRejection::BufferDeviceAddress);
+    if (!facts.shader_int64)
+        reject(CapabilityRejection::ShaderInt64);
     return rejections;
 }
 
@@ -962,6 +970,7 @@ bool VulkanCore::select_physical_device()
         candidate.facts.synchronization2 =
             vulkan13_features.synchronization2 == VK_TRUE;
         candidate.facts.descriptor_indexing =
+            vulkan12_features.descriptorIndexing == VK_TRUE &&
             vulkan12_features.runtimeDescriptorArray == VK_TRUE &&
             vulkan12_features.descriptorBindingPartiallyBound == VK_TRUE &&
             vulkan12_features.descriptorBindingUpdateUnusedWhilePending == VK_TRUE &&
@@ -973,6 +982,14 @@ bool VulkanCore::select_physical_device()
             vulkan12_features.shaderSampledImageArrayNonUniformIndexing == VK_TRUE &&
             vulkan12_features.shaderStorageImageArrayNonUniformIndexing == VK_TRUE &&
             vulkan12_features.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE;
+        candidate.facts.draw_indirect_count =
+            vulkan12_features.drawIndirectCount == VK_TRUE;
+        candidate.facts.timeline_semaphore =
+            vulkan12_features.timelineSemaphore == VK_TRUE;
+        candidate.facts.buffer_device_address =
+            vulkan12_features.bufferDeviceAddress == VK_TRUE;
+        candidate.facts.shader_int64 =
+            device_features.features.shaderInt64 == VK_TRUE;
 
         std::vector<VkExtensionProperties> extensions;
         result = enumerate<VkExtensionProperties>(
@@ -1097,7 +1114,7 @@ bool VulkanCore::select_physical_device()
     if (selected == facts.size())
     {
         fail("XRAY_R5_V1", VK_ERROR_FEATURE_NOT_PRESENT,
-            "No Vulkan 1.3 device satisfies R5 swapchain, surface, dynamic-rendering, synchronization2, and descriptor-indexing requirements");
+            "No Vulkan 1.3 device satisfies R5 swapchain, surface, dynamic-rendering, synchronization2, descriptor-indexing, draw-indirect-count, timeline-semaphore, buffer-device-address, and shaderInt64 requirements");
         return false;
     }
 
@@ -1110,7 +1127,7 @@ bool VulkanCore::select_physical_device()
     memory_budget_enabled_ = candidates[selected].memory_budget;
     const detail::CapabilityFacts& selected_facts = candidates[selected].facts;
     emit(DiagnosticSeverity::Info, "XRAY_R5_V1", VK_SUCCESS,
-        "Selected GPU %s, Vulkan %u.%u, graphics queue %u, present queue %u",
+        "Selected GPU %s, Vulkan %u.%u, graphics queue %u, present queue %u; required features supported: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64",
         selected_facts.device_name.c_str(), VK_VERSION_MAJOR(selected_facts.api_version),
         VK_VERSION_MINOR(selected_facts.api_version), graphics_family_, present_family_);
     return true;
@@ -1168,16 +1185,18 @@ bool VulkanCore::create_device()
     vkGetPhysicalDeviceFeatures2(physical_device_, &supported_features);
     if (!supported_features.features.multiDrawIndirect ||
         !supported_features.features.drawIndirectFirstInstance ||
+        !supported_features.features.shaderInt64 ||
         !supported_vulkan11.shaderDrawParameters ||
         !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires multi-draw indirect, indirect first-instance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
+            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
     const bool descriptor_indexing =
+        supported_vulkan12.descriptorIndexing &&
         supported_vulkan12.runtimeDescriptorArray &&
         supported_vulkan12.descriptorBindingPartiallyBound &&
         supported_vulkan12.descriptorBindingUpdateUnusedWhilePending &&
@@ -1189,10 +1208,12 @@ bool VulkanCore::create_device()
         supported_vulkan12.shaderSampledImageArrayNonUniformIndexing &&
         supported_vulkan12.shaderStorageImageArrayNonUniformIndexing &&
         supported_vulkan12.shaderStorageBufferArrayNonUniformIndexing;
-    if (!descriptor_indexing || !supported_vulkan12.timelineSemaphore)
+    if (!descriptor_indexing || !supported_vulkan12.drawIndirectCount ||
+        !supported_vulkan12.timelineSemaphore ||
+        !supported_vulkan12.bufferDeviceAddress)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires Vulkan 1.2 runtime descriptor arrays, non-uniform indexing, partially-bound descriptors, and update-after-bind streaming features");
+            "R5 requires Vulkan 1.2 descriptorIndexing with runtime arrays, non-uniform indexing, partially-bound and update-after-bind descriptors, plus drawIndirectCount, timelineSemaphore, and bufferDeviceAddress");
         return false;
     }
     base_sampler_anisotropy_enabled_ =
@@ -1205,6 +1226,7 @@ bool VulkanCore::create_device()
         .shaderDrawParameters = VK_TRUE};
     VkPhysicalDeviceVulkan12Features enabled_vulkan12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    enabled_vulkan12.descriptorIndexing = VK_TRUE;
     enabled_vulkan12.runtimeDescriptorArray = VK_TRUE;
     enabled_vulkan12.descriptorBindingPartiallyBound = VK_TRUE;
     enabled_vulkan12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
@@ -1216,7 +1238,9 @@ bool VulkanCore::create_device()
     enabled_vulkan12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
     enabled_vulkan12.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
     enabled_vulkan12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+    enabled_vulkan12.drawIndirectCount = VK_TRUE;
     enabled_vulkan12.timelineSemaphore = VK_TRUE;
+    enabled_vulkan12.bufferDeviceAddress = VK_TRUE;
     VkPhysicalDeviceVulkan13Features enabled_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &maintenance_features,
@@ -1232,7 +1256,8 @@ bool VulkanCore::create_device()
             .multiDrawIndirect = VK_TRUE,
             .drawIndirectFirstInstance = VK_TRUE,
             .samplerAnisotropy =
-                base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE}};
+                base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE,
+            .shaderInt64 = VK_TRUE}};
     VkDeviceCreateInfo create_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &enabled_features,
@@ -1244,9 +1269,18 @@ bool VulkanCore::create_device()
     if (!check(vkCreateDevice(physical_device_, &create_info, nullptr, &device_), "vkCreateDevice"))
         return false;
     volkLoadDevice(device_);
+    emit(DiagnosticSeverity::Info, "XRAY_R5_FEATURES", VK_SUCCESS,
+        "Enabled Vulkan features: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64");
     if (!check(memory_allocator_.initialize(instance_, physical_device_, device_,
             VK_API_VERSION_1_3, memory_budget_enabled_), "vmaCreateAllocator"))
         return false;
+    if (!canonical_geometry_arena_.initialize(
+            device_, memory_allocator_, FramesInFlight))
+    {
+        fail("canonical geometry arena", VK_ERROR_INITIALIZATION_FAILED,
+            "Failed to initialize the canonical geometry arena");
+        return false;
+    }
     emit(base_sampler_anisotropy_enabled_ ? DiagnosticSeverity::Info :
                                            DiagnosticSeverity::Warning,
         "XRAY_R5_SAMPLER", VK_SUCCESS,
@@ -1320,6 +1354,7 @@ bool VulkanCore::create_device()
         .create_graphics_pipelines = vkCreateGraphicsPipelines,
         .create_compute_pipelines = vkCreateComputePipelines,
         .destroy_pipeline = vkDestroyPipeline,
+        .set_debug_utils_object_name = vkSetDebugUtilsObjectNameEXT,
     };
     render_graph_layouts_ =
         std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
@@ -3651,8 +3686,7 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
     mesh.vertex_count = 0;
     mesh.index_count = 0;
     mesh.index_bytes.clear();
-    mesh.canonical_vertices.clear();
-    mesh.canonical_indices.clear();
+    mesh.canonical_addresses = {};
     mesh.occupied = false;
 }
 
@@ -7593,6 +7627,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         std::chrono::steady_clock::now() - profile_begin).count();
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
+    canonical_geometry_arena_.begin_frame(frame_index_);
     if (render_graph_layouts_)
     {
         std::string diagnostics;
@@ -7750,7 +7785,8 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
         resource.index_bytes.assign(mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
-        resource.canonical_vertices.resize(
+        std::vector<std::byte> canonical_vertices;
+        canonical_vertices.resize(
             resource.vertex_count * sizeof(R5CanonicalVertex));
         bool canonical_vertices_valid = true;
         for (std::uint32_t vertex = 0; vertex != resource.vertex_count;
@@ -7765,13 +7801,14 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
                 canonical_vertices_valid = false;
                 break;
             }
-            std::memcpy(resource.canonical_vertices.data() +
+            std::memcpy(canonical_vertices.data() +
                     static_cast<std::size_t>(vertex) * sizeof(canonical),
                 &canonical, sizeof(canonical));
         }
         if (!canonical_vertices_valid)
-            resource.canonical_vertices.clear();
-        resource.canonical_indices.reserve(resource.index_count);
+            canonical_vertices.clear();
+        std::vector<std::uint32_t> canonical_indices;
+        canonical_indices.reserve(resource.index_count);
         const std::uint32_t source_index_size =
             index_format_size(resource.index_format);
         for (std::uint32_t index = 0; index != resource.index_count; ++index)
@@ -7787,7 +7824,21 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             }
             else
                 std::memcpy(&value, source, sizeof(value));
-            resource.canonical_indices.push_back(value);
+            canonical_indices.push_back(value);
+        }
+        if (!canonical_vertices.empty())
+        {
+            std::string arena_diagnostics;
+            if (!canonical_geometry_arena_.stage(canonical_vertices,
+                    std::as_bytes(std::span(canonical_indices)),
+                    resource.canonical_addresses, arena_diagnostics))
+            {
+                cleanup();
+                emit(DiagnosticSeverity::Error, "canonical geometry arena",
+                    VK_ERROR_OUT_OF_DEVICE_MEMORY, "%s",
+                    arena_diagnostics.c_str());
+                return {};
+            }
         }
 
         const VkDeviceSize vertex_bytes = static_cast<VkDeviceSize>(mesh.vertex_bytes.size);
@@ -8273,11 +8324,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     const auto upload_begin = std::chrono::steady_clock::now();
     auto profile_begin = upload_begin;
     std::vector<std::uint32_t> geometry_generations;
-    bool compact_geometry_cache = false;
     if (gameplay_static_cache_.valid)
     {
         geometry_generations = gameplay_static_cache_.geometry_generations;
-        compact_geometry_cache = geometry_generations.size() > meshes_.size();
         geometry_generations.resize(meshes_.size(), 0);
         for (std::size_t slot = 0; slot != geometry_generations.size(); ++slot)
         {
@@ -8287,7 +8336,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                     meshes_[slot].generation != generation))
             {
                 geometry_generations[slot] = 0;
-                compact_geometry_cache = true;
             }
         }
     }
@@ -8366,83 +8414,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         candidate.valid = false;
         candidate.geometries.resize(meshes_.size());
         candidate.geometry_generations.resize(meshes_.size(), 0);
-        if (compact_geometry_cache)
-        {
-            candidate.vertices.clear();
-            candidate.indices.clear();
-            std::ranges::fill(candidate.geometries,
-                R5GpuGeometryRecord{});
-            std::ranges::fill(candidate.geometry_generations, 0U);
-        }
-        std::size_t added_vertex_bytes = 0;
-        std::size_t added_indices = 0;
-        for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
-        {
-            if (geometry_generations[slot] == 0 ||
-                candidate.geometry_generations[slot] ==
-                    geometry_generations[slot])
-                continue;
-            const MeshResource& mesh = meshes_[slot];
-            if (mesh.canonical_vertices.size() !=
-                    static_cast<std::size_t>(mesh.vertex_count) *
-                        sizeof(R5CanonicalVertex) ||
-                mesh.canonical_indices.size() != mesh.index_count)
-            {
-                diagnostics =
-                    "Gameplay mesh slot has no cached canonical geometry";
-                return false;
-            }
-            const std::size_t vertex_bytes = mesh.canonical_vertices.size();
-            if (vertex_bytes > std::numeric_limits<std::size_t>::max() -
-                    added_vertex_bytes ||
-                mesh.index_count > std::numeric_limits<std::size_t>::max() -
-                    added_indices)
-            {
-                diagnostics = "Gameplay canonical mega-buffer size overflow";
-                return false;
-            }
-            added_vertex_bytes += vertex_bytes;
-            added_indices += mesh.index_count;
-        }
-        if (added_vertex_bytes > std::numeric_limits<std::size_t>::max() -
-                candidate.vertices.size() ||
-            added_indices > std::numeric_limits<std::size_t>::max() -
-                candidate.indices.size() ||
-            candidate.vertices.size() + added_vertex_bytes >
-                std::numeric_limits<std::uint32_t>::max() ||
-            candidate.indices.size() + added_indices >
-                std::numeric_limits<std::uint32_t>::max() /
-                    sizeof(std::uint32_t))
-        {
-            diagnostics = "Gameplay canonical mega-buffer exceeds 32-bit ABI offsets";
-            return false;
-        }
-        const std::size_t required_vertices =
-            candidate.vertices.size() + added_vertex_bytes;
-        if (required_vertices > candidate.vertices.capacity())
-        {
-            const std::size_t grown = std::min<std::size_t>(
-                std::numeric_limits<std::uint32_t>::max(),
-                std::max(required_vertices,
-                    std::max<std::size_t>(4U * 1024U * 1024U,
-                        candidate.vertices.capacity() +
-                            candidate.vertices.capacity() / 2U)));
-            candidate.vertices.reserve(grown);
-        }
-        const std::size_t required_indices =
-            candidate.indices.size() + added_indices;
-        if (required_indices > candidate.indices.capacity())
-        {
-            const std::size_t maximum_indices =
-                std::numeric_limits<std::uint32_t>::max() /
-                sizeof(std::uint32_t);
-            const std::size_t grown = std::min(maximum_indices,
-                std::max(required_indices,
-                    std::max<std::size_t>(256U * 1024U,
-                        candidate.indices.capacity() +
-                            candidate.indices.capacity() / 2U)));
-            candidate.indices.reserve(grown);
-        }
         for (std::size_t slot = 0; slot != meshes_.size(); ++slot)
         {
             if (geometry_generations[slot] == 0)
@@ -8455,18 +8426,18 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 geometry_generations[slot])
                 continue;
             const MeshResource& mesh = meshes_[slot];
-            const std::uint32_t vertex_base = static_cast<std::uint32_t>(candidate.vertices.size());
-            candidate.vertices.insert(candidate.vertices.end(),
-                mesh.canonical_vertices.begin(),
-                mesh.canonical_vertices.end());
-            const std::uint32_t index_base =
-                static_cast<std::uint32_t>(candidate.indices.size() * sizeof(std::uint32_t));
-            candidate.indices.insert(candidate.indices.end(),
-                mesh.canonical_indices.begin(), mesh.canonical_indices.end());
+            if (mesh.canonical_addresses.vertices == 0 ||
+                mesh.canonical_addresses.indices == 0)
+            {
+                diagnostics =
+                    "Gameplay mesh slot has no canonical device address";
+                return false;
+            }
             candidate.geometries[slot] = {
-                vertex_base, vertex_base + 12U, vertex_base + 16U,
-                vertex_base + 24U, 0, 0, sizeof(R5CanonicalVertex),
-                index_base,  mesh.vertex_count, mesh.index_count,  0, 0};
+                0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex),
+                0, mesh.vertex_count, mesh.index_count, 0, 0,
+                mesh.canonical_addresses.vertices,
+                mesh.canonical_addresses.indices};
             candidate.geometry_generations[slot] =
                 geometry_generations[slot];
         }
@@ -8650,8 +8621,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
     const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
-    const std::vector<std::byte>& vertices = gameplay_static_cache_.vertices;
-    const std::vector<std::uint32_t>& indices = gameplay_static_cache_.indices;
     const std::vector<R5GpuMaterialRecord>& materials = gameplay_static_cache_.materials;
     const std::vector<R5GpuGeometryRecord>& dynamic_geometries =
         gameplay_scene_.dynamic_geometries;
@@ -8659,7 +8628,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         gameplay_scene_.dynamic_vertices;
     const std::vector<std::uint32_t>& dynamic_indices =
         gameplay_scene_.dynamic_indices;
-    std::array<std::byte, 64> neutral_light = {};
+    std::array<std::byte, sizeof(R5GpuLightRecord)> neutral_light = {};
     std::array<std::byte, 48> neutral_skin = {};
     struct Segment
     {
@@ -8670,11 +8639,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         std::size_t data_size = 0;
         bool static_data = false;
     };
-    std::vector<Segment> static_segments;
     std::vector<Segment> frame_segments;
     const VkDeviceSize alignment =
         std::max<VkDeviceSize>(16, physical_device_properties_.limits.minStorageBufferOffsetAlignment);
-    VkDeviceSize static_capacity = 0;
     VkDeviceSize frame_capacity = 0;
     const auto append = [&](std::vector<Segment>& segments,
                             VkDeviceSize& required_capacity,
@@ -8704,55 +8671,44 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     append(frame_segments, frame_capacity, "builtin.scene.dynamicVertexData", dynamic_vertices.data(),
            dynamic_vertices.size() * sizeof(R5CanonicalVertex),
            static_cast<VkDeviceSize>(R5GameplayMaxDraws) * 3U * sizeof(R5CanonicalVertex), false);
-    append(static_segments, static_capacity, "builtin.scene.geometries",
-           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), 0, true);
-    append(static_segments, static_capacity, "builtin.scene.materials",
-           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), 0, true);
-    append(static_segments, static_capacity, "builtin.scene.lights",
-           neutral_light.data(), neutral_light.size(), 0, true);
-    append(static_segments, static_capacity, "builtin.scene.skins",
-           neutral_skin.data(), neutral_skin.size(), 0, true);
-    append(static_segments, static_capacity, "builtin.scene.indexData",
-           indices.data(), indices.size() * sizeof(std::uint32_t), 0, true);
-    append(static_segments, static_capacity, "builtin.scene.vertexData",
-           vertices.data(), vertices.size(), 0, true);
+    append(frame_segments, frame_capacity, "builtin.scene.geometries",
+           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), 0, false);
+    append(frame_segments, frame_capacity, "builtin.scene.materials",
+           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), 0, false);
+    const void* light_data = gameplay_scene_.lights.empty() ?
+        static_cast<const void*>(neutral_light.data()) :
+        static_cast<const void*>(gameplay_scene_.lights.data());
+    const std::size_t light_bytes = gameplay_scene_.lights.empty() ?
+        neutral_light.size() :
+        gameplay_scene_.lights.size() * sizeof(R5GpuLightRecord);
+    append(frame_segments, frame_capacity, "builtin.scene.lights",
+           light_data, light_bytes,
+           static_cast<VkDeviceSize>(R5GameplayMaxLights) * sizeof(R5GpuLightRecord), false);
+    append(frame_segments, frame_capacity, "builtin.scene.skins",
+           neutral_skin.data(), neutral_skin.size(), 0, false);
 
     profile_begin = std::chrono::steady_clock::now();
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
-    const bool static_changed = gameplay_static_upload_.static_revision !=
-        gameplay_static_cache_.revision;
-    if (static_changed && gameplay_static_upload_.buffer != VK_NULL_HANDLE)
-    {
-        const VkResult idle_result = vkDeviceWaitIdle(device_);
-        if (idle_result != VK_SUCCESS)
-        {
-            diagnostics = "Vulkan device wait failed before replacing the shared gameplay corpus";
-            return false;
-        }
-    }
-    if (!ensure_gameplay_upload_capacity(
-            gameplay_static_upload_, static_capacity, diagnostics) ||
-        !ensure_gameplay_upload_capacity(upload, frame_capacity, diagnostics))
+    if (!ensure_gameplay_upload_capacity(upload, frame_capacity, diagnostics))
         return false;
     set_frame_profile_cpu(FrameProfileStage::SceneBufferPrepare,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
     profile_begin = std::chrono::steady_clock::now();
-    if (static_changed)
+    auto flush_segment = [&](const GameplayUploadFrame& target,
+                             const Segment& segment) -> bool
     {
-        for (const Segment& segment : static_segments)
-        {
-            std::byte* destination = static_cast<std::byte*>(
-                gameplay_static_upload_.mapped) + segment.offset;
-            if (segment.data_size != 0)
-                std::memcpy(destination, segment.data, segment.data_size);
-            if (segment.size > segment.data_size)
-                std::memset(destination + segment.data_size, 0,
-                    static_cast<std::size_t>(segment.size) - segment.data_size);
-        }
-        gameplay_static_upload_.static_revision =
-            gameplay_static_cache_.revision;
-    }
+        if (segment.size == 0 ||
+            (target.memory.properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+            return true;
+        const VkResult result = memory_allocator_.flush(
+            target.memory, segment.offset, segment.size);
+        if (result == VK_SUCCESS)
+            return true;
+        diagnostics = "Failed to flush mapped gameplay segment " +
+            segment.source;
+        return false;
+    };
     for (const Segment& segment : frame_segments)
     {
         std::byte* destination = static_cast<std::byte*>(upload.mapped) +
@@ -8762,18 +8718,17 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         if (segment.size > segment.data_size)
             std::memset(destination + segment.data_size, 0,
                 static_cast<std::size_t>(segment.size) - segment.data_size);
+        if (!flush_segment(upload, segment))
+            return false;
     }
     set_frame_profile_cpu(FrameProfileStage::SceneBufferCopy,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
     profile_begin = std::chrono::steady_clock::now();
     upload.resources.clear();
-    upload.resources.reserve(frame_segments.size() + static_segments.size());
+    upload.resources.reserve(frame_segments.size());
     for (const Segment& segment : frame_segments)
         upload.resources.push_back({segment.source, upload.buffer, segment.offset, segment.size});
-    for (const Segment& segment : static_segments)
-        upload.resources.push_back({segment.source,
-            gameplay_static_upload_.buffer, segment.offset, segment.size});
 
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
@@ -8788,18 +8743,21 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     set_frame_profile_cpu(FrameProfileStage::SceneDescriptors,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
-    if (written && static_cache_matches && !static_changed &&
-        !gameplay_static_cache_reported_)
+    if (written && static_cache_matches && !gameplay_static_cache_reported_)
     {
         const double elapsed_ms = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - upload_begin).count();
-        const std::size_t static_bytes = vertices.size() +
-            indices.size() * sizeof(std::uint32_t) +
-            geometries.size() * sizeof(R5GpuGeometryRecord) +
-            materials.size() * sizeof(R5GpuMaterialRecord);
+        const auto arena = canonical_geometry_arena_.statistics();
         emit(DiagnosticSeverity::Info, "XRAY_R5_GAMEPLAY_CACHE", VK_SUCCESS,
-            "Reused %.1f MiB canonical gameplay corpus without static copy; frame upload %.2f ms",
-            static_cast<double>(static_bytes) / (1024.0 * 1024.0),
+            "arena chunks=%u oversize=%u used=%.1f MiB allocated=%.1f MiB; "
+            "staging=%.1f MiB pending=%.1f MiB uploaded=%.1f MiB; "
+            "frame upload %.2f ms",
+            arena.device.chunk_count, arena.device.oversize_chunk_count,
+            static_cast<double>(arena.device.used_bytes) / (1024.0 * 1024.0),
+            static_cast<double>(arena.device.allocated_bytes) / (1024.0 * 1024.0),
+            static_cast<double>(arena.staging_allocated_bytes) / (1024.0 * 1024.0),
+            static_cast<double>(arena.pending_bytes) / (1024.0 * 1024.0),
+            static_cast<double>(arena.uploaded_bytes) / (1024.0 * 1024.0),
             elapsed_ms);
         gameplay_static_cache_reported_ = true;
     }
@@ -12911,6 +12869,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     {
         return false;
     }
+    std::string arena_diagnostics;
+    if (!canonical_geometry_arena_.record_pending(
+            command, frame_index_, arena_diagnostics))
+    {
+        emit(DiagnosticSeverity::Error, "canonical geometry upload",
+            VK_ERROR_UNKNOWN, "%s", arena_diagnostics.c_str());
+        return false;
+    }
 
     const auto present_plan = std::ranges::find_if(
         generation->resource_plan.images, [](const auto& image) {
@@ -13107,6 +13073,24 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         {
             const R5RenderGraphFrameComputeNode& node =
                 execution.compute_nodes[step.index];
+            for (const R5RenderGraphFrameBufferClear& clear :
+                node.buffer_clears)
+            {
+                vkCmdFillBuffer(command, clear.buffer, clear.offset,
+                    clear.size, clear.value);
+            }
+            if (!node.buffer_clears.empty())
+            {
+                std::vector<R5RenderGraphFrameBufferBarrier> clear_barriers;
+                clear_barriers.reserve(node.buffer_clears.size());
+                for (const R5RenderGraphFrameBufferClear& clear :
+                    node.buffer_clears)
+                {
+                    clear_barriers.push_back(
+                        r5_render_graph_clear_to_compute_barrier(clear));
+                }
+                record_barriers({}, clear_barriers);
+            }
             record_barriers(node.image_barriers, node.buffer_barriers);
             if (gameplay_scene_.draws.empty())
             {
@@ -13204,8 +13188,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         node.indirect_max_draw_count));
                 if (draw_count != 0)
                 {
-                    vkCmdDrawIndirect(command, node.indirect_buffer,
-                        node.indirect_offset, draw_count,
+                    vkCmdDrawIndirectCount(command, node.indirect_buffer,
+                        node.indirect_offset, node.indirect_count_buffer,
+                        node.indirect_count_offset, draw_count,
                         sizeof(VkDrawIndirectCommand));
                 }
             }
@@ -14331,13 +14316,6 @@ void VulkanCore::shutdown() noexcept
     if (device_ != VK_NULL_HANDLE)
     {
         destroy_dynamic_upload();
-        if (gameplay_static_upload_.mapped)
-            memory_allocator_.unmap(gameplay_static_upload_.memory);
-        if (gameplay_static_upload_.buffer != VK_NULL_HANDLE)
-            vkDestroyBuffer(device_, gameplay_static_upload_.buffer, nullptr);
-        if (gameplay_static_upload_.memory != VK_NULL_HANDLE)
-            memory_allocator_.free(gameplay_static_upload_.memory);
-        gameplay_static_upload_ = {};
         for (GameplayUploadFrame& upload : gameplay_uploads_)
         {
             if (upload.mapped)
@@ -14722,6 +14700,7 @@ void VulkanCore::shutdown() noexcept
         if (command_pool_ != VK_NULL_HANDLE)
             vkDestroyCommandPool(device_, command_pool_, nullptr);
         command_pool_ = VK_NULL_HANDLE;
+        canonical_geometry_arena_.shutdown();
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;

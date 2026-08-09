@@ -40,6 +40,10 @@
     "indirectDraws": {
       "type": "draw_stream<opaque>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "visibleDrawCount": {
+      "type": "storage_buffer<uint>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     }
   }
 }

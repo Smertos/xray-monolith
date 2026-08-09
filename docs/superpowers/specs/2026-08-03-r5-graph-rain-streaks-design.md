@@ -48,9 +48,14 @@ therefore accumulates streak RGB and coverage with source-alpha blending into
 a transparent target. Its composite treats the accumulated RGB as
 premultiplied and applies it over the scene once. Overlapping streaks must not
 overwrite one another or apply their accumulated alpha a second time.
-The fragment path also preserves R4's particle fades: squared environment fog
-attenuates alpha, while reconstructed scene depth supplies the soft-particle
-separation fade for both RGB and alpha near intersecting geometry.
+The fragment path preserves R4's squared environment-fog fade and hard
+scene-depth occlusion. It also fades procedural streaks across the first ten
+metres from the camera so a newly spawned five-metre quad cannot cross the near
+plane at full opacity or form a close repeated curtain. R4's optional
+soft-particle branch remains deferred until R5
+publishes the corresponding setting and reproduces that depth contract. It
+must not be forced on because doing so suppresses rain over terrain while
+leaving rain over the depthless sky unaffected.
 
 Rain consumes actual environment wind direction and velocity through a separate
 frame field. The vegetation oscillator is not a weather input. A persistent GPU

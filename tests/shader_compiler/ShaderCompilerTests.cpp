@@ -61,8 +61,40 @@ CompileRequest vertex_request(std::string_view source)
         L"-E", L"main",
         L"-spirv",
         L"-fspv-target-env=vulkan1.3",
+        L"-HV", L"2016",
     };
     return request;
+}
+
+bool has_physical_storage_buffer_capability(
+    const std::vector<std::byte>& object)
+{
+    constexpr std::uint16_t OpCapability = 17;
+    constexpr std::uint32_t PhysicalStorageBufferAddresses = 5347;
+    if (object.size() < 5 * sizeof(std::uint32_t) ||
+        object.size() % sizeof(std::uint32_t) != 0)
+    {
+        return false;
+    }
+
+    std::vector<std::uint32_t> words(object.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), object.data(), object.size());
+    for (std::size_t index = 5; index < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[index] >> 16);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[index] & 0xffffU);
+        if (word_count == 0 || index + word_count > words.size())
+            return false;
+        if (opcode == OpCapability && word_count == 2 &&
+            words[index + 1] == PhysicalStorageBufferAddresses)
+        {
+            return true;
+        }
+        index += word_count;
+    }
+    return false;
 }
 
 bool compiles_spirv()
@@ -81,6 +113,26 @@ bool compiles_spirv()
         expect(result.object.size() >= sizeof(std::uint32_t), "SPIR-V payload must not be empty") &&
         expect(magic == 0x07230203u, "compiled object must have the SPIR-V magic") &&
         expect(!compiler.identity().empty(), "compiler identity must be reported");
+}
+
+bool compiles_vulkan_buffer_pointer()
+{
+    DxcCompiler compiler;
+    MemoryResolver resolver;
+    const CompileResult result = compiler.compile(vertex_request(
+        "struct Probe { float4 value; };\n"
+        "typedef vk::BufferPointer<Probe> ProbePointer;\n"
+        "struct PushData { ProbePointer address; };\n"
+        "[[vk::push_constant]] PushData pushData;\n"
+        "float4 main() : SV_Position "
+        "{ return pushData.address.Get().value; }"), resolver);
+    if (!result.succeeded())
+        std::cerr << result.diagnostics;
+
+    return expect(result.succeeded(),
+               "bundled DXC must compile vk::BufferPointer for Vulkan 1.3") &&
+        expect(has_physical_storage_buffer_capability(result.object),
+            "buffer pointer SPIR-V must declare physical storage addresses");
 }
 
 bool resolves_includes_and_reports_dependencies()
@@ -127,6 +179,7 @@ int main()
 {
     const bool passed =
         compiles_spirv() &&
+        compiles_vulkan_buffer_pointer() &&
         resolves_includes_and_reports_dependencies() &&
         reports_compile_failures();
     if (!passed)

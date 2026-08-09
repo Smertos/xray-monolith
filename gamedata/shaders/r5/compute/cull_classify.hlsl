@@ -5,6 +5,7 @@ XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_sourceDraws StructuredBuffer<R5DrawRecord> sourceDraws;
 XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndirectDraw> indirectDraws;
+XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
 {
@@ -35,13 +36,19 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         (clipCenter.w + clipExtent.w > 0.0 &&
             all(abs(clipCenter.xyz) <=
                 clipCenter.www + homogeneousExtent));
-    visibleDraws[drawIndex] = draw;
+    if (!visible)
+        return;
+
+    uint visibleIndex;
+    InterlockedAdd(visibleDrawCount[0], 1u, visibleIndex);
+    visibleDraws[visibleIndex] = draw;
     R5IndirectDraw command;
     command.vertexCount = draw.indexCount;
-    command.instanceCount = visible ? 1u : 0u;
+    command.instanceCount = 1u;
     // The graphics shader pulls indices itself, so SV_VertexID is the local
-    // index-command ordinal. The signed base vertex is resolved after pulling.
+    // index-command ordinal. firstInstance carries the compacted draw index to
+    // SV_InstanceID; the signed base vertex is resolved after pulling.
     command.firstVertex = 0u;
-    command.firstInstance = drawIndex;
-    indirectDraws[drawIndex] = command;
+    command.firstInstance = visibleIndex;
+    indirectDraws[visibleIndex] = command;
 }

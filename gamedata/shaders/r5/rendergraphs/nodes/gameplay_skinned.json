@@ -5,14 +5,12 @@
     "vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_skinned"},
     "fragment": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "ps_surface"}
   },
-  "work": {"source": "gameplay_cull.indirectDraws", "type": "draw_stream<opaque>", "operation": "draw_indirect"},
+  "work": {"source": "gameplay_cull.indirectDraws", "type": "draw_stream<opaque>", "operation": "draw_indirect", "countSource": "gameplay_cull.visibleDrawCount"},
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "draws": {"source": "gameplay_cull.visibleDraws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "indexData": {"source": "builtin.scene.indexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "vertexData": {"source": "builtin.scene.vertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "skins": {"source": "builtin.scene.skins", "type": "storage_buffer<R5SkinMatrix>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "materials": {"source": "builtin.scene.materials", "type": "storage_buffer<R5MaterialRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "materialTextures": {"source": "builtin.scene.materialTextures", "type": "sampled_image_array", "binding": {"class": "sampled_image_array", "visibility": ["fragment"]}},

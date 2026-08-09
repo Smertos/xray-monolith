@@ -30,6 +30,8 @@ target_include_directories(xrRenderPC_R5ShaderRuntime
 target_link_libraries(xrRenderPC_R5ShaderRuntime PUBLIC xrShaderCompiler)
 
 add_library(xrRenderPC_R5Core STATIC
+    R5CanonicalGeometryArena.cpp
+    R5CanonicalGeometryArena.h
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h

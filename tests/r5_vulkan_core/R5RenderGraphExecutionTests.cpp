@@ -220,11 +220,21 @@ void resolves_compute_steps_and_named_buffer_barriers()
         "draw_stream<opaque>", R5RenderGraphBufferLifetime::Transient,
         R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect,
         16, 65'536});
+    source.resource_plan.buffers.push_back({"cull.visibleCount",
+        "storage_buffer<uint>", R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect |
+            R5RenderGraphBufferTransferDestination,
+        4, 1});
     R5RenderGraphVulkanBufferResource indirect;
     indirect.source = "cull.indirect";
     indirect.size = 16U * 65'536U;
     indirect.buffers = {handle<VkBuffer>(80), handle<VkBuffer>(81)};
     source.buffers.push_back(std::move(indirect));
+    R5RenderGraphVulkanBufferResource visible_count;
+    visible_count.source = "cull.visibleCount";
+    visible_count.size = 4;
+    visible_count.buffers = {handle<VkBuffer>(86), handle<VkBuffer>(87)};
+    source.buffers.push_back(std::move(visible_count));
 
     R5RenderGraphVulkanNodeLayouts cull_handles;
     cull_handles.node_id = "cull";
@@ -245,8 +255,28 @@ void resolves_compute_steps_and_named_buffer_barriers()
         VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    cull_sync.buffer_barriers.push_back({"cull.visibleCount",
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
     source.synchronization_plan.nodes.insert(
         source.synchronization_plan.nodes.begin(), std::move(cull_sync));
+    source.vulkan_rendering_plan.nodes[0].operation =
+        R5RenderGraphGraphicsOperation::DrawIndirect;
+    source.vulkan_rendering_plan.nodes[0].work_source = "cull.indirect";
+    source.vulkan_rendering_plan.nodes[0].work_count_source =
+        "cull.visibleCount";
+    source.synchronization_plan.nodes[1].buffer_barriers.push_back({
+        "cull.indirect", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+        VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT});
+    source.synchronization_plan.nodes[1].buffer_barriers.push_back({
+        "cull.visibleCount", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+        VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT});
 
     const std::array images = {
         R5RenderGraphExternalImage{"frame.frame", handle<VkImage>(60),
@@ -268,10 +298,20 @@ void resolves_compute_steps_and_named_buffer_barriers()
             execution.steps[1] == R5RenderGraphFrameStep{
                 R5RenderGraphFrameStepKind::Graphics, 0} &&
             execution.compute_nodes[0].pipeline == handle<VkPipeline>(83) &&
+            execution.compute_nodes[0].buffer_clears.size() == 1 &&
+            execution.compute_nodes[0].buffer_clears[0].buffer ==
+                handle<VkBuffer>(87) &&
+            execution.compute_nodes[0].buffer_clears[0].size == 4 &&
             execution.compute_nodes[0].buffer_barriers[0].buffer ==
                 handle<VkBuffer>(90) &&
             execution.compute_nodes[0].buffer_barriers[1].buffer ==
-                handle<VkBuffer>(81),
+                handle<VkBuffer>(81) &&
+            execution.compute_nodes[0].buffer_barriers[2].buffer ==
+                handle<VkBuffer>(87) &&
+            execution.nodes[0].indirect_buffer == handle<VkBuffer>(81) &&
+            execution.nodes[0].indirect_count_buffer ==
+                handle<VkBuffer>(87) &&
+            execution.nodes[0].indirect_max_draw_count == 65'536,
         "compute execution did not preserve graph order or named buffers");
 }
 
@@ -316,6 +356,27 @@ void maps_external_buffers_to_a_new_generations_frame_descriptors()
         "draw descriptor write lost its generation ABI or buffer slice");
 }
 
+void synchronizes_transfer_clears_before_compute_access()
+{
+    const R5RenderGraphFrameBufferClear clear = {
+        "gameplay_cull.visibleDrawCount", handle<VkBuffer>(87), 16, 4, 0};
+    const R5RenderGraphFrameBufferBarrier barrier =
+        r5_render_graph_clear_to_compute_barrier(clear);
+
+    require(barrier.source == clear.source &&
+            barrier.buffer == clear.buffer && barrier.offset == clear.offset &&
+            barrier.size == clear.size &&
+            barrier.source_stage_mask ==
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT &&
+            barrier.source_access_mask == VK_ACCESS_2_TRANSFER_WRITE_BIT &&
+            barrier.destination_stage_mask ==
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+            barrier.destination_access_mask ==
+                (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
+        "buffer clear did not produce a transfer-to-compute dependency");
+}
+
 void invalid_frame_preserves_previous_execution()
 {
     const R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -339,6 +400,7 @@ int main()
     resolves_compressed_external_sampled_images();
     resolves_compute_steps_and_named_buffer_barriers();
     maps_external_buffers_to_a_new_generations_frame_descriptors();
+    synchronizes_transfer_clears_before_compute_access();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();
     return EXIT_SUCCESS;

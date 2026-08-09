@@ -4,6 +4,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 namespace xray::render::r5
@@ -11,6 +12,40 @@ namespace xray::render::r5
 namespace
 {
 constexpr std::size_t DescriptorKindCount = 6;
+
+template <typename Handle>
+std::uint64_t debug_handle(Handle handle) noexcept
+{
+    if constexpr (std::is_pointer_v<Handle>)
+        return static_cast<std::uint64_t>(
+            reinterpret_cast<std::uintptr_t>(handle));
+    else
+        return static_cast<std::uint64_t>(handle);
+}
+
+template <typename Handle>
+void set_debug_name(const R5RenderGraphVulkanLayoutApi& api, VkDevice device,
+    VkObjectType type, Handle handle, const std::string& name) noexcept
+{
+    if (!api.set_debug_utils_object_name || handle == VK_NULL_HANDLE ||
+        name.empty())
+    {
+        return;
+    }
+    const VkDebugUtilsObjectNameInfoEXT info = {
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        .objectType = type,
+        .objectHandle = debug_handle(handle),
+        .pObjectName = name.c_str(),
+    };
+    // Debug metadata must never make render-graph materialization fail.
+    (void)api.set_debug_utils_object_name(device, &info);
+}
+
+std::string graph_debug_prefix(std::uint64_t generation)
+{
+    return "r5.rg.g" + std::to_string(generation);
+}
 
 std::size_t kind_index(R5SpirvDescriptorKind kind) noexcept
 {
@@ -240,12 +275,14 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
     VkFormat external_present_format, std::string& diagnostics)
 {
     R5RenderGraphVulkanLayoutGeneration candidate;
+    candidate.generation = next_generation_;
     if (!materialize(layout, resources, synchronization, rendering, extent,
             external_present_format, candidate, diagnostics))
     {
         destroy(candidate);
         return false;
     }
+    candidate.generation = 0;
     destroy(pending_pipeline_reload_);
     destroy(pending_);
     pending_ = std::move(candidate);
@@ -275,6 +312,7 @@ bool R5RenderGraphVulkanLayoutOwner::stage_pipeline_reload(
     }
 
     R5RenderGraphVulkanLayoutGeneration candidate;
+    candidate.generation = active_.generation;
     candidate.vulkan_rendering_plan = active_.vulkan_rendering_plan;
     candidate.nodes.reserve(active_.nodes.size());
     for (const auto& handles : active_.nodes)
@@ -652,8 +690,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         generation.bindless_tables.push_back(std::move(table));
     }
 
+    const std::string debug_prefix = graph_debug_prefix(generation.generation);
+
     const auto create_set = [&](const R5RenderGraphDescriptorSetLayout& set,
-                                VkDescriptorSetLayout& handle) {
+                                VkDescriptorSetLayout& handle,
+                                const std::string& debug_name) {
         std::vector<VkDescriptorSetLayoutBinding> bindings;
         std::vector<VkDescriptorBindingFlags> flags;
         bindings.reserve(set.bindings.size());
@@ -700,12 +741,18 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
                 std::to_string(static_cast<int>(result));
             return false;
         }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+            handle, debug_name);
         return true;
     };
 
     for (std::size_t index = 0; index < generation.shared_sets.size(); ++index)
     {
-        if (!create_set(generation.resolved_plan.shared_sets[index], generation.shared_sets[index]))
+        const std::string name = debug_prefix +
+            (index == 0 ? ".descriptor_set_layout.frame" :
+                          ".descriptor_set_layout.material");
+        if (!create_set(generation.resolved_plan.shared_sets[index],
+                generation.shared_sets[index], name))
             return false;
     }
     generation.nodes.reserve(generation.resolved_plan.nodes.size());
@@ -718,7 +765,10 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         }
         R5RenderGraphVulkanNodeLayouts handles;
         handles.node_id = node.node_id;
-        if (!create_set(node.local_set, handles.local_set))
+        const std::string node_prefix =
+            debug_prefix + ".node." + node.node_id;
+        if (!create_set(node.local_set, handles.local_set,
+                node_prefix + ".descriptor_set_layout.local"))
             return false;
 
         std::vector<VkPushConstantRange> push_constants;
@@ -766,6 +816,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
                 std::to_string(static_cast<int>(result));
             return false;
         }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+            handles.pipeline, node_prefix + ".pipeline_layout");
         generation.nodes.push_back(std::move(handles));
     }
 
@@ -846,6 +898,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
             std::to_string(static_cast<int>(result));
         return false;
     }
+    set_debug_name(api_, device_, VK_OBJECT_TYPE_DESCRIPTOR_POOL,
+        generation.descriptor_pool, debug_prefix + ".descriptor_pool");
 
     std::vector<VkDescriptorSetLayout> allocation_layouts;
     allocation_layouts.reserve(static_cast<std::size_t>(max_sets_64));
@@ -876,10 +930,26 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         allocated_set, allocated_set + frames_in_flight_);
     allocated_set += frames_in_flight_;
     generation.material_descriptors = *allocated_set++;
+    for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+    {
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_DESCRIPTOR_SET,
+            generation.frame_descriptors[frame], debug_prefix +
+                ".descriptor_set.frame[" + std::to_string(frame) + "]");
+    }
+    set_debug_name(api_, device_, VK_OBJECT_TYPE_DESCRIPTOR_SET,
+        generation.material_descriptors,
+        debug_prefix + ".descriptor_set.material");
     for (auto& node : generation.nodes)
     {
         node.frame_descriptors.assign(allocated_set, allocated_set + frames_in_flight_);
         allocated_set += frames_in_flight_;
+        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        {
+            set_debug_name(api_, device_, VK_OBJECT_TYPE_DESCRIPTOR_SET,
+                node.frame_descriptors[frame], debug_prefix + ".node." +
+                    node.node_id + ".descriptor_set.local[" +
+                    std::to_string(frame) + "]");
+        }
     }
     return materialize_images(generation, extent, diagnostics) &&
         materialize_buffers(generation, diagnostics) &&
@@ -965,6 +1035,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                     std::to_string(static_cast<int>(result));
                 return false;
             }
+            const std::string resource_prefix =
+                graph_debug_prefix(generation.generation) + ".image." +
+                planned.source + "[" + std::to_string(frame) + "]";
+            set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE,
+                created.images[frame], resource_prefix);
             const VkImageViewCreateInfo view_info = {
                 .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
                 .image = created.images[frame],
@@ -989,6 +1064,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                     std::to_string(static_cast<int>(result));
                 return false;
             }
+            set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE_VIEW,
+                created.views[frame], resource_prefix + ".view");
         }
     }
 
@@ -1069,6 +1146,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
             resource.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         if ((planned.usage & R5RenderGraphBufferIndirect) != 0)
             resource.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        if ((planned.usage & R5RenderGraphBufferTransferDestination) != 0)
+            resource.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if (resource.usage == 0)
         {
             diagnostics = "Graph buffer '" + planned.source +
@@ -1097,6 +1176,10 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
                     std::to_string(static_cast<int>(result));
                 return false;
             }
+            set_debug_name(api_, device_, VK_OBJECT_TYPE_BUFFER,
+                created.buffers[frame],
+                graph_debug_prefix(generation.generation) + ".buffer." +
+                    planned.source + "[" + std::to_string(frame) + "]");
         }
     }
 
@@ -1195,6 +1278,12 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
                     std::to_string(static_cast<int>(result));
                 return false;
             }
+            const char* stage_name = stage.stage == R5ShaderStage::Vertex ?
+                "vertex" : "fragment";
+            set_debug_name(api_, device_, VK_OBJECT_TYPE_SHADER_MODULE,
+                modules[index], graph_debug_prefix(generation.generation) +
+                    ".node." + planned.node_id + ".shader." + stage_name +
+                    "." + stage.source_identity + ":" + stage.entry_point);
             stages[index] = {
                 .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                 .stage = stage.stage == R5ShaderStage::Vertex ?
@@ -1302,6 +1391,10 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
                 std::to_string(static_cast<int>(result));
             return false;
         }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_PIPELINE,
+            handles->graphics_pipeline,
+            graph_debug_prefix(generation.generation) + ".node." +
+                planned.node_id + ".pipeline.graphics");
     }
     return true;
 }
@@ -1351,6 +1444,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_compute_pipelines(
                 std::to_string(static_cast<int>(result));
             return false;
         }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_SHADER_MODULE, module,
+            graph_debug_prefix(generation.generation) + ".node." +
+                planned.node_id + ".shader.compute." +
+                planned.stage.source_identity + ":" +
+                planned.stage.entry_point);
         const VkPipelineShaderStageCreateInfo stage = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_COMPUTE_BIT,
@@ -1373,6 +1471,10 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_compute_pipelines(
                 std::to_string(static_cast<int>(result));
             return false;
         }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_PIPELINE,
+            handles->compute_pipeline,
+            graph_debug_prefix(generation.generation) + ".node." +
+                planned.node_id + ".pipeline.compute");
     }
     return true;
 }

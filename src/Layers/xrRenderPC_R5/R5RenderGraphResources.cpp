@@ -45,6 +45,8 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
 {
     if (type == "storage_buffer<R5DrawRecord>")
         return 32;
+    if (type == "storage_buffer<uint>")
+        return 4;
     if (type.starts_with("draw_stream<"))
         return 16;
     return 0;
@@ -106,7 +108,8 @@ bool build_r5_render_graph_resource_plan(
                 buffer.source = node.id + "." + output.name;
                 buffer.type = output.type;
                 buffer.element_size = graph_buffer_element_size(output.type);
-                buffer.element_capacity = R5GameplayMaxDraws;
+                buffer.element_capacity = output.type == "storage_buffer<uint>" ?
+                    1U : R5GameplayMaxDraws;
                 if (output.lifetime != "transient" ||
                     buffer.element_size == 0 || !output.binding ||
                     output.binding->resource_class != "storage_buffer")
@@ -327,6 +330,19 @@ bool build_r5_render_graph_resource_plan(
                 return false;
             }
             buffer->usage |= R5RenderGraphBufferIndirect;
+            R5RenderGraphBufferResourcePlan* count_buffer =
+                buffer_resource(candidate, node.work->count_source);
+            if (!count_buffer ||
+                count_buffer->type != "storage_buffer<uint>" ||
+                count_buffer->element_size != sizeof(std::uint32_t) ||
+                count_buffer->element_capacity != 1U)
+            {
+                diagnostics = "Graph counted indirect work for node '" +
+                    node.id + "' has no single-element uint count buffer";
+                return false;
+            }
+            count_buffer->usage |= R5RenderGraphBufferIndirect |
+                R5RenderGraphBufferTransferDestination;
         }
     }
 

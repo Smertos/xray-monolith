@@ -240,37 +240,62 @@ DdsParseResult parse_dds(const void* input, std::size_t size, bool srgb_intent) 
         return failure(DdsFailure::UnsupportedFormat, 80);
 
     format = apply_srgb_intent(format, srgb_intent);
-    std::size_t subresource_count = 0;
-    if (array_layers > std::numeric_limits<std::size_t>::max() / mip_levels)
-        return failure(DdsFailure::SizeOverflow, 140);
-    subresource_count = static_cast<std::size_t>(array_layers) * mip_levels;
-
     DdsParseResult result;
     try
     {
-        result.subresources.reserve(subresource_count);
-        std::size_t cursor = payload_offset;
-        for (std::uint32_t layer = 0; layer < array_layers; ++layer)
+        const auto build_layout = [&](std::uint32_t layout_mips,
+                                      std::size_t& cursor) -> DdsFailure
         {
-            std::uint32_t mip_width = width;
-            std::uint32_t mip_height = height;
-            for (std::uint32_t mip = 0; mip < mip_levels; ++mip)
+            if (array_layers >
+                std::numeric_limits<std::size_t>::max() / layout_mips)
+                return DdsFailure::SizeOverflow;
+            result.subresources.clear();
+            result.subresources.reserve(
+                static_cast<std::size_t>(array_layers) * layout_mips);
+            cursor = payload_offset;
+            for (std::uint32_t layer = 0; layer < array_layers; ++layer)
             {
-                std::size_t bytes_required = 0;
-                std::size_t end = 0;
-                if (!subresource_size(format, mip_width, mip_height, bytes_required) ||
-                    !add_size(cursor, bytes_required, end))
+                std::uint32_t mip_width = width;
+                std::uint32_t mip_height = height;
+                for (std::uint32_t mip = 0; mip < layout_mips; ++mip)
                 {
-                    return failure(DdsFailure::SizeOverflow, cursor);
+                    std::size_t bytes_required = 0;
+                    std::size_t end = 0;
+                    if (!subresource_size(format, mip_width, mip_height,
+                            bytes_required) ||
+                        !add_size(cursor, bytes_required, end))
+                        return DdsFailure::SizeOverflow;
+                    if (end > size)
+                        return DdsFailure::TruncatedPayload;
+                    result.subresources.push_back({mip, layer, mip_width,
+                        mip_height, cursor - payload_offset, bytes_required});
+                    cursor = end;
+                    mip_width = std::max(1u, mip_width >> 1);
+                    mip_height = std::max(1u, mip_height >> 1);
                 }
-                if (end > size)
-                    return failure(DdsFailure::TruncatedPayload, cursor);
-                result.subresources.push_back({ mip, layer, mip_width, mip_height,
-                    cursor - payload_offset, bytes_required });
-                cursor = end;
-                mip_width = std::max(1u, mip_width >> 1);
-                mip_height = std::max(1u, mip_height >> 1);
             }
+            return DdsFailure::None;
+        };
+
+        std::size_t cursor = payload_offset;
+        DdsFailure layout_failure = build_layout(mip_levels, cursor);
+        if (layout_failure != DdsFailure::None)
+            return failure(layout_failure, cursor);
+        // Some legacy X-Ray DDS assets declare only the first eight mips but
+        // retain the complete block-compressed tail in the payload. Accept it
+        // only when the bytes exactly describe the full mathematically valid
+        // mip chain; arbitrary trailing data remains an error.
+        if (cursor != size && mip_levels < maximum_mips)
+        {
+            std::size_t full_cursor = payload_offset;
+            layout_failure = build_layout(maximum_mips, full_cursor);
+            if (layout_failure == DdsFailure::None && full_cursor == size)
+            {
+                mip_levels = maximum_mips;
+                cursor = full_cursor;
+            }
+            else
+                return failure(DdsFailure::TrailingLayoutMismatch, cursor);
         }
         result.failure = DdsFailure::None;
         if (cursor != size)

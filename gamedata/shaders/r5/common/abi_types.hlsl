@@ -73,6 +73,8 @@ struct R5GeometryRecord
     uint indexCount;
     uint vertexFormat;
     uint flags;
+    uint64_t vertexAddress;
+    uint64_t indexAddress;
 };
 
 struct R5InstanceRecord

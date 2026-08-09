@@ -57,6 +57,8 @@ function(check_exact_first_party_sources target_name)
 endfunction()
 
 check_exact_first_party_sources(xrRenderPC_R5Core
+    R5CanonicalGeometryArena.cpp
+    R5CanonicalGeometryArena.h
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h

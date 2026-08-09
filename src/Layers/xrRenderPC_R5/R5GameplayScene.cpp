@@ -383,6 +383,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
 {
     snapshot.frame = {};
+    snapshot.lights.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();

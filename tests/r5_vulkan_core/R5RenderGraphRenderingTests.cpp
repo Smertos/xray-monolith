@@ -280,7 +280,7 @@ void procedural_work_lowers_json_vertex_count()
         "image2d<scene_color>", "transient"));
     description.nodes[0].work = R5RenderGraphWork{
         "builtin.draw.procedural", "draw<procedural>",
-        "draw_procedural", 15000U};
+        "draw_procedural", {}, 15000U};
     R5CompiledRenderGraph compiled;
     compiled.nodes.push_back({"rain", {}, 0, {}});
     R5RenderGraphResourcePlan resources;

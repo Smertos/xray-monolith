@@ -41,6 +41,7 @@ enum R5RenderGraphBufferUsage : std::uint32_t
 {
     R5RenderGraphBufferStorage = 1U << 0U,
     R5RenderGraphBufferIndirect = 1U << 1U,
+    R5RenderGraphBufferTransferDestination = 1U << 2U,
 };
 
 struct R5RenderGraphBufferResourcePlan

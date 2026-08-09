@@ -427,14 +427,12 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
                     {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
-                    {"builtin.scene.indexData", "byte_address_buffer"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
                     {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
                     {"builtin.scene.materialTextures", "sampled_image_array"},
                     {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
-                    {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
-                    {"builtin.scene.vertexData", "byte_address_buffer"}},
+                    {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
                 &graph_shader_compiler);
         std::string diagnostics;
         try

@@ -10,8 +10,6 @@ XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeom
 #endif
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
-XRAY_R5_BINDING_indexData ByteAddressBuffer indexData;
-XRAY_R5_BINDING_vertexData ByteAddressBuffer vertexData;
 #ifdef XRAY_R5_BINDING_dynamicIndexData
 XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
 #endif
@@ -47,34 +45,71 @@ float r5_tree_cyclic(float phase)
 
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
-    [[vk::builtin("DrawIndex")]] uint drawId : DRAW_ID)
+    uint visibleDrawIndex : SV_InstanceID)
 {
-    R5DrawRecord draw = draws[drawId];
+    R5DrawRecord draw = draws[visibleDrawIndex];
     bool dynamicGeometry =
         (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u;
-    R5GeometryRecord geometry;
-    if (dynamicGeometry)
-        geometry = dynamicGeometries[draw.geometryIndex];
-    else
-        geometry = geometries[draw.geometryIndex];
-    R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint vertexIndex = dynamicGeometry ?
-        r5_pull_index(dynamicIndexData, geometry, draw, indirectVertex) :
-        r5_pull_index(indexData, geometry, draw, indirectVertex);
-    float3 localPosition = dynamicGeometry ?
-        r5_pull_position(dynamicVertexData, geometry, vertexIndex) :
-        r5_pull_position(vertexData, geometry, vertexIndex);
-    float3 localNormal = dynamicGeometry ?
-        r5_pull_normal(dynamicVertexData, geometry, vertexIndex) :
-        r5_pull_normal(vertexData, geometry, vertexIndex);
     bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
     bool lod = draw.familyIndex == XRAY_R5_FAMILY_LOD;
     bool detail = draw.familyIndex == XRAY_R5_FAMILY_DETAIL;
+    R5GeometryRecord geometry;
+    uint vertexIndex;
+    float3 localPosition;
+    float3 localNormal;
+    float2 uv0;
+    float hemi;
+    float rigidity = 0.0;
+    float2 lodUv1 = 0.0;
+    float3 lodParameters = float3(0.0, 1.0, 1.0);
+    // Do not express these as conditional operators. DXC lowers them to
+    // OpSelect and eagerly evaluates both address spaces, which makes a static
+    // draw read the dynamic descriptor buffers (and vice versa).
+    [branch]
+    if (dynamicGeometry)
+    {
+        geometry = dynamicGeometries[draw.geometryIndex];
+        vertexIndex = r5_pull_index(
+            dynamicIndexData, geometry, draw, indirectVertex);
+        localPosition = r5_pull_position(
+            dynamicVertexData, geometry, vertexIndex);
+        localNormal = r5_pull_normal(
+            dynamicVertexData, geometry, vertexIndex);
+        uv0 = r5_pull_uv0(dynamicVertexData, geometry, vertexIndex);
+        hemi = r5_pull_hemi(dynamicVertexData, geometry, vertexIndex);
+        if (vegetation || detail)
+            rigidity = r5_pull_vegetation_rigidity(
+                dynamicVertexData, geometry, vertexIndex);
+        if (lod)
+        {
+            lodUv1 = r5_pull_lod_uv1(
+                dynamicVertexData, geometry, vertexIndex);
+            lodParameters = r5_pull_lod_parameters(
+                dynamicVertexData, geometry, vertexIndex);
+        }
+    }
+    else
+    {
+        geometry = geometries[draw.geometryIndex];
+        vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
+        localPosition = r5_pull_physical_position(geometry, vertexIndex);
+        localNormal = r5_pull_physical_normal(geometry, vertexIndex);
+        uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
+        hemi = r5_pull_physical_hemi(geometry, vertexIndex);
+        if (vegetation || detail)
+            rigidity = r5_pull_physical_vegetation_rigidity(
+                geometry, vertexIndex);
+        if (lod)
+        {
+            lodUv1 = r5_pull_physical_lod_uv1(geometry, vertexIndex);
+            lodParameters = r5_pull_physical_lod_parameters(
+                geometry, vertexIndex);
+        }
+    }
+    R5InstanceRecord instance = instances[draw.instanceIndex];
     float3 worldPosition = r5_transform_position(instance, localPosition);
     if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
     {
-        float rigidity = r5_pull_vegetation_rigidity(
-            vertexData, geometry, vertexIndex);
         float cyclic = r5_tree_cyclic(frameData[0].vegetationWave.w +
             dot(worldPosition, frameData[0].vegetationWave.xyz));
         float height = worldPosition.y - instance.worldRow1.w;
@@ -85,8 +120,6 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     }
     if (detail)
     {
-        float rigidity = r5_pull_vegetation_rigidity(
-            vertexData, geometry, vertexIndex);
         float cyclic = r5_tree_cyclic(instance.vegetationColorBias.w +
             dot(worldPosition, instance.vegetationColorBias.xyz));
         float height = worldPosition.y - instance.worldRow1.w;
@@ -108,23 +141,17 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     }
     else
         output.worldNormal = r5_transform_direction(instance, localNormal);
-    output.uv0 = dynamicGeometry ?
-        r5_pull_uv0(dynamicVertexData, geometry, vertexIndex) :
-        r5_pull_uv0(vertexData, geometry, vertexIndex);
+    output.uv0 = uv0;
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
-    output.hemi = dynamicGeometry ?
-        r5_pull_hemi(dynamicVertexData, geometry, vertexIndex) :
-        r5_pull_hemi(vertexData, geometry, vertexIndex);
+    output.hemi = hemi;
     output.lodUv1 = output.uv0;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;
     if (lod)
     {
-        output.lodUv1 = r5_pull_lod_uv1(
-            dynamicVertexData, geometry, vertexIndex);
-        output.lodParameters = r5_pull_lod_parameters(
-            dynamicVertexData, geometry, vertexIndex);
+        output.lodUv1 = lodUv1;
+        output.lodParameters = lodParameters;
     }
     if (vegetation)
     {
@@ -139,16 +166,16 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
 
 #ifdef XRAY_R5_BINDING_skins
 R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
-    [[vk::builtin("DrawIndex")]] uint drawId : DRAW_ID)
+    uint visibleDrawIndex : SV_InstanceID)
 {
-    R5DrawRecord draw = draws[drawId];
+    R5DrawRecord draw = draws[visibleDrawIndex];
     R5GeometryRecord geometry = geometries[draw.geometryIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint vertexIndex = r5_pull_index(indexData, geometry, draw, indirectVertex);
-    float3 localPosition = r5_pull_position(vertexData, geometry, vertexIndex);
-    float3 localNormal = r5_pull_normal(vertexData, geometry, vertexIndex);
-    uint4 boneIndices = r5_pull_bone_indices(vertexData, geometry, vertexIndex);
-    float4 boneWeights = r5_pull_bone_weights(vertexData, geometry, vertexIndex);
+    uint vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
+    float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
+    float3 localNormal = r5_pull_physical_normal(geometry, vertexIndex);
+    uint4 boneIndices = r5_pull_physical_bone_indices(geometry, vertexIndex);
+    float4 boneWeights = r5_pull_physical_bone_weights(geometry, vertexIndex);
     boneWeights /= max(dot(boneWeights, 1.0), 0.0001);
 
     float3 skinnedPosition = 0.0;
@@ -168,10 +195,10 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
             float4(worldPosition, 1.0)), draw.flags);
     output.worldPosition = worldPosition;
     output.worldNormal = r5_transform_direction(instance, normalize(skinnedNormal));
-    output.uv0 = r5_pull_uv0(vertexData, geometry, vertexIndex);
+    output.uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
-    output.hemi = r5_pull_hemi(vertexData, geometry, vertexIndex);
+    output.hemi = r5_pull_physical_hemi(geometry, vertexIndex);
     output.lodUv1 = output.uv0;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;

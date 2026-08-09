@@ -476,7 +476,6 @@ struct R5LevelPortal
     svector<Fvector, 6> vertices;
     Fplane plane;
     Fsphere sphere;
-    bool dual_render = false;
 };
 
 struct R5LevelSector final : IRender_Sector
@@ -1761,7 +1760,12 @@ struct R5RenderInterface::Impl
     struct DdsPreparationResult
     {
         TextureHandle handle;
+        std::string path;
         xray::render::r5::R5PreparedSampledImage image;
+        xray::render::r5::DdsFailure failure =
+            xray::render::r5::DdsFailure::None;
+        std::size_t failure_offset = 0;
+        bool read_success = false;
         bool success = false;
     };
     struct MeshEntry
@@ -1945,7 +1949,8 @@ struct R5RenderInterface::Impl
                 {
                     while (!dds_jobs.empty())
                     {
-                        dds_results.push_back({dds_jobs.front().handle, {}, false});
+                        dds_results.push_back({dds_jobs.front().handle,
+                            std::move(dds_jobs.front().path)});
                         dds_jobs.pop_front();
                     }
                     return;
@@ -1955,9 +1960,11 @@ struct R5RenderInterface::Impl
             }
             DdsPreparationResult result;
             result.handle = job.handle;
+            result.path = job.path;
             std::vector<std::byte> bytes;
             if (read_world_texture_bytes(job.path.c_str(), bytes))
             {
+                result.read_success = true;
                 const auto parsed = xray::render::r5::parse_dds(
                     bytes.data(), bytes.size(), job.srgb);
                 if (parsed && parsed.info.cube == job.cube &&
@@ -1975,6 +1982,11 @@ struct R5RenderInterface::Impl
                     result.image.subresources.assign(description.subresources,
                         description.subresources + description.subresource_count);
                     result.success = true;
+                }
+                else
+                {
+                    result.failure = parsed.failure;
+                    result.failure_offset = parsed.failure_offset;
                 }
             }
             {
@@ -2040,9 +2052,22 @@ struct R5RenderInterface::Impl
         {
             if (result.success)
                 texture_upload_bytes += result.image.data.size();
-            if (!result.success ||
-                !device.enqueue_sampled_image(result.handle, std::move(result.image)))
+            if (!result.success)
+            {
+                Msg("! R5 DDS preparation failed: '%s' read=%u reason='%s' offset=%zu",
+                    result.path.c_str(), result.read_success ? 1u : 0u,
+                    xray::render::r5::dds_failure_string(result.failure),
+                    result.failure_offset);
+                FlushLog();
                 device.fail_sampled_image(result.handle);
+                continue;
+            }
+            if (!device.enqueue_sampled_image(result.handle, std::move(result.image)))
+            {
+                Msg("! R5 DDS enqueue failed: '%s'", result.path.c_str());
+                FlushLog();
+                device.fail_sampled_image(result.handle);
+            }
         }
     }
 
@@ -2518,7 +2543,8 @@ struct R5RenderInterface::Impl
     std::vector<R5LevelPortal> level_portals;
     std::unique_ptr<CDB::MODEL> level_portal_model;
     CDB::COLLIDER sector_collider;
-    R5LevelSector* active_sector = nullptr;
+    CDB::COLLIDER rain_sky_collider;
+    float rain_sky_visibility = 1.f;
     bool static_collection_active = false;
     const CFrustum* static_frustum = nullptr;
     u32 static_frustum_mask = 0;
@@ -2531,9 +2557,9 @@ struct R5RenderInterface::Impl
     xr_vector<ref_light> level_static_lights;
     xr_vector<ISpatial*> visible_light_spatials;
     std::vector<xray::render::r5::FrameLight> visible_lights_scratch;
+    std::vector<const xray::render::r5::FrameLight*> gameplay_lights_scratch;
     std::vector<const R5Light*> collected_lights_scratch;
     std::vector<VisibleSector> visible_sectors_scratch;
-    std::vector<bool> traversed_portals_scratch;
     std::vector<IRender_Sector*> visible_sector_set_scratch;
     xr_vector<ISpatial*> spatial_results_scratch;
     std::array<std::string, 2> environment_name_scratch;
@@ -3000,6 +3026,7 @@ void R5RenderInterface::level_Load(IReader* level)
     ++m_impl->level_generation;
     if (m_impl->level_generation == 0)
         ++m_impl->level_generation;
+    m_impl->rain_sky_visibility = 1.f;
     if (m_impl->r4_material_recipes.empty())
     {
         if (!load_r4_material_recipes(m_impl->r4_material_recipes))
@@ -3716,12 +3743,12 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->rain_sky_visibility = 1.f;
     unload_detail_resources();
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
     m_impl->skeletal_geometry_scratch.clear();
-    m_impl->active_sector = nullptr;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     m_impl->static_collection_marks.clear();
@@ -5476,9 +5503,20 @@ bool R5RenderInterface::models_Exists(LPCSTR name)
     std::string canonical_name;
     if (!canonical_model_name(name, canonical_name))
         return false;
-    return std::any_of(m_impl->model_prototypes.begin(), m_impl->model_prototypes.end(),
+    const bool cached = std::any_of(m_impl->model_prototypes.begin(), m_impl->model_prototypes.end(),
         [&canonical_name](const auto& entry)
         { return entry.first == canonical_name; });
+    if (cached)
+        return true;
+
+    // Match the legacy renderer's existence contract: an uncached model exists
+    // when it can be loaded successfully. model_Create retains its prototype in
+    // the cache; discard only the temporary instance returned to this probe.
+    IRenderVisual* visual = model_Create(name, nullptr);
+    if (!visual)
+        return false;
+    model_Delete(visual, FALSE);
+    return true;
 }
 void R5RenderInterface::TakeScreenshot(LPCSTR, Fvector2, DxEncoding)
 {
@@ -5684,9 +5722,7 @@ void R5RenderInterface::Calculate()
                                     static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
                                     _sqr(90.f / visibility_fov) *
                                     (EPS_S + ps_r__LOD);
-    const float portal_ssa_discard = _sqr(ps_r__ssaDISCARD) / visibility_screen;
-    r_ssaDISCARD = portal_ssa_discard;
-    const float portal_ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / visibility_screen;
+    r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / visibility_screen;
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     m_impl->previous_tree_wind = m_impl->tree_wind;
@@ -5705,102 +5741,18 @@ void R5RenderInterface::Calculate()
         Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
 
-    if (R5LevelSector* detected = static_cast<R5LevelSector*>(detectSector(Device.vCameraPosition)))
-        m_impl->active_sector = detected;
-    for (R5LevelPortal& portal : m_impl->level_portals)
-        portal.dual_render = false;
-    if (m_impl->level_portal_model)
-    {
-        Fvector portal_probe_radius;
-        const float portal_probe_extent = R_VIEWPORT_NEAR + EPS_L;
-        portal_probe_radius.set(portal_probe_extent, portal_probe_extent, portal_probe_extent);
-        m_impl->sector_collider.box_options(CDB::OPT_FULL_TEST);
-        m_impl->sector_collider.box_query(m_impl->level_portal_model.get(), Device.vCameraPosition,
-            portal_probe_radius);
-        const CDB::TRI* portal_triangles = m_impl->level_portal_model->get_tris();
-        const int result_count = m_impl->sector_collider.r_count();
-        CDB::RESULT* results = result_count != 0 ? m_impl->sector_collider.r_begin() : nullptr;
-        for (int result_index = 0; result_index < result_count; ++result_index)
-        {
-            const CDB::RESULT* result = results + result_index;
-            if (result->id < 0 || result->id >= m_impl->level_portal_model->get_tris_count())
-                continue;
-            const u32 portal_id = portal_triangles[result->id].dummy;
-            if (portal_id < m_impl->level_portals.size())
-                m_impl->level_portals[portal_id].dual_render = true;
-        }
-    }
-
     auto& visible_sectors = m_impl->visible_sectors_scratch;
     visible_sectors.clear();
     if (visible_sectors.capacity() < m_impl->level_sectors.size())
         visible_sectors.reserve(m_impl->level_sectors.size());
-    if (m_impl->active_sector)
-    {
-        auto& traversed_portals = m_impl->traversed_portals_scratch;
-        traversed_portals.assign(m_impl->level_portals.size(), false);
-        const u32 start_sector = m_impl->active_sector->id;
-        const auto traverse_sector =
-            [&](auto&& self, u32 sector_id, CFrustum frustum, u32 depth) -> void
-        {
-            if (sector_id >= m_impl->level_sectors.size() || depth > m_impl->level_portals.size())
-            {
-                return;
-            }
-            R5LevelSector* sector = m_impl->level_sectors[sector_id].get();
-            visible_sectors.push_back({sector, frustum});
-            for (u16 portal_id : sector->portals)
-            {
-                if (portal_id >= m_impl->level_portals.size() || traversed_portals[portal_id])
-                    continue;
-                R5LevelPortal& portal = m_impl->level_portals[portal_id];
-                const float camera_side = portal.plane.classify(Device.vCameraPosition);
-                u32 next_sector = sector_id;
-                if (portal.dual_render)
-                {
-                    next_sector =
-                        portal.sector_front == sector_id ? portal.sector_back : portal.sector_front;
-                }
-                else
-                {
-                    next_sector = camera_side > 0.f ? portal.sector_back : portal.sector_front;
-                }
-                if (next_sector == sector_id ||
-                    (!portal.dual_render && next_sector == start_sector) ||
-                    !frustum.testSphere_dirty(portal.sphere.P, portal.sphere.R))
-                {
-                    continue;
-                }
-
-                Fvector direction_to_portal;
-                direction_to_portal.sub(portal.sphere.P, Device.vCameraPosition);
-                const float distance_squared = direction_to_portal.square_magnitude();
-                if (distance_squared > EPS_S)
-                {
-                    const float inverse_distance = 1.f / _sqrt(distance_squared);
-                    direction_to_portal.mul(inverse_distance);
-                    const float portal_ssa = portal.sphere.R * portal.sphere.R / distance_squared *
-                                             _abs(portal.plane.n.dotproduct(direction_to_portal));
-                    if (portal_ssa < portal_ssa_discard || portal_ssa < portal_ssa_lod_b)
-                        continue;
-                }
-
-                sPoly source;
-                sPoly destination;
-                source.assign(portal.vertices.begin(), portal.vertices.size());
-                sPoly* clipped = frustum.ClipPoly(source, destination);
-                if (!clipped)
-                    continue;
-
-                CFrustum portal_frustum;
-                portal_frustum.CreateFromPortal(clipped, portal.plane.n, Device.vCameraPosition,
-                    full_transform);
-                traversed_portals[portal_id] = true;
-                self(self, next_sector, portal_frustum, depth + 1);
-            }
-        };
-        traverse_sector(traverse_sector, start_sector, world_frustum, 0);
-    }
+    // The precise R4 portal traversal depends on its portal fade/HOM contract.
+    // R5 does not implement those graph passes yet; using only its clipped
+    // sector frusta made complete staircase and outdoor sectors alternate with
+    // clear color under camera head-bob. Collect every sector conservatively
+    // and retain ordinary camera-frustum plus GPU draw culling. Shared visuals
+    // are still admitted once per frame by static_collection_marks.
+    for (const auto& sector : m_impl->level_sectors)
+        visible_sectors.push_back({sector.get(), world_frustum});
     portal_ms = finish_phase();
 
     for (Impl::VisibleSector& visible : visible_sectors)
@@ -6143,6 +6095,47 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.camera_hud_view_projection);
         gameplay_scene.frame.camera_position = {Device.vCameraPosition.x, Device.vCameraPosition.y,
             Device.vCameraPosition.z, 1.f};
+        gameplay_scene.lights.clear();
+        const auto light_priority = [](const xray::render::r5::FrameLight& light) noexcept
+        {
+            const float dx = light.position[0] - Device.vCameraPosition.x;
+            const float dy = light.position[1] - Device.vCameraPosition.y;
+            const float dz = light.position[2] - Device.vCameraPosition.z;
+            return dx * dx + dy * dy + dz * dz;
+        };
+        auto& sorted_lights = m_impl->gameplay_lights_scratch;
+        sorted_lights.clear();
+        sorted_lights.reserve(m_impl->frame_lights.lights().size());
+        for (const auto& light : m_impl->frame_lights.lights())
+            sorted_lights.push_back(&light);
+        std::sort(sorted_lights.begin(), sorted_lights.end(),
+            [&light_priority](const auto* left, const auto* right)
+            { return light_priority(*left) < light_priority(*right); });
+        gameplay_scene.lights.reserve(std::min<std::size_t>(sorted_lights.size(),
+            xray::render::r5::R5GameplayMaxLights));
+        for (const xray::render::r5::FrameLight* source : sorted_lights)
+        {
+            if (gameplay_scene.lights.size() == xray::render::r5::R5GameplayMaxLights)
+                break;
+            const xray::render::r5::FrameLight& light = *source;
+            if (light.hud || light.type == xray::render::r5::FrameLightType::Direct ||
+                light.type == xray::render::r5::FrameLightType::Reflected)
+            {
+                continue;
+            }
+            xray::render::r5::R5GpuLightRecord record;
+            record.position_and_range = {
+                light.position[0], light.position[1], light.position[2], light.range};
+            record.direction_and_cone = {
+                light.direction[0], light.direction[1], light.direction[2], light.cone};
+            record.color_and_intensity = {
+                light.color[0], light.color[1], light.color[2], 1.f};
+            record.type = static_cast<std::uint32_t>(light.type);
+            record.flags = light.shadow ? 1U : 0U;
+            gameplay_scene.lights.push_back(record);
+        }
+        gameplay_scene.frame.renderer_settings0[0] =
+            static_cast<std::uint32_t>(gameplay_scene.lights.size());
         const float width = static_cast<float>(Device.dwWidth);
         const float height = static_cast<float>(Device.dwHeight);
         gameplay_scene.frame.resolution_and_inverse = {
@@ -6182,8 +6175,27 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.clouds_color.begin());
         std::copy_n(m_impl->frame_environment.rain_color, 3,
             gameplay_scene.frame.rain_color_and_density.begin());
+        float rain_sky_target = 1.f;
+        if (g_pGameLevel)
+        {
+            CDB::MODEL* static_model = g_pGameLevel->ObjectSpace.GetStaticModel();
+            if (static_model)
+            {
+                Fvector up;
+                up.set(0.f, 1.f, 0.f);
+                m_impl->rain_sky_collider.ray_options(CDB::OPT_ONLYNEAREST);
+                m_impl->rain_sky_collider.ray_query(static_model,
+                    Device.vCameraPosition, up,
+                    std::max(m_impl->frame_environment.far_plane, 100.f));
+                rain_sky_target = m_impl->rain_sky_collider.r_count() == 0 ? 1.f : 0.f;
+            }
+        }
+        const float rain_visibility_response =
+            1.f - std::exp(-std::clamp(Device.fTimeDelta, 0.f, .1f) * 12.f);
+        m_impl->rain_sky_visibility +=
+            (rain_sky_target - m_impl->rain_sky_visibility) * rain_visibility_response;
         gameplay_scene.frame.rain_color_and_density[3] =
-            m_impl->frame_environment.rain_density;
+            m_impl->frame_environment.rain_density * m_impl->rain_sky_visibility;
         const float rain_wind_direction =
             -m_impl->frame_environment.wind_direction;
         gameplay_scene.frame.weather_wind = {

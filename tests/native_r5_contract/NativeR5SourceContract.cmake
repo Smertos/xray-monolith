@@ -233,6 +233,8 @@ slice_between(core_target r5_cmake
     "add_library(xrRenderPC_R5Core" "add_library(xrRenderPC_R5 STATIC" "R5 core target")
 
 require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
+    R5CanonicalGeometryArena.cpp
+    R5CanonicalGeometryArena.h
     R5DdsImage.cpp
     R5DdsImage.h
     R5DrawPacket.h

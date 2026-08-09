@@ -12,6 +12,7 @@ namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
+inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
@@ -78,6 +79,8 @@ struct R5GpuGeometryRecord
     std::uint32_t index_count = 0;
     std::uint32_t vertex_format = 0;
     std::uint32_t flags = 0;
+    std::uint64_t vertex_address = 0;
+    std::uint64_t index_address = 0;
 };
 
 struct R5GpuMaterialRecord
@@ -92,6 +95,17 @@ struct R5GpuMaterialRecord
     float gloss_factor = 0.5f;
     float hemi_factor = 1;
     float emissive_factor = 0;
+};
+
+struct R5GpuLightRecord
+{
+    std::array<float, 4> position_and_range = {};
+    std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
+    std::array<float, 4> color_and_intensity = {};
+    std::uint32_t type = 0;
+    std::uint32_t shadow_index = R5GameplayInvalidIndex;
+    std::uint32_t flags = 0;
+    std::uint32_t padding = 0;
 };
 
 struct R5CanonicalVertex
@@ -172,6 +186,7 @@ struct R5GameplayDrawInput
 struct R5GameplaySceneSnapshot
 {
     R5GpuFrameData frame;
+    std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
@@ -203,8 +218,9 @@ bool rebuild_r5_gameplay_scene_snapshot(
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
 static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 624);
-static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 48);
+static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
+static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

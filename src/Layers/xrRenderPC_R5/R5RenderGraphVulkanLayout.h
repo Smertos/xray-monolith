@@ -47,6 +47,7 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
     PFN_vkCreateComputePipelines create_compute_pipelines = nullptr;
     PFN_vkDestroyPipeline destroy_pipeline = nullptr;
+    PFN_vkSetDebugUtilsObjectNameEXT set_debug_utils_object_name = nullptr;
 };
 
 struct R5RenderGraphVulkanDescriptorLimits

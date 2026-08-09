@@ -130,28 +130,14 @@ R5RainOutput ps_rain(R5RainVertex input)
     float fogRange = max(frame.fogParameters.y - frame.fogParameters.x, 0.0001);
     float fog = saturate((frame.fogParameters.y - viewDistance) / fogRange);
 
-    float softFade = 1.0;
-    if (sceneWindowDepth < 0.999999)
-    {
-        float2 screenUv = input.position.xy *
-            frame.resolutionAndInvResolution.zw;
-        float2 ndc = screenUv * 2.0 - 1.0;
-        float4 sceneWorld = mul(frame.inverseViewProjection,
-            float4(ndc, sceneWindowDepth, 1.0));
-        float3 scenePosition = sceneWorld.xyz / sceneWorld.w;
-        float sceneDistance = distance(scenePosition,
-            frame.cameraPosition.xyz);
-        float particleDistance = distance(input.worldPosition,
-            frame.cameraPosition.xyz);
-        float separation = saturate((sceneDistance - particleDistance - 0.1) *
-            1.3);
-        softFade = separation <= 0.5 ? 2.0 * separation * separation :
-            1.0 - 2.0 * (1.0 - separation) * (1.0 - separation);
-    }
-
-    float alpha = saturate(texel.a * input.alpha * fog * fog * softFade);
+    // The procedural volume may place a full streak across the near plane.
+    // Fade only that camera-local case; scene depth remains a hard occluder
+    // above and must not suppress rain merely because terrain is present.
+    float cameraDistance = distance(input.worldPosition,
+        frame.cameraPosition.xyz);
+    float nearFade = smoothstep(2.0, 10.0, cameraDistance);
+    float alpha = saturate(texel.a * input.alpha * fog * fog * nearFade);
     R5RainOutput output;
-    output.overlay = float4(frame.rainColorAndDensity.rgb * texel.rgb *
-        softFade, alpha);
+    output.overlay = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);
     return output;
 }

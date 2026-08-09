@@ -150,6 +150,17 @@ bool resolve_buffer_barriers(
 }
 } // namespace
 
+R5RenderGraphFrameBufferBarrier r5_render_graph_clear_to_compute_barrier(
+    const R5RenderGraphFrameBufferClear& clear) noexcept
+{
+    return {clear.source, clear.buffer, clear.offset, clear.size,
+        VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+}
+
 std::vector<R5RenderGraphVulkanDescriptorWrite>
 build_r5_render_graph_external_buffer_descriptor_writes(
     const R5RenderGraphVulkanLayoutGeneration& generation,
@@ -190,6 +201,8 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         depth_attachment == other.depth_attachment &&
         indirect_buffer == other.indirect_buffer &&
         indirect_offset == other.indirect_offset &&
+        indirect_count_buffer == other.indirect_count_buffer &&
+        indirect_count_offset == other.indirect_count_offset &&
         indirect_max_draw_count == other.indirect_max_draw_count &&
         vertex_count == other.vertex_count;
 }
@@ -257,6 +270,25 @@ bool resolve_r5_render_graph_frame_execution(
                     node.buffer_barriers, diagnostics))
             {
                 return false;
+            }
+            const std::string output_prefix = compute->node_id + ".";
+            for (const R5RenderGraphBufferResourcePlan& planned :
+                generation.resource_plan.buffers)
+            {
+                if ((planned.usage &
+                        R5RenderGraphBufferTransferDestination) == 0 ||
+                    !planned.source.starts_with(output_prefix))
+                {
+                    continue;
+                }
+                ResolvedBuffer clear;
+                if (!resolve_buffer(generation, frame_index, external_buffers,
+                        planned.source, clear, diagnostics))
+                {
+                    return false;
+                }
+                node.buffer_clears.push_back({planned.source, clear.buffer,
+                    clear.offset, clear.size, 0U});
             }
             candidate.steps.push_back({R5RenderGraphFrameStepKind::Compute,
                 candidate.compute_nodes.size()});
@@ -350,8 +382,11 @@ bool resolve_r5_render_graph_frame_execution(
             R5RenderGraphGraphicsOperation::DrawIndirect)
         {
             ResolvedBuffer indirect;
+            ResolvedBuffer count;
             if (!resolve_buffer(generation, frame_index, external_buffers,
-                    rendering->work_source, indirect, diagnostics))
+                    rendering->work_source, indirect, diagnostics) ||
+                !resolve_buffer(generation, frame_index, external_buffers,
+                    rendering->work_count_source, count, diagnostics))
             {
                 return false;
             }
@@ -365,8 +400,24 @@ bool resolve_r5_render_graph_frame_execution(
                     "' has an incompatible command stride";
                 return false;
             }
+            const auto count_planned = std::ranges::find(
+                generation.resource_plan.buffers,
+                rendering->work_count_source,
+                &R5RenderGraphBufferResourcePlan::source);
+            if (count_planned == generation.resource_plan.buffers.end() ||
+                count_planned->element_size != sizeof(std::uint32_t) ||
+                count_planned->element_capacity != 1U ||
+                (count_planned->usage & R5RenderGraphBufferIndirect) == 0)
+            {
+                diagnostics = "Indirect count buffer '" +
+                    rendering->work_count_source +
+                    "' has an incompatible layout";
+                return false;
+            }
             node.indirect_buffer = indirect.buffer;
             node.indirect_offset = indirect.offset;
+            node.indirect_count_buffer = count.buffer;
+            node.indirect_count_offset = count.offset;
             node.indirect_max_draw_count = planned->element_capacity;
         }
         candidate.steps.push_back({R5RenderGraphFrameStepKind::Graphics,

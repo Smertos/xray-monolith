@@ -126,14 +126,28 @@ public:
             return false;
         }
 
-        bool success = SDL_SetWindowFullscreen(m_window, false);
-        success = SDL_SetWindowBordered(m_window, request.mode == WindowMode::Windowed) && success;
-        if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
-            success = SDL_SetWindowPosition(m_window, request.position.x, request.position.y) && success;
-        success = SDL_SetWindowSize(
-            m_window,
-            static_cast<int>(request.logical_size.width),
-            static_cast<int>(request.logical_size.height)) && success;
+        bool success = true;
+        if (request.mode == WindowMode::Borderless)
+        {
+            success = SDL_SetWindowFullscreenMode(m_window, nullptr);
+            success = SDL_SetWindowFullscreen(m_window, true) && success;
+        }
+        else
+        {
+            success = SDL_SetWindowFullscreen(m_window, false);
+            success = SDL_SetWindowBordered(m_window, true) && success;
+            if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
+                success = SDL_SetWindowPosition(m_window, request.position.x, request.position.y) && success;
+            success = SDL_SetWindowSize(
+                m_window,
+                static_cast<int>(request.logical_size.width),
+                static_cast<int>(request.logical_size.height)) && success;
+        }
+
+        // Fullscreen transitions are asynchronous on Wayland. Device creation
+        // queries the drawable size immediately after this request, so wait for
+        // the compositor-accepted state before creating or resizing a swapchain.
+        success = success && SDL_SyncWindow(m_window);
 
         if (!success)
             log_error("! SDL window-state request failed: %s", SDL_GetError());

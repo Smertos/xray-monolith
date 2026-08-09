@@ -86,6 +86,20 @@ struct R5RenderGraphFrameBufferBarrier
     bool operator==(const R5RenderGraphFrameBufferBarrier&) const = default;
 };
 
+struct R5RenderGraphFrameBufferClear
+{
+    std::string source;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
+    VkDeviceSize size = 0;
+    std::uint32_t value = 0;
+
+    bool operator==(const R5RenderGraphFrameBufferClear&) const = default;
+};
+
+R5RenderGraphFrameBufferBarrier r5_render_graph_clear_to_compute_barrier(
+    const R5RenderGraphFrameBufferClear& clear) noexcept;
+
 struct R5RenderGraphFrameGraphicsNode
 {
     std::string node_id;
@@ -101,6 +115,8 @@ struct R5RenderGraphFrameGraphicsNode
     std::optional<R5RenderGraphFrameDepthAttachment> depth_attachment;
     VkBuffer indirect_buffer = VK_NULL_HANDLE;
     VkDeviceSize indirect_offset = 0;
+    VkBuffer indirect_count_buffer = VK_NULL_HANDLE;
+    VkDeviceSize indirect_count_offset = 0;
     std::uint32_t indirect_max_draw_count = 0;
     std::uint32_t vertex_count = 3;
 
@@ -113,6 +129,7 @@ struct R5RenderGraphFrameComputeNode
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 3> descriptor_sets = {};
+    std::vector<R5RenderGraphFrameBufferClear> buffer_clears;
     std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
     std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
 

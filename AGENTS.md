@@ -32,6 +32,7 @@ effort continues.
   for runtime behavior; and source-backed consistency checks for documentation
   or research. If validation cannot be performed, report the limitation
   explicitly.
+* Testing a native build for the host platform is preferred.
 * For crash or bug diagnosis, use debugger evidence when practical. If Wine or
     debugger limitations make that insufficient, add temporary instrumentation
     to engine source, build a new exe, test with that instrumentation, and remove

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,90 @@ bool expect(bool condition, const char* message)
     if (!condition)
         std::cerr << "FAIL: " << message << '\n';
     return condition;
+}
+
+bool has_overaligned_load(std::span<const std::byte> spirv,
+    std::uint32_t maximum_alignment)
+{
+    if (spirv.size() % sizeof(std::uint32_t) != 0)
+        return true;
+    std::vector<std::uint32_t> words(
+        spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), spirv.size());
+    for (std::size_t index = 5; index < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[index] >> 16U);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[index] & 0xffffU);
+        if (word_count == 0 || index + word_count > words.size())
+            return true;
+        constexpr std::uint16_t OpLoad = 61;
+        constexpr std::uint32_t MemoryAccessAligned = 2U;
+        if (opcode == OpLoad && word_count >= 6 &&
+            (words[index + 4] & MemoryAccessAligned) != 0 &&
+            words[index + 5] > maximum_alignment)
+        {
+            return true;
+        }
+        index += word_count;
+    }
+    return false;
+}
+
+bool has_builtin(std::span<const std::byte> spirv, std::uint32_t builtin)
+{
+    if (spirv.size() % sizeof(std::uint32_t) != 0)
+        return false;
+    std::vector<std::uint32_t> words(
+        spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), spirv.size());
+    for (std::size_t index = 5; index < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[index] >> 16U);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[index] & 0xffffU);
+        if (word_count == 0 || index + word_count > words.size())
+            return false;
+        constexpr std::uint16_t OpDecorate = 71;
+        constexpr std::uint32_t DecorationBuiltIn = 11U;
+        if (opcode == OpDecorate && word_count >= 4 &&
+            words[index + 2] == DecorationBuiltIn &&
+            words[index + 3] == builtin)
+        {
+            return true;
+        }
+        index += word_count;
+    }
+    return false;
+}
+
+bool has_dont_flatten_selection(std::span<const std::byte> spirv)
+{
+    if (spirv.size() % sizeof(std::uint32_t) != 0)
+        return false;
+    std::vector<std::uint32_t> words(
+        spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), spirv.size());
+    for (std::size_t index = 5; index < words.size();)
+    {
+        const std::uint16_t word_count =
+            static_cast<std::uint16_t>(words[index] >> 16U);
+        const std::uint16_t opcode =
+            static_cast<std::uint16_t>(words[index] & 0xffffU);
+        if (word_count == 0 || index + word_count > words.size())
+            return false;
+        constexpr std::uint16_t OpSelectionMerge = 247;
+        constexpr std::uint32_t SelectionControlDontFlatten = 2U;
+        if (opcode == OpSelectionMerge && word_count >= 3 &&
+            (words[index + 2] & SelectionControlDontFlatten) != 0)
+        {
+            return true;
+        }
+        index += word_count;
+    }
+    return false;
 }
 
 struct FilesystemShaderVfs
@@ -154,14 +239,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
         {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.indexData", "byte_address_buffer"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
         {"builtin.scene.materialTextures", "sampled_image_array"},
         {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
         {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
-        {"builtin.scene.vertexData", "byte_address_buffer"},
     };
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
@@ -248,6 +331,32 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return false;
     }
     const auto* rigid_vertex = stage_for(*rigid, R5ShaderStage::Vertex);
+    const auto rigid_vertex_artifact = std::ranges::find(
+        rigid->stages, R5ShaderStage::Vertex,
+        &R5RenderGraphShaderStageArtifact::stage);
+    if (!expect(rigid_vertex_artifact != rigid->stages.end() &&
+                    !has_overaligned_load(
+                        rigid_vertex_artifact->spirv, 4U),
+            "physical geometry loads must retain conservative 4-byte alignment"))
+    {
+        return false;
+    }
+    if (!expect(has_dont_flatten_selection(
+                    rigid_vertex_artifact->spirv),
+            "static BDA and dynamic descriptor loads must remain in distinct control-flow branches"))
+    {
+        return false;
+    }
+    constexpr std::uint32_t BuiltInInstanceIndex = 43U;
+    constexpr std::uint32_t BuiltInDrawIndex = 4426U;
+    if (!expect(has_builtin(rigid_vertex_artifact->spirv,
+                    BuiltInInstanceIndex) &&
+                    !has_builtin(rigid_vertex_artifact->spirv,
+                        BuiltInDrawIndex),
+            "indirect geometry must index compacted draws through firstInstance"))
+    {
+        return false;
+    }
     const auto* rigid_fragment = stage_for(*rigid, R5ShaderStage::Fragment);
     const auto* skinned_vertex = stage_for(*skinned, R5ShaderStage::Vertex);
     const auto* cull_compute = stage_for(*cull, R5ShaderStage::Compute);
@@ -265,6 +374,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
     }
     const auto indirect = std::ranges::find(resources.buffers,
         "gameplay_cull.indirectDraws",
+        &R5RenderGraphBufferResourcePlan::source);
+    const auto indirect_count = std::ranges::find(resources.buffers,
+        "gameplay_cull.visibleDrawCount",
         &R5RenderGraphBufferResourcePlan::source);
     const auto depth = std::ranges::find(resources.images,
         "gameplay_rigid.depth", &R5RenderGraphImageResourcePlan::source);
@@ -292,11 +404,19 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
            expect(resources.buffers.size() == 13U,
-                  "the gameplay graph must retain eleven consumed builtins and two graph-local buffers") &&
+                  "the gameplay graph must retain ten consumed builtins and three graph-local buffers") &&
            expect(indirect != resources.buffers.end() &&
                       indirect->element_size == 16U &&
                       (indirect->usage & R5RenderGraphBufferIndirect) != 0,
                   "the cull output must become a 16-byte indirect draw stream") &&
+           expect(indirect_count != resources.buffers.end() &&
+                      indirect_count->element_size == 4U &&
+                      indirect_count->element_capacity == 1U &&
+                      (indirect_count->usage &
+                          R5RenderGraphBufferIndirect) != 0 &&
+                      (indirect_count->usage &
+                          R5RenderGraphBufferTransferDestination) != 0,
+                  "the cull output must expose one clearable indirect count") &&
            expect(resources.buffer_descriptors.size() == 15U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 1U &&
@@ -306,6 +426,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rendering.nodes[0].work_source ==
                           "gameplay_cull.indirectDraws" &&
+                      rendering.nodes[0].work_count_source ==
+                          "gameplay_cull.visibleDrawCount" &&
                       rendering.nodes[0].depth_test_enable &&
                       rendering.nodes[0].depth_write_enable &&
                       rendering.nodes[0].depth_attachment &&
@@ -319,22 +441,23 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_node->blend_enable,
                   "rain must lower to one blended JSON-sized procedural draw") &&
            expect(synchronization.nodes.size() == 10U &&
-                      synchronization.nodes[0].buffer_barriers.size() == 5U &&
-                      synchronization.nodes[1].buffer_barriers.size() == 11U,
+                      synchronization.nodes[0].buffer_barriers.size() == 6U &&
+                      synchronization.nodes[1].buffer_barriers.size() == 10U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
-           expect(rigid_vertex && rigid_vertex->descriptors.size() == 9U,
-                  "rigid pulling must retain frame, geometry, instance, draw, index, and vertex buffers") &&
-           expect(skinned_vertex && skinned_vertex->descriptors.size() == 7U,
+           expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
+                  "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
+           expect(skinned_vertex && skinned_vertex->descriptors.size() == 5U,
                   "skinned pulling must add only the palette table") &&
            expect(rigid_fragment && rigid_fragment->descriptors.size() == 3U &&
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&
-           expect(cull_compute && cull_compute->descriptors.size() == 5U &&
+           expect(cull_compute && cull_compute->descriptors.size() == 6U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
-           expect(lighting_fragment && lighting_fragment->descriptors.size() == 4U,
-                  "environment lighting must retain frame and three G-buffer inputs") &&
+           expect(lighting_fragment && lighting_fragment->descriptors.size() == 6U &&
+                      descriptor_matches(*lighting_fragment, "lights", 0U, 1U),
+                  "environment and local lighting must retain frame, G-buffer, depth, and light inputs") &&
            expect(sky_fragment && sky_fragment->descriptors.size() == 6U &&
                       descriptor_matches(*sky_fragment, "sky0", 0U, 1U) &&
                       descriptor_matches(*sky_fragment, "sky1", 0U, 1U) &&
@@ -467,13 +590,11 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
         {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.indexData", "byte_address_buffer"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
         {"builtin.scene.materialTextures", "sampled_image_array"},
         {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
-        {"builtin.scene.vertexData", "byte_address_buffer"},
     };
     R5RenderGraphRuntime runtime(
         FilesystemShaderVfs::read, &root, builtins, &compiler);

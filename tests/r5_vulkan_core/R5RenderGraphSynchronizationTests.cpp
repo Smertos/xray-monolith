@@ -1,5 +1,6 @@
 #include "R5RenderGraphSynchronization.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -152,6 +153,33 @@ void sampled_images_reject_write_access()
         "sampled-image write access was accepted");
 }
 
+void initialized_external_sampled_images_need_no_first_read_barrier()
+{
+    BootstrapGraph graph = bootstrap_graph();
+    R5RenderGraphInput environment;
+    environment.name = "environment";
+    environment.source = "builtin.environment";
+    environment.type = "image2d<environment>";
+    environment.access = "read";
+    environment.binding = binding("sampled_image", {"fragment"});
+    graph.description.nodes[1].inputs.push_back(std::move(environment));
+    graph.resources.images.push_back({"builtin.environment",
+        "image2d<environment>", R5RenderGraphImageFormat::ExternalSampled,
+        R5RenderGraphImageLifetime::External, R5RenderGraphImageSampled});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(graph.description,
+                graph.compiled, graph.resources, plan, diagnostics),
+        diagnostics);
+    require(plan.nodes.size() == 2 &&
+            plan.nodes[1].image_barriers.size() == 2 &&
+            std::ranges::none_of(plan.nodes[1].image_barriers,
+                [](const R5RenderGraphImageBarrierPlan& barrier)
+                { return barrier.source == "builtin.environment"; }),
+        "an initialized external sampled image gained a redundant first-read barrier");
+}
+
 void storage_images_follow_compute_access_contracts()
 {
     BootstrapGraph graph = bootstrap_graph();
@@ -179,12 +207,87 @@ void storage_images_follow_compute_access_contracts()
             use.new_layout == VK_IMAGE_LAYOUT_GENERAL,
         "compute storage-image access did not lower to synchronization2");
 }
+
+void counted_indirect_work_synchronizes_clear_compute_and_draw()
+{
+    R5RenderGraphDescription description;
+    R5RenderGraphNode cull;
+    cull.id = "cull";
+    cull.kind = R5RenderGraphNodeKind::Compute;
+    R5RenderGraphOutput commands;
+    commands.name = "indirect";
+    commands.type = "draw_stream<opaque>";
+    commands.binding = binding("storage_buffer", {"compute"});
+    cull.outputs.push_back(std::move(commands));
+    R5RenderGraphOutput count;
+    count.name = "visibleCount";
+    count.type = "storage_buffer<uint>";
+    count.binding = binding("storage_buffer", {"compute"});
+    cull.outputs.push_back(std::move(count));
+    description.nodes.push_back(std::move(cull));
+
+    R5RenderGraphNode draw;
+    draw.id = "draw";
+    draw.kind = R5RenderGraphNodeKind::Graphics;
+    draw.work = R5RenderGraphWork{"cull.indirect", "draw_stream<opaque>",
+        "draw_indirect", "cull.visibleCount"};
+    description.nodes.push_back(std::move(draw));
+
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"cull", {}, 0, {}});
+    compiled.nodes.push_back({"draw", {}, 1, {0}});
+    R5RenderGraphResourcePlan resources;
+    resources.buffers.push_back({"cull.indirect", "draw_stream<opaque>",
+        R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect, 16, 65'536});
+    resources.buffers.push_back({"cull.visibleCount", "storage_buffer<uint>",
+        R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect |
+            R5RenderGraphBufferTransferDestination,
+        4, 1});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(
+                description, compiled, resources, plan, diagnostics),
+        diagnostics);
+    require(plan.nodes.size() == 2 &&
+            plan.nodes[0].buffer_barriers.size() == 2 &&
+            plan.nodes[1].buffer_barriers.size() == 2,
+        "counted indirect work did not retain both stream hazards");
+    const auto count_write = std::ranges::find(plan.nodes[0].buffer_barriers,
+        "cull.visibleCount", &R5RenderGraphBufferBarrierPlan::source);
+    const auto count_read = std::ranges::find(plan.nodes[1].buffer_barriers,
+        "cull.visibleCount", &R5RenderGraphBufferBarrierPlan::source);
+    require(count_write != plan.nodes[0].buffer_barriers.end() &&
+            count_write->source_stage_mask == VK_PIPELINE_STAGE_2_TRANSFER_BIT &&
+            count_write->source_access_mask == VK_ACCESS_2_TRANSFER_WRITE_BIT &&
+            count_write->destination_stage_mask ==
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+            count_write->destination_access_mask ==
+                (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
+        "counter clear did not synchronize with atomic compaction");
+    require(count_read != plan.nodes[1].buffer_barriers.end() &&
+            count_read->source_stage_mask ==
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+            count_read->source_access_mask ==
+                (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) &&
+            count_read->destination_stage_mask ==
+                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT &&
+            count_read->destination_access_mask ==
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
+        "atomic count did not synchronize with indirect-count consumption");
+}
 } // namespace
 
 int main()
 {
     bootstrap_graph_lowers_complete_image_hazards();
     sampled_images_reject_write_access();
+    initialized_external_sampled_images_need_no_first_read_barrier();
     storage_images_follow_compute_access_contracts();
+    counted_indirect_work_synchronizes_clear_compute_and_draw();
     return EXIT_SUCCESS;
 }

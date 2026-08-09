@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <signal.h>
 
 XRCORE_API xrDebug Debug;
 
@@ -30,11 +31,35 @@ namespace
 {
 string512 g_last_resource_context = {};
 
-void terminate_from_signal(int signal_number)
+void terminate_from_signal(int signal_number, siginfo_t* signal_info, void*)
 {
-	Msg("! fatal POSIX signal %d", signal_number);
+	Msg("! fatal POSIX signal %d, code %d, address %p",
+		signal_number,
+		signal_info ? signal_info->si_code : 0,
+		signal_info ? signal_info->si_addr : nullptr);
 	FlushLog();
-	std::_Exit(128 + signal_number);
+
+	// SA_RESETHAND restored the default disposition before entering this
+	// handler. Return from a kernel-generated hardware fault so the original
+	// instruction faults again with its address and register context intact.
+	// Re-raise externally generated signals to preserve their normal behavior.
+	const bool hardware_fault = signal_info && signal_info->si_code > 0 &&
+		(signal_number == SIGSEGV || signal_number == SIGILL || signal_number == SIGFPE);
+	if (!hardware_fault && std::raise(signal_number) != 0)
+		std::_Exit(128 + signal_number);
+}
+
+void install_signal_handler(int signal_number)
+{
+	struct sigaction action = {};
+	action.sa_sigaction = terminate_from_signal;
+	sigemptyset(&action.sa_mask);
+	action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+	if (sigaction(signal_number, &action, nullptr) != 0)
+	{
+		Msg("! failed to install POSIX signal handler for signal %d: %s",
+			signal_number, std::strerror(errno));
+	}
 }
 }
 
@@ -225,11 +250,11 @@ void xrDebug::_initialize(const bool& dedicated)
 	handler = nullptr;
 	m_on_dialog = nullptr;
 	*g_bug_report_file = '\0';
-	std::signal(SIGABRT, terminate_from_signal);
-	std::signal(SIGFPE, terminate_from_signal);
-	std::signal(SIGILL, terminate_from_signal);
-	std::signal(SIGSEGV, terminate_from_signal);
-	std::signal(SIGTERM, terminate_from_signal);
+	install_signal_handler(SIGABRT);
+	install_signal_handler(SIGFPE);
+	install_signal_handler(SIGILL);
+	install_signal_handler(SIGSEGV);
+	install_signal_handler(SIGTERM);
 }
 
 void xrDebug::_destroy()

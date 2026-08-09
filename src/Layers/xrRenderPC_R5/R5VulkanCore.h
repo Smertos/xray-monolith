@@ -1,5 +1,6 @@
 #pragma once
 
+#include "R5CanonicalGeometryArena.h"
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
@@ -127,6 +128,9 @@ enum class CapabilityRejection : std::uint32_t
     SwapchainMaintenance1Feature = 1u << 8,
     DynamicRendering = 1u << 9, Synchronization2 = 1u << 10,
     DescriptorIndexing = 1u << 11,
+    DrawIndirectCount = 1u << 12, TimelineSemaphore = 1u << 13,
+    BufferDeviceAddress = 1u << 14,
+    ShaderInt64 = 1u << 15,
 };
 using CapabilityRejections = std::uint32_t;
 enum class SwapchainMaintenance1Flavor : std::uint8_t { None, Khr, Ext };
@@ -156,6 +160,10 @@ struct CapabilityFacts
     bool dynamic_rendering = false;
     bool synchronization2 = false;
     bool descriptor_indexing = false;
+    bool draw_indirect_count = false;
+    bool timeline_semaphore = false;
+    bool buffer_device_address = false;
+    bool shader_int64 = false;
     std::array<std::uint8_t, VK_UUID_SIZE> device_uuid = {};
     std::string device_name;
 };
@@ -344,8 +352,7 @@ private:
         std::uint32_t vertex_count = 0;
         std::uint32_t index_count = 0;
         std::vector<std::byte> index_bytes;
-        std::vector<std::byte> canonical_vertices;
-        std::vector<std::uint32_t> canonical_indices;
+        R5CanonicalGeometryArenaAddresses canonical_addresses;
         std::uint32_t generation = 1;
         bool occupied = false;
     };
@@ -459,8 +466,6 @@ private:
         std::vector<std::uint32_t> geometry_generations;
         std::vector<std::uint32_t> material_generations;
         std::vector<R5GpuGeometryRecord> geometries;
-        std::vector<std::byte> vertices;
-        std::vector<std::uint32_t> indices;
         std::vector<R5GpuMaterialRecord> materials;
         std::uint64_t descriptor_generation = 0;
         std::uint64_t revision = 0;
@@ -705,7 +710,7 @@ private:
     std::mutex graphics_queue_mutex_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
-    GameplayUploadFrame gameplay_static_upload_;
+    R5CanonicalGeometryArena canonical_geometry_arena_;
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
     GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};

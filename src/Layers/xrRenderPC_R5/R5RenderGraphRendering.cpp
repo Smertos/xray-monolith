@@ -296,7 +296,8 @@ bool build_r5_render_graph_rendering_plan(
         {
             if (node.work->source != "builtin.draw_stream.ui" ||
                 node.work->type != "draw_stream<ui>" ||
-                node.work->operation != "draw_ui")
+                node.work->operation != "draw_ui" ||
+                !node.work->count_source.empty())
             {
                 diagnostics = "Graphics node '" + node.id +
                     "' has an unsupported work contract";
@@ -315,6 +316,7 @@ bool build_r5_render_graph_rendering_plan(
             if (node.work->operation == "draw_procedural" &&
                 node.work->source == "builtin.draw.procedural" &&
                 node.work->type == "draw<procedural>" &&
+                node.work->count_source.empty() &&
                 node.work->vertex_count)
             {
                 node_plan.operation =
@@ -323,6 +325,7 @@ bool build_r5_render_graph_rendering_plan(
             }
             else if (!node.work->type.starts_with("draw_stream<") ||
                 node.work->operation != "draw_indirect" ||
+                node.work->count_source.empty() ||
                 node.work->vertex_count)
             {
                 diagnostics = "Graphics node '" + node.id +
@@ -334,6 +337,7 @@ bool build_r5_render_graph_rendering_plan(
                 node_plan.operation =
                     R5RenderGraphGraphicsOperation::DrawIndirect;
                 node_plan.work_source = node.work->source;
+                node_plan.work_count_source = node.work->count_source;
             }
         }
         if ((node_plan.operation != R5RenderGraphGraphicsOperation::DrawUi &&
@@ -371,6 +375,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.node_id = node.node_id;
         lowered.operation = node.operation;
         lowered.work_source = node.work_source;
+        lowered.work_count_source = node.work_count_source;
         lowered.vertex_count = node.vertex_count;
         lowered.render_area.extent = extent;
         lowered.stages = node.stages;

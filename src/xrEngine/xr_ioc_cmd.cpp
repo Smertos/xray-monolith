@@ -558,6 +558,11 @@ public:
 
 		bool res = false;
 		xr_token* tok = GetToken();
+		if (!tok)
+		{
+			tips.push_back(cur);
+			return;
+		}
 		while (tok->name && !res)
 		{
 			if (!xr_strcmp(tok->name, cur))

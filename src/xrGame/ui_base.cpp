@@ -40,72 +40,54 @@ sPoly2D* C2DFrustum::ClipPoly(sPoly2D& S, sPoly2D& D) const
 		}
 	}
 
-	sPoly2D* src = &D;
-	sPoly2D* dest = &S;
-	if (!bFullTest) return dest;
+	if (!bFullTest)
+		return &S;
+
+	sPoly2D* src = &S;
+	sPoly2D* dest = &D;
 
 	for (u32 i = 0; i < planes.size(); i++)
 	{
-		// cache plane and swap lists
 		const Fplane2& P = planes[i];
-		std::swap(src, dest);
 		dest->clear();
+		if (src->empty())
+			return nullptr;
 
-		// classify all points relative to plane #i
-		float cls[UI_FRUSTUM_SAFE];
-		for (u32 j = 0; j < src->size(); j++) cls[j] = P.classify((*src)[j].pt);
-
-		// clip everything to this plane
-		cls[src->size()] = cls[0];
-		src->push_back((*src)[0]);
-		Fvector2 dir_pt, dir_uv;
-		float denum, t;
-		for (u32 j = 0; j < src->size() - 1; j++)
+		S2DVert previous = src->back();
+		float previous_class = P.classify(previous.pt);
+		bool previous_inside = previous_class <= 0.0f;
+		for (const S2DVert& current : *src)
 		{
-			if ((*src)[j].pt.similar((*src)[j + 1].pt, EPS_S)) continue;
-			if (negative(cls[j]))
+			const float current_class = P.classify(current.pt);
+			const bool current_inside = current_class <= 0.0f;
+			if (current_inside != previous_inside)
 			{
-				dest->push_back((*src)[j]);
-				if (positive(cls[j + 1]))
+				Fvector2 direction;
+				direction.sub(current.pt, previous.pt);
+				const float denominator = P.n.dotproduct(direction);
+				if (denominator != 0.0f)
 				{
-					// segment intersects plane
-					dir_pt.sub((*src)[j + 1].pt, (*src)[j].pt);
-					dir_uv.sub((*src)[j + 1].uv, (*src)[j].uv);
-					denum = P.n.dotproduct(dir_pt);
-					if (denum != 0)
-					{
-						t = -cls[j] / denum; //VERIFY(t<=1.f && t>=0);
-						dest->last().pt.mad((*src)[j].pt, dir_pt, t);
-						dest->last().uv.mad((*src)[j].uv, dir_uv, t);
-						dest->inc();
-					}
+					const float t = -previous_class / denominator;
+					Fvector2 uv_direction;
+					uv_direction.sub(current.uv, previous.uv);
+					S2DVert intersection;
+					intersection.pt.mad(previous.pt, direction, t);
+					intersection.uv.mad(previous.uv, uv_direction, t);
+					dest->push_back(intersection);
 				}
 			}
-			else
-			{
-				// J - outside
-				if (negative(cls[j + 1]))
-				{
-					// J+1  - inside
-					// segment intersects plane
-					dir_pt.sub((*src)[j + 1].pt, (*src)[j].pt);
-					dir_uv.sub((*src)[j + 1].uv, (*src)[j].uv);
-					denum = P.n.dotproduct(dir_pt);
-					if (denum != 0)
-					{
-						t = -cls[j] / denum; //VERIFY(t<=1.f && t>=0);
-						dest->last().pt.mad((*src)[j].pt, dir_pt, t);
-						dest->last().uv.mad((*src)[j].uv, dir_uv, t);
-						dest->inc();
-					}
-				}
-			}
+			if (current_inside)
+				dest->push_back(current);
+			previous = current;
+			previous_class = current_class;
+			previous_inside = current_inside;
 		}
 
-		// here we end up with complete polygon in 'dest' which is inside plane #i
-		if (dest->size() < 3) return 0;
+		if (dest->size() < 3)
+			return nullptr;
+		std::swap(src, dest);
 	}
-	return dest;
+	return src;
 }
 
 void ui_core::OnDeviceReset()

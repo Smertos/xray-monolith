@@ -244,6 +244,20 @@ bool skin_surface_vertex(const Fvector& source_position, const Fvector& source_n
     std::size_t influence_count, const std::vector<CBoneInstance>& instances,
     xray::render::r5::VertexDeferredModel& result)
 {
+    const auto valid_direction = [](const Fvector& direction) noexcept
+    {
+        return valid_position(direction) && direction.square_magnitude() > EPS_S;
+    };
+    Fvector source_normal_safe = source_normal;
+    Fvector source_tangent_safe = source_tangent;
+    Fvector source_binormal_safe = source_binormal;
+    if (!valid_direction(source_normal_safe))
+        source_normal_safe.set(0.f, 1.f, 0.f);
+    if (!valid_direction(source_tangent_safe))
+        source_tangent_safe.set(1.f, 0.f, 0.f);
+    if (!valid_direction(source_binormal_safe))
+        source_binormal_safe.set(0.f, 0.f, 1.f);
+
     Fvector position;
     Fvector normal;
     Fvector tangent;
@@ -263,13 +277,13 @@ bool skin_surface_vertex(const Fvector& source_position, const Fvector& source_n
         transform.transform_tiny(weighted, source_position);
         weighted.mul(weights[influence]);
         position.add(weighted);
-        transform.transform_dir(weighted, source_normal);
+        transform.transform_dir(weighted, source_normal_safe);
         weighted.mul(weights[influence]);
         normal.add(weighted);
-        transform.transform_dir(weighted, source_tangent);
+        transform.transform_dir(weighted, source_tangent_safe);
         weighted.mul(weights[influence]);
         tangent.add(weighted);
-        transform.transform_dir(weighted, source_binormal);
+        transform.transform_dir(weighted, source_binormal_safe);
         weighted.mul(weights[influence]);
         binormal.add(weighted);
     }

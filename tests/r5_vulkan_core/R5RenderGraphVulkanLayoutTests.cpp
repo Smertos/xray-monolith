@@ -1,6 +1,7 @@
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5VulkanCore.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -79,6 +80,13 @@ struct ComputePipelineCall
     std::string entry_point;
 };
 
+struct DebugNameCall
+{
+    VkObjectType type = VK_OBJECT_TYPE_UNKNOWN;
+    std::uint64_t handle = 0;
+    std::string name;
+};
+
 struct FakeVulkan
 {
     std::uintptr_t next_handle = 1;
@@ -86,6 +94,7 @@ struct FakeVulkan
     bool fail_graphics_pipeline = false;
     bool fail_allocation = false;
     bool fail_image_view = false;
+    bool fail_debug_name = false;
     std::vector<SetCall> set_calls;
     std::vector<PoolCall> pool_calls;
     std::vector<std::vector<VkDescriptorSetLayout>> allocation_calls;
@@ -96,6 +105,7 @@ struct FakeVulkan
     std::vector<ShaderModuleCall> shader_module_calls;
     std::vector<GraphicsPipelineCall> graphics_pipeline_calls;
     std::vector<ComputePipelineCall> compute_pipeline_calls;
+    std::vector<DebugNameCall> debug_name_calls;
     std::vector<VkDescriptorSetLayout> destroyed_sets;
     std::vector<VkPipelineLayout> destroyed_pipelines;
     std::vector<VkDescriptorPool> destroyed_pools;
@@ -425,6 +435,14 @@ VKAPI_ATTR void VKAPI_CALL DestroyPipeline(
     Fake.destroyed_graphics_pipelines.push_back(pipeline);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL SetDebugUtilsObjectName(VkDevice,
+    const VkDebugUtilsObjectNameInfoEXT* info)
+{
+    Fake.debug_name_calls.push_back(
+        {info->objectType, info->objectHandle, info->pObjectName});
+    return Fake.fail_debug_name ? VK_ERROR_UNKNOWN : VK_SUCCESS;
+}
+
 [[noreturn]] void Fail(const std::string& message)
 {
     std::cerr << message << '\n';
@@ -554,7 +572,7 @@ R5RenderGraphRenderingPlan RenderingPlan()
     return plan;
 }
 
-R5RenderGraphVulkanLayoutOwner Owner()
+R5RenderGraphVulkanLayoutOwner Owner(bool debug_names = true)
 {
     R5RenderGraphVulkanLayoutApi api = {
         .create_descriptor_set_layout = CreateDescriptorSetLayout,
@@ -576,6 +594,8 @@ R5RenderGraphVulkanLayoutOwner Owner()
         .create_graphics_pipelines = CreateGraphicsPipelines,
         .create_compute_pipelines = CreateComputePipelines,
         .destroy_pipeline = DestroyPipeline,
+        .set_debug_utils_object_name =
+            debug_names ? SetDebugUtilsObjectName : nullptr,
     };
     R5RenderGraphVulkanDescriptorLimits limits;
     limits.samplers = 64;
@@ -588,6 +608,14 @@ R5RenderGraphVulkanLayoutOwner Owner()
     limits.max_push_constants_size = 128;
     return R5RenderGraphVulkanLayoutOwner(MakeHandle<VkDevice>(), api,
         limits, {}, R5RenderGraphVulkanLayoutOwner::DefaultFramesInFlight);
+}
+
+bool HasDebugName(VkObjectType type, const std::string& name)
+{
+    return std::ranges::any_of(Fake.debug_name_calls,
+        [&](const DebugNameCall& call) {
+            return call.type == type && call.handle != 0 && call.name == name;
+        });
 }
 
 void RuntimeArraysAreResolvedAndMaterialized()
@@ -867,6 +895,70 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
         "graph images did not retire with their descriptor generation");
 }
 
+void GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), ImagePlan(), SynchronizationPlan(),
+                RenderingPlan(), {1280, 720}, VK_FORMAT_B8G8R8A8_SRGB,
+                diagnostics), diagnostics);
+    Require(HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+                "r5.rg.g1.descriptor_set_layout.frame") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+                "r5.rg.g1.descriptor_set_layout.material") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+                "r5.rg.g1.node.gbuffer_opaque.descriptor_set_layout.local") &&
+            HasDebugName(VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+                "r5.rg.g1.node.gbuffer_opaque.pipeline_layout") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_POOL,
+                "r5.rg.g1.descriptor_pool") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET,
+                "r5.rg.g1.descriptor_set.frame[0]") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET,
+                "r5.rg.g1.descriptor_set.material") &&
+            HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET,
+                "r5.rg.g1.node.gbuffer_opaque.descriptor_set.local[1]") &&
+            HasDebugName(VK_OBJECT_TYPE_IMAGE,
+                "r5.rg.g1.image.graph.gbuffer.color[0]") &&
+            HasDebugName(VK_OBJECT_TYPE_IMAGE_VIEW,
+                "r5.rg.g1.image.graph.gbuffer.color[1].view") &&
+            HasDebugName(VK_OBJECT_TYPE_SHADER_MODULE,
+                "r5.rg.g1.node.gbuffer_opaque.shader.vertex.graph.hlsl:vs_main") &&
+            HasDebugName(VK_OBJECT_TYPE_PIPELINE,
+                "r5.rg.g1.node.gbuffer_opaque.pipeline.graphics"),
+        "graph objects did not receive stable semantic debug names");
+
+    Fake = {};
+    Fake.fail_debug_name = true;
+    auto compute_owner = Owner();
+    R5RenderGraphRenderingPlan compute_rendering;
+    const std::vector<std::byte> spirv = {std::byte{0x03},
+        std::byte{0x02}, std::byte{0x23}, std::byte{0x07}};
+    compute_rendering.compute_nodes.push_back({"gbuffer_opaque",
+        {R5ShaderStage::Compute, "cull.hlsl", "cs_cull", spirv}});
+    Require(compute_owner.stage(StorageBufferLayoutPlan(),
+                StorageBufferResourcePlan(), {}, compute_rendering, {1, 1},
+                VK_FORMAT_UNDEFINED, diagnostics),
+        "debug-name callback failure changed graph materialization: " +
+            diagnostics);
+    Require(HasDebugName(VK_OBJECT_TYPE_BUFFER,
+                "r5.rg.g1.buffer.graph.cull.visible[1]") &&
+            HasDebugName(VK_OBJECT_TYPE_SHADER_MODULE,
+                "r5.rg.g1.node.gbuffer_opaque.shader.compute.cull.hlsl:cs_cull") &&
+            HasDebugName(VK_OBJECT_TYPE_PIPELINE,
+                "r5.rg.g1.node.gbuffer_opaque.pipeline.compute"),
+        "buffer or compute objects did not receive semantic debug names");
+
+    Fake = {};
+    auto unnamed_owner = Owner(false);
+    Require(unnamed_owner.stage(Plan(), diagnostics),
+        "an absent optional debug-name callback changed materialization: " +
+            diagnostics);
+    Require(Fake.debug_name_calls.empty(),
+        "disabled debug naming unexpectedly called the extension");
+}
+
 void ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely()
 {
     Fake = {};
@@ -1113,6 +1205,7 @@ int main()
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
     ComputeNodesMaterializeAgainstTheirGraphLayouts();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
+    GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness();
     ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely();
     FailedGraphImageStagePreservesPreviousCandidate();
     VulkanPropertiesMapToLayoutLimits();

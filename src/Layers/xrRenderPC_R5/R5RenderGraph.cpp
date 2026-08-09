@@ -629,13 +629,15 @@ bool parse_work(const JsonValue& value, R5RenderGraphWork& work, std::string_vie
     if (!work_object)
         return schema_error(diagnostics, path, context, "work must be an object");
     if (!reject_unknown(*work_object,
-            {"source", "type", "operation", "vertexCount"}, path, context,
+            {"source", "type", "operation", "countSource", "vertexCount"}, path, context,
             diagnostics) ||
         !required_string(*work_object, "source", work.source, path, context,
             diagnostics) ||
         !required_string(*work_object, "type", work.type, path, context,
             diagnostics) ||
         !required_string(*work_object, "operation", work.operation, path,
+            context, diagnostics) ||
+        !optional_string(*work_object, "countSource", work.count_source, path,
             context, diagnostics))
     {
         return false;
@@ -1111,8 +1113,17 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
     for (std::size_t index = 0U; index != description.nodes.size(); ++index)
     {
         const R5RenderGraphNode& node = description.nodes[index];
-        if (node.work && !resolve(index, node.work->source, node.work->type, "work"))
-            return false;
+        if (node.work)
+        {
+            if (!resolve(index, node.work->source, node.work->type, "work"))
+                return false;
+            if (!node.work->count_source.empty() &&
+                !resolve(index, node.work->count_source, "storage_buffer<uint>",
+                    "work count"))
+            {
+                return false;
+            }
+        }
         for (const R5RenderGraphInput& input : node.inputs)
         {
             if (!resolve(index, input.source, input.type, "input '" + input.name + "'"))

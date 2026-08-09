@@ -38,6 +38,20 @@ set_target_properties(xray_r5_sampled_image_streaming_tests PROPERTIES
 add_test(NAME xray.r5_sampled_image_streaming
     COMMAND xray_r5_sampled_image_streaming_tests)
 
+add_executable(xray_r5_canonical_geometry_arena_tests
+    R5CanonicalGeometryArenaTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_canonical_geometry_arena_tests)
+target_link_libraries(xray_r5_canonical_geometry_arena_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_canonical_geometry_arena_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_canonical_geometry_arena
+    COMMAND xray_r5_canonical_geometry_arena_tests)
+
 add_executable(xray_r5_frame_recipe_tests
     R5FrameRecipeTests.cpp
 )

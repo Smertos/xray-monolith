@@ -1564,12 +1564,21 @@ void hud_adj_state(bool state)
 
 LPCSTR vid_modes_string()
 {
-	xr_string resolutions = "";
+	static xr_string resolutions;
+	resolutions.clear();
 
 	xr_token* tok = vid_mode_token;
+	if (!tok)
+	{
+		string32 current_mode;
+		xr_sprintf(current_mode, sizeof(current_mode), "%ux%u", psCurrentVidMode[0], psCurrentVidMode[1]);
+		resolutions = current_mode;
+		return resolutions.c_str();
+	}
+
 	while (tok->name)
 	{
-		if (strlen(resolutions.c_str()) > 0)
+		if (!resolutions.empty())
 			resolutions.append(",");
 
 		resolutions.append(tok->name);
