@@ -109,26 +109,20 @@ void r5_request_splash(R5FrameData frame, R5RainDropRecord drop,
     uint seed = drop.seed;
     if (r5_rain_random(seed) >= 0.5)
         return;
-    uint firstSlot = r5_rain_hash(seed) % R5_RAIN_SPLASH_COUNT;
-    [loop]
-    for (uint probe = 0u; probe != R5_RAIN_SPLASH_COUNT; ++probe)
-    {
-        uint slot = (firstSlot + probe) % R5_RAIN_SPLASH_COUNT;
-        uint previousState;
-        InterlockedCompareExchange(splashes[slot].state, 0u,
-            frame.rainSimulation.x, previousState);
-        if (previousState != 0u)
-            continue;
-        R5RainSplashRecord splash;
-        splash.position = impactPosition;
-        splash.age = 0.0;
-        splash.rotation = r5_rain_random(seed) * 6.28318530718;
-        splash.lifetime = 0.3;
-        splash.scale = 0.25 + r5_rain_random(seed) * 0.45;
-        splash.state = frame.rainSimulation.x;
-        splashes[slot] = splash;
+    uint slot = r5_rain_hash(seed) % R5_RAIN_SPLASH_COUNT;
+    uint previousState;
+    InterlockedCompareExchange(splashes[slot].state, 0u,
+        frame.rainSimulation.x, previousState);
+    if (previousState != 0u)
         return;
-    }
+    R5RainSplashRecord splash;
+    splash.position = impactPosition;
+    splash.age = 0.0;
+    splash.rotation = r5_rain_random(seed) * 6.28318530718;
+    splash.lifetime = 0.3;
+    splash.scale = 0.25 + r5_rain_random(seed) * 0.45;
+    splash.state = frame.rainSimulation.x;
+    splashes[slot] = splash;
 }
 
 [numthreads(64, 1, 1)]

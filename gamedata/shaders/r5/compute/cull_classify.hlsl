@@ -21,6 +21,20 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         return;
 
     R5DrawRecord draw = sourceDraws[drawIndex];
+    if (cullConstants.viewIndex == 1u)
+    {
+        bool staticBlocker =
+            (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
+                XRAY_R5_DRAW_DOMAIN_WORLD &&
+            (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) == 0u &&
+            (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
+                draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
+                draw.familyIndex == XRAY_R5_FAMILY_TREE ||
+                draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
+                draw.familyIndex == XRAY_R5_FAMILY_LOD);
+        if (!staticBlocker)
+            return;
+    }
     R5InstanceRecord instance = instances[draw.instanceIndex];
     float4 sphere = instance.boundingSphere;
     float4x4 viewProjection = cullConstants.viewIndex == 1u ?

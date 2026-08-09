@@ -65,15 +65,39 @@ bool rain_simulation_source_retains_r4_behavior_contracts()
                       std::string::npos,
             "rain impacts must retain the fifty-percent splash rule") &&
         expect(source.find("InterlockedCompareExchange") !=
-                      std::string::npos &&
-                  source.find("probe != R5_RAIN_SPLASH_COUNT") !=
                       std::string::npos,
-            "rain splashes must claim only a free slot and exhaust the pool") &&
+            "rain splashes must claim only an empty deterministic slot") &&
+        expect(source.find("for (uint probe") == std::string::npos &&
+                  source.find("R5_RAIN_SPLASH_PROBE_COUNT") ==
+                      std::string::npos,
+            "rain splash allocation must have constant work per drop") &&
         expect(source.find("drop.epoch != frame.rainSimulation.x") ==
                       std::string::npos &&
                   source.find("drop.epoch == frame.rainSimulation.x") !=
                       std::string::npos,
             "rain initialization must use the level-generation epoch");
+}
+
+bool rain_cull_source_filters_unsupported_blockers()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphSourceDocument cull;
+    if (!expect(load_document(root, "r5/compute/cull_classify.hlsl", cull),
+            "the rain cull source must be readable"))
+    {
+        return false;
+    }
+    const std::string& source = cull.contents;
+    return expect(source.find("bool staticBlocker") != std::string::npos &&
+                  source.find("XRAY_R5_DRAW_DOMAIN_WORLD") !=
+                      std::string::npos &&
+                  source.find("XRAY_R5_DRAW_DYNAMIC_GEOMETRY") !=
+                      std::string::npos &&
+                  source.find("XRAY_R5_FAMILY_RIGID_OPAQUE") !=
+                      std::string::npos &&
+                  source.find("XRAY_R5_FAMILY_TERRAIN") !=
+                      std::string::npos,
+        "rain culling must reject non-world, dynamic, skinned, and detail draws");
 }
 
 bool has_overaligned_load(std::span<const std::byte> spirv,
@@ -730,6 +754,7 @@ int main()
 {
     const bool passed = rain_particle_abi_is_stable() &&
                         rain_simulation_source_retains_r4_behavior_contracts() &&
+                        rain_cull_source_filters_unsupported_blockers() &&
                         compiles_json_driven_gameplay_abi_matrix() &&
                         stages_the_runtime_gameplay_graph_end_to_end() &&
                         shader_reload_recompiles_changed_shared_includes();

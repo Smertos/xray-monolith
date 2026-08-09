@@ -10,9 +10,13 @@ static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+static const uint XRAY_R5_FAMILY_RIGID_OPAQUE = 0u;
+static const uint XRAY_R5_FAMILY_RIGID_ALPHA_TEST = 1u;
 static const uint XRAY_R5_FAMILY_SKINNED_OPAQUE = 2u;
 static const uint XRAY_R5_FAMILY_SKINNED_ALPHA_TEST = 3u;
 static const uint XRAY_R5_FAMILY_TREE = 4u;
+static const uint XRAY_R5_FAMILY_TERRAIN = 5u;
+static const uint XRAY_R5_FAMILY_HUD = 6u;
 static const uint XRAY_R5_FAMILY_LOD = 7u;
 static const uint XRAY_R5_FAMILY_DETAIL = 8u;
 
