@@ -35,6 +35,8 @@ struct BufferState
 {
     std::string source;
     std::uint32_t usage = 0;
+    R5RenderGraphBufferLifetime lifetime =
+        R5RenderGraphBufferLifetime::Transient;
     bool produced = false;
     bool wrote = false;
     VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
@@ -136,10 +138,13 @@ bool append_buffer_output_use(const R5RenderGraphNode& node,
     const BufferState* state = find_buffer_state(states, source);
     const bool counter = state &&
         (state->usage & R5RenderGraphBufferTransferDestination) != 0;
-    return add_buffer_use(uses, {source, counter, true,
+    const bool persistent = state &&
+        state->lifetime == R5RenderGraphBufferLifetime::Persistent;
+    return add_buffer_use(uses, {source, counter || persistent, true,
         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
-            (counter ? VK_ACCESS_2_SHADER_STORAGE_READ_BIT : 0)});
+            ((counter || persistent) ?
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT : 0)});
 }
 
 VkPipelineStageFlags2 shader_stages(
@@ -345,6 +350,7 @@ bool build_r5_render_graph_synchronization_plan(
         BufferState state;
         state.source = buffer.source;
         state.usage = buffer.usage;
+        state.lifetime = buffer.lifetime;
         if (buffer.lifetime == R5RenderGraphBufferLifetime::External)
         {
             state.produced = true;
@@ -359,6 +365,16 @@ bool build_r5_render_graph_synchronization_plan(
             state.wrote = true;
             state.stage_mask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
             state.access_mask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        }
+        else if (buffer.lifetime == R5RenderGraphBufferLifetime::Persistent)
+        {
+            state.produced = true;
+            state.wrote = true;
+            // The shared allocation can end a frame in a graphics read.
+            // Synchronize all previous-frame uses before compute overwrites it.
+            state.stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            state.access_mask = VK_ACCESS_2_MEMORY_READ_BIT |
+                VK_ACCESS_2_MEMORY_WRITE_BIT;
         }
         buffer_states.push_back(std::move(state));
     }

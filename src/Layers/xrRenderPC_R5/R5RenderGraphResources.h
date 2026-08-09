@@ -2,12 +2,22 @@
 
 #include "R5RenderGraphLayout.h"
 
+#include <vulkan/vulkan.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace xray::render::r5
 {
+struct R5RenderGraphExtent2D
+{
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+
+    bool operator==(const R5RenderGraphExtent2D&) const = default;
+};
+
 enum class R5RenderGraphImageFormat : std::uint8_t
 {
     Rgba8Unorm,
@@ -34,6 +44,7 @@ enum R5RenderGraphImageUsage : std::uint32_t
 enum class R5RenderGraphBufferLifetime : std::uint8_t
 {
     Transient,
+    Persistent,
     External,
 };
 
@@ -75,6 +86,7 @@ struct R5RenderGraphImageResourcePlan
     R5RenderGraphImageFormat format = R5RenderGraphImageFormat::Rgba16Float;
     R5RenderGraphImageLifetime lifetime = R5RenderGraphImageLifetime::Transient;
     std::uint32_t usage = 0;
+    R5RenderGraphExtent2D extent = {};
 
     bool operator==(const R5RenderGraphImageResourcePlan&) const = default;
 };

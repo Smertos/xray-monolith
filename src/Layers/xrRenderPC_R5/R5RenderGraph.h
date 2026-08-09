@@ -72,6 +72,7 @@ struct R5RenderGraphWork
     std::string operation;
     std::string count_source;
     std::optional<std::uint32_t> vertex_count;
+    std::optional<std::uint32_t> element_count;
 };
 
 struct R5RenderGraphPushConstantValue

@@ -3,6 +3,7 @@
 #include "R5GameplayScene.h"
 
 #include <algorithm>
+#include <charconv>
 #include <ranges>
 #include <string_view>
 #include <tuple>
@@ -47,9 +48,47 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
         return 32;
     if (type == "storage_buffer<uint>")
         return 4;
+    if (type == "storage_buffer<R5RainDropRecord>")
+        return sizeof(R5GpuRainDropRecord);
+    if (type == "storage_buffer<R5RainSplashRecord>")
+        return sizeof(R5GpuRainSplashRecord);
     if (type.starts_with("draw_stream<"))
         return 16;
     return 0;
+}
+
+std::uint32_t graph_buffer_element_capacity(std::string_view type)
+{
+    if (type == "storage_buffer<uint>" ||
+        type == "draw_stream<rain_streaks>" ||
+        type == "draw_stream<rain_splashes>")
+    {
+        return 1U;
+    }
+    if (type == "storage_buffer<R5RainDropRecord>")
+        return 2500U;
+    if (type == "storage_buffer<R5RainSplashRecord>")
+        return 1000U;
+    return R5GameplayMaxDraws;
+}
+
+bool parse_fixed_extent(std::string_view value, R5RenderGraphExtent2D& extent)
+{
+    const std::size_t separator = value.find('x');
+    if (separator == std::string_view::npos || separator == 0U ||
+        separator + 1U == value.size())
+    {
+        return false;
+    }
+    const auto parse_dimension = [](std::string_view text,
+                                     std::uint32_t& dimension) {
+        const char* begin = text.data();
+        const char* end = begin + text.size();
+        const auto result = std::from_chars(begin, end, dimension);
+        return result.ec == std::errc{} && result.ptr == end && dimension != 0U;
+    };
+    return parse_dimension(value.substr(0U, separator), extent.width) &&
+        parse_dimension(value.substr(separator + 1U), extent.height);
 }
 
 const R5RenderGraphDescriptorBindingLayout* descriptor_binding(
@@ -108,14 +147,20 @@ bool build_r5_render_graph_resource_plan(
                 buffer.source = node.id + "." + output.name;
                 buffer.type = output.type;
                 buffer.element_size = graph_buffer_element_size(output.type);
-                buffer.element_capacity = output.type == "storage_buffer<uint>" ?
-                    1U : R5GameplayMaxDraws;
-                if (output.lifetime != "transient" ||
+                buffer.element_capacity =
+                    graph_buffer_element_capacity(output.type);
+                if (output.lifetime == "transient")
+                    buffer.lifetime = R5RenderGraphBufferLifetime::Transient;
+                else if (output.lifetime == "persistent")
+                    buffer.lifetime = R5RenderGraphBufferLifetime::Persistent;
+                else
+                    buffer.lifetime = R5RenderGraphBufferLifetime::External;
+                if (buffer.lifetime == R5RenderGraphBufferLifetime::External ||
                     buffer.element_size == 0 || !output.binding ||
                     output.binding->resource_class != "storage_buffer")
                 {
                     diagnostics = "Graph buffer '" + buffer.source +
-                        "' must be a supported transient storage buffer";
+                        "' must be a supported transient or persistent storage buffer";
                     return false;
                 }
                 buffer.usage = R5RenderGraphBufferStorage;
@@ -135,12 +180,16 @@ bool build_r5_render_graph_resource_plan(
                 output.type == "image2d<gbuffer_material>" ||
                 output.type == "image2d<depth>")
             {
+                const bool frame_extent = output.extent.empty() ||
+                    output.extent == "frame";
+                const bool fixed_depth_extent =
+                    output.type == "image2d<depth>" &&
+                    parse_fixed_extent(output.extent, image.extent);
                 if (output.lifetime != "transient" ||
-                    (!output.extent.empty() && output.extent != "frame" &&
-                        output.extent != "swapchain"))
+                    (!frame_extent && !fixed_depth_extent))
                 {
                     diagnostics = "Graph image '" + image.source +
-                        "' must be a transient frame-sized scene color";
+                        "' must use a supported transient extent";
                     return false;
                 }
                 image.format = output.type == "image2d<gbuffer_albedo>" ?

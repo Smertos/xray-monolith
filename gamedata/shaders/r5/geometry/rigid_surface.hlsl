@@ -206,6 +206,39 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
 }
 #endif
 
+#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_skins)
+R5RigidVertexOutput vs_rain_occlusion(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    R5DrawRecord draw = draws[visibleDrawIndex];
+    bool skinned = draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
+        draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST;
+    R5RigidVertexOutput output;
+    [branch]
+    if (skinned)
+        output = vs_skinned(indirectVertex, visibleDrawIndex);
+    else
+        output = vs_rigid(indirectVertex, visibleDrawIndex);
+    if ((draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
+        output.position = float4(2.0, 2.0, 2.0, 1.0);
+    else
+        output.position = mul(frameData[0].rainViewProjection,
+            float4(output.worldPosition, 1.0));
+    return output;
+}
+
+void ps_rain_occlusion(R5RigidVertexOutput input)
+{
+    R5MaterialRecord material = materials[input.materialIndex];
+    uint textureIndex = NonUniformResourceIndex(material.baseTexture);
+    uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
+    float alpha = materialTextures[textureIndex].Sample(
+        materialSamplers[samplerIndex], input.uv0).a;
+    clip(alpha - material.alphaReference);
+}
+#endif
+
+#ifdef XRAY_R5_COLOR_OUTPUT_albedo
 struct R5GBufferOutput
 {
     XRAY_R5_COLOR_OUTPUT_albedo float4 albedo : SV_Target0;
@@ -326,3 +359,4 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         surface.emissive.g, surface.emissive.b);
     return output;
 }
+#endif

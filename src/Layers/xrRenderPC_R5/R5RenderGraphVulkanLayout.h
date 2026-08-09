@@ -114,6 +114,8 @@ struct R5RenderGraphVulkanImageResource
 struct R5RenderGraphVulkanBufferResource
 {
     std::string source;
+    R5RenderGraphBufferLifetime lifetime =
+        R5RenderGraphBufferLifetime::Transient;
     VkDeviceSize size = 0;
     VkBufferUsageFlags usage = 0;
     std::vector<VkBuffer> buffers;

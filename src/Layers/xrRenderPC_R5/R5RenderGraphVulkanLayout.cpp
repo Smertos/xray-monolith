@@ -967,7 +967,12 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         });
     if (!owns_images)
         return true;
-    if (extent.width == 0 || extent.height == 0 ||
+    const bool needs_frame_extent = std::ranges::any_of(
+        generation.resource_plan.images, [](const auto& image) {
+            return image.lifetime == R5RenderGraphImageLifetime::Transient &&
+                (image.extent.width == 0 || image.extent.height == 0);
+        });
+    if ((needs_frame_extent && (extent.width == 0 || extent.height == 0)) ||
         !api_.create_image_resource || !api_.destroy_image_resource ||
         !api_.create_image_view ||
         !api_.destroy_image_view)
@@ -984,7 +989,9 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
             continue;
         R5RenderGraphVulkanImageResource resource;
         resource.source = planned.source;
-        resource.extent = extent;
+        resource.extent = planned.extent.width != 0 &&
+                planned.extent.height != 0 ?
+            VkExtent2D{planned.extent.width, planned.extent.height} : extent;
         resource.format = planned.format == R5RenderGraphImageFormat::Rgba8Unorm ?
             VK_FORMAT_R8G8B8A8_UNORM :
             planned.format == R5RenderGraphImageFormat::Rgba16Float ?
@@ -1016,7 +1023,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
                 .imageType = VK_IMAGE_TYPE_2D,
                 .format = created.format,
-                .extent = {extent.width, extent.height, 1},
+                .extent = {created.extent.width, created.extent.height, 1},
                 .mipLevels = 1,
                 .arrayLayers = 1,
                 .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -1115,7 +1122,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
 {
     const bool owns_buffers = std::ranges::any_of(
         generation.resource_plan.buffers, [](const auto& buffer) {
-            return buffer.lifetime == R5RenderGraphBufferLifetime::Transient;
+            return buffer.lifetime != R5RenderGraphBufferLifetime::External;
         });
     if (!owns_buffers)
         return true;
@@ -1140,6 +1147,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
         }
         R5RenderGraphVulkanBufferResource resource;
         resource.source = planned.source;
+        resource.lifetime = planned.lifetime;
         resource.size = static_cast<VkDeviceSize>(planned.element_size) *
             planned.element_capacity;
         if ((planned.usage & R5RenderGraphBufferStorage) != 0)
@@ -1154,11 +1162,14 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
                 "' has no Vulkan usage";
             return false;
         }
-        resource.buffers.resize(frames_in_flight_, VK_NULL_HANDLE);
-        resource.memories.resize(frames_in_flight_);
+        const std::uint32_t resource_count =
+            planned.lifetime == R5RenderGraphBufferLifetime::Persistent ?
+            1U : frames_in_flight_;
+        resource.buffers.resize(resource_count, VK_NULL_HANDLE);
+        resource.memories.resize(resource_count);
         generation.buffers.push_back(std::move(resource));
         R5RenderGraphVulkanBufferResource& created = generation.buffers.back();
-        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        for (std::uint32_t frame = 0; frame < resource_count; ++frame)
         {
             const VkBufferCreateInfo buffer_info = {
                 .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -1199,7 +1210,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
             write.node_id = descriptor.node_id;
             write.binding = descriptor.binding;
             write.kind = descriptor.kind;
-            write.buffer = {resource->buffers[frame], 0, resource->size};
+            const std::uint32_t resource_frame =
+                resource->lifetime == R5RenderGraphBufferLifetime::Persistent ?
+                0U : frame;
+            write.buffer = {resource->buffers[resource_frame], 0,
+                resource->size};
             writes.push_back(std::move(write));
         }
     }
@@ -1230,7 +1245,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
             &R5RenderGraphVulkanNodeLayouts::node_id);
         if (handles == generation.nodes.end() ||
             handles->pipeline == VK_NULL_HANDLE || planned.stages.size() != 2 ||
-            planned.color_attachment_formats.empty())
+            (planned.color_attachment_formats.empty() &&
+                !planned.depth_attachment))
         {
             diagnostics = "Graphics node '" + planned.node_id +
                 "' has no compatible Vulkan layout or rendering contract";

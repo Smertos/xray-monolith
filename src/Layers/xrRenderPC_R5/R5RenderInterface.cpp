@@ -2543,8 +2543,6 @@ struct R5RenderInterface::Impl
     std::vector<R5LevelPortal> level_portals;
     std::unique_ptr<CDB::MODEL> level_portal_model;
     CDB::COLLIDER sector_collider;
-    CDB::COLLIDER rain_sky_collider;
-    float rain_sky_visibility = 1.f;
     bool static_collection_active = false;
     const CFrustum* static_frustum = nullptr;
     u32 static_frustum_mask = 0;
@@ -3026,7 +3024,6 @@ void R5RenderInterface::level_Load(IReader* level)
     ++m_impl->level_generation;
     if (m_impl->level_generation == 0)
         ++m_impl->level_generation;
-    m_impl->rain_sky_visibility = 1.f;
     if (m_impl->r4_material_recipes.empty())
     {
         if (!load_r4_material_recipes(m_impl->r4_material_recipes))
@@ -3743,7 +3740,6 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
-    m_impl->rain_sky_visibility = 1.f;
     unload_detail_resources();
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
@@ -6175,34 +6171,79 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.clouds_color.begin());
         std::copy_n(m_impl->frame_environment.rain_color, 3,
             gameplay_scene.frame.rain_color_and_density.begin());
-        float rain_sky_target = 1.f;
-        if (g_pGameLevel)
-        {
-            CDB::MODEL* static_model = g_pGameLevel->ObjectSpace.GetStaticModel();
-            if (static_model)
-            {
-                Fvector up;
-                up.set(0.f, 1.f, 0.f);
-                m_impl->rain_sky_collider.ray_options(CDB::OPT_ONLYNEAREST);
-                m_impl->rain_sky_collider.ray_query(static_model,
-                    Device.vCameraPosition, up,
-                    std::max(m_impl->frame_environment.far_plane, 100.f));
-                rain_sky_target = m_impl->rain_sky_collider.r_count() == 0 ? 1.f : 0.f;
-            }
-        }
-        const float rain_visibility_response =
-            1.f - std::exp(-std::clamp(Device.fTimeDelta, 0.f, .1f) * 12.f);
-        m_impl->rain_sky_visibility +=
-            (rain_sky_target - m_impl->rain_sky_visibility) * rain_visibility_response;
         gameplay_scene.frame.rain_color_and_density[3] =
-            m_impl->frame_environment.rain_density * m_impl->rain_sky_visibility;
+            m_impl->frame_environment.rain_density;
         const float rain_wind_direction =
             -m_impl->frame_environment.wind_direction;
+        const float rain_gust = std::clamp(
+            g_pGamePersistent->Environment().wind_strength_factor, 0.f, 1.f);
+        const float rain_wind_strength = std::clamp(
+            m_impl->frame_environment.wind_velocity * 0.001f +
+                (rain_gust - .5f) * .3f,
+            0.f, 1.f);
         gameplay_scene.frame.weather_wind = {
             _sin(rain_wind_direction), _cos(rain_wind_direction),
-            std::clamp(m_impl->frame_environment.wind_velocity * 0.001f,
-                0.f, 1.f),
-            0.f};
+            rain_wind_strength, rain_gust};
+        const float rain_tilt = deg2rad(35.f) *
+            gameplay_scene.frame.weather_wind[2];
+        Fvector rain_direction;
+        rain_direction.set(
+            gameplay_scene.frame.weather_wind[0] * _sin(rain_tilt),
+            -_cos(rain_tilt),
+            gameplay_scene.frame.weather_wind[1] * _sin(rain_tilt));
+        rain_direction.normalize_safe();
+        constexpr float rain_map_extent = 64.f;
+        constexpr float rain_map_resolution = 512.f;
+        constexpr float rain_map_texel = rain_map_extent / rain_map_resolution;
+        Fvector rain_center;
+        rain_center.mad(Device.vCameraPosition, Device.vCameraDirection, 5.f);
+        Fvector rain_right;
+        rain_right.crossproduct(Fvector{0.f, 1.f, 0.f}, rain_direction);
+        if (rain_right.square_magnitude() < EPS_S)
+            rain_right.set(1.f, 0.f, 0.f);
+        else
+            rain_right.normalize();
+        Fvector rain_map_up;
+        rain_map_up.crossproduct(rain_direction, rain_right).normalize_safe();
+        const float rain_depth_coordinate = rain_center.dotproduct(rain_direction);
+        const float snapped_right = std::floor(
+            rain_center.dotproduct(rain_right) / rain_map_texel) * rain_map_texel;
+        const float snapped_up = std::floor(
+            rain_center.dotproduct(rain_map_up) / rain_map_texel) * rain_map_texel;
+        rain_center.mul(rain_direction, rain_depth_coordinate);
+        rain_center.mad(rain_center, rain_right, snapped_right);
+        rain_center.mad(rain_center, rain_map_up, snapped_up);
+        Fvector rain_position;
+        rain_position.mad(rain_center, rain_direction, -64.f);
+        Fvector rain_up = {0.f, 1.f, 0.f};
+        if (_abs(rain_up.dotproduct(rain_direction)) > .99f)
+            rain_up.set(0.f, 0.f, 1.f);
+        Fmatrix rain_view;
+        rain_view.build_camera_dir(rain_position, rain_direction, rain_up);
+        Fmatrix rain_projection;
+        rain_projection.build_projection_ortho(
+            rain_map_extent, rain_map_extent, .1f, 128.f);
+        const Matrix4x4 rain_view_projection =
+            to_vulkan_glsl_mvp(identity, rain_view, rain_projection);
+        xray::render::r5::store_r5_gameplay_matrix(
+            rain_view_projection.elements,
+            gameplay_scene.frame.rain_view_projection);
+        Fmatrix inverse_rain_view_projection;
+        inverse_rain_view_projection.invert(
+            restore_matrix(rain_view_projection));
+        const Matrix4x4 inverse_rain_snapshot =
+            snapshot_matrix(inverse_rain_view_projection);
+        xray::render::r5::store_r5_gameplay_matrix(
+            inverse_rain_snapshot.elements,
+            gameplay_scene.frame.inverse_rain_view_projection);
+        gameplay_scene.frame.rain_map_origin_and_extent = {
+            rain_center.x, rain_center.y, rain_center.z, rain_map_extent};
+        gameplay_scene.frame.rain_direction_and_bias = {
+            rain_direction.x, rain_direction.y, rain_direction.z, .0015f};
+        gameplay_scene.frame.rain_simulation[0] =
+            static_cast<std::uint32_t>(m_impl->level_generation);
+        gameplay_scene.frame.rain_simulation[1] =
+            static_cast<std::uint32_t>(gameplay_scene.draws.size());
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,

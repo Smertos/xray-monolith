@@ -280,6 +280,50 @@ void counted_indirect_work_synchronizes_clear_compute_and_draw()
                 VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
         "atomic count did not synchronize with indirect-count consumption");
 }
+
+void persistent_compute_state_synchronizes_previous_frame_writes()
+{
+    R5RenderGraphDescription description;
+    R5RenderGraphNode simulate;
+    simulate.id = "rain_simulate";
+    simulate.kind = R5RenderGraphNodeKind::Compute;
+    R5RenderGraphOutput drops;
+    drops.name = "drops";
+    drops.type = "storage_buffer<R5RainDropRecord>";
+    drops.lifetime = "persistent";
+    drops.binding = binding("storage_buffer", {"compute"});
+    simulate.outputs.push_back(std::move(drops));
+    description.nodes.push_back(std::move(simulate));
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"rain_simulate", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.buffers.push_back({"rain_simulate.drops",
+        "storage_buffer<R5RainDropRecord>",
+        R5RenderGraphBufferLifetime::Persistent,
+        R5RenderGraphBufferStorage, 80, 2500});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(
+                description, compiled, resources, plan, diagnostics),
+        diagnostics);
+    require(plan.nodes.size() == 1 &&
+            plan.nodes[0].buffer_barriers.size() == 1,
+        "persistent rain state did not retain its cross-frame hazard");
+    const auto& barrier = plan.nodes[0].buffer_barriers[0];
+    require(barrier.source == "rain_simulate.drops" &&
+            barrier.source_stage_mask ==
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT &&
+            barrier.source_access_mask ==
+                (VK_ACCESS_2_MEMORY_READ_BIT |
+                    VK_ACCESS_2_MEMORY_WRITE_BIT) &&
+            barrier.destination_stage_mask ==
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+            barrier.destination_access_mask ==
+                (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
+        "persistent rain state did not synchronize frame wrap to compute read-write");
+}
 } // namespace
 
 int main()
@@ -289,5 +333,6 @@ int main()
     initialized_external_sampled_images_need_no_first_read_barrier();
     storage_images_follow_compute_access_contracts();
     counted_indirect_work_synchronizes_clear_compute_and_draw();
+    persistent_compute_state_synchronizes_previous_frame_writes();
     return EXIT_SUCCESS;
 }

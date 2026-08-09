@@ -1,0 +1,23 @@
+{
+  "id": "gameplay_rain_cull",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/cull_classify.hlsl", "entry": "cs_cull"}},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "sourceDraws": {"source": "builtin.scene.draws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "pushConstants": {
+    "type": "R5CullConstants",
+    "visibility": ["compute"],
+    "values": {
+      "drawCount": {"source": "builtin.frame.drawCount", "type": "uint"},
+      "viewIndex": {"source": "builtin.frame.rainViewIndex", "type": "uint"}
+    }
+  },
+  "outputs": {
+    "visibleDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "indirectDraws": {"type": "draw_stream<rain_blockers>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "visibleDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

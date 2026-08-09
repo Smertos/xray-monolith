@@ -6,6 +6,7 @@
 #include "R5RenderGraphSynchronization.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphShaderContract.h"
+#include "R5GameplayScene.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -29,6 +30,50 @@ bool expect(bool condition, const char* message)
     if (!condition)
         std::cerr << "FAIL: " << message << '\n';
     return condition;
+}
+
+bool load_document(std::filesystem::path& root, std::string_view path,
+    R5RenderGraphSourceDocument& document);
+
+bool rain_particle_abi_is_stable()
+{
+    return expect(sizeof(R5GpuRainDropRecord) == 80U,
+               "a persistent rain drop must occupy five 16-byte vectors") &&
+        expect(offsetof(R5GpuRainDropRecord, variation) == 64U,
+            "rain variation and epoch data must start at byte 64") &&
+        expect(sizeof(R5GpuRainSplashRecord) == 32U,
+            "a persistent rain splash must occupy two 16-byte vectors");
+}
+
+bool rain_simulation_source_retains_r4_behavior_contracts()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphSourceDocument simulation;
+    if (!expect(load_document(root, "r5/environment/rain_simulate.hlsl",
+                    simulation),
+            "the persistent rain simulation source must be readable"))
+    {
+        return false;
+    }
+    const std::string& source = simulation.contents;
+    return expect(source.find("drop.previousAndSpeed.xyz") !=
+                      std::string::npos &&
+                  source.find("previousDepth") != std::string::npos &&
+                  source.find("blockerDepth") != std::string::npos,
+               "rain collision must retain previous-position crossing state") &&
+        expect(source.find("r5_rain_random(seed) >= 0.5") !=
+                      std::string::npos,
+            "rain impacts must retain the fifty-percent splash rule") &&
+        expect(source.find("InterlockedCompareExchange") !=
+                      std::string::npos &&
+                  source.find("probe != R5_RAIN_SPLASH_COUNT") !=
+                      std::string::npos,
+            "rain splashes must claim only a free slot and exhaust the pool") &&
+        expect(source.find("drop.epoch != frame.rainSimulation.x") ==
+                      std::string::npos &&
+                  source.find("drop.epoch == frame.rainSimulation.x") !=
+                      std::string::npos,
+            "rain initialization must use the level-generation epoch");
 }
 
 bool has_overaligned_load(std::span<const std::byte> spirv,
@@ -226,9 +271,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const std::vector<R5RenderGraphBuiltin> builtins = {
         {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.draw.procedural", "draw<procedural>"},
+        {"builtin.dispatch.compute", "dispatch<compute>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
+        {"builtin.frame.rainViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
         {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -249,7 +296,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 10U,
+        !expect(compiled.nodes.size() == 15U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -301,8 +348,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         }
         stage_count += artifacts.back().stages.size();
     }
-    if (!expect(stage_count == 17U,
-                "the JSON matrix must compile one compute and eight graphics programs"))
+    if (!expect(stage_count == 24U,
+                "the JSON matrix must compile four compute and ten graphics programs"))
     {
         return false;
     }
@@ -380,6 +427,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
         &R5RenderGraphBufferResourcePlan::source);
     const auto depth = std::ranges::find(resources.images,
         "gameplay_rigid.depth", &R5RenderGraphImageResourcePlan::source);
+    const auto rain_depth = std::ranges::find(resources.images,
+        "gameplay_rain_occlusion.depth",
+        &R5RenderGraphImageResourcePlan::source);
+    const auto rain_drops = std::ranges::find(resources.buffers,
+        "gameplay_rain_simulate.drops",
+        &R5RenderGraphBufferResourcePlan::source);
     R5RenderGraphRenderingPlan rendering;
     if (!expect(build_r5_render_graph_rendering_plan(description, compiled,
                     resources, artifacts, rendering, diagnostics),
@@ -398,13 +451,24 @@ bool compiles_json_driven_gameplay_abi_matrix()
     }
     const auto rain_node = std::ranges::find(rendering.nodes,
         "gameplay_rain_streaks", &R5RenderGraphGraphicsNodePlan::node_id);
-    return expect(resources.images.size() == 19U &&
+    const auto rigid_node = std::ranges::find(rendering.nodes,
+        "gameplay_rigid", &R5RenderGraphGraphicsNodePlan::node_id);
+    const auto rain_compute = std::ranges::find(rendering.compute_nodes,
+        "gameplay_rain_simulate", &R5RenderGraphComputeNodePlan::node_id);
+    return expect(resources.images.size() == 21U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 13U,
-                  "the gameplay graph must retain ten consumed builtins and three graph-local buffers") &&
+           expect(resources.buffers.size() == 22U,
+                  "the gameplay graph must retain scene and persistent rain buffers") &&
+           expect(rain_depth != resources.images.end() &&
+                      rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
+                      rain_drops != resources.buffers.end() &&
+                      rain_drops->lifetime ==
+                          R5RenderGraphBufferLifetime::Persistent &&
+                      rain_drops->element_capacity == 2500U,
+                  "rain must retain a fixed occlusion map and persistent drop state") &&
            expect(indirect != resources.buffers.end() &&
                       indirect->element_size == 16U &&
                       (indirect->usage & R5RenderGraphBufferIndirect) != 0,
@@ -417,32 +481,31 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 15U,
+           expect(resources.buffer_descriptors.size() == 28U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 1U &&
-                      rendering.compute_nodes[0].node_id == "gameplay_cull" &&
-                      rendering.nodes.size() == 9U &&
-                      rendering.nodes[0].operation ==
+           expect(rendering.compute_nodes.size() == 4U &&
+                      rain_compute != rendering.compute_nodes.end() &&
+                      rain_compute->element_count == 2500U &&
+                      rendering.nodes.size() == 11U &&
+                      rigid_node != rendering.nodes.end() &&
+                      rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
-                      rendering.nodes[0].work_source ==
+                      rigid_node->work_source ==
                           "gameplay_cull.indirectDraws" &&
-                      rendering.nodes[0].work_count_source ==
+                      rigid_node->work_count_source ==
                           "gameplay_cull.visibleDrawCount" &&
-                      rendering.nodes[0].depth_test_enable &&
-                      rendering.nodes[0].depth_write_enable &&
-                      rendering.nodes[0].depth_attachment &&
-                      rendering.nodes[0].depth_attachment->format ==
+                      rigid_node->depth_test_enable &&
+                      rigid_node->depth_write_enable &&
+                      rigid_node->depth_attachment &&
+                      rigid_node->depth_attachment->format ==
                           R5RenderGraphImageFormat::D32Float,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
            expect(rain_node != rendering.nodes.end() &&
                       rain_node->operation ==
-                          R5RenderGraphGraphicsOperation::DrawProcedural &&
-                      rain_node->vertex_count == 15000U &&
+                          R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rain_node->blend_enable,
-                  "rain must lower to one blended JSON-sized procedural draw") &&
-           expect(synchronization.nodes.size() == 10U &&
-                      synchronization.nodes[0].buffer_barriers.size() == 6U &&
-                      synchronization.nodes[1].buffer_barriers.size() == 10U,
+                  "rain must lower to one blended indirect draw") &&
+           expect(synchronization.nodes.size() == 15U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
                   "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
@@ -577,9 +640,11 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
     const std::vector<R5RenderGraphBuiltin> builtins = {
         {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.draw.procedural", "draw<procedural>"},
+        {"builtin.dispatch.compute", "dispatch<compute>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
+        {"builtin.frame.rainViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
         {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -595,6 +660,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
         {"builtin.scene.materialTextures", "sampled_image_array"},
         {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+        {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
     };
     R5RenderGraphRuntime runtime(
         FilesystemShaderVfs::read, &root, builtins, &compiler);
@@ -647,22 +713,24 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
             return image.source == "builtin.environment.rain" &&
                 image.format == R5RenderGraphImageFormat::ExternalSampled;
         });
-    return expect(pending && pending->compiled.nodes.size() == 9U &&
+    return expect(pending && pending->compiled.nodes.size() == 14U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky && has_sky0 && has_sky1 && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 1U &&
-                      pending->rendering_plan->nodes.size() == 8U,
+                      pending->rendering_plan->compute_nodes.size() == 4U &&
+                      pending->rendering_plan->nodes.size() == 10U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace
 
 int main()
 {
-    const bool passed = compiles_json_driven_gameplay_abi_matrix() &&
+    const bool passed = rain_particle_abi_is_stable() &&
+                        rain_simulation_source_retains_r4_behavior_contracts() &&
+                        compiles_json_driven_gameplay_abi_matrix() &&
                         stages_the_runtime_gameplay_graph_end_to_end() &&
                         shader_reload_recompiles_changed_shared_includes();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;

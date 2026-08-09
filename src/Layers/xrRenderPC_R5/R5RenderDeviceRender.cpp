@@ -414,9 +414,11 @@ struct R5RenderDeviceRender::Impl
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
+                    {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
                     {"builtin.frame.drawCount", "uint"},
                     {"builtin.frame.viewIndex", "uint"},
+                    {"builtin.frame.rainViewIndex", "uint"},
                     {"builtin.environment.cloud0", "texture2d<environment>"},
                     {"builtin.environment.cloud1", "texture2d<environment>"},
                     {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -516,6 +518,12 @@ struct R5RenderDeviceRender::Impl
             std::string(root_path).c_str(),
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0);
+        static bool rain_quad_fallback_reported = false;
+        if (gameplay_graph_active && !rain_quad_fallback_reported)
+        {
+            Msg("* R5 rain splashes: dm\\rain.dm is unavailable to the graph; using the quad fallback");
+            rain_quad_fallback_reported = true;
+        }
         return true;
     }
 

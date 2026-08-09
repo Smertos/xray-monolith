@@ -13092,7 +13092,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 record_barriers({}, clear_barriers);
             }
             record_barriers(node.image_barriers, node.buffer_barriers);
-            if (gameplay_scene_.draws.empty())
+            const std::uint32_t element_count = node.element_count != 0U ?
+                node.element_count :
+                static_cast<std::uint32_t>(gameplay_scene_.draws.size());
+            if (element_count == 0U)
             {
                 finish_profile_node();
                 continue;
@@ -13103,13 +13106,15 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
-            const std::array<std::uint32_t, 2> constants = {
-                static_cast<std::uint32_t>(gameplay_scene_.draws.size()), 0U};
-            vkCmdPushConstants(command, node.pipeline_layout,
-                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                constants.data());
-            vkCmdDispatch(command,
-                (constants[0] + 63U) / 64U, 1, 1);
+            if (node.element_count == 0U)
+            {
+                const std::array<std::uint32_t, 2> constants = {
+                    element_count, node.view_index};
+                vkCmdPushConstants(command, node.pipeline_layout,
+                    VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                    constants.data());
+            }
+            vkCmdDispatch(command, (element_count + 63U) / 64U, 1, 1);
             finish_profile_node();
             continue;
         }

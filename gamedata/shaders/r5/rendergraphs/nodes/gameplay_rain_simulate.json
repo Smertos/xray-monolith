@@ -1,0 +1,18 @@
+{
+  "id": "gameplay_rain_simulate",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/environment/rain_simulate.hlsl", "entry": "cs_rain_simulate"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 2500},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "rainDepth": {"source": "gameplay_rain_occlusion.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "splashes": {"source": "gameplay_rain_splash_update.splashes", "type": "storage_buffer<R5RainSplashRecord>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "outputs": {
+    "drops": {"type": "storage_buffer<R5RainDropRecord>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "streakCommands": {"type": "draw_stream<rain_streaks>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "streakCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "splashCommands": {"type": "draw_stream<rain_splashes>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "splashCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

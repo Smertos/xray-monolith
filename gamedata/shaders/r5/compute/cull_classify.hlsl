@@ -23,8 +23,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     R5DrawRecord draw = sourceDraws[drawIndex];
     R5InstanceRecord instance = instances[draw.instanceIndex];
     float4 sphere = instance.boundingSphere;
-    float4x4 viewProjection = r5_draw_view_projection(
-        frameData[0], draw.flags);
+    float4x4 viewProjection = cullConstants.viewIndex == 1u ?
+        frameData[0].rainViewProjection :
+        r5_draw_view_projection(frameData[0], draw.flags);
     float4 clipCenter = mul(viewProjection,
         float4(sphere.xyz, 1.0));
     float4 clipExtent =

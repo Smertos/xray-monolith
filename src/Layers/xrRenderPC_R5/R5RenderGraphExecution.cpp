@@ -101,14 +101,17 @@ bool resolve_buffer(const R5RenderGraphVulkanLayoutGeneration& generation,
         &R5RenderGraphVulkanBufferResource::source);
     if (owned != generation.buffers.end())
     {
-        if (frame_index >= owned->buffers.size() ||
-            owned->buffers[frame_index] == VK_NULL_HANDLE || owned->size == 0)
+        const std::uint32_t resource_frame =
+            owned->lifetime == R5RenderGraphBufferLifetime::Persistent ?
+            0U : frame_index;
+        if (resource_frame >= owned->buffers.size() ||
+            owned->buffers[resource_frame] == VK_NULL_HANDLE || owned->size == 0)
         {
             diagnostics = "Graph buffer '" + std::string(source) +
                 "' is unavailable for this frame-in-flight index";
             return false;
         }
-        resolved = {owned->buffers[frame_index], 0, owned->size};
+        resolved = {owned->buffers[resource_frame], 0, owned->size};
         return true;
     }
     const auto external = std::ranges::find(external_buffers, source,
@@ -259,6 +262,8 @@ bool resolve_r5_render_graph_frame_execution(
             node.node_id = compute->node_id;
             node.pipeline = handles->compute_pipeline;
             node.pipeline_layout = handles->pipeline;
+            node.element_count = compute->element_count;
+            node.view_index = compute->view_index;
             node.descriptor_sets = {generation.frame_descriptors[frame_index],
                 generation.material_descriptors,
                 handles->frame_descriptors[frame_index]};

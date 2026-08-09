@@ -777,6 +777,56 @@ void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
         "gameplay buffer descriptors did not target matching frame slots");
 }
 
+void PersistentRainResourcesUseFixedExtentAndOneBuffer()
+{
+    Fake = {};
+    auto owner = Owner();
+    R5RenderGraphLayoutPlan layout = StorageBufferLayoutPlan();
+    layout.nodes[0].local_set.bindings[0].semantic_source =
+        "rain_simulate.drops";
+    layout.nodes[0].local_set.bindings[0].shader_resource_name = "drops";
+
+    R5RenderGraphResourcePlan resources;
+    R5RenderGraphImageResourcePlan rain_map;
+    rain_map.source = "rain_occlusion.depth";
+    rain_map.type = "image2d<depth>";
+    rain_map.format = R5RenderGraphImageFormat::D32Float;
+    rain_map.lifetime = R5RenderGraphImageLifetime::Transient;
+    rain_map.usage = R5RenderGraphImageDepthAttachment |
+        R5RenderGraphImageSampled;
+    rain_map.extent = {512, 512};
+    resources.images.push_back(rain_map);
+    resources.buffers.push_back({"rain_simulate.drops",
+        "storage_buffer<R5RainDropRecord>",
+        R5RenderGraphBufferLifetime::Persistent,
+        R5RenderGraphBufferStorage, 80, 2'500});
+    resources.buffer_descriptors.push_back({"gbuffer_opaque",
+        "rain_simulate.drops", 4,
+        R5SpirvDescriptorKind::StorageBuffer});
+
+    std::string diagnostics;
+    Require(owner.stage(layout, resources, {}, diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+    Require(pending && pending->images.size() == 1 &&
+            pending->buffers.size() == 1 &&
+            pending->images[0].extent.width == 512 &&
+            pending->images[0].extent.height == 512 &&
+            pending->buffers[0].buffers.size() == 1,
+        "rain resources did not retain a fixed map and one persistent buffer");
+    Require(Fake.image_calls.size() == 2 &&
+            Fake.image_calls[0].extent.width == 512 &&
+            Fake.image_calls[0].extent.height == 512 &&
+            Fake.buffer_calls.size() == 1,
+        "rain resources used the frame extent or one buffer per frame slot");
+    Require(Fake.update_calls.size() == 1 &&
+            Fake.update_calls[0].size() == 2 &&
+            Fake.update_calls[0][0].buffer ==
+                pending->buffers[0].buffers[0] &&
+            Fake.update_calls[0][1].buffer ==
+                pending->buffers[0].buffers[0],
+        "persistent rain descriptors did not share one buffer");
+}
+
 void ComputeNodesMaterializeAgainstTheirGraphLayouts()
 {
     Fake = {};
@@ -1203,6 +1253,7 @@ int main()
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
+    PersistentRainResourcesUseFixedExtentAndOneBuffer();
     ComputeNodesMaterializeAgainstTheirGraphLayouts();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
     GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness();

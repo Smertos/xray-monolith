@@ -60,9 +60,29 @@ struct R5GpuFrameData
     std::array<float, 4> clouds_color = {};
     std::array<float, 4> rain_color_and_density = {};
     std::array<float, 4> weather_wind = {};
+    std::array<float, 16> rain_view_projection = {};
+    std::array<float, 16> inverse_rain_view_projection = {};
+    std::array<float, 4> rain_map_origin_and_extent = {};
+    std::array<float, 4> rain_direction_and_bias = {0, -1, 0, 0.001f};
+    std::array<std::uint32_t, 4> rain_simulation = {};
     std::array<float, 4> display_parameters = {1, 0.4f, 0.7f, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
     std::array<std::uint32_t, 4> renderer_settings1 = {};
+};
+
+struct R5GpuRainDropRecord
+{
+    std::array<float, 4> position_and_lifetime = {};
+    std::array<float, 4> previous_and_speed = {};
+    std::array<float, 4> direction_and_state = {};
+    std::array<float, 4> impact_and_seed = {};
+    std::array<float, 4> variation = {};
+};
+
+struct R5GpuRainSplashRecord
+{
+    std::array<float, 4> position_and_age = {};
+    std::array<float, 4> rotation_lifetime_scale_and_state = {};
 };
 
 struct R5GpuGeometryRecord
@@ -217,7 +237,9 @@ bool rebuild_r5_gameplay_scene_snapshot(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 624);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 800);
+static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
+static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);

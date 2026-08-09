@@ -97,8 +97,7 @@ bool lower_attachments(const R5RenderGraphNode& node,
             output.binding->resource_class == "depth_attachment")
         {
             if (plan.depth_attachment ||
-                image->format != R5RenderGraphImageFormat::D32Float ||
-                output.extent != "frame")
+                image->format != R5RenderGraphImageFormat::D32Float)
             {
                 diagnostics = "Graphics depth output '" + source +
                     "' has an invalid format, extent, or duplicate attachment";
@@ -116,6 +115,14 @@ bool lower_attachments(const R5RenderGraphNode& node,
                     "' has an unsupported load or store operation";
                 return false;
             }
+            if (plan.extent != R5RenderGraphExtent2D{} &&
+                plan.extent != image->extent)
+            {
+                diagnostics = "Graphics depth output '" + source +
+                    "' does not match the other attachment extents";
+                return false;
+            }
+            plan.extent = image->extent;
             plan.depth_attachment = std::move(attachment);
             continue;
         }
@@ -132,7 +139,8 @@ bool lower_attachments(const R5RenderGraphNode& node,
         attachment.location = *output.binding->location;
         attachment.format = image->format;
         const bool valid_extent =
-            (image->format != R5RenderGraphImageFormat::ExternalPresent &&
+            (image->extent == R5RenderGraphExtent2D{} &&
+                image->format != R5RenderGraphImageFormat::ExternalPresent &&
                 output.extent == "frame") ||
             (image->format == R5RenderGraphImageFormat::ExternalPresent &&
                 output.extent == "swapchain");
@@ -142,6 +150,14 @@ bool lower_attachments(const R5RenderGraphNode& node,
                 "' does not use its required full-frame extent";
             return false;
         }
+        if (plan.extent != R5RenderGraphExtent2D{} &&
+            plan.extent != image->extent)
+        {
+            diagnostics = "Graphics output '" + source +
+                "' does not match the other attachment extents";
+            return false;
+        }
+        plan.extent = image->extent;
         if (!load_operation(output.binding->load_operation,
                 attachment.load_operation))
         {
@@ -162,7 +178,7 @@ bool lower_attachments(const R5RenderGraphNode& node,
     }
     std::ranges::sort(plan.color_attachments, {},
         &R5RenderGraphColorAttachmentPlan::location);
-    if (plan.color_attachments.empty())
+    if (plan.color_attachments.empty() && !plan.depth_attachment)
     {
         diagnostics = "Graphics node '" + node.id +
             "' has no color attachments";
@@ -281,11 +297,45 @@ bool build_r5_render_graph_rendering_plan(
                     "' has no compiled compute shader artifact";
                 return false;
             }
+            std::uint32_t element_count = 0U;
+            if (node.work)
+            {
+                if (node.work->source != "builtin.dispatch.compute" ||
+                    node.work->type != "dispatch<compute>" ||
+                    node.work->operation != "dispatch" ||
+                    !node.work->element_count ||
+                    !node.work->count_source.empty() ||
+                    node.work->vertex_count || node.push_constants)
+                {
+                    diagnostics = "Compute node '" + node.id +
+                        "' has an unsupported work contract";
+                    return false;
+                }
+                element_count = *node.work->element_count;
+            }
+            else if (!node.push_constants)
+            {
+                diagnostics = "Compute node '" + node.id +
+                    "' has neither fixed dispatch work nor cull constants";
+                return false;
+            }
+            std::uint32_t view_index = 0U;
+            if (node.push_constants)
+            {
+                const auto value = std::ranges::find(
+                    node.push_constants->values, "viewIndex",
+                    &R5RenderGraphPushConstantValue::name);
+                if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.rainViewIndex")
+                {
+                    view_index = 1U;
+                }
+            }
             candidate.compute_nodes.push_back({node.id,
                 {R5ShaderStage::Compute,
                     artifact->stages[0].source_identity,
                     artifact->stages[0].entry_point,
-                    artifact->stages[0].spirv}});
+                    artifact->stages[0].spirv}, element_count, view_index});
             continue;
         }
         if (node.kind != R5RenderGraphNodeKind::Graphics)
@@ -367,7 +417,8 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
     R5RenderGraphVulkanRenderingPlan candidate;
     candidate.compute_nodes.reserve(plan.compute_nodes.size());
     for (const R5RenderGraphComputeNodePlan& node : plan.compute_nodes)
-        candidate.compute_nodes.push_back({node.node_id, node.stage});
+        candidate.compute_nodes.push_back(
+            {node.node_id, node.stage, node.element_count, node.view_index});
     candidate.nodes.reserve(plan.nodes.size());
     for (const R5RenderGraphGraphicsNodePlan& node : plan.nodes)
     {
@@ -377,7 +428,9 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.work_source = node.work_source;
         lowered.work_count_source = node.work_count_source;
         lowered.vertex_count = node.vertex_count;
-        lowered.render_area.extent = extent;
+        lowered.render_area.extent = node.extent.width != 0 &&
+                node.extent.height != 0 ?
+            VkExtent2D{node.extent.width, node.extent.height} : extent;
         lowered.stages = node.stages;
         lowered.topology = node.topology;
         lowered.cull_mode = node.cull_mode;

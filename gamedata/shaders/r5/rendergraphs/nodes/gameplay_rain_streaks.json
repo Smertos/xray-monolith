@@ -6,13 +6,14 @@
     "fragment": {"source": "r5/environment/rain_streaks.hlsl", "entry": "ps_rain"}
   },
   "work": {
-    "source": "builtin.draw.procedural",
-    "type": "draw<procedural>",
-    "operation": "draw_procedural",
-    "vertexCount": 15000
+    "source": "gameplay_rain_simulate.streakCommands",
+    "type": "draw_stream<rain_streaks>",
+    "operation": "draw_indirect",
+    "countSource": "gameplay_rain_simulate.streakCount"
   },
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
+    "drops": {"source": "gameplay_rain_simulate.drops", "type": "storage_buffer<R5RainDropRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "rainTexture": {"source": "builtin.environment.rain", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}

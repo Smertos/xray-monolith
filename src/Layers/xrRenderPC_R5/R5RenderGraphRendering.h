@@ -73,6 +73,7 @@ struct R5RenderGraphGraphicsNodePlan
     VkCompareOp depth_compare_operation = VK_COMPARE_OP_ALWAYS;
     bool blend_enable = false;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    R5RenderGraphExtent2D extent = {};
 
     bool operator==(const R5RenderGraphGraphicsNodePlan&) const = default;
 };
@@ -81,6 +82,8 @@ struct R5RenderGraphComputeNodePlan
 {
     std::string node_id;
     R5RenderGraphPipelineStagePlan stage;
+    std::uint32_t element_count = 0;
+    std::uint32_t view_index = 0;
 
     bool operator==(const R5RenderGraphComputeNodePlan&) const = default;
 };
@@ -97,6 +100,8 @@ struct R5RenderGraphVulkanComputeNodePlan
 {
     std::string node_id;
     R5RenderGraphPipelineStagePlan stage;
+    std::uint32_t element_count = 0;
+    std::uint32_t view_index = 0;
 
     bool operator==(const R5RenderGraphVulkanComputeNodePlan&) const = default;
 };

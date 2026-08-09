@@ -1,0 +1,20 @@
+{
+  "id": "gameplay_rain_splashes",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/environment/rain_splashes.hlsl", "entry": "vs_splash"},
+    "fragment": {"source": "r5/environment/rain_splashes.hlsl", "entry": "ps_splash"}
+  },
+  "work": {"source": "gameplay_rain_simulate.splashCommands", "type": "draw_stream<rain_splashes>", "operation": "draw_indirect", "countSource": "gameplay_rain_simulate.splashCount"},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
+    "splashes": {"source": "gameplay_rain_splash_update.splashes", "type": "storage_buffer<R5RainSplashRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+    ,"rainTexture": {"source": "builtin.environment.rain", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+    ,"materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "overlay": {"type": "image2d<scene_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": true}
+}

@@ -629,7 +629,8 @@ bool parse_work(const JsonValue& value, R5RenderGraphWork& work, std::string_vie
     if (!work_object)
         return schema_error(diagnostics, path, context, "work must be an object");
     if (!reject_unknown(*work_object,
-            {"source", "type", "operation", "countSource", "vertexCount"}, path, context,
+            {"source", "type", "operation", "countSource", "vertexCount",
+                "elementCount"}, path, context,
             diagnostics) ||
         !required_string(*work_object, "source", work.source, path, context,
             diagnostics) ||
@@ -651,6 +652,16 @@ bool parse_work(const JsonValue& value, R5RenderGraphWork& work, std::string_vie
                 "vertexCount must be a positive unsigned integer");
         }
         work.vertex_count = parsed;
+    }
+    if (const JsonValue* count = member(*work_object, "elementCount"))
+    {
+        std::uint32_t parsed = 0U;
+        if (!parse_uint32(*count, parsed) || parsed == 0U)
+        {
+            return schema_error(diagnostics, path, context,
+                "elementCount must be a positive unsigned integer");
+        }
+        work.element_count = parsed;
     }
     return true;
 }

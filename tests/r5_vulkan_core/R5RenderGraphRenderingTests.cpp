@@ -217,6 +217,33 @@ void vulkan_resolution_uses_current_extent_and_present_format()
         "external attachment did not adopt the current swapchain format");
 }
 
+void depth_only_rain_pass_uses_fixed_extent()
+{
+    R5RenderGraphRenderingPlan plan;
+    R5RenderGraphGraphicsNodePlan rain;
+    rain.node_id = "rain_occlusion";
+    rain.extent = {512, 512};
+    rain.depth_attachment = R5RenderGraphDepthAttachmentPlan{
+        "rain_occlusion.depth", R5RenderGraphImageFormat::D32Float,
+        VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE,
+        VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL};
+    plan.nodes.push_back(rain);
+
+    R5RenderGraphVulkanRenderingPlan resolved;
+    std::string diagnostics;
+    require(resolve_r5_render_graph_vulkan_rendering_plan(plan,
+                {1920, 1080}, VK_FORMAT_B8G8R8A8_SRGB,
+                resolved, diagnostics),
+        diagnostics);
+    require(resolved.nodes.size() == 1 &&
+            resolved.nodes[0].render_area.extent.width == 512 &&
+            resolved.nodes[0].render_area.extent.height == 512 &&
+            resolved.nodes[0].color_attachment_formats.empty() &&
+            resolved.nodes[0].depth_attachment &&
+            resolved.nodes[0].depth_attachment->format == VK_FORMAT_D32_SFLOAT,
+        "the rain depth-only pass did not retain its fixed extent and depth format");
+}
+
 void ui_work_nodes_lower_without_generic_shader_pipelines()
 {
     R5RenderGraphDescription description;
@@ -359,6 +386,7 @@ int main()
     graphics_nodes_lower_complete_dynamic_rendering_contracts();
     clockwise_front_faces_lower_to_vulkan_state();
     vulkan_resolution_uses_current_extent_and_present_format();
+    depth_only_rain_pass_uses_fixed_extent();
     ui_work_nodes_lower_without_generic_shader_pipelines();
     invalid_ui_work_contract_preserves_previous_plan();
     procedural_work_lowers_json_vertex_count();
