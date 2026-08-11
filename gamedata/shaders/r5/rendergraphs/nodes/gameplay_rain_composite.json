@@ -6,7 +6,7 @@
     "fragment": {"source": "r5/environment/rain_composite.hlsl", "entry": "ps_composite"}
   },
   "inputs": {
-    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sceneColor": {"source": "gameplay_tonemap.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "rainOverlay": {"source": "gameplay_rain_streaks.overlay", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
     ,"splashOverlay": {"source": "gameplay_rain_splashes.overlay", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },

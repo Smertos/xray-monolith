@@ -320,7 +320,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 15U,
+        !expect(compiled.nodes.size() == 16U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -372,8 +372,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         }
         stage_count += artifacts.back().stages.size();
     }
-    if (!expect(stage_count == 24U,
-                "the JSON matrix must compile four compute and ten graphics programs"))
+    if (!expect(stage_count == 26U,
+                "the JSON matrix must compile four compute and eleven graphics programs"))
     {
         return false;
     }
@@ -392,11 +392,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* lighting = artifact_for(artifacts, "gameplay_lighting");
     const auto* sky = artifact_for(artifacts, "gameplay_sky");
     const auto* clouds = artifact_for(artifacts, "gameplay_clouds");
+    const auto* tonemap = artifact_for(artifacts, "gameplay_tonemap");
     const auto* rain = artifact_for(artifacts, "gameplay_rain_streaks");
     const auto* rain_composite = artifact_for(artifacts, "gameplay_rain_composite");
     const auto* fullscreen = artifact_for(artifacts, "gameplay_fullscreen");
-    if (!expect(rigid && skinned && cull && lighting && sky && clouds && rain &&
-                    rain_composite && fullscreen,
+    if (!expect(rigid && skinned && cull && lighting && sky && clouds &&
+                    tonemap && rain && rain_composite && fullscreen,
                 "every representative artifact must be retained"))
     {
         return false;
@@ -434,6 +435,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* lighting_fragment = stage_for(*lighting, R5ShaderStage::Fragment);
     const auto* sky_fragment = stage_for(*sky, R5ShaderStage::Fragment);
     const auto* clouds_fragment = stage_for(*clouds, R5ShaderStage::Fragment);
+    const auto* tonemap_fragment = stage_for(*tonemap, R5ShaderStage::Fragment);
     const auto* fullscreen_fragment = stage_for(*fullscreen, R5ShaderStage::Fragment);
     R5RenderGraphResourcePlan resources;
     if (!expect(build_r5_render_graph_resource_plan(
@@ -479,7 +481,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         "gameplay_rigid", &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rain_compute = std::ranges::find(rendering.compute_nodes,
         "gameplay_rain_simulate", &R5RenderGraphComputeNodePlan::node_id);
-    return expect(resources.images.size() == 21U &&
+    return expect(resources.images.size() == 22U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -510,7 +512,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(rendering.compute_nodes.size() == 4U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
-                      rendering.nodes.size() == 11U &&
+                      rendering.nodes.size() == 12U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
@@ -529,7 +531,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
                       rain_node->blend_enable,
                   "rain must lower to one blended indirect draw") &&
-           expect(synchronization.nodes.size() == 15U,
+           expect(synchronization.nodes.size() == 16U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
                   "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
@@ -555,11 +557,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       descriptor_matches(*clouds_fragment, "cloud1", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "materialSamplers", 1U, 16U),
                   "cloud rendering must retain frame, depth, sky, weather textures, and samplers") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 3U &&
-                      descriptor_matches(*fullscreen_fragment, "frameData", 0U, 1U) &&
+           expect(tonemap_fragment && tonemap_fragment->descriptors.size() == 2U &&
+                      descriptor_matches(*tonemap_fragment, "frameData", 0U, 1U) &&
+                      descriptor_matches(*tonemap_fragment, "sceneColor", 2U, 1U),
+                  "tone mapping must own display settings and the HDR scene input") &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 2U &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),
-                  "fullscreen output must expose frame display settings, scene color, and UI") &&
+                  "fullscreen output must only composite scene color and UI") &&
            expect(layout.shared_sets.size() == 2U &&
                       layout.shared_sets[0].descriptor_set == 0U &&
                       layout.shared_sets[1].descriptor_set == 1U,
@@ -732,20 +737,25 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
             return pending->description.nodes[compiled_node.description_index].id ==
                 "gameplay_rain_streaks";
         });
+    const bool has_tonemap = pending && std::ranges::any_of(
+        pending->compiled.nodes, [pending](const auto& compiled_node) {
+            return pending->description.nodes[compiled_node.description_index].id ==
+                "gameplay_tonemap";
+        });
     const bool has_rain_image = pending && pending->resource_plan &&
         std::ranges::any_of(pending->resource_plan->images, [](const auto& image) {
             return image.source == "builtin.environment.rain" &&
                 image.format == R5RenderGraphImageFormat::ExternalSampled;
         });
-    return expect(pending && pending->compiled.nodes.size() == 14U &&
+    return expect(pending && pending->compiled.nodes.size() == 15U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
-                      has_sky && has_sky0 && has_sky1 && has_rain &&
+                      has_sky && has_sky0 && has_sky1 && has_tonemap && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
                       pending->rendering_plan->compute_nodes.size() == 4U &&
-                      pending->rendering_plan->nodes.size() == 10U,
+                      pending->rendering_plan->nodes.size() == 11U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace
