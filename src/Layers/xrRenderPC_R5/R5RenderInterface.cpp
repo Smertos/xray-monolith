@@ -28,6 +28,7 @@
 #include "../../xrEngine/xrLevel.h"
 #include "../xrRender/blenders/Blender_CLSID.h"
 #include "../xrRender/DetailManager.h"
+#include "../xrRender/DetailModel.h"
 #include "../xrRender/du_cone.h"
 #include "../xrRender/du_sphere.h"
 #include "../xrRender/xrRender_console.h"
@@ -2536,6 +2537,8 @@ struct R5RenderInterface::Impl
     GeometrySlice light_sphere_slice;
     MeshHandle light_cone_mesh;
     GeometrySlice light_cone_slice;
+    MeshHandle rain_splash_mesh;
+    std::uint32_t rain_splash_index_count = 0;
     std::vector<std::pair<shared_str, shared_str>> level_materials;
     std::vector<R5RenderVisual*> level_visuals;
     std::vector<R5RenderVisual*> level_roots;
@@ -2923,6 +2926,76 @@ void R5RenderInterface::unload_detail_resources() noexcept
             m_impl->details->Unload();
         m_impl->details.reset();
     }
+}
+
+bool R5RenderInterface::load_rain_splash_resource() noexcept
+{
+    unload_rain_splash_resource();
+    IReader* reader = FS.r_open("$game_meshes$", "dm\\rain.dm");
+    if (!reader)
+    {
+        Msg("! R5 rain splashes: dm\\rain.dm is unavailable");
+        return false;
+    }
+
+    CDetail model;
+    model.vertices = nullptr;
+    model.indices = nullptr;
+    model.number_vertices = 0;
+    model.number_indices = 0;
+    try
+    {
+        model.Load(reader);
+        FS.r_close(reader);
+        reader = nullptr;
+        if (model.number_vertices == 0 || model.number_indices == 0)
+        {
+            model.Unload();
+            return false;
+        }
+
+        std::vector<VertexPositionTexcoord> vertices(model.number_vertices);
+        for (u32 index = 0; index != model.number_vertices; ++index)
+        {
+            const IRender_DetailModel::fvfVertexIn& source = model.vertices[index];
+            vertices[index] = {{source.P.x, source.P.y, source.P.z},
+                {source.u, source.v}};
+        }
+        std::vector<std::uint32_t> indices(
+            model.indices, model.indices + model.number_indices);
+        model.Unload();
+
+        m_impl->rain_splash_mesh = create_static_mesh(
+            xray::render::r5::make_static_mesh_data(vertices.data(), vertices.size(),
+                indices.data(), indices.size()));
+        if (!valid_handle_value(m_impl->rain_splash_mesh))
+            return false;
+        m_impl->rain_splash_index_count =
+            static_cast<std::uint32_t>(indices.size());
+        Msg("* R5 rain splashes: dm\\rain.dm vertices=%zu indices=%zu mesh_slot=%u",
+            vertices.size(), indices.size(), m_impl->rain_splash_mesh.slot);
+        FlushLog();
+        return true;
+    }
+    catch (...)
+    {
+        if (reader)
+            FS.r_close(reader);
+        model.Unload();
+        unload_rain_splash_resource();
+        return false;
+    }
+}
+
+void R5RenderInterface::unload_rain_splash_resource() noexcept
+{
+    m_impl->rain_splash_index_count = 0;
+    if (!valid_handle_value(m_impl->rain_splash_mesh))
+        return;
+    MeshHandle mesh = m_impl->rain_splash_mesh;
+    const bool destroyed = destroy_static_mesh(mesh);
+    R_ASSERT2(destroyed, "R5 rain splash mesh destruction failed");
+    m_impl->rain_splash_mesh = {};
 }
 
 bool R5RenderInterface::collect_detail_submissions(std::size_t maximum_count) noexcept
@@ -3717,6 +3790,13 @@ void R5RenderInterface::level_Load(IReader* level)
             }
             lights->close();
         }
+        if (!load_rain_splash_resource())
+        {
+            Msg("! R5 level load: rain splash resource upload failed");
+            FlushLog();
+            level_Unload();
+            return;
+        }
         if (!load_detail_resources())
         {
             Msg("! R5 level load: detail resource upload failed");
@@ -3740,6 +3820,7 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    unload_rain_splash_resource();
     unload_detail_resources();
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
@@ -6244,6 +6325,12 @@ void R5RenderInterface::Render()
             static_cast<std::uint32_t>(m_impl->level_generation);
         gameplay_scene.frame.rain_simulation[1] =
             static_cast<std::uint32_t>(gameplay_scene.draws.size());
+        gameplay_scene.frame.rain_simulation[2] =
+            valid_handle_value(m_impl->rain_splash_mesh) ?
+                m_impl->rain_splash_mesh.slot :
+                xray::render::r5::R5GameplayInvalidIndex;
+        gameplay_scene.frame.rain_simulation[3] =
+            m_impl->rain_splash_index_count;
         gameplay_scene.frame.display_parameters = {
             ps_r2_tonemap_middlegray,
             ps_r2_tonemap_low_lum,

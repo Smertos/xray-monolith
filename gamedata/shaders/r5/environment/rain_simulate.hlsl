@@ -121,7 +121,7 @@ void r5_request_splash(R5FrameData frame, R5RainDropRecord drop,
     splash.age = 0.0;
     splash.rotation = r5_rain_random(seed) * 6.28318530718;
     splash.lifetime = 0.3;
-    splash.scale = 0.25 + r5_rain_random(seed) * 0.45;
+    splash.scale = 1.0;
     splash.state = frame.rainSimulation.x;
     splashes[slot] = splash;
 }
@@ -142,13 +142,14 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
     if (index == 0u)
     {
         R5IndirectDraw splashCommand;
-        splashCommand.vertexCount = 6u;
+        splashCommand.vertexCount = frame.rainSimulation.w;
         splashCommand.instanceCount =
-            rainActive ? R5_RAIN_SPLASH_COUNT : 0u;
+            rainActive && frame.rainSimulation.z != XRAY_R5_INVALID_INDEX &&
+                frame.rainSimulation.w != 0u ? R5_RAIN_SPLASH_COUNT : 0u;
         splashCommand.firstVertex = 0u;
         splashCommand.firstInstance = 0u;
         splashCommands[0] = splashCommand;
-        splashCount[0] = rainActive ? 1u : 0u;
+        splashCount[0] = splashCommand.instanceCount != 0u ? 1u : 0u;
     }
 
     float deltaTime = min(max(frame.timeAndFrame.y, 0.0), 0.05);

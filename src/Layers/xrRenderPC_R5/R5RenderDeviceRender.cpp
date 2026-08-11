@@ -518,12 +518,6 @@ struct R5RenderDeviceRender::Impl
             std::string(root_path).c_str(),
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0);
-        static bool rain_quad_fallback_reported = false;
-        if (gameplay_graph_active && !rain_quad_fallback_reported)
-        {
-            Msg("* R5 rain splashes: dm\\rain.dm is unavailable to the graph; using the quad fallback");
-            rain_quad_fallback_reported = true;
-        }
         return true;
     }
 

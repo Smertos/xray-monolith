@@ -110,6 +110,38 @@ bool rain_streak_source_matches_base_r4_shading()
             "base R4 rain must not randomize width or opacity");
 }
 
+bool rain_splash_source_uses_the_r4_detail_mesh()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphSourceDocument splashes;
+    R5RenderGraphSourceDocument simulation;
+    if (!expect(load_document(root, "r5/environment/rain_splashes.hlsl",
+                    splashes) &&
+                    load_document(root, "r5/environment/rain_simulate.hlsl",
+                        simulation),
+            "the rain splash and simulation sources must be readable"))
+    {
+        return false;
+    }
+    return expect(splashes.contents.find("r5_physical_uint(") !=
+                      std::string::npos &&
+                  splashes.contents.find("r5_pull_physical_position") !=
+                      std::string::npos &&
+                  splashes.contents.find("r5_pull_physical_uv0") !=
+                      std::string::npos,
+               "rain splashes must pull the uploaded detail-model geometry") &&
+        expect(splashes.contents.find("smoothstep(0.92") ==
+                      std::string::npos &&
+                  splashes.contents.find("corners[6]") == std::string::npos,
+            "rain splashes must not retain the procedural radial quad") &&
+        expect(simulation.contents.find(
+                   "splashCommand.vertexCount = frame.rainSimulation.w") !=
+                      std::string::npos &&
+                  simulation.contents.find("splash.scale = 1.0") !=
+                      std::string::npos,
+            "rain splash draws must use the asset index count and R4 unit scale");
+}
+
 bool rain_visibility_compaction_has_a_separate_reset_dispatch()
 {
     std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
@@ -502,6 +534,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* clouds_fragment = stage_for(*clouds, R5ShaderStage::Fragment);
     const auto* tonemap_fragment = stage_for(*tonemap, R5ShaderStage::Fragment);
     const auto* rain_fragment = stage_for(*rain, R5ShaderStage::Fragment);
+    const auto* rain_splash_vertex =
+        stage_for(*rain_splashes, R5ShaderStage::Vertex);
     const auto* rain_splash_fragment =
         stage_for(*rain_splashes, R5ShaderStage::Fragment);
     const auto* fullscreen_fragment = stage_for(*fullscreen, R5ShaderStage::Fragment);
@@ -695,6 +729,10 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "tone mapping must own display settings and the HDR scene input") &&
            expect(rain_fragment && rain_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_fragment, "sceneDepth", 2U, 1U) &&
+                      rain_splash_vertex &&
+                      rain_splash_vertex->descriptors.size() == 3U &&
+                      descriptor_matches(*rain_splash_vertex,
+                          "geometries", 0U, 1U) &&
                       rain_splash_fragment &&
                       rain_splash_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_splash_fragment, "sceneDepth", 2U, 1U),
@@ -903,6 +941,7 @@ int main()
     const bool passed = rain_particle_abi_is_stable() &&
                         rain_simulation_source_retains_r4_behavior_contracts() &&
                         rain_streak_source_matches_base_r4_shading() &&
+                        rain_splash_source_uses_the_r4_detail_mesh() &&
                         rain_visibility_compaction_has_a_separate_reset_dispatch() &&
                         rain_cull_source_filters_unsupported_blockers() &&
                         compiles_json_driven_gameplay_abi_matrix() &&

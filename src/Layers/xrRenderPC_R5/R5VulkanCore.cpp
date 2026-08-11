@@ -8366,6 +8366,25 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         }
         geometry_generations[draw.geometry_index] = mesh.generation;
     }
+    const std::uint32_t rain_splash_geometry =
+        gameplay_scene_.frame.rain_simulation[2];
+    if (rain_splash_geometry != R5GameplayInvalidIndex)
+    {
+        if (rain_splash_geometry >= meshes_.size() ||
+            !meshes_[rain_splash_geometry].occupied)
+        {
+            diagnostics = "Rain splash geometry references an unavailable mesh slot";
+            return false;
+        }
+        const MeshResource& mesh = meshes_[rain_splash_geometry];
+        if (gameplay_scene_.frame.rain_simulation[3] == 0 ||
+            gameplay_scene_.frame.rain_simulation[3] > mesh.index_count)
+        {
+            diagnostics = "Rain splash geometry has an invalid index count";
+            return false;
+        }
+        geometry_generations[rain_splash_geometry] = mesh.generation;
+    }
 
     std::vector<std::uint32_t> material_generations;
     if (gameplay_static_cache_.valid)

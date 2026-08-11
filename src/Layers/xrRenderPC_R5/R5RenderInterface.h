@@ -155,6 +155,8 @@ private:
         LPCSTR shader, LPCSTR texture) noexcept;
     bool load_detail_resources() noexcept;
     void unload_detail_resources() noexcept;
+    bool load_rain_splash_resource() noexcept;
+    void unload_rain_splash_resource() noexcept;
     bool collect_detail_submissions(std::size_t maximum_count) noexcept;
     R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
     R5RenderVisual* create_hierarchy_visual(u32 type,

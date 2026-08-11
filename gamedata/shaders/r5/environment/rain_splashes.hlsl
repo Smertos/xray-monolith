@@ -1,7 +1,9 @@
 #include "common/abi_types.hlsl"
+#include "common/vertex_pulling.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_splashes StructuredBuffer<R5RainSplashRecord> splashes;
+XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 XRAY_R5_BINDING_rainTexture Texture2D<float4> rainTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
@@ -15,34 +17,39 @@ struct R5SplashVertex
 R5SplashVertex vs_splash(uint vertex : SV_VertexID,
     uint splashIndex : SV_InstanceID)
 {
-    static const float2 corners[6] = {
-        float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0),
-        float2(-1.0, 1.0), float2(1.0, -1.0), float2(1.0, 1.0)};
     R5FrameData frame = frameData[0];
     R5RainSplashRecord splash = splashes[splashIndex];
-    float2 corner = corners[vertex % 6u];
-    bool active = splash.state == frame.rainSimulation.x;
+    bool active = splash.state == frame.rainSimulation.x &&
+        frame.rainSimulation.z != XRAY_R5_INVALID_INDEX &&
+        vertex < frame.rainSimulation.w;
     float life = active ?
         saturate(splash.age / max(splash.lifetime, 0.0001)) : 1.0;
+    float3 local = 0.0;
+    float2 uv = 0.0;
+    if (active)
+    {
+        R5GeometryRecord geometry = geometries[frame.rainSimulation.z];
+        uint meshVertex = r5_physical_uint(geometry.indexAddress +
+            uint64_t(vertex) * 4u);
+        local = r5_pull_physical_position(geometry, meshVertex) *
+            splash.scale * (1.0 - life);
+        uv = r5_pull_physical_uv0(geometry, meshVertex);
+    }
     float sineValue;
     float cosineValue;
     sincos(splash.rotation, sineValue, cosineValue);
-    float2 rotated = float2(corner.x * cosineValue - corner.y * sineValue,
-        corner.x * sineValue + corner.y * cosineValue);
-    float3 toCamera = normalize(frame.cameraPosition.xyz - splash.position);
-    float3 right = cross(float3(0.0, 1.0, 0.0), toCamera);
-    right = dot(right, right) > 0.0001 ? normalize(right) :
-        float3(1.0, 0.0, 0.0);
-    float3 up = normalize(cross(toCamera, right));
-    float3 world = splash.position +
-        (right * rotated.x + up * rotated.y) *
-        splash.scale * (1.0 - life);
+    float3 rotated = float3(
+        local.x * cosineValue - local.z * sineValue,
+        local.y,
+        local.x * sineValue + local.z * cosineValue);
+    float3 world = splash.position + rotated;
     R5SplashVertex output;
     output.position = active ?
         mul(frame.viewProjection, float4(world, 1.0)) :
         float4(2.0, 2.0, 2.0, 1.0);
-    output.uv = corner * 0.5 + 0.5;
-    output.alpha = (1.0 - life) * saturate(frame.rainColorAndDensity.a);
+    output.uv = uv;
+    output.alpha = (1.0 - life) *
+        (saturate(frame.rainColorAndDensity.a) * 0.5 + 0.5);
     return output;
 }
 
@@ -53,12 +60,8 @@ struct R5SplashOutput
 
 R5SplashOutput ps_splash(R5SplashVertex input)
 {
-    float2 radial = input.uv * 2.0 - 1.0;
-    float radius = length(radial);
-    float ring = smoothstep(0.92, 0.68, radius) *
-        smoothstep(0.35, 0.62, radius);
     float4 texel = rainTexture.Sample(materialSamplers[0], input.uv);
-    float alpha = ring * texel.a * input.alpha;
+    float alpha = texel.a * input.alpha;
     if (alpha <= 0.001)
         discard;
     R5SplashOutput output;
