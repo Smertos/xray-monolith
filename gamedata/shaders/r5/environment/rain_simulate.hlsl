@@ -43,13 +43,16 @@ void r5_spawn_drop(uint index, R5FrameData frame,
         r5_rain_hash(index ^ (frame.rainSimulation.x * 0x9e3779b9u));
     float3 rainDirection = normalize(frame.rainDirectionAndBias.xyz);
     float3 forward = r5_rain_camera_forward(frame);
-    float radius = sqrt(r5_rain_random(seed)) * 15.0;
-    float angle = r5_rain_random(seed) * 6.28318530718;
+    // R4 uses a 15 m source width, then samples each horizontal axis from
+    // half that width. Keep the same footprint so the fixed drop budget does
+    // not become roughly three times sparser in R5.
+    float2 sourceRandom = float2(r5_rain_random(seed),
+        r5_rain_random(seed)) * 2.0 - 1.0;
     float2 sourceOffset = float2(rainDirection.x, rainDirection.z) *
         (20.0 / min(rainDirection.y, -0.001));
     float3 position = frame.cameraPosition.xyz + forward * 5.0 +
-        float3(sourceOffset.x + cos(angle) * radius, 20.0,
-            sourceOffset.y + sin(angle) * radius);
+        float3(sourceOffset.x + sourceRandom.x * 7.5, 20.0,
+            sourceOffset.y + sourceRandom.y * 7.5);
     float deviation = radians(15.0) *
         (1.5 - saturate(frame.weatherWind.z));
     float azimuth = r5_rain_random(seed) * 6.28318530718;
@@ -169,7 +172,7 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
     bool validDrop = drop.epoch == frame.rainSimulation.x &&
         drop.positionAndLifetime.w > 0.0 &&
         drop.positionAndLifetime.w <= 1.0 &&
-        drop.previousAndSpeed.w >= 40.0 &&
+        drop.previousAndSpeed.w >= 20.0 &&
         drop.previousAndSpeed.w <= 80.0 &&
         all(abs(drop.positionAndLifetime.xyz - frame.cameraPosition.xyz) < 128.0);
     if (!validDrop)

@@ -30,15 +30,17 @@ R5RainVertex vs_rain(uint vertex : SV_VertexID,
     float motionLength = length(motion);
     float3 direction = motionLength > 0.0001 ? motion / motionLength :
         normalize(drop.directionAndState.xyz);
-    float lengthScale = lerp(0.85, 1.0, drop.variation.x);
-    tailPosition = headPosition - direction *
-        min(motionLength * lengthScale, 5.0);
+    // R4 gives every streak a 5 m base length and scales it by the visual
+    // rain factor (density / 2 + 1 / 2). Do not derive streak length from one
+    // frame of simulation motion: that makes rain almost invisible at normal
+    // frame rates.
+    float density = saturate(frame.rainColorAndDensity.a);
+    tailPosition = headPosition - direction * (5.0 * (density * 0.5 + 0.5));
     float3 center = lerp(tailPosition, headPosition, 0.5);
     float3 viewDirection = normalize(frame.cameraPosition.xyz - center);
     float3 side = cross(direction, viewDirection);
     side = dot(side, side) > 0.0001 ? normalize(side) :
         float3(1.0, 0.0, 0.0);
-    float density = saturate(frame.rainColorAndDensity.a);
     float width = 0.30 * lerp(0.75, 1.0, drop.variation.y);
     float3 world = (head ? headPosition : tailPosition) +
         side * (positiveSide ? width : -width);

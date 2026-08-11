@@ -1,0 +1,895 @@
+# R4 to R5 Shader Porting Roadmap
+
+This document is the authoritative progress ledger for the renderer's current
+major goal: port, rewrite, or deliberately prune the complete R4 DirectX 11
+shader corpus while preserving visible behavior in the R5 Vulkan renderer.
+
+The roadmap is functionality-first. A different implementation is expected when
+Vulkan benefits from it. Vertex pulling, bindless resources, indirect drawing,
+and render-graph layout are supporting choices. They do not prove that an R4
+feature is present.
+
+## Snapshot and accounting contract
+
+Snapshot date: 2026-08-09.
+
+- The exhaustive denominator is the 449 files under
+  `_build/runtime/unpacked-anomaly-shaders/shaders/r3/`: 247 pixel shaders,
+  101 vertex shaders, 62 recipe scripts, 30 headers, 4 geometry shaders,
+  2 domain shaders, 2 compute shaders, and 1 hull shader.
+- The 325 identities in
+  `_build/xra137/reachable/r4-cache-manifest.json` are a runtime-cache
+  cross-check. They strengthen evidence that a family mattered in observed R4
+  runs, but they are not a complete denominator. Of these identities, 237
+  resolve to a file in this corpus and 88 are cache-only identities.
+- The existing
+  [corpus census](r5-r4-gameplay-shader-corpus.md) and
+  [row-level ledger](r5-r4-gameplay-shader-ledger.csv) remain the detailed
+  source, include, recipe, setting, and target-family evidence. Their layered
+  source denominator is 459, so this roadmap does not copy that number.
+- R5 currently has 15 HLSL files under `gamedata/shaders/r5/`. The active
+  gameplay graph names eight shader source files plus the graph-owned UI draw
+  stream. Source count is not completion count.
+- This is a conservative source audit. No new build, game smoke, or paired R4/R5
+  capture was run for this documentation update. Therefore no family is marked
+  `Functionally ported` or `Parity proven` in this snapshot.
+
+Every R4 file appears exactly once in the exhaustive inventory. A family status
+applies to all listed files unless a narrower row explicitly overrides it.
+
+## Terms and status rules
+
+These terms are also consistent with the local
+`.scratch/UBIQUITOUS_LANGUAGE.md` glossary.
+
+- **R4 behavior**: the visible result and game-facing controls produced by the
+  DirectX 11 renderer. R4 is the behavioral oracle.
+- **R5 replacement**: the Vulkan shader, pipeline, or deliberate removal that
+  owns the same behavior. It does not need a one-to-one file shape.
+- **Active**: the replacement is selected by the runtime graph or another live
+  render path. Merely compiling or appearing in a shader census is not active.
+- **Parity evidence**: a repeatable comparison that shows the same feature in R4
+  and R5 under named scene, weather, time, and renderer settings.
+
+Status meanings:
+
+| Status | Meaning |
+|---|---|
+| `Parity proven` | Active R5 behavior matches R4 in repeatable, documented comparisons for the family's important variants. |
+| `Functionally ported` | The complete visible feature is active and validated, but exhaustive R4 comparison is still incomplete. |
+| `Partial` | A visible subset is active; important R4 behavior is missing or unproven. |
+| `Infrastructure only` | Types, uploads, shader source, compilation, or a graph node exist, but the feature is not active end to end. |
+| `Pending` | No live R5 replacement was found. |
+| `Prune candidate` | The source may be a wrapper, fallback, editor/test path, or obsolete DX11 split. Consumer proof is required before deletion. |
+| `Not applicable` | Evidence proves that the R4 behavior must not exist in R5. Use sparingly and record the reason. |
+
+Evidence progresses in this order:
+
+1. R4 source or recipe is inventoried.
+2. An R4 cache identity or C++ pass selection shows observed use.
+3. R5 source and resource contracts exist.
+4. The R5 runtime activates the replacement and submits work.
+5. A runtime capture proves the visible feature.
+6. A controlled R4/R5 comparison proves parity.
+
+Steps 1-3 are not functional completion.
+
+## Current map
+
+| Functional family | R4 files | Cache identities | Roadmap status |
+|---|---:|---:|---|
+| World geometry: opaque and alpha-tested materials | 77 | 36 | Partial |
+| World geometry: terrain and detail blending | 4 | 4 | Partial |
+| Models: rigid, skinned, and forward model materials | 32 | 44 | Partial |
+| Vegetation: trees and grass/detail objects | 15 | 19 | Partial |
+| Distance rendering: LOD and impostors | 2 | 2 | Partial |
+| Lighting: base, emissive, and indirect | 9 | 3 | Partial |
+| Lighting: local point and spot lights | 20 | 8 | Partial |
+| Lighting: direct sun | 18 | 6 | Partial |
+| Lighting: volumetric light and sun shafts | 37 | 17 | Pending |
+| Lighting: ambient occlusion | 11 | 2 | Pending |
+| Weather interaction: wet surfaces | 10 | 3 | Pending |
+| Shadows: sun/local casters and filtering support | 13 | 18 | Pending |
+| Environment: sky and clouds | 6 | 6 | Partial |
+| Environment: rain streaks | 2 | 5 | Partial |
+| Environment: water | 18 | 14 | Pending |
+| Effects: particles and tracers | 15 | 11 | Pending |
+| Effects: wallmarks and decals | 7 | 4 | Pending |
+| Effects: distortion, emissive, flares, and portals | 15 | 16 | Pending |
+| Effects: volumetric fluid simulation | 38 | 0 | Pending |
+| HUD/UI: base UI, fonts, indicators, and video | 9 | 5 | Partial |
+| HUD/UI: scopes, PDA, masks, and night vision | 13 | 37 | Pending |
+| Post: combine, exposure, tone mapping, and color | 16 | 10 | Partial |
+| Post: bloom | 7 | 12 | Pending |
+| Post: anti-aliasing and edge marking | 8 | 9 | Pending |
+| Post: depth of field, blur, motion, and other filters | 5 | 13 | Pending |
+| Support: shared shader library | 11 | 0 | Infrastructure only |
+| Support: generic copies, wrappers, and stubs | 29 | 20 | Prune candidate |
+| Prune review: editor and test-only sources | 2 | 1 | Prune candidate |
+| **Total** | **449** | **325** | |
+
+## Functional roadmap
+
+### 1. World geometry and materials
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Opaque, alpha-tested, bump, steep/parallax, lightmapped, detail, and A2C deferred materials (`deffer_base*`, tessellation support) | Active `gameplay_rigid` uses `r5/geometry/rigid_surface.hlsl:vs_rigid/ps_surface`. It samples base color, applies alpha reference, writes albedo/normal-gloss/material G-buffer targets, and carries hemi/emissive values. | `Partial` | Generic R4 bump/detail/lightmap/parallax branches, A2C/MSAA behavior, material response variants, and tessellation are not reproduced. Most non-LOD surfaces use the geometric normal. | Match a representative opaque wall, alpha-tested fence, bump surface, detail surface, and lightmapped surface before expanding the material matrix. |
+| Terrain and detail-layer blending (`deffer_impl*`) | The active rigid shader blends four terrain color/normal layers from a mask. | `Partial` | The visible four-layer path exists, but R4 terrain quality variants, distance transitions, material/gloss response, and paired scene parity are unproven. | Validate one terrain tile from near to far in matched daylight and rain conditions. |
+
+### 2. Models, vegetation, and distance rendering
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Rigid and skinned models, model light planes, environment/self-light, and model distortion | Rigid model draws can use active `vs_rigid`. `vs_skinned` and `gameplay_skinned.json` exist, but the skinned node is not included by `gameplay.json`. | `Partial` overall; skinning is `Infrastructure only` | Rigid textured geometry is visible. Animated model activation, HUD-model depth behavior, forward model materials, light planes, self-light variants, and distortion are missing or unproven. | Activate one skinned actor/weapon path and prove animation, texture, alpha, depth, and lighting together. |
+| Trees, static trees, and grass/detail objects | Active `vs_rigid` has tree/detail family branches with wind displacement and family-specific normals/hemi. | `Partial` | The broad motion exists, but branch/trunk splits, alpha-tested foliage coverage, detail fade, lighting, shadows, and R4 wind response are not proven. | Compare a tree line and grass patch at calm/high wind, near/far distance, and sun shadow. |
+| LOD and impostor blending | Active `vs_rigid/ps_surface` has an LOD family path with dual UV sampling, blend, alpha fade, packed normal, and hemi scaling. | `Partial` | The core blend is present. Selection thresholds, cross-fade stability, normal orientation, lighting, and impostor parity remain unproven. | Capture a repeatable camera walk through one object LOD transition without popping or lighting discontinuity. |
+
+### 3. Lighting and shadows
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Base, emissive, hemisphere, ambient, and indirect lighting | Active `r5/lighting/deferred_light.hlsl` applies ambient, hemisphere, sun diffuse, local diffuse, and material emissive. | `Partial` | This is a simplified response. R4 BRDF/specular, material-class behavior, indirect/AO variants, and setting-dependent paths are absent or unproven. | Match a lit indoor/outdoor material set before adding more light types. |
+| Point and spot lights, shadowed/unshadowed/translucent variants | The same active fullscreen deferred shader loops over up to 64 point/spot records and applies range/cone attenuation. | `Partial` | It has no per-light shadow sampling, light-volume/stencil behavior, translucent accumulation, specular response, or MSAA variants. | Match one point light and one flashlight cone, then add their shadows. |
+| Direct sun near/far/mask variants | The active deferred shader applies one unshadowed Lambert-style sun term. | `Partial` | Cascades, near/far split, sun mask, min/max optimization, material response, and translucent sun lighting are absent. | Make a stable shadowed sun the first complete direct-light slice. |
+| Volumetric local lights and volumetric sun/sun shafts | No active gameplay graph replacement. | `Pending` | R4's visible shafts and light volumes are absent. | Add one graph-owned sun-shaft path with occlusion, fog response, and combine behavior. |
+| SSAO/HBAO/HDAO/SSDO | No active AO node; the R5 G-buffer currently writes AO as 1.0. | `Pending` | Contact and crevice darkening and all quality modes are absent. | Choose one R4-default AO behavior, validate it, then decide which legacy variants to prune. |
+| Rain wetness: normal/gloss patch and apply passes | No active wet-surface node or material path. | `Pending` | Rain streaks do not make world materials wet. | Drive wet gloss/normal response from weather state on terrain and one prop. |
+| Sun/local shadow casters, alpha-tested/tree/model/terrain variants | No shadow-producing or shadow-sampling node is active in the gameplay graph. | `Pending` | All scene shadows are absent, including foliage and animated casters. | Implement the minimum sun cascade slice for rigid, alpha-tested, vegetation, and skinned casters. |
+
+### 4. Sky, clouds, rain, and water
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Sky blend and rotation | Active `r5/environment/sky.hlsl` reconstructs view direction, blends two sky cubes, rotates them, and applies environment color. | `Partial` | It replaces the R4 sky mesh with a fullscreen result. Exact horizon/fog/depth behavior, exposure interaction, and time/weather parity are unproven. | Compare clear noon, sunset, and overcast transitions with fixed camera/exposure. |
+| Moving cloud layers | Active `r5/environment/clouds.hlsl` blends two animated layers over sky pixels. | `Partial` | It approximates the R4 flattened hemisphere analytically. Exact UV motion, color/alpha, fog, horizon shape, and weather transitions remain unproven. | Match one clear-to-overcast transition and horizon silhouette. |
+| Rain streaks, shelter occlusion, and splashes | The active gameplay graph uses `rain_splash_update.hlsl`, `rain_simulate.hlsl`, `rain_streaks.hlsl`, and `rain_splashes.hlsl`. It keeps 2,500 drops and 1,000 splashes in persistent GPU buffers. A 512x512 rain-view depth map includes static rigid, alpha-tested, tree, terrain, and LOD blockers. | `Partial` | Native `quicksave_4` smoke reached gameplay past frame 420 with Vulkan validation. The rain cull, occlusion, and simulation nodes took about 0.012 ms, 0.19 ms, and 0.011 ms. Matched R4 visual evidence for shelter edges, density, scale, wind, and splash appearance is still required. Surface wetness is separate and pending. | Compare R4 and R5 under a tree, beneath a roof, at a doorway, and in open rain with the same weather and camera. |
+| Water, ryaska, studen, underground, and water distortion | No active gameplay graph replacement. | `Pending` | Reflection/refraction, waves, fog/depth, foam/specular, plant/studen variants, and distortion are absent. | Port one ordinary outdoor water surface end to end before specialized variants. |
+
+### 5. Particles, decals, distortion, and fluid effects
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Particles, hard/soft/additive/blended variants, and bullet tracers | No active R5 replacement found. | `Pending` | Smoke, fire, sparks, muzzle effects, tracers, and their depth/distortion variants are absent. | Render one textured alpha particle batch with correct blend and depth, then add soft/hard/distortion variants. |
+| Wallmarks, blended/multiplied decals, and blood | No active R5 replacement found. | `Pending` | Bullet impacts, blood, and other projected marks are absent. | Prove one static wallmark and one skinned/dynamic-facing case. |
+| Distortion, self-light, flares, lightning, sun sprites, light planes, and portals | No active R5 replacement found beyond base emissive carried in the G-buffer. | `Pending` | Specialized blend, occlusion, depth, distortion-buffer, and animated behaviors are absent. | Establish a graph-owned transparent/effects phase with one emissive and one distortion tracer bullet. |
+| Volumetric fluid simulation and raymarch rendering | No active R5 replacement found. | `Pending` | The complete simulation, obstacle, ray-data, and fire/smoke rendering chain is absent. | First prove whether shipped gameplay uses this family; then port one complete fluid effect or record evidence for pruning. |
+
+### 6. HUD, UI, scopes, and video
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Base UI, fonts, crosshair/indicators, loading imagery, and texture sequences | The active graph owns a UI draw stream. `R5UIRender`, `R5UIShader`, and the bootstrap UI shaders render colored textured primitives and texture sequences. | `Partial` | Many R4 shader identities collapse to one generic UI pipeline. Specialized blend/alpha rules require validation; movie-backed substitution is explicitly not implemented and YUV shader support reports false. | Validate menu, loading screen, HUD, font, crosshair, scissor, alpha, and animated sequence in one checklist. |
+| World HUD, scopes/reticles, PDA overlay, gas mask droplets, night/heat vision | No specialized active R5 replacements found. Some geometry may appear through the generic world/UI paths. | `Pending` | Depth-separated weapon/HUD rendering and all overlay-specific optical behavior are absent or unproven. | Port the equipped weapon plus one scope/reticle before mask and vision effects. |
+
+### 7. Combine, exposure, AA, bloom, and post-processing
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Scene combine, exposure, tone map, and UI composite | Active `r5/post/fullscreen_copy.hlsl` scales scene color, applies a simple filmic curve, and composites premultiplied UI. | `Partial` | It uses a fixed low-luminance bound because adaptive luminance reduction is absent. R4 combine, fog/environment response, color correction/LUT, distortion, and tone-map variants are not complete. | Add measured adaptive exposure, then compare bright exterior to dark interior without changing settings. |
+| Bloom and luminance chain | No active graph nodes. | `Pending` | Bloom extraction, filtering, luminance chain, HDR variants, and lens flare bloom are absent. | Port a minimal bloom chain after exposure ownership is settled. |
+| SMAA/MSAA edge handling and other AA variants | No active AA node; legacy MSAA-specific shader splits have no R5 replacement. | `Pending` | Edge detection/blending and sample-aware paths are absent. Some DX11-specific splits may become prune candidates only after R5's AA policy is explicit. | Select the R5 AA behavior, prove temporal/spatial stability, then retire redundant R4 wrappers. |
+| DOF, bokeh, blur, motion blur, LUT, and remaining post effects | No active graph replacements beyond the final copy/tone curve. | `Pending` | Gameplay camera and color effects are absent. | Port effects by visible gameplay priority: DOF, LUT/color grading, then motion/other filters. |
+
+### 8. Shared support and pruning
+
+| R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
+|---|---|---|---|---|
+| Common constants, I/O types, sampling helpers, BRDF, skinning, water/cloud/wallmark configuration | R5 has its own ABI, surface, transform, and geometry access headers. | `Infrastructure only` | Shared code is intentionally reorganized. Keep only behavior still consumed by a retained feature; never score header count as parity. | Retire each R4 helper only when all consuming functional families have a terminal status. |
+| Generic copy/fullscreen vertices, stubs, simple/dumb/vert wrappers | R5 has graph-local fullscreen vertices/copy and bootstrap fallbacks. | `Prune candidate` | Some are DX11 permutation wrappers; others may encode fixed state or fallback behavior. They are not approved for deletion as a group. | Resolve runtime consumers and fixed state, then mark each subgroup replaced, retained, not applicable, or prunable. |
+| Editor and test-only sources | No gameplay replacement is expected. | `Prune candidate` | Their scope must be proven before removal because tools may still consume them. | Search editor/tool targets and record the consumer or `Not applicable` rationale. |
+
+## Functionality-first milestone order
+
+1. **Playable lit world:** representative opaque/alpha/terrain materials, sun,
+   one local light, and matching shadows.
+2. **Living world:** skinned actor/weapon, trees, grass/detail objects, and stable
+   LOD transitions.
+3. **Weather scene:** sky/cloud transition, rain occlusion and splashes,
+   wet surfaces, then ordinary water.
+4. **Combat effects:** particles, tracers, wallmarks, emissive, and distortion.
+5. **Complete player view:** HUD geometry, scope/reticle, PDA, masks, and vision
+   effects.
+6. **Image pipeline:** adaptive exposure, tone/color, bloom, AA, DOF, and
+   remaining post effects.
+7. **Prune pass:** remove only wrappers, variants, and support code whose
+   consumers and replacement behavior are proven.
+
+Each milestone should end with named R4 and R5 captures using the same scene,
+camera, time, weather, and renderer settings. A build or shader compilation
+alone cannot close a milestone.
+
+## Maintenance rules
+
+When shader-porting work changes the repository:
+
+1. Update the affected family row in this document in the same change.
+2. Record the exact R5 shader/node/runtime owner and whether it is active.
+3. Describe visible behavior first. Put Vulkan implementation differences after
+   the functional difference.
+4. Add validation handles: test name, log/capture path, scene, settings, and
+   result.
+5. Promote to `Functionally ported` only after the complete feature is active
+   and runtime-validated.
+6. Promote to `Parity proven` only after controlled R4/R5 comparisons cover
+   the important variants.
+7. Do not mark a source prunable because it is a wrapper or absent from one
+   cache. Prove its consumers are replaced, obsolete, or out of R5 scope.
+8. If one family contains mixed progress, split it into narrower rows while
+   keeping every R4 file accounted for exactly once in the exhaustive inventory.
+
+## Source evidence
+
+- `gamedata/shaders/r5/rendergraphs/gameplay.json` is the active gameplay
+  graph declaration. It includes `gameplay_rigid` but not the existing
+  `gameplay_skinned` node.
+- `src/Layers/xrRenderPC_R5/R5RenderDeviceRender.cpp:40` selects the bootstrap
+  and gameplay graph roots; its graph switch records whether gameplay became
+  active.
+- `gamedata/shaders/r5/geometry/rigid_surface.hlsl:47` contains rigid,
+  vegetation/detail, LOD, terrain, and skinned shader code.
+- `gamedata/shaders/r5/lighting/deferred_light.hlsl:29` is the current active
+  simplified lighting pass.
+- `gamedata/shaders/r5/environment/sky.hlsl:28`,
+  `clouds.hlsl:28`, and `rain_streaks.hlsl:29` contain the active
+  environment paths.
+- `gamedata/shaders/r5/post/fullscreen_copy.hlsl:25` contains the current
+  presentation/tone/UI composite path.
+- `src/Layers/xrRenderPC_R5/R5UIRender.cpp:173` submits the generic UI draw
+  path; `R5UIShader.cpp:465` owns textures and sequences.
+- `docs/rendering/r5-r4-gameplay-shader-ledger.csv` provides source-level
+  includes, recipes, settings, resources, outputs, and intended R5 families.
+- `_build/xra137/reachable/r4-cache-manifest.json` provides the 325-identity
+  runtime-cache cross-check.
+
+## Exhaustive 449-file R4 corpus inventory
+
+The status in each heading is the current default for every file in that group.
+The summary table above also shows how many of the 325 cache identities map to
+each functional family.
+
+
+<details>
+<summary>World geometry: opaque and alpha-tested materials — 77 files — Partial</summary>
+
+```text
+deffer_base_aref_bump-hq.ps
+deffer_base_aref_bump.ps
+deffer_base_aref_bump_d-hq.ps
+deffer_base_aref_bump_d.ps
+deffer_base_aref_bump_db-hq.ps
+deffer_base_aref_flat.ps
+deffer_base_aref_flat_d.ps
+deffer_base_aref_steep-hq.ps
+deffer_base_aref_steep_d-hq.ps
+deffer_base_aref_steep_db-hq.ps
+deffer_base_atoc_aref_bump-hq.ps
+deffer_base_atoc_aref_bump.ps
+deffer_base_atoc_aref_bump_d-hq.ps
+deffer_base_atoc_aref_bump_d.ps
+deffer_base_atoc_aref_bump_db-hq.ps
+deffer_base_atoc_aref_flat.ps
+deffer_base_atoc_aref_flat_d.ps
+deffer_base_atoc_aref_steep-hq.ps
+deffer_base_atoc_aref_steep_d-hq.ps
+deffer_base_atoc_aref_steep_db-hq.ps
+deffer_base_atoc_lmh_aref_bump-hq.ps
+deffer_base_atoc_lmh_aref_bump.ps
+deffer_base_atoc_lmh_aref_bump_d-hq.ps
+deffer_base_atoc_lmh_aref_bump_d.ps
+deffer_base_atoc_lmh_aref_bump_db-hq.ps
+deffer_base_atoc_lmh_aref_flat.ps
+deffer_base_atoc_lmh_aref_flat_d.ps
+deffer_base_atoc_lmh_aref_steep-hq.ps
+deffer_base_atoc_lmh_aref_steep_d-hq.ps
+deffer_base_atoc_lmh_aref_steep_db-hq.ps
+deffer_base_bump-hq.ps
+deffer_base_bump-hq.vs
+deffer_base_bump.ps
+deffer_base_bump.vs
+deffer_base_bump_d-hq.ps
+deffer_base_bump_d-hq.vs
+deffer_base_bump_d.ps
+deffer_base_bump_d.vs
+deffer_base_bump_db-hq.ps
+deffer_base_flat.ps
+deffer_base_flat.vs
+deffer_base_flat_d.ps
+deffer_base_flat_d.vs
+deffer_base_lmh_aref_bump-hq.ps
+deffer_base_lmh_aref_bump.ps
+deffer_base_lmh_aref_bump_d-hq.ps
+deffer_base_lmh_aref_bump_d.ps
+deffer_base_lmh_aref_bump_db-hq.ps
+deffer_base_lmh_aref_flat.ps
+deffer_base_lmh_aref_flat_d.ps
+deffer_base_lmh_aref_steep-hq.ps
+deffer_base_lmh_aref_steep_d-hq.ps
+deffer_base_lmh_aref_steep_db-hq.ps
+deffer_base_lmh_bump-hq.ps
+deffer_base_lmh_bump-hq.vs
+deffer_base_lmh_bump.ps
+deffer_base_lmh_bump.vs
+deffer_base_lmh_bump_d-hq.ps
+deffer_base_lmh_bump_d-hq.vs
+deffer_base_lmh_bump_d.ps
+deffer_base_lmh_bump_d.vs
+deffer_base_lmh_bump_db-hq.ps
+deffer_base_lmh_flat.ps
+deffer_base_lmh_flat.vs
+deffer_base_lmh_flat_d.ps
+deffer_base_lmh_flat_d.vs
+deffer_base_lmh_steep-hq.ps
+deffer_base_lmh_steep_d-hq.ps
+deffer_base_lmh_steep_db-hq.ps
+deffer_base_steep-hq.ps
+deffer_base_steep_d-hq.ps
+deffer_base_steep_db-hq.ps
+dx11/tess.ds
+dx11/tess.h
+dx11/tess.hs
+gbuffer_stage.h
+sload.h
+```
+</details>
+
+<details>
+<summary>World geometry: terrain and detail blending — 4 files — Partial</summary>
+
+```text
+deffer_impl_flat.ps
+deffer_impl_flat.vs
+deffer_impl_flat_d.ps
+deffer_impl_flat_d.vs
+```
+</details>
+
+<details>
+<summary>Models: rigid, skinned, and forward model materials — 32 files — Partial</summary>
+
+```text
+deffer_model_bump-hq.vs
+deffer_model_bump.vs
+deffer_model_bump_d-hq.vs
+deffer_model_bump_d.vs
+deffer_model_flat.vs
+deffer_model_flat_d.vs
+model_def_lplanes.vs
+model_def_lq.ps
+model_def_lq.vs
+model_distort.vs
+model_distort4ghost.vs
+model_distort4glass.vs
+model_distort_inv.vs
+model_env_lq.ps
+model_env_lq.vs
+models_lfo_light_dot_weapons.ps
+models_lfo_light_dot_weapons.s
+models_lfo_light_dot_weapons_old.s
+models_lightplanes.s
+models_pautina.s
+models_selflight.s
+models_selflight_det.s
+models_selflightl.s
+models_xanomaly.s
+models_xdistort.s
+models_xdistortcolor.s
+models_xdistortcolorl.s
+models_xdistortcolorlinv.s
+models_xdistortinv.s
+models_xmonolith.s
+models_xwindows.s
+skin.h
+```
+</details>
+
+<details>
+<summary>Vegetation: trees and grass/detail objects — 15 files — Partial</summary>
+
+```text
+deffer_detail_s_flat.vs
+deffer_detail_w_flat.vs
+deffer_tree_bump-hq.vs
+deffer_tree_bump.vs
+deffer_tree_bump_d-hq.vs
+deffer_tree_bump_d.vs
+deffer_tree_flat.vs
+deffer_tree_flat_d.vs
+deffer_tree_s_bump-hq.vs
+deffer_tree_s_bump.vs
+deffer_tree_s_bump_d-hq.vs
+deffer_tree_s_bump_d.vs
+deffer_tree_s_flat.vs
+deffer_tree_s_flat_d.vs
+details_lod.s
+```
+</details>
+
+<details>
+<summary>Distance rendering: LOD and impostors — 2 files — Partial</summary>
+
+```text
+lod.ps
+lod.vs
+```
+</details>
+
+<details>
+<summary>Lighting: base, emissive, and indirect — 9 files — Partial</summary>
+
+```text
+accum_base.ps
+accum_emissive.ps
+accum_emissive_det.ps
+accum_emissivel.ps
+accum_indirect.ps
+accum_indirect_msaa.ps
+accum_indirect_nomsaa.ps
+hmodel.h
+lmodel.h
+```
+</details>
+
+<details>
+<summary>Lighting: local point and spot lights — 20 files — Partial</summary>
+
+```text
+accum_mask.vs
+accum_omni_normal.ps
+accum_omni_normal_msaa.ps
+accum_omni_normal_nomsaa.ps
+accum_omni_transluent.ps
+accum_omni_transluent_msaa.ps
+accum_omni_transluent_nomsaa.ps
+accum_omni_unshadowed.ps
+accum_omni_unshadowed_msaa.ps
+accum_omni_unshadowed_nomsaa.ps
+accum_spot_fullsize.ps
+accum_spot_fullsize_msaa.ps
+accum_spot_fullsize_nomsaa.ps
+accum_spot_normal.ps
+accum_spot_normal_msaa.ps
+accum_spot_normal_nomsaa.ps
+accum_spot_unshadowed.ps
+accum_spot_unshadowed_msaa.ps
+accum_spot_unshadowed_nomsaa.ps
+accum_volume.vs
+```
+</details>
+
+<details>
+<summary>Lighting: direct sun — 18 files — Partial</summary>
+
+```text
+accum_sun.ps
+accum_sun.vs
+accum_sun_far.ps
+accum_sun_far_msaa.ps
+accum_sun_far_nomsaa.ps
+accum_sun_mask.ps
+accum_sun_mask_msaa.ps
+accum_sun_mask_nomsaa.ps
+accum_sun_msaa.ps
+accum_sun_near.ps
+accum_sun_near_msaa.ps
+accum_sun_near_msaa_minmax.ps
+accum_sun_near_msaa_nominmax.ps
+accum_sun_near_nomsaa.ps
+accum_sun_near_nomsaa_minmax.ps
+accum_sun_near_nomsaa_nominmax.ps
+accum_sun_near_old.ps
+accum_sun_nomsaa.ps
+```
+</details>
+
+<details>
+<summary>Lighting: volumetric light and sun shafts — 37 files — Pending</summary>
+
+```text
+accum_volumetric.ps
+accum_volumetric.s
+accum_volumetric.vs
+accum_volumetric_msaa.ps
+accum_volumetric_nomsaa.ps
+accum_volumetric_nomsaa.s
+accum_volumetric_nomsaa.vs
+accum_volumetric_sun.ps
+accum_volumetric_sun.s
+accum_volumetric_sun_minmax.ps
+accum_volumetric_sun_minmax.s
+accum_volumetric_sun_msaa.ps
+accum_volumetric_sun_msaa0.ps
+accum_volumetric_sun_msaa0.s
+accum_volumetric_sun_msaa1.ps
+accum_volumetric_sun_msaa1.s
+accum_volumetric_sun_msaa2.ps
+accum_volumetric_sun_msaa2.s
+accum_volumetric_sun_msaa3.ps
+accum_volumetric_sun_msaa3.s
+accum_volumetric_sun_msaa4.ps
+accum_volumetric_sun_msaa4.s
+accum_volumetric_sun_msaa5.ps
+accum_volumetric_sun_msaa5.s
+accum_volumetric_sun_msaa6.ps
+accum_volumetric_sun_msaa6.s
+accum_volumetric_sun_msaa7.ps
+accum_volumetric_sun_msaa7.s
+accum_volumetric_sun_nomsaa.ps
+accum_volumetric_sun_nomsaa.s
+accum_volumetric_sun_nomsaa_minmax.s
+accum_volumetric_sun_normal .ps
+combine_volumetric.ps
+combine_volumetric.s
+ogse_sunshafts_blur.ps
+ogse_sunshafts_final.ps
+ogse_sunshafts_mask.ps
+```
+</details>
+
+<details>
+<summary>Lighting: ambient occlusion — 11 files — Pending</summary>
+
+```text
+ssao.ps
+ssao_blur.ps
+ssao_calc.ps
+ssao_calc_msaa.ps
+ssao_calc_nomsaa.ps
+ssao_hbao.ps
+ssao_hdao.cs
+ssao_hdao.ps
+ssao_hdao_msaa.cs
+ssao_hdao_new.ps
+ssdo.ps
+```
+</details>
+
+<details>
+<summary>Weather interaction: wet surfaces — 10 files — Pending</summary>
+
+```text
+rain_apply_gloss.ps
+rain_apply_gloss_msaa.ps
+rain_apply_gloss_nomsaa.ps
+rain_apply_normal.ps
+rain_apply_normal_msaa.ps
+rain_apply_normal_nomsaa.ps
+rain_patch_normal.ps
+rain_patch_normal_msaa.ps
+rain_patch_normal_new.ps
+rain_patch_normal_nomsaa.ps
+```
+</details>
+
+<details>
+<summary>Shadows: sun/local casters and filtering support — 13 files — Pending</summary>
+
+```text
+create_minmax_sm.ps
+dx11/tess_shadow.ds
+shadow.h
+shadow_direct_base.ps
+shadow_direct_base.vs
+shadow_direct_base_aref.ps
+shadow_direct_base_aref.vs
+shadow_direct_model.vs
+shadow_direct_model_aref.vs
+shadow_direct_tree.vs
+shadow_direct_tree_aref.vs
+shadow_direct_tree_s.vs
+shadow_direct_tree_s_aref.vs
+```
+</details>
+
+<details>
+<summary>Environment: sky and clouds — 6 files — Partial</summary>
+
+```text
+clouds.ps
+clouds.s
+clouds.vs
+shared/cloudconfig.h
+sky2.ps
+sky2.vs
+```
+</details>
+
+<details>
+<summary>Environment: rain streaks — 2 files — Partial</summary>
+
+```text
+effects_rain.s
+rain_layer.ps
+```
+</details>
+
+<details>
+<summary>Environment: water — 18 files — Pending</summary>
+
+```text
+effects_water.s
+effects_waterryaska.s
+effects_waterstuden.s
+effects_waterunderground.s
+shared/waterconfig.h
+shared/watermove.h
+water.ps
+water.vs
+water_regular.ps
+water_regular.vs
+water_ryaska.ps
+water_ryaska.vs
+water_studen.ps
+water_studen.vs
+water_underground.ps
+water_underground.vs
+waterd.ps
+waterd.vs
+```
+</details>
+
+<details>
+<summary>Effects: particles and tracers — 15 files — Pending</summary>
+
+```text
+deffer_particle.ps
+deffer_particle.vs
+effects_bullet_tracer.s
+particle-clip.vs
+particle.ps
+particle.vs
+particle_alphaonly.ps
+particle_distort.ps
+particle_distort_hard.ps
+particle_hard.ps
+particle_s-aadd.ps
+particle_s-add.ps
+particle_s-blend.ps
+particles_xadd.s
+particles_xdistort.s
+```
+</details>
+
+<details>
+<summary>Effects: wallmarks and decals — 7 files — Pending</summary>
+
+```text
+effects_wallmark.s
+effects_wallmark.vs
+effects_wallmarkblend.s
+effects_wallmarkmult.s
+effects_wallmarkset.s
+shared/wmark.h
+wmark.vs
+```
+</details>
+
+<details>
+<summary>Effects: distortion, emissive, flares, and portals — 15 files — Pending</summary>
+
+```text
+base_lplanes.ps
+base_lplanes.vs
+distort.ps
+distort.s
+effects_flare.s
+effects_lightning.s
+effects_lightplanes.s
+effects_sun.s
+effects_sun.vs
+lmape.ps
+lmape.vs
+portal.ps
+portal.s
+portal.vs
+selflight.s
+```
+</details>
+
+<details>
+<summary>Effects: volumetric fluid simulation — 38 files — Pending</summary>
+
+```text
+fluid3d_stub.s
+fluid_advect.ps
+fluid_advect_bfecc.ps
+fluid_advect_bfecc_temp.ps
+fluid_advect_temp.ps
+fluid_advect_vel.ps
+fluid_advect_vel_g.ps
+fluid_array.gs
+fluid_array_dyn_oobb.gs
+fluid_array_oobb.gs
+fluid_common.h
+fluid_common_render.h
+fluid_common_tricubic.h
+fluid_confinement.ps
+fluid_divergence.ps
+fluid_draw_texture.ps
+fluid_edge_detect.ps
+fluid_edge_detect.vs
+fluid_gaussian.ps
+fluid_grid.vs
+fluid_grid_dyn_oobb.vs
+fluid_grid_oobb.vs
+fluid_jacobi.ps
+fluid_obst_dynamic_oobb.ps
+fluid_obst_static_oobb.ps
+fluid_obststaticbox.ps
+fluid_project.ps
+fluid_raycast_quad.ps
+fluid_raycast_quad.vs
+fluid_raycast_quad_fire.ps
+fluid_raycastcopy_quad.ps
+fluid_raycastcopy_quad_fire.ps
+fluid_raydata_back.ps
+fluid_raydata_back.vs
+fluid_raydata_front.ps
+fluid_raydata_front.vs
+fluid_raydatacopy_quad.ps
+fluid_vorticity.ps
+```
+</details>
+
+<details>
+<summary>HUD/UI: base UI, fonts, indicators, and video — 9 files — Partial</summary>
+
+```text
+font2.ps
+friendly_indicator.s
+hud_crosshair.s
+hud_crosshair.vs
+hud_font.ps
+hud_font.s
+hud_font2.s
+hud_movie.s
+yuv2rgb.ps
+```
+</details>
+
+<details>
+<summary>HUD/UI: scopes, PDA, masks, and night vision — 13 files — Pending</summary>
+
+```text
+gasmask_common.h
+gasmask_drops.ps
+gasmask_dudv.ps
+hud3d.ps
+hud3d.vs
+hud_p3d.s
+model_scope_lense.ps
+model_scope_lense.s
+nightvision_gen_1.ps
+nightvision_gen_2.ps
+nightvision_gen_3.ps
+pda_overlay.ps
+pda_overlay.s
+```
+</details>
+
+<details>
+<summary>Post: combine, exposure, tone mapping, and color — 16 files — Partial</summary>
+
+```text
+combine_1.ps
+combine_1.vs
+combine_1_msaa.ps
+combine_1_nomsaa.ps
+combine_2_aa.ps
+combine_2_aa_d.ps
+combine_2_naa.ps
+combine_2_naa_d.ps
+img_corrections.h
+lut.ps
+post_processing.ps
+postprocess.ps
+postprocess.s
+postprocess_cm.ps
+pp_lut.ps
+tonemapping.h
+```
+</details>
+
+<details>
+<summary>Post: bloom — 7 files — Pending</summary>
+
+```text
+bloom_build.ps
+bloom_filter.ps
+bloom_filter_f.ps
+bloom_luminance_1.ps
+bloom_luminance_2.ps
+bloom_luminance_3.ps
+pp_bloom.ps
+```
+</details>
+
+<details>
+<summary>Post: anti-aliasing and edge marking — 8 files — Pending</summary>
+
+```text
+mark_msaa_edges.ps
+pp_smaa_bc.ps
+pp_smaa_bc.vs
+pp_smaa_ed.ps
+pp_smaa_ed.vs
+pp_smaa_nb.ps
+pp_smaa_nb.vs
+smaa.h
+```
+</details>
+
+<details>
+<summary>Post: depth of field, blur, motion, and other filters — 5 files — Pending</summary>
+
+```text
+bokeh_blur.ps
+depth_downs.ps
+depth_of_field.ps
+mblur.h
+pp_blur.ps
+```
+</details>
+
+<details>
+<summary>Support: shared shader library — 11 files — Infrastructure only</summary>
+
+```text
+anomaly_shaders.h
+common.h
+common_brdf.h
+common_cbuffers.h
+common_defines.h
+common_functions.h
+common_iostructs.h
+common_policies.h
+common_samplers.h
+reflections.h
+shared/common.h
+```
+</details>
+
+<details>
+<summary>Support: generic copies, wrappers, and stubs — 29 files — Prune candidate</summary>
+
+```text
+copy.ps
+copy_msaa.ps
+copy_nomsaa.ps
+copy_p.ps
+copy_p_msaa.ps
+copy_p_nomsaa.ps
+dumb.ps
+dumb.vs
+gather.ps
+simple.ps
+simple_color.ps
+ssss_notransform.vs
+stub_default.ps
+stub_default.s
+stub_default.vs
+stub_default_ma.ps
+stub_notransform.vs
+stub_notransform_2uv.vs
+stub_notransform_aa_aa.vs
+stub_notransform_build.vs
+stub_notransform_filter.vs
+stub_notransform_postpr.vs
+stub_notransform_t.vs
+stub_notransform_t_m2.vs
+stub_notransform_t_m4.vs
+stub_notransform_t_ma.vs
+stub_screen_space.vs
+vert.ps
+vert.vs
+```
+</details>
+
+<details>
+<summary>Prune review: editor and test-only sources — 2 files — Prune candidate</summary>
+
+```text
+editor.vs
+test.gs
+```
+</details>

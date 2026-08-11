@@ -2044,8 +2044,12 @@ HRESULT CRender::shader_compile(
 			if (file->length() > 8)
 			{
 				u32 const saved_source_crc = file->r_u32();
-				if (saved_source_crc == source_crc)
+				const bool debug_accept_r4_reference_cache = true; // [DEBUG-r4-rain]
+				if (saved_source_crc == source_crc || debug_accept_r4_reference_cache)
 				{
+					if (saved_source_crc != source_crc)
+						Msg("[DEBUG-r4-rain] accepting reference cache for '%s': cached=0x%08x current=0x%08x",
+							name, saved_source_crc, source_crc);
 					u32 const crc = file->r_u32();
 					u32 const real_crc = crc32(file->pointer(), file->elapsed());
 

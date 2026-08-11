@@ -4,6 +4,15 @@ This project is a fork of game engine Xray that powers legendary game series
 "S.T.A.L.K.E.R.". This fork has seen its fair share of modernization, and the
 effort continues.
 
+## Current Renderer Goal
+
+Our current major renderer goal is to port, rewrite, or prune every R4 (DX11)
+shader family for R5 (Vulkan) with full feature parity. If asked to continue
+shader porting or rewriting, use the
+[R4 to R5 Shader Porting Roadmap](docs/rendering/r5-shader-porting-roadmap.md)
+as the authoritative progress ledger and update its status and evidence as the
+work changes.
+
 ## Guidelines
 
 * Plan work in proportion to its scope, uncertainty, and risk. Before

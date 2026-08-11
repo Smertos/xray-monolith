@@ -10,12 +10,13 @@ dx10ShaderResourceStateCache::dx10ShaderResourceStateCache()
 
 void dx10ShaderResourceStateCache::ResetDeviceState()
 {
-	ZeroMemory(m_PSViews, sizeof(m_PSViews));
-	ZeroMemory(m_GSViews, sizeof(m_GSViews));
-	ZeroMemory(m_VSViews, sizeof(m_VSViews));
+	for (auto& view : m_PSViews) view = nullptr;
+	for (auto& view : m_GSViews) view = nullptr;
+	for (auto& view : m_VSViews) view = nullptr;
 #ifdef USE_DX11
-	ZeroMemory(m_HSViews, sizeof(m_HSViews));
-	ZeroMemory(m_DSViews, sizeof(m_DSViews));
+	for (auto& view : m_HSViews) view = nullptr;
+	for (auto& view : m_DSViews) view = nullptr;
+	for (auto& view : m_CSViews) view = nullptr;
 #endif
 
 	m_uiMinPSView = 0xFFFFFFFF;

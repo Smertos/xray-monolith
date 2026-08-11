@@ -173,7 +173,7 @@ namespace dx10StateUtils
 
 	void ResetDescription(D3D_RASTERIZER_DESC& desc)
 	{
-		ZeroMemory(&desc, sizeof(desc));
+		desc = {};
 		desc.FillMode = D3D_FILL_SOLID;
 		desc.CullMode = D3D_CULL_BACK;
 		desc.FrontCounterClockwise = FALSE;
@@ -191,7 +191,7 @@ namespace dx10StateUtils
 
 	void ResetDescription(D3D_DEPTH_STENCIL_DESC& desc)
 	{
-		ZeroMemory(&desc, sizeof(desc));
+		desc = {};
 		desc.DepthEnable = TRUE;
 		desc.DepthWriteMask = D3D_DEPTH_WRITE_MASK_ALL;
 		desc.DepthFunc = D3D_COMPARISON_LESS;
@@ -221,7 +221,7 @@ namespace dx10StateUtils
 #ifdef USE_DX11
 	void ResetDescription(D3D_BLEND_DESC& desc)
 	{
-		ZeroMemory(&desc, sizeof(desc));
+		desc = {};
 
 		desc.AlphaToCoverageEnable = FALSE;
 		desc.IndependentBlendEnable = FALSE;
@@ -241,7 +241,7 @@ namespace dx10StateUtils
 #else
 	void ResetDescription(D3D_BLEND_DESC& desc)
 	{
-		ZeroMemory(&desc, sizeof(desc));
+		desc = {};
 
 		desc.AlphaToCoverageEnable = FALSE;
 		desc.SrcBlend = D3D_BLEND_ONE;
@@ -261,7 +261,7 @@ namespace dx10StateUtils
 
 	void ResetDescription(D3D_SAMPLER_DESC& desc)
 	{
-		ZeroMemory(&desc, sizeof(desc));
+		desc = {};
 
 		desc.Filter = D3D_FILTER_MIN_MAG_MIP_LINEAR;
 		desc.AddressU = D3D_TEXTURE_ADDRESS_CLAMP;
