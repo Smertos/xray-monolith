@@ -86,6 +86,46 @@ bool lower_attachments(const R5RenderGraphNode& node,
             return false;
         return true;
     };
+    for (const R5RenderGraphInput& input : node.inputs)
+    {
+        if (!input.binding ||
+            input.binding->resource_class != "depth_attachment")
+        {
+            continue;
+        }
+        const R5RenderGraphImageResourcePlan* image =
+            image_resource(resources, input.source);
+        if (!image || plan.depth_attachment || input.access != "read" ||
+            input.type != "image2d<depth>" ||
+            image->format != R5RenderGraphImageFormat::D32Float)
+        {
+            diagnostics = "Graphics depth input '" + node.id + "." +
+                input.name + "' has an invalid resource or duplicate attachment";
+            return false;
+        }
+        R5RenderGraphDepthAttachmentPlan attachment;
+        attachment.source = input.source;
+        attachment.format = image->format;
+        attachment.layout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+        if (!load_operation(input.binding->load_operation,
+                attachment.load_operation) ||
+            !store_operation(input.binding->store_operation,
+                attachment.store_operation))
+        {
+            diagnostics = "Graphics depth input '" + node.id + "." +
+                input.name + "' has an unsupported load or store operation";
+            return false;
+        }
+        if (plan.extent != R5RenderGraphExtent2D{} &&
+            plan.extent != image->extent)
+        {
+            diagnostics = "Graphics depth input '" + node.id + "." +
+                input.name + "' does not match the other attachment extents";
+            return false;
+        }
+        plan.extent = image->extent;
+        plan.depth_attachment = std::move(attachment);
+    }
     for (const R5RenderGraphOutput& output : node.outputs)
     {
         const std::string source = node.id + "." + output.name;

@@ -423,10 +423,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* clouds = artifact_for(artifacts, "gameplay_clouds");
     const auto* tonemap = artifact_for(artifacts, "gameplay_tonemap");
     const auto* rain = artifact_for(artifacts, "gameplay_rain_streaks");
+    const auto* rain_splashes = artifact_for(artifacts, "gameplay_rain_splashes");
     const auto* rain_composite = artifact_for(artifacts, "gameplay_rain_composite");
     const auto* fullscreen = artifact_for(artifacts, "gameplay_fullscreen");
     if (!expect(rigid && skinned && cull && lighting && sky && clouds &&
-                    tonemap && rain && rain_composite && fullscreen,
+                    tonemap && rain && rain_splashes && rain_composite && fullscreen,
                 "every representative artifact must be retained"))
     {
         return false;
@@ -465,6 +466,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* sky_fragment = stage_for(*sky, R5ShaderStage::Fragment);
     const auto* clouds_fragment = stage_for(*clouds, R5ShaderStage::Fragment);
     const auto* tonemap_fragment = stage_for(*tonemap, R5ShaderStage::Fragment);
+    const auto* rain_fragment = stage_for(*rain, R5ShaderStage::Fragment);
+    const auto* rain_splash_fragment =
+        stage_for(*rain_splashes, R5ShaderStage::Fragment);
     const auto* fullscreen_fragment = stage_for(*fullscreen, R5ShaderStage::Fragment);
     R5RenderGraphResourcePlan resources;
     if (!expect(build_r5_render_graph_resource_plan(
@@ -506,6 +510,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
     }
     const auto rain_node = std::ranges::find(rendering.nodes,
         "gameplay_rain_streaks", &R5RenderGraphGraphicsNodePlan::node_id);
+    const auto rain_splash_node = std::ranges::find(rendering.nodes,
+        "gameplay_rain_splashes", &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rigid_node = std::ranges::find(rendering.nodes,
         "gameplay_rigid", &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rain_compute = std::ranges::find(rendering.compute_nodes,
@@ -558,8 +564,18 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(rain_node != rendering.nodes.end() &&
                       rain_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
-                      rain_node->blend_enable,
-                  "rain must lower to one blended indirect draw") &&
+                      rain_node->blend_enable && rain_node->depth_test_enable &&
+                      !rain_node->depth_write_enable &&
+                      rain_node->depth_attachment &&
+                      rain_node->depth_attachment->source ==
+                          "gameplay_rigid.depth" &&
+                      rain_node->depth_attachment->layout ==
+                          VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL &&
+                      rain_splash_node != rendering.nodes.end() &&
+                      rain_splash_node->depth_attachment &&
+                      rain_splash_node->depth_attachment->source ==
+                          "gameplay_rigid.depth",
+                  "rain must lower to blended indirect draws with read-only scene depth") &&
            expect(synchronization.nodes.size() == 16U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
@@ -590,6 +606,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       descriptor_matches(*tonemap_fragment, "frameData", 0U, 1U) &&
                       descriptor_matches(*tonemap_fragment, "sceneColor", 2U, 1U),
                   "tone mapping must own display settings and the HDR scene input") &&
+           expect(rain_fragment && rain_fragment->descriptors.size() == 3U &&
+                      !descriptor_matches(*rain_fragment, "sceneDepth", 2U, 1U) &&
+                      rain_splash_fragment &&
+                      rain_splash_fragment->descriptors.size() == 3U &&
+                      !descriptor_matches(*rain_splash_fragment, "sceneDepth", 2U, 1U),
+                  "rain shaders must use fixed-function read-only depth instead of sampled depth") &&
            expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 2U &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),

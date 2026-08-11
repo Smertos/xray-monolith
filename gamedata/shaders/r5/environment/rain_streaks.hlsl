@@ -2,7 +2,6 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_drops StructuredBuffer<R5RainDropRecord> drops;
-XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_rainTexture Texture2D<float4> rainTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
@@ -66,11 +65,6 @@ struct R5RainOutput
 R5RainOutput ps_rain(R5RainVertex input)
 {
     R5FrameData frame = frameData[0];
-    int2 pixel = int2(input.position.xy);
-    float sceneWindowDepth = sceneDepth.Load(int3(pixel, 0));
-    float depthSeparation = sceneWindowDepth - input.position.z;
-    if (depthSeparation < -0.0001)
-        discard;
     float2 uv = input.uvFlip > 0.5 ? 1.0 - input.uv : input.uv;
     float4 texel = rainTexture.Sample(materialSamplers[0], uv);
     float alpha = saturate(texel.a * input.alpha);

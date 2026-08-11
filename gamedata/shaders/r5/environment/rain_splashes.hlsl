@@ -2,7 +2,6 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_splashes StructuredBuffer<R5RainSplashRecord> splashes;
-XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_rainTexture Texture2D<float4> rainTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
@@ -58,12 +57,8 @@ R5SplashOutput ps_splash(R5SplashVertex input)
     float radius = length(radial);
     float ring = smoothstep(0.92, 0.68, radius) *
         smoothstep(0.35, 0.62, radius);
-    int2 pixel = int2(input.position.xy);
-    float sceneWindowDepth = sceneDepth.Load(int3(pixel, 0));
-    float intersectionFade = saturate(
-        (sceneWindowDepth - input.position.z + 0.001) * 400.0);
     float4 texel = rainTexture.Sample(materialSamplers[0], input.uv);
-    float alpha = ring * texel.a * input.alpha * intersectionFade;
+    float alpha = ring * texel.a * input.alpha;
     if (alpha <= 0.001)
         discard;
     R5SplashOutput output;

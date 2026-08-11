@@ -311,12 +311,28 @@ bool build_r5_render_graph_resource_plan(
                     "' cannot be consumed inside the graph";
                 return false;
             }
+            if (input.binding &&
+                input.binding->resource_class == "depth_attachment")
+            {
+                if (node.kind != R5RenderGraphNodeKind::Graphics ||
+                    input.access != "read" ||
+                    image->format != R5RenderGraphImageFormat::D32Float ||
+                    !input.binding->visibility.empty())
+                {
+                    diagnostics = "Graph depth input '" + node.id + "." +
+                        input.name + "' must be a graphics-only read attachment";
+                    return false;
+                }
+                image->usage |= R5RenderGraphImageDepthAttachment;
+                continue;
+            }
             if (!input.binding ||
                 (input.binding->resource_class != "sampled_image" &&
                     input.binding->resource_class != "storage_image"))
             {
                 diagnostics = "Graph image input '" + node.id + "." +
-                    input.name + "' must use sampled_image or storage_image";
+                    input.name +
+                    "' must use sampled_image, storage_image, or depth_attachment";
                 return false;
             }
             const bool builtin = input.source.starts_with("builtin.");

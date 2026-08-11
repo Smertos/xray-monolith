@@ -180,6 +180,55 @@ void initialized_external_sampled_images_need_no_first_read_barrier()
         "an initialized external sampled image gained a redundant first-read barrier");
 }
 
+void depth_producers_synchronize_with_read_only_depth_consumers()
+{
+    BootstrapGraph graph = bootstrap_graph();
+    R5RenderGraphOutput depth;
+    depth.name = "depth";
+    depth.type = "image2d<depth>";
+    depth.extent = "frame";
+    depth.lifetime = "transient";
+    depth.binding = binding("depth_attachment");
+    depth.binding->load_operation = "clear";
+    depth.binding->store_operation = "store";
+    graph.description.nodes[0].outputs.push_back(std::move(depth));
+
+    R5RenderGraphInput read_depth;
+    read_depth.name = "sceneDepth";
+    read_depth.source = "scene.depth";
+    read_depth.type = "image2d<depth>";
+    read_depth.access = "read";
+    read_depth.binding = binding("depth_attachment");
+    read_depth.binding->load_operation = "load";
+    read_depth.binding->store_operation = "store";
+    graph.description.nodes[1].inputs.push_back(std::move(read_depth));
+    graph.resources.images.push_back({"scene.depth", "image2d<depth>",
+        R5RenderGraphImageFormat::D32Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageDepthAttachment});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(graph.description,
+                graph.compiled, graph.resources, plan, diagnostics), diagnostics);
+    const auto found = std::ranges::find(plan.nodes[1].image_barriers,
+        "scene.depth", &R5RenderGraphImageBarrierPlan::source);
+    require(found != plan.nodes[1].image_barriers.end() &&
+            found->source_stage_mask ==
+                (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT) &&
+            found->source_access_mask ==
+                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT &&
+            found->destination_stage_mask ==
+                (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT) &&
+            found->destination_access_mask ==
+                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT &&
+            found->old_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL &&
+            found->new_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+        "depth write did not synchronize to a read-only depth attachment");
+}
+
 void storage_images_follow_compute_access_contracts()
 {
     BootstrapGraph graph = bootstrap_graph();
@@ -331,6 +380,7 @@ int main()
     bootstrap_graph_lowers_complete_image_hazards();
     sampled_images_reject_write_access();
     initialized_external_sampled_images_need_no_first_read_barrier();
+    depth_producers_synchronize_with_read_only_depth_consumers();
     storage_images_follow_compute_access_contracts();
     counted_indirect_work_synchronizes_clear_compute_and_draw();
     persistent_compute_state_synchronizes_previous_frame_writes();

@@ -210,16 +210,30 @@ bool append_input_use(const R5RenderGraphNode& node,
             "' has no binding";
         return false;
     }
-    const VkPipelineStageFlags2 stages =
-        shader_stages(node, *input.binding, diagnostics);
-    if (stages == VK_PIPELINE_STAGE_2_NONE)
-        return false;
-
     ImageUse use;
     use.source = input.source;
-    use.stage_mask = stages;
-    if (input.binding->resource_class == "sampled_image")
+    if (input.binding->resource_class == "depth_attachment")
     {
+        if (node.kind != R5RenderGraphNodeKind::Graphics ||
+            input.access != "read" || !input.binding->visibility.empty())
+        {
+            diagnostics = "Graph depth input '" + node.id + "." +
+                input.name + "' must be a graphics-only read attachment";
+            return false;
+        }
+        use.reads = true;
+        use.stage_mask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        use.access_mask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+        use.layout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+    }
+    else if (input.binding->resource_class == "sampled_image")
+    {
+        const VkPipelineStageFlags2 stages =
+            shader_stages(node, *input.binding, diagnostics);
+        if (stages == VK_PIPELINE_STAGE_2_NONE)
+            return false;
+        use.stage_mask = stages;
         if (input.access != "read")
         {
             diagnostics = "Graph sampled image input '" + node.id + "." +
@@ -232,6 +246,11 @@ bool append_input_use(const R5RenderGraphNode& node,
     }
     else if (input.binding->resource_class == "storage_image")
     {
+        const VkPipelineStageFlags2 stages =
+            shader_stages(node, *input.binding, diagnostics);
+        if (stages == VK_PIPELINE_STAGE_2_NONE)
+            return false;
+        use.stage_mask = stages;
         if (input.access != "read" && input.access != "write" &&
             input.access != "read_write")
         {

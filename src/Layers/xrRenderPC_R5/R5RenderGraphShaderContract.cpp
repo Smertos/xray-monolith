@@ -286,7 +286,8 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
             diagnostics = "Shader input '" + input.name + "' has no binding contract";
             return false;
         }
-        if (input.binding->resource_class == "execution")
+        if (input.binding->resource_class == "execution" ||
+            input.binding->resource_class == "depth_attachment")
             continue;
         if (!add_binding(input.name, input.source, *input.binding, program_stages,
                          candidate.bindings, diagnostics))

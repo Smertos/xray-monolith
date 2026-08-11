@@ -244,6 +244,55 @@ void depth_only_rain_pass_uses_fixed_extent()
         "the rain depth-only pass did not retain its fixed extent and depth format");
 }
 
+void read_only_depth_inputs_lower_as_dynamic_rendering_attachments()
+{
+    R5RenderGraphDescription description;
+    description.nodes.push_back(graphics_node("rain", "overlay",
+        "image2d<scene_color>", "transient"));
+    R5RenderGraphNode& rain = description.nodes[0];
+    R5RenderGraphInput depth;
+    depth.name = "sceneDepth";
+    depth.source = "scene.depth";
+    depth.type = "image2d<depth>";
+    depth.access = "read";
+    depth.binding.emplace();
+    depth.binding->resource_class = "depth_attachment";
+    depth.binding->load_operation = "load";
+    depth.binding->store_operation = "store";
+    rain.inputs.push_back(std::move(depth));
+    rain.pipeline->depth_test = "less_equal";
+
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"rain", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.images.push_back({"scene.depth", "image2d<depth>",
+        R5RenderGraphImageFormat::D32Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageDepthAttachment});
+    resources.images.push_back({"rain.overlay", "image2d<scene_color>",
+        R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+    const std::vector<R5RenderGraphShaderArtifact> artifacts = {
+        artifact("rain")};
+    R5RenderGraphRenderingPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_rendering_plan(description, compiled,
+                resources, artifacts, plan, diagnostics), diagnostics);
+    require(plan.nodes.size() == 1 && plan.nodes[0].depth_attachment &&
+            plan.nodes[0].depth_attachment->source == "scene.depth" &&
+            plan.nodes[0].depth_attachment->load_operation ==
+                VK_ATTACHMENT_LOAD_OP_LOAD &&
+            plan.nodes[0].depth_attachment->store_operation ==
+                VK_ATTACHMENT_STORE_OP_STORE &&
+            plan.nodes[0].depth_attachment->layout ==
+                VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL &&
+            plan.nodes[0].depth_test_enable &&
+            !plan.nodes[0].depth_write_enable &&
+            plan.nodes[0].depth_compare_operation == VK_COMPARE_OP_LESS_OR_EQUAL,
+        "read-only scene depth did not become a depth-tested dynamic attachment");
+}
+
 void ui_work_nodes_lower_without_generic_shader_pipelines()
 {
     R5RenderGraphDescription description;
@@ -387,6 +436,7 @@ int main()
     clockwise_front_faces_lower_to_vulkan_state();
     vulkan_resolution_uses_current_extent_and_present_format();
     depth_only_rain_pass_uses_fixed_extent();
+    read_only_depth_inputs_lower_as_dynamic_rendering_attachments();
     ui_work_nodes_lower_without_generic_shader_pipelines();
     invalid_ui_work_contract_preserves_previous_plan();
     procedural_work_lowers_json_vertex_count();
