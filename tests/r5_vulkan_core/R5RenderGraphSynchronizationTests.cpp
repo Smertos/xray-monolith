@@ -229,6 +229,62 @@ void depth_producers_synchronize_with_read_only_depth_consumers()
         "depth write did not synchronize to a read-only depth attachment");
 }
 
+void depth_write_history_survives_sampled_reads_before_layout_transition()
+{
+    BootstrapGraph graph = bootstrap_graph();
+    R5RenderGraphOutput depth;
+    depth.name = "depth";
+    depth.type = "image2d<depth>";
+    depth.extent = "frame";
+    depth.lifetime = "transient";
+    depth.binding = binding("depth_attachment");
+    graph.description.nodes[0].outputs.push_back(std::move(depth));
+
+    R5RenderGraphInput sampled_depth;
+    sampled_depth.name = "sampledDepth";
+    sampled_depth.source = "scene.depth";
+    sampled_depth.type = "image2d<depth>";
+    sampled_depth.access = "read";
+    sampled_depth.binding = binding("sampled_image", {"fragment"});
+    graph.description.nodes[1].inputs.push_back(std::move(sampled_depth));
+
+    R5RenderGraphNode rain;
+    rain.id = "rain";
+    rain.kind = R5RenderGraphNodeKind::Graphics;
+    R5RenderGraphInput read_depth;
+    read_depth.name = "sceneDepth";
+    read_depth.source = "scene.depth";
+    read_depth.type = "image2d<depth>";
+    read_depth.access = "read";
+    read_depth.binding = binding("depth_attachment");
+    rain.inputs.push_back(std::move(read_depth));
+    graph.description.nodes.push_back(std::move(rain));
+    graph.compiled.nodes.push_back({"rain", {}, 2, {0, 1}});
+    graph.resources.images.push_back({"scene.depth", "image2d<depth>",
+        R5RenderGraphImageFormat::D32Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageDepthAttachment | R5RenderGraphImageSampled});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(graph.description,
+                graph.compiled, graph.resources, plan, diagnostics), diagnostics);
+    const auto found = std::ranges::find(plan.nodes[2].image_barriers,
+        "scene.depth", &R5RenderGraphImageBarrierPlan::source);
+    require(found != plan.nodes[2].image_barriers.end() &&
+            (found->source_stage_mask &
+                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT) != 0 &&
+            (found->source_stage_mask &
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) != 0 &&
+            (found->source_access_mask &
+                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) != 0 &&
+            (found->source_access_mask &
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) != 0 &&
+            found->old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+            found->new_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+        "sampled depth lost its last attachment write before a later layout transition");
+}
+
 void storage_images_follow_compute_access_contracts()
 {
     BootstrapGraph graph = bootstrap_graph();
@@ -381,6 +437,7 @@ int main()
     sampled_images_reject_write_access();
     initialized_external_sampled_images_need_no_first_read_barrier();
     depth_producers_synchronize_with_read_only_depth_consumers();
+    depth_write_history_survives_sampled_reads_before_layout_transition();
     storage_images_follow_compute_access_contracts();
     counted_indirect_work_synchronizes_clear_compute_and_draw();
     persistent_compute_state_synchronizes_previous_frame_writes();

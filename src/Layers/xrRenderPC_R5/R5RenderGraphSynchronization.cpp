@@ -18,6 +18,8 @@ struct ImageState
     bool wrote = false;
     VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
     VkAccessFlags2 access_mask = VK_ACCESS_2_NONE;
+    VkPipelineStageFlags2 last_write_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 last_write_access_mask = VK_ACCESS_2_NONE;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
@@ -318,10 +320,13 @@ bool append_output_use(const R5RenderGraphNode& node,
 R5RenderGraphImageBarrierPlan barrier(
     const ImageState& state, const ImageUse& use)
 {
+    const bool layout_transition = state.layout != use.layout;
     return {
         .source = state.source,
-        .source_stage_mask = state.stage_mask,
-        .source_access_mask = state.access_mask,
+        .source_stage_mask = state.stage_mask |
+            (layout_transition ? state.last_write_stage_mask : 0),
+        .source_access_mask = state.access_mask |
+            (layout_transition ? state.last_write_access_mask : 0),
         .destination_stage_mask = use.stage_mask,
         .destination_access_mask = use.access_mask,
         .old_layout = state.layout,
@@ -357,6 +362,10 @@ bool build_r5_render_graph_synchronization_plan(
                 VK_PIPELINE_STAGE_2_NONE;
             state.access_mask = state.wrote ?
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_NONE;
+            state.last_write_stage_mask = state.wrote ? state.stage_mask :
+                VK_PIPELINE_STAGE_2_NONE;
+            state.last_write_access_mask = state.wrote ? state.access_mask :
+                VK_ACCESS_2_NONE;
             state.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
         states.push_back(std::move(state));
@@ -475,7 +484,11 @@ bool build_r5_render_graph_synchronization_plan(
                 node_plan.image_barriers.push_back(barrier(*state, use));
             }
             if (use.writes)
+            {
                 state->produced = true;
+                state->last_write_stage_mask = use.stage_mask;
+                state->last_write_access_mask = use.access_mask;
+            }
             state->wrote = use.writes;
             state->stage_mask = use.stage_mask;
             state->access_mask = use.access_mask;
