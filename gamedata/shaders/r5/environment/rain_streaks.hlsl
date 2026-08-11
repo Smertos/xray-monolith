@@ -12,7 +12,6 @@ struct R5RainVertex
     float2 uv : TEXCOORD0;
     float alpha : TEXCOORD1;
     nointerpolation float uvFlip : TEXCOORD2;
-    float3 worldPosition : TEXCOORD3;
 };
 
 R5RainVertex vs_rain(uint vertex : SV_VertexID,
@@ -41,7 +40,7 @@ R5RainVertex vs_rain(uint vertex : SV_VertexID,
     float3 side = cross(direction, viewDirection);
     side = dot(side, side) > 0.0001 ? normalize(side) :
         float3(1.0, 0.0, 0.0);
-    float width = 0.30 * lerp(0.75, 1.0, drop.variation.y);
+    float width = 0.30;
     float3 world = (head ? headPosition : tailPosition) +
         side * (positiveSide ? width : -width);
 
@@ -49,10 +48,8 @@ R5RainVertex vs_rain(uint vertex : SV_VertexID,
     output.position = mul(frame.viewProjection, float4(world, 1.0));
     output.uv = float2(head ? 1.0 : 0.0,
         positiveSide ? 0.0 : 1.0);
-    output.alpha = (density * 0.5 + 0.5) *
-        lerp(0.8, 1.0, drop.variation.z);
+    output.alpha = density * 0.5 + 0.5;
     output.uvFlip = drop.variation.x;
-    output.worldPosition = world;
     if (drop.directionAndState.w <= 0.0)
     {
         output.position = float4(2.0, 2.0, 2.0, 1.0);
@@ -76,19 +73,7 @@ R5RainOutput ps_rain(R5RainVertex input)
         discard;
     float2 uv = input.uvFlip > 0.5 ? 1.0 - input.uv : input.uv;
     float4 texel = rainTexture.Sample(materialSamplers[0], uv);
-    float4 farWorld = mul(frame.inverseViewProjection,
-        float4(0.0, 0.0, 1.0, 1.0));
-    float3 cameraForward = normalize(farWorld.xyz / farWorld.w -
-        frame.cameraPosition.xyz);
-    float viewDistance = dot(input.worldPosition - frame.cameraPosition.xyz,
-        cameraForward);
-    float fogRange = max(frame.fogParameters.y - frame.fogParameters.x, 0.0001);
-    float fog = saturate((frame.fogParameters.y - viewDistance) / fogRange);
-    float nearFade = smoothstep(2.0, 10.0,
-        distance(input.worldPosition, frame.cameraPosition.xyz));
-    float softIntersection = smoothstep(-0.0001, 0.002, depthSeparation);
-    float alpha = saturate(texel.a * input.alpha * fog * fog * nearFade *
-        softIntersection);
+    float alpha = saturate(texel.a * input.alpha);
     R5RainOutput output;
     output.overlay = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);
     return output;

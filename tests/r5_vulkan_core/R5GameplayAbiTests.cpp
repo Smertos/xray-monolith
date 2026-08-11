@@ -71,11 +71,40 @@ bool rain_simulation_source_retains_r4_behavior_contracts()
                   source.find("R5_RAIN_SPLASH_PROBE_COUNT") ==
                       std::string::npos,
             "rain splash allocation must have constant work per drop") &&
+        expect(source.find("lerp(40.0, 80.0") != std::string::npos &&
+                  source.find("clamp(frame.weatherWind.z * 1.5, 0.5, 1.0)") !=
+                      std::string::npos,
+            "rain speed must retain the R4 random range and raw-wind clamp") &&
         expect(source.find("drop.epoch != frame.rainSimulation.x") ==
                       std::string::npos &&
                   source.find("drop.epoch == frame.rainSimulation.x") !=
                       std::string::npos,
             "rain initialization must use the level-generation epoch");
+}
+
+bool rain_streak_source_matches_base_r4_shading()
+{
+    std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+    R5RenderGraphSourceDocument streaks;
+    if (!expect(load_document(root, "r5/environment/rain_streaks.hlsl",
+                    streaks),
+            "the rain streak source must be readable"))
+    {
+        return false;
+    }
+    const std::string& source = streaks.contents;
+    return expect(source.find("5.0 * (density * 0.5 + 0.5)") !=
+                      std::string::npos &&
+                  source.find("float width = 0.30;") != std::string::npos,
+               "rain geometry must retain R4 fixed length and width") &&
+        expect(source.find("texel.a * input.alpha") != std::string::npos &&
+                  source.find("fog * fog") == std::string::npos &&
+                  source.find("nearFade") == std::string::npos &&
+                  source.find("softIntersection") == std::string::npos,
+            "base R4 rain alpha must not add fog, near, or intersection fades") &&
+        expect(source.find("lerp(0.75, 1.0") == std::string::npos &&
+                  source.find("lerp(0.8, 1.0") == std::string::npos,
+            "base R4 rain must not randomize width or opacity");
 }
 
 bool rain_cull_source_filters_unsupported_blockers()
@@ -764,6 +793,7 @@ int main()
 {
     const bool passed = rain_particle_abi_is_stable() &&
                         rain_simulation_source_retains_r4_behavior_contracts() &&
+                        rain_streak_source_matches_base_r4_shading() &&
                         rain_cull_source_filters_unsupported_blockers() &&
                         compiles_json_driven_gameplay_abi_matrix() &&
                         stages_the_runtime_gameplay_graph_end_to_end() &&
