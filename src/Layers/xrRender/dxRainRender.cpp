@@ -61,17 +61,6 @@ void dxRainRender::Render(CEffect_Rain& owner)
 {
 	float factor = g_pGamePersistent->Environment().CurrentEnv->rain_density;
 	if (factor < EPS_L) return;
-	const bool debug_rain_sample = (Device.dwFrame % 60u) == 0u;
-	u32 debug_hit_events = 0;
-	u32 debug_rebirth_events = 0;
-	u32 debug_wrap_sink_invalidations = 0;
-	u32 debug_wrap_blocked_invalidations = 0;
-	u32 debug_wrap_renewed_hits = 0;
-	u32 debug_wrap_renewed_misses = 0;
-	u32 debug_wrap_plane_misses = 0;
-	float debug_speed_min = drop_speed_max;
-	float debug_speed_max = 0.f;
-	float debug_speed_sum = 0.f;
 
 	float _drop_len = drop_length;
 	float _drop_width = drop_width;
@@ -138,13 +127,11 @@ void dxRainRender::Render(CEffect_Rain& owner)
 
 		if (one.dwTime_Hit < Device.dwTimeGlobal) 
 		{
-			++debug_hit_events;
 			owner.Hit(one.Phit);
 			if (current_items > desired_items) current_items--; // Hit something
 		}
 		if (one.dwTime_Life < Device.dwTimeGlobal)
 		{
-			++debug_rebirth_events;
 			owner.Born(one, rain_radius, _drop_speed);
 			if (current_items > desired_items) current_items--; // Out of life ( invalidated, never hit something, etc. )
 		}
@@ -154,9 +141,6 @@ void dxRainRender::Render(CEffect_Rain& owner)
 		//.		float dt		= Device.fTimeDelta;//xdt<Device.fTimeDelta?xdt:Device.fTimeDelta;
 		float dt = Device.fTimeDelta;
 		one.P.mad(one.D, one.fSpeed * dt);
-		debug_speed_min = _min(debug_speed_min, one.fSpeed);
-		debug_speed_max = _max(debug_speed_max, one.fSpeed);
-		debug_speed_sum += one.fSpeed;
 
 		Device.Statistic->TEST1.Begin();
 		Fvector wdir;
@@ -168,7 +152,6 @@ void dxRainRender::Render(CEffect_Rain& owner)
 			//.			Device.Statistic->TEST3.Begin();
 			if ((one.P.y - vEye.y) < sink_offset)
 			{
-				++debug_wrap_sink_invalidations;
 				// need born
 				one.invalidate();
 			}
@@ -186,27 +169,23 @@ void dxRainRender::Render(CEffect_Rain& owner)
 					{
 						if (_sqr(height) <= dist_sqr)
 						{
-							++debug_wrap_blocked_invalidations;
 							one.invalidate(); // need born
 							//							Log("1");
 						}
 						else
 						{
-							++debug_wrap_renewed_hits;
 							owner.RenewItem(one, height - _sqrt(dist_sqr),TRUE); // fly to point
 							//							Log("2",height-dist);
 						}
 					}
 					else
 					{
-						++debug_wrap_renewed_misses;
 						owner.RenewItem(one, max_distance - _sqrt(dist_sqr),FALSE); // fly ...
 						//						Log("3",1.5f*b_height-dist);
 					}
 				}
 				else
 				{
-					++debug_wrap_plane_misses;
 					// need born
 					one.invalidate();
 					//					Log("4");
@@ -258,46 +237,6 @@ void dxRainRender::Render(CEffect_Rain& owner)
 	}
 	u32 vCount = (u32)(verts - start);
 	RCache.Vertex.Unlock(vCount, hGeom_Rain->vb_stride);
-	if (debug_rain_sample)
-	{
-		const auto& environment = *g_pGamePersistent->Environment().CurrentEnv;
-		const float average_speed = current_items > 0 ?
-			debug_speed_sum / float(current_items) : 0.f;
-		const int active_splashes = owner.p_size(owner.particle_active);
-		Msg("[DEBUG-r4-rain] frame=%u time=%.3f dt=%.6f density=%.6f "
-			"color=(%.6f,%.6f,%.6f) wind=(direction=%.6f velocity=%.6f gust=%.6f)",
-			Device.dwFrame, Device.fTimeGlobal, Device.fTimeDelta, factor,
-			environment.rain_color.x, environment.rain_color.y,
-			environment.rain_color.z, environment.wind_direction,
-			environment.wind_velocity,
-			g_pGamePersistent->Environment().wind_strength_factor);
-		Msg("[DEBUG-r4-rain] ssfx=%u geometry=(length=%.6f width=%.6f "
-			"speedScale=%.6f radius=%.6f) desired=%u live=%d stored=%zu "
-			"visible=%u speed=(min=%.6f avg=%.6f max=%.6f) splashes=%d",
-			RImplementation.o.ssfx_rain ? 1u : 0u, _drop_len, _drop_width,
-			_drop_speed, rain_radius, desired_items, current_items,
-			owner.items.size(), vCount / 4u, debug_speed_min,
-			average_speed, debug_speed_max, active_splashes);
-		Msg("[DEBUG-r4-rain] ssfx1=(%.6f,%.6f,%.6f,%.6f) "
-			"ssfx2=(%.6f,%.6f,%.6f,%.6f) ssfx3=(%.6f,%.6f,%.6f,%.6f) "
-			"drops=(%.6f,%.6f) events=(hit=%u rebirth=%u sink=%u blocked=%u "
-			"renewHit=%u renewMiss=%u planeMiss=%u) cameraPos=(%.6f,%.6f,%.6f) "
-			"cameraDir=(%.6f,%.6f,%.6f)",
-			ps_ssfx_rain_1.x, ps_ssfx_rain_1.y, ps_ssfx_rain_1.z,
-			ps_ssfx_rain_1.w, ps_ssfx_rain_2.x, ps_ssfx_rain_2.y,
-			ps_ssfx_rain_2.z, ps_ssfx_rain_2.w, ps_ssfx_rain_3.x,
-			ps_ssfx_rain_3.y, ps_ssfx_rain_3.z, ps_ssfx_rain_3.w,
-			ps_ssfx_rain_drops_setup.x, ps_ssfx_rain_drops_setup.y,
-			debug_hit_events, debug_rebirth_events,
-			debug_wrap_sink_invalidations, debug_wrap_blocked_invalidations,
-			debug_wrap_renewed_hits, debug_wrap_renewed_misses,
-			debug_wrap_plane_misses, Device.vCameraPosition.x,
-			Device.vCameraPosition.y, Device.vCameraPosition.z,
-			Device.vCameraDirection.x, Device.vCameraDirection.y,
-			Device.vCameraDirection.z);
-		FlushLog();
-	}
-
 	// Render if needed
 	if (vCount)
 	{
