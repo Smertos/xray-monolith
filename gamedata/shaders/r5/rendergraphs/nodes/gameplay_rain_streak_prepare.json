@@ -1,0 +1,13 @@
+{
+  "id": "gameplay_rain_streak_prepare",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/environment/rain_streak_prepare.hlsl", "entry": "cs_rain_streak_prepare"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 1},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "outputs": {
+    "streakCommands": {"type": "draw_stream<rain_streaks>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "streakCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

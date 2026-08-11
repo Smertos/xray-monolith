@@ -5,6 +5,8 @@
     "r5/rendergraphs/nodes/gameplay_rain_occlusion.json",
     "r5/rendergraphs/nodes/gameplay_rain_splash_update.json",
     "r5/rendergraphs/nodes/gameplay_rain_simulate.json",
+    "r5/rendergraphs/nodes/gameplay_rain_streak_prepare.json",
+    "r5/rendergraphs/nodes/gameplay_rain_streak_cull.json",
     "r5/rendergraphs/nodes/gameplay_cull.json",
     "r5/rendergraphs/nodes/gameplay_rigid.json",
     "r5/rendergraphs/nodes/gameplay_lighting.json",

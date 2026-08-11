@@ -52,6 +52,8 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
         return sizeof(R5GpuRainDropRecord);
     if (type == "storage_buffer<R5RainSplashRecord>")
         return sizeof(R5GpuRainSplashRecord);
+    if (type == "storage_buffer<R5RainVisibleIndex>")
+        return sizeof(std::uint32_t);
     if (type.starts_with("draw_stream<"))
         return 16;
     return 0;
@@ -69,6 +71,8 @@ std::uint32_t graph_buffer_element_capacity(std::string_view type)
         return 2500U;
     if (type == "storage_buffer<R5RainSplashRecord>")
         return 1000U;
+    if (type == "storage_buffer<R5RainVisibleIndex>")
+        return 2500U;
     return R5GameplayMaxDraws;
 }
 

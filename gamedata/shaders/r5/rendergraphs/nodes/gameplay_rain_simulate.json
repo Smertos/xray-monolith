@@ -10,8 +10,6 @@
   },
   "outputs": {
     "drops": {"type": "storage_buffer<R5RainDropRecord>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
-    "streakCommands": {"type": "draw_stream<rain_streaks>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
-    "streakCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "splashCommands": {"type": "draw_stream<rain_splashes>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "splashCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   }

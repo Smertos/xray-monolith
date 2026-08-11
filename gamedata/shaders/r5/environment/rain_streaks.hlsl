@@ -2,6 +2,7 @@
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_drops StructuredBuffer<R5RainDropRecord> drops;
+XRAY_R5_BINDING_visibleDropIndices StructuredBuffer<uint> visibleDropIndices;
 XRAY_R5_BINDING_rainTexture Texture2D<float4> rainTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
@@ -21,7 +22,7 @@ R5RainVertex vs_rain(uint vertex : SV_VertexID,
     bool head = corner < 2u;
     bool positiveSide = corner == 1u || corner == 3u;
     R5FrameData frame = frameData[0];
-    R5RainDropRecord drop = drops[dropIndex];
+    R5RainDropRecord drop = drops[visibleDropIndices[dropIndex]];
     float3 headPosition = drop.positionAndLifetime.xyz;
     float3 tailPosition = drop.previousAndSpeed.xyz;
     float3 motion = headPosition - tailPosition;

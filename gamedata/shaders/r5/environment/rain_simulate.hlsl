@@ -4,8 +4,6 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_rainDepth Texture2D<float> rainDepth;
 XRAY_R5_BINDING_drops RWStructuredBuffer<R5RainDropRecord> drops;
 XRAY_R5_BINDING_splashes RWStructuredBuffer<R5RainSplashRecord> splashes;
-XRAY_R5_BINDING_streakCommands RWStructuredBuffer<R5IndirectDraw> streakCommands;
-XRAY_R5_BINDING_streakCount RWStructuredBuffer<uint> streakCount;
 XRAY_R5_BINDING_splashCommands RWStructuredBuffer<R5IndirectDraw> splashCommands;
 XRAY_R5_BINDING_splashCount RWStructuredBuffer<uint> splashCount;
 
@@ -143,12 +141,6 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
 
     if (index == 0u)
     {
-        R5IndirectDraw streakCommand;
-        streakCommand.vertexCount = 6u;
-        streakCommand.instanceCount = activeDrops;
-        streakCommand.firstVertex = 0u;
-        streakCommand.firstInstance = 0u;
-        streakCommands[0] = streakCommand;
         R5IndirectDraw splashCommand;
         splashCommand.vertexCount = 6u;
         splashCommand.instanceCount =
@@ -156,7 +148,6 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
         splashCommand.firstVertex = 0u;
         splashCommand.firstInstance = 0u;
         splashCommands[0] = splashCommand;
-        streakCount[0] = activeDrops != 0u ? 1u : 0u;
         splashCount[0] = rainActive ? 1u : 0u;
     }
 
