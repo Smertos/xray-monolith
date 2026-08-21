@@ -71,6 +71,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5LightWorld.h
     R5SpotShadowAtlas.cpp
     R5SpotShadowAtlas.h
+    R5SunCascades.cpp
+    R5SunCascades.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     R5VulkanMemory.cpp

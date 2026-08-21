@@ -1,0 +1,19 @@
+{
+  "id": "gameplay_sun_shadow_opaque2",
+  "kind": "graphics",
+  "program": {"vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_sun_shadow2"}},
+  "work": {"source": "gameplay_sun_cull2.opaqueIndirectDraws", "type": "draw_stream<sun_opaque>", "operation": "draw_indirect", "countSource": "gameplay_sun_cull2.opaqueDrawCount"},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "sunShadowData": {"source": "builtin.frame.sunShadowData", "type": "storage_buffer<R5SunShadowData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "draws": {"source": "gameplay_sun_cull2.opaqueDraws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "dynamicIndexData": {"source": "builtin.scene.dynamicIndexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "depth": {"source": "gameplay_sun_shadow2.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
+  },
+  "outputs": {},
+  "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
+}

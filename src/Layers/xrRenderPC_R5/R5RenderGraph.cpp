@@ -1100,6 +1100,7 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
     }
 
     std::vector<std::vector<std::size_t>> dependencies(description.nodes.size());
+    std::unordered_map<std::string, std::size_t> latest_writers;
     const auto resolve = [&](std::size_t consumer, std::string_view source, std::string_view type,
                              std::string_view context) -> bool {
         const auto found = symbols.find(std::string(source));
@@ -1116,8 +1117,11 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
                           std::string(source) + "' provides '" + found->second.type + "'";
             return false;
         }
-        if (found->second.producer != NoProducer)
-            dependencies[consumer].push_back(found->second.producer);
+        const auto latest = latest_writers.find(std::string(source));
+        const std::size_t producer = latest != latest_writers.end() ?
+            latest->second : found->second.producer;
+        if (producer != NoProducer)
+            dependencies[consumer].push_back(producer);
         return true;
     };
 
@@ -1139,6 +1143,8 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
         {
             if (!resolve(index, input.source, input.type, "input '" + input.name + "'"))
                 return false;
+            if (input.access == "read_write")
+                latest_writers[input.source] = index;
         }
         if (node.push_constants)
         {
@@ -1196,8 +1202,11 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
             diagnostics = "Root frame output must be produced by a graph node";
             return false;
         }
-        if (found->second.producer != NoProducer)
-            roots.push_back(found->second.producer);
+        const auto latest = latest_writers.find(output.source);
+        const std::size_t producer = latest != latest_writers.end() ?
+            latest->second : found->second.producer;
+        if (producer != NoProducer)
+            roots.push_back(producer);
     }
     if (!frame)
     {

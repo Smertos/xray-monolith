@@ -98,6 +98,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5LightWorld.h
     R5SpotShadowAtlas.cpp
     R5SpotShadowAtlas.h
+    R5SunCascades.cpp
+    R5SunCascades.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     R5VulkanMemory.cpp

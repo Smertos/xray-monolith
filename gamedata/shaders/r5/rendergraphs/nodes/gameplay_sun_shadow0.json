@@ -1,0 +1,155 @@
+{
+  "id": "gameplay_sun_shadow0",
+  "kind": "graphics",
+  "program": {
+    "vertex": {
+      "source": "r5/geometry/rigid_surface.hlsl",
+      "entry": "vs_sun_shadow0"
+    },
+    "fragment": {
+      "source": "r5/geometry/rigid_surface.hlsl",
+      "entry": "ps_sun_shadow"
+    }
+  },
+  "work": {
+    "source": "gameplay_sun_cull0.alphaIndirectDraws",
+    "type": "draw_stream<sun_alpha>",
+    "operation": "draw_indirect",
+    "countSource": "gameplay_sun_cull0.alphaDrawCount"
+  },
+  "inputs": {
+    "frameData": {
+      "source": "builtin.frame.data",
+      "type": "storage_buffer<R5FrameData>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "sunShadowData": {
+      "source": "builtin.frame.sunShadowData",
+      "type": "storage_buffer<R5SunShadowData>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "geometries": {
+      "source": "builtin.scene.geometries",
+      "type": "storage_buffer<R5GeometryRecord>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "dynamicGeometries": {
+      "source": "builtin.scene.dynamicGeometries",
+      "type": "storage_buffer<R5GeometryRecord>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "instances": {
+      "source": "builtin.scene.instances",
+      "type": "storage_buffer<R5InstanceRecord>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "draws": {
+      "source": "gameplay_sun_cull0.alphaDraws",
+      "type": "storage_buffer<R5DrawRecord>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "dynamicIndexData": {
+      "source": "builtin.scene.dynamicIndexData",
+      "type": "byte_address_buffer",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "dynamicVertexData": {
+      "source": "builtin.scene.dynamicVertexData",
+      "type": "byte_address_buffer",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "vertex"
+        ]
+      }
+    },
+    "materials": {
+      "source": "builtin.scene.materials",
+      "type": "storage_buffer<R5MaterialRecord>",
+      "binding": {
+        "class": "storage_buffer",
+        "visibility": [
+          "fragment"
+        ]
+      }
+    },
+    "materialTextures": {
+      "source": "builtin.scene.materialTextures",
+      "type": "sampled_image_array",
+      "binding": {
+        "class": "sampled_image_array",
+        "visibility": [
+          "fragment"
+        ]
+      }
+    },
+    "materialSamplers": {
+      "source": "builtin.scene.materialSamplers",
+      "type": "sampler_array<16>",
+      "binding": {
+        "class": "sampler_array",
+        "count": 16,
+        "visibility": [
+          "fragment"
+        ]
+      }
+    }
+  },
+  "outputs": {
+    "depth": {
+      "type": "image2d<depth>",
+      "extent": "2048x2048",
+      "binding": {
+        "class": "depth_attachment",
+        "visibility": [
+          "fragment"
+        ],
+        "load": "clear",
+        "store": "store"
+      }
+    }
+  },
+  "pipeline": {
+    "topology": "triangle_list",
+    "cull": "none",
+    "frontFace": "clockwise",
+    "depthTest": "less_equal",
+    "depthWrite": true,
+    "blend": false
+  }
+}

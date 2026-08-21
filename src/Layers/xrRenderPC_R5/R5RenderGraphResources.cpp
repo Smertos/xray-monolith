@@ -319,7 +319,7 @@ bool build_r5_render_graph_resource_plan(
                 input.binding->resource_class == "depth_attachment")
             {
                 if (node.kind != R5RenderGraphNodeKind::Graphics ||
-                    input.access != "read" ||
+                    (input.access != "read" && input.access != "read_write") ||
                     image->format != R5RenderGraphImageFormat::D32Float ||
                     !input.binding->visibility.empty())
                 {

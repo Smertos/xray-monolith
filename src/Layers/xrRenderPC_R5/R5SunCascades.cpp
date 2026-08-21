@@ -1,0 +1,182 @@
+#include "R5SunCascades.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace xray::render::r5
+{
+namespace
+{
+using Vec3 = std::array<float, 3>;
+
+bool finite(float value)
+{
+    return std::isfinite(value);
+}
+
+bool finite(const Vec3& value)
+{
+    return finite(value[0]) && finite(value[1]) && finite(value[2]);
+}
+
+Vec3 add(const Vec3& lhs, const Vec3& rhs)
+{
+    return {lhs[0] + rhs[0], lhs[1] + rhs[1], lhs[2] + rhs[2]};
+}
+
+Vec3 scale(const Vec3& value, float factor)
+{
+    return {value[0] * factor, value[1] * factor, value[2] * factor};
+}
+
+float dot(const Vec3& lhs, const Vec3& rhs)
+{
+    return lhs[0] * rhs[0] + lhs[1] * rhs[1] + lhs[2] * rhs[2];
+}
+
+Vec3 cross(const Vec3& lhs, const Vec3& rhs)
+{
+    return {lhs[1] * rhs[2] - lhs[2] * rhs[1],
+        lhs[2] * rhs[0] - lhs[0] * rhs[2],
+        lhs[0] * rhs[1] - lhs[1] * rhs[0]};
+}
+
+bool normalize(const Vec3& value, Vec3& output)
+{
+    const float length_squared = dot(value, value);
+    if (!finite(length_squared) || length_squared <= 1.e-12f)
+        return false;
+
+    output = scale(value, 1.f / std::sqrt(length_squared));
+    return finite(output);
+}
+
+float snap(float value, float interval)
+{
+    return std::floor(value / interval + .5f) * interval;
+}
+
+bool valid_settings(const R5SunCascadeInput& input,
+    const R5SunCascadeSettings& settings)
+{
+    if (!finite(input.camera_position) || !finite(input.camera_forward) ||
+        !finite(input.camera_right) || !finite(input.camera_up) ||
+        !finite(input.sun_direction) ||
+        !finite(input.tangent_half_vertical_fov) ||
+        !finite(input.aspect_ratio) || !finite(input.near_distance) ||
+        input.tangent_half_vertical_fov <= 0.f || input.aspect_ratio <= 0.f ||
+        input.near_distance <= 0.f || !finite(settings.transition_fraction) ||
+        settings.transition_fraction < 0.f ||
+        settings.transition_fraction >= 1.f || !finite(settings.depth_extent) ||
+        settings.depth_extent <= 0.f)
+        return false;
+
+    float previous = input.near_distance;
+    for (std::size_t i = 0; i != R5SunCascadeCount; ++i)
+    {
+        if (!finite(settings.split_distances[i]) ||
+            settings.split_distances[i] <= previous ||
+            settings.resolutions[i] == 0)
+            return false;
+        previous = settings.split_distances[i];
+    }
+    return true;
+}
+} // namespace
+
+R5SunCascadeSettings default_r5_sun_cascade_settings()
+{
+    R5SunCascadeSettings settings;
+    settings.split_distances = {20.f, 40.f, 160.f};
+    // Graph images are allocated once per frame in flight. These tiers retain
+    // 2048 near-shadow detail while keeping two D32 frame sets below 64 MiB.
+    settings.resolutions = {2048u, 1536u, 1024u};
+    return settings;
+}
+
+bool build_r5_sun_cascades(const R5SunCascadeInput& input,
+    const R5SunCascadeSettings& settings, R5SunCascadeSet& output)
+{
+    output = {};
+    if (!valid_settings(input, settings))
+        return false;
+
+    Vec3 camera_forward;
+    Vec3 camera_right;
+    Vec3 camera_up;
+    Vec3 light_forward;
+    if (!normalize(input.camera_forward, camera_forward) ||
+        !normalize(input.camera_right, camera_right) ||
+        !normalize(input.camera_up, camera_up) ||
+        !normalize(input.sun_direction, light_forward))
+        return false;
+
+    const Vec3 reference_up = std::abs(light_forward[1]) < .95f ?
+        Vec3{0.f, 1.f, 0.f} : Vec3{1.f, 0.f, 0.f};
+    Vec3 light_right;
+    if (!normalize(cross(reference_up, light_forward), light_right))
+        return false;
+    const Vec3 light_up = cross(light_forward, light_right);
+
+    float cascade_near = input.near_distance;
+    for (std::size_t cascade_index = 0;
+         cascade_index != R5SunCascadeCount; ++cascade_index)
+    {
+        const float cascade_far = settings.split_distances[cascade_index];
+        const float center_distance = (cascade_near + cascade_far) * .5f;
+        const float half_depth = (cascade_far - cascade_near) * .5f;
+        const float far_half_height =
+            cascade_far * input.tangent_half_vertical_fov;
+        const float far_half_width = far_half_height * input.aspect_ratio;
+
+        // The enclosing sphere depends only on the slice shape. Camera
+        // translation therefore cannot make the orthographic extent breathe.
+        const float radius = std::sqrt(half_depth * half_depth +
+            far_half_height * far_half_height +
+            far_half_width * far_half_width);
+        const float extent = std::ceil(radius * 16.f) / 16.f;
+        if (!finite(extent) || extent <= 0.f)
+            return false;
+
+        const Vec3 center = add(input.camera_position,
+            scale(camera_forward, center_distance));
+        const float shadow_texel =
+            (2.f * extent) / static_cast<float>(settings.resolutions[cascade_index]);
+        const float depth_texel = (2.f * settings.depth_extent) / 65536.f;
+        const float snapped_right = snap(dot(center, light_right), shadow_texel);
+        const float snapped_up = snap(dot(center, light_up), shadow_texel);
+        const float snapped_forward =
+            snap(dot(center, light_forward), depth_texel);
+
+        R5SunCascade& cascade = output.cascades[cascade_index];
+        cascade.near_distance = cascade_near;
+        cascade.far_distance = cascade_far;
+        cascade.inverse_extent = 1.f / (2.f * extent);
+        cascade.depth_bias = cascade_far * -0.0000025f;
+        cascade.transition_width =
+            (cascade_far - cascade_near) * settings.transition_fraction;
+
+        const float inverse_extent = 1.f / extent;
+        const float inverse_depth = 1.f / (2.f * settings.depth_extent);
+        cascade.view_projection = {
+            light_right[0] * inverse_extent,
+            light_right[1] * inverse_extent,
+            light_right[2] * inverse_extent,
+            -snapped_right * inverse_extent,
+            light_up[0] * inverse_extent,
+            light_up[1] * inverse_extent,
+            light_up[2] * inverse_extent,
+            -snapped_up * inverse_extent,
+            light_forward[0] * inverse_depth,
+            light_forward[1] * inverse_depth,
+            light_forward[2] * inverse_depth,
+            .5f - snapped_forward * inverse_depth,
+            0.f, 0.f, 0.f, 1.f};
+
+        output.valid_mask |= 1u << cascade_index;
+        cascade_near = cascade_far;
+    }
+    return true;
+}
+} // namespace xray::render::r5

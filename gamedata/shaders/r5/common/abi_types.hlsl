@@ -53,6 +53,18 @@ struct R5FrameData
     uint4 rendererSettings1;
 };
 
+struct R5SunShadowData
+{
+    row_major float4x4 viewProjection0;
+    row_major float4x4 viewProjection1;
+    row_major float4x4 viewProjection2;
+    float4 splitDistances;
+    float4 inverseExtents;
+    float4 depthBias;
+    float4 transitionWidths;
+    uint4 settings;
+};
+
 struct R5RainDropRecord
 {
     float4 positionAndLifetime;

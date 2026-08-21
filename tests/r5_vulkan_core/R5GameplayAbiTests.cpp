@@ -393,9 +393,13 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.draw.procedural", "draw<procedural>"},
         {"builtin.dispatch.compute", "dispatch<compute>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
+        {"builtin.frame.sunShadowData", "storage_buffer<R5SunShadowData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
         {"builtin.frame.rainViewIndex", "uint"},
+        {"builtin.frame.sunCascade0ViewIndex", "uint"},
+        {"builtin.frame.sunCascade1ViewIndex", "uint"},
+        {"builtin.frame.sunCascade2ViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
         {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -416,7 +420,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 18U,
+        !expect(compiled.nodes.size() == 27U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -468,8 +472,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         }
         stage_count += artifacts.back().stages.size();
     }
-    if (!expect(stage_count == 28U,
-                "the JSON matrix must compile six compute and eleven graphics programs"))
+    if (!expect(stage_count == 40U,
+                "the JSON matrix must compile nine compute and seventeen graphics programs"))
     {
         return false;
     }
@@ -586,6 +590,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
         "gameplay_rain_splashes", &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rigid_node = std::ranges::find(rendering.nodes,
         "gameplay_rigid", &R5RenderGraphGraphicsNodePlan::node_id);
+    const auto opaque_sun_node = std::ranges::find(rendering.nodes,
+        "gameplay_sun_shadow_opaque0",
+        &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rain_compute = std::ranges::find(rendering.compute_nodes,
         "gameplay_rain_simulate", &R5RenderGraphComputeNodePlan::node_id);
     const auto rain_prepare = std::ranges::find(rendering.compute_nodes,
@@ -612,12 +619,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 22U &&
+    return expect(resources.images.size() == 25U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 23U,
+           expect(resources.buffers.size() == 42U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -643,16 +650,16 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 32U,
+           expect(resources.buffer_descriptors.size() == 57U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 6U &&
+           expect(rendering.compute_nodes.size() == 9U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
                       rain_prepare != rendering.compute_nodes.end() &&
                       rain_prepare->element_count == 1U &&
                       rain_streak_cull != rendering.compute_nodes.end() &&
                       rain_streak_cull->element_count == 2500U &&
-                      rendering.nodes.size() == 12U &&
+                      rendering.nodes.size() == 18U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
@@ -664,7 +671,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rigid_node->depth_write_enable &&
                       rigid_node->depth_attachment &&
                       rigid_node->depth_attachment->format ==
-                          R5RenderGraphImageFormat::D32Float,
+                          R5RenderGraphImageFormat::D32Float &&
+                      opaque_sun_node != rendering.nodes.end() &&
+                      opaque_sun_node->stages.size() == 1U &&
+                      opaque_sun_node->depth_attachment &&
+                      opaque_sun_node->depth_attachment->load_operation ==
+                          VK_ATTACHMENT_LOAD_OP_LOAD &&
+                      opaque_sun_node->depth_attachment->layout ==
+                          VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                   "the gameplay plan must retain its compute dispatch and indirect stream") &&
            expect(rain_node != rendering.nodes.end() &&
                       rain_node->operation ==
@@ -681,7 +695,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_node->depth_attachment->source ==
                           "gameplay_rigid.depth",
                   "rain must lower to blended indirect draws with read-only scene depth") &&
-           expect(synchronization.nodes.size() == 18U,
+           expect(synchronization.nodes.size() == 27U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(cull_command_barrier &&
                       cull_command_barrier->source_stage_mask ==
@@ -710,9 +724,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(cull_compute && cull_compute->descriptors.size() == 6U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
-           expect(lighting_fragment && lighting_fragment->descriptors.size() == 6U &&
-                      descriptor_matches(*lighting_fragment, "lights", 0U, 1U),
-                  "environment and local lighting must retain frame, G-buffer, depth, and light inputs") &&
+           expect(lighting_fragment && lighting_fragment->descriptors.size() == 10U &&
+                      descriptor_matches(*lighting_fragment, "lights", 0U, 1U) &&
+                      descriptor_matches(*lighting_fragment, "sunShadow0", 2U, 1U) &&
+                      descriptor_matches(*lighting_fragment, "sunShadow1", 2U, 1U) &&
+                      descriptor_matches(*lighting_fragment, "sunShadow2", 2U, 1U),
+                  "environment and local lighting must retain G-buffer, lights, and three sun cascades") &&
            expect(sky_fragment && sky_fragment->descriptors.size() == 6U &&
                       descriptor_matches(*sky_fragment, "sky0", 0U, 1U) &&
                       descriptor_matches(*sky_fragment, "sky1", 0U, 1U) &&
@@ -847,9 +864,13 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.draw.procedural", "draw<procedural>"},
         {"builtin.dispatch.compute", "dispatch<compute>"},
         {"builtin.frame.data", "storage_buffer<R5FrameData>"},
+        {"builtin.frame.sunShadowData", "storage_buffer<R5SunShadowData>"},
         {"builtin.frame.drawCount", "uint"},
         {"builtin.frame.viewIndex", "uint"},
         {"builtin.frame.rainViewIndex", "uint"},
+        {"builtin.frame.sunCascade0ViewIndex", "uint"},
+        {"builtin.frame.sunCascade1ViewIndex", "uint"},
+        {"builtin.frame.sunCascade2ViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
         {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -923,15 +944,15 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
             return image.source == "builtin.environment.rain" &&
                 image.format == R5RenderGraphImageFormat::ExternalSampled;
         });
-    return expect(pending && pending->compiled.nodes.size() == 17U &&
+    return expect(pending && pending->compiled.nodes.size() == 26U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky && has_sky0 && has_sky1 && has_tonemap && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 6U &&
-                      pending->rendering_plan->nodes.size() == 11U,
+                      pending->rendering_plan->compute_nodes.size() == 9U &&
+                      pending->rendering_plan->nodes.size() == 17U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace

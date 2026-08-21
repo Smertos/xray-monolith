@@ -36,21 +36,21 @@ bool lower_stages(const R5RenderGraphNode& node,
             "' has no compiled shader artifact";
         return false;
     }
-    for (R5ShaderStage expected :
-        {R5ShaderStage::Vertex, R5ShaderStage::Fragment})
+    const auto vertex = std::ranges::find(artifact->stages,
+        R5ShaderStage::Vertex, &R5RenderGraphShaderStageArtifact::stage);
+    if (vertex == artifact->stages.end() || vertex->spirv.empty())
     {
-        const auto stage = std::ranges::find(
-            artifact->stages, expected,
-            &R5RenderGraphShaderStageArtifact::stage);
-        if (stage == artifact->stages.end() || stage->spirv.empty())
-        {
-            diagnostics = "Graphics node '" + node.id +
-                "' is missing a compiled vertex or fragment stage";
-            return false;
-        }
-        plan.stages.push_back({stage->stage, stage->source_identity,
-            stage->entry_point, stage->spirv});
+        diagnostics = "Graphics node '" + node.id +
+            "' is missing a compiled vertex stage";
+        return false;
     }
+    plan.stages.push_back({vertex->stage, vertex->source_identity,
+        vertex->entry_point, vertex->spirv});
+    const auto fragment = std::ranges::find(artifact->stages,
+        R5ShaderStage::Fragment, &R5RenderGraphShaderStageArtifact::stage);
+    if (fragment != artifact->stages.end())
+        plan.stages.push_back({fragment->stage, fragment->source_identity,
+            fragment->entry_point, fragment->spirv});
     if (artifact->stages.size() != plan.stages.size())
     {
         diagnostics = "Graphics node '" + node.id +
@@ -95,7 +95,8 @@ bool lower_attachments(const R5RenderGraphNode& node,
         }
         const R5RenderGraphImageResourcePlan* image =
             image_resource(resources, input.source);
-        if (!image || plan.depth_attachment || input.access != "read" ||
+        if (!image || plan.depth_attachment ||
+            (input.access != "read" && input.access != "read_write") ||
             input.type != "image2d<depth>" ||
             image->format != R5RenderGraphImageFormat::D32Float)
         {
@@ -106,7 +107,9 @@ bool lower_attachments(const R5RenderGraphNode& node,
         R5RenderGraphDepthAttachmentPlan attachment;
         attachment.source = input.source;
         attachment.format = image->format;
-        attachment.layout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+        attachment.layout = input.access == "read_write" ?
+            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL :
+            VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
         if (!load_operation(input.binding->load_operation,
                 attachment.load_operation) ||
             !store_operation(input.binding->store_operation,
@@ -370,6 +373,21 @@ bool build_r5_render_graph_rendering_plan(
                 {
                     view_index = 1U;
                 }
+                else if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.sunCascade0ViewIndex")
+                {
+                    view_index = 2U;
+                }
+                else if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.sunCascade1ViewIndex")
+                {
+                    view_index = 3U;
+                }
+                else if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.sunCascade2ViewIndex")
+                {
+                    view_index = 4U;
+                }
             }
             candidate.compute_nodes.push_back({node.id,
                 {R5ShaderStage::Compute,
@@ -435,6 +453,16 @@ bool build_r5_render_graph_rendering_plan(
                     !lower_pipeline(node, node_plan, diagnostics))) ||
             !lower_attachments(node, resources, node_plan, diagnostics))
         {
+            return false;
+        }
+        if (node_plan.operation != R5RenderGraphGraphicsOperation::DrawUi &&
+            !node_plan.color_attachments.empty() &&
+            std::ranges::none_of(node_plan.stages, [](const auto& stage) {
+                return stage.stage == R5ShaderStage::Fragment;
+            }))
+        {
+            diagnostics = "Graphics node '" + node.id +
+                "' has color attachments but no fragment stage";
             return false;
         }
         candidate.nodes.push_back(std::move(node_plan));

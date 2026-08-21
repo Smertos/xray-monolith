@@ -2,11 +2,87 @@
 #include "common/surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
 XRAY_R5_BINDING_gbufferAlbedo Texture2D<float4> gbufferAlbedo;
 XRAY_R5_BINDING_gbufferNormalGloss Texture2D<float4> gbufferNormalGloss;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
+XRAY_R5_BINDING_sunShadow0 Texture2D<float> sunShadow0;
+XRAY_R5_BINDING_sunShadow1 Texture2D<float> sunShadow1;
+XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
+
+float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
+    float4x4 viewProjection, float3 worldPosition, float depthBias)
+{
+    float4 clip = mul(viewProjection, float4(worldPosition, 1.0));
+    float3 coordinate = clip.xyz / clip.w;
+    float2 uv = coordinate.xy * 0.5 + 0.5;
+    if (any(uv <= 0.0) || any(uv >= 1.0) ||
+        coordinate.z <= 0.0 || coordinate.z >= 1.0)
+        return 1.0;
+
+    uint width;
+    uint height;
+    shadowMap.GetDimensions(width, height);
+    int2 center = int2(uv * float2(width, height));
+    float visibility = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            int2 tap = clamp(center + int2(x, y), int2(0, 0),
+                int2(width, height) - 1);
+            float blockerDepth = shadowMap.Load(int3(tap, 0));
+            visibility += coordinate.z + depthBias <= blockerDepth ? 1.0 : 0.0;
+        }
+    }
+    return visibility / 9.0;
+}
+
+float r5_sun_shadow(float3 worldPosition)
+{
+    R5FrameData frame = frameData[0];
+    R5SunShadowData shadow = sunShadowData[0];
+    if ((shadow.settings.x & 7u) == 0u)
+        return 1.0;
+    float viewDistance = distance(worldPosition, frame.cameraPosition.xyz);
+    uint cascade = viewDistance <= shadow.splitDistances.x ? 0u :
+        (viewDistance <= shadow.splitDistances.y ? 1u : 2u);
+    if (viewDistance > shadow.splitDistances.z ||
+        (shadow.settings.x & (1u << cascade)) == 0u)
+        return 1.0;
+
+    float visibility;
+    if (cascade == 0u)
+        visibility = r5_sample_sun_shadow_map(sunShadow0,
+            shadow.viewProjection0, worldPosition, shadow.depthBias.x);
+    else if (cascade == 1u)
+        visibility = r5_sample_sun_shadow_map(sunShadow1,
+            shadow.viewProjection1, worldPosition, shadow.depthBias.y);
+    else
+        visibility = r5_sample_sun_shadow_map(sunShadow2,
+            shadow.viewProjection2, worldPosition, shadow.depthBias.z);
+
+    if (cascade >= 2u)
+        return visibility;
+    float split = cascade == 0u ? shadow.splitDistances.x :
+        shadow.splitDistances.y;
+    float transition = cascade == 0u ?
+        shadow.transitionWidths.x : shadow.transitionWidths.y;
+    float blend = saturate((viewDistance - (split - transition)) /
+        max(transition, 0.0001));
+    if (blend <= 0.0)
+        return visibility;
+    float nextVisibility = cascade == 0u ?
+        r5_sample_sun_shadow_map(sunShadow1,
+            shadow.viewProjection1, worldPosition, shadow.depthBias.y) :
+        r5_sample_sun_shadow_map(sunShadow2,
+            shadow.viewProjection2, worldPosition, shadow.depthBias.z);
+    return lerp(visibility, nextVisibility, blend);
+}
 
 struct R5FullscreenOutput
 {
@@ -48,6 +124,7 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
         float4 world = mul(frameData[0].inverseViewProjection,
             float4(uv * 2.0 - 1.0, depth, 1.0));
         float3 worldPosition = world.xyz / world.w;
+        sun *= r5_sun_shadow(worldPosition);
         uint lightCount = min(frameData[0].rendererSettings0.x, 64u);
         [loop]
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)

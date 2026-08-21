@@ -67,10 +67,10 @@ frame record.
 
 ### Shadow resources
 
-The first implementation uses three graph-owned 2048 by 2048 depth images.
-This preserves equal per-cascade resolution like the R4 default path and avoids
-adding image-array support only for this feature. The graph may later pack or
-resize them without changing the shader-facing cascade interface.
+The first implementation uses graph-owned 2048, 1536, and 1024 square depth
+images for the near, middle, and far cascades. The graph allocates transient
+images per frame in flight, so equal 2048 images would use 96 MiB. The tiered
+set uses 58 MiB across two frames and preserves the highest near-cascade detail.
 
 The preferred depth format is the renderer's supported sampled depth format.
 The total default allocation must not exceed 64 MiB. Allocation and retirement

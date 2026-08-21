@@ -4,6 +4,9 @@
 #include "common/surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+#ifdef XRAY_R5_BINDING_sunShadowData
+XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+#endif
 XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
@@ -16,9 +19,15 @@ XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
 #ifdef XRAY_R5_BINDING_dynamicVertexData
 XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 #endif
+#ifdef XRAY_R5_BINDING_materials
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
+#endif
+#ifdef XRAY_R5_BINDING_materialTextures
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
+#endif
+#ifdef XRAY_R5_BINDING_materialSamplers
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+#endif
 #ifdef XRAY_R5_BINDING_skins
 XRAY_R5_BINDING_skins StructuredBuffer<R5SkinMatrix> skins;
 #endif
@@ -236,6 +245,56 @@ void ps_rain_occlusion(R5RigidVertexOutput input)
         materialSamplers[samplerIndex], input.uv0).a;
     clip(alpha - material.alphaReference);
 }
+#endif
+
+#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_sunShadowData)
+R5RigidVertexOutput r5_sun_shadow_vertex(uint indirectVertex,
+    uint visibleDrawIndex, uint cascadeIndex)
+{
+    R5RigidVertexOutput output = vs_rigid(indirectVertex, visibleDrawIndex);
+    if (cascadeIndex == 0u)
+        output.position = mul(sunShadowData[0].viewProjection0,
+            float4(output.worldPosition, 1.0));
+    else if (cascadeIndex == 1u)
+        output.position = mul(sunShadowData[0].viewProjection1,
+            float4(output.worldPosition, 1.0));
+    else
+        output.position = mul(sunShadowData[0].viewProjection2,
+            float4(output.worldPosition, 1.0));
+    return output;
+}
+
+R5RigidVertexOutput vs_sun_shadow0(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 0u);
+}
+
+R5RigidVertexOutput vs_sun_shadow1(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 1u);
+}
+
+R5RigidVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 2u);
+}
+
+#ifdef XRAY_R5_BINDING_materials
+void ps_sun_shadow(R5RigidVertexOutput input)
+{
+    R5MaterialRecord material = materials[input.materialIndex];
+    if (material.alphaMode == 0u)
+        return;
+    uint textureIndex = NonUniformResourceIndex(material.baseTexture);
+    uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
+    float alpha = materialTextures[textureIndex].Sample(
+        materialSamplers[samplerIndex], input.uv0).a;
+    clip(alpha - material.alphaReference);
+}
+#endif
 #endif
 
 #ifdef XRAY_R5_COLOR_OUTPUT_albedo

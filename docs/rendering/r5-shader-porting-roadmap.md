@@ -89,7 +89,7 @@ Steps 1-3 are not functional completion.
 | Lighting: volumetric light and sun shafts | 37 | 17 | Pending |
 | Lighting: ambient occlusion | 11 | 2 | Pending |
 | Weather interaction: wet surfaces | 10 | 3 | Pending |
-| Shadows: sun/local casters and filtering support | 13 | 18 | Pending |
+| Shadows: sun/local casters and filtering support | 13 | 18 | Partial |
 | Environment: sky and clouds | 6 | 6 | Partial |
 | Environment: rain streaks | 2 | 5 | Partial |
 | Environment: water | 18 | 14 | Pending |
@@ -131,11 +131,11 @@ Steps 1-3 are not functional completion.
 |---|---|---|---|---|
 | Base, emissive, hemisphere, ambient, and indirect lighting | Active `r5/lighting/deferred_light.hlsl` applies ambient, hemisphere, sun diffuse, local diffuse, and material emissive. | `Partial` | This is a simplified response. R4 BRDF/specular, material-class behavior, indirect/AO variants, and setting-dependent paths are absent or unproven. | Match a lit indoor/outdoor material set before adding more light types. |
 | Point and spot lights, shadowed/unshadowed/translucent variants | The same active fullscreen deferred shader loops over up to 64 point/spot records and applies range/cone attenuation. | `Partial` | It has no per-light shadow sampling, light-volume/stencil behavior, translucent accumulation, specular response, or MSAA variants. | Match one point light and one flashlight cone, then add their shadows. |
-| Direct sun near/far/mask variants | The active deferred shader applies one unshadowed Lambert-style sun term. | `Partial` | Cascades, near/far split, sun mask, min/max optimization, material response, and translucent sun lighting are absent. | Make a stable shadowed sun the first complete direct-light slice. |
+| Direct sun near/far/mask variants | The active deferred shader samples three graph-owned 20/40/160 m sun cascades, blends split transitions, and applies 3x3 PCF to the sun diffuse term. | `Partial` | Stable cascade math, GPU culling, indirect caster draws, and receiver sampling pass the graph ABI tests and a native SyncVal gameplay smoke. The overcast smoke does not prove daylight image parity; min/max optimization, R4 material/specular response, translucent sun lighting, and sun-mask variants remain absent or unproven. | Validate a fixed clear-day save for stable receiver and alpha-tested foliage shadows. |
 | Volumetric local lights and volumetric sun/sun shafts | No active gameplay graph replacement. | `Pending` | R4's visible shafts and light volumes are absent. | Add one graph-owned sun-shaft path with occlusion, fog response, and combine behavior. |
 | SSAO/HBAO/HDAO/SSDO | No active AO node; the R5 G-buffer currently writes AO as 1.0. | `Pending` | Contact and crevice darkening and all quality modes are absent. | Choose one R4-default AO behavior, validate it, then decide which legacy variants to prune. |
 | Rain wetness: normal/gloss patch and apply passes | No active wet-surface node or material path. | `Pending` | Rain streaks do not make world materials wet. | Drive wet gloss/normal response from weather state on terrain and one prop. |
-| Sun/local shadow casters, alpha-tested/tree/model/terrain variants | No shadow-producing or shadow-sampling node is active in the gameplay graph. | `Pending` | All scene shadows are absent, including foliage and animated casters. | Implement the minimum sun cascade slice for rigid, alpha-tested, vegetation, and skinned casters. |
+| Sun/local shadow casters, alpha-tested/tree/model/terrain variants | Three graph-owned D32 sun maps use 2048/1536/1024 near-to-far tiers. Per-cascade GPU culling produces separate alpha-tested and opaque indirect streams; alpha-tested casters run first and opaque rigid/terrain casters finish with vertex-only depth pipelines. | `Partial` | The double-buffered maps use 58 MiB, VMA graph allocation, Sync2 graph hazards, stable texel snapping, and alpha clipping. A native `quicksave_4` SyncVal sample measured about 2.04 ms total across culling and both caster streams (1.31/0.55/0.18 ms near/mid/far), with no synchronization hazard or graph fallback. Skinned casters, local-light shadows, translucent casters, and clear-day visual parity remain absent or unproven. | Prove stable receiver and foliage shadows with a fixed clear-day save, then activate skinned casters and design local-light shadow ownership. |
 
 ### 4. Sky, clouds, rain, and water
 

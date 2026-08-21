@@ -8676,6 +8676,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     append(frame_segments, frame_capacity, "builtin.frame.data",
            &gameplay_scene_.frame, sizeof(gameplay_scene_.frame),
            sizeof(gameplay_scene_.frame), false);
+    append(frame_segments, frame_capacity, "builtin.frame.sunShadowData",
+           &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow),
+           sizeof(gameplay_scene_.sun_shadow), false);
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
            gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord),
            static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuInstanceRecord), false);

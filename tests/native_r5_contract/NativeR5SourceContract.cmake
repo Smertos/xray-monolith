@@ -274,6 +274,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5LightWorld.h
     R5SpotShadowAtlas.cpp
     R5SpotShadowAtlas.h
+    R5SunCascades.cpp
+    R5SunCascades.h
     R5VulkanCore.cpp
     R5VulkanCore.h
     R5VulkanMemory.cpp

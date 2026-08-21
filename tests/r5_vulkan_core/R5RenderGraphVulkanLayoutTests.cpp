@@ -62,6 +62,7 @@ struct ShaderModuleCall
 
 struct GraphicsPipelineCall
 {
+    std::vector<VkShaderStageFlagBits> shader_stages;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkRenderPass render_pass = VK_NULL_HANDLE;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
@@ -382,6 +383,8 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice,
     for (std::uint32_t index = 0; index < count; ++index)
     {
         GraphicsPipelineCall call;
+        for (std::uint32_t stage = 0; stage < infos[index].stageCount; ++stage)
+            call.shader_stages.push_back(infos[index].pStages[stage].stage);
         call.layout = infos[index].layout;
         call.render_pass = infos[index].renderPass;
         call.topology = infos[index].pInputAssemblyState->topology;
@@ -568,6 +571,40 @@ R5RenderGraphRenderingPlan RenderingPlan()
         VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE,
         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
     node.blend_enable = true;
+    plan.nodes.push_back(std::move(node));
+    return plan;
+}
+
+R5RenderGraphResourcePlan DepthImagePlan()
+{
+    R5RenderGraphResourcePlan plan;
+    R5RenderGraphImageResourcePlan image;
+    image.source = "graph.shadow.depth";
+    image.type = "image2d<depth>";
+    image.format = R5RenderGraphImageFormat::D32Float;
+    image.lifetime = R5RenderGraphImageLifetime::Transient;
+    image.usage = R5RenderGraphImageDepthAttachment;
+    image.extent = {1024, 1024};
+    plan.images.push_back(std::move(image));
+    return plan;
+}
+
+R5RenderGraphRenderingPlan VertexOnlyDepthRenderingPlan()
+{
+    R5RenderGraphRenderingPlan plan;
+    R5RenderGraphGraphicsNodePlan node;
+    node.node_id = "gbuffer_opaque";
+    const std::vector<std::byte> spirv = {std::byte{0x03},
+        std::byte{0x02}, std::byte{0x23}, std::byte{0x07}};
+    node.stages.push_back({R5ShaderStage::Vertex, "shadow.hlsl",
+        "vs_shadow", spirv});
+    node.depth_attachment = {"graph.shadow.depth",
+        R5RenderGraphImageFormat::D32Float, VK_ATTACHMENT_LOAD_OP_CLEAR,
+        VK_ATTACHMENT_STORE_OP_STORE,
+        VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL};
+    node.depth_test_enable = true;
+    node.depth_write_enable = true;
+    node.depth_compare_operation = VK_COMPARE_OP_LESS;
     plan.nodes.push_back(std::move(node));
     return plan;
 }
@@ -848,6 +885,21 @@ void ComputeNodesMaterializeAgainstTheirGraphLayouts()
                 pending->nodes[0].pipeline &&
             Fake.compute_pipeline_calls[0].entry_point == "cs_cull",
         "compute shader did not materialize against its set 0/1/2 layout");
+}
+
+void VertexOnlyDepthPipelineUsesExactlyOneShaderStage()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), DepthImagePlan(), {},
+                VertexOnlyDepthRenderingPlan(), {1, 1}, VK_FORMAT_UNDEFINED,
+                diagnostics),
+        diagnostics);
+    Require(Fake.graphics_pipeline_calls.size() == 1 &&
+            Fake.graphics_pipeline_calls[0].shader_stages ==
+                std::vector<VkShaderStageFlagBits>{VK_SHADER_STAGE_VERTEX_BIT},
+        "vertex-only depth pipeline passed an uninitialized fragment stage");
 }
 
 void GraphImagesMaterializeAndRetireWithTheirGeneration()
@@ -1255,6 +1307,7 @@ int main()
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
     PersistentRainResourcesUseFixedExtentAndOneBuffer();
     ComputeNodesMaterializeAgainstTheirGraphLayouts();
+    VertexOnlyDepthPipelineUsesExactlyOneShaderStage();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
     GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness();
     ShaderPipelineReloadPreservesGraphResourcesAndRetiresSafely();

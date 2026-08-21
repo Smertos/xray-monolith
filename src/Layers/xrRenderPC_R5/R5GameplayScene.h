@@ -70,6 +70,16 @@ struct R5GpuFrameData
     std::array<std::uint32_t, 4> renderer_settings1 = {};
 };
 
+struct R5GpuSunShadowData
+{
+    std::array<std::array<float, 16>, 3> view_projection = {};
+    std::array<float, 4> split_distances = {20.f, 40.f, 160.f, 0.f};
+    std::array<float, 4> inverse_extents = {};
+    std::array<float, 4> depth_bias = {};
+    std::array<float, 4> transition_widths = {};
+    std::array<std::uint32_t, 4> settings = {};
+};
+
 struct R5GpuRainDropRecord
 {
     std::array<float, 4> position_and_lifetime = {};
@@ -206,6 +216,7 @@ struct R5GameplayDrawInput
 struct R5GameplaySceneSnapshot
 {
     R5GpuFrameData frame;
+    R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
@@ -238,6 +249,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
 static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 800);
+static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 272);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);

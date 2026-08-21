@@ -1244,7 +1244,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
             generation.nodes, planned.node_id,
             &R5RenderGraphVulkanNodeLayouts::node_id);
         if (handles == generation.nodes.end() ||
-            handles->pipeline == VK_NULL_HANDLE || planned.stages.size() != 2 ||
+            handles->pipeline == VK_NULL_HANDLE || planned.stages.empty() ||
+            planned.stages.size() > 2 ||
+            planned.stages[0].stage != R5ShaderStage::Vertex ||
+            (planned.stages.size() == 2 &&
+                planned.stages[1].stage != R5ShaderStage::Fragment) ||
             (planned.color_attachment_formats.empty() &&
                 !planned.depth_attachment))
         {
@@ -1383,7 +1387,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
         const VkGraphicsPipelineCreateInfo pipeline_info = {
             .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &rendering,
-            .stageCount = static_cast<std::uint32_t>(stages.size()),
+            .stageCount = static_cast<std::uint32_t>(planned.stages.size()),
             .pStages = stages.data(),
             .pVertexInputState = &vertex_input,
             .pInputAssemblyState = &input_assembly,

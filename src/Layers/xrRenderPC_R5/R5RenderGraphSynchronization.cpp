@@ -217,17 +217,21 @@ bool append_input_use(const R5RenderGraphNode& node,
     if (input.binding->resource_class == "depth_attachment")
     {
         if (node.kind != R5RenderGraphNodeKind::Graphics ||
-            input.access != "read" || !input.binding->visibility.empty())
+            (input.access != "read" && input.access != "read_write") ||
+            !input.binding->visibility.empty())
         {
             diagnostics = "Graph depth input '" + node.id + "." +
                 input.name + "' must be a graphics-only read attachment";
             return false;
         }
         use.reads = true;
+        use.writes = input.access == "read_write";
         use.stage_mask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
             VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-        use.access_mask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-        use.layout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+        use.access_mask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            (use.writes ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0);
+        use.layout = use.writes ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL :
+            VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
     }
     else if (input.binding->resource_class == "sampled_image")
     {

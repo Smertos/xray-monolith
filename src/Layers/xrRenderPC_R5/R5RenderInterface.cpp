@@ -1,5 +1,6 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderInterface.h"
+#include "R5SunCascades.h"
 
 #include "R5ControlledRenderable.h"
 #include "R5DdsImage.h"
@@ -6244,6 +6245,54 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         gameplay_scene.frame.sun_color[3] = 1.f;
         gameplay_scene.frame.sun_direction[3] = 0.f;
+        xray::render::r5::R5SunCascadeInput sun_cascade_input;
+        sun_cascade_input.camera_position = {Device.vCameraPosition.x,
+            Device.vCameraPosition.y, Device.vCameraPosition.z};
+        sun_cascade_input.camera_forward = {Device.vCameraDirection.x,
+            Device.vCameraDirection.y, Device.vCameraDirection.z};
+        sun_cascade_input.camera_right = {Device.vCameraRight.x,
+            Device.vCameraRight.y, Device.vCameraRight.z};
+        sun_cascade_input.camera_up = {Device.vCameraTop.x,
+            Device.vCameraTop.y, Device.vCameraTop.z};
+        sun_cascade_input.sun_direction = {
+            gameplay_scene.frame.sun_direction[0],
+            gameplay_scene.frame.sun_direction[1],
+            gameplay_scene.frame.sun_direction[2]};
+        const float vertical_fov =
+            std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ?
+                Device.fFOV : 67.f;
+        sun_cascade_input.tangent_half_vertical_fov =
+            std::tan(deg2rad(vertical_fov * .5f));
+        sun_cascade_input.aspect_ratio = height > 0.f ? width / height : 1.f;
+        sun_cascade_input.near_distance = .1f;
+        const xray::render::r5::R5SunCascadeSettings sun_cascade_settings =
+            xray::render::r5::default_r5_sun_cascade_settings();
+        xray::render::r5::R5SunCascadeSet sun_cascades;
+        if (xray::render::r5::build_r5_sun_cascades(sun_cascade_input,
+                sun_cascade_settings, sun_cascades))
+        {
+            gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
+            for (std::size_t cascade_index = 0;
+                 cascade_index != xray::render::r5::R5SunCascadeCount;
+                 ++cascade_index)
+            {
+                const auto& cascade = sun_cascades.cascades[cascade_index];
+                gameplay_scene.sun_shadow.view_projection[cascade_index] =
+                    cascade.view_projection;
+                gameplay_scene.sun_shadow.split_distances[cascade_index] =
+                    cascade.far_distance;
+                gameplay_scene.sun_shadow.inverse_extents[cascade_index] =
+                    cascade.inverse_extent;
+                gameplay_scene.sun_shadow.transition_widths[cascade_index] =
+                    cascade.transition_width;
+                gameplay_scene.sun_shadow.depth_bias[cascade_index] =
+                    cascade.depth_bias;
+            }
+        }
+        else
+        {
+            gameplay_scene.sun_shadow.settings[0] = 0;
+        }
         gameplay_scene.frame.sky_color_and_weight[3] =
             m_impl->frame_environment.environment_weight;
         gameplay_scene.frame.sky_rotation_and_padding[0] =
@@ -7189,6 +7238,37 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
         font->OutNext("R5 GRAPH GPU node sum: %2.3fms", gpu_total);
     else
         font->OutNext("R5 GRAPH GPU node sum: n/a");
+
+    std::array<double, xray::render::r5::R5SunCascadeCount> sun_gpu = {};
+    std::array<bool, xray::render::r5::R5SunCascadeCount> sun_gpu_available = {};
+    for (const FrameStatisticsNode& node : statistics->nodes)
+    {
+        if (!node.active || !node.gpu.available)
+            continue;
+        for (std::size_t cascade = 0;
+             cascade != xray::render::r5::R5SunCascadeCount; ++cascade)
+        {
+            const std::string suffix = std::to_string(cascade);
+            if (node.name == "gameplay_sun_cull" + suffix ||
+                node.name == "gameplay_sun_shadow" + suffix ||
+                node.name == "gameplay_sun_shadow_opaque" + suffix)
+            {
+                sun_gpu[cascade] += node.gpu.milliseconds;
+                sun_gpu_available[cascade] = true;
+            }
+        }
+    }
+    if (std::ranges::all_of(sun_gpu_available, std::identity{}))
+    {
+        const double sun_total =
+            sun_gpu[0] + sun_gpu[1] + sun_gpu[2];
+        font->OutNext("R5 SUN GPU: %2.3fms (near %.3f mid %.3f far %.3f)",
+            sun_total, sun_gpu[0], sun_gpu[1], sun_gpu[2]);
+    }
+    else
+    {
+        font->OutNext("R5 SUN GPU: n/a");
+    }
     font->OutNext("  node                CPU ms   GPU ms");
 
     constexpr std::string_view gameplay_prefix = "gameplay_";
