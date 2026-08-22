@@ -511,6 +511,11 @@ bool finite_matrix(const Fmatrix& matrix) noexcept
     return true;
 }
 
+bool finite_vector(const Fvector& vector) noexcept
+{
+    return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
+}
+
 std::uint64_t allocate_geometry_owner_identity() noexcept
 {
     static std::atomic<std::uint64_t> next_identity{1};
@@ -1439,9 +1444,20 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
         }
         if (segment_start)
             return false;
-        if (strip_extension && result.size() > 4 &&
-            result.compare(result.size() - 4, 4, ".dds") == 0)
-            result.resize(result.size() - 4);
+        if (strip_extension)
+        {
+            static constexpr std::array<std::string_view, 5> texture_extensions = {
+                ".dds", ".tga", ".bmp", ".ogm", ".gif"};
+            for (const std::string_view extension : texture_extensions)
+            {
+                if (result.size() >= extension.size() &&
+                    result.compare(result.size() - extension.size(), extension.size(), extension) == 0)
+                {
+                    result.resize(result.size() - extension.size());
+                    break;
+                }
+            }
+        }
         return !result.empty() && result.back() != '\\';
     }
     catch (...)
@@ -8646,18 +8662,20 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         auto material = acquire_world_material("models\\selflight",
             visual.particle_definition_->texture_name.c_str());
         if (!material)
-            return false;
+            return true;
         Impl::ParticleSubmission submission;
         submission.material = std::move(material);
         submission.hud = visual.particle_hud_;
+        if (particle_count > std::numeric_limits<u32>::max() / 4u)
+            return true;
         try
         {
-            submission.vertices.resize(static_cast<std::size_t>(particle_count) * 4u);
-            submission.indices.resize(static_cast<std::size_t>(particle_count) * 6u);
+            submission.vertices.reserve(static_cast<std::size_t>(particle_count) * 4u);
+            submission.indices.reserve(static_cast<std::size_t>(particle_count) * 6u);
         }
         catch (...)
         {
-            return false;
+            return true;
         }
         for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
         {
@@ -8665,6 +8683,13 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
             if (visual.particle_transform_)
                 visual.particle_parent_.transform_tiny(position);
+            if (!finite_vector(position) || !std::isfinite(particle.size.x) ||
+                !std::isfinite(particle.size.y) || !std::isfinite(particle.rot.x) ||
+                !std::isfinite(particle.colorR) || !std::isfinite(particle.colorG) ||
+                !std::isfinite(particle.colorB) || !std::isfinite(particle.colorA))
+            {
+                continue;
+            }
             Fvector2 uv_min = {0.f, 0.f};
             Fvector2 uv_max = {1.f, 1.f};
             if (visual.particle_definition_->flags.is(ParticleEffectDefinition::Framed))
@@ -8678,9 +8703,13 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
                     ParticleEffectDefinition::VelocityScale))
             {
                 const float speed = particle.vel.magnitude();
+                if (!std::isfinite(speed))
+                    continue;
                 radius_x += speed * visual.particle_definition_->velocity_scale.x;
                 radius_y += speed * visual.particle_definition_->velocity_scale.y;
             }
+            if (!std::isfinite(radius_x) || !std::isfinite(radius_y))
+                continue;
             Fvector axis_top = Device.vCameraTop;
             Fvector axis_right = Device.vCameraRight;
             if (visual.particle_definition_->flags.is(
@@ -8736,6 +8765,8 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
                         axis_top, Device.vCameraDirection).normalize_safe();
                 }
             }
+            if (!finite_vector(axis_top) || !finite_vector(axis_right))
+                continue;
             const float sine = _sin(particle.rot.x);
             const float cosine = _cos(particle.rot.x);
             Fvector horizontal;
@@ -8762,38 +8793,71 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             upper_right.add(vertical, horizontal);
             const std::array<Fvector, 4> offsets = {
                 lower_left, upper_left, lower_right, upper_right};
+            float billboard_radius = 0.f;
+            bool valid_offsets = true;
+            for (const Fvector& offset : offsets)
+            {
+                if (!finite_vector(offset))
+                {
+                    valid_offsets = false;
+                    break;
+                }
+                billboard_radius = std::max(billboard_radius, offset.magnitude());
+            }
+            if (!valid_offsets || !std::isfinite(billboard_radius))
+                continue;
+            const float camera_distance = Device.vCameraPosition.distance_to(position);
+            if (!std::isfinite(camera_distance))
+                continue;
+            const float fade_width = std::max(billboard_radius, VIEWPORT_NEAR);
+            const float near_fade = std::clamp(
+                (camera_distance - billboard_radius) / fade_width, 0.f, 1.f);
+            if (near_fade <= 0.f)
+                continue;
             const std::array<Fvector2, 4> uvs = {
                 Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
                 Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
             };
             const u32 color = color_rgba_f(particle.colorR, particle.colorG,
-                particle.colorB, particle.colorA);
-            const std::size_t vertex_base = static_cast<std::size_t>(particle_index) * 4u;
+                particle.colorB, particle.colorA * near_fade);
+            const std::size_t vertex_base = submission.vertices.size();
             for (std::size_t corner = 0; corner != 4; ++corner)
             {
-                auto& vertex = submission.vertices[vertex_base + corner];
                 const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
+                if (!finite_vector(vertex_position))
+                {
+                    valid_offsets = false;
+                    break;
+                }
+                submission.vertices.emplace_back();
+                auto& vertex = submission.vertices.back();
                 vertex.position = {
                     vertex_position.x, vertex_position.y, vertex_position.z};
                 vertex.normal_hemi = color;
                 vertex.uv0 = {uvs[corner].x, uvs[corner].y};
                 vertex.lod_uv1 = vertex.uv0;
             }
-            const std::size_t index_base = static_cast<std::size_t>(particle_index) * 6u;
-            submission.indices[index_base + 0] = static_cast<u32>(vertex_base + 0u);
-            submission.indices[index_base + 1] = static_cast<u32>(vertex_base + 1u);
-            submission.indices[index_base + 2] = static_cast<u32>(vertex_base + 2u);
-            submission.indices[index_base + 3] = static_cast<u32>(vertex_base + 2u);
-            submission.indices[index_base + 4] = static_cast<u32>(vertex_base + 1u);
-            submission.indices[index_base + 5] = static_cast<u32>(vertex_base + 3u);
+            if (!valid_offsets)
+            {
+                submission.vertices.resize(vertex_base);
+                continue;
+            }
+            submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
+            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+            submission.indices.push_back(static_cast<u32>(vertex_base + 3u));
         }
+        if (submission.indices.empty())
+            return true;
         try
         {
             m_impl->particle_submissions.push_back(std::move(submission));
         }
         catch (...)
         {
-            return false;
+            return true;
         }
         return true;
     }
