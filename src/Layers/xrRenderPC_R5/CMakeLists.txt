@@ -147,6 +147,8 @@ add_library(xrRenderPC_R5 STATIC
         R5LightVolumeGeometry.cpp
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h
+        R5ParticleDefinitions.cpp
+        R5ParticleDefinitions.h
         R5FontRender.cpp
         R5FontRender.h
         R5RenderDeviceRender.cpp
@@ -206,5 +208,6 @@ target_link_libraries(xrRenderPC_R5
             xrSdlPlatformRuntime
         PRIVATE
             xrImageCodec
+            xrParticles
 )
 target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)

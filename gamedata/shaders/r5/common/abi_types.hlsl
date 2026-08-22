@@ -19,6 +19,7 @@ static const uint XRAY_R5_FAMILY_TERRAIN = 5u;
 static const uint XRAY_R5_FAMILY_HUD = 6u;
 static const uint XRAY_R5_FAMILY_LOD = 7u;
 static const uint XRAY_R5_FAMILY_DETAIL = 8u;
+static const uint XRAY_R5_FAMILY_PARTICLE = 9u;
 
 struct R5FrameData
 {

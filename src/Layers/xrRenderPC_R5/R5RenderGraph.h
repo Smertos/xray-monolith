@@ -97,6 +97,7 @@ struct R5RenderGraphPipeline
     std::string depth_test;
     std::optional<bool> depth_write;
     std::optional<bool> blend;
+    std::string blend_mode;
 };
 
 struct R5RenderGraphNode

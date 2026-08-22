@@ -306,6 +306,16 @@ bool lower_pipeline(const R5RenderGraphNode& node,
     }
     plan.depth_write_enable = *pipeline.depth_write;
     plan.blend_enable = *pipeline.blend;
+    if (pipeline.blend_mode.empty() || pipeline.blend_mode == "alpha")
+        plan.additive_blend = false;
+    else if (pipeline.blend_mode == "additive" && plan.blend_enable)
+        plan.additive_blend = true;
+    else
+    {
+        diagnostics = "Graphics node '" + node.id +
+            "' uses unsupported blend mode '" + pipeline.blend_mode + "'";
+        return false;
+    }
     return true;
 }
 } // namespace
@@ -507,6 +517,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.depth_write_enable = node.depth_write_enable;
         lowered.depth_compare_operation = node.depth_compare_operation;
         lowered.blend_enable = node.blend_enable;
+        lowered.additive_blend = node.additive_blend;
         lowered.samples = node.samples;
         if (node.depth_attachment)
         {

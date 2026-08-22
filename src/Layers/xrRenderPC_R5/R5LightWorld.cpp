@@ -38,6 +38,17 @@ bool valid_frame_light(const FrameLight& light) noexcept
         light.volumetric_distance >= 0.f;
 }
 
+float frame_light_influence_distance_squared(
+    const FrameLight& light, const float camera_position[3]) noexcept
+{
+    const float dx = light.position[0] - camera_position[0];
+    const float dy = light.position[1] - camera_position[1];
+    const float dz = light.position[2] - camera_position[2];
+    const float center_distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const float outside_distance = std::max(center_distance - light.range, 0.f);
+    return outside_distance * outside_distance;
+}
+
 bool FrameLightSet::replace(std::vector<FrameLight> lights) noexcept
 {
     return replace_reusing(lights);

@@ -4,6 +4,7 @@
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
+#include "R5ParticleDefinitions.h"
 
 #include <array>
 #include <cstdint>
@@ -167,6 +168,8 @@ private:
     bool release_geometry(const R5RenderInterface& owner,
         xray::render::r5::GeometryOwnerToken owner_token) noexcept;
     void detach_owner() noexcept;
+    bool compile_particle_effect(
+        xray::render::r5::ParticleEffectDefinition* definition) noexcept;
 
     R5RenderInterface* owner_ = nullptr;
     xray::render::r5::GeometryOwnerToken owner_token_;
@@ -194,13 +197,21 @@ private:
     bool shader_override_ = false;
     bool texture_override_ = false;
     shared_str particle_name_;
+    xray::render::r5::ParticleEffectDefinition* particle_definition_ = nullptr;
     Fmatrix particle_parent_ = {};
     Fvector particle_velocity_ = {};
     u32 particle_elapsed_ms_ = 0;
+    s32 particle_step_remainder_ms_ = 0;
+    float particle_time_limit_ = 0.f;
+    float particle_group_time_limit_ = -1.f;
+    int particle_effect_handle_ = -1;
+    int particle_action_list_handle_ = -1;
     u32 type_ = 0;
     bool owns_children_ = false;
     bool particle_device_created_ = false;
     BOOL particle_playing_ = FALSE;
+    BOOL particle_transform_ = FALSE;
+    BOOL particle_deferred_stop_ = FALSE;
     BOOL particle_hud_ = FALSE;
     vis_data visibility_ = {};
 };

@@ -808,7 +808,7 @@ bool parse_pipeline(const JsonValue& value, R5RenderGraphPipeline& pipeline, std
     if (!pipeline_object)
         return schema_error(diagnostics, path, context, "pipeline must be an object");
     return reject_unknown(*pipeline_object,
-                          {"topology", "cull", "frontFace", "depthTest", "depthWrite", "blend"}, path, context,
+                          {"topology", "cull", "frontFace", "depthTest", "depthWrite", "blend", "blendMode"}, path, context,
                           diagnostics) &&
            optional_string(*pipeline_object, "topology", pipeline.topology, path, context,
                            diagnostics) &&
@@ -819,7 +819,9 @@ bool parse_pipeline(const JsonValue& value, R5RenderGraphPipeline& pipeline, std
                            diagnostics) &&
            optional_bool(*pipeline_object, "depthWrite", pipeline.depth_write, path, context,
                          diagnostics) &&
-           optional_bool(*pipeline_object, "blend", pipeline.blend, path, context, diagnostics);
+           optional_bool(*pipeline_object, "blend", pipeline.blend, path, context, diagnostics) &&
+           optional_string(*pipeline_object, "blendMode", pipeline.blend_mode, path, context,
+                           diagnostics);
 }
 
 bool parse_root_document(const R5RenderGraphSourceDocument& source,

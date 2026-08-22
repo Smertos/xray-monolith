@@ -44,6 +44,18 @@
     "visibleDrawCount": {
       "type": "storage_buffer<uint>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "effectDraws": {
+      "type": "storage_buffer<R5DrawRecord>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "effectIndirectDraws": {
+      "type": "draw_stream<effects>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "effectDrawCount": {
+      "type": "storage_buffer<uint>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     }
   }
 }

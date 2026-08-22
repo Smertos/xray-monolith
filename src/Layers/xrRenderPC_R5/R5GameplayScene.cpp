@@ -183,9 +183,31 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
         }
     }
     vertex.lod_uv1 = vertex.uv0;
+    const auto lightmap_texcoord = find_attribute(VertexSemantic::TexCoord, 1);
+    if (lightmap_texcoord != attributes.end())
+    {
+        if (lightmap_texcoord->format == VertexFormat::Float32x2)
+        {
+            std::memcpy(vertex.lod_uv1.data(),
+                source + lightmap_texcoord->offset, sizeof(vertex.lod_uv1));
+        }
+        else if (lightmap_texcoord->format == VertexFormat::Sint16x2)
+        {
+            std::array<std::int16_t, 2> packed = {};
+            std::memcpy(packed.data(), source + lightmap_texcoord->offset,
+                sizeof(packed));
+            constexpr float lightmap_quantization = 1.f / 32768.f;
+            vertex.lod_uv1 = {
+                static_cast<float>(packed[0]) * lightmap_quantization,
+                static_cast<float>(packed[1]) * lightmap_quantization,
+            };
+        }
+    }
     return std::ranges::all_of(vertex.position,
                [](float value) { return std::isfinite(value); }) &&
         std::ranges::all_of(vertex.uv0,
+            [](float value) { return std::isfinite(value); }) &&
+        std::ranges::all_of(vertex.lod_uv1,
             [](float value) { return std::isfinite(value); });
 }
 

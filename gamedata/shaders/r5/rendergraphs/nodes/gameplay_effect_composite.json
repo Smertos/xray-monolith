@@ -1,0 +1,16 @@
+{
+  "id": "gameplay_effect_composite",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/effects/effect_composite.hlsl", "entry": "vs_fullscreen"},
+    "fragment": {"source": "r5/effects/effect_composite.hlsl", "entry": "ps_composite"}
+  },
+  "inputs": {
+    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "effectOverlay": {"source": "gameplay_particles.overlay", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "sceneColor": {"type": "image2d<scene_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

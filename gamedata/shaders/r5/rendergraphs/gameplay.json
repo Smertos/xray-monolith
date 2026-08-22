@@ -21,6 +21,8 @@
     "r5/rendergraphs/nodes/gameplay_lighting.json",
     "r5/rendergraphs/nodes/gameplay_sky.json",
     "r5/rendergraphs/nodes/gameplay_clouds.json",
+    "r5/rendergraphs/nodes/gameplay_particles.json",
+    "r5/rendergraphs/nodes/gameplay_effect_composite.json",
     "r5/rendergraphs/nodes/gameplay_tonemap.json",
     "r5/rendergraphs/nodes/gameplay_rain_streaks.json",
     "r5/rendergraphs/nodes/gameplay_rain_splashes.json",

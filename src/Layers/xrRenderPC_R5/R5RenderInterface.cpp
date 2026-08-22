@@ -10,6 +10,7 @@
 #include "R5LightAdapters.h"
 #include "R5LightWorld.h"
 #include "R5ObjectSpecific.h"
+#include "R5ParticleDefinitions.h"
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
@@ -27,6 +28,7 @@
 #include "../../xrEngine/Properties.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
+#include "../../xrParticles/psystem.h"
 #include "../xrRender/blenders/Blender_CLSID.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/DetailModel.h"
@@ -62,6 +64,11 @@ float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
 float ps_ssfx_gloss_factor = 0.5f;
 Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};
+float ps_r2_sun_lumscale = 1.0f;
+float ps_r2_sun_lumscale_hemi = 1.0f;
+float ps_r2_sun_lumscale_amb = 1.0f;
+Fvector3 ps_r2_sun_lumscale_color = {1.f, 1.f, 1.f};
+float ps_particle_update_coeff = 1.f;
 
 float ps_r__Tree_w_rot = 10.0f;
 float ps_r__Tree_w_speed = 1.0f;
@@ -234,6 +241,10 @@ using xray::render::r5::LodDraw;
 using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
+using xray::render::r5::ParticleEffectDefinition;
+using xray::render::r5::ParticleGroupDefinition;
+using xray::render::r5::ParticleGroupEffect;
+using xray::render::r5::ParticleLibrary;
 using xray::render::r5::PointLightDraw;
 using xray::render::r5::PostCombineGlobalsBlock;
 using xray::render::r5::R4EmissiveRecipe;
@@ -1460,6 +1471,16 @@ bool r4_emissive_recipe(std::string_view shader, R4EmissiveRecipe& recipe) noexc
     return false;
 }
 
+bool r4_forward_only_placeholder(
+    std::string_view shader, std::string_view texture) noexcept
+{
+    const std::size_t separator = texture.find_last_of("\\/");
+    const std::string_view basename = separator == std::string_view::npos
+        ? texture : texture.substr(separator + 1);
+    return shader == "effects\\glow" || shader == "effects\\lightplanes" ||
+        basename.find("glow_trans") != std::string_view::npos;
+}
+
 bool canonical_model_name(LPCSTR identity, std::string& result) noexcept
 {
     if (!canonical_world_name(identity, result, false))
@@ -1917,6 +1938,16 @@ struct R5RenderInterface::Impl
         std::array<float, 4> wind_and_hemi = {};
         std::array<float, 4> wave_and_phase = {};
     };
+
+    struct ParticleSubmission
+    {
+        std::vector<xray::render::r5::R5CanonicalVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        std::shared_ptr<const SampledOpaqueMaterialRecord> material;
+        bool hud = false;
+    };
+
+    ParticleLibrary particle_library;
 
     explicit Impl(R5RenderDeviceRender& render_device) : device(render_device)
     {
@@ -2501,6 +2532,7 @@ struct R5RenderInterface::Impl
     std::unique_ptr<CDetailManager> details;
     std::vector<DetailResource> detail_resources;
     std::vector<DetailSubmission> detail_submissions;
+    std::vector<ParticleSubmission> particle_submissions;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
     std::array<bool, world_queue_capacity> world_queue_is_skeletal_dynamic = {};
     std::array<std::size_t, world_queue_capacity> world_queue_skeletal_scratch_index = {};
@@ -2643,6 +2675,8 @@ void R5RenderInterface::create()
     if (m_impl->created)
         return;
     m_impl->destroying = false;
+    const bool particles_loaded = m_impl->particle_library.load();
+    R_ASSERT2(particles_loaded, "R5 particle library creation failed");
 
     const StaticMeshData mesh = xray::render::r5::make_static_mesh_data(
         cube_vertices.data(), cube_vertices.size(), cube_indices.data(), cube_indices.size());
@@ -2728,6 +2762,7 @@ void R5RenderInterface::destroy()
     }
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
+    m_impl->particle_submissions.clear();
     m_impl->world_queue_phase = WorldQueuePhase::Idle;
     m_impl->world_collection_failed = false;
     m_impl->calculate_active = false;
@@ -2771,6 +2806,7 @@ void R5RenderInterface::destroy()
         const bool destroyed = destroy_visual(visual);
         R_ASSERT2(destroyed, "R5 visual destruction failed");
     }
+    m_impl->particle_library.clear();
     for (auto& entry : m_impl->geometries)
     {
         if (entry.record)
@@ -4142,6 +4178,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe_data = &recipe_entry->second;
         recipe = recipe_data->recipe;
     }
+    R4EmissiveRecipe emissive_recipe;
+    if (r4_emissive_recipe(canonical_shader, emissive_recipe))
+        recipe = R4MaterialRecipe::Emissive;
     string_path resolved_path;
     bool level_local = false;
     if (!resolve_world_texture_path(canonical_texture, resolved_path, level_local))
@@ -4600,11 +4639,53 @@ IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
 {
     if (!name || !*name)
         return nullptr;
+    ParticleEffectDefinition* definition = m_impl->particle_library.find_effect(name);
+    if (!definition)
+    {
+        ParticleGroupDefinition* group = m_impl->particle_library.find_group(name);
+        if (!group)
+            return nullptr;
+        R5RenderVisual* hierarchy = create_hierarchy_visual(
+            MT_PARTICLE_EFFECT,
+            {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+        if (!hierarchy)
+            return nullptr;
+        hierarchy->particle_name_ = group->name;
+        hierarchy->particle_group_time_limit_ = group->time_limit;
+        hierarchy->owns_children_ = true;
+        for (const ParticleGroupEffect& source : group->effects)
+        {
+            if (!source.flags.test(ParticleGroupEffect::Enabled))
+                continue;
+            ParticleEffectDefinition* child_definition =
+                m_impl->particle_library.find_effect(source.effect_name.c_str());
+            R5RenderVisual* child = child_definition ? create_hierarchy_visual(
+                MT_PARTICLE_EFFECT,
+                {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}}) : nullptr;
+            if (!child || !child->compile_particle_effect(child_definition))
+            {
+                if (child)
+                    destroy_visual(child);
+                destroy_visual(hierarchy);
+                return nullptr;
+            }
+            hierarchy->children_.push_back(child);
+        }
+        if (hierarchy->children_.empty())
+        {
+            destroy_visual(hierarchy);
+            return nullptr;
+        }
+        return hierarchy;
+    }
     R5RenderVisual* visual = create_hierarchy_visual(
         MT_PARTICLE_EFFECT, {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-    if (!visual)
+    if (!visual || !visual->compile_particle_effect(definition))
+    {
+        if (visual)
+            destroy_visual(visual);
         return nullptr;
-    visual->particle_name_ = name;
+    }
     return visual;
 }
 
@@ -6003,7 +6084,7 @@ void R5RenderInterface::Render()
     gameplay_inputs.clear();
     const std::size_t gameplay_input_count =
         m_impl->world_queue_size + m_impl->world_queue_lods.size() +
-        m_impl->detail_submissions.size();
+        m_impl->detail_submissions.size() + m_impl->particle_submissions.size();
     if (gameplay_inputs.capacity() < gameplay_input_count)
         gameplay_inputs.reserve(gameplay_input_count);
     for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
@@ -6117,6 +6198,25 @@ void R5RenderInterface::Render()
         input.family = xray::render::r5::R5GameplayShaderFamily::Detail;
         gameplay_inputs.push_back(input);
     }
+    for (const Impl::ParticleSubmission& source : m_impl->particle_submissions)
+    {
+        if (!source.material || source.vertices.empty() || source.indices.empty())
+            continue;
+        xray::render::r5::R5GameplayDrawInput input;
+        input.material_index = source.material->handle().slot;
+        input.world = {1, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, 1, 0, 0, 0, 0, 1};
+        input.previous_world = input.world;
+        input.bounding_sphere[3] = -1.f;
+        input.index_count = static_cast<std::uint32_t>(source.indices.size());
+        input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
+        input.flags = source.hud ?
+            static_cast<std::uint32_t>(RenderDomain::Hud) :
+            static_cast<std::uint32_t>(RenderDomain::World);
+        input.dynamic_canonical_vertices = source.vertices;
+        input.dynamic_indices = source.indices;
+        gameplay_inputs.push_back(input);
+    }
     static constexpr std::array<std::uint32_t, 6> lod_indices = {
         0, 1, 2, 2, 1, 3};
     for (const Impl::LodWorldSubmission& source : m_impl->world_queue_lods)
@@ -6174,12 +6274,13 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.camera_position = {Device.vCameraPosition.x, Device.vCameraPosition.y,
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();
-        const auto light_priority = [](const xray::render::r5::FrameLight& light) noexcept
+        const float camera_position[3] = {Device.vCameraPosition.x,
+            Device.vCameraPosition.y, Device.vCameraPosition.z};
+        const auto light_priority = [&camera_position](
+                                        const xray::render::r5::FrameLight& light) noexcept
         {
-            const float dx = light.position[0] - Device.vCameraPosition.x;
-            const float dy = light.position[1] - Device.vCameraPosition.y;
-            const float dz = light.position[2] - Device.vCameraPosition.z;
-            return dx * dx + dy * dy + dz * dz;
+            return xray::render::r5::frame_light_influence_distance_squared(
+                light, camera_position);
         };
         auto& sorted_lights = m_impl->gameplay_lights_scratch;
         sorted_lights.clear();
@@ -6225,7 +6326,10 @@ void R5RenderInterface::Render()
         std::copy_n(&m_impl->tree_wave.x, 4,
             gameplay_scene.frame.vegetation_wave.begin());
         constexpr float minimum_ambient = .001f;
-        const float ambient_scale = 2.f * (1.f + g_pGamePersistent->nv_shader_data.lum_factor);
+        const float ambient_scale = 2.f *
+            (ps_r2_sun_lumscale_amb +
+                g_pGamePersistent->nv_shader_data.lum_factor);
+        const float hemisphere_scale = 4.f * ps_r2_sun_lumscale_hemi;
         for (std::size_t component = 0; component != 3; ++component)
         {
             gameplay_scene.frame.environment_ambient[component] = std::max(
@@ -6233,9 +6337,10 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.fog_color[component] =
                 m_impl->frame_environment.fog_color[component];
             gameplay_scene.frame.environment_hemi[component] =
-                m_impl->frame_environment.hemi_color[component];
+                m_impl->frame_environment.hemi_color[component] * hemisphere_scale;
             gameplay_scene.frame.sun_color[component] =
-                m_impl->frame_environment.sun_color[component];
+                m_impl->frame_environment.sun_color[component] *
+                ps_r2_sun_lumscale * ps_r2_sun_lumscale_color[component];
             gameplay_scene.frame.sun_direction[component] =
                 m_impl->frame_environment.sun_direction[component];
             gameplay_scene.frame.sky_color_and_weight[component] =
@@ -8283,6 +8388,7 @@ bool R5RenderInterface::reset_world_queue() noexcept
         return false;
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
+    m_impl->particle_submissions.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->dynamic_force_exact_bones = true;
@@ -8378,7 +8484,14 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
         if (!std::isfinite(ssa))
             return false;
-        if (ssa < ssa_lod_a && ssa >= ssa_discard)
+        const std::size_t lod_material_index =
+            visual.lod_material_->registry_index();
+        const bool lod_forward_only =
+            lod_material_index < m_impl->materials.size() &&
+            r4_forward_only_placeholder(
+                m_impl->materials[lod_material_index].shader_identity,
+                m_impl->materials[lod_material_index].texture_identity);
+        if (!lod_forward_only && ssa < ssa_lod_a && ssa >= ssa_discard)
         {
             const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
             const int alpha_value = iFloor((1.f - (ssa - ssa_lod_b) / ssa_range) * 255.f);
@@ -8500,7 +8613,190 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     if (is_skeletal_visual_type(visual.visual_type()))
         return collect_skeletal_visual(visual, model, domain);
     if (visual.visual_type() == MT_PARTICLE_EFFECT)
+    {
+        if (!visual.children_.empty())
+        {
+            for (R5RenderVisual* child : visual.children_)
+            {
+                if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
+                    return false;
+            }
+            return true;
+        }
+        if (!visual.particle_playing_ || !visual.particle_definition_ ||
+            visual.particle_effect_handle_ < 0)
+        {
+            return true;
+        }
+        PAPI::Particle* particles = nullptr;
+        u32 particle_count = 0;
+        PAPI::ParticleManager()->GetParticles(
+            visual.particle_effect_handle_, particles, particle_count);
+        if (particle_count == 0)
+            return true;
+        const std::string_view particle_shader =
+            visual.particle_definition_->shader_name.c_str();
+        if (particle_shader == "particles\\xdistort")
+            return true;
+        if (particle_shader != "particles\\add" &&
+            particle_shader != "particles\\alpha_add")
+        {
+            return true;
+        }
+        auto material = acquire_world_material("models\\selflight",
+            visual.particle_definition_->texture_name.c_str());
+        if (!material)
+            return false;
+        Impl::ParticleSubmission submission;
+        submission.material = std::move(material);
+        submission.hud = visual.particle_hud_;
+        try
+        {
+            submission.vertices.resize(static_cast<std::size_t>(particle_count) * 4u);
+            submission.indices.resize(static_cast<std::size_t>(particle_count) * 6u);
+        }
+        catch (...)
+        {
+            return false;
+        }
+        for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
+        {
+            const PAPI::Particle& particle = particles[particle_index];
+            Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
+            if (visual.particle_transform_)
+                visual.particle_parent_.transform_tiny(position);
+            Fvector2 uv_min = {0.f, 0.f};
+            Fvector2 uv_max = {1.f, 1.f};
+            if (visual.particle_definition_->flags.is(ParticleEffectDefinition::Framed))
+            {
+                visual.particle_definition_->frame.calculate_texcoords(
+                    iFloor(static_cast<float>(particle.frame) / 255.f), uv_min, uv_max);
+            }
+            float radius_x = particle.size.x * .5f;
+            float radius_y = particle.size.y * .5f;
+            if (visual.particle_definition_->flags.is(
+                    ParticleEffectDefinition::VelocityScale))
+            {
+                const float speed = particle.vel.magnitude();
+                radius_x += speed * visual.particle_definition_->velocity_scale.x;
+                radius_y += speed * visual.particle_definition_->velocity_scale.y;
+            }
+            Fvector axis_top = Device.vCameraTop;
+            Fvector axis_right = Device.vCameraRight;
+            if (visual.particle_definition_->flags.is(
+                    ParticleEffectDefinition::AlignToPath))
+            {
+                const float speed = particle.vel.magnitude();
+                if (speed < EPS_S && visual.particle_definition_->flags.is(
+                        ParticleEffectDefinition::WorldAlign))
+                {
+                    Fmatrix axes;
+                    axes.setXYZ(
+                        visual.particle_definition_->align_default_rotation);
+                    if (visual.particle_transform_)
+                        axes.mulA_43(visual.particle_parent_);
+                    axis_top = axes.k;
+                    axis_right = axes.i;
+                }
+                else if (speed >= EPS_S &&
+                    visual.particle_definition_->flags.is(
+                        ParticleEffectDefinition::FaceAlign))
+                {
+                    Fmatrix axes;
+                    axes.identity();
+                    axes.k.div(particle.vel, speed);
+                    axes.j.set(0.f, 1.f, 0.f);
+                    if (_abs(axes.j.dotproduct(axes.k)) > .99f)
+                        axes.j.set(0.f, 0.f, 1.f);
+                    axes.i.crossproduct(axes.j, axes.k).normalize();
+                    axes.j.crossproduct(axes.k, axes.i).normalize();
+                    if (visual.particle_transform_)
+                        axes.mulA_43(visual.particle_parent_);
+                    axis_top = axes.j;
+                    axis_right = axes.i;
+                }
+                else
+                {
+                    if (speed >= EPS_S)
+                        axis_top.div(particle.vel, speed);
+                    else
+                    {
+                        axis_top.setHP(
+                            -visual.particle_definition_->align_default_rotation.y,
+                            -visual.particle_definition_->align_default_rotation.x);
+                    }
+                    if (visual.particle_transform_)
+                    {
+                        Fvector transformed;
+                        visual.particle_parent_.transform_dir(
+                            transformed, axis_top);
+                        axis_top = transformed;
+                    }
+                    axis_right.crossproduct(
+                        axis_top, Device.vCameraDirection).normalize_safe();
+                }
+            }
+            const float sine = _sin(particle.rot.x);
+            const float cosine = _cos(particle.rot.x);
+            Fvector horizontal;
+            horizontal.x = axis_top.x * radius_x * sine +
+                axis_right.x * radius_x * cosine;
+            horizontal.y = axis_top.y * radius_x * sine +
+                axis_right.y * radius_x * cosine;
+            horizontal.z = axis_top.z * radius_x * sine +
+                axis_right.z * radius_x * cosine;
+            Fvector vertical;
+            vertical.x = axis_top.x * radius_y * cosine -
+                axis_right.x * radius_y * sine;
+            vertical.y = axis_top.y * radius_y * cosine -
+                axis_right.y * radius_y * sine;
+            vertical.z = axis_top.z * radius_y * cosine -
+                axis_right.z * radius_y * sine;
+            Fvector lower_left;
+            lower_left.add(vertical, horizontal).invert();
+            Fvector upper_left;
+            upper_left.sub(vertical, horizontal);
+            Fvector lower_right;
+            lower_right.sub(horizontal, vertical);
+            Fvector upper_right;
+            upper_right.add(vertical, horizontal);
+            const std::array<Fvector, 4> offsets = {
+                lower_left, upper_left, lower_right, upper_right};
+            const std::array<Fvector2, 4> uvs = {
+                Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
+                Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
+            };
+            const u32 color = color_rgba_f(particle.colorR, particle.colorG,
+                particle.colorB, particle.colorA);
+            const std::size_t vertex_base = static_cast<std::size_t>(particle_index) * 4u;
+            for (std::size_t corner = 0; corner != 4; ++corner)
+            {
+                auto& vertex = submission.vertices[vertex_base + corner];
+                const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
+                vertex.position = {
+                    vertex_position.x, vertex_position.y, vertex_position.z};
+                vertex.normal_hemi = color;
+                vertex.uv0 = {uvs[corner].x, uvs[corner].y};
+                vertex.lod_uv1 = vertex.uv0;
+            }
+            const std::size_t index_base = static_cast<std::size_t>(particle_index) * 6u;
+            submission.indices[index_base + 0] = static_cast<u32>(vertex_base + 0u);
+            submission.indices[index_base + 1] = static_cast<u32>(vertex_base + 1u);
+            submission.indices[index_base + 2] = static_cast<u32>(vertex_base + 2u);
+            submission.indices[index_base + 3] = static_cast<u32>(vertex_base + 2u);
+            submission.indices[index_base + 4] = static_cast<u32>(vertex_base + 1u);
+            submission.indices[index_base + 5] = static_cast<u32>(vertex_base + 3u);
+        }
+        try
+        {
+            m_impl->particle_submissions.push_back(std::move(submission));
+        }
+        catch (...)
+        {
+            return false;
+        }
         return true;
+    }
     if (visual.visual_type() != MT_NORMAL && visual.visual_type() != MT_PROGRESSIVE &&
         visual.visual_type() != MT_TREE_ST && visual.visual_type() != MT_TREE_PM)
     {
@@ -8567,6 +8863,20 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         m_impl->world_queue_material[slot] = visual.tree_material_;
         ++m_impl->world_queue_size;
         return true;
+    }
+    if (visual.geometry() && visual.geometry()->material())
+    {
+        const std::size_t material_index =
+            visual.geometry()->material()->registry_index();
+        if (material_index < m_impl->materials.size())
+        {
+            const Impl::MaterialEntry& material = m_impl->materials[material_index];
+            if (r4_forward_only_placeholder(
+                    material.shader_identity, material.texture_identity))
+            {
+                return true;
+            }
+        }
     }
     const std::size_t before = m_impl->world_queue_size;
     if (!collect_world_submission(visual, model))
@@ -8663,6 +8973,13 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             LPCSTR effective_texture = source_visual.texture_override_
                                            ? source_visual.texture_identity_.c_str()
                                            : source.texture.c_str();
+            if (r4_forward_only_placeholder(effective_shader, effective_texture))
+            {
+                vertices.swap(scratch.deferred_vertices);
+                indices.swap(scratch.indices);
+                scratch.skeletal_scratch_in_use = false;
+                continue;
+            }
             const bool cacheable =
                 !source_visual.shader_override_ && !source_visual.texture_override_;
             auto material = cacheable ? source.cached_material
@@ -9046,6 +9363,7 @@ bool R5RenderInterface::abort_world_queue() noexcept
     }
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
+    m_impl->particle_submissions.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->hud = FALSE;
@@ -9092,6 +9410,7 @@ bool R5RenderInterface::consume_world_queue() noexcept
     }
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
+    m_impl->particle_submissions.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->hud = FALSE;

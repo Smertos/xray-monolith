@@ -93,7 +93,7 @@ Steps 1-3 are not functional completion.
 | Environment: sky and clouds | 6 | 6 | Partial |
 | Environment: rain streaks | 2 | 5 | Partial |
 | Environment: water | 18 | 14 | Pending |
-| Effects: particles and tracers | 15 | 11 | Pending |
+| Effects: particles and tracers | 15 | 11 | Partial |
 | Effects: wallmarks and decals | 7 | 4 | Pending |
 | Effects: distortion, emissive, flares, and portals | 15 | 16 | Pending |
 | Effects: volumetric fluid simulation | 38 | 0 | Pending |
@@ -114,7 +114,7 @@ Steps 1-3 are not functional completion.
 
 | R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
 |---|---|---|---|---|
-| Opaque, alpha-tested, bump, steep/parallax, lightmapped, detail, and A2C deferred materials (`deffer_base*`, tessellation support) | Active `gameplay_rigid` uses `r5/geometry/rigid_surface.hlsl:vs_rigid/ps_surface`. It samples base color, applies alpha reference, writes albedo/normal-gloss/material G-buffer targets, and carries hemi/emissive values. | `Partial` | Generic R4 bump/detail/lightmap/parallax branches, A2C/MSAA behavior, material response variants, and tessellation are not reproduced. Most non-LOD surfaces use the geometric normal. | Match a representative opaque wall, alpha-tested fence, bump surface, detail surface, and lightmapped surface before expanding the material matrix. |
+| Opaque, alpha-tested, bump, steep/parallax, lightmapped, detail, and A2C deferred materials (`deffer_base*`, tessellation support) | Active `gameplay_rigid` uses `r5/geometry/rigid_surface.hlsl:vs_rigid/ps_surface`. It samples base color, applies alpha reference, writes albedo/normal-gloss/material G-buffer targets, and carries hemi/emissive values. Static lightmapped geometry now preserves UV1 and samples the lightmap alpha hemisphere channel. | `Partial` | Generic R4 bump/detail/parallax branches, the lightmap green static-sun channel, A2C/MSAA behavior, material response variants, and tessellation are not reproduced. Most non-LOD surfaces use the geometric normal. | Match a representative opaque wall, alpha-tested fence, bump surface, detail surface, and lightmapped surface before expanding the material matrix. |
 | Terrain and detail-layer blending (`deffer_impl*`) | The active rigid shader blends four terrain color/normal layers from a mask. | `Partial` | The visible four-layer path exists, but R4 terrain quality variants, distance transitions, material/gloss response, and paired scene parity are unproven. | Validate one terrain tile from near to far in matched daylight and rain conditions. |
 
 ### 2. Models, vegetation, and distance rendering
@@ -129,8 +129,8 @@ Steps 1-3 are not functional completion.
 
 | R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
 |---|---|---|---|---|
-| Base, emissive, hemisphere, ambient, and indirect lighting | Active `r5/lighting/deferred_light.hlsl` applies ambient, hemisphere, sun diffuse, local diffuse, and material emissive. | `Partial` | This is a simplified response. R4 BRDF/specular, material-class behavior, indirect/AO variants, and setting-dependent paths are absent or unproven. | Match a lit indoor/outdoor material set before adding more light types. |
-| Point and spot lights, shadowed/unshadowed/translucent variants | The same active fullscreen deferred shader loops over up to 64 point/spot records and applies range/cone attenuation. | `Partial` | It has no per-light shadow sampling, light-volume/stencil behavior, translucent accumulation, specular response, or MSAA variants. | Match one point light and one flashlight cone, then add their shadows. |
+| Base, emissive, hemisphere, ambient, and indirect lighting | Active `r5/lighting/deferred_light.hlsl` applies ambient, hemisphere, sun diffuse, local diffuse, and material emissive. R5 now uploads the R4 ambient, 4x hemisphere, and sun luminance scales instead of the earlier under-lit raw environment values. | `Partial` | This is a simplified response. R4 BRDF/specular, material-class behavior, indirect/AO variants, and setting-dependent paths are absent or unproven. | Match a lit indoor/outdoor material set before adding more light types. |
+| Point and spot lights, shadowed/unshadowed/translucent variants | The same active fullscreen deferred shader loops over up to 64 point/spot records and applies range/cone attenuation. CPU selection now prioritizes distance to each light's influence volume, so a large nearby campfire/fixture light is not displaced by a smaller light whose center is closer. | `Partial` | It has no per-light shadow sampling, light-volume/stencil behavior, translucent accumulation, specular response, or MSAA variants. | Match one point light and one flashlight cone, then add their shadows. |
 | Direct sun near/far/mask variants | The active deferred shader samples three graph-owned 20/40/160 m sun cascades, blends split transitions, and applies 3x3 PCF to the sun diffuse term. | `Partial` | Stable cascade math, GPU culling, indirect caster draws, and receiver sampling pass the graph ABI tests and a native SyncVal gameplay smoke. The overcast smoke does not prove daylight image parity; min/max optimization, R4 material/specular response, translucent sun lighting, and sun-mask variants remain absent or unproven. | Validate a fixed clear-day save for stable receiver and alpha-tested foliage shadows. |
 | Volumetric local lights and volumetric sun/sun shafts | No active gameplay graph replacement. | `Pending` | R4's visible shafts and light volumes are absent. | Add one graph-owned sun-shaft path with occlusion, fog response, and combine behavior. |
 | SSAO/HBAO/HDAO/SSDO | No active AO node; the R5 G-buffer currently writes AO as 1.0. | `Pending` | Contact and crevice darkening and all quality modes are absent. | Choose one R4-default AO behavior, validate it, then decide which legacy variants to prune. |
@@ -150,7 +150,7 @@ Steps 1-3 are not functional completion.
 
 | R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
 |---|---|---|---|---|
-| Particles, hard/soft/additive/blended variants, and bullet tracers | No active R5 replacement found. | `Pending` | Smoke, fire, sparks, muzzle effects, tracers, and their depth/distortion variants are absent. | Render one textured alpha particle batch with correct blend and depth, then add soft/hard/distortion variants. |
+| Particles, hard/soft/additive/blended variants, and bullet tracers | R5 loads the shipped `particles.xr` effect/group definitions, runs their PAPI action bytecode, aggregates live group bounds for spatial visibility, builds R4-compatible camera/path/world/face-aligned sprite quads, and submits authored `particles\\add` and `particles\\alpha_add` effects through a graph-owned depth-tested additive pass and effect composite. Native `test-rookie-village-center` and `white_n_campfire` smokes loaded 1,602 effects and 623 groups; the latter shows the campfire flame, glow, smoke, and sparks without opaque texture sheets. | `Partial` | Additive sprite effects and simple enabled group children are active. Authored group start/stop timing, child-on-birth/death behavior, collision, random frame initialization, alpha-blended/hard/soft variants, tracers, and distortion are still missing. `particles\\xdistort` is deliberately withheld from the color target until a distortion buffer exists. | Match one muzzle/tracer effect against R4, then add the alpha-blended and distortion streams without regressing the campfire fixture. |
 | Wallmarks, blended/multiplied decals, and blood | No active R5 replacement found. | `Pending` | Bullet impacts, blood, and other projected marks are absent. | Prove one static wallmark and one skinned/dynamic-facing case. |
 | Distortion, self-light, flares, lightning, sun sprites, light planes, and portals | No active R5 replacement found beyond base emissive carried in the G-buffer. | `Pending` | Specialized blend, occlusion, depth, distortion-buffer, and animated behaviors are absent. | Establish a graph-owned transparent/effects phase with one emissive and one distortion tracer bullet. |
 | Volumetric fluid simulation and raymarch rendering | No active R5 replacement found. | `Pending` | The complete simulation, obstacle, ray-data, and fire/smoke rendering chain is absent. | First prove whether shipped gameplay uses this family; then port one complete fluid effect or record evidence for pruning. |
@@ -629,7 +629,7 @@ waterd.vs
 </details>
 
 <details>
-<summary>Effects: particles and tracers — 15 files — Pending</summary>
+<summary>Effects: particles and tracers — 15 files — Partial</summary>
 
 ```text
 deffer_particle.ps

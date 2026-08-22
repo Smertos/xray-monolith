@@ -266,6 +266,20 @@ void CDialogHolder::OnFrame()
 	std::sort(m_dialogsToRender.begin(), m_dialogsToRender.end());
 	while (!m_dialogsToRender.empty() && (!m_dialogsToRender[m_dialogsToRender.size() - 1].enabled))
 		m_dialogsToRender.pop_back();
+
+	// The dialog stack owns gameplay cursor mode. Reconcile it every frame so
+	// an interrupted or nested dialog transition cannot leave SDL confined
+	// while the actor continues to receive relative camera input.
+	CUIDialogWnd* cursor_owner = TopInputReceiver();
+	const bool cursor_required = cursor_owner && cursor_owner->IsEnabled() &&
+		cursor_owner->NeedCursor();
+	if (cursor_required != GetUICursor().IsVisible())
+	{
+		if (cursor_required)
+			GetUICursor().Show();
+		else
+			GetUICursor().Hide();
+	}
 }
 
 void CDialogHolder::CleanInternals()

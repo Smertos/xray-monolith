@@ -179,7 +179,8 @@ bool same_pipeline_contract(const R5RenderGraphGraphicsNodePlan& left,
         left.depth_test_enable != right.depth_test_enable ||
         left.depth_write_enable != right.depth_write_enable ||
         left.depth_compare_operation != right.depth_compare_operation ||
-        left.blend_enable != right.blend_enable || left.samples != right.samples ||
+        left.blend_enable != right.blend_enable ||
+        left.additive_blend != right.additive_blend || left.samples != right.samples ||
         left.stages.size() != right.stages.size())
     {
         return false;
@@ -1350,12 +1351,13 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
         {
             attachment.blendEnable = planned.blend_enable;
             attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-            attachment.dstColorBlendFactor =
-                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            attachment.dstColorBlendFactor = planned.additive_blend
+                ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             attachment.colorBlendOp = VK_BLEND_OP_ADD;
-            attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-            attachment.dstAlphaBlendFactor =
-                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            attachment.srcAlphaBlendFactor = planned.additive_blend
+                ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE;
+            attachment.dstAlphaBlendFactor = planned.additive_blend
+                ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             attachment.alphaBlendOp = VK_BLEND_OP_ADD;
             attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
                 VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |

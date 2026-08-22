@@ -16,6 +16,16 @@ int main()
     point.position[0] = 4.f;
     point.range = 12.f;
     assert(valid_frame_light(point));
+    const float camera_at_origin[3] = {};
+    assert(frame_light_influence_distance_squared(point, camera_at_origin) == 0.f);
+    FrameLight nearer_volume = point;
+    nearer_volume.position[0] = 20.f;
+    nearer_volume.range = 15.f;
+    FrameLight farther_volume = point;
+    farther_volume.position[0] = 12.f;
+    farther_volume.range = 2.f;
+    assert(frame_light_influence_distance_squared(nearer_volume, camera_at_origin) <
+        frame_light_influence_distance_squared(farther_volume, camera_at_origin));
 
     FrameLight hud;
     hud.type = FrameLightType::Spot;

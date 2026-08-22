@@ -124,6 +124,8 @@ bool canonicalizes_r4_static_vertices()
     source.binormal = 0x40000000u;
     source.texcoord[0] = 1024;
     source.texcoord[1] = -2048;
+    source.lightmap_hemi[0] = 8192;
+    source.lightmap_hemi[1] = 16384;
 
     R5CanonicalVertex vertex;
     const float expected_u =
@@ -141,6 +143,8 @@ bool canonicalizes_r4_static_vertices()
         expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
                 std::abs(vertex.uv0[1] - expected_v) < .00001f,
             "packed base UVs must retain tangent/binormal fractional offsets") &&
+        expect(vertex.lod_uv1 == std::array<float, 2>{.25f, .5f},
+            "packed lightmap UVs must retain R4's 1/32768 quantization") &&
         expect(sizeof(R5CanonicalVertex) == 48,
             "the pulled gameplay vertex must retain the LOD blend payload");
 }

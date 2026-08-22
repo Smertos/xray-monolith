@@ -28,6 +28,7 @@ enum class R5GameplayShaderFamily : std::uint32_t
     Hud,
     Lod,
     Detail,
+    Particle,
 };
 
 struct R5GameplayEnvironmentImages
@@ -126,6 +127,9 @@ struct R5GpuMaterialRecord
     float hemi_factor = 1;
     float emissive_factor = 0;
 };
+
+inline constexpr std::uint32_t R5GpuMaterialRecipeMask = 0xffU;
+inline constexpr std::uint32_t R5GpuMaterialLightmapped = 1U << 8U;
 
 struct R5GpuLightRecord
 {

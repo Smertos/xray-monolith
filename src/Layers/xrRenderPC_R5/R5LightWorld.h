@@ -39,6 +39,8 @@ struct FrameLight
 };
 
 bool valid_frame_light(const FrameLight& light) noexcept;
+float frame_light_influence_distance_squared(
+    const FrameLight& light, const float camera_position[3]) noexcept;
 
 class FrameLightSet
 {
