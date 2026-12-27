@@ -272,7 +272,7 @@ namespace luabind
 		{
 			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
 			return make_function(name, params, sizeof...(Args), &match_arguments<1, Args...>,
-				&direct_call<std::index_sequence_for<Args...>, R, Args...>::function, &f, sizeof(f));
+				&direct_call<std::index_sequence_for<Args...>, R, Args...>::function, &f, detail::stored_callable<decltype(f)>::size);
 		}
 
 		template<typename R, typename... Args, typename... Policies>
@@ -283,7 +283,7 @@ namespace luabind
 			free_functions::overload_rep o(
 				params, sizeof...(Args), calc_has_arg_v<0, 1, sizeof...(Args), Policies...>,
 				&free_functions::match_function_callback_s<F, Policies...>::apply,
-				lua_callback(&free_functions::function_callback_s<F, Policies...>::apply, &f, sizeof(f)));
+				lua_callback(&free_functions::function_callback_s<F, Policies...>::apply, &f, detail::stored_callable<decltype(f)>::size));
 #ifndef LUABIND_NO_ERROR_CHECKING
 			o.set_sig_fun(&detail::get_free_function_signature<F>::apply);
 #endif
