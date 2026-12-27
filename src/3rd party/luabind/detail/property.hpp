@@ -44,14 +44,16 @@ namespace luabind { namespace detail
 	template<typename T, typename F, typename... Policies>
 	struct get_caller
 	{
-		get_caller() {}
-
-		int operator()(lua_State* L, ptrdiff_t pointer_offset, F f)
+		static int apply(const void* fn, lua_State* L, ptrdiff_t)
 		{
+			const F f = *static_cast<const F*>(fn);
 			// parameters on the lua stack:
 			// 1. object_rep
 			// 2. key (property name)
-			return get(f, static_cast<T*>(nullptr), L, policy_cons<Policies...>());
+			if constexpr (sizeof...(Policies) == 0)
+				return get_direct_call<T>(f)(fn, L);
+			else
+				return get(f, static_cast<T*>(nullptr), L, policy_cons<Policies...>());
 		}
 	};
 
@@ -67,8 +69,9 @@ namespace luabind { namespace detail
 	template<typename T, typename F, typename... Policies>
 	struct set_caller
 	{
-		int operator()(lua_State* L, ptrdiff_t pointer_offset, F f)
+		static int apply(const void* fn, lua_State* L, ptrdiff_t)
 		{
+			const F f = *static_cast<const F*>(fn);
 			// parameters on the lua stack:
 			// 1. object_rep
 			// 2. key (property name)
@@ -78,7 +81,10 @@ namespace luabind { namespace detail
 			// parameter on index 2 we need to
 			// remove the key-parameter (parameter 2).
 			lua_remove(L, 2);
-			return luabind::detail::set(f, static_cast<T*>(nullptr), L, policy_cons<Policies...>());
+			if constexpr (sizeof...(Policies) == 0)
+				return get_direct_call<T>(f)(fn, L);
+			else
+				return luabind::detail::set(f, static_cast<T*>(nullptr), L, policy_cons<Policies...>());
 		}
 	};
 
@@ -91,7 +97,7 @@ namespace luabind { namespace detail
 		{
 		    using converter_policy = typename find_conversion_policy<1, Policies...>::type;
 			typedef typename converter_policy::template generate_converter<T, Direction::lua_to_cpp>::type converter;
-			return converter::match(L, LUABIND_DECORATE_TYPE(T), index);
+			return converter::match(L, typename decorated_type<T>::type(), index);
 		}
 	};
 
@@ -107,41 +113,35 @@ namespace luabind { namespace detail
 		return set_matcher<Param, Policies...>::apply;
 	}
 
+	// Returns the object that holds the property.
+	LUABIND_API void* get_property_owner(lua_State* L, ptrdiff_t pointer_offset);
+
 	// TODO: add support for policies
 	template<typename T, typename D, typename... Policies>
 	struct auto_set
 	{
-		auto_set() {}
-
-		int operator()(lua_State* L, ptrdiff_t pointer_offset, D T::*member)
+		static int apply(const void* fn, lua_State* L, ptrdiff_t pointer_offset)
 		{
+			const auto member = *static_cast<D T::* const*>(fn);
 			const int nargs = lua_gettop(L);
 
 			// parameters on the lua stack:
 			// 1. object_rep
 			// 2. key (property name)
 			// 3. value
-			object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, 1));
-			class_rep* crep = obj->crep();
-
-			void* raw_ptr;
-
-			if (crep->has_holder())
-				raw_ptr = crep->extractor()(obj->ptr());
-			else
-				raw_ptr = obj->ptr();
-
-			T* ptr =  reinterpret_cast<T*>(static_cast<char*>(raw_ptr) + pointer_offset);
+			T* ptr = static_cast<T*>(get_property_owner(L, pointer_offset));
 
 			typedef typename find_conversion_policy<1, Policies...>::type converter_policy;
 			typename converter_policy::template generate_converter<D, Direction::lua_to_cpp>::type converter;
-			ptr->*member = converter.apply(L, LUABIND_DECORATE_TYPE(D), 3);
+			ptr->*member = converter.apply(L, typename decorated_type<D>::type(), 3);
 
 			const int nret = lua_gettop(L) - nargs;
 
-			const int indices[] = { 1, nargs + nret, 3 };
-
-			policy_list_postcall<Policies...>::apply(L, indices);
+			if constexpr (sizeof...(Policies) != 0)
+			{
+				const int indices[] = { 1, nargs + nret, 3 };
+				policy_list_postcall<Policies...>::apply(L, indices);
+			}
 
 			return nret;
 		}
@@ -151,26 +151,15 @@ namespace luabind { namespace detail
 	template<typename T, typename D, typename... Policies>
 	struct auto_get
 	{
-		auto_get() {}
-
-		int operator()(lua_State* L, ptrdiff_t pointer_offset, D T::*member)
+		static int apply(const void* fn, lua_State* L, ptrdiff_t pointer_offset)
 		{
+			const auto member = *static_cast<D T::* const*>(fn);
 			const int nargs = lua_gettop(L);
 
 			// parameters on the lua stack:
 			// 1. object_rep
 			// 2. key (property name)
-			object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, 1));
-			class_rep* crep = obj->crep();
-
-			void* raw_ptr;
-
-			if (crep->has_holder())
-				raw_ptr = crep->extractor()(obj->ptr());
-			else
-				raw_ptr = obj->ptr();
-
-			T* ptr =  reinterpret_cast<T*>(static_cast<char*>(raw_ptr) + pointer_offset);
+			T* ptr = static_cast<T*>(get_property_owner(L, pointer_offset));
 
 			typedef typename find_conversion_policy<0, Policies...>::type converter_policy;
 			typename converter_policy::template generate_converter<D, Direction::cpp_to_lua>::type converter;
@@ -178,9 +167,11 @@ namespace luabind { namespace detail
 
 			const int nret = lua_gettop(L) - nargs;
 
-			const int indices[] = { 1, nargs + nret };
-
-			policy_list_postcall<Policies...>::apply(L, indices);
+			if constexpr (sizeof...(Policies) != 0)
+			{
+				const int indices[] = { 1, nargs + nret };
+				policy_list_postcall<Policies...>::apply(L, indices);
+			}
 
 			return nret;
 		}

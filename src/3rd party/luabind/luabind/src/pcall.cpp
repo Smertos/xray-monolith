@@ -23,6 +23,8 @@
 #include <luabind/detail/pcall.hpp>
 #include <luabind/error.hpp>
 #include <luabind/lua_include.hpp>
+#include <luabind/luabind.hpp>
+#include <luabind/functor.hpp>
 
 namespace luabind { namespace detail
 {
@@ -41,6 +43,40 @@ namespace luabind { namespace detail
 		if ( en )
 			lua_remove(L, en);  // remove pcall_callback
 		return result;
+	}
+
+	void call_functor(lua_State* L, const lua_reference& function, const lua_argument* args, int count, int results)
+	{
+#ifndef LUABIND_NO_ERROR_CHECKING
+		if (L == nullptr)
+		{
+#ifndef LUABIND_NO_EXCEPTIONS
+			throw error(L);
+#else
+			error_callback_fun e = get_error_callback();
+			if (e) e(L);
+
+			assert(0 && "tried to call uninitialized functor object."
+				"if you want to handle this error use luabind::set_error_callback()");
+#endif
+		}
+#endif
+		function.get(L);
+		for (int i = 0; i < count; ++i)
+			args[i].push(L, args[i].value);
+
+		if (pcall(L, count, results))
+		{
+#ifndef LUABIND_NO_EXCEPTIONS
+			throw luabind::error(L);
+#else
+			error_callback_fun e = get_error_callback();
+			if (e) e(L);
+
+			assert(0 && "the lua function threw an error and exceptions are disabled."
+				"if you want to handle this error use luabind::set_error_callback()");
+#endif
+		}
 	}
 
 	int resume_impl(lua_State *L, int nargs, int)

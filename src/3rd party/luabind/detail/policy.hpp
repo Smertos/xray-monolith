@@ -104,7 +104,7 @@ namespace luabind
 		template<class T>
 		struct is_user_defined
 		{
-            static constexpr bool value = std::is_same_v<decltype(converters::is_user_defined(LUABIND_DECORATE_TYPE(T))), std::true_type>;
+            static constexpr bool value = std::is_same_v<decltype(converters::is_user_defined(typename decorated_type<T>::type())), std::true_type>;
 		};
 	}
 
@@ -1229,6 +1229,13 @@ namespace luabind { namespace detail
             >;
         };
 	};
+
+	// The converters of an argument and of a result without policies.
+	template<typename T>
+	using argument_converter = typename default_policy::generate_converter<T, Direction::lua_to_cpp>::type;
+
+	template<typename T>
+	using result_converter = typename default_policy::generate_converter<T, Direction::cpp_to_lua>::type;
 
 // ============== new policy system =================
 

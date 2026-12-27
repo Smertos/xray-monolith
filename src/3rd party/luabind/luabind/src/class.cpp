@@ -265,10 +265,26 @@ namespace luabind { namespace detail {
         m_registration->m_holder_alignment = holder_alignment;
     }
 
-    void class_base::add_getter(const char* name, std::function<int(lua_State*, ptrdiff_t)> g)
+    void class_base::init(LUABIND_TYPE_INFO type, void(*adopt_fun)(void*), void(*destructor)(void*))
+    {
+        init(type, LUABIND_INVALID_TYPE_INFO, LUABIND_INVALID_TYPE_INFO
+            , nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr
+            , adopt_fun, destructor, nullptr, 0, 1);
+    }
+
+    void* get_property_owner(lua_State* L, ptrdiff_t pointer_offset)
+    {
+        // The object is the first argument of the getter or setter.
+        object_rep* obj = static_cast<object_rep*>(lua_touserdata(L, 1));
+        class_rep* crep = obj->crep();
+        void* ptr = crep->has_holder() ? crep->extractor()(obj->ptr()) : obj->ptr();
+        return static_cast<char*>(ptr) + pointer_offset;
+    }
+
+    void class_base::add_getter(const char* name, const property_callback& g)
     {
         detail::class_rep::callback c;
-        c.func = std::move(g);
+        c.func = g;
         c.pointer_offset = 0;
 
         const char* key = name;
@@ -276,17 +292,17 @@ namespace luabind { namespace detail {
     }
 
 #ifdef LUABIND_NO_ERROR_CHECKING
-    void class_base::add_setter(const char* name, std::function<int(lua_State*, ptrdiff_t)> s)
+    void class_base::add_setter(const char* name, const property_callback& s)
 #else
     void class_base::add_setter(
         const char* name
-        , std::function<int(lua_State*, int)> s
+        , const property_callback& s
         , int (*match)(lua_State*, int)
         , void (*get_sig_ptr)(lua_State*, string_class&))
 #endif
     {
         detail::class_rep::callback c;
-        c.func = std::move(s);
+        c.func = s;
         c.pointer_offset = 0;
 
 #ifndef LUABIND_NO_ERROR_CHECKING
@@ -303,9 +319,16 @@ namespace luabind { namespace detail {
         m_registration->m_bases.push_back(b);
     }
 
-    void class_base::add_constructor(const detail::construct_rep::overload_t& o)
+    void class_base::add_constructor(
+        int arity
+        , detail::construct_rep::overload_t::construct_ptr construct
+        , overload_rep_base::match_fun_t match)
     {
-        m_registration->m_constructor.overloads.push_back(o);
+        detail::construct_rep::overload_t o;
+        o.set_constructor(construct);
+        o.set_match_fun(match);
+        o.set_arity(arity);
+        add_constructor(std::move(o));
     }
 
     void class_base::add_constructor(detail::construct_rep::overload_t&& o)
@@ -313,10 +336,23 @@ namespace luabind { namespace detail {
         m_registration->m_constructor.overloads.push_back(std::move(o));
     }
 
-    void class_base::add_method(const char* name, const detail::overload_rep& o)
+    void class_base::add_method(
+        const char* name
+        , LUABIND_TYPE_INFO const* params
+        , int param_count
+        , int arity
+        , bool is_const
+        , overload_rep_base::match_fun_t match
+        , lua_callback::invoke_t invoke
+        , const void* fn
+        , std::size_t fn_size
+        , const lua_callback* default_)
     {
-        auto copy = o;
-        add_method(name, std::move(copy));
+        overload_rep o(params, param_count, arity, is_const, match);
+        o.set_fun(lua_callback(invoke, fn, fn_size));
+        if (default_)
+            o.set_fun_static(*default_);
+        add_method(name, std::move(o));
     }
 
     void class_base::add_method(const char* name, detail::overload_rep&& o)

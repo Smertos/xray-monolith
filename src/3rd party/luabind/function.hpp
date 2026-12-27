@@ -32,6 +32,7 @@
 
 #include <luabind/scope.hpp>
 #include <luabind/detail/calc_has_arg.hpp>
+#include <luabind/detail/call.hpp>
 
 namespace luabind
 {
@@ -43,17 +44,13 @@ namespace luabind
 
 			struct overload_rep: public overload_rep_base
 			{
-                template<typename R, typename... Args, typename... Policies>
-                overload_rep(R(*f)(Args...), const policy_cons<Policies...>)
-                    : fun(reinterpret_cast<void(*)()>(f))
-                {
-                    m_params_.reserve(sizeof...(Args));
-
-                    const int expander [] = { 0, (m_params_.push_back(&typeid(Args)), 0)... };
-                    (void) expander;
-
-                    m_arity = calcHasArg<0, 1, sizeof...(Args), Policies...>();
-                }
+				overload_rep(LUABIND_TYPE_INFO const* params, const int param_count, const int arity, const match_fun_t match, const lua_callback& fn)
+					: fun(fn)
+				{
+					m_params_.assign(params, params + param_count);
+					m_arity = arity;
+					m_match_fun = match;
+				}
 
 				bool operator==(const overload_rep& o) const
 				{
@@ -64,15 +61,10 @@ namespace luabind
 					return true;
 				}
 
-				typedef int(*call_ptr)(lua_State*, void(*)());
+				int call(lua_State* L) const { return fun(L); }
 
-				void set_fun(call_ptr f) { call_fun = f; }
-				int call(lua_State* L, void(*f)()) const { return call_fun(L, f); }
-
-				// this is the actual function pointer to be called when this overload is invoked
-				void (*fun)();
-
-				call_ptr call_fun;
+				// the function to be called when this overload is invoked
+				lua_callback fun;
 
 				// the types of the parameter it takes
 				vector_class<LUABIND_TYPE_INFO> m_params_;
@@ -144,13 +136,13 @@ namespace luabind
                 template <typename U, size_t Index, typename Conv, typename... Policies>
                 static decltype(auto) apply(lua_State* L, Conv& conv, const policy_cons<Policies...>)
                 {
-                    return conv.apply(L, decorated_type<U>::get(), calcHasArg<1, 1, Index, Policies...>());
+                    return conv.apply(L, decorated_type<U>::get(), calc_has_arg_v<1, 1, Index, Policies...>);
                 }
 
                 template <typename U, size_t Index, typename Conv, typename... Policies>
                 static void postcall(lua_State* L, Conv& conv, const policy_cons<Policies...>)
                 {
-                    conv.converter_postcall(L, decorated_type<U>::get(), calcHasArg<1, 1, Index, Policies...>());
+                    conv.converter_postcall(L, decorated_type<U>::get(), calc_has_arg_v<1, 1, Index, Policies...>);
                 }
 
                 template <typename... Args, typename... Converters, size_t... Indices, typename... Policies>
@@ -184,7 +176,7 @@ namespace luabind
                     {
                         -1,
                         /*nargs + nret*/second,
-                        calcHasArg<1, 1, Indices, Policies...>()...
+                        calc_has_arg_v<1, 1, Indices, Policies...>...
                     };
 
                     policy_list_postcall<Policies...>::apply(L, indices);
@@ -224,9 +216,9 @@ namespace luabind
 			template<typename F, typename... Policies>
 			struct function_callback_s
 			{
-				static int apply(lua_State* L, void(*fun)())
+				static int apply(const void* fn, lua_State* L)
 				{
-					return free_functions::call(reinterpret_cast<F>(fun), L, policy_cons<Policies...>());
+					return free_functions::call(*static_cast<const F*>(fn), L, policy_cons<Policies...>());
 				}
 			};
 
@@ -252,92 +244,67 @@ namespace luabind
 
 	namespace detail
 	{
-		template<typename F, typename... Policies>
-		struct function_commiter : detail::registration
+		struct LUABIND_API function_registration : detail::registration
 		{
-			function_commiter(const char* n, F f, const policy_cons<Policies...> p)
-				: m_name(n)
-				, fun(f)
-				, policies(p)
+			function_registration(const char* name, detail::free_functions::overload_rep&& overload)
+				: m_name(name)
+				, m_overload(std::move(overload))
 			{}
 
-			virtual void register_(lua_State* L) const
-			{
-				detail::free_functions::overload_rep o(fun, policies);
-
-				o.set_match_fun(&detail::free_functions::match_function_callback_s<F, Policies...>::apply);
-				o.set_fun(&detail::free_functions::function_callback_s<F, Policies...>::apply);
-
-#ifndef LUABIND_NO_ERROR_CHECKING
-				o.set_sig_fun(&detail::get_free_function_signature<F>::apply);
-#endif
-
-				lua_pushstring(L, m_name);
-				lua_gettable(L, -2);
-
-				detail::free_functions::function_rep* rep = nullptr;
-				if (lua_iscfunction(L, -1))
-				{
-					if (lua_getupvalue(L, -1, 2) != nullptr)
-					{
-						// check the magic number that identifies luabind's functions
-						if (lua_touserdata(L, -1) == (void*)0x1337)
-						{
-							if (lua_getupvalue(L, -2, 1) != 0)
-							{
-								rep = static_cast<detail::free_functions::function_rep*>(lua_touserdata(L, -1));
-								lua_pop(L, 1);
-							}
-						}
-						lua_pop(L, 1);
-					}
-				}
-				lua_pop(L, 1);
-
-				if (rep == nullptr)
-				{
-					lua_pushstring(L, m_name);
-					// create a new function_rep
-					rep = static_cast<detail::free_functions::function_rep*>(lua_newuserdata(L, sizeof(detail::free_functions::function_rep)));
-					new(rep) detail::free_functions::function_rep(m_name);
-
-                    // STORE IN REGISTRY
-                    lua_pushvalue(L, -1);
-                    detail::ref(L);
-
-					detail::class_registry* r = detail::class_registry::get_registry(L);
-					assert(r && "you must call luabind::open() prior to any function registrations");
-					detail::getref(L, r->lua_function());
-					const int ret = lua_setmetatable(L, -2);
-					(void)ret;
-					assert(ret != 0);
-
-					// this is just a magic number to identify functions that luabind created
-					lua_pushlightuserdata(L, (void*)0x1337);
-
-					lua_pushcclosure(L, &free_functions::function_dispatcher, 2);
-					lua_settable(L, -3);
-				}
-
-				rep->add_overload(o);
-			}
+			void register_(lua_State* L) const override;
 
 			char const* m_name;
-			F fun;
-            policy_cons<Policies...> policies;
+			detail::free_functions::overload_rep m_overload;
 		};
+
+		// Registers a function without policies.
+		LUABIND_API scope make_function(
+			const char* name
+			, LUABIND_TYPE_INFO const* params
+			, int param_count
+			, overload_rep_base::match_fun_t match
+			, lua_callback::invoke_t invoke
+			, const void* fn
+			, std::size_t fn_size);
+
+		template<typename R, typename... Args>
+		scope make_function(const char* name, R(*f)(Args...))
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			return make_function(name, params, sizeof...(Args), &match_arguments<1, Args...>,
+				&direct_call<std::index_sequence_for<Args...>, R, Args...>::function, &f, sizeof(f));
+		}
+
+		template<typename R, typename... Args, typename... Policies>
+		scope make_function(const char* name, R(*f)(Args...), const policy_cons<Policies...>)
+		{
+			using F = R(*)(Args...);
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			free_functions::overload_rep o(
+				params, sizeof...(Args), calc_has_arg_v<0, 1, sizeof...(Args), Policies...>,
+				&free_functions::match_function_callback_s<F, Policies...>::apply,
+				lua_callback(&free_functions::function_callback_s<F, Policies...>::apply, &f, sizeof(f)));
+#ifndef LUABIND_NO_ERROR_CHECKING
+			o.set_sig_fun(&detail::get_free_function_signature<F>::apply);
+#endif
+			return scope(luabind_new<function_registration>(name, std::move(o)));
+		}
 	}
 
 	template<typename F, typename... Policies>
 	scope def(const char* name, F f, const detail::policy_cons<Policies...> policies)
 	{
-		return scope(luabind_new<detail::function_commiter<F, Policies...>>(name, f, policies));
+		return detail::make_function(name, f, policies);
 	}
 
 	template<typename F>
 	scope def(const char* name, F f)
 	{
-		return scope(luabind_new<detail::function_commiter<F>>(name, f, detail::policy_cons<>()));
+#ifdef LUABIND_NO_ERROR_CHECKING
+		return detail::make_function(name, f);
+#else
+		return detail::make_function(name, f, detail::policy_cons<>());
+#endif
 	}
 
 	// deprecated

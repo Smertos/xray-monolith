@@ -25,32 +25,20 @@
 #include <luabind/config.hpp>
 #include <luabind/detail/overload_rep_base.hpp>
 #include <luabind/detail/class_rep.hpp>
-#include <luabind/detail/calc_has_arg.hpp>
-
-#include <sm_boost/typelist.hpp>
+#include <luabind/detail/lua_callback.hpp>
 
 namespace luabind::detail
 {
 	// this class represents a specific overload of a member-function.
 	struct LUABIND_API overload_rep : public overload_rep_base
 	{
-        template<typename R, typename T, typename... Args, typename... Policies>
-        overload_rep(R(T::*)(Args...), const policy_cons<Policies...> policies)
-            : overload_rep(false, imdexlib::typelist<Args...>(), std::integral_constant<int, 1>(), policies)
+        // params holds the types of the parameters without the object.
+        overload_rep(LUABIND_TYPE_INFO const* params, const int param_count, const int arity, const bool is_const, const match_fun_t match)
+            : m_params_(), m_const(is_const)
         {
-            
-        }
-
-        template<typename R, typename T, typename... Args, typename... Policies>
-        overload_rep(R(T::*)(Args...) const, const policy_cons<Policies...> policies)
-            : overload_rep(true, imdexlib::typelist<Args...>(), std::integral_constant<int, 1>(), policies)
-        {
-        }
-
-        template<typename R, typename... Args, typename... Policies>
-        overload_rep(R(*)(Args...), const policy_cons<Policies...> policies)
-            : overload_rep(false, imdexlib::typelist<Args...>(), std::integral_constant<int, 0>(), policies)
-        {
+            m_params_.assign(params, params + param_count);
+            m_arity = arity;
+            m_match_fun = match;
         }
 
         overload_rep(const overload_rep&) = default;
@@ -81,18 +69,6 @@ namespace luabind::detail
 		bool has_static() const { return static_cast<bool>(call_fun_static); }
 
 	private:
-        template <int ResInit, typename... Args, typename... Policies>
-        overload_rep(const bool isConst, const imdexlib::typelist<Args...>, const std::integral_constant<int, ResInit>, const policy_cons<Policies...>)
-         : call_fun(), call_fun_static(), m_const(isConst)
-        {
-            m_params_.reserve(sizeof...(Args));
-
-            const int expander [] = { 0, (m_params_.push_back(&typeid(Args)), 0)... };
-            (void) expander;
-
-            m_arity =  calcHasArg<ResInit, 1, sizeof...(Args) , Policies...>();
-        }
-
 		// this is the normal function pointer that may be a virtual
 		lua_callback call_fun;
 

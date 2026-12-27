@@ -30,6 +30,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type
 	{
+		using type = by_value<T>;
 		static by_value<T> t;
 		static by_value<T>& get() { return /*by_value<T>()*/t; }
 	};
@@ -40,6 +41,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type<T*>
 	{
+		using type = by_pointer<T>;
 		static by_pointer<T> t;
 		static by_pointer<T>& get() { return /*by_pointer<T>()*/t; }
 	};
@@ -50,6 +52,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type<const T*>
 	{
+		using type = by_const_pointer<T>;
 		static by_const_pointer<T> t;
 		static by_const_pointer<T> get() { return /*by_const_pointer<T>()*/t; }
 	};
@@ -60,6 +63,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type<const T* const>
 	{
+		using type = by_const_pointer<T>;
 		static by_const_pointer<T> t;
 		static by_const_pointer<T>& get() { return /*by_const_pointer<T>()*/t; }
 	};
@@ -70,6 +74,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type<T&>
 	{
+		using type = by_reference<T>;
 		static by_reference<T> t;
 		static by_reference<T>& get() { return /*by_reference<T>()*/t; }
 	};
@@ -80,6 +85,7 @@ namespace luabind { namespace detail
 	template<class T>
 	struct decorated_type<const T&>
 	{
+		using type = by_const_reference<T>;
 		static by_const_reference<T> t;
 		static by_const_reference<T>& get() { return /*by_const_reference<T>()*/t; }
 	};
