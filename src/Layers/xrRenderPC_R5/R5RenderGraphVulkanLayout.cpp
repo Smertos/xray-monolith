@@ -1064,6 +1064,18 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
             resource.persistent ? persistent_images_ : generation.images;
         owner.push_back(std::move(resource));
         R5RenderGraphVulkanImageResource& created = owner.back();
+        // The generation rolls its own images back, but a retry must not find
+        // an unfinished persistent one.
+        const auto discard_persistent = [&] {
+            if (!created.persistent)
+                return;
+            if (created.images[0] != VK_NULL_HANDLE)
+            {
+                api_.destroy_image_resource(
+                    api_.memory_context, &created.images[0], &created.memories[0]);
+            }
+            persistent_images_.pop_back();
+        };
         for (std::uint32_t frame = 0; frame < image_count; ++frame)
         {
             const VkImageCreateInfo image_info = {
@@ -1087,6 +1099,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 diagnostics = "Graph image resource creation failed for '" +
                     planned.source + "' with VkResult " +
                     std::to_string(static_cast<int>(result));
+                discard_persistent();
                 return false;
             }
             const std::string resource_prefix =
@@ -1116,6 +1129,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 diagnostics = "vkCreateImageView failed for graph image '" +
                     planned.source + "' with VkResult " +
                     std::to_string(static_cast<int>(result));
+                discard_persistent();
                 return false;
             }
             set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE_VIEW,

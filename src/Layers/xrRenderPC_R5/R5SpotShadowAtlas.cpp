@@ -192,7 +192,7 @@ bool pack_r4_spot_shadow_tiles(
         }
         tiles.push_back({
             request.light_identity, page,
-            rectangle.x, rectangle.y, rectangle.size});
+            rectangle.x, rectangle.y, rectangle.size, request.size});
     }
     page_count = static_cast<std::uint32_t>(pages.size());
     return true;
@@ -200,7 +200,20 @@ bool pack_r4_spot_shadow_tiles(
 
 namespace
 {
-// Adds the new maps to the tiles of the previous frame. False if one has no room.
+// How far the tiles had to shrink.
+float spot_shadow_tile_scale(const std::vector<SpotShadowTile>& tiles)
+{
+    float scale = 1.f;
+    for (const SpotShadowTile& tile : tiles)
+    {
+        scale = std::min(scale,
+            static_cast<float>(tile.size) / static_cast<float>(tile.requested_size));
+    }
+    return scale;
+}
+
+// Adds the new maps to the tiles of the previous frame, at the scale of the
+// others. False if one has no room.
 bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     std::vector<SpotShadowTile>& tiles)
 {
@@ -211,7 +224,7 @@ bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     {
         const auto kept = std::ranges::find(
             tiles, request.light_identity, &SpotShadowTile::light_identity);
-        if (kept == tiles.end() || kept->size != request.size)
+        if (kept == tiles.end() || kept->requested_size != request.size)
         {
             added.push_back(request);
             continue;
@@ -221,27 +234,30 @@ bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     }
     if (result.empty())
         return false;
+    const float scale = spot_shadow_tile_scale(result);
     std::ranges::stable_sort(added, std::ranges::greater{}, &SpotShadowTileRequest::size);
     for (const SpotShadowTileRequest& request : added)
     {
+        const std::uint32_t size = std::min(request.size,
+            std::max(R5SpotShadowSmallestSize, static_cast<std::uint32_t>(
+                std::ceil(static_cast<float>(request.size) * scale))));
         Rect rectangle;
         std::uint32_t page = 0;
-        while (page != pages.size() && !pages[page].push(request.size, rectangle))
+        while (page != pages.size() && !pages[page].push(size, rectangle))
             ++page;
         if (page == pages.size())
             return false;
-        result.push_back({request.light_identity, page, rectangle.x, rectangle.y, rectangle.size});
+        result.push_back({request.light_identity, page, rectangle.x, rectangle.y,
+            rectangle.size, request.size});
     }
     tiles = std::move(result);
     return true;
 }
-} // namespace
 
-bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
-    std::vector<SpotShadowTile>& tiles) noexcept
+// Places all maps anew, at the largest common scale that fits.
+bool repack_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles)
 {
-    if (keep_spot_shadow_tiles(requests, tiles))
-        return true;
     std::vector<SpotShadowTileRequest> scaled(requests.begin(), requests.end());
     for (float scale = 1.f;; scale *= .85f)
     {
@@ -257,12 +273,35 @@ bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
         if (!pack_r4_spot_shadow_tiles(scaled, tiles, pages))
             break;
         if (pages <= R5SpotShadowPageCount)
+        {
+            for (SpotShadowTile& tile : tiles)
+            {
+                tile.requested_size = std::ranges::find(requests, tile.light_identity,
+                    &SpotShadowTileRequest::light_identity)->size;
+            }
             return true;
+        }
         if (smallest)
             break;
     }
     tiles.clear();
     return false;
+}
+} // namespace
+
+bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles) noexcept
+{
+    const bool kept = keep_spot_shadow_tiles(requests, tiles);
+    const float scale = spot_shadow_tile_scale(tiles);
+    if (kept && scale == 1.f)
+        return true;
+    std::vector<SpotShadowTile> repacked;
+    const bool fits = repack_spot_shadow_tiles(requests, repacked);
+    // Moving every map costs more than a few texels bring.
+    if (!kept || spot_shadow_tile_scale(repacked) * .75f > scale)
+        tiles = std::move(repacked);
+    return kept || fits;
 }
 
 std::array<FrameLight, 6> r4_point_shadow_faces(const FrameLight& light) noexcept
@@ -365,8 +404,11 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
     return true;
 }
 
-void R5ShadowMapCache::begin_frame() noexcept
+void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames) noexcept
 {
+    if (drawn_frames == drawn_frames_)
+        current_.clear();
+    drawn_frames_ = drawn_frames;
     previous_.swap(current_);
     current_.clear();
     previous_ranges_.swap(current_ranges_);

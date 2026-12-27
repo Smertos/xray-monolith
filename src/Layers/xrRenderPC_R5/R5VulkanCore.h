@@ -245,6 +245,8 @@ public:
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
     bool publish_gameplay_scene(R5GameplaySceneSnapshot& snapshot,
         const R5GameplayEnvironmentImages& environment) noexcept;
+    // Counts the submitted frames whose graph drew a published gameplay scene.
+    std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
@@ -837,6 +839,7 @@ private:
     bool frame_acquired_ = false;
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
+    std::uint64_t gameplay_frames_drawn_ = 0;
     bool lighting_subpass_active_ = false;
     bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
