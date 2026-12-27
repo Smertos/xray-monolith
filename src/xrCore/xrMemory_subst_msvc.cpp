@@ -19,21 +19,14 @@
 // NO_XRNEW). Engine code pairs them freely with xr_new, xr_delete and xr_free,
 // which works on Windows because the operators forward to xrMemory there. So
 // xrMemory must hand out plain malloc blocks, without a header or pools.
-namespace
-{
-// Malloc rounds a request up to 16n + 8 bytes, and to at least 24. Asking for all
-// of them leaves no tail with stale data behind the zeroed bytes, because
-// mem_realloc only sees the size of the whole block.
-size_t whole_block(size_t size)
-{
-	return std::max<size_t>(((size + 8 + 15) & ~size_t(15)) - 8, 24);
-}
-}
-
+//
+// New memory is zeroed, as on Windows. Only the size of the whole block is known
+// later, so the unused bytes at its end are kept zeroed as well. A sanitizer
+// build has none, because its malloc_usable_size returns the requested size.
 void* xrMemory::mem_alloc(size_t size)
 {
 	stat_calls++;
-	return calloc(1, whole_block(size));
+	return calloc(1, size);
 }
 
 void xrMemory::mem_free(void* P)
@@ -45,11 +38,16 @@ void xrMemory::mem_free(void* P)
 void* xrMemory::mem_realloc(void* P, size_t size)
 {
 	stat_calls++;
-	const size_t old_size = P ? malloc_usable_size(P) : 0;
-	size = whole_block(size);
-	void* result = realloc(P, size);
-	if (result && size > old_size)
-		memset((u8*)result + old_size, 0, size - old_size);
+	if (!P)
+		return calloc(1, size);
+	const size_t old_size = malloc_usable_size(P);
+	if (size < old_size)
+		memset((u8*)P + size, 0, old_size - size);
+	// A request for 0 bytes would free the block.
+	void* result = realloc(P, std::max<size_t>(size, 1));
+	const size_t new_size = result ? malloc_usable_size(result) : 0;
+	if (new_size > old_size)
+		memset((u8*)result + old_size, 0, new_size - old_size);
 	return result;
 }
 
