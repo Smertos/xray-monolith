@@ -4,8 +4,6 @@
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
 
-#ifndef __BORLANDC__
-
 #if defined(XR_PLATFORM_POSIX)
 #ifdef DEBUG_MEMORY_NAME
 #error "The native allocator keeps no allocation names"
@@ -365,4 +363,3 @@ void* xrMemory::mem_realloc(void* P, size_t size
 
 #endif // XR_PLATFORM_POSIX
 
-#endif // __BORLANDC__

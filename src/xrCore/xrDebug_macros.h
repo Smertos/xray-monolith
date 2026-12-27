@@ -4,15 +4,11 @@
 
 //#define ANONYMOUS_BUILD
 
-#ifndef __BORLANDC__
 # ifndef ANONYMOUS_BUILD
 # define DEBUG_INFO __FILE__,__LINE__,__FUNCTION__
 # else // ANONYMOUS_BUILD
 # define DEBUG_INFO "",__LINE__,""
 # endif // ANONYMOUS_BUILD
-#else // __BORLANDC__
-# define DEBUG_INFO __FILE__,__LINE__,__FILE__
-#endif // __BORLANDC__
 
 #ifdef ANONYMOUS_BUILD
 #define _TRE(arg) ""
@@ -56,9 +52,7 @@
 # endif // NON_FATAL_VERIFY
 //-AVO
 # else // DEBUG
-# ifdef __BORLANDC__
-# define NODEFAULT
-# elif defined(__GNUC__)
+# if defined(__GNUC__)
 # define NODEFAULT __builtin_unreachable()
 # else
 # define NODEFAULT __assume(0)

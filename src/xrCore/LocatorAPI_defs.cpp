@@ -53,10 +53,6 @@ FS_Path::FS_Path(LPCSTR _Root, LPCSTR _Add, LPCSTR _DefExt, LPCSTR _FilterCaptio
 	if (m_Root) xr_strlwr(m_Root);
 #endif
 	m_Flags.assign(flags);
-#ifdef _EDITOR
-    // Editor(s)/User(s) wants pathes already created in "real" file system :)
-    VerifyPath(m_Path);
-#endif
 }
 
 FS_Path::~FS_Path()

@@ -40,7 +40,6 @@ add_library(xrCore STATIC
     xrMemory_pso_Copy.cpp
     xrMemory_pso_Fill.cpp
     xrMemory_pso_Fill32.cpp
-    xrMemory_subst_borland.cpp
     xrMemory_subst_msvc.cpp
     xrsharedmem.cpp
     xrstring.cpp
