@@ -119,7 +119,7 @@ class R5SampledImageStagingLayout
 {
 public:
     explicit R5SampledImageStagingLayout(
-        std::size_t regular_chunk_size = 64u * 1024u * 1024u) noexcept;
+        std::size_t regular_chunk_size = 32u * 1024u * 1024u) noexcept;
 
     bool reserve(std::size_t size, std::size_t alignment,
         std::uint64_t completed_value,

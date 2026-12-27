@@ -998,6 +998,27 @@ void FailedTextureUploadKeepsTheFallback()
     Require(!device.core.fatal_failed(), "a failed texture upload was fatal");
 }
 
+void TextureStagingIsReleasedWhenIdle()
+{
+    Device device;
+    const TextureHandle first = device.reserve_texture();
+    const std::array draws = {Device::draw(
+        device.create_mesh().slot, device.create_material(first).slot)};
+    const auto upload = [&](TextureHandle texture) {
+        device.enqueue_texture(texture);
+        for (int frame = 0; frame != 500 && !device.core.sampled_image_ready(texture); ++frame)
+            device.render(draws);
+        Require(device.core.sampled_image_ready(texture), "the texture did not arrive");
+    };
+    upload(first);
+    const auto released = [&] { return device.log.count("XRAY_R5_TEXTURE_STAGING"); };
+    Require(released() == 0, "staging memory was released right after an upload");
+    for (int frame = 0; frame != 125; ++frame)
+        device.render(draws);
+    Require(released() == 1, "idle staging memory was not released once");
+    upload(device.reserve_texture());
+}
+
 void DeviceLossDuringAnUploadIsFatal()
 {
     Device device;
@@ -1114,6 +1135,28 @@ Color PixelColor(const ScreenshotImage& image, std::uint32_t x, std::uint32_t y)
         color[channel] = byte / 255.0;
     }
     return color;
+}
+
+// The upload buffer starts at 4 MiB and is replaced while a frame is recorded.
+void SceneUploadGrowsWithItsContents()
+{
+    Device device("tests/ordered.json");
+    const std::uint32_t material =
+        device.create_material(device.reserve_texture()).slot;
+    const R5GameplayDrawInput world =
+        Device::draw(device.create_mesh().slot, material);
+    const Quad red({-1, -1, 1, 1}, 0.4f, 0x80ff0000);
+    std::vector<R5CanonicalVertex> padded(red.vertices.begin(), red.vertices.end());
+    padded.resize(150'000);
+    std::vector<R5GameplayDrawInput> draws = {world, red.draw(material)};
+    const ScreenshotImage small = device.capture(draws);
+    draws[1].dynamic_canonical_vertices = padded;
+    for (int step = 0; step != 2; ++step)
+    {
+        Require(device.capture(draws).pixels == small.pixels,
+            "the size of the scene upload changed the picture");
+        draws[1] = red.draw(material);
+    }
 }
 
 void OrderedDrawsBlendInPlaceInSubmissionOrder()
@@ -6135,11 +6178,13 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
     Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
+    Run("TextureStagingIsReleasedWhenIdle", TextureStagingIsReleasedWhenIdle);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);
+    Run("SceneUploadGrowsWithItsContents", SceneUploadGrowsWithItsContents);
     Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
     Run("WaterShadesAndRefractsLikeR4", WaterShadesAndRefractsLikeR4);
     Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
