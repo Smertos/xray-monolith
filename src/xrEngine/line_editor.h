@@ -24,9 +24,9 @@ namespace text_editor
 		void on_frame();
 
 	protected:
-		virtual void IR_OnKeyboardPress(int dik);
-		virtual void IR_OnKeyboardHold(int dik);
-		virtual void IR_OnKeyboardRelease(int dik);
+		virtual void IR_OnKeyboardPress(int dik) override;
+		virtual void IR_OnKeyboardHold(int dik) override;
+		virtual void IR_OnKeyboardRelease(int dik) override;
 		void IR_OnKeyboardRepeat(int dik) override;
 		bool IR_WantsTextInput() const override { return true; }
 		void IR_OnTextInput(LPCSTR utf8) override;

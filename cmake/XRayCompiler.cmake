@@ -33,6 +33,12 @@ function(xray_configure_code_generation)
         # default, and then use values from before the float was written.
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>)
     endif()
+
+    if(XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # The engine marks unused parameters as /**name/**/, which Clang reports
+        # as a nested comment in each file that includes the header.
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-Wno-comment>)
+    endif()
 endfunction()
 
 function(xray_target_compiler_defaults target)
