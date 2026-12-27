@@ -63,6 +63,7 @@ if(BUILD_TESTING)
             add_subdirectory(tests/frustum_clip)
             add_subdirectory(tests/fixed_lists)
             add_subdirectory(tests/file_locator_threads)
+            add_subdirectory(tests/memory_regressions)
         endif()
     endif()
 
