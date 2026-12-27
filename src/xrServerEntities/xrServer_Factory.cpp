@@ -154,8 +154,9 @@ void delete_released_server_objects()
 
 void close_lua(lua_State* L)
 {
-	delete_released_server_objects();
+	// First, because the destructors below may start a collection.
 	lua_closes = true;
+	delete_released_server_objects();
 	lua_close(L);
 	lua_closes = false;
 }

@@ -403,6 +403,26 @@ void lua_restarts_after_a_release_on_another_thread()
     require(section.living_objects() == 0, "released objects pile up");
 }
 
+struct CollectingRestrictor : CSE_ALifeSpaceRestrictor
+{
+    using CSE_ALifeSpaceRestrictor::CSE_ALifeSpaceRestrictor;
+    ~CollectingRestrictor() override { collect_garbage(); }
+};
+
+// Destructors use Lua, so Lua may collect a squad while the lists are emptied.
+void closing_lua_deletes_what_it_collects_meanwhile()
+{
+    const Section section("test_squad");
+    lua_gc(L, LUA_GCSTOP, 0);
+    CSE_Abstract* squad = create("test_squad", "test_squad");
+    CSE_Abstract* restrictor = xr_new<CollectingRestrictor>("test_restrictor");
+    F_entity_Destroy(squad);
+    F_entity_Destroy(restrictor);
+    close_lua(L);
+    require(section.living_objects() == 0, "a squad outlived its script engine");
+    open_lua();
+}
+
 void closing_lua_deletes_the_rest()
 {
     const Section section("test_squad");
@@ -454,6 +474,7 @@ extern "C" int __wrap_main()
     lua_restarts_after_a_release_on_another_thread();
     objects_without_references_are_collected();
     plain_objects_are_kept_for_a_while();
+    closing_lua_deletes_what_it_collects_meanwhile();
     closing_lua_deletes_the_rest();
     std::puts("lua server objects: ok");
     std::fflush(stdout);
