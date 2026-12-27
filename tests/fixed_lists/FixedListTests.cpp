@@ -11,24 +11,13 @@
 #include <string>
 #include <thread>
 
-#include "../../src/xrGame/Actor_Flags.h"
-
 // The animation headers expect these from the engine.
 #define ENGINE_API
 #define ECORE_API
 #include "../../src/xrEngine/SkeletonMotions.h"
 #include "../../src/Include/xrRender/animation_blend.h"
 
-// xrCore refers to these symbols of the engine executable and of the game.
-enum Console_mark : int;
-Flags32 psActorFlags = {};
-XRCORE_API u32 build_id = 0;
-XRCORE_API LPCSTR build_date = "";
-bool is_console_mark(Console_mark) { return false; }
-xr_string get_modded_exes_version_string() { return "0"; }
-LPCSTR get_modded_exes_name() { return "xrCore tests"; }
-
-namespace
+namespace fixed_list_tests
 {
 void require(bool condition, const char* message)
 {
@@ -178,10 +167,12 @@ void report_cost()
     const std::chrono::duration<double, std::nano> elapsed = clock::now() - start;
     std::cout << "push_back: " << elapsed.count() / Rounds / 100 << " ns (" << sum % 7 << ")" << std::endl;
 }
-} // namespace
+} // namespace fixed_list_tests
 
-int main()
+int FixedListTests(int, char**)
 {
+    using namespace fixed_list_tests;
+
     Core._initialize("FixedListTests", nullptr, FALSE);
     a_full_list_drops_elements();
     clipping_a_full_polygon_stays_in_bounds();

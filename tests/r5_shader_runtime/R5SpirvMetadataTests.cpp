@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace
+namespace r5_spirv_metadata_tests
 {
 using xray::render::r5::R5SpirvMetadata;
 using xray::render::r5::reflect_r5_spirv;
@@ -441,10 +441,12 @@ bool validates_program_layout_contracts()
            expect(diagnostics.find("set 0 binding 1") != std::string::npos,
                   "missing-resource diagnostics must identify the descriptor slot");
 }
-} // namespace
+} // namespace r5_spirv_metadata_tests
 
-int main()
+int R5SpirvMetadataTests(int, char**)
 {
+    using namespace r5_spirv_metadata_tests;
+
     if (!rejects_malformed_modules() || !reflects_entry_point_and_stage_interface() ||
         !reflects_descriptor_and_block_layout() || !reflects_push_constant_ranges() ||
         !reflects_real_dxc_r4_fragment() || !rejects_duplicate_decorations() ||

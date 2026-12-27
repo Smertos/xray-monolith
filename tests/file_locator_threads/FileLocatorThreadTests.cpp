@@ -14,18 +14,7 @@
 #include <thread>
 #include <vector>
 
-#include "../../src/xrGame/Actor_Flags.h"
-
-// xrCore refers to these symbols of the engine executable and of the game.
-enum Console_mark : int;
-Flags32 psActorFlags = {};
-XRCORE_API u32 build_id = 0;
-XRCORE_API LPCSTR build_date = "";
-bool is_console_mark(Console_mark) { return false; }
-xr_string get_modded_exes_version_string() { return "0"; }
-LPCSTR get_modded_exes_name() { return "xrCore tests"; }
-
-namespace
+namespace file_locator_thread_tests
 {
 namespace fs = std::filesystem;
 
@@ -192,10 +181,12 @@ void report_open_cost()
     const auto elapsed = std::chrono::duration<double, std::nano>(clock::now() - start);
     std::cout << "one lookup takes " << elapsed.count() / Lookups << " ns" << std::endl;
 }
-} // namespace
+} // namespace file_locator_thread_tests
 
-int main()
+int FileLocatorThreadTests(int, char**)
 {
+    using namespace file_locator_thread_tests;
+
     const fs::path root = fs::temp_directory_path() /
         ("xray_locator " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
     require(fs::create_directory(root), "cannot create a temporary directory");

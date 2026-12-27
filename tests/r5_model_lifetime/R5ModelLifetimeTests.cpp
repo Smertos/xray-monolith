@@ -1,6 +1,6 @@
 // Uses models after model_Delete in the way the engine does. Run it in an
 // AddressSanitizer build to turn a stale pointer into a certain failure.
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../Include/xrRender/RenderVisual.h"
@@ -19,7 +19,7 @@
 
 extern ENGINE_API BOOL g_bRendering;
 
-namespace
+namespace r5_model_lifetime_tests
 {
 void require(bool condition, const char* message)
 {
@@ -223,11 +223,12 @@ void models_deleted_during_rendering_wait_for_the_frame()
     require(!renderer.alive(unpooled), "a duplicate outlived the frame");
     require(renderer.create() == pooled, "the model was not reused after the frame");
 }
-} // namespace
+} // namespace r5_model_lifetime_tests
 
-// The linker sends the startup code here instead of to the engine's main().
-extern "C" int __wrap_main()
+int R5ModelLifetimeTests(int, char**)
 {
+    using namespace r5_model_lifetime_tests;
+
     Core._initialize("r5_model_lifetime", nullptr, FALSE);
     a_physics_shell_may_outlive_its_model();
     a_reused_model_is_like_new();
