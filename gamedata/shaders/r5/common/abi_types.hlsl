@@ -49,6 +49,7 @@ struct R5FrameData
     // Use r5_world_position instead of multiplying by them directly.
     row_major float4x4 inverseViewProjection;
     row_major float4x4 previousViewProjection;
+    // These four measure positions from the camera; see r5_draw_origin.
     row_major float4x4 hudViewProjection;
     row_major float4x4 cameraHudViewProjection;
     row_major float4x4 inverseHudViewProjection;
@@ -187,6 +188,21 @@ float4x4 r5_draw_view_projection(R5FrameData frame, uint flags)
     return frame.viewProjection;
 }
 
+// The point from which r5_draw_view_projection measures. The near plane of the
+// hands is 5 mm away. Far from the origin of a level, positions in world space
+// would round the depth by more than the gap between a screen and its device.
+float3 r5_draw_origin(R5FrameData frame, uint flags)
+{
+    return (flags & XRAY_R5_DRAW_DOMAIN_MASK) == XRAY_R5_DRAW_DOMAIN_WORLD ?
+        0.0 : frame.cameraPosition.xyz;
+}
+
+float4 r5_draw_clip_position(R5FrameData frame, uint flags, float3 worldPosition)
+{
+    return mul(r5_draw_view_projection(frame, flags),
+        float4(worldPosition - r5_draw_origin(frame, flags), 1.0));
+}
+
 float4 r5_apply_draw_depth_range(float4 clipPosition, uint flags)
 {
     if ((flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
@@ -200,16 +216,16 @@ float3 r5_unproject(float4x4 inverseViewProjection, float2 ndc, float depth)
     return world.xyz / world.w;
 }
 
-// Inverse of r5_draw_view_projection followed by r5_apply_draw_depth_range.
+// Inverse of r5_draw_clip_position followed by r5_apply_draw_depth_range.
 float3 r5_world_position(R5FrameData frame, uint domain, float2 ndc,
     float depth)
 {
     if (domain == XRAY_R5_DRAW_DOMAIN_HUD)
-        return r5_unproject(frame.inverseHudViewProjection, ndc,
-            depth / XRAY_R5_HUD_DEPTH_SCALE);
+        return frame.cameraPosition.xyz + r5_unproject(
+            frame.inverseHudViewProjection, ndc, depth / XRAY_R5_HUD_DEPTH_SCALE);
     if (domain == XRAY_R5_DRAW_DOMAIN_CAMERA_HUD)
-        return r5_unproject(frame.inverseCameraHudViewProjection, ndc,
-            depth / XRAY_R5_HUD_DEPTH_SCALE);
+        return frame.cameraPosition.xyz + r5_unproject(
+            frame.inverseCameraHudViewProjection, ndc, depth / XRAY_R5_HUD_DEPTH_SCALE);
     return r5_unproject(frame.inverseViewProjection, ndc, depth);
 }
 

@@ -119,8 +119,7 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
         output.lightmapUv = r5_pull_physical_lod_uv1(geometry, vertexIndex);
     }
     float3 worldPosition = r5_transform_position(instance, localPosition);
-    float4 clipPosition = mul(r5_draw_view_projection(frame, draw.flags),
-        float4(worldPosition, 1.0));
+    float4 clipPosition = r5_draw_clip_position(frame, draw.flags, worldPosition);
     output.position = r5_apply_draw_depth_range(clipPosition, draw.flags);
     output.clipDepth = clipPosition.z;
     output.fog = r5_forward_fog(frame, worldPosition);

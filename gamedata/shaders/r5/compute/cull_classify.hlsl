@@ -128,6 +128,8 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     R5InstanceRecord instance = instances[draw.instanceIndex];
     float4 sphere = instance.boundingSphere;
     float4x4 viewProjection = r5_draw_view_projection(frameData[0], draw.flags);
+    if (cullConstants.viewIndex == 0u)
+        sphere.xyz -= r5_draw_origin(frameData[0], draw.flags);
     if (cullConstants.viewIndex == 1u)
         viewProjection = frameData[0].rainViewProjection;
 #ifdef XRAY_R5_BINDING_sunShadowData

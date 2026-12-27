@@ -1055,6 +1055,9 @@ Quad quad(double left, double top, double right, double bottom, double z,
         static_cast<float>(z), argb, flags);
 }
 
+// The packed normal of a surface that faces the camera.
+constexpr std::uint32_t PackedTowardCamera = 0xff008080u;
+
 R5GameplayDrawInput opaque(const Quad& surface, std::uint32_t material)
 {
     static constexpr std::array<std::uint32_t, 12> both_sides = {
@@ -2641,6 +2644,101 @@ void DeviceDisplaysMatchR4()
     Require(!device.core.fatal_failed(), "a display was fatal");
 }
 
+// A screen lies less than a millimetre over its device, and the near plane of
+// the hands is 5 mm away. Far from the origin of the level the depth must still
+// tell them apart, from every side.
+void HandsKeepTheirDepthFarFromTheOrigin()
+{
+    Device device;
+    using Vector3 = std::array<double, 3>;
+    constexpr Vector3 Camera = {-199.3, -18.7, -157.4};
+    constexpr double NearPlane = .005, FarPlane = 300, Scale = 3, Distance = .4, Gap = .0003;
+    Vector3 right, up, forward;
+    device.frame_setup = [&](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.camera_position = {static_cast<float>(Camera[0]), static_cast<float>(Camera[1]),
+            static_cast<float>(Camera[2]), 1};
+        // A lamp at the camera, so the device must look the same in all views.
+        R5GpuLightRecord lamp;
+        lamp.position_and_range = frame.camera_position;
+        lamp.color_and_specular = {1, 1, 1, 0};
+        device.scene.lights = {lamp};
+        frame.renderer_settings0[0] = 1;
+        // Rows of a matrix for row vectors, as the engine stores them.
+        float projection[16] = {};
+        constexpr double Depth = FarPlane / (FarPlane - NearPlane);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            projection[axis * 4] = static_cast<float>(right[axis] * Scale * 9 / 16);
+            projection[axis * 4 + 1] = static_cast<float>(up[axis] * Scale);
+            projection[axis * 4 + 2] = static_cast<float>(forward[axis] * Depth);
+            projection[axis * 4 + 3] = static_cast<float>(forward[axis]);
+        }
+        projection[14] = static_cast<float>(-Depth * NearPlane);
+        store_r5_gameplay_matrix(projection, frame.hud_view_projection);
+        store_r5_gameplay_inverse_matrix(projection, frame.inverse_hud_view_projection);
+    };
+    const std::vector<std::uint32_t> materials = device.create_color_materials(
+        {{60, 80, 100, 255}, {40, 220, 90, 255}});
+    constexpr std::uint32_t Hud = 1;
+    int hidden = 0;
+    Color lit = {};
+    for (int view = 0; view != 24; ++view)
+    {
+        const double yaw = .37 + .81 * view, pitch = 1.1 * std::sin(2.3 * view);
+        forward = {std::sin(yaw) * std::cos(pitch), std::sin(pitch),
+            std::cos(yaw) * std::cos(pitch)};
+        right = {std::cos(yaw), 0, -std::sin(yaw)};
+        up = {-std::sin(yaw) * std::sin(pitch), std::cos(pitch),
+            -std::cos(yaw) * std::sin(pitch)};
+        // The device moves as a model, but its screen arrives in world space.
+        const Quad body({-.06f, -.04f, .07f, .05f}, 0.f, PackedTowardCamera, 0);
+        R5GameplayDrawInput model = opaque(body, materials[0]);
+        model.flags = Hud;
+        model.family = R5GameplayShaderFamily::Hud;
+        Quad screen({-.04f, -.02f, .04f, .02f}, 0.f, 0xffffffff, Hud |
+            r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Alpha) |
+            static_cast<std::uint32_t>(R5TransparentKind::Plain) << R5GameplayDrawKindShift);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            const double middle = Camera[axis] + forward[axis] * Distance;
+            model.world[axis] = static_cast<float>(right[axis]);
+            model.world[4 + axis] = static_cast<float>(up[axis]);
+            model.world[8 + axis] = static_cast<float>(forward[axis]);
+            model.world[12 + axis] = static_cast<float>(middle);
+            model.bounding_sphere[axis] = static_cast<float>(middle);
+        }
+        model.bounding_sphere[3] = .1f;
+        const auto corners = screen.vertices;
+        for (std::size_t corner = 0; corner != corners.size(); ++corner)
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                screen.vertices[corner].position[axis] = static_cast<float>(Camera[axis] +
+                    forward[axis] * (Distance - Gap) +
+                    right[axis] * corners[corner].position[0] +
+                    up[axis] * corners[corner].position[1]);
+            }
+        }
+        const std::array draws = {model, screen.draw(materials[1])};
+        const ScreenshotImage image = device.capture(draws);
+        for (const auto& [x, y] : {std::pair{160U, 90U}, {140U, 84U}, {180U, 96U}})
+        {
+            const Color color = PixelColor(image, x, y);
+            hidden += std::abs(color[1] - 220 / 255.0) > .01 ||
+                std::abs(color[0] - 40 / 255.0) > .01;
+        }
+        const Color body_color = PixelColor(image, 197, 90);
+        if (view == 0)
+            lit = body_color;
+        Require(body_color[2] > .05 && std::abs(body_color[2] - lit[2]) < .02,
+            "the lamp does not light the device in view " + std::to_string(view));
+    }
+    Require(hidden == 0, "a screen 0.3 mm over its device is hidden at " +
+        std::to_string(hidden) + " of 72 places");
+    Require(!device.core.fatal_failed(), "the hands were fatal");
+}
+
 // The other sources of the baked hemisphere, and terrain color.
 void LightmapAndTerrainMatchR4()
 {
@@ -2896,7 +2994,6 @@ void BumpAndDetailTexturesMatchR4()
 }
 
 constexpr r4::Color TowardCamera = {0.f, 0.f, -1.f};
-constexpr std::uint32_t PackedTowardCamera = 0xff008080u;
 
 // The bump texels of the four terrain layers, as x, y and z.
 using TerrainBumps = std::array<r4::Color, 4>;
@@ -5374,6 +5471,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ExposureFollowsTheSkyLikeR4", ExposureFollowsTheSkyLikeR4);
     Run("PdaScreenMatchesR4", PdaScreenMatchesR4);
     Run("DeviceDisplaysMatchR4", DeviceDisplaysMatchR4);
+    Run("HandsKeepTheirDepthFarFromTheOrigin", HandsKeepTheirDepthFarFromTheOrigin);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Log.remove();
     return EXIT_SUCCESS;
