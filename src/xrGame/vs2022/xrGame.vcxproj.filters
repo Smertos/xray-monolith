@@ -8255,9 +8255,6 @@
     <ClCompile Include="..\ai\monsters\rats\ai_rat_fire.cpp">
       <Filter>AI\AMonsters\monsters\Rats</Filter>
     </ClCompile>
-    <ClCompile Include="..\ai\monsters\rats\ai_rat_fsm.cpp">
-      <Filter>AI\AMonsters\monsters\Rats</Filter>
-    </ClCompile>
     <ClCompile Include="..\ai\monsters\rats\ai_rat_templates.cpp">
       <Filter>AI\AMonsters\monsters\Rats</Filter>
     </ClCompile>
@@ -8881,9 +8878,6 @@
     </ClCompile>
     <ClCompile Include="..\EffectorZoomInertion.cpp">
       <Filter>Core\Client\Effectors\Weapon</Filter>
-    </ClCompile>
-    <ClCompile Include="..\DynamicHeightMap.cpp">
-      <Filter>Core\Client\Effects\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\GamePersistent.cpp">
       <Filter>Core\Client\Game Persistent</Filter>
@@ -9796,12 +9790,6 @@
     </ClCompile>
     <ClCompile Include="..\RegistryFuncs.cpp">
       <Filter>Core\Common\Registry</Filter>
-    </ClCompile>
-    <ClCompile Include="..\debug_make_final_test.cpp">
-      <Filter>Core\Common\debug\make_final</Filter>
-    </ClCompile>
-    <ClCompile Include="..\static_cast_checked_test.cpp">
-      <Filter>Core\Common\debug\static_cast_checked</Filter>
     </ClCompile>
     <ClCompile Include="..\screenshot_server.cpp">
       <Filter>Core\Server</Filter>
