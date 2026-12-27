@@ -118,6 +118,22 @@ const CBlend& operator=( const CBlend& r )
 };
 
 
+// The animation that ends early when a list is full. It is the weakest of those
+// that already fade out, because nobody waits for their end any more.
+template <typename Blends>
+u32 weakest_blend(const Blends& blends)
+{
+	u32 weakest = 0;
+	for (u32 index = 1; index < blends.size(); ++index)
+	{
+		const bool fades = blends[index]->blend_state() == CBlend::eFalloff;
+		const bool weakest_fades = blends[weakest]->blend_state() == CBlend::eFalloff;
+		if (fades != weakest_fades ? fades : blends[index]->blendAmount < blends[weakest]->blendAmount)
+			weakest = index;
+	}
+	return weakest;
+}
+
 IC void CBlend::update_play(float dt, PlayCallback _Callback)
 {
 	float pow_dt = dt;

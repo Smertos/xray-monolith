@@ -483,8 +483,8 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
         return;
     }
 
-    // R5UIRender hands tracers to the scene, which has its own textures.
-    if (canonical_shader == "effects\\bullet_tracer")
+    // R5UIRender hands these to the scene, which has its own textures.
+    if (canonical_shader == "effects\\bullet_tracer" || canonical_shader == "hud\\p3d")
         r5_request_effect_texture(canonical_texture.c_str());
 
     SequenceDescriptor descriptor;

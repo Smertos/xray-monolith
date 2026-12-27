@@ -13,6 +13,12 @@
 
 #include "../../src/xrGame/Actor_Flags.h"
 
+// The animation headers expect these from the engine.
+#define ENGINE_API
+#define ECORE_API
+#include "../../src/xrEngine/SkeletonMotions.h"
+#include "../../src/Include/xrRender/animation_blend.h"
+
 // xrCore refers to these symbols of the engine executable and of the game.
 enum Console_mark : int;
 Flags32 psActorFlags = {};
@@ -125,6 +131,35 @@ void log_lines_are_copies()
     require(LogLineCount() == 0 && !LogLine(0, line), "the log was not cleared");
 }
 
+// A full list of animations gives up a fading one before one that still plays.
+void the_weakest_fading_animation_goes_first()
+{
+    CBlend blends[4] = {};
+    svector<CBlend*, 4> list;
+    const float amounts[] = {0.5f, 0.1f, 0.4f, 0.3f};
+    for (int index = 0; index != 4; ++index)
+    {
+        blends[index].blendAmount = amounts[index];
+        blends[index].set_accrue_state();
+        list.push_back(&blends[index]);
+    }
+    require(weakest_blend(list) == 1, "the weakest animation was not chosen");
+    blends[0].set_falloff_state();
+    require(weakest_blend(list) == 0, "an animation that still plays was chosen before a fading one");
+    blends[2].set_falloff_state();
+    require(weakest_blend(list) == 2, "the weakest fading animation was not chosen");
+}
+
+// The text of a shared string may be longer than a page.
+void long_strings_are_shared()
+{
+    const std::string text(20000, 'a');
+    const shared_str first(text.c_str());
+    const shared_str second(text.c_str());
+    require(first.size() == text.size() && text == first.c_str(), "a long string was cut");
+    require(first.c_str() == second.c_str(), "a long string was stored twice");
+}
+
 // Prints the cost of the check in the tightest loop there is.
 void report_cost()
 {
@@ -151,6 +186,8 @@ int main()
     a_full_list_drops_elements();
     clipping_a_full_polygon_stays_in_bounds();
     log_lines_are_copies();
+    the_weakest_fading_animation_goes_first();
+    long_strings_are_shared();
     report_cost();
     std::cout << "fixed list tests passed" << std::endl;
     // Engine teardown is not part of this test.

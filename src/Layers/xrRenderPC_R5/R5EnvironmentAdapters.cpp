@@ -302,6 +302,7 @@ namespace
 {
 std::vector<R5SpriteMesh> tracers;
 u32 tracers_frame = 0;
+std::vector<R5SpriteMesh>* display_target = nullptr;
 
 // The engine can load weathers and game materials outside the render thread.
 std::mutex requested_mutex;
@@ -334,6 +335,16 @@ void r5_add_tracers(R5SpriteMesh mesh)
 std::vector<R5SpriteMesh> r5_take_tracers()
 {
     return std::exchange(tracers, {});
+}
+
+void r5_collect_displays(std::vector<R5SpriteMesh>* target)
+{
+    display_target = target;
+}
+
+std::vector<R5SpriteMesh>* r5_display_target()
+{
+    return display_target;
 }
 
 R5SpriteMesh r5_sky_sprite_mesh(const R5SkySprite& sprite)

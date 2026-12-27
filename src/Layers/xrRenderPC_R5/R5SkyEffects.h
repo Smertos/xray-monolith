@@ -50,4 +50,9 @@ std::vector<shared_str> r5_take_requested_effect_textures();
 void r5_add_tracers(R5SpriteMesh mesh);
 std::vector<R5SpriteMesh> r5_take_tracers();
 
+// While this is set, triangles in world space that the game draws through
+// IUIRender are displays of the devices in its hands, and go there.
+void r5_collect_displays(std::vector<R5SpriteMesh>* target);
+std::vector<R5SpriteMesh>* r5_display_target();
+
 R5SpriteMesh r5_sky_sprite_mesh(const R5SkySprite& sprite);

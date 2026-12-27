@@ -1659,8 +1659,17 @@ CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mixing, f
             LL_CloseCycle(part, 1 << channel);
     }
     CBlend* blend = create_blend();
-    // A blend that is not in the list would never end.
-    if (!blend || !blend_cycles_[part].has_room())
+    // Callers rely on the new animation and wait for its end, so an old one goes.
+    BlendSVec& cycles = blend_cycles_[part];
+    if (!cycles.empty() && (!blend || !cycles.has_room()))
+    {
+        const u32 weakest = weakest_blend(cycles);
+        destroy_blend(*cycles[weakest]);
+        cycles.erase(weakest);
+        if (!blend)
+            blend = create_blend();
+    }
+    if (!blend)
         return nullptr;
     blend->set_accrue_state();
     blend->blendAmount = mixing ? EPS_S : 1.f;
