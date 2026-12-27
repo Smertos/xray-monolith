@@ -396,8 +396,16 @@ CBlend* CKinematicsAnimated::LL_PlayCycle(u16 part, MotionID motion_ID, BOOL bMi
 	}
 	CPartDef* P = (*m_Partition)[part];
 	CBlend* B = IBlend_Create();
-	// A blend that is not in the list would never end.
-	if (!B || !blend_cycles[part].has_room()) return 0;
+	// Callers rely on the new animation and wait for its end, so an old one goes.
+	BlendSVec& cycles = blend_cycles[part];
+	if (!cycles.empty() && (!B || !cycles.has_room()))
+	{
+		const u32 weakest = weakest_blend(cycles);
+		DestroyCycle(*cycles[weakest]);
+		cycles.erase(weakest);
+		if (!B) B = IBlend_Create();
+	}
+	if (!B) return 0;
 
 	_DBG_SINGLE_USE_MARKER;
 	IBlendSetup(*B, part, channel, motion_ID, bMixing, blendAccrue, blendFalloff, Speed, noloop, Callback,
