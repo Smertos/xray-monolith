@@ -15,20 +15,32 @@ constexpr std::string_view EntrySuffix = ".spv-cache";
 constexpr std::string_view TemporarySuffix = ".cache-tmp";
 }
 
-R5ShaderCacheDirectory::R5ShaderCacheDirectory(std::filesystem::path directory,
-    Report report, std::uintmax_t maximum_bytes) noexcept
-    : directory_(std::move(directory)), report_(report)
+R5ShaderCacheDirectory::R5ShaderCacheDirectory(
+    Locate locate, Report report, std::uintmax_t maximum_bytes) noexcept
+    : locate_(std::move(locate)), report_(report), maximum_bytes_(maximum_bytes)
 {
-    try
-    {
-        std::random_device random;
-        instance_ = std::to_string(random()) + "-" + std::to_string(random());
-        limit_size(maximum_bytes);
-    }
-    catch (const std::exception& error)
-    {
-        report_failure("check", error.what());
-    }
+}
+
+bool R5ShaderCacheDirectory::prepare() noexcept
+{
+    std::call_once(prepared_, [this] {
+        try
+        {
+            std::random_device random;
+            instance_ = std::to_string(random()) + "-" + std::to_string(random());
+            directory_ = locate_();
+            if (directory_.empty())
+                report_failure("find", "its directory is unknown");
+            else
+                limit_size();
+        }
+        catch (const std::exception& error)
+        {
+            directory_.clear();
+            report_failure("find", error.what());
+        }
+    });
+    return !directory_.empty();
 }
 
 std::filesystem::path R5ShaderCacheDirectory::file(std::string_view identity) const
@@ -39,7 +51,7 @@ std::filesystem::path R5ShaderCacheDirectory::file(std::string_view identity) co
     return directory_ / (name += EntrySuffix);
 }
 
-void R5ShaderCacheDirectory::limit_size(std::uintmax_t maximum_bytes)
+void R5ShaderCacheDirectory::limit_size()
 {
     std::error_code error;
     std::uintmax_t total = 0;
@@ -64,7 +76,7 @@ void R5ShaderCacheDirectory::limit_size(std::uintmax_t maximum_bytes)
         }
         files.push_back(entry->path());
     }
-    if (total <= maximum_bytes)
+    if (total <= maximum_bytes_)
         return;
     for (const std::filesystem::path& path : files)
         std::filesystem::remove(path, error);
@@ -74,6 +86,8 @@ bool R5ShaderCacheDirectory::read(
     std::string_view identity, std::vector<std::byte>& bytes) noexcept
 {
     bytes.clear();
+    if (!prepare())
+        return false;
     try
     {
         std::ifstream input(file(identity), std::ios::binary | std::ios::ate);
@@ -98,6 +112,8 @@ bool R5ShaderCacheDirectory::read(
 bool R5ShaderCacheDirectory::replace(
     std::string_view identity, const std::vector<std::byte>& bytes) noexcept
 {
+    if (!prepare())
+        return false;
     try
     {
         const std::filesystem::path destination = file(identity);

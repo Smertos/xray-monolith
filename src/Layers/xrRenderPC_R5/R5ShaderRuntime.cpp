@@ -14,6 +14,8 @@ namespace
 {
 std::filesystem::path cache_directory()
 {
+    if (!FS.path_exist("$app_data_root$"))
+        return {};
     string_path path = {};
     FS.update_path(path, "$app_data_root$", "shaders_cache\\r5");
 #if defined(_WIN32)
@@ -161,7 +163,7 @@ bool apply_program_binding_compatibility(
 }
 
 R5ShaderRuntime::R5ShaderRuntime()
-    : storage_(cache_directory(), report_cache_failure),
+    : storage_(cache_directory, report_cache_failure),
       source_provider_(read_shader, this), cache_(storage_)
 {
 }

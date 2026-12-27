@@ -548,6 +548,11 @@ struct TemporaryDirectory
     std::filesystem::path path;
 };
 
+R5ShaderCacheDirectory::Locate at(std::filesystem::path path)
+{
+    return [path = std::move(path)] { return path; };
+}
+
 unsigned cache_reports = 0;
 void count_report(const char*) { ++cache_reports; }
 
@@ -556,7 +561,7 @@ bool stores_entries_on_disk()
     const TemporaryDirectory root;
     const std::filesystem::path directory = root.path / "new" / "r5";
     cache_reports = 0;
-    R5ShaderCacheDirectory cache(directory, count_report);
+    R5ShaderCacheDirectory cache(at(directory), count_report);
     std::vector<std::byte> restored;
     return expect(!cache.read("r5/a.hlsl.ps.1", restored) && cache_reports == 0,
                "a missing entry must miss without a report") &&
@@ -564,7 +569,7 @@ bool stores_entries_on_disk()
                 cache.replace("r5/a.hlsl.ps.1", as_bytes("second")) &&
                 cache.read("r5/a.hlsl.ps.1", restored) && restored == as_bytes("second"),
             "a new entry must replace the old one in the same session") &&
-        expect(R5ShaderCacheDirectory(directory).read("r5/a.hlsl.ps.1", restored) &&
+        expect(R5ShaderCacheDirectory(at(directory)).read("r5/a.hlsl.ps.1", restored) &&
                 restored == as_bytes("second"),
             "an entry must be found after a restart") &&
         expect(std::distance(std::filesystem::directory_iterator(directory), {}) == 1,
@@ -578,17 +583,27 @@ bool turns_disk_failures_into_misses()
 
     root.write("file", 1);
     cache_reports = 0;
-    R5ShaderCacheDirectory unusable(root.path / "file", count_report);
+    R5ShaderCacheDirectory unusable(at(root.path / "file"), count_report);
     if (!expect(!unusable.replace("a", as_bytes("a")) && !unusable.replace("b", as_bytes("b")) &&
                 !unusable.read("a", restored) && cache_reports == 1,
             "an unusable directory must be reported once and give misses"))
+        return false;
+
+    // The engine can run without file paths, for example in tests.
+    cache_reports = 0;
+    unsigned located = 0;
+    R5ShaderCacheDirectory missing(
+        [&located] { ++located; return std::filesystem::path(); }, count_report);
+    if (!expect(located == 0 && !missing.read("a", restored) &&
+                !missing.replace("a", as_bytes("a")) && located == 1 && cache_reports == 1,
+            "an unknown directory must be looked up once, on first use, and give misses"))
         return false;
 
     // A rename that fails must delete only the file of this instance.
     const std::filesystem::path directory = root.path / "r5";
     std::filesystem::create_directories(directory / "taken.spv-cache" / "content");
     std::ofstream(directory / "taken.spv-cache.other-1.cache-tmp") << "other instance";
-    R5ShaderCacheDirectory cache(directory, count_report);
+    R5ShaderCacheDirectory cache(at(directory), count_report);
     if (!expect(!cache.replace("taken", as_bytes("a")) &&
                 std::distance(std::filesystem::directory_iterator(directory), {}) == 2 &&
                 std::filesystem::exists(directory / "taken.spv-cache.other-1.cache-tmp"),
@@ -620,7 +635,7 @@ bool lets_instances_write_the_same_entry()
     const TemporaryDirectory root;
     cache_reports = 0;
     std::array<R5ShaderCacheDirectory, 2> instances = {
-        R5ShaderCacheDirectory(root.path, nullptr), R5ShaderCacheDirectory(root.path, nullptr) };
+        R5ShaderCacheDirectory(at(root.path)), R5ShaderCacheDirectory(at(root.path)) };
     std::atomic<unsigned> failures = 0;
     std::vector<std::thread> threads;
     for (std::size_t index = 0; index != 4; ++index)
@@ -652,10 +667,13 @@ bool starts_empty_above_the_size_limit()
     root.write("user.txt", 5000);
     std::filesystem::last_write_time(root.path / "crashed.1.cache-tmp",
         std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
-    const R5ShaderCacheDirectory below(root.path, nullptr, 2000);
+    std::vector<std::byte> restored;
+    R5ShaderCacheDirectory below(at(root.path), nullptr, 2000);
+    below.read("a", restored);
     if (!expect(root.files() == 5, "a cache below the limit must stay"))
         return false;
-    const R5ShaderCacheDirectory above(root.path, nullptr, 1000);
+    R5ShaderCacheDirectory above(at(root.path), nullptr, 1000);
+    above.read("a", restored);
     return expect(root.files() == 2 && std::filesystem::exists(root.path / "user.txt") &&
                std::filesystem::exists(root.path / "running.1.cache-tmp"),
         "a cache above the limit must lose its entries and nothing else");
