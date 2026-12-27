@@ -224,6 +224,8 @@ public:
     VulkanCore& operator=(const VulkanCore&) = delete;
 
     Status initialize(const FrameWindowState& state) noexcept;
+    // Returns SwapchainRecreated without acquiring an image while the active
+    // render graph is sized for another swapchain. Restage the graph, then retry.
     Status begin_frame(const FrameWindowState& state) noexcept;
     Status end_frame() noexcept;
     // Drops the frame's recorded content. end_frame() then presents a cleared
@@ -539,6 +541,7 @@ private:
     Status begin_frame_impl(const FrameWindowState& state);
     Status end_frame_impl();
     Status recreate_swapchain_impl(const FrameWindowState& state);
+    bool render_graph_matches_swapchain() const noexcept;
     VkResult wait_pending_present_fences(const std::vector<VkFence>& fences,
         std::vector<bool>& pending) noexcept;
     bool create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,

@@ -7596,6 +7596,16 @@ Status VulkanCore::recreate_swapchain(const FrameWindowState& state) noexcept
     }
 }
 
+bool VulkanCore::render_graph_matches_swapchain() const noexcept
+{
+    const R5RenderGraphVulkanLayoutGeneration* active =
+        render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
+    return !active ||
+        (active->extent.width == swapchain_extent_.width &&
+            active->extent.height == swapchain_extent_.height &&
+            active->external_present_format == swapchain_format_);
+}
+
 Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
 {
     if (!initialized_)
@@ -7618,6 +7628,8 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         if (swapchain_ == VK_NULL_HANDLE)
             return Status::Skipped;
     }
+    if (!render_graph_matches_swapchain())
+        return Status::SwapchainRecreated;
 
     FrameSync& frame = frames_[frame_index_];
     auto profile_begin = std::chrono::steady_clock::now();

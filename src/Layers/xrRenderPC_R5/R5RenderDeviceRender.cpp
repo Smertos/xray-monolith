@@ -474,6 +474,12 @@ struct R5RenderDeviceRender::Impl
 
     bool restage_active_render_graph()
     {
+        if (graph_runtime && !graph_runtime->active())
+        {
+            // The bootstrap graph cannot be created while the window has no extent.
+            load_bootstrap_render_graph();
+            return graph_runtime->active() != nullptr;
+        }
         const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
         if (!active || !active->layout_plan || !active->resource_plan ||
             !active->synchronization_plan || !active->rendering_plan)
@@ -484,10 +490,15 @@ struct R5RenderDeviceRender::Impl
                 *active->rendering_plan, diagnostics) ||
             !core->publish_render_graph_layout_at_frame_boundary(diagnostics))
         {
-            Msg("! R5 render graph resize restage rejected: %s",
-                diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+            if (!graph_restage_failed)
+            {
+                Msg("! R5 render graph resize restage rejected: %s",
+                    diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
+            }
+            graph_restage_failed = true;
             return false;
         }
+        graph_restage_failed = false;
         Msg("* R5 render graph resources restaged at %ux%u",
             core->extent().width, core->extent().height);
         return true;
@@ -657,6 +668,7 @@ struct R5RenderDeviceRender::Impl
     bool shader_census_ran = false;
     bool gameplay_graph_requested = false;
     bool gameplay_graph_active = false;
+    bool graph_restage_failed = false;
 };
 
 R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& platform)
@@ -789,7 +801,14 @@ void R5RenderDeviceRender::Begin()
     R_ASSERT2(drained, "R5 deferred resource drain failed before frame begin");
     if (!drained)
         return;
-    const Status status = m_impl->core->begin_frame(m_impl->window_state());
+    Status status = m_impl->core->begin_frame(m_impl->window_state());
+    // Also covers a swapchain recreated by the previous end_frame(): the core does
+    // not start a frame until the graph matches the swapchain again.
+    if (status == Status::SwapchainRecreated &&
+        m_impl->restage_active_render_graph())
+    {
+        status = m_impl->core->begin_frame(m_impl->window_state());
+    }
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
     R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 begin frame failed");

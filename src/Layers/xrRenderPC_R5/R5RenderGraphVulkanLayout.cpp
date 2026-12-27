@@ -277,6 +277,8 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
 {
     R5RenderGraphVulkanLayoutGeneration candidate;
     candidate.generation = next_generation_;
+    candidate.extent = extent;
+    candidate.external_present_format = external_present_format;
     if (!materialize(layout, resources, synchronization, rendering, extent,
             external_present_format, candidate, diagnostics))
     {
