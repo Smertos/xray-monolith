@@ -9,7 +9,7 @@ namespace
 {
 constexpr std::uint32_t CacheMagic = 0x43533552u;
 constexpr std::uint32_t CacheSchema = 2;
-constexpr std::uint32_t SpirvMagic = 0x07230203u;
+constexpr std::uint32_t CachedSpirvMagic = 0x07230203u;
 constexpr std::uint32_t MaximumDependencyCount = 4096;
 
 void append_u32(std::vector<std::byte>& bytes, std::uint32_t value)
@@ -98,11 +98,11 @@ private:
 
 bool has_spirv_magic(const std::vector<std::byte>& bytes)
 {
-    if (bytes.size() < sizeof(SpirvMagic))
+    if (bytes.size() < sizeof(CachedSpirvMagic))
         return false;
     std::uint32_t magic = 0;
     std::memcpy(&magic, bytes.data(), sizeof(magic));
-    return magic == SpirvMagic;
+    return magic == CachedSpirvMagic;
 }
 
 std::string narrow_argument(const std::wstring& argument)

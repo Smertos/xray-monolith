@@ -8,7 +8,7 @@ namespace xray::render::r5
 {
 namespace
 {
-bool finite_values(const float* values, std::size_t count) noexcept
+bool finite_light_values(const float* values, std::size_t count) noexcept
 {
     return std::all_of(values, values + count,
         [](float value) { return std::isfinite(value); });
@@ -23,10 +23,10 @@ bool valid_frame_light(const FrameLight& light) noexcept
              light.cone <= 3.1415926536f) ||
             (light.type != FrameLightType::Reflected &&
                 light.cone < 2.1118483949f));
-    return finite_values(light.position, 3) &&
-        finite_values(light.direction, 3) &&
-        finite_values(light.right, 3) &&
-        finite_values(light.color, 4) &&
+    return finite_light_values(light.position, 3) &&
+        finite_light_values(light.direction, 3) &&
+        finite_light_values(light.right, 3) &&
+        finite_light_values(light.color, 4) &&
         std::isfinite(light.range) && light.range >= 0.f &&
         cone_valid &&
         std::isfinite(light.virtual_size) && light.virtual_size >= 0.f &&

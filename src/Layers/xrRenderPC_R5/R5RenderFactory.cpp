@@ -9,7 +9,7 @@
 
 namespace
 {
-void unsupported(const char* product)
+void unsupported_product(const char* product)
 {
     string256 message;
     xr_sprintf(message, "R5 renderer factory does not support %s", product);
@@ -27,12 +27,12 @@ R5RenderFactory::R5RenderFactory(xray::render::r5::VulkanCore& core,
 #define R5_UNSUPPORTED_FACTORY_PRODUCT(Class) \
     I##Class* R5RenderFactory::Create##Class() \
     { \
-        unsupported(#Class); \
+        unsupported_product(#Class); \
         return nullptr; \
     } \
     void R5RenderFactory::Destroy##Class(I##Class*) \
     { \
-        unsupported(#Class); \
+        unsupported_product(#Class); \
     }
 
 #ifndef _EDITOR

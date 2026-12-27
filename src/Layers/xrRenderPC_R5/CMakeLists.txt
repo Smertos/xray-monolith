@@ -225,5 +225,6 @@ target_link_libraries(xrRenderPC_R5
 )
 target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
 
-xray_target_unity(xrRenderPC_R5Core 8 SKIP R5LightWorld.cpp R5VulkanCore.cpp)
-xray_target_unity(xrRenderPC_R5 8 SKIP R5RenderInterface.cpp R5UIRender.cpp)
+xray_target_unity(xrRenderPC_R5ShaderRuntime 0)
+xray_target_unity(xrRenderPC_R5Core 0)
+xray_target_unity(xrRenderPC_R5 0 PREFIX_HEADER "${XRAY_SOURCE_DIR}/xrEngine/stdafx.h")

@@ -333,3 +333,15 @@ float CPerlinNoise3D::Get(float x, float y, float z)
 	}
 	return result;
 }
+
+// Other files of a unity build must not see these macros.
+#undef B
+#undef BM
+#undef N
+#undef NP
+#undef NM
+#undef s_curve
+#undef lerp
+#undef setup
+#undef at2
+#undef at3
