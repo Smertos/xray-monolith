@@ -16,5 +16,5 @@ set_target_properties(xrShaderCompiler PROPERTIES
 target_include_directories(xrShaderCompiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(xrShaderCompiler PRIVATE xray::dxc)
 target_compile_definitions(xrShaderCompiler PRIVATE
-    XRAY_DXC_IDENTITY="Microsoft DirectXShaderCompiler v1.9.2602.24"
+    XRAY_DXC_IDENTITY="Microsoft DirectXShaderCompiler ${XRAY_DXC_VERSION}"
 )

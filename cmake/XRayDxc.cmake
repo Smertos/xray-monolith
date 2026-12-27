@@ -1,5 +1,8 @@
 include_guard(GLOBAL)
 
+# Part of the key of the shader cache. Keep it equal to the vendored release.
+set(XRAY_DXC_VERSION "v1.10.2611")
+
 function(xray_configure_dxc)
     if(TARGET xray_dxc)
         return()
