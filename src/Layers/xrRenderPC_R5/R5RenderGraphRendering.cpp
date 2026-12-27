@@ -340,8 +340,6 @@ bool lower_pipeline(const R5RenderGraphNode& node,
     plan.blend_enable = *pipeline.blend;
     if (pipeline.blend_mode.empty() || pipeline.blend_mode == "alpha")
         plan.blend_mode = R5RenderGraphBlendMode::Alpha;
-    else if (pipeline.blend_mode == "additive" && plan.blend_enable)
-        plan.blend_mode = R5RenderGraphBlendMode::Additive;
     else if (pipeline.blend_mode == "dual_source" && plan.blend_enable)
         plan.blend_mode = R5RenderGraphBlendMode::DualSource;
     else

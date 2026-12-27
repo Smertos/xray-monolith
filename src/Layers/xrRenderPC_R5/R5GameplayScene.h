@@ -19,6 +19,9 @@ inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 // The draw keeps its place in the scene and is drawn by the ordered draw
 // stream. GPU culling, which compacts draws in any order, never sees it.
 inline constexpr std::uint32_t R5GameplayDrawOrdered = 16U;
+inline constexpr std::uint32_t R5GameplayDrawBlendShift = 5U;
+// The material sampler that clamps instead of repeating its texture.
+inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 
 // Per-frame draw sources, in the order they keep their slots when a frame
 // exceeds R5GameplayMaxDraws. World includes the HUD.

@@ -1,5 +1,6 @@
-#include "R5GameplayScene.h"
+#include "R5OrderedDraws.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
@@ -661,6 +662,42 @@ bool keeps_ordered_draws_at_the_tail_of_the_scene()
                "omitting draws must preserve the ordered tail") &&
         expect(first_r5_ordered_draw({}) == 0, "an empty scene has no ordered draws");
 }
+
+bool orders_and_blends_particles_like_r4()
+{
+    const auto is = [](std::string_view shader, R5DrawBlend blend, bool sorted) {
+        const auto found = r5_particle_blend(shader);
+        return found && found->blend == blend && found->sorted == sorted;
+    };
+    if (!expect(is("particles\\blend", R5DrawBlend::Alpha, true) &&
+                is("particles\\add", R5DrawBlend::Add, false) &&
+                is("particles\\xadd", R5DrawBlend::Add, false) &&
+                is("particles\\alpha_add", R5DrawBlend::AlphaAdd, false) &&
+                is("particles\\dark", R5DrawBlend::Multiply, false),
+            "particle shaders must keep their shaders.xr blend and sorting") ||
+        !expect(!r5_particle_blend("particles\\set") &&
+                !r5_particle_blend("particles\\xdistort") &&
+                !r5_particle_blend(""),
+            "particles that are not blended into the scene must not be drawn"))
+    {
+        return false;
+    }
+    std::array<R5OrderedDrawKey, 7> keys = {{
+        {.hud = true, .sorted = false, .distance_squared = 1},
+        {.hud = false, .sorted = true, .distance_squared = 4},
+        {.hud = false, .sorted = false, .distance_squared = 2},
+        {.hud = false, .sorted = true, .distance_squared = 100},
+        {.hud = true, .sorted = true, .distance_squared = 9},
+        {.hud = false, .sorted = false, .distance_squared = 50},
+        {.hud = true, .sorted = true, .distance_squared = 1},
+    }};
+    std::ranges::stable_sort(keys, r5_draws_before);
+    std::array<float, 7> distances;
+    std::ranges::transform(keys, distances.begin(), &R5OrderedDrawKey::distance_squared);
+    return expect(distances == std::array<float, 7>{50, 2, 100, 4, 1, 9, 1} &&
+                !keys[3].hud && keys[4].hud && !keys[4].sorted,
+        "draws must go world before HUD, unsorted before sorted, far before near");
+}
 } // namespace
 
 int main()
@@ -679,6 +716,7 @@ int main()
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
             preserves_canonical_lod_geometry_transactionally() &&
-            keeps_ordered_draws_at_the_tail_of_the_scene() ?
+            keeps_ordered_draws_at_the_tail_of_the_scene() &&
+            orders_and_blends_particles_like_r4() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

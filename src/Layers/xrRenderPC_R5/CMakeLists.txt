@@ -37,6 +37,7 @@ add_library(xrRenderPC_R5Core STATIC
     R5DrawPacket.h
     R5GameplayScene.cpp
     R5GameplayScene.h
+    R5OrderedDraws.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
     R5RenderGraph.cpp
