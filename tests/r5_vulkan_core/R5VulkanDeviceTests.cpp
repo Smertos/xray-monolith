@@ -3098,6 +3098,79 @@ void ShadowMapsKeepTheirContents()
     device.expect("map drawn again without the wall", pixel, both);
 }
 
+// The first frame of a level still runs the graph of the menu, and a frame can
+// fail. Maps that were due in such a frame must be drawn in the next one.
+void ShadowMapsOfLostFramesAreDrawnLater()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    FrameLight lamp;
+    lamp.position[0] = .6f;
+    lamp.position[2] = -1.f;
+    lamp.direction[1] = 0.f;
+    lamp.direction[2] = 1.f;
+    lamp.range = 4.f;
+    lamp.cone = 1.4f;
+    AddSpot(device, lamp, 0, device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot);
+    const r4::Color dark = r4::surface(scene, pixel.position(scene.depth));
+    r4::Scene expected = scene;
+    expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+        lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+    const r4::Color lit = r4::surface(expected, pixel.position(scene.depth));
+
+    const auto add_wall = [&] {
+        device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        device.triangles.back()[0].position = {.06f, -9.f, .2f};
+        device.triangles.back()[1].position = {.4f, -9.f, .2f};
+        device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    };
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    device.expect("map without a wall", pixel, lit);
+
+    R5ShadowMapCache cache;
+    const auto decide = [&] {
+        cache.begin_frame(device.core.gameplay_frames_drawn());
+        const bool redraw = cache.redraw({1, 0, 0, 0, 512}, {}, false);
+        device.local_shadows[0].redraw = redraw;
+        return redraw;
+    };
+    const auto check_next_frames = [&](const std::string& name, const r4::Color& color) {
+        Require(decide(), name + ": the lost map is not drawn");
+        Require(device.matches(device.render_pixel(pixel), color),
+            name + ": the first frame shows an old map");
+        Require(!decide(), name + ": a map that was drawn is drawn again");
+        Require(device.matches(device.render_pixel(pixel), color),
+            name + ": the map did not stay");
+    };
+
+    add_wall();
+    device.graph_path = "r5/rendergraphs/bootstrap.json";
+    device.publish_graph();
+    Require(decide(), "a new map must be drawn");
+    device.render_pixel(pixel);
+    device.graph_path = GameplayGraph;
+    device.publish_graph();
+    check_next_frames("frame of the menu graph", dark);
+
+    device.draws.pop_back();
+    cache.clear();
+    Require(decide(), "a new map must be drawn");
+    RequireStatus(device.core.begin_frame(device.window), Status::Success, "frame did not begin");
+    Require(device.publish(device.draws), "gameplay scene was rejected");
+    RequireStatus(device.core.abort_frame(), Status::Success, "frame did not abort");
+    RequireStatus(device.core.end_frame(), Status::Success, "aborted frame did not end");
+    check_next_frames("aborted frame", lit);
+}
+
 void PointLightsCastShadowsToAllSides()
 {
     ColorDevice device;
@@ -4487,6 +4560,7 @@ int main(int argument_count, char** arguments)
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
+    Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);

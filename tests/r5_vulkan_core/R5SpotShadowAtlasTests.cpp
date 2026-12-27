@@ -152,8 +152,9 @@ int main()
     // and once more when that has left.
     R5ShadowMapCache cache;
     SpotShadowTile tile = {64, 0, 0, 0, 512};
+    std::uint64_t drawn = 0;
     const auto redraw = [&](bool moving) {
-        cache.begin_frame();
+        cache.begin_frame(++drawn);
         return cache.redraw(tile, view, moving);
     };
     assert(redraw(false) && !redraw(false));
@@ -161,12 +162,22 @@ int main()
     tile.x = 512;
     assert(redraw(false) && !redraw(false));
     light.position[1] = 1.f;
-    cache.begin_frame();
+    cache.begin_frame(++drawn);
     assert(cache.redraw(tile, r4_spot_projection(light), false));
     assert(redraw(false) && !redraw(false));
     // Another light may have used the tile in a frame without this one.
-    cache.begin_frame();
+    cache.begin_frame(++drawn);
     assert(redraw(false));
+    // A frame that the device did not draw leaves nothing to keep.
+    assert(!redraw(false));
+    cache.begin_frame(++drawn);
+    assert(!cache.redraw(tile, view, false));
+    for (int frame = 0; frame != 3; ++frame)
+    {
+        cache.begin_frame(drawn);
+        assert(cache.redraw(tile, view, false));
+    }
+    assert(!redraw(false));
     std::uint32_t frames = 0;
     while (!redraw(false))
         ++frames;
@@ -181,7 +192,7 @@ int main()
         {
             const float actual =
                 range + .25f * std::sin(static_cast<float>(frame) * 2.4f);
-            cache.begin_frame();
+            cache.begin_frame(++drawn);
             const float stable = cache.stable_range(9, actual);
             assert(stable >= actual && stable <= actual * 1.5f);
             changes += stable != last ? 1U : 0U;
@@ -203,7 +214,7 @@ int main()
         {
             const auto old = std::ranges::find(
                 before, current.light_identity, &SpotShadowTile::light_identity);
-            assert(old == before.end() || current.size != old->size || current == *old);
+            assert(old == before.end() || current.requested_size != old->requested_size || current == *old);
             for (const SpotShadowTile& other : tiles)
             {
                 assert(&other == &current || other.page != current.page ||
@@ -226,5 +237,27 @@ int main()
     for (std::uint32_t index = 0; index != 8; ++index)
         maps.push_back({index + 1U, 1024});
     assert(fit_r5_spot_shadow_tiles(maps, tiles) && tiles.size() == 8);
+
+    // Shrunken tiles stay too, whatever the order, and new maps shrink with them.
+    maps.clear();
+    for (std::uint32_t index = 0; index != 64; ++index)
+        maps.push_back({index + 1U, 512});
+    assert(fit_r5_spot_shadow_tiles(maps, tiles));
+    assert(tiles[0].size < tiles[0].requested_size);
+    for (int frame = 0; frame != 3; ++frame)
+    {
+        std::ranges::rotate(maps, maps.begin() + 5);
+        check_kept();
+    }
+    maps.pop_back();
+    check_kept();
+    maps.push_back({100, 512});
+    const auto shrunken = tiles.front().size;
+    check_kept();
+    assert(tiles.back().light_identity == 100 && tiles.back().size == shrunken);
+    // They grow back when most of the others are gone.
+    maps.resize(4);
+    assert(fit_r5_spot_shadow_tiles(maps, tiles));
+    assert(std::ranges::all_of(tiles, [](const SpotShadowTile& tile) { return tile.size == 512; }));
     return 0;
 }

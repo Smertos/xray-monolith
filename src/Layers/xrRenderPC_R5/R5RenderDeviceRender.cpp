@@ -1123,6 +1123,11 @@ bool R5RenderDeviceRender::recording_active() const noexcept
     return m_impl->recording;
 }
 
+std::uint64_t R5RenderDeviceRender::gameplay_frames_drawn() const noexcept
+{
+    return m_impl->core ? m_impl->core->gameplay_frames_drawn() : 0;
+}
+
 const xray::render::r5::FrameStatisticsSnapshot*
 R5RenderDeviceRender::frame_statistics() const noexcept
 {

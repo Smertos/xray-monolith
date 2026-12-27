@@ -6316,7 +6316,7 @@ void R5RenderInterface::prepare_local_lights()
                 static_cast<std::uint32_t>(ps_ssfx_shadows.y), .25f},
             cached != m_impl->spot_shadow_cached_sizes.end() ? cached->second : 0U)});
     };
-    m_impl->shadow_map_cache.begin_frame();
+    m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn());
     for (Impl::LocalLight& local : local_lights)
     {
         FrameLight light = local.light;

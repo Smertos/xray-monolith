@@ -13641,11 +13641,12 @@ Status VulkanCore::end_frame_impl()
     }
     // Without a world this frame, the frame slot still holds an earlier scene
     // whose meshes and materials may be gone, or nothing at all.
-    if (!frame_aborted_ && !gameplay_published_ &&
+    const bool graph_reads_scene = !frame_aborted_ &&
         std::ranges::any_of(render_graph_layouts_->active()->resource_plan.buffers,
             [](const auto& buffer) {
                 return buffer.lifetime == R5RenderGraphBufferLifetime::External;
-            }))
+            });
+    if (graph_reads_scene && !gameplay_published_)
     {
         frame_aborted_ = !upload_empty_gameplay_scene();
     }
@@ -13870,6 +13871,8 @@ Status VulkanCore::end_frame_impl()
             std::chrono::steady_clock::now() - profile_begin).count());
     last_graphics_timeline_value_ = frame_timeline_value;
     streaming_submission_lock.unlock();
+    if (graph_reads_scene && gameplay_published_)
+        ++gameplay_frames_drawn_;
     frame_profiles_[frame_index_].submitted = true;
     image_in_flight_[image_index_] = frame.in_flight;
     if (render_graph_layouts_ && render_graph_layouts_->active())
