@@ -1,5 +1,7 @@
 #include "R5SpotShadowAtlas.h"
 
+// Release defines NDEBUG, which would remove every check below.
+#undef NDEBUG
 #include <cassert>
 #include <vector>
 
