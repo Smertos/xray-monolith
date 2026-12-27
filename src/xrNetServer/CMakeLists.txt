@@ -35,3 +35,4 @@ target_link_libraries(xrNetServer
 )
 
 xray_target_unity(xrNetServer 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
+xray_target_core_pch(xrNetServer)

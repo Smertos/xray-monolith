@@ -91,11 +91,6 @@ if(XRAY_BUILD_WINDOWS_DX11)
 endif()
 
 if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
-    set_source_files_properties(crc32.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
-    if(XRAY_COMPILER_FAMILY STREQUAL "clang")
-        # Clang rejects a precompiled header made without -msse4.2.
-        set_source_files_properties(crc32.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-    endif()
     set_source_files_properties(
         rt_lzo1x_9x.cpp
         rt_lzo1x_d3.cpp
@@ -121,10 +116,9 @@ target_include_directories(xrCore
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
-xray_target_unity(xrCore 24 SKIP
+xray_target_unity(xrCore 0 SKIP
     LzHuf.cpp
     Model.cpp
-    crc32.cpp
     rt_compressor.cpp
     rt_compressor9.cpp
     rt_lzo1x_9x.cpp
@@ -132,3 +126,6 @@ xray_target_unity(xrCore 24 SKIP
     xrMemory_pso_Copy.cpp
     xrMemory_pso_Fill32.cpp
 )
+# CMake finds no precompiled header for the C source in xrCorePch.
+set_source_files_properties(third_party/minilzo/minilzo.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+xray_target_core_pch(xrCore)

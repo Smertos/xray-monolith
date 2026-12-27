@@ -30,3 +30,4 @@ target_link_libraries(xrCPU_Pipe
 )
 
 xray_target_unity(xrCPU_Pipe 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.h")
+xray_target_core_pch(xrCPU_Pipe)

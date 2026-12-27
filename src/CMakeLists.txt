@@ -13,6 +13,8 @@ if(XRAY_BUILD_NATIVE_LINUX)
     add_subdirectory(xrR5LinuxTracer)
 endif()
 
+xray_create_core_pch_target()
+
 add_subdirectory(xrInputSystem)
 add_subdirectory(xrImageCodec)
 add_subdirectory(Layers)

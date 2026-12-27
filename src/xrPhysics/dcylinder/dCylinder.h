@@ -4,7 +4,10 @@
 
 #include "../../3rd party/ode/include/ode/common.h"
 
-struct dxCylinder;
+struct dxCylinder
+{
+	dReal radius, lz; // radius, length along y axis
+};
 extern int dCylinderClassUser;
 
 
