@@ -1029,6 +1029,32 @@ void DeviceLossDuringAnUploadIsFatal()
         "a device lost by the upload worker went unnoticed");
 }
 
+void ValidationOnlyMeshesUploadNothing()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    device.render(draws);
+    const auto before = device.core.geometry_arena_statistics();
+    const std::array<VertexPositionTexcoord, 3> vertices = {};
+    constexpr std::array<std::uint16_t, 3> indices = {0, 1, 2};
+    StaticMeshData data = make_static_mesh_data(
+        vertices.data(), vertices.size(), indices.data(), indices.size());
+    data.validation_only = true;
+    const MeshHandle mesh = device.core.create_static_mesh(data);
+    const auto after = device.core.geometry_arena_statistics();
+    Require(valid_handle_value(mesh) && after.pending_bytes == 0 &&
+            after.device.used_bytes == before.device.used_bytes,
+        "a validation-only mesh used geometry memory");
+    Require(device.core.validate_geometry_slice(mesh, {0, 3, 0, 3}) &&
+            !device.core.validate_geometry_slice(mesh, {0, 2, 0, 3}),
+        "a validation-only mesh did not check its slices");
+    device.render(std::array{draws[0], Device::draw(mesh.slot, draws[0].material_index)});
+    Require(device.log.count("XRAY_R5_GAMEPLAY_OMISSION") == 1,
+        "a draw of a validation-only mesh was not omitted");
+    Require(device.core.destroy_mesh(mesh), "a validation-only mesh was not destroyed");
+}
+
 void RepeatedLevelLoadsReclaimGeometryMemory()
 {
     Device device;
@@ -6467,6 +6493,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("TextureStagingIsReleasedWhenIdle", TextureStagingIsReleasedWhenIdle);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
+    Run("ValidationOnlyMeshesUploadNothing", ValidationOnlyMeshesUploadNothing);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
