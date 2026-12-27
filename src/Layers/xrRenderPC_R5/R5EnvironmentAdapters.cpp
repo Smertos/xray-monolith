@@ -474,7 +474,6 @@ public:
     }
 };
 
-#ifndef _EDITOR
 IUISequenceVideoItem* R5RenderFactory::CreateUISequenceVideoItem() { return xr_new<R5UISequenceVideoItem>(); }
 void R5RenderFactory::DestroyUISequenceVideoItem(IUISequenceVideoItem* object)
 {
@@ -563,4 +562,3 @@ void R5RenderFactory::DestroyEnvDescriptorRender(IEnvDescriptorRender* object)
     destroy_adapter<R5EnvDescriptorRender>(object,
         "R5 render factory received a foreign environment descriptor adapter");
 }
-#endif
