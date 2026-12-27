@@ -46,6 +46,8 @@ CDialogHolder::~CDialogHolder()
 
 #include "player_hud.h"
 
+CDialogHolder* CurrentDialogHolder();
+
 void CDialogHolder::StartMenu(CUIDialogWnd* pDialog, bool bDoHideIndicators)
 {
 	R_ASSERT(!pDialog->IsShown());
@@ -270,6 +272,11 @@ void CDialogHolder::OnFrame()
 	// The dialog stack owns gameplay cursor mode. Reconcile it every frame so
 	// an interrupted or nested dialog transition cannot leave SDL confined
 	// while the actor continues to receive relative camera input.
+	// The game and its main menu both have a holder, and both run in every frame.
+	CDialogHolder* current_holder = CurrentDialogHolder();
+	if (current_holder && current_holder != this)
+		return;
+
 	CUIDialogWnd* cursor_owner = TopInputReceiver();
 	const bool cursor_required = cursor_owner && cursor_owner->IsEnabled() &&
 		cursor_owner->NeedCursor();
