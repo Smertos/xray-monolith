@@ -640,6 +640,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 {
     snapshot.frame = {};
     snapshot.lights.clear();
+    snapshot.local_shadows.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();
@@ -674,6 +675,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
 {
     snapshot.lights.clear();
+    snapshot.local_shadows.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();
@@ -683,6 +685,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.omitted_draws = 0;
     snapshot.sun_shadow.settings[0] = 0;
     snapshot.frame.renderer_settings0[0] = 0;
+    snapshot.frame.renderer_settings1[3] = 0;
     snapshot.frame.renderer_settings0[3] = 0;
     snapshot.frame.rain_simulation[1] = 0;
     snapshot.frame.rain_simulation[2] = R5GameplayInvalidIndex;

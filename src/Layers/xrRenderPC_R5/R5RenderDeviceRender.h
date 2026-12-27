@@ -151,6 +151,7 @@ public:
     bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;
     bool recording_active() const noexcept;
+    std::uint64_t gameplay_frames_drawn() const noexcept;
     const xray::render::r5::FrameStatisticsSnapshot* frame_statistics() const noexcept;
     IRender_Target* render_target() noexcept;
     u32 render_target_width() const noexcept;

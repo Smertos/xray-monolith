@@ -14,10 +14,17 @@ namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
-inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
+inline constexpr std::uint32_t R5GameplayMaxLights = 256U;
+inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
+// A light has one view, or six if it is a point light with a shadow map.
+inline constexpr std::uint32_t R5GameplayMaxLightViews =
+    R5GameplayMaxLights + 5U * R5GameplayMaxLocalShadows;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
+// The camera, or the shadow maps, skip the draw.
+inline constexpr std::uint32_t R5GameplayDrawShadowOnly = 1U << 4U;
+inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
@@ -55,10 +62,12 @@ struct R5GameplayDrawCounts
     std::size_t lods = 0;
     std::size_t particles = 0;
     std::size_t details = 0;
+    // World draws that only the shadow maps see.
+    std::size_t casters = 0;
 
     constexpr std::size_t total() const noexcept
     {
-        return world + lods + particles + details;
+        return world + lods + particles + details + casters;
     }
 };
 
@@ -78,6 +87,7 @@ constexpr R5GameplayDrawCounts clamp_r5_gameplay_draws(
     granted.lods = take(requested.lods);
     granted.particles = take(requested.particles);
     granted.details = take(requested.details);
+    granted.casters = take(requested.casters);
     return granted;
 }
 
@@ -115,6 +125,31 @@ struct R5GameplayEnvironmentImages
     std::array<TextureHandle, 2> color_maps = {};
 };
 
+// A texture that a graph node always reads from the same file.
+struct R5FixedEnvironmentImage
+{
+    std::string_view source;
+    std::string_view texture;
+    TextureHandle R5GameplayEnvironmentImages::*member;
+};
+
+// The renderer requests these with the level. Without one of them its effect
+// stays off and nothing else fails, so a test compares the list with the graph.
+inline constexpr std::array<R5FixedEnvironmentImage, 7> R5FixedEnvironmentImages = {{
+    {"builtin.environment.rain", "fx\\fx_rain", &R5GameplayEnvironmentImages::rain_texture},
+    {"builtin.environment.waterNormal", "water\\water_normal",
+        &R5GameplayEnvironmentImages::water_normal},
+    {"builtin.environment.waterDistortion", "water\\water_dudv",
+        &R5GameplayEnvironmentImages::water_distortion},
+    {"builtin.environment.waterFoam", "water\\water_foam",
+        &R5GameplayEnvironmentImages::water_foam},
+    {"builtin.environment.smaaArea", "shaders\\smaa\\area_tex_dx11",
+        &R5GameplayEnvironmentImages::smaa_area},
+    {"builtin.environment.smaaSearch", "shaders\\smaa\\search_tex",
+        &R5GameplayEnvironmentImages::smaa_search},
+    {"builtin.environment.noise", "fx\\fx_noise2", &R5GameplayEnvironmentImages::noise},
+}};
+
 struct R5GpuFrameData
 {
     std::array<float, 16> view_projection = {};
@@ -149,6 +184,8 @@ struct R5GpuFrameData
     // See R5ExposureFeedback. These values lead to an exposure of 1.
     std::array<float, 4> display_parameters = {1, 0, 1, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
+    // r2_smaa, bloom, distortion, and the number of
+    // local_shadows to search for shadow maps.
     std::array<std::uint32_t, 4> renderer_settings1 = {};
     std::array<float, 4> forward_ambient_and_water = {};
     std::array<float, 4> forward_hemi = {};
@@ -241,9 +278,30 @@ struct R5GpuLightRecord
     std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
     std::array<float, 4> color_and_specular = {};
     std::uint32_t type = 0;
-    std::uint32_t shadow_index = R5GameplayInvalidIndex;
-    std::uint32_t flags = 0;
+    // First element of local_shadows. All spot lights have one, and point
+    // lights with a shadow have six: +X, -X, +Y, -Y, +Z, -Z.
+    std::uint32_t projection_index = R5GameplayInvalidIndex;
+    // Material whose base texture a spot projects, or the invalid index.
+    std::uint32_t projected_material = R5GameplayInvalidIndex;
     std::uint32_t padding = 0;
+};
+
+// A view of a local light. The lights with a shadow map come first.
+struct R5GpuLocalShadowRecord
+{
+    std::array<float, 16> view_projection = {};
+    // Scale and offset from the clip space of the light to that of the atlas.
+    std::array<float, 4> atlas_transform = {};
+    // First and last texel of the tile.
+    std::array<float, 4> tile_texels = {};
+    // Axis of the light, and the texel size at a distance of one metre, which
+    // is 0 without a shadow map.
+    std::array<float, 4> axis_and_texel = {};
+    // Whether this frame draws the map again.
+    std::uint32_t redraw = 0;
+    // Along the axis. Nothing behind it casts a shadow.
+    float far_distance = 0.f;
+    std::array<std::uint32_t, 2> padding = {};
 };
 
 struct R5CanonicalVertex
@@ -328,6 +386,7 @@ struct R5GameplaySceneSnapshot
     R5GpuFrameData frame;
     R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
+    std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
@@ -567,4 +626,5 @@ static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);
+static_assert(sizeof(xray::render::r5::R5GpuLocalShadowRecord) == 128);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

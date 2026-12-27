@@ -335,6 +335,12 @@ bool lower_pipeline(const R5RenderGraphNode& node,
         plan.depth_test_enable = false;
         plan.depth_compare_operation = VK_COMPARE_OP_ALWAYS;
     }
+    else if (pipeline.depth_test == "always")
+    {
+        // Unlike a disabled test, this one can write depth.
+        plan.depth_test_enable = true;
+        plan.depth_compare_operation = VK_COMPARE_OP_ALWAYS;
+    }
     else if (pipeline.depth_test == "greater_equal")
     {
         plan.depth_test_enable = true;
