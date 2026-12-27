@@ -57,3 +57,4 @@ target_link_libraries(xrCDB
 )
 
 xray_target_unity(xrCDB 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.h" SKIP xrCDB_ray.cpp)
+xray_target_core_pch(xrCDB)

@@ -5,11 +5,5 @@
 #include "TriPrimitiveCollideClassDef.h"
 #include "dcTriListCollider.h"
 
-struct dxCylinder
-{
-	// cylinder
-	dReal radius, lz; // radius, length along z axis */
-};
-
 
 #endif

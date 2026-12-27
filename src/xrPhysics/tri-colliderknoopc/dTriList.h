@@ -8,12 +8,9 @@
 extern int dTriListClass;
 
 
-/* Single precision, no padding vector3 used for storage */
+/* Single precision, no padding vector3 used for storage. Defined in dxTriList.h. */
 
-struct dcVector3
-{
-	float x, y, z;
-};
+struct dcVector3;
 
 
 /* Per triangle callback */
