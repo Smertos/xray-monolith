@@ -13364,6 +13364,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.color_maps[0], false),
         environment_external("builtin.environment.colorMap1",
             gameplay_environment_images_.color_maps[1], false),
+        environment_external("builtin.environment.visorCracks",
+            gameplay_environment_images_.visor_cracks, false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

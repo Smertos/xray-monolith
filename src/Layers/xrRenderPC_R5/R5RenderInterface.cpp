@@ -7048,6 +7048,14 @@ void R5RenderInterface::load_effect_images()
         images.color_maps[index] = name.size() ?
             m_impl->environment_texture(*name, m_impl->rain_name_scratch, false) : TextureHandle{};
     }
+    if (ps_r2_mask_control.x >= 1.f)
+    {
+        const TextureHandle cracks = m_impl->environment_texture("shaders\\gasmasks\\mask_nm_" +
+            std::to_string(static_cast<int>(ps_r2_mask_control.x)), m_impl->rain_name_scratch, false);
+        // While the next texture loads, the glass keeps its former cracks.
+        if (m_impl->device.sampled_image_ready(cracks))
+            images.visor_cracks = cracks;
+    }
 }
 
 void R5RenderInterface::append_sky_effects()
@@ -7719,6 +7727,13 @@ void R5RenderInterface::Render()
         xray::render::r5::store_r4_screen_effects(effects,
             {std::max<u32>(Device.dwWidth, 1u), std::max<u32>(Device.dwHeight, 1u)},
             noise_tile, noise_shift, gameplay_scene.frame);
+        if (m_impl->device.sampled_image_ready(images.visor_cracks))
+        {
+            xray::render::r5::store_r4_visor({ps_r2_mask_control.x, ps_r2_mask_control.y,
+                ps_r2_mask_control.z, ps_r2_mask_control.w},
+                {ps_r2_drops_control.x, ps_r2_drops_control.y, ps_r2_drops_control.z},
+                Device.fTimeGlobal, gameplay_scene.frame);
+        }
         std::copy_n(m_impl->frame_environment.ambient, 3,
             gameplay_scene.frame.forward_ambient_and_water.begin());
         gameplay_scene.frame.forward_ambient_and_water[3] =

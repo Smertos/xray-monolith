@@ -1,0 +1,16 @@
+{
+  "id": "gameplay_visor_scene",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/post/visor.hlsl", "entry": "vs_visor"},
+    "fragment": {"source": "r5/post/visor.hlsl", "entry": "ps_copy"}
+  },
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "sceneColor": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "sceneCopy": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

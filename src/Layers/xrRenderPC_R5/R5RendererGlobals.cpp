@@ -137,6 +137,8 @@ float ps_r2_tnmp_exposure = 7.f;
 float ps_r2_tnmp_gamma = .25f;
 float ps_r2_tnmp_onoff = 0.f;
 Fvector4 ps_vignette_control = {0.f, 0.f, 0.f, 0.f};
+Fvector4 ps_r2_mask_control = {0.f, 0.f, 0.f, 0.f};
+Fvector ps_r2_drops_control = {0.f, 1.15f, 0.f};
 float ps_r2_img_exposure = 1.f;
 float ps_r2_img_gamma = 1.f;
 float ps_r2_img_saturation = 1.f;
@@ -226,6 +228,9 @@ void xrRender_initconsole()
     Fvector4 vignette_max = {1.f, 1.f, 1.f, 1.f};
     CMD4(CCC_Vector4, "vignette_control", &ps_vignette_control,
         vignette_min, vignette_max);
+    CMD4(CCC_Vector4, "r2_mask_control", &ps_r2_mask_control,
+        Fvector4().set(0.f, 0.f, 0.f, 0.f), Fvector4().set(10.f, 3.f, 1.f, 1.f));
+    CMD4(CCC_Vector3, "r2_drops_control", &ps_r2_drops_control, minimum, maximum);
     CMD4(CCC_Float, "r__exposure", &ps_r2_img_exposure, .5f, 4.f);
     CMD4(CCC_Float, "r__gamma", &ps_r2_img_gamma, .5f, 2.2f);
     CMD4(CCC_Float, "r__saturation", &ps_r2_img_saturation, 0.f, 2.f);

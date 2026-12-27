@@ -124,6 +124,8 @@ struct R5GameplayEnvironmentImages
     TextureHandle smaa_search = {};
     TextureHandle noise = {};
     std::array<TextureHandle, 2> color_maps = {};
+    // One of ten textures, by the condition of the mask.
+    TextureHandle visor_cracks = {};
 };
 
 // A texture that a graph node always reads from the same file.
@@ -209,6 +211,8 @@ struct R5GpuFrameData
     std::array<std::array<float, 4>, 4> bloom_weights = {};
     std::array<float, 4> pda_screen = {0, 0, 1, 0};
     std::array<float, 4> sun_shafts = {};
+    // See store_r4_visor.
+    std::array<float, 4> visor = {};
 };
 
 struct R5GpuSunShadowData
@@ -503,6 +507,11 @@ struct R5ScreenEffects
     float color_map_interpolate = 0.f;
 };
 
+// R4 phase_gasmask_dudv and phase_gasmask_drops, by the console variables
+// r2_mask_control and r2_drops_control that the scripts of the game set.
+void store_r4_visor(const std::array<float, 4>& mask, const std::array<float, 3>& drops,
+    float time, R5GpuFrameData& frame) noexcept;
+
 // Moves the noise at its own rate, R4 u_calc_tc_noise.
 class R5NoiseShift
 {
@@ -621,7 +630,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1280);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1296);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

@@ -136,6 +136,16 @@ std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,
     return {size(texture_width), size(texture_height)};
 }
 
+void store_r4_visor(const std::array<float, 4>& mask, const std::array<float, 3>& drops,
+    float time, R5GpuFrameData& frame) noexcept
+{
+    frame.visor = {};
+    if (mask[0] < 1.f)
+        return;
+    frame.visor = {1.f, mask[2] == 1.f ? 1.f : 0.f, std::max(drops[0], 0.f),
+        drops[2] * (time + drops[0] * 2.f) * .2f};
+}
+
 void store_r4_screen_effects(const R5ScreenEffects& effects,
     const std::array<std::uint32_t, 2>& resolution,
     const std::array<std::uint32_t, 2>& noise_tile,

@@ -452,6 +452,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.noise", "texture2d<environment>"},
                     {"builtin.environment.colorMap0", "texture2d<environment>"},
                     {"builtin.environment.colorMap1", "texture2d<environment>"},
+                    {"builtin.environment.visorCracks", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},

@@ -121,6 +121,8 @@ struct R5FrameData
     float4 pdaScreen;
     // x: light that the air scatters along a whole view ray, y: samples.
     float4 sunShafts;
+    // The glass of a mask. x: on, y: reflects, z: raindrops, w: their time.
+    float4 visor;
 };
 
 // Scale of all light before the tone curve. It survives between frames.
