@@ -135,42 +135,36 @@ namespace luabind
         {
         };
 
-        template <typename Predicate>
-        struct get_predicate
-        {
-            template <typename T>
-            using type = typename Predicate::template type<T>;
-        };
+		// Finds the bases, the wrapper and the holder in the arguments of
+		// class_ after the class T. The first argument of each kind counts.
+		template<typename T, typename... Xs>
+		struct class_parameters
+		{
+			using bases_t = no_bases;
+			using wrapped_t = std::in_place_t;
+			using held_t = std::in_place_t;
+		};
 
-        template <typename Pred, typename DefaultValue, typename... Parameters>
-        struct extract_parameter
-        {
-            using pred = get_predicate<Pred>;
-            using iterator = boost_legacy::find_if_t<pred, Parameters...>;
+		template<typename T, typename X, typename... Xs>
+		struct class_parameters<T, X, Xs...>
+		{
+			using next = class_parameters<T, Xs...>;
+			static constexpr bool is_base = is_bases<X>::value || std::is_base_of_v<X, T>;
+			static constexpr bool is_wrapper = std::is_base_of_v<T, X>;
 
-            using type = std::conditional_t<
-                std::is_same_v<iterator, boost_legacy::end_t>,
-                DefaultValue,
-                iterator
-            >;
-        };
+			using bases_t = std::conditional_t<is_base, X, typename next::bases_t>;
+			using wrapped_t = std::conditional_t<is_wrapper, X, typename next::wrapped_t>;
+			using held_t = std::conditional_t<is_base || is_wrapper, typename next::held_t, X>;
+		};
 
+		// Calls a method or a function that stands for one.
 		template<typename Fn, typename Class, typename... Policies>
 		struct mem_fn_callback
 		{
-			using result_type = int;
-
-			int operator()(lua_State* L) const
+			static int apply(const void* fn, lua_State* L)
 			{
-				return call(fn, static_cast<Class*>(nullptr), L, policy_cons<Policies...>());
+				return call(*static_cast<const Fn*>(fn), static_cast<Class*>(nullptr), L, policy_cons<Policies...>());
 			}
-
-			mem_fn_callback(Fn fn_)
-				: fn(fn_)
-			{
-			}
-
-			Fn fn;
 		};
 
 		template<typename Fn, typename Class, typename... Policies>
@@ -181,6 +175,15 @@ namespace luabind
 				return match(static_cast<Fn>(nullptr), L, static_cast<Class*>(nullptr), policy_cons<Policies...>());
 			}
 		};
+
+		template<typename Class, typename... Policies, typename Fn>
+		lua_callback make_callback(Fn fn)
+		{
+			if constexpr (sizeof...(Policies) == 0)
+				return lua_callback(get_direct_call<Class>(fn), &fn, sizeof(fn));
+			else
+				return lua_callback(&mem_fn_callback<Fn, Class, Policies...>::apply, &fn, sizeof(fn));
+		}
 
 		struct pure_virtual_tag
 		{
@@ -700,25 +703,43 @@ namespace luabind
 				, int holder_size
 				, int holder_alignment);
 
-			void add_getter(const char* name, std::function<int(lua_State*, ptrdiff_t)> g);
+			// The same for a class without a holder.
+			void init(LUABIND_TYPE_INFO type, void(*adopt_fun)(void*), void(*destructor)(void*));
+
+			void add_getter(const char* name, const property_callback& g);
 
 #ifdef LUABIND_NO_ERROR_CHECKING
 			void add_setter(
 				const char* name
-				, std::function<int(lua_State*, ptrdiff_t)> s);
+				, const property_callback& s);
 #else
-			void class_base::add_setter(
+			void add_setter(
 				const char* name
-				, std::function<int(lua_State*, ptrdiff_t)> s
+				, const property_callback& s
 				, int (*match)(lua_State*, int)
 				, void (*get_sig_ptr)(lua_State*, string_class&));
 #endif
 
 			void add_base(const base_desc& b);
-            void add_constructor(const detail::construct_rep::overload_t& o);
-			void add_constructor(detail::construct_rep::overload_t&& o);	
-			void add_method(const char* name, const detail::overload_rep& o);
-            void add_method(const char* name, detail::overload_rep&& o);
+			void add_constructor(detail::construct_rep::overload_t&& o);
+			void add_constructor(
+				int arity
+				, detail::construct_rep::overload_t::construct_ptr construct
+				, overload_rep_base::match_fun_t match);
+			void add_method(const char* name, detail::overload_rep&& o);
+			// Adds a method without policies. default_ is the function that Lua
+			// calls for the base implementation of a virtual method, or null.
+			void add_method(
+				const char* name
+				, LUABIND_TYPE_INFO const* params
+				, int param_count
+				, int arity
+				, bool is_const
+				, overload_rep_base::match_fun_t match
+				, lua_callback::invoke_t invoke
+				, const void* fn
+				, std::size_t fn_size
+				, const lua_callback* default_);
 
 #ifndef LUABIND_NO_ERROR_CHECKING
 			void add_operator(
@@ -747,6 +768,61 @@ namespace luabind
 			class_registration* m_registration;
 		};
 	
+		// These add a method without policies to the class T. They name only what
+		// depends on the signature: each bound method instantiates them.
+		template<typename T, typename R, typename C, typename... Args>
+		void add_method(class_base& target, const char* name, R(C::*f)(Args...), const lua_callback* default_)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			target.add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, false,
+				&match_arguments<1, C&, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+		}
+
+		template<typename T, typename R, typename C, typename... Args>
+		void add_method(class_base& target, const char* name, R(C::*f)(Args...) const, const lua_callback* default_)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			target.add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, true,
+				&match_arguments<1, const C&, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+		}
+
+		template<typename T, typename R, typename... Args>
+		void add_method(class_base& target, const char* name, R(*f)(Args...), const lua_callback* default_)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			target.add_method(name, params, sizeof...(Args), sizeof...(Args), false,
+				&match_arguments<1, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+		}
+
+		// The same for a method with policies.
+		template<typename R, typename C, typename... Args, typename... Policies>
+		overload_rep make_overload(R(C::*f)(Args...), const policy_cons<Policies...>, overload_rep_base::match_fun_t match)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			return overload_rep(params, sizeof...(Args), calc_has_arg_v<1, 1, sizeof...(Args), Policies...>, false, match);
+		}
+
+		template<typename R, typename C, typename... Args, typename... Policies>
+		overload_rep make_overload(R(C::*f)(Args...) const, const policy_cons<Policies...>, overload_rep_base::match_fun_t match)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			return overload_rep(params, sizeof...(Args), calc_has_arg_v<1, 1, sizeof...(Args), Policies...>, true, match);
+		}
+
+		template<typename R, typename... Args, typename... Policies>
+		overload_rep make_overload(R(*f)(Args...), const policy_cons<Policies...>, overload_rep_base::match_fun_t match)
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			return overload_rep(params, sizeof...(Args), calc_has_arg_v<0, 1, sizeof...(Args), Policies...>, false, match);
+		}
+
+		// Tells how to cast T to its bases. The bases must be registered.
+		template<typename T, typename... Bs>
+		void add_bases(class_base& target, type<bases<Bs...>>)
+		{
+			(target.add_base({ LUABIND_TYPEID(Bs), ptr_offset<T, Bs>() }), ...);
+		}
+
         template<typename T, typename W>
         struct adopt_function
 		{
@@ -786,100 +862,134 @@ namespace luabind
 
 	private:
 
-        struct WrappedTypePredicate
-        {
-            template <typename U>
-            using type = std::is_base_of<T, U>;
-        };
-
-        struct HeldTypePredicate
-        {
-            template <typename U>
-            using type = std::negation<
-                std::disjunction<
-                    detail::is_bases<U>,
-                    std::is_base_of<U, T>,
-                    std::is_base_of<T, U>
-                >
-            >;
-        };
+        using parameters = detail::class_parameters<T, Xs...>;
 
 	public:
 
         // WrappedType MUST inherit from T
-        using WrappedType = typename detail::extract_parameter<
-            WrappedTypePredicate,
-            std::in_place_t,
-            Xs...
-        >::type;
-
-        using HeldType = typename detail::extract_parameter<
-            HeldTypePredicate,
-            std::in_place_t,
-            Xs...
-        >::type;
-
-		// this function generates conversion information
-		// in the given class_rep structure. It will be able
-		// to implicitly cast to the given template type
-		template<typename To>
-		void gen_base_info()
-		{
-			// fist, make sure the given base class is registered.
-			// if it's not registered we can't push it's lua table onto
-			// the stack because it doesn't have a table
-
-			// try to cast this type to the base type and remember
-			// the pointer offset. For multiple inheritance the pointer
-			// may change when casting. Since we need to be able to
-			// cast we need this pointer offset.
-			// store the information in this class' base class-vector
-			base_desc base;
-			base.type = LUABIND_TYPEID(To);
-			base.ptr_offset = detail::ptr_offset<T, To>();
-			add_base(base);
-		}
-
-		template<typename... Bs>
-		void generate_baseclass_list(const detail::type<bases<Bs...>>)
-		{
-            const int expander [] = { 0, (gen_base_info<Bs>(), 0)... };
-            (void) expander;
-		}
+        using WrappedType = typename parameters::wrapped_t;
+        using HeldType = typename parameters::held_t;
 
 		class_(const char* name): class_base(name)
 		{
 // #ifndef NDEBUG
 // 			detail::check_link_compatibility();
 // #endif
-		   	init(); 
+			if constexpr (std::is_base_of_v<detail::default_back_reference, back_reference<T>>)
+				back_reference<T>::has_wrapper = !std::is_same_v<WrappedType, std::in_place_t>;
+
+			void(*adopt_fun)(void*) = nullptr;
+			if constexpr (!std::is_same_v<WrappedType, std::in_place_t>)
+				adopt_fun = &detail::adopt_function<T, WrappedType>::execute;
+
+			if constexpr (std::is_same_v<HeldType, std::in_place_t>)
+				class_base::init(LUABIND_TYPEID(T), adopt_fun, &detail::delete_s<T>::apply);
+			else
+				class_base::init(LUABIND_TYPEID(T)
+					, detail::internal_holder_type<HeldType>::apply()
+					, detail::pointee_typeid(
+						get_const_holder(static_cast<HeldType*>(nullptr)))
+					, detail::internal_holder_extractor<HeldType>::apply(detail::type<T>())
+					, detail::internal_const_holder_extractor<HeldType>::apply(detail::type<T>())
+					, detail::const_converter<HeldType>::apply(
+						luabind::get_const_holder(static_cast<HeldType*>(nullptr)))
+					, detail::holder_constructor<HeldType>::apply(detail::type<T>())
+					, detail::const_holder_constructor<HeldType>::apply(detail::type<T>())
+					, detail::holder_default_constructor<HeldType>::apply(detail::type<T>())
+					, detail::const_holder_default_constructor<HeldType>::apply(detail::type<T>())
+					, adopt_fun
+					, detail::internal_holder_destructor<HeldType>::apply(detail::type<T>())
+					, detail::internal_const_holder_destructor<HeldType>::apply(detail::type<T>())
+					, detail::internal_holder_size<HeldType>::apply()
+					, detail::get_holder_alignment<HeldType>::apply());
+
+			using bases_t = typename parameters::bases_t;
+			if constexpr (!detail::is_bases<bases_t>::value)
+				detail::add_bases<T>(*this, detail::type<bases<bases_t>>());
+			else if constexpr (!std::is_same_v<bases_t, no_bases>)
+				detail::add_bases<T>(*this, detail::type<bases_t>());
 		}
 
+#ifdef LUABIND_NO_ERROR_CHECKING
+		// These do the same as detail::add_method(). Most bindings use them, so
+		// they do it with one function less.
+		template<typename R, typename C, typename... Args>
+		class_&& def(const char* name, R(C::*f)(Args...)) &&
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, false,
+				&detail::match_arguments<1, C&, Args...>,
+				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...), detail::most_derived_t<C, T>>,
+				&f, sizeof(f), nullptr);
+			return static_cast<class_&&>(*this);
+		}
+
+		template<typename R, typename C, typename... Args>
+		class_&& def(const char* name, R(C::*f)(Args...) const) &&
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, true,
+				&detail::match_arguments<1, const C&, Args...>,
+				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...) const, const detail::most_derived_t<C, T>>,
+				&f, sizeof(f), nullptr);
+			return static_cast<class_&&>(*this);
+		}
+
+		template<typename R, typename... Args>
+		class_&& def(const char* name, R(*f)(Args...)) &&
+		{
+			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
+			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args), false,
+				&detail::match_arguments<1, Args...>,
+				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::function,
+				&f, sizeof(f), nullptr);
+			return static_cast<class_&&>(*this);
+		}
+#else
 		template<typename F>
 		class_&& def(const char* name, F f) &&
 		{
-			return std::move(*this).virtual_def(name, f, detail::policy_cons<>(), detail::policy_cons<>(), std::true_type());
+			return static_cast<class_&&>(*this).def_with_policies(name, f, nullptr, detail::policy_cons<>());
 		}
+#endif
 
 		// virtual functions
 		template<typename F, typename DefaultOrPolicies>
 		class_&& def(char const* name, F fn, DefaultOrPolicies default_or_policies) &&
 		{
-			return std::move(*this).virtual_def(name, fn, default_or_policies, detail::policy_cons<>(), detail::is_policy_cons<DefaultOrPolicies>());
+			if constexpr (detail::is_policy_cons<DefaultOrPolicies>::value)
+				return static_cast<class_&&>(*this).def_with_policies(name, fn, nullptr, default_or_policies);
+			else
+			{
+				const detail::lua_callback default_callback = detail::make_callback<T>(default_or_policies);
+#ifdef LUABIND_NO_ERROR_CHECKING
+				detail::add_method<T>(*this, name, fn, &default_callback);
+				return static_cast<class_&&>(*this);
+#else
+				return static_cast<class_&&>(*this).def_with_policies(name, fn, &default_callback, detail::policy_cons<>());
+#endif
+			}
 		}
 
 		template<typename F, typename Default, typename... Policies>
 		class_&& def(char const* name, F fn, Default default_, const detail::policy_cons<Policies...> policies) &&
 		{
-			return std::move(*this).virtual_def(name, fn, default_, policies, std::false_type());
+			const detail::lua_callback default_callback = detail::make_callback<T, Policies...>(default_);
+			return static_cast<class_&&>(*this).def_with_policies(name, fn, &default_callback, policies);
 		}
 
 		template<typename... Ts>
 		class_&& def(constructor<Ts...> sig) &&
 		{
-            return std::move(*this).def_constructor(
-                std::is_same<WrappedType, std::in_place_t>(), sig, detail::policy_cons<>()
-			);
+#ifdef LUABIND_NO_ERROR_CHECKING
+			this->add_constructor(
+				sizeof...(Ts)
+				, &detail::direct_construct<T, WrappedType, std::index_sequence_for<Ts...>, Ts...>::apply
+				, &detail::match_constructor_arguments<Ts...>);
+			return static_cast<class_&&>(*this);
+#else
+			return static_cast<class_&&>(*this).def(sig, detail::policy_cons<>());
+#endif
 		}
 
 		template<typename... Policies, typename... Ts>
@@ -893,8 +1003,7 @@ namespace luabind
 		template<typename Getter>
 		class_&& property(const char* name, Getter g) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::get_caller<T, Getter>(), _1, _2, g));
+			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, sizeof(g)});
             return std::move(*this);
 		}
 
@@ -907,17 +1016,15 @@ namespace luabind
 		template<typename Getter, typename Setter, typename... GetPolicies>
 		class_&& property(const char* name, Getter g, Setter s, const detail::policy_cons<GetPolicies...>) &&
 		{
-            using namespace std::placeholders;
-
-			add_getter(name, std::bind(detail::get_caller<T, Getter, GetPolicies...>(), _1, _2, g));
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::set_caller<T, Setter>(), _1, _2, s)
+				, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr))
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, std::bind(detail::set_caller<T, Setter>(), _1, _2, s));
+			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)});
 #endif
 			return std::move(*this);
 		}
@@ -927,17 +1034,15 @@ namespace luabind
                           const detail::policy_cons<GetPolicies...>,
                           const detail::policy_cons<SetPolicies...> set_policies) &&
 		{
-            using namespace std::placeholders;
-
-			add_getter(name, std::bind(detail::get_caller<T, Getter, GetPolicies...>(), _1, _2, g));
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::set_caller<T, Setter, SetPolicies...>(), _1, _2, s)
+				, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, sizeof(s)}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr), set_policies)
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, std::bind(detail::set_caller<T, Setter, SetPolicies...>(), _1, _2, s));
+			add_setter(name, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, sizeof(s)});
 #endif
 			return std::move(*this);
 		}
@@ -945,32 +1050,29 @@ namespace luabind
 		template<typename D>
 		class_&& def_readonly(const char* name, D T::*member_ptr) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::auto_get<T,D>(), _1, _2, member_ptr));
+			add_getter(name, {&detail::auto_get<T,D>::apply, &member_ptr, sizeof(member_ptr)});
 			return std::move(*this);
 		}
 
 		template<typename D, typename... Policies>
 		class_&& def_readonly(const char* name, D T::*member_ptr, const detail::policy_cons<Policies...>) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::auto_get<T, D, Policies...>(), _1, _2, member_ptr));
+			add_getter(name, {&detail::auto_get<T, D, Policies...>::apply, &member_ptr, sizeof(member_ptr)});
             return std::move(*this);
 		}
 
 		template<typename D>
 		class_&& def_readwrite(const char* name, D T::*member_ptr) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::auto_get<T, D>(), _1, _2, member_ptr));
+			add_getter(name, {&detail::auto_get<T, D>::apply, &member_ptr, sizeof(member_ptr)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::auto_set<T, D>(), _1, _2, member_ptr)
+				, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)}
 				, &detail::set_matcher<D>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, std::bind(detail::auto_set<T, D>(), _1, _2, member_ptr));
+			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)});
 #endif
             return std::move(*this);
 		}
@@ -978,16 +1080,15 @@ namespace luabind
 		template<typename D, typename... GetPolicies>
 		class_&& def_readwrite(const char* name, D T::*member_ptr, const detail::policy_cons<GetPolicies...>) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::auto_get<T, D, GetPolicies...>(), _1, _2, member_ptr));
+			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::auto_set<T, D>(), _1, _2, member_ptr)
+				, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)}
 				, &detail::set_matcher<D>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, std::bind(detail::auto_set<T, D>(), _1, _2, member_ptr));
+			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)});
 #endif
             return std::move(*this);
 		}
@@ -995,16 +1096,15 @@ namespace luabind
 		template<typename D, typename... GetPolicies, typename... SetPolicies>
 		class_&& def_readwrite(const char* name, D T::*member_ptr, const detail::policy_cons<GetPolicies...>, const detail::policy_cons<SetPolicies...>) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::auto_get<T, D, GetPolicies...>(), _1, _2, member_ptr));
+			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::auto_set<T, D, SetPolicies...>(), _1, _2, member_ptr)
+				, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, sizeof(member_ptr)}
 				, &detail::set_matcher<D, SetPolicies...>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, std::bind(detail::auto_set<T, D, SetPolicies...>(), _1, _2, member_ptr));
+			add_setter(name, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
 #endif
             return std::move(*this);
 		}
@@ -1040,60 +1140,13 @@ namespace luabind
 		}
 		
 	private:
-        struct BasesPredicate
-        {
-            template <typename U>
-            using type = std::disjunction<
-                detail::is_bases<U>,
-                std::is_base_of<U, T>
-            >;
-        };
-
-		void init()
-		{
-			set_back_reference(static_cast<back_reference<T>*>(nullptr));
-
-            using bases_t = typename detail::extract_parameter<
-                BasesPredicate,
-                no_bases,
-                Xs...
-            >::type;
-
-            using Base = std::conditional_t<
-                detail::is_bases<bases_t>::value,
-                bases_t,
-                bases<bases_t>
-            >;
-	
-			class_base::init(LUABIND_TYPEID(T)
-				, detail::internal_holder_type<HeldType>::apply()
-				, detail::pointee_typeid(
-					get_const_holder(static_cast<HeldType*>(nullptr)))
-				, detail::internal_holder_extractor<HeldType>::apply(detail::type<T>())
-				, detail::internal_const_holder_extractor<HeldType>::apply(detail::type<T>())
-				, detail::const_converter<HeldType>::apply(
-					luabind::get_const_holder(static_cast<HeldType*>(nullptr)))
-				, detail::holder_constructor<HeldType>::apply(detail::type<T>())
-				, detail::const_holder_constructor<HeldType>::apply(detail::type<T>())
-				, detail::holder_default_constructor<HeldType>::apply(detail::type<T>())
-				, detail::const_holder_default_constructor<HeldType>::apply(detail::type<T>())
-				, get_adopt_fun(static_cast<WrappedType*>(nullptr)) // adopt fun
-				, detail::internal_holder_destructor<HeldType>::apply(detail::type<T>())
-				, detail::internal_const_holder_destructor<HeldType>::apply(detail::type<T>())
-				, detail::internal_holder_size<HeldType>::apply()
-				, detail::get_holder_alignment<HeldType>::apply());
-
-			generate_baseclass_list(detail::type<Base>());
-		}
-
 		template<typename Getter, typename... GetPolicies>
 		class_&& property_impl(const char* name,
 									 Getter g,
 									 const detail::policy_cons<GetPolicies...>,
 									 std::true_type /*is policy_cons*/) &&
 		{
-            using namespace std::placeholders;
-			add_getter(name, std::bind(detail::get_caller<T, Getter, GetPolicies...>(), _1, _2, g));
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
 			return std::move(*this);
 		}
 
@@ -1103,60 +1156,33 @@ namespace luabind
 									 Setter s,
 									 std::false_type /*is policy_cons*/) &&
 		{
-            using namespace std::placeholders;
-
-			add_getter(name, std::bind(detail::get_caller<T, Getter>(), _1, _2, g));
+			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, sizeof(g)});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, std::bind(detail::set_caller<T, Setter>(), _1, _2, s)
+				, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr), detail::policy_cons<>())
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, std::bind(detail::set_caller<T, Setter>(), _1, _2, s));
+			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)});
 #endif
 			return std::move(*this);
 		}
 
-		// these handle default implementation of virtual functions
+		// default_ is the default implementation of a virtual function, or null
 		template<typename F, typename... Policies>
-		class_&& virtual_def(char const* name, F const& fn, const detail::policy_cons<Policies...> policies, const detail::policy_cons<>, std::true_type /*is policy_cons*/) &&
+		class_&& def_with_policies(char const* name, F fn, const detail::lua_callback* default_, const detail::policy_cons<Policies...> policies) &&
 		{
-			// normal def() call
-			detail::overload_rep o(fn, policies);
-
-			o.set_match_fun(&detail::mem_fn_matcher<F, T, Policies...>::apply);
-			o.set_fun(detail::mem_fn_callback<F, T, Policies...>(fn));
+			detail::overload_rep o = detail::make_overload(fn, policies, &detail::mem_fn_matcher<F, T, Policies...>::apply);
+			o.set_fun(detail::make_callback<T, Policies...>(fn));
+			if (default_)
+				o.set_fun_static(*default_);
 
 #ifndef LUABIND_NO_ERROR_CHECKING
 			o.set_sig_fun(&detail::get_member_signature<F>::apply);
 #endif
 			this->add_method(name, std::move(o));
-            return std::move(*this);
-		}
-
-		template<typename F, typename Default, typename... Policies>
-		class_&& virtual_def(char const* name, F const& fn, Default const& default_, const detail::policy_cons<Policies...> policies, std::false_type /*is policy_cons*/) &&
-		{
-			// default_ is a default implementation
-			// policies is either null_type or a policy list
-
-			// normal def() call
-			detail::overload_rep o(fn, policies);
-
-			o.set_match_fun(&detail::mem_fn_matcher<F, T, Policies...>::apply);
-			o.set_fun(detail::mem_fn_callback<F, T, Policies...>(fn));
-
-			o.set_fun_static(
-				detail::mem_fn_callback<Default, T, Policies...>(default_));
-
-#ifndef LUABIND_NO_ERROR_CHECKING
-			o.set_sig_fun(&detail::get_member_signature<F>::apply);
-#endif
-
-			this->add_method(name, std::move(o));
-			// register virtual function
-            return std::move(*this);
+			return std::move(*this);
 		}
 
         template<typename... Policies, typename... Ts>
@@ -1197,27 +1223,6 @@ namespace luabind
             return std::move(*this);
         }
 
-		void set_back_reference(detail::default_back_reference*)
-		{
-			back_reference<T>::has_wrapper = !std::is_same_v<WrappedType, std::in_place_t>;
-		}
-
-		void set_back_reference(void*) const
-		{
-		}
-
-		using adopt_fun_t = void(*)(void*);
-
-		template<typename W>
-		adopt_fun_t get_adopt_fun(W*)
-		{
-            return &detail::adopt_function<T, W>::execute;
-		}
-
-		adopt_fun_t get_adopt_fun(std::in_place_t*)
-		{
-			return nullptr;
-		}
 	};
 
 	namespace 
