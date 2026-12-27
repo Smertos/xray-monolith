@@ -2251,8 +2251,7 @@ CSE_Abstract* CSE_ALifeOnlineOfflineGroup::init()
 CSE_ALifeOnlineOfflineGroup::~CSE_ALifeOnlineOfflineGroup()
 {
 #ifdef XRGAME_EXPORTS
-	while (!m_members.empty())
-		unregister_member((*m_members.begin()).first);
+	unregister_members();
 	xr_delete(m_brain);
 #endif
 }

@@ -291,7 +291,7 @@ void CALifeSimulator__release(CALifeSimulator* self, CSE_Abstract* object, bool)
 	//	self->release						(object,true);
 
 	THROW(object);
-	if (!object) return;
+	if (!object || object->m_released) return;
 	CSE_ALifeObject* alife_object = smart_cast<CSE_ALifeObject*>(object);
 	THROW(alife_object);
 	if (!alife_object) return;

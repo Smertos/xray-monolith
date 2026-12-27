@@ -95,6 +95,8 @@ public:
 
 	// for ALife control
 	bool m_bALifeControl;
+	// Gone from the game; only scripts still refer to it. It must not register again.
+	bool m_released = false;
 	ALife::_SPAWN_ID m_tSpawnID;
 
 	// ALife spawn params
