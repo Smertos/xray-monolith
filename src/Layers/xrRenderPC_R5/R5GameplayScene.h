@@ -269,6 +269,8 @@ struct R5GameplaySceneSnapshot
     // graphics consumes them; keeping them here makes empty/culling-disabled
     // frames deterministic.
     std::vector<R5GpuIndirectDraw> indirect_draws;
+    // Inputs that the runtime rebuild left out because they were invalid.
+    std::uint32_t omitted_draws = 0;
 };
 
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
@@ -289,12 +291,38 @@ bool build_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
 
-// Runtime-only builder. It preserves vector capacities between frames and may
-// leave a partial snapshot when validation fails. Callers must publish only a
-// successful result.
+// Runtime-only builder. It preserves vector capacities between frames. An
+// invalid draw is omitted and counted instead of failing the frame; diagnostics
+// then describes the first omission. Callers must publish only a successful
+// result.
 bool rebuild_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
+
+// Leaves only the camera and environment, for a frame without a world scene.
+void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept;
+
+// Drops draws whose GPU resources are unusable. Remaining draws keep their
+// instance and dynamic-geometry indices. Returns the number of omitted draws.
+template <typename Usable>
+std::uint32_t omit_unusable_r5_gameplay_draws(
+    R5GameplaySceneSnapshot& snapshot, Usable usable)
+{
+    const std::uint32_t omitted = static_cast<std::uint32_t>(
+        std::erase_if(snapshot.draws,
+            [&usable](const R5GpuDrawRecord& draw) { return !usable(draw); }));
+    if (omitted == 0)
+        return 0;
+    snapshot.indirect_draws.clear();
+    for (const R5GpuDrawRecord& draw : snapshot.draws)
+    {
+        snapshot.indirect_draws.push_back({draw.index_count, 1, 0,
+            static_cast<std::uint32_t>(snapshot.indirect_draws.size())});
+    }
+    snapshot.frame.rain_simulation[1] =
+        static_cast<std::uint32_t>(snapshot.draws.size());
+    return omitted;
+}
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);

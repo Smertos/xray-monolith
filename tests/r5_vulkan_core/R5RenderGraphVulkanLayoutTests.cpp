@@ -1267,6 +1267,30 @@ void BindlessSlotsWaitForBothFrameFences()
         "slot handle from a replaced graph generation was accepted");
 }
 
+void SlotReleaseAfterAGraphSwitchLeavesTheNewGenerationAlone()
+{
+    Fake = {};
+    auto owner = Owner();
+    std::string diagnostics;
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+    R5RenderGraphBindlessSlot stale;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, stale, diagnostics), diagnostics);
+    Require(owner.stage(Plan(), diagnostics) && owner.publish_at_frame_boundary(), diagnostics);
+    R5RenderGraphBindlessSlot current;
+    Require(owner.allocate_material_slot(
+        3, R5SpirvDescriptorKind::SampledImage, current, diagnostics), diagnostics);
+    Require(current.array_element == stale.array_element,
+        "both generations must use the same array element for this test");
+
+    Require(owner.release_material_slot_if_current(stale, diagnostics),
+        "releasing a slot of a replaced graph generation failed");
+    Require(owner.release_material_slot_if_current(current, diagnostics),
+        "the stale release also released the slot of the new generation");
+    Require(!owner.release_material_slot_if_current(current, diagnostics),
+        "a double release within the current generation went unnoticed");
+}
+
 void FailedAllocationRollsBackCandidatePool()
 {
     Fake = {};
@@ -1316,6 +1340,7 @@ int main()
     DescriptorlessGraphStillCreatesAValidPool();
     PublicationAndRetirementRespectGpuSafety();
     BindlessSlotsWaitForBothFrameFences();
+    SlotReleaseAfterAGraphSwitchLeavesTheNewGenerationAlone();
     FailedAllocationRollsBackCandidatePool();
     FailedStagePreservesPendingGeneration();
     return EXIT_SUCCESS;

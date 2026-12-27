@@ -160,7 +160,7 @@ Steps 1-3 are not functional completion.
 | R4 functional family | R5 replacement and activation | Status | Functional difference and missing parity | Next visible milestone |
 |---|---|---|---|---|
 | Base UI, fonts, crosshair/indicators, loading imagery, and texture sequences | The active graph owns a UI draw stream. `R5UIRender`, `R5UIShader`, and the bootstrap UI shaders render colored textured primitives and texture sequences. | `Partial` | Many R4 shader identities collapse to one generic UI pipeline. Specialized blend/alpha rules require validation; movie-backed substitution is explicitly not implemented and YUV shader support reports false. | Validate menu, loading screen, HUD, font, crosshair, scissor, alpha, and animated sequence in one checklist. |
-| World HUD, scopes/reticles, PDA overlay, gas mask droplets, night/heat vision | No specialized active R5 replacements found. Some geometry may appear through the generic world/UI paths. | `Pending` | Depth-separated weapon/HUD rendering and all overlay-specific optical behavior are absent or unproven. | Port the equipped weapon plus one scope/reticle before mask and vision effects. |
+| World HUD, scopes/reticles, PDA overlay, gas mask droplets, night/heat vision | No specialized active R5 replacements found. Some geometry may appear through the generic world/UI paths. The 3D PDA has no render target, so its UI appears as a flat screen; the secondary scope viewport is not scheduled. | `Pending` | Depth-separated weapon/HUD rendering and all overlay-specific optical behavior are absent or unproven. | Port the equipped weapon plus one scope/reticle before mask and vision effects. |
 
 ### 7. Combine, exposure, AA, bloom, and post-processing
 

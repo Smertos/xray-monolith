@@ -260,3 +260,25 @@ set_target_properties(xray_r5_sun_cascades_tests PROPERTIES
 )
 
 add_test(NAME xray.r5_sun_cascades COMMAND xray_r5_sun_cascades_tests)
+
+add_executable(xray_r5_vulkan_device_tests
+    R5VulkanDeviceTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_vulkan_device_tests)
+target_link_libraries(xray_r5_vulkan_device_tests PRIVATE
+    xrRenderPC_R5Core
+    ${CMAKE_DL_LIBS}
+)
+target_compile_definitions(xray_r5_vulkan_device_tests PRIVATE
+    XRAY_R5_TEST_GAME_SHADERS="${CMAKE_SOURCE_DIR}/gamedata/shaders"
+)
+xray_stage_dxc_runtime(xray_r5_vulkan_device_tests)
+
+set_target_properties(xray_r5_vulkan_device_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_vulkan_device COMMAND xray_r5_vulkan_device_tests)
+# Exit code 77: no Vulkan device, for example on a build machine without a driver.
+set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77)

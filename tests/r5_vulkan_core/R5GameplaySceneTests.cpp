@@ -94,6 +94,91 @@ bool rejects_invalid_draws_transactionally()
             "invalid transforms must produce useful diagnostics");
 }
 
+R5GameplayDrawInput static_draw(std::uint32_t geometry)
+{
+    R5GameplayDrawInput input;
+    input.geometry_index = geometry;
+    input.material_index = 2;
+    input.index_count = 3;
+    input.world = transform(0, 0, 0);
+    input.previous_world = input.world;
+    return input;
+}
+
+bool runtime_rebuild_omits_only_invalid_draws()
+{
+    const std::array<R5CanonicalVertex, 3> vertices = {};
+    const std::array<std::uint32_t, 3> indices = {0, 1, 2};
+    const std::array<std::uint32_t, 3> bad_indices = {0, 1, 3};
+    const auto dynamic_draw = [&](std::span<const std::uint32_t> stream)
+    {
+        R5GameplayDrawInput input = static_draw(R5GameplayInvalidIndex);
+        input.dynamic_canonical_vertices = vertices;
+        input.dynamic_indices = stream;
+        return input;
+    };
+    std::vector<R5GameplayDrawInput> inputs = {static_draw(10), static_draw(11),
+        dynamic_draw(bad_indices), dynamic_draw(indices), static_draw(12)};
+    inputs[1].world[5] = std::numeric_limits<float>::quiet_NaN();
+
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    if (!expect(rebuild_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics),
+            "invalid draws must not reject the frame") ||
+        !expect(snapshot.omitted_draws == 2 &&
+                diagnostics.find("draw 1 has a non-finite") != std::string::npos,
+            "omissions must be counted and the first one described") ||
+        !expect(snapshot.draws.size() == 3 && snapshot.instances.size() == 3 &&
+                snapshot.indirect_draws.size() == 3,
+            "every valid draw must survive") ||
+        !expect(snapshot.draws[0].geometry_index == 10 &&
+                snapshot.draws[1].geometry_index == 0 &&
+                snapshot.draws[2].geometry_index == 12,
+            "surviving draws must keep their order and geometry") ||
+        !expect(snapshot.dynamic_vertices.size() == vertices.size() &&
+                snapshot.dynamic_indices.size() == indices.size() &&
+                snapshot.dynamic_geometries.size() == 1 &&
+                snapshot.dynamic_geometries[0].position_offset_bytes == 0,
+            "a partially written draw must leave no dynamic data behind"))
+    {
+        return false;
+    }
+    for (std::uint32_t index = 0; index != 3; ++index)
+    {
+        if (!expect(snapshot.draws[index].instance_index == index &&
+                    snapshot.indirect_draws[index].first_instance == index,
+                "surviving draws must reference dense instances"))
+        {
+            return false;
+        }
+    }
+    return expect(rebuild_r5_gameplay_scene_snapshot(
+                      std::span(inputs).first(1), snapshot, diagnostics) &&
+                snapshot.omitted_draws == 0 && diagnostics.empty(),
+        "a clean rebuild must clear the omission report");
+}
+
+bool omits_draws_with_unusable_resources()
+{
+    const std::vector<R5GameplayDrawInput> inputs = {
+        static_draw(10), static_draw(11), static_draw(12)};
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    rebuild_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics);
+    const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(snapshot,
+        [](const R5GpuDrawRecord& draw) { return draw.geometry_index != 11; });
+    return expect(omitted == 1 &&
+                snapshot.draws.size() == 2 && snapshot.indirect_draws.size() == 2 &&
+                snapshot.frame.rain_simulation[1] == 2,
+               "the unusable draw must be removed from every draw count") &&
+        expect(snapshot.draws[1].geometry_index == 12 &&
+                snapshot.draws[1].instance_index == 2 &&
+                snapshot.instances.size() == 3,
+            "later draws must keep pointing at their own instance") &&
+        expect(snapshot.indirect_draws[1].first_instance == 1,
+            "fallback commands must follow the compacted draw order");
+}
+
 bool transposes_row_vector_frame_matrices_for_hlsl()
 {
     const float source[] = {
@@ -540,6 +625,8 @@ int main()
 {
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
+            runtime_rebuild_omits_only_invalid_draws() &&
+            omits_draws_with_unusable_resources() &&
             transposes_row_vector_frame_matrices_for_hlsl() &&
             reconstructs_world_positions_from_depth() &&
             reconstructs_far_plane_directions() &&

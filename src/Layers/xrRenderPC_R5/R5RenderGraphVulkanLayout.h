@@ -125,6 +125,9 @@ struct R5RenderGraphVulkanBufferResource
 struct R5RenderGraphVulkanLayoutGeneration
 {
     std::uint64_t generation = 0;
+    // Swapchain extent and format the images and pipelines were created for.
+    VkExtent2D extent = {};
+    VkFormat external_present_format = VK_FORMAT_UNDEFINED;
     R5RenderGraphLayoutPlan resolved_plan;
     R5RenderGraphResourcePlan resource_plan;
     R5RenderGraphSynchronizationPlan synchronization_plan;
@@ -199,6 +202,10 @@ public:
     bool allocate_material_slot(std::uint32_t binding, R5SpirvDescriptorKind kind,
         R5RenderGraphBindlessSlot& slot, std::string& diagnostics);
     bool release_material_slot(const R5RenderGraphBindlessSlot& slot,
+        std::string& diagnostics);
+    // For owners whose slot may outlive a graph switch. The descriptor pool of a
+    // replaced generation already owns the slot, so there is nothing to release.
+    bool release_material_slot_if_current(const R5RenderGraphBindlessSlot& slot,
         std::string& diagnostics);
     bool write_pending(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);

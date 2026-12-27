@@ -277,6 +277,8 @@ bool R5RenderGraphVulkanLayoutOwner::stage(
 {
     R5RenderGraphVulkanLayoutGeneration candidate;
     candidate.generation = next_generation_;
+    candidate.extent = extent;
+    candidate.external_present_format = external_present_format;
     if (!materialize(layout, resources, synchronization, rendering, extent,
             external_present_format, candidate, diagnostics))
     {
@@ -537,6 +539,15 @@ bool R5RenderGraphVulkanLayoutOwner::release_material_slot(
     table->retire_after[slot.array_element] = last_submission_serial_;
     collect_completed();
     return true;
+}
+
+bool R5RenderGraphVulkanLayoutOwner::release_material_slot_if_current(
+    const R5RenderGraphBindlessSlot& slot, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (!slot || slot.generation != active_.generation)
+        return true;
+    return release_material_slot(slot, diagnostics);
 }
 
 bool R5RenderGraphVulkanLayoutOwner::write_pending(
