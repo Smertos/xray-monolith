@@ -12,6 +12,7 @@ xray_add_test_group(xray_engine_tests
     TESTS
         xray.lua_server_objects ../lua_server_objects/LuaServerObjectTests.cpp
         xray.dialog_cursor ../dialog_cursor/DialogCursorTests.cpp
+        xray.video_settings ../video_settings/VideoSettingsTests.cpp
         ${_linux_tests}
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp

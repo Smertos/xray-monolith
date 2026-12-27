@@ -628,6 +628,12 @@ void SurfaceFormatAndPresentModeSelectionAreStable()
     Require(choose_present_mode({VK_PRESENT_MODE_MAILBOX_KHR}) == VK_PRESENT_MODE_MAILBOX_KHR,
         "single advertised present mode was not preserved");
     Require(choose_present_mode({}) == VK_PRESENT_MODE_FIFO_KHR, "empty present-mode fallback is not FIFO");
+    Require(choose_present_mode({VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR,
+            VK_PRESENT_MODE_MAILBOX_KHR}, false) == VK_PRESENT_MODE_MAILBOX_KHR &&
+        choose_present_mode({VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}, false) ==
+            VK_PRESENT_MODE_IMMEDIATE_KHR &&
+        choose_present_mode({VK_PRESENT_MODE_FIFO_KHR}, false) == VK_PRESENT_MODE_FIFO_KHR,
+        "disabled v-sync did not prefer mailbox, then immediate, then FIFO");
 }
 
 void UiTopologyClassesPreserveVulkanPortability()

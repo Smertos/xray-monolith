@@ -207,7 +207,8 @@ struct R5RenderDeviceRender::Impl
     FrameWindowState window_state() const noexcept
     {
         const auto& observed = platform.window_state().observed;
-        return { { observed.pixel_size.width, observed.pixel_size.height }, observed.minimized };
+        return { { observed.pixel_size.width, observed.pixel_size.height }, observed.minimized,
+            !!psDeviceFlags.test(rsVSync) };
     }
 
     void publish_ui_extent(bool available = true) noexcept
@@ -786,12 +787,13 @@ void R5RenderDeviceRender::Reset(HWND, u32& width, u32& height, float& half_widt
         return;
 
     const Status status = m_impl->core->recreate_swapchain(m_impl->window_state());
+    if (status == Status::Skipped)
+        return;
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 swapchain recreation failed");
     if (xray::render::r5::is_fatal(status))
         return;
-    const bool graph_restaged = status == Status::Skipped ||
-        m_impl->restage_active_render_graph();
+    const bool graph_restaged = m_impl->restage_active_render_graph();
     R_ASSERT2(graph_restaged,
         "R5 render graph resources failed to restage after resize");
 
@@ -869,7 +871,8 @@ IRenderDeviceRender::DeviceState R5RenderDeviceRender::GetDeviceState()
         return dsLost;
 
     const PixelExtent swapchain_extent = m_impl->core->extent();
-    if (swapchain_extent.width != window.pixel_extent.width || swapchain_extent.height != window.pixel_extent.height)
+    if (swapchain_extent.width != window.pixel_extent.width || swapchain_extent.height != window.pixel_extent.height ||
+        m_impl->core->vsync() != window.vsync)
         return dsNeedReset;
 
     return dsOK;

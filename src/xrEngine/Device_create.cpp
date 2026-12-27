@@ -175,12 +175,82 @@ extern u32 g_screenmode;
 extern void GetMonitorResolution(u32& horizontal, u32& vertical);
 extern void GetMonitorPosition(int& x, int& y);
 
+#ifdef STATIC_RENDERER_R5
+// Zero prefers the rate of the desktop.
+static float WantedRefreshRate()
+{
+	return psDeviceFlags.test(rsRefresh60hz) ? 60.0f : 0.0f;
+}
+
+static void RequestVideoMode(xray::platform::PlatformRuntime& platform,
+	std::optional<xray::platform::WindowPosition> display_point = {})
+{
+	using xray::platform::WindowMode;
+	const WindowMode mode = g_screenmode == 0 ? WindowMode::Windowed :
+		g_screenmode == 1 ? WindowMode::Borderless : WindowMode::Fullscreen;
+	if (psCurrentVidMode[0] == 0 || psCurrentVidMode[1] == 0)
+	{
+		const xray::platform::WindowExtent desktop = platform.desktop_resolution();
+		psCurrentVidMode[0] = desktop.width ? desktop.width : 1280;
+		psCurrentVidMode[1] = desktop.height ? desktop.height : 720;
+	}
+	platform.request_window({ mode, { psCurrentVidMode[0], psCurrentVidMode[1] }, WantedRefreshRate(), display_point });
+
+	const xray::platform::WindowExtent& pixels = platform.window_state().observed.pixel_size;
+	Msg("* Video mode: %s, asked for %ux%u, window has %ux%u",
+		mode == WindowMode::Windowed ? "windowed" : mode == WindowMode::Borderless ? "borderless" : "fullscreen",
+		psCurrentVidMode[0], psCurrentVidMode[1], pixels.width, pixels.height);
+	if (mode == WindowMode::Borderless && pixels != xray::platform::WindowExtent{ psCurrentVidMode[0], psCurrentVidMode[1] })
+		Msg("* Borderless uses the desktop resolution; vid_mode applies to windowed and fullscreen");
+}
+
+void CRenderDevice::ApplyVideoSettings(bool force)
+{
+	// Keeps a window that the player resized or moved, unless a setting changed.
+	const xray::platform::WindowRequest previous = m_platform->window_state().requested;
+	const xray::platform::WindowExtent wanted = { psCurrentVidMode[0], psCurrentVidMode[1] };
+	const u32 mode = static_cast<u32>(m_platform->window_state().observed.mode);
+	if (force || mode != g_screenmode || previous.pixel_size != wanted ||
+		previous.refresh_rate != WantedRefreshRate())
+		RequestVideoMode(*m_platform);
+	Reset();
+}
+
+void CRenderDevice::RefreshVideoModes()
+{
+	for (xr_token* token = vid_mode_token; token && token->name; ++token)
+		xr_free(token->name);
+	xr_free(vid_mode_token);
+
+	const auto resolutions = m_platform->display_resolutions();
+	vid_mode_token = xr_alloc<xr_token>(static_cast<u32>(resolutions.size() + 1));
+	int id = 0;
+	for (const xray::platform::WindowExtent& size : resolutions)
+	{
+		string32 name;
+		xr_sprintf(name, sizeof(name), "%ux%u", size.width, size.height);
+		vid_mode_token[id].name = xr_strdup(name);
+		vid_mode_token[id].id = id;
+		++id;
+	}
+	vid_mode_token[id].name = nullptr;
+	vid_mode_token[id].id = -1;
+	Msg("* vid_mode: %d resolutions on this display", id);
+}
+#endif
+
 PROTECT_API void CRenderDevice::Create()
 {
 	//SECUROM_MARKER_SECURITY_ON(4)
 
 	if (b_is_Ready) return; // prevent double call
 
+#ifdef STATIC_RENDERER_R5
+	int monX, monY;
+	GetMonitorPosition(monX, monY);
+	RequestVideoMode(*m_platform, xray::platform::WindowPosition{ monX, monY });
+	RefreshVideoModes();
+#else
 	u32 w, h;
 	GetMonitorResolution(w, h);
 	int monX, monY;
@@ -203,7 +273,8 @@ PROTECT_API void CRenderDevice::Create()
 		window_mode = xray::platform::WindowMode::Borderless;
 	}
 
-	m_platform->request_window({ window_mode, { monX, monY }, { w, h } });
+	m_platform->request_window({ window_mode, { w, h }, 0.0f, xray::platform::WindowPosition{ monX, monY } });
+#endif
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG
