@@ -10,7 +10,7 @@
 #include <windows.h>
 #include <intrin.h>
 #else
-#include <x86intrin.h>
+#include <xmmintrin.h>
 #endif
 #include <stdio.h>
 
