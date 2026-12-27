@@ -16,6 +16,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_sun_cascades R5SunCascadesTests.cpp
     xray.r5_surface_contract R5SurfaceContractTests.cpp
     xray.r5_vulkan_core R5VulkanCoreTests.cpp
+    xray.r5_vulkan_device R5VulkanDeviceTests.cpp
     xray.r5_vulkan_memory R5VulkanMemoryTests.cpp
     xray.r5_wallmarks R5WallmarksTests.cpp
     # These undefine NDEBUG, so they come last in a unity file.
@@ -24,32 +25,16 @@ xray_add_test_group(xray_r5_core_tests TESTS
 )
 
 xray_apply_target_defaults(xray_r5_core_tests)
-target_link_libraries(xray_r5_core_tests PRIVATE xrRenderPC_R5ShaderRuntime xrRenderPC_R5Core)
+target_link_libraries(xray_r5_core_tests PRIVATE
+    xrRenderPC_R5ShaderRuntime
+    xrRenderPC_R5Core
+    ${CMAKE_DL_LIBS}
+)
 target_compile_definitions(xray_r5_core_tests PRIVATE
     XRAY_R5_TEST_GAME_SHADERS="${CMAKE_SOURCE_DIR}/gamedata/shaders"
 )
 xray_stage_dxc_runtime(xray_r5_core_tests)
 
-add_executable(xray_r5_vulkan_device_tests
-    R5VulkanDeviceTests.cpp
-)
-
-xray_apply_target_defaults(xray_r5_vulkan_device_tests)
-target_link_libraries(xray_r5_vulkan_device_tests PRIVATE
-    xrRenderPC_R5Core
-    xrRenderPC_R5ShaderRuntime
-    ${CMAKE_DL_LIBS}
-)
-target_compile_definitions(xray_r5_vulkan_device_tests PRIVATE
-    XRAY_R5_TEST_GAME_SHADERS="${CMAKE_SOURCE_DIR}/gamedata/shaders"
-)
-xray_stage_dxc_runtime(xray_r5_vulkan_device_tests)
-
-set_target_properties(xray_r5_vulkan_device_tests PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-)
-
-add_test(NAME xray.r5_vulkan_device COMMAND xray_r5_vulkan_device_tests)
 # Exit code 77: no Vulkan device, for example on a build machine without a driver.
 # The settings file adds synchronization validation to the validation layer.
 set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77
