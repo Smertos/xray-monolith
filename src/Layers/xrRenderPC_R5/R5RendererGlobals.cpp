@@ -33,7 +33,6 @@ float ps_r2_dhemi_sky_scale = 0.08f;
 float ps_r2_dhemi_light_scale = 0.2f;
 float ps_r2_dhemi_light_flow = 0.1f;
 int ps_r2_dhemi_count = 5;
-float ps_r3_dyn_wet_surf_near = 10.f;
 float ps_r3_dyn_wet_surf_far = 30.f;
 int ps_r3_dyn_wet_surf_sm_res = 256;
 float ps_r2_lt_smooth = 1.f;
@@ -272,7 +271,6 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_slight_fade", &ps_r2_slight_fade, .2f, 1.f);
     CMD3(CCC_Mask, "r3_dynamic_wet_surfaces", &ps_r2_ls_flags, R3FLAG_DYN_WET_SURF);
     // The shaders of the game read a fixed range instead of the near distance.
-    CMD4(CCC_Float, "r3_dynamic_wet_surfaces_near", &ps_r3_dyn_wet_surf_near, 10.f, 70.f);
     CMD4(CCC_Float, "r3_dynamic_wet_surfaces_far", &ps_r3_dyn_wet_surf_far, 30.f, 100.f);
     CMD4(CCC_Integer, "r3_dynamic_wet_surfaces_sm_res", &ps_r3_dyn_wet_surf_sm_res, 64, 2048);
     CMD4(CCC_Float, "particle_update_mod", &ps_particle_update_coeff, .04f, 10.f);
