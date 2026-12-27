@@ -138,6 +138,16 @@
       }
     },
     {
+      "name": "linux-r5-vulkan-clang",
+      "displayName": "Linux R5 Vulkan (Clang)",
+      "description": "Optional linux-r5-vulkan build with Clang.",
+      "inherits": "linux-r5-vulkan",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
       "name": "linux-gcc",
       "displayName": "Linux GCC Design Path",
       "description": "Native Linux neutral-test scaffold; gameplay and production render targets are excluded.",
@@ -186,6 +196,10 @@
     {
       "name": "linux-r5-vulkan",
       "configurePreset": "linux-r5-vulkan"
+    },
+    {
+      "name": "linux-r5-vulkan-clang",
+      "configurePreset": "linux-r5-vulkan-clang"
     },
     {
       "name": "linux-gcc",

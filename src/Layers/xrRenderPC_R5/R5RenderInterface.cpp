@@ -11,9 +11,11 @@
 #include "R5LightWorld.h"
 #include "R5ModelPool.h"
 #include "R5ObjectSpecific.h"
+#include "R5SkyEffects.h"
 #include "R5OrderedDraws.h"
 #include "R5ParticleDefinitions.h"
 #include "R5RenderDeviceRender.h"
+#include "R5RenderTarget.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
 #include "R5UIShader.h"
@@ -29,6 +31,8 @@
 #include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/thunderbolt.h"
+#include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/xr_object.h"
 #include "../../xrEngine/Properties.h"
 #include "../../xrEngine/SkeletonMotions.h"
@@ -2119,6 +2123,7 @@ struct R5RenderInterface::Impl
             if (read_world_texture_bytes(job.path.c_str(), bytes))
             {
                 result.read_success = true;
+                xray::render::r5::expand_dds_pixels(bytes);
                 const auto parsed = xray::render::r5::parse_dds(
                     bytes.data(), bytes.size());
                 if (parsed && parsed.info.cube == job.cube &&
@@ -2696,6 +2701,9 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5GameplayDrawInput> water_inputs_scratch;
     std::vector<OrderedDraw> transparent_draws_scratch;
     std::vector<OrderedDraw> distortion_draws_scratch;
+    // The draws refer to these until the scene is built.
+    std::vector<R5SpriteMesh> sky_meshes;
+    std::vector<xray::render::r5::R5GameplayDrawInput> flare_inputs_scratch;
     std::mutex wallmark_mutex;
     xray::render::r5::R5WallmarkProjector wallmark_projector;
     // About 2 MiB of vertices at most.
@@ -2712,6 +2720,7 @@ struct R5RenderInterface::Impl
     std::array<TextureHandle, 2> frame_environment_textures = {};
     xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
     xray::render::r5::R5ExposureFeedback exposure_feedback;
+    xray::render::r5::R5NoiseShift noise_shift;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
     std::unordered_set<std::string> reported_materials;
@@ -6296,6 +6305,19 @@ void R5RenderInterface::Calculate()
         "water\\water_dudv", m_impl->rain_name_scratch, false);
     m_impl->frame_environment_images.water_foam = m_impl->environment_texture(
         "water\\water_foam", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.smaa_area = m_impl->environment_texture(
+        "shaders\\smaa\\area_tex_dx11", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.smaa_search = m_impl->environment_texture(
+        "shaders\\smaa\\search_tex", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.noise = m_impl->environment_texture(
+        "fx\\fx_noise2", m_impl->rain_name_scratch, false);
+    const auto& render_target = static_cast<const R5RenderTarget&>(*m_impl->device.render_target());
+    for (std::size_t index = 0; index != 2; ++index)
+    {
+        const shared_str& name = render_target.color_map(index);
+        m_impl->frame_environment_images.color_maps[index] = name.size() ?
+            m_impl->environment_texture(*name, m_impl->rain_name_scratch, false) : TextureHandle{};
+    }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -6615,6 +6637,92 @@ void R5RenderInterface::append_transparent_surface(
     draw.input.material_index = shape->handle().slot;
     draw.input.flags = (input.flags & (R5GameplayDrawDomainMask | R5GameplayDrawDynamicGeometry)) |
         r5_distortion_flags(*distortion, R5TransparentKind::Faded);
+}
+
+void R5RenderInterface::append_sky_effects()
+{
+    using namespace xray::render::r5;
+    m_impl->flare_inputs_scratch.clear();
+    m_impl->sky_meshes.clear();
+    R5SkyEffects& effects = r5_sky_effects();
+    effects = {};
+    if (!g_pGameLevel || !g_pGamePersistent)
+        return;
+    CEnvironment& environment = g_pGamePersistent->Environment();
+    if (environment.eff_LensFlare)
+    {
+        environment.eff_LensFlare->Render(TRUE, FALSE, FALSE);
+        if (ps_r2_anomaly_flags.test(R2_AN_FLAG_FLARES) && ps_r2_heatvision == 0)
+            environment.eff_LensFlare->Render(FALSE, TRUE, TRUE);
+    }
+    if (environment.eff_Thunderbolt)
+        environment.eff_Thunderbolt->Render();
+
+    // The draws point into the meshes, so these must not move.
+    std::vector<R5SpriteMesh> tracers = r5_take_tracers();
+    m_impl->sky_meshes.reserve(
+        1 + effects.lightning_glows.size() + effects.flares.size() + tracers.size());
+    const auto draw = [&](R5SpriteMesh mesh, R5OrderedStream stream,
+                          R5TransparentKind kind) -> std::optional<R5GameplayDrawInput> {
+        if (mesh.indices.empty() || !mesh.texture.size())
+            return std::nullopt;
+        const auto material = acquire_world_material("models\\selflight", *mesh.texture);
+        if (!material || !m_impl->device.sampled_image_ready(material->texture()))
+            return std::nullopt;
+        const R5SpriteMesh& stored = m_impl->sky_meshes.emplace_back(std::move(mesh));
+        R5GameplayDrawInput input;
+        input.material_index = material->handle().slot;
+        input.world = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        input.previous_world = input.world;
+        input.bounding_sphere[3] = -1.f;
+        input.index_count = static_cast<std::uint32_t>(stored.indices.size());
+        input.family = R5GameplayShaderFamily::Particle;
+        input.flags = r5_ordered_draw_flags(stream, R5DrawBlend::AlphaAdd) |
+            (static_cast<std::uint32_t>(kind) << R5GameplayDrawKindShift);
+        input.dynamic_canonical_vertices = stored.vertices;
+        input.dynamic_indices = stored.indices;
+        return input;
+    };
+    // R4 draws lightning right before the forward surfaces.
+    const auto behind = [&](const std::optional<R5GameplayDrawInput>& input) {
+        if (input)
+            m_impl->transparent_draws_scratch.push_back(
+                {{.distance_squared = std::numeric_limits<float>::max()}, *input});
+    };
+    if (effects.lightning)
+        behind(draw(std::move(*effects.lightning), R5OrderedStream::Transparent,
+            R5TransparentKind::Plain));
+    for (const R5SkySprite& sprite : effects.lightning_glows)
+        behind(draw(r5_sky_sprite_mesh(sprite), R5OrderedStream::Transparent,
+            R5TransparentKind::PlainSky));
+    // R4 draws tracers over the finished image, but still behind what hides them.
+    for (R5SpriteMesh& mesh : tracers)
+    {
+        if (const auto input = draw(std::move(mesh), R5OrderedStream::Transparent,
+                R5TransparentKind::Plain))
+        {
+            m_impl->transparent_draws_scratch.push_back(
+                {{.hud = true, .sorted = true, .distance_squared = -1.f}, *input});
+        }
+    }
+    for (const R5SkySprite& sprite : effects.flares)
+    {
+        if (const auto input = draw(r5_sky_sprite_mesh(sprite), R5OrderedStream::Flares,
+                R5TransparentKind::Plain))
+        {
+            m_impl->flare_inputs_scratch.push_back(*input);
+        }
+    }
+
+    auto& images = m_impl->frame_environment_images;
+    images.sun_disc = {};
+    if (effects.sun && effects.sun->texture.size())
+    {
+        images.sun_disc = m_impl->environment_texture(
+            *effects.sun->texture, m_impl->rain_name_scratch, false);
+    }
+    if (!m_impl->device.sampled_image_ready(images.sun_disc))
+        effects.sun.reset();
 }
 
 void R5RenderInterface::append_wallmark_inputs(
@@ -6955,6 +7063,7 @@ void R5RenderInterface::Render()
             distortion_draws.push_back({source.order, input});
         }
     }
+    append_sky_effects();
     for (auto* ordered : {&transparent_draws, &distortion_draws})
     {
         std::ranges::stable_sort(
@@ -6971,6 +7080,8 @@ void R5RenderInterface::Render()
         for (const Impl::OrderedDraw& draw : distortion_draws)
             gameplay_inputs.push_back(draw.input);
     }
+    gameplay_inputs.insert(gameplay_inputs.end(), m_impl->flare_inputs_scratch.begin(),
+        m_impl->flare_inputs_scratch.end());
     xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
     std::string gameplay_diagnostics;
     const bool gameplay_built = xray::render::r5::rebuild_r5_gameplay_scene_snapshot(
@@ -7060,6 +7171,52 @@ void R5RenderInterface::Render()
             ps_r2_ls_flags.test(R2FLAG_SOFT_PARTICLES) ? 1u : 0u;
         gameplay_scene.frame.renderer_settings0[2] =
             ps_r2_ls_flags.test(R2FLAG_SOFT_WATER) ? 1u : 0u;
+        gameplay_scene.frame.renderer_settings1[0] =
+            m_impl->device.sampled_image_ready(images.smaa_area) &&
+                m_impl->device.sampled_image_ready(images.smaa_search) ? ps_smaa_quality : 0u;
+        xray::render::r5::store_r4_corrections({
+            .exposure = ps_r2_img_exposure,
+            .gamma = ps_r2_img_gamma,
+            .saturation = ps_r2_img_saturation,
+            .color_grading = {ps_r2_img_cg.x, ps_r2_img_cg.y, ps_r2_img_cg.z},
+            .vignette = {ps_vignette_control.x, ps_vignette_control.y, ps_vignette_control.z},
+            .film_curve = ps_r2_tnmp_onoff == 1.f,
+            .film = {ps_r2_tnmp_a, ps_r2_tnmp_b, ps_r2_tnmp_c, ps_r2_tnmp_d, ps_r2_tnmp_e,
+                ps_r2_tnmp_f},
+            .film_white = ps_r2_tnmp_w,
+            .film_exposure = ps_r2_tnmp_exposure,
+            .film_gamma = ps_r2_tnmp_gamma,
+            .fast_bloom = ps_r2_ls_flags.test(R2FLAG_FASTBLOOM) != 0,
+            .bloom_threshold = ps_r2_ls_bloom_threshold,
+            .bloom_kernel = ps_r2_ls_bloom_kernel_g,
+            .bloom_scale = ps_r2_ls_bloom_kernel_scale},
+            static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) /
+                static_cast<float>(std::max<u32>(Device.dwHeight, 1u)),
+            gameplay_scene.frame);
+        xray::render::r5::R5ScreenEffects effects =
+            static_cast<const R5RenderTarget&>(*m_impl->device.render_target()).effects();
+        SampledImageInfo noise;
+        if (!m_impl->device.sampled_image_ready(images.noise) ||
+            !m_impl->device.sampled_image_info(images.noise, noise))
+        {
+            noise.width = noise.height = 1;
+            effects.noise = 0.f;
+        }
+        if ((effects.color_map_interpolate < 1.f &&
+                !m_impl->device.sampled_image_ready(images.color_maps[0])) ||
+            (effects.color_map_interpolate > 0.f &&
+                !m_impl->device.sampled_image_ready(images.color_maps[1])))
+        {
+            effects.color_map_influence = 0.f;
+        }
+        const std::array<std::uint32_t, 2> noise_tile =
+            xray::render::r5::r4_noise_tile(effects, noise.width, noise.height);
+        const auto noise_shift = m_impl->noise_shift.advance(effects, Device.fTimeDelta, noise_tile,
+            [](std::uint32_t count)
+            { return static_cast<std::uint32_t>(::Random.randI(static_cast<int>(count))); });
+        xray::render::r5::store_r4_screen_effects(effects,
+            {std::max<u32>(Device.dwWidth, 1u), std::max<u32>(Device.dwHeight, 1u)},
+            noise_tile, noise_shift, gameplay_scene.frame);
         std::copy_n(m_impl->frame_environment.ambient, 3,
             gameplay_scene.frame.forward_ambient_and_water.begin());
         gameplay_scene.frame.forward_ambient_and_water[3] =
@@ -7072,6 +7229,19 @@ void R5RenderInterface::Render()
         {
             gameplay_scene.frame.forward_hemi[3] = constants->hud_params.x;
             gameplay_scene.frame.forward_sun[3] = constants->hud_params.z;
+        }
+        gameplay_scene.frame.sun_disc_color = {};
+        if (const auto& sun = r5_sky_effects().sun)
+        {
+            const auto vector = [](const Fvector& value) {
+                return std::array{value.x, value.y, value.z};
+            };
+            gameplay_scene.frame.sun_disc = xray::render::r5::r5_screen_sprite(
+                gameplay_scene.frame.view_projection, vector(sun->center),
+                vector(sun->right), vector(sun->up));
+            gameplay_scene.frame.sun_disc_color = {color_get_R(sun->color) / 255.f,
+                color_get_G(sun->color) / 255.f, color_get_B(sun->color) / 255.f,
+                gameplay_scene.frame.sun_disc[2] != 0.f ? color_get_A(sun->color) / 255.f : 0.f};
         }
         const float width = static_cast<float>(Device.dwWidth);
         const float height = static_cast<float>(Device.dwHeight);

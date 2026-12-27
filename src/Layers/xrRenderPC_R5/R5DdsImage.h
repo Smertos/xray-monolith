@@ -38,6 +38,11 @@ struct DdsParseResult
     TextureImageDescription image_description() const noexcept;
 };
 
+// Turns uncompressed pixels of 8, 16, or 24 bits into 32-bit BGRA, as D3DX does.
+// Vulkan devices need not sample most of these layouts. Other files stay as
+// they are.
+void expand_dds_pixels(std::vector<std::byte>& file);
+
 DdsParseResult parse_dds(const void* bytes, std::size_t size) noexcept;
 const char* dds_failure_string(DdsFailure failure) noexcept;
 } // namespace xray::render::r5

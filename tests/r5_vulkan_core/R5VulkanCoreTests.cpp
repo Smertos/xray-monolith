@@ -824,6 +824,50 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
             DdsFailure::TrailingLayoutMismatch,
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }
+
+// The lookup tables of SMAA and the color maps of the screen effects use these.
+void OldDdsPixelsBecome32Bit()
+{
+    const auto file = [](std::uint32_t flags, std::array<std::uint32_t, 4> bits_and_masks,
+                          std::initializer_list<int> pixels) {
+        std::vector<std::byte> bytes(128);
+        const auto write = [&](std::size_t offset, std::uint32_t value)
+        { std::memcpy(bytes.data() + offset, &value, sizeof(value)); };
+        write(0, 0x20534444u); // "DDS "
+        write(4, 124u);
+        write(12, 1u);
+        write(16, 2u);
+        write(76, 32u);
+        write(80, flags);
+        for (std::size_t index = 0; index != bits_and_masks.size(); ++index)
+            write(88 + index * 4, bits_and_masks[index]);
+        for (const int pixel : pixels)
+            bytes.push_back(static_cast<std::byte>(pixel));
+        return bytes;
+    };
+    const auto expands_to = [](std::vector<std::byte> bytes, std::array<int, 8> expected) {
+        expand_dds_pixels(bytes);
+        const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size());
+        return parsed && parsed.info.format == TextureFormat::Bgra8Unorm &&
+            parsed.info.width == 2 && parsed.payload_size == expected.size() &&
+            std::ranges::equal(std::span(parsed.payload, parsed.payload_size), expected, {},
+                [](std::byte value) { return std::to_integer<int>(value); });
+    };
+    Require(expands_to(file(0x40u, {24, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6}),
+                {1, 2, 3, 255, 4, 5, 6, 255}),
+        "24-bit RGB was not expanded");
+    Require(expands_to(file(0x20000u, {8, 0xff, 0, 0}, {7, 8}), {7, 7, 7, 255, 8, 8, 8, 255}),
+        "8-bit gray was not expanded");
+    // Pure red, then half green with full blue.
+    Require(expands_to(file(0x40u, {16, 0xf800, 0x07e0, 0x001f}, {0x00, 0xf8, 0x1f, 0x04}),
+                {0, 0, 255, 255, 255, 130, 0, 255}),
+        "16-bit RGB was not expanded");
+    std::vector<std::byte> other =
+        file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8});
+    const std::vector<std::byte> before = other;
+    expand_dds_pixels(other);
+    Require(other == before, "a 32-bit file changed");
+}
 } // namespace
 
 int main()
@@ -844,5 +888,6 @@ int main()
     SuspendedSurfaceAndResultClassificationsAreExplicit();
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
     LegacyDdsMipTailCompletesDeclaredPartialChain();
+    OldDdsPixelsBecome32Bit();
     return EXIT_SUCCESS;
 }

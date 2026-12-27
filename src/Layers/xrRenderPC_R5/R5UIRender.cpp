@@ -1,5 +1,6 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5UIRender.h"
+#include "R5SkyEffects.h"
 
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
@@ -64,6 +65,7 @@ void R5UIRender::SetShader(IUIShader& shader)
     m_texture_width = 0;
     m_texture_height = 0;
     m_shader_bound = false;
+    m_tracer_texture = nullptr;
     if (!initialized)
         return;
 
@@ -71,6 +73,8 @@ void R5UIRender::SetShader(IUIShader& shader)
     m_texture_width = r5_shader->width();
     m_texture_height = r5_shader->height();
     m_shader_bound = true;
+    if (!xr_strcmp(r5_shader->shader_name(), "effects\\bullet_tracer"))
+        m_tracer_texture = r5_shader->texture_name();
 }
 
 void R5UIRender::SetAlphaRef(int aref)
@@ -122,6 +126,11 @@ void R5UIRender::PushPoint(float x, float y, float z, u32 color, float u, float 
 
     if (m_point_type == pttLIT)
     {
+        auto& vertex = m_world_vertices.emplace_back();
+        vertex.position = {x, y, z};
+        vertex.normal_hemi = color;
+        vertex.uv0 = {u, v};
+
         Fmatrix transform;
         transform.mul(Device.mFullTransform, m_world);
 
@@ -166,6 +175,7 @@ void R5UIRender::StartPrimitive(u32 max_vertices, ePrimitiveType primitive_type,
     m_primitive_type = primitive_type;
     m_point_type = point_type;
     m_vertices.clear();
+    m_world_vertices.clear();
     m_indices.clear();
     m_vertices.reserve(max_vertices);
 }
@@ -187,6 +197,19 @@ void R5UIRender::FlushPrimitive()
     build_indices();
     if (m_indices.empty())
     {
+        reset_primitive();
+        return;
+    }
+
+    if (m_point_type == pttLIT && m_primitive_type == ptTriList && m_tracer_texture.size())
+    {
+        for (auto& vertex : m_world_vertices)
+        {
+            Fvector position = {vertex.position[0], vertex.position[1], vertex.position[2]};
+            m_world.transform_tiny(position);
+            vertex.position = {position.x, position.y, position.z};
+        }
+        r5_add_tracers({std::move(m_world_vertices), std::move(m_indices), m_tracer_texture});
         reset_primitive();
         return;
     }
@@ -283,6 +306,7 @@ void R5UIRender::build_indices()
 void R5UIRender::reset_primitive() noexcept
 {
     m_vertices.clear();
+    m_world_vertices.clear();
     m_indices.clear();
     m_primitive_type = ptNone;
     m_point_type = pttNone;

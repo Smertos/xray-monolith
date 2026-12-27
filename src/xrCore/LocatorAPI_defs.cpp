@@ -70,6 +70,7 @@ FS_Path::~FS_Path()
 
 void FS_Path::_set(LPCSTR add)
 {
+	xrCriticalSectionGuard guard(FS.m_index_lock);
 	// m_Add
 	R_ASSERT(add);
 	xr_free(m_Add);
@@ -91,6 +92,7 @@ void FS_Path::_set(LPCSTR add)
 
 void FS_Path::_set_root(LPCSTR root)
 {
+	xrCriticalSectionGuard guard(FS.m_index_lock);
 	string_path temp;
 	xr_strcpy(temp, root);
 	if (m_Root[0] && m_Root[xr_strlen(m_Root) - 1] != '\\') xr_strcat(temp, "\\");

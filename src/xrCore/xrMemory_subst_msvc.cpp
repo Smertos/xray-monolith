@@ -21,35 +21,42 @@
 // xrMemory must hand out plain malloc blocks, without a header or pools.
 namespace
 {
-// Malloc rounds a request up to 16n + 8 bytes, and to at least 24. Asking for all
-// of them leaves no tail with stale data behind the zeroed bytes, because
-// mem_realloc only sees the size of the whole block.
-size_t whole_block(size_t size)
+// For the statistics screen. Several threads allocate: a lost count does not
+// matter, but a locked increment for every allocation would.
+void count_call(u32& calls)
 {
-	return std::max<size_t>(((size + 8 + 15) & ~size_t(15)) - 8, 24);
+	__atomic_store_n(&calls, __atomic_load_n(&calls, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
 }
 }
 
+// New memory is zeroed, as on Windows. Only the size of the whole block is known
+// later, so the unused bytes at its end are kept zeroed as well. A sanitizer
+// build has none, because its malloc_usable_size returns the requested size.
 void* xrMemory::mem_alloc(size_t size)
 {
-	stat_calls++;
-	return calloc(1, whole_block(size));
+	count_call(stat_calls);
+	return calloc(1, size);
 }
 
 void xrMemory::mem_free(void* P)
 {
-	stat_calls++;
+	count_call(stat_calls);
 	free(P);
 }
 
 void* xrMemory::mem_realloc(void* P, size_t size)
 {
-	stat_calls++;
-	const size_t old_size = P ? malloc_usable_size(P) : 0;
-	size = whole_block(size);
-	void* result = realloc(P, size);
-	if (result && size > old_size)
-		memset((u8*)result + old_size, 0, size - old_size);
+	count_call(stat_calls);
+	if (!P)
+		return calloc(1, size);
+	const size_t old_size = malloc_usable_size(P);
+	if (size < old_size)
+		memset((u8*)P + size, 0, old_size - size);
+	// A request for 0 bytes would free the block.
+	void* result = realloc(P, std::max<size_t>(size, 1));
+	const size_t new_size = result ? malloc_usable_size(result) : 0;
+	if (new_size > old_size)
+		memset((u8*)result + old_size, 0, new_size - old_size);
 	return result;
 }
 

@@ -33,6 +33,7 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <span>
 #include <string>
 #include <thread>
@@ -486,6 +487,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
+            {"builtin.draw_stream.flares", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -507,9 +509,15 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.waterNormal", "texture2d<environment>"},
             {"builtin.environment.waterDistortion", "texture2d<environment>"},
             {"builtin.environment.waterFoam", "texture2d<environment>"},
+            {"builtin.environment.sunDisc", "texture2d<environment>"},
             {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
             {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
             {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+            {"builtin.environment.smaaArea", "texture2d<environment>"},
+            {"builtin.environment.smaaSearch", "texture2d<environment>"},
+            {"builtin.environment.noise", "texture2d<environment>"},
+            {"builtin.environment.colorMap0", "texture2d<environment>"},
+            {"builtin.environment.colorMap1", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -1654,6 +1662,22 @@ std::byte Unorm(float value)
     return static_cast<std::byte>(std::lround(value * 255.f));
 }
 
+// The colors of a whole frame, from 0 to 1.
+struct Image
+{
+    static constexpr int Width = 320, Height = 180;
+    std::vector<std::array<float, 4>> pixels =
+        std::vector<std::array<float, 4>>(std::size_t{Width} * Height);
+    std::array<float, 4>& at(int x, int y)
+    {
+        return pixels[std::clamp(y, 0, Height - 1) * Width + std::clamp(x, 0, Width - 1)];
+    }
+    const std::array<float, 4>& at(int x, int y) const
+    {
+        return const_cast<Image*>(this)->at(x, y);
+    }
+};
+
 // Renders frames of the production graph and compares one pixel of the
 // swapchain with the 8-bit value that R4 writes.
 struct ColorDevice : Device
@@ -1785,8 +1809,7 @@ struct ColorDevice : Device
             R5GameplayShaderFamily::RigidOpaque);
     }
 
-    // Renders one frame and returns the color of a pixel.
-    std::array<int, 3> render_pixel(const Pixel& pixel)
+    ScreenshotImage render_image()
     {
         RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
         Require(core.request_screenshot(), "screenshot was not queued");
@@ -1807,6 +1830,27 @@ struct ColorDevice : Device
         ScreenshotImage image;
         Require(core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured,
             "the frame was not captured");
+        return image;
+    }
+
+    Image render_colors()
+    {
+        const ScreenshotImage image = render_image();
+        const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+        Image result;
+        for (std::size_t index = 0; index != result.pixels.size(); ++index)
+        {
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                result.pixels[index][channel] =
+                    image.pixels[index * 4 + (bgra ? 2 - channel : channel)] / 255.f;
+        }
+        return result;
+    }
+
+    // Renders one frame and returns the color of a pixel.
+    std::array<int, 3> render_pixel(const Pixel& pixel)
+    {
+        const ScreenshotImage image = render_image();
         const std::uint8_t* bytes =
             image.pixels.data() + (std::size_t{pixel.y} * image.extent.width + pixel.x) * 4;
         const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
@@ -2339,7 +2383,8 @@ void DistortionMovesTheImageLikeR4()
     constexpr std::array<std::array<std::uint8_t, 4>, 2> Shapes = {
         {{230, 77, 0, 210}, {128, 50, 0, 210}}};
     const std::vector<std::uint32_t> materials = device.create_color_materials(
-        {{230, 30, 30, 255}, {30, 30, 230, 255}, {30, 230, 30, 255}, Shapes[0], Shapes[1]});
+        {{230, 30, 30, 255}, {30, 30, 230, 255}, {30, 230, 30, 255}, Shapes[0], Shapes[1],
+            {127, 127, 200, 210}});
     // Red and blue walls, a green post in front of the blue one, and sky below.
     const std::array<Quad, 3> scene = {quad(-1, -1, 0, .5, 10, 0xff80ff80, 0),
         quad(0, -1, 1, .5, 10, 0xff80ff80, 0), quad(.25, -1, .5, .5, 3, 0xff80ff80, 0)};
@@ -2414,12 +2459,91 @@ void DistortionMovesTheImageLikeR4()
             check(60, y, false);
     }
 
+    // The blue channel mixes in the bloom, which is black here.
+    draws.push_back(quad(-1, -1, 1, 1, Distance, White,
+        r5_distortion_flags({}, R5TransparentKind::Particle)).draw(materials[5]));
+    const ScreenshotImage darker = device.capture(draws);
+    draws.pop_back();
+    const double fog = 1 - (Distance - DepthScale * Near / (DepthScale + 1)) / FogFar;
+    const double share = std::round(200 * 210 / 255.0 * 1.8 * .33 * fog * fog) / 255;
+    for (const std::uint32_t x : {60, 180, 220})
+    {
+        Color expected = PixelColor(dry, x, 60);
+        for (double& channel : expected)
+            channel *= 1 - share;
+        RequirePixel(darker, x, 60, expected, "blue distortion");
+    }
+
     const Quad behind = quad(-1, -1, 1, 1, 20, White,
         r5_distortion_flags({}, R5TransparentKind::Particle));
     draws.push_back(behind.draw(materials[3]));
     RequirePixel(device.capture(draws), 158, 60, PixelColor(dry, 158, 60),
         "a wall must hide the distortion behind it");
     Require(!device.core.fatal_failed(), "distortion was fatal");
+}
+
+// stub_default.ps and effects_sun.vs: lightning in the scene, its glow over the
+// sky, and lens flares over everything.
+void SkySpritesMatchR4()
+{
+    Device device;
+    bool sun = false;
+    device.frame_setup = [&sun](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.sun_disc = {0, 0, 2, 2};
+        frame.sun_disc_color = {1, 1, 1, sun ? 1.f : 0.f};
+        frame.environment_ambient = {.5f, .4f, .3f, 1};
+        // Neither may touch these sprites.
+        frame.fog_parameters = {0, 40, 0, 0};
+        frame.renderer_settings0[1] = 1;
+    };
+    constexpr std::array<std::array<std::uint8_t, 4>, 1> color = {{{200, 160, 120, 150}}};
+    device.images.sun_disc = device.create_color_textures(color).front();
+    const std::uint32_t material = device.create_material(device.images.sun_disc).slot;
+    const Quad wall_quad = quad(-1, -1, 0, 1, 10, 0xff80ff80, 0);
+    const R5GameplayDrawInput wall = opaque(wall_quad, material);
+    const auto flags = [](R5OrderedStream stream, R5TransparentKind kind) {
+        return r5_ordered_draw_flags(stream, R5DrawBlend::AlphaAdd) |
+            (static_cast<std::uint32_t>(kind) << R5GameplayDrawKindShift);
+    };
+    constexpr std::uint32_t Argb = 0xc0ff8040;
+    using enum R5OrderedStream;
+    // Three bands: lightning in front of the wall, a glow in front of it, and a
+    // flare behind it.
+    const std::array<Quad, 3> sprites = {
+        quad(-1, -1, 1, -.4, 9.95, Argb, flags(Transparent, R5TransparentKind::Plain)),
+        quad(-1, -.4, 1, .4, 5, Argb, flags(Transparent, R5TransparentKind::PlainSky)),
+        quad(-1, .4, 1, 1, 50, Argb, flags(Flares, R5TransparentKind::Plain))};
+    std::vector<R5GameplayDrawInput> draws = {wall};
+    for (int frame = 0; frame != 8; ++frame)
+        device.render(draws);
+    const ScreenshotImage dry = device.capture(draws);
+    sun = true;
+    const ScreenshotImage sunny = device.capture(draws);
+    sun = false;
+    RequirePixel(sunny, 80, 90, PixelColor(dry, 80, 90), "the sun shines through a fogged wall");
+    for (const Quad& sprite : sprites)
+        draws.push_back(sprite.draw(material));
+    // Sprites have no back.
+    static constexpr std::array<std::uint32_t, 6> reversed = {2, 1, 0, 3, 1, 2};
+    draws.back().dynamic_indices = reversed;
+    const ScreenshotImage image = device.capture(draws);
+    const Color added = {200 / 255.0 * 192 / 255 * 150 / 255, 160 / 255.0 * 128 / 255 * 192 / 255 *
+        150 / 255, 120 / 255.0 * 64 / 255 * 192 / 255 * 150 / 255};
+    for (const std::uint32_t x : {80U, 240U})
+    {
+        for (const std::uint32_t y : {20U, 90U, 160U})
+        {
+            Color expected = PixelColor(dry, x, y);
+            if (y != 90 || x == 240)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    expected[channel] += added[channel];
+            }
+            RequirePixel(image, x, y, expected, "sky sprite");
+        }
+    }
+    Require(!device.core.fatal_failed(), "sky sprites were fatal");
 }
 
 // The other sources of the baked hemisphere, and terrain color.
@@ -2852,6 +2976,904 @@ void GrassMatchesR4()
     device.expect("grass normal", pixel, r4::surface(scene, position));
 }
 
+// SMAA as its paper describes it, for r5/post/smaa.hlsl: whole pixels instead of
+// bilinear reads between them, and counted lines instead of a search table.
+namespace smaa
+{
+constexpr int Width = Image::Width, Height = Image::Height;
+
+struct Preset
+{
+    float threshold;
+    int steps;
+    int diagonal;
+};
+constexpr std::array<Preset, 5> Presets = {
+    {{}, {.15f, 4, 0}, {.1f, 8, 0}, {.1f, 16, 8}, {.05f, 32, 16}}};
+
+// Stands in for area_tex_dx11.dds. The values grow evenly within each pattern,
+// so that a wrong length or pattern gives a wrong pixel.
+std::array<float, 2> area(int x, int y)
+{
+    if (x >= 80)
+        return {static_cast<float>(x - 80 + y + 20), static_cast<float>((x - 80) / 2 + y + 40)};
+    const int i = x % 16, j = y % 16, first = x / 16, second = y / 16;
+    return {static_cast<float>(2 * i + 3 * j + 5 * first + 11 * second + 10),
+        static_cast<float>(3 * i + 2 * j + 7 * first + 6 * second + 5)};
+}
+
+// Red and green: an edge at the left and at the top of the pixel.
+Image find_edges(const Image& color, const Preset& preset)
+{
+    const auto delta = [&color](int x0, int y0, int x1, int y1) {
+        float result = 0.f;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result = std::max(result,
+                std::abs(color.at(x0, y0)[channel] - color.at(x1, y1)[channel]));
+        return result;
+    };
+    Image edges;
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            const float left = delta(x, y, x - 1, y), top = delta(x, y, x, y - 1);
+            const float strongest = std::max({left, top, delta(x, y, x + 1, y),
+                delta(x, y, x, y + 1), delta(x - 1, y, x - 2, y), delta(x, y - 1, x, y - 2)});
+            edges.at(x, y) = {
+                left >= preset.threshold && strongest <= 2.f * left ? 1.f : 0.f,
+                top >= preset.threshold && strongest <= 2.f * top ? 1.f : 0.f};
+        }
+    }
+    return edges;
+}
+
+// Weights of a straight line. along(u, v) is an edge of the line, across(u, v) one
+// that crosses it, and u runs along the line.
+template <class Edge>
+std::array<float, 2> line_weights(
+    int u, int v, const Preset& preset, const Edge& along, const Edge& across)
+{
+    const auto crossed = [&](int at) { return across(at, v) + across(at, v - 1) > 0.f; };
+    int before = 0, after = 0;
+    while (before != 2 * preset.steps - 1 && !crossed(u - before) && along(u - before - 1, v) > 0.f)
+        ++before;
+    while (after != 2 * preset.steps && !crossed(u + after + 1) && along(u + after + 1, v) > 0.f)
+        ++after;
+    const int start = u - before, stop = u + after + 1;
+    // 3 below, 1 above, 4 for both.
+    const auto pattern = [&](int at) {
+        return static_cast<int>(3.f * across(at, v) + across(at, v - 1)) * 16;
+    };
+    // The table holds square roots, and is read between two of its entries.
+    const float x = std::sqrt(static_cast<float>(before)), y = std::sqrt(static_cast<float>(after));
+    const auto origin = area(pattern(start), pattern(stop));
+    const auto right = area(pattern(start) + 1, pattern(stop));
+    const auto down = area(pattern(start), pattern(stop) + 1);
+    std::array<float, 2> weights;
+    for (std::size_t side = 0; side != 2; ++side)
+        weights[side] = origin[side] + (right[side] - origin[side]) * x +
+            (down[side] - origin[side]) * y;
+    if (preset.diagonal != 0)
+    {
+        // Keeps three quarters of a corner, at the nearer end of the line.
+        const float share = before == after ? .375f : .75f;
+        const float first = before <= after ? share : 0.f, second = after <= before ? share : 0.f;
+        weights[0] *= std::max(
+            1.f - first * across(start, v + 1) - second * across(stop, v + 1), 0.f);
+        weights[1] *= std::max(
+            1.f - first * across(start, v - 2) - second * across(stop, v - 2), 0.f);
+    }
+    return weights;
+}
+
+std::array<float, 2> diagonal_weights(const Image& edges, int x, int y, int limit)
+{
+    const auto left = [&edges](int px, int py) { return edges.at(px, py)[0]; };
+    const auto top = [&edges](int px, int py) { return edges.at(px, py)[1]; };
+    struct End
+    {
+        int distance = 0;
+        bool open = false;
+        bool top = false;
+    };
+    // shift: where the left edge of a step lies.
+    const auto search = [&](int dx, int dy, int shift) {
+        End end{-1, true, false};
+        while (end.distance < limit - 1 && end.open)
+        {
+            ++end.distance;
+            const int px = x + dx * (end.distance + 1), py = y + dy * (end.distance + 1);
+            end.top = top(px, py) > 0.f;
+            end.open = end.top && left(px + shift, py) > 0.f;
+        }
+        return end;
+    };
+    const auto lookup = [](const End& first, const End& second, float a, float b, float c,
+                            float d) {
+        const int start = first.open ? 0 : static_cast<int>(2.f * a + b);
+        const int stop = second.open ? 0 : static_cast<int>(2.f * c + d);
+        return area(80 + 20 * start + first.distance, 20 * stop + second.distance);
+    };
+    std::array<float, 2> weights = {};
+    End first, second = search(1, -1, 0);
+    if (left(x, y) > 0.f)
+    {
+        first = search(-1, 1, 0);
+        first.distance += first.top;
+    }
+    if (first.distance + second.distance > 2)
+    {
+        const int d = first.distance, e = second.distance;
+        weights = lookup(first, second, top(x - d - 1, y + d), left(x - d, y + d),
+            top(x + e + 1, y - e), left(x + e + 1, y - e - 1));
+    }
+    first = search(-1, -1, 1);
+    second = {};
+    if (left(x + 1, y) > 0.f)
+    {
+        second = search(1, 1, 1);
+        second.distance += second.top;
+    }
+    if (first.distance + second.distance > 2)
+    {
+        const int d = first.distance, e = second.distance;
+        const auto more = lookup(first, second, top(x - d - 1, y - d), left(x - d, y - d - 1),
+            top(x + e + 1, y + e), left(x + e + 1, y + e));
+        weights = {weights[0] + more[1], weights[1] + more[0]};
+    }
+    return weights;
+}
+
+Image find_weights(const Image& edges, const Preset& preset)
+{
+    Image result;
+    using Edge = std::function<float(int, int)>;
+    const Edge left = [&](int x, int y) { return edges.at(x, y)[0]; };
+    const Edge top = [&](int x, int y) { return edges.at(x, y)[1]; };
+    const Edge left_by_row = [&](int y, int x) { return edges.at(x, y)[0]; };
+    const Edge top_by_row = [&](int y, int x) { return edges.at(x, y)[1]; };
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            std::array<float, 2> horizontal = {}, vertical = {};
+            bool diagonal = false;
+            if (top(x, y) > 0.f)
+            {
+                if (preset.diagonal != 0)
+                    horizontal = diagonal_weights(edges, x, y, preset.diagonal);
+                diagonal = horizontal[0] + horizontal[1] > 0.f;
+                if (!diagonal)
+                    horizontal = line_weights(x, y, preset, top, left);
+            }
+            if (left(x, y) > 0.f && !diagonal)
+                vertical = line_weights(y, x, preset, left_by_row, top_by_row);
+            const std::array<float, 4> weights = {
+                horizontal[0], horizontal[1], vertical[0], vertical[1]};
+            for (std::size_t side = 0; side != 4; ++side)
+                result.at(x, y)[side] = std::min(std::round(weights[side]), 255.f) / 255.f;
+        }
+    }
+    return result;
+}
+
+Image blend(const Image& color, const Image& weights)
+{
+    Image result = color;
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            const float right = weights.at(x + 1, y)[3], bottom = weights.at(x, y + 1)[1];
+            const float left = weights.at(x, y)[2], top = weights.at(x, y)[0];
+            if (right + bottom + left + top == 0.f)
+                continue;
+            const bool horizontal = std::max(right, left) > std::max(bottom, top);
+            const float forward = horizontal ? right : bottom, back = horizontal ? left : top;
+            const int dx = horizontal, dy = !horizontal;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float own = color.at(x, y)[channel];
+                result.at(x, y)[channel] =
+                    (forward * std::lerp(own, color.at(x + dx, y + dy)[channel], forward) +
+                        back * std::lerp(own, color.at(x - dx, y - dy)[channel], back)) /
+                    (forward + back);
+            }
+        }
+    }
+    return result;
+}
+
+// SearchTex.py of SMAA. The result equals the search_tex.dds of the game.
+std::vector<std::byte> search_table()
+{
+    constexpr auto bit = [](int value, int index) { return (value >> index) & 1; };
+    // The 16 patterns of four edges, by their bilinear value in units of 1/32.
+    std::array<int, 33> patterns;
+    patterns.fill(-1);
+    for (int value = 0; value != 16; ++value)
+        patterns[bit(value, 0) + 3 * bit(value, 1) + 7 * bit(value, 2) + 21 * bit(value, 3)] =
+            value;
+    std::vector<std::byte> pixels(64 * 16 * 4);
+    for (int y = 0; y != 16; ++y)
+    {
+        for (int x = 0; x != 64; ++x)
+        {
+            const int left = patterns[x % 33], top = patterns[32 - y];
+            int length = 0;
+            if (left >= 0 && top >= 0 && bit(top, 3))
+            {
+                const bool passes = !bit(left, 1) && !bit(left, 3);
+                if (x < 33)
+                    length = 1 + (bit(top, 2) && passes);
+                else if (passes)
+                    length = 1 + (bit(top, 2) && !bit(left, 0) && !bit(left, 2));
+            }
+            for (int channel = 0; channel != 4; ++channel)
+                pixels[(y * 64 + x) * 4 + channel] = static_cast<std::byte>(127 * length);
+        }
+    }
+    return pixels;
+}
+} // namespace smaa
+
+void AntialiasingMatchesSmaa()
+{
+    ColorDevice device;
+    const auto upload = [&device](std::uint32_t width, std::uint32_t height,
+                            std::vector<std::byte> data) {
+        const TextureHandle texture = device.core.reserve_sampled_image({
+            .format = TextureFormat::Rgba8Unorm, .width = width, .height = height,
+            .mip_levels = 1, .array_layers = 1});
+        R5PreparedSampledImage image;
+        image.width = width;
+        image.height = height;
+        image.mip_levels = image.array_layers = 1;
+        image.subresources.push_back(
+            {.width = width, .height = height, .data_size = data.size()});
+        image.data = std::move(data);
+        Require(device.core.enqueue_sampled_image(texture, std::move(image)),
+            "texture upload was not queued");
+        return texture;
+    };
+    std::vector<std::byte> area(160 * 560 * 4);
+    for (int y = 0; y != 80; ++y)
+    {
+        for (int x = 0; x != 160; ++x)
+        {
+            const auto value = smaa::area(x, y);
+            for (std::size_t side = 0; side != 2; ++side)
+                area[(y * 160 + x) * 4 + side] = static_cast<std::byte>(value[side]);
+        }
+    }
+
+    // Even light, so that every shape has one color.
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    device.images.smaa_area = upload(160, 560, std::move(area));
+    device.images.smaa_search = upload(64, 16, smaa::search_table());
+    std::vector<TextureHandle> textures = {device.images.smaa_area, device.images.smaa_search};
+    using Corners = std::array<std::array<float, 2>, 3>;
+    const auto shape = [&](const r4::Color& color, float depth, const Corners& corners) {
+        textures.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(textures.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.2f, .2f, .3f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    // Nearly level and nearly upright lines, longer than the shortest search.
+    shape({.9f, .5f, .2f}, .8f, {{{-.95f, -.9f}, {-.1f, -.83f}, {-.9f, -.2f}}});
+    shape({.3f, .8f, .4f}, .7f, {{{.05f, -.9f}, {.09f, .3f}, {.45f, -.88f}}});
+    // Diagonals in both directions, in square pixels.
+    shape({.9f, .9f, .8f}, .6f, {{{.5f, -.9f}, {.95f, -.1f}, {.5f, -.1f}}});
+    shape({.1f, .6f, .9f}, .5f, {{{-.9f, .8f}, {-.4f, -.09f}, {-.4f, .8f}}});
+    // Corners, and thin shapes that give short lines.
+    shape({.8f, .1f, .1f}, .4f, {{{-.2f, .1f}, {.3f, .1f}, {-.2f, .9f}}});
+    shape({.95f, .95f, .1f}, .3f, {{{.3f, .3f}, {.95f, .52f}, {.3f, .33f}}});
+    shape({.6f, .2f, .7f}, .2f, {{{.5f, .6f}, {.9f, .62f}, {.7f, .95f}}});
+    // A rim of about one pixel in a similar shade, on black: its inner edge is
+    // weak beside the outer one, and SMAA leaves it out.
+    shape({.02f, .02f, .02f}, .196f, {{{.52f, -.075f}, {.98f, .025f}, {.585f, .33f}}});
+    shape({.7f, .7f, .7f}, .195f, {{{.55f, -.04f}, {.93f, .03f}, {.6f, .27f}}});
+    shape({1.f, 1.f, 1.f}, .194f, {{{.5575f, -.024f}, {.905f, .036f}, {.605f, .24f}}});
+    // Slivers in rising shades, for contrast near the thresholds.
+    for (int index = 0; index != 24; ++index)
+    {
+        const float step = static_cast<float>(index);
+        const float left = -.96f + .036f * step, shade = .06f + .035f * step;
+        shape({shade, shade, shade}, .19f - .005f * step,
+            {{{left, .82f}, {left + .05f, .83f}, {left + .012f, .99f}}});
+    }
+
+    const auto capture = [&](std::uint32_t quality) {
+        device.frame.renderer_settings1[0] = quality;
+        return device.render_colors();
+    };
+    const auto ready = [&] {
+        return std::ranges::all_of(textures,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        capture(0);
+    Require(ready(), "the textures did not arrive");
+
+    const Image plain = capture(0);
+    for (std::uint32_t quality = 1; quality != 5; ++quality)
+    {
+        const smaa::Preset& preset = smaa::Presets[quality];
+        const Image expected = smaa::blend(
+            plain, smaa::find_weights(smaa::find_edges(plain, preset), preset));
+        const Image actual = capture(quality);
+        int smoothed = 0, wrong = 0;
+        std::string first;
+        for (int y = 0; y != Image::Height; ++y)
+        {
+            for (int x = 0; x != Image::Width; ++x)
+            {
+                float change = 0.f, error = 0.f;
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    change = std::max(change,
+                        std::abs(expected.at(x, y)[channel] - plain.at(x, y)[channel]));
+                    error = std::max(error,
+                        std::abs(expected.at(x, y)[channel] - actual.at(x, y)[channel]));
+                }
+                smoothed += change > 8 / 255.f;
+                // A blend weight can round either way, and filtering is exact to
+                // 1/256 of a pixel. That is up to three steps on these shapes.
+                if (error > 3.1f / 255.f && ++wrong == 1)
+                    first = " at " + std::to_string(x) + "," + std::to_string(y) + " by " +
+                        std::to_string(error * 255.f);
+            }
+        }
+        const std::string name = "SMAA quality " + std::to_string(quality) + ": " +
+            std::to_string(smoothed) + " smoothed pixels, " + std::to_string(wrong) + " wrong";
+        Log.write(name);
+        Require(smoothed > 200 && wrong == 0, name + first);
+    }
+    Require(!device.core.fatal_failed(), "antialiasing was fatal");
+}
+
+// R4 combine_2_naa.ps, img_corrections.h, and tonemapping.h.
+Image r4_combine_2(const Image& scene, const R5PictureSettings& settings, const Image* glow = nullptr)
+{
+    const auto film = [&settings](float color) {
+        const auto& [a, b, c, d, e, f] = settings.film;
+        return (color * (a * color + c * b) + d * e) / (color * (a * color + b) + d * f) - e / f;
+    };
+    constexpr r4::Color luminance = {.2125f, .7154f, .0721f};
+    Image result;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+        {
+            const auto& source = scene.at(x, y);
+            r4::Color color = {source[0], source[1], source[2]};
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                float& value = color[channel];
+                if (glow)
+                    value = 1.f - (1.f - value) * (1.f - glow->at(x, y)[channel]);
+                if (settings.film_curve)
+                    value = std::pow(film(value * settings.film_exposure) /
+                        film(settings.film_white), 1.f / settings.film_gamma);
+                value *= settings.exposure;
+            }
+            const float bright = r4::dot(color, luminance);
+            if (settings.color_grading != std::array<float, 3>{})
+            {
+                const float share = r4::saturate(bright * .15f);
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    const float tint = std::lerp(
+                        settings.color_grading[channel] * r4::saturate(bright * 2.f), 1.f,
+                        r4::saturate(bright - .5f) * 2.f);
+                    color[channel] = r4::saturate(std::lerp(color[channel], tint, share));
+                }
+            }
+            const float gray = r4::dot(color, luminance);
+            const float across = (static_cast<float>(x) + .5f) / Image::Width - .5f;
+            const float down = (static_cast<float>(y) + .5f) / Image::Height - .5f;
+            const float reach = std::min(2.f * std::hypot(across, down) /
+                (std::numbers::sqrt2_v<float> * (1.f - settings.vignette[2])), 1.f);
+            const float shade =
+                std::lerp(1.f - settings.vignette[1], 1.f - settings.vignette[0], reach);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float value = std::lerp(gray, color[channel], settings.saturation);
+                result.at(x, y)[channel] = std::round(r4::saturate(
+                    std::pow(std::max(value, 0.f), 1.f / settings.gamma) * shade) * 255.f) / 255.f;
+            }
+        }
+    }
+    return result;
+}
+
+// The largest difference of two pictures, in steps of 8 bits.
+float difference(const Image& left, const Image& right)
+{
+    float result = 0.f;
+    for (std::size_t index = 0; index != left.pixels.size(); ++index)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result = std::max(result, std::abs(left.pixels[index][channel] -
+                right.pixels[index][channel]) * 255.f);
+    }
+    return result;
+}
+
+// R4 phase_pp with postprocess.ps and postprocess_cm.ps, on a finished picture.
+struct ScreenEffectTextures
+{
+    // Rows of square textures.
+    std::vector<std::array<float, 4>> noise;
+    // Columns.
+    std::array<std::vector<std::array<float, 4>>, 2> color_maps;
+};
+
+r4::Color between(const std::array<float, 4>& first, const std::array<float, 4>& second, float share)
+{
+    r4::Color color;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        color[channel] = std::lerp(first[channel], second[channel], share);
+    return color;
+}
+
+Image r4_postprocess(const Image& scene, const R5ScreenEffects& effects,
+    const ScreenEffectTextures& textures, int noise_shift)
+{
+    // c.x + 0.5 cancels the half pixel that phase_pp adds to its coordinates.
+    const auto read = [&scene](float x, float y) {
+        const float left = std::floor(x), top = std::floor(y);
+        const int px = static_cast<int>(left), py = static_cast<int>(top);
+        r4::Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            color[channel] = std::lerp(
+                std::lerp(scene.at(px, py)[channel], scene.at(px + 1, py)[channel], x - left),
+                std::lerp(scene.at(px, py + 1)[channel], scene.at(px + 1, py + 1)[channel],
+                    x - left), y - top);
+        return color;
+    };
+    const float color_share = std::floor((1.f - effects.gray) * 255.f) / 255.f;
+    const float clean_share = std::floor((1.f - effects.noise) * 255.f) / 255.f;
+    const int rows = static_cast<int>(textures.noise.size());
+    const int tile = static_cast<int>(std::ceil(static_cast<float>(rows) * effects.noise_scale));
+    Image result;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+        {
+            const float shift_x = .5f * effects.duality[0], shift_y = .5f * effects.duality[1];
+            const float first_x = static_cast<float>(x) * (1.f - shift_x) + .5f * effects.blur;
+            const float first_y = static_cast<float>(y) * (1.f - shift_y) + .5f * effects.blur;
+            const r4::Color first = read(first_x, first_y),
+                second = read(first_x + shift_x * Image::Width, first_y + shift_y * Image::Height);
+            r4::Color image;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                image[channel] = (first[channel] + second[channel]) * .5f;
+            if (effects.color_map_influence > 0.f)
+            {
+                const float brightness = (image[0] + image[1] + image[2]) * .3333f;
+                const auto mapped = [&](std::size_t index) {
+                    const auto& map = textures.color_maps[index];
+                    const float at = std::clamp(brightness * static_cast<float>(map.size()) - .5f,
+                        0.f, static_cast<float>(map.size() - 1));
+                    const auto low = static_cast<std::size_t>(at);
+                    return between(map[low], map[std::min(low + 1, map.size() - 1)],
+                        at - static_cast<float>(low));
+                };
+                const r4::Color low = mapped(0), high = mapped(1);
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    image[channel] = std::lerp(image[channel],
+                        std::lerp(low[channel], high[channel], effects.color_map_interpolate),
+                        effects.color_map_influence);
+            }
+            const float gray = r4::dot(image, effects.color_gray);
+            // The noise starts in the middle of a pixel of its own.
+            const float noise_row = (static_cast<float>(noise_shift) + .5f +
+                static_cast<float>(y) / Image::Height *
+                    static_cast<float>((Image::Height / tile + 1) * tile)) /
+                static_cast<float>(tile) * static_cast<float>(rows) - .5f;
+            const int row = static_cast<int>(std::floor(noise_row));
+            const r4::Color grain = between(textures.noise[(row % rows + rows) % rows],
+                textures.noise[((row + 1) % rows + rows) % rows],
+                noise_row - static_cast<float>(row));
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float clean = std::lerp(gray, image[channel], color_share);
+                const float noised = clean * grain[channel] * 2.f;
+                result.at(x, y)[channel] = std::clamp((std::lerp(noised, clean, clean_share) *
+                    effects.color_base[channel] + effects.color_add[channel]) * 2.f, 0.f, 1.f);
+            }
+        }
+    }
+    return result;
+}
+
+void ScreenEffectsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    ScreenEffectTextures textures;
+    textures.noise = {{.2f, .4f, .6f, 1}, {.8f, .6f, .2f, 1}, {.4f, .8f, .4f, 1},
+        {.6f, .2f, .8f, 1}};
+    textures.color_maps = {{{{0, .2f, .4f, 1}, {.8f, .4f, 0, 1}, {1, 1, .2f, 1}, {1, 1, 1, 1}},
+        {{.2f, 0, 0, 1}, {.4f, .8f, .2f, 1}}}};
+    device.images.noise = device.create_texture(textures.noise);
+    // create_texture makes rows, and a color map is read along its columns.
+    for (std::size_t index = 0; index != 2; ++index)
+    {
+        const auto& map = textures.color_maps[index];
+        const auto size = static_cast<std::uint32_t>(map.size());
+        R5PreparedSampledImage image;
+        image.width = image.height = size;
+        image.mip_levels = image.array_layers = 1;
+        for (std::uint32_t texel = 0; texel != size * size; ++texel)
+        {
+            for (const float channel : map[texel % size])
+                image.data.push_back(Unorm(channel));
+        }
+        image.subresources.push_back(
+            {.width = size, .height = size, .data_size = image.data.size()});
+        device.images.color_maps[index] = device.core.reserve_sampled_image(
+            {.format = TextureFormat::Rgba8Unorm, .width = size, .height = size,
+                .mip_levels = 1, .array_layers = 1});
+        Require(device.core.enqueue_sampled_image(
+                    device.images.color_maps[index], std::move(image)),
+            "texture upload was not queued");
+    }
+    std::vector<TextureHandle> pending = {device.images.noise, device.images.color_maps[0],
+        device.images.color_maps[1]};
+    const auto shape = [&](const r4::Color& color, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        pending.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(pending.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.4f, .5f, .7f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    shape({.9f, .3f, .1f}, .8f, {{{-.8f, -.7f}, {.6f, -.4f}, {-.3f, .8f}}});
+    shape({.1f, .7f, .2f}, .7f, {{{.1f, -.9f}, {.9f, .3f}, {.3f, .9f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(pending,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    const auto check = [&](const std::string& name, const R5ScreenEffects& effects,
+                           float smallest_change) {
+        constexpr std::uint32_t shift = 3;
+        const auto tile = r4_noise_tile(effects, 4, 4);
+        store_r4_screen_effects(
+            effects, {Image::Width, Image::Height}, tile, {shift, shift}, device.frame);
+        const Image actual = device.render_colors();
+        const Image expected = r4_postprocess(plain, effects, textures, shift);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + ": changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        Require(change >= smallest_change && error <= 2.1f, text);
+    };
+    // Even here R4 darkens the picture, by up to one step of 255.
+    check("no effect", {}, .3f);
+    check("tint", {.color_base = {.7f, .4f, .3f}, .color_add = {.1f, 0.f, -.05f}}, 20.f);
+    check("gray", {.gray = .7f, .color_gray = {.5f, .3f, .2f}}, 20.f);
+    check("noise", {.noise = .8f, .noise_scale = 5.f}, 20.f);
+    check("double vision", {.duality = {.06f, .03f}}, 20.f);
+    check("blur", {.blur = 1.f}, 20.f);
+    check("color map", {.color_map_influence = .6f, .color_map_interpolate = .3f}, 20.f);
+    check("all effects", {.blur = .6f, .gray = .3f, .duality = {.02f, .05f}, .noise = .4f,
+        .noise_scale = 3.f, .color_base = {.5f, .6f, .4f}, .color_add = {0.f, .05f, .02f},
+        .color_map_influence = .5f, .color_map_interpolate = .8f}, 20.f);
+    Require(!device.core.fatal_failed(), "screen effects were fatal");
+}
+
+void PictureSettingsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    std::vector<TextureHandle> pending;
+    const auto shape = [&](const r4::Color& color, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        pending.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(pending.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.4f, .5f, .7f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    shape({.9f, .3f, .1f}, .8f, {{{-.8f, -.7f}, {.6f, -.4f}, {-.3f, .8f}}});
+    shape({.05f, .1f, .02f}, .7f, {{{.1f, -.9f}, {.9f, .3f}, {.3f, .9f}}});
+    shape({1.f, .95f, .9f}, .6f, {{{-.9f, .5f}, {-.5f, .5f}, {-.7f, .95f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(pending,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    constexpr float aspect = static_cast<float>(Image::Width) / Image::Height;
+    const auto check = [&](const std::string& name, const R5PictureSettings& settings,
+                           float smallest_change) {
+        store_r4_corrections(settings, aspect, device.frame);
+        const Image actual = device.render_colors();
+        const Image expected = r4_combine_2(plain, settings);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + ": changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        Require(change >= smallest_change && error <= 1.6f, text);
+    };
+    // The bloom of these settings rounds to nothing.
+    const auto with = [](auto change) {
+        R5PictureSettings settings;
+        settings.bloom_threshold = 0.f;
+        settings.bloom_kernel = 1.f;
+        settings.bloom_scale = .05f;
+        change(settings);
+        return settings;
+    };
+    check("stock settings", with([](R5PictureSettings&) {}), 0.f);
+    Require(device.frame.renderer_settings1[1] == 1,
+        "the bloom of stock Anomaly is visible only where the image is distorted");
+    // The sliders for brightness, gamma, and contrast.
+    check("r__exposure", with([](R5PictureSettings& s) { s.exposure = 1.6f; }), 20.f);
+    check("r__gamma", with([](R5PictureSettings& s) { s.gamma = 1.8f; }), 20.f);
+    check("r__saturation low", with([](R5PictureSettings& s) { s.saturation = .3f; }), 20.f);
+    check("r__saturation high", with([](R5PictureSettings& s) { s.saturation = 1.7f; }), 20.f);
+    check("r__color_grading", with([](R5PictureSettings& s) {
+        s.exposure = 3.f;
+        s.color_grading = {.9f, .1f, .4f};
+    }), 20.f);
+    check("vignette", with([](R5PictureSettings& s) { s.vignette = {.9f, .2f, .4f}; }), 20.f);
+    check("Uncharted2 curve", with([](R5PictureSettings& s) {
+        s.film_curve = true;
+        s.film_gamma = .8f;
+    }), 20.f);
+    const R5PictureSettings all = with([](R5PictureSettings& s) {
+        s.exposure = 1.3f;
+        s.gamma = 1.2f;
+        s.saturation = 1.4f;
+        s.color_grading = {.3f, .2f, .6f};
+        s.vignette = {.5f, .1f, .2f};
+        s.film_curve = true;
+        s.film_gamma = .9f;
+    });
+    check("all settings", all, 20.f);
+
+    // The effects of the game work on the corrected picture.
+    const R5ScreenEffects effects = {.gray = .4f, .duality = {.05f, .02f}};
+    store_r4_screen_effects(effects, {Image::Width, Image::Height}, {1, 1}, {}, device.frame);
+    const float error = difference(device.render_colors(),
+        r4_postprocess(r4_combine_2(plain, all), effects, {.noise = {{}}}, 0));
+    Require(error <= 2.1f, "effects on corrected colors are off by " + std::to_string(error));
+    Require(!device.core.fatal_failed(), "picture settings were fatal");
+}
+
+void BloomMatchesR4()
+{
+    ColorDevice device;
+    // Strong even light: the bright surface is far above white, the other dark.
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    scene.ambient = {2.5f, 2.f, 1.5f};
+    device.set_environment(scene);
+    r4::Scene lamp = scene, wall = scene;
+    lamp.albedo = {1.f, .9f, .8f};
+    wall.albedo = {.02f, .03f, .04f};
+    lamp.hemi = wall.hemi = 1.f;
+    lamp.depth = .8f;
+    wall.depth = .9f;
+    const std::array textures = {
+        device.create_solid(wall.albedo), device.create_solid(lamp.albedo),
+        device.create_solid({1.f, 127.f / 255.f, .8f}, false, .6f)};
+    device.add_draw(device.create_material(textures[0]), wall.depth,
+        ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
+    device.add_draw(device.create_material(textures[1]), lamp.depth,
+        ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{-.3f, -.5f}, {.4f, -.2f}, {-.1f, .6f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(textures,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    // rt_Generic_1: the light before the tone curve, over 9, in 8 bits.
+    const auto bright_color = [](const r4::Scene& surface) {
+        r4::Color color = r4::radiance(surface, {0.f, 0.f, surface.depth});
+        for (float& channel : color)
+            channel = std::round(r4::saturate(channel / 9.f) * 255.f) / 255.f;
+        return color;
+    };
+    const r4::Color lamp_color = bright_color(lamp), wall_color = bright_color(wall);
+    const auto bright = [&](int x, int y) {
+        // Everything but the lamp is almost black.
+        return plain.at(x, y)[0] > .5f ? lamp_color : wall_color;
+    };
+
+    // The alpha of the last one is 0, so only distorted areas show it.
+    for (const std::string name : {"narrow", "wide", "hidden"})
+    {
+        const bool wide = name == "wide", hidden = name == "hidden";
+        R5PictureSettings settings;
+        settings.bloom_threshold = wide ? .4f : hidden ? 3.f : 0.f;
+        settings.bloom_kernel = wide ? 6.f : 2.f;
+        settings.bloom_scale = wide ? 1.4f : .9f;
+        constexpr int size = 256;
+        using Texels = std::vector<std::array<float, 4>>;
+        const auto rounded = [](float value) {
+            return std::round(r4::saturate(value) * 255.f) / 255.f;
+        };
+        // bloom_build.ps with the coordinates of phase_bloom.
+        Texels texels(size * size);
+        for (int y = 0; y != size; ++y)
+        {
+            for (int x = 0; x != size; ++x)
+            {
+                r4::Color sum = {};
+                for (int tap = 0; tap != 4; ++tap)
+                {
+                    const float px = (static_cast<float>(x) + .5f * (tap % 2)) / size *
+                        Image::Width;
+                    const float py = (static_cast<float>(y) + .5f * (tap / 2)) / size *
+                        Image::Height;
+                    const int left = static_cast<int>(px), top = static_cast<int>(py);
+                    for (int corner = 0; corner != 4; ++corner)
+                    {
+                        const float share =
+                            (corner % 2 ? px - left : 1.f - (px - left)) *
+                            (corner / 2 ? py - top : 1.f - (py - top));
+                        const r4::Color color = bright(left + corner % 2, top + corner / 2);
+                        for (std::size_t channel = 0; channel != 3; ++channel)
+                            sum[channel] += .5f * share * color[channel];
+                    }
+                }
+                texels[y * size + x] = {rounded(sum[0]), rounded(sum[1]), rounded(sum[2]),
+                    rounded(sum[0] + sum[1] + sum[2] - settings.bloom_threshold)};
+            }
+        }
+        for (const bool vertical : {false, true})
+        {
+            // CalcGauss_wave.
+            const double kernel = settings.bloom_kernel *
+                (vertical ? static_cast<double>(Image::Height) / Image::Width : 1.);
+            std::array<double, 8> weights = {};
+            for (const double radius : {kernel, kernel / 3.})
+            {
+                double total = 0.;
+                for (int tap = -7; tap != 8; ++tap)
+                    total += std::exp(-tap * tap / (2. * radius * radius));
+                for (int tap = 0; tap != 8; ++tap)
+                    weights[tap] += settings.bloom_scale *
+                        std::exp(-tap * tap / (2. * radius * radius)) / total;
+            }
+            Texels filtered(texels.size());
+            for (int y = 0; y != size; ++y)
+            {
+                for (int x = 0; x != size; ++x)
+                {
+                    const auto at = [&](int back) -> const std::array<float, 4>& {
+                        return vertical ? texels[std::max(y - back, 0) * size + x] :
+                            texels[y * size + std::max(x - back, 0)];
+                    };
+                    for (std::size_t channel = 0; channel != 4; ++channel)
+                    {
+                        double sum = weights[0] * at(0)[channel];
+                        for (int tap = 1; tap != 8; ++tap)
+                            sum += weights[tap] * .5 *
+                                (at(2 * tap - 1)[channel] + at(2 * tap)[channel]);
+                        filtered[y * size + x][channel] = rounded(static_cast<float>(sum));
+                    }
+                }
+            }
+            texels = std::move(filtered);
+        }
+        const auto bloom_at = [&](float x, float y) {
+            const float px = x / Image::Width * size - .5f;
+            const float py = y / Image::Height * size - .5f;
+            const int left = static_cast<int>(std::floor(px)),
+                top = static_cast<int>(std::floor(py));
+            std::array<float, 4> color = {};
+            for (int corner = 0; corner != 4; ++corner)
+            {
+                const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
+                    (corner / 2 ? py - top : 1.f - (py - top));
+                const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
+                    std::clamp(left + corner % 2, 0, size - 1)];
+                for (std::size_t channel = 0; channel != 4; ++channel)
+                    color[channel] += share * texel[channel];
+            }
+            return color;
+        };
+        // The distortion mask, in 8 bits as well: how far it moves the image
+        // to the right, and how much of the bloom it mixes in.
+        constexpr float Opacity = .6f * .99f;
+        const float shift = (rounded(std::lerp(127.f / 255.f, 1.f, Opacity)) - 127.f / 255.f) *
+            .05f * Image::Width;
+        const float mixed = rounded(.8f * Opacity);
+        const auto picture = [&](bool distorts) {
+            Image source = plain, glow, blurred;
+            for (int y = 0; y != Image::Height; ++y)
+            {
+                for (int x = 0; x != Image::Width; ++x)
+                {
+                    float position = static_cast<float>(x) + .5f;
+                    if (distorts)
+                    {
+                        // The view depth is the same everywhere with this
+                        // camera, so nothing blocks the distortion.
+                        position += shift;
+                        source.at(x, y) = plain.at(
+                            std::min(static_cast<int>(position), Image::Width - 1), y);
+                    }
+                    const auto color = bloom_at(position, static_cast<float>(y) + .5f);
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                    {
+                        glow.at(x, y)[channel] = color[channel] * color[3];
+                        blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    }
+                }
+            }
+            Image result = r4_combine_2(source, settings, &glow);
+            for (std::size_t index = 0; distorts && index != result.pixels.size(); ++index)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    result.pixels[index][channel] = r4::saturate(std::lerp(
+                        result.pixels[index][channel], blurred.pixels[index][channel], mixed));
+            }
+            return result;
+        };
+
+        store_r4_corrections(
+            settings, static_cast<float>(Image::Width) / Image::Height, device.frame);
+        // The brightness of a frame reaches the picture of the same frame.
+        const Image actual = device.render_colors();
+        const Image expected = picture(false);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + " bloom: changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        // Color and alpha each round three times and are then multiplied, so one
+        // step more or less at the start becomes up to three.
+        Require((hidden ? change == 0.f : change >= 20.f) && error <= 3.1f, text);
+
+        device.add_draw(device.create_material(textures[2]), .3f, 0xffffffff,
+            R5GameplayShaderFamily::RigidOpaque,
+            r5_distortion_flags({}, R5TransparentKind::Particle));
+        Image distorted = device.render_colors();
+        device.draws.pop_back();
+        Image expected_distorted = picture(true);
+        // R5 repeats the last column where R4 reads black.
+        for (int y = 0; y != Image::Height; ++y)
+        {
+            for (int x = Image::Width - 6; x != Image::Width; ++x)
+                distorted.at(x, y) = expected_distorted.at(x, y) = {};
+        }
+        const float distorted_error = difference(expected_distorted, distorted);
+        Log.write("largest error with distortion " + std::to_string(distorted_error));
+        // The same three steps as above, which count nine times in the mask.
+        Require(distorted_error <= 3.1f * std::lerp(1.f, 9.f, mixed),
+            name + " bloom in the distortion mask is off by " + std::to_string(distorted_error));
+    }
+
+    // R4 reads an unbound texture for r2_ls_bloom_fast.
+    R5PictureSettings fast;
+    fast.fast_bloom = true;
+    store_r4_corrections(fast, 16.f / 9.f, device.frame);
+    Require(difference(device.render_colors(), plain) == 0.f, "fast bloom is black in R4");
+    Require(!device.core.fatal_failed(), "bloom was fatal");
+}
+
 // R4 blends each particle into an 8-bit target, so a bright stack stops at white
 // before the next sprite covers it.
 void ParticlesClampOverTheToneMappedScene()
@@ -2926,6 +3948,28 @@ void SkyAndCloudsMatchR4()
         return result;
     };
     device.expect("clouds", high, clouds());
+
+    // effects_sun.ps, between the sky and the clouds. The sprite covers 32 x 40
+    // pixels around the point, which lies in the second row of the texture.
+    const std::vector<std::array<float, 4>> sun_rows = {
+        {.1f, .1f, .9f, .9f}, {.8f, .4f, .2f, .5f}, {.1f, .9f, .1f, .9f}, {.9f, .1f, .1f, .9f}};
+    device.images.sun_disc = device.create_texture(sun_rows);
+    const r4::Color center = Pixel{160, 139}.position(1.f);
+    device.frame.sun_disc = {center[0], center[1], 16.f / 160.f, 20.f / 90.f};
+    device.frame.sun_disc_color = {.9f, .8f, .7f, .6f};
+    r4::Color with_sun = sky_at(high);
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        with_sun[channel] = r4::saturate(with_sun[channel] + sun_rows[1][channel] *
+            device.frame.sun_disc_color[channel] * sun_rows[1][3] * .6f);
+        with_sun[channel] = std::lerp(with_sun[channel],
+            device.frame.clouds_color[channel] * cloud[channel] * 2.f, alpha);
+    }
+    device.expect("sun behind clouds", high, with_sun);
+    const std::array<float, 4> clouds_color = std::exchange(device.frame.clouds_color, {});
+    device.expect("beside the sun", low, sky_at(low));
+    device.frame.clouds_color = clouds_color;
+    device.frame.sun_disc_color = {};
 
     // MiddleGray.x / (luminance * 0 + 1), so this is the exposure itself.
     exposure = .5f;
@@ -3386,6 +4430,11 @@ int main()
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
+    Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
+    Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
+    Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
+    Run("BloomMatchesR4", BloomMatchesR4);
+    Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);

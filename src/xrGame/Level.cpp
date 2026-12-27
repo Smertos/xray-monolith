@@ -81,6 +81,7 @@ u32 lvInterpSteps = 0;
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
 static HANDLE prefetch_thread_signal;
+static HANDLE prefetch_thread_finished;
 
 static void unpausePrefetchThreadSignal()
 {
@@ -98,12 +99,14 @@ static void closePrefetchThreadSignal()
 {
 	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal Close");
 	CloseHandle(prefetch_thread_signal);
+	CloseHandle(prefetch_thread_finished);
 }
 
 static void createPrefetchThreadSignal()
 {
 	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal CreateEvent");
 	prefetch_thread_signal = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+	prefetch_thread_finished = CreateEvent(nullptr, TRUE, FALSE, nullptr);
 }
 
 struct spawn_and_prefetch_events
@@ -112,7 +115,7 @@ struct spawn_and_prefetch_events
     spawn_events_data_map* spawn_events_data = nullptr;
     prefetch_event_queue* prefetch_events = nullptr;
     models_set* prefetched_models = nullptr;
-    bool* closeSignal = nullptr;
+    xr_atomic_bool* closeSignal = nullptr;
     xrSRWLock* prefetch_lock = nullptr;
 };
 
@@ -385,12 +388,18 @@ CLevel::~CLevel()
     xr_delete(game_events);
 
 #ifdef SPAWN_ANTIFREEZE
+    {
+        xrSRWLockGuard g(prefetch_lock);
+        closeSignal = true; // signal ProcessPrefetchEvents thread to exit
+        unpausePrefetchThreadSignal();
+    }
+    // The thread uses the queues and the lock of this level until it has finished.
+    WaitForSingleObject(prefetch_thread_finished, INFINITE);
+    closePrefetchThreadSignal();
     xr_delete(spawn_events);
     xr_delete(spawn_events_data);
     xr_delete(prefetch_events);
     xr_delete(prefetched_models);
-    closeSignal = true; // signal ProcessPrefetchEvents thread to exit
-    unpausePrefetchThreadSignal();
 #endif
 
     xr_delete(m_pBulletManager);
@@ -627,28 +636,19 @@ void CLevel::ProcessPrefetchEvents(void* args)
     {
         WaitForSingleObject(prefetch_thread_signal, INFINITE); // wait for prefetch queue event to be signaled
 
-        if (*closeSignal == true)
+        PROF_EVENT("ProcessPrefetchEvents")
+            prefetch_event_queue saved_prefetch_events;
         {
-            if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
-            closePrefetchThreadSignal();
-            delete events;
-            return;
-        }
-
-        {
-            xrSRWLockGuard g(prefetch_lock, true);
+            xrSRWLockGuard g(prefetch_lock);
+            // Checked under the lock, so that pausing cannot discard the signal to exit
+            if (*closeSignal)
+                break;
             if (prefetch_events->empty())
             {
                 if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] called, but prefetch_events queue is empty");
                 pausePrefetchThreadSignal();
                 continue;
             }
-        }
-
-        PROF_EVENT("ProcessPrefetchEvents")
-            prefetch_event_queue saved_prefetch_events;
-        {
-            xrSRWLockGuard g(prefetch_lock);
             if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] started, queue size %d", prefetch_events->size());
             saved_prefetch_events.swap(*prefetch_events); // move the events to temp queue, so we can continue processing prefetch_events in the main thread
             pausePrefetchThreadSignal();
@@ -658,6 +658,9 @@ void CLevel::ProcessPrefetchEvents(void* args)
         {
             for (const auto& model : E.models)
             {
+                if (*closeSignal)
+                    break;
+
                 bool not_prefetched = false;
 
                 {
@@ -689,6 +692,10 @@ void CLevel::ProcessPrefetchEvents(void* args)
             if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
         }
     }
+
+    if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
+    delete events;
+    SetEvent(prefetch_thread_finished);
 }
 
 // demonized: If called manually, be aware of ProcessPrefetchEvents thread, which may modify spawn_events queue at the same time, maybe fix later
@@ -1353,11 +1360,18 @@ void CLevel::OnRender()
 		}
 	}
 
+#ifdef STATIC_RENDERER_R5
+	// R5 needs the tracers before it draws the scene that hides them.
+	if (game)
+		BulletManager().Render();
+#endif
 	inherited::OnRender();
 	if (!game)
 		return;
 	Game().OnRender();
+#ifndef STATIC_RENDERER_R5
 	BulletManager().Render();
+#endif
 
 	if (Device.m_SecondViewport.IsSVPFrame())
 		Render->RenderToTarget(Render->rtSVP);
