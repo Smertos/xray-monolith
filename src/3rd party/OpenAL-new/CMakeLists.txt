@@ -3,6 +3,12 @@ xray_collect_vcxproj_sources(OpenAL32_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
+if(XRAY_BUILD_PORTABLE_WINDOWS)
+    # The Windows backends need the Windows SDK. SDL uses the same system API.
+    list(FILTER OpenAL32_sources EXCLUDE REGEX "/backends/(dsound|wasapi|winmm)\\.cpp$")
+    list(APPEND OpenAL32_sources "${CMAKE_CURRENT_SOURCE_DIR}/alc/backends/sdl3.cpp")
+endif()
+
 add_library(OpenAL32 STATIC ${OpenAL32_sources})
 
 xray_apply_target_defaults(OpenAL32)
@@ -30,10 +36,14 @@ target_include_directories(OpenAL32
         "${CMAKE_CURRENT_SOURCE_DIR}/common"
 )
 
-target_link_libraries(OpenAL32
-    PUBLIC
-        winmm
-        dsound
-        avrt
-        mmdevapi
-)
+if(XRAY_BUILD_PORTABLE_WINDOWS)
+    target_link_libraries(OpenAL32 PRIVATE ${XRAY_SDL3_TARGET})
+else()
+    target_link_libraries(OpenAL32
+        PUBLIC
+            winmm
+            dsound
+            avrt
+            mmdevapi
+    )
+endif()

@@ -522,7 +522,7 @@ LPCSTR CXml::CheckUniqueAttrib (XML_NODE* start_node, LPCSTR tag_name, LPCSTR at
 }
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 //BOOL APIENTRY DllMain( HANDLE hModule,
 BOOL DllMainIgnore3(HANDLE hModule,
                     u32 ul_reason_for_call,

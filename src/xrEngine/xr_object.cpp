@@ -15,7 +15,7 @@
 #include "mp_logging.h"
 #include "xr_collide_form.h"
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <intrin.h>
@@ -44,7 +44,7 @@ void CObject::MakeMeCrow()
 	u32 const device_frame_id = Device.dwFrame;
 	u32 const object_frame_id = dwFrame_AsCrow;
 	u32 previous_frame_id = object_frame_id;
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	previous_frame_id = static_cast<u32>(_InterlockedCompareExchange(
 		reinterpret_cast<long*>(&dwFrame_AsCrow), device_frame_id, object_frame_id));
 #else

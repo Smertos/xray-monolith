@@ -7,7 +7,7 @@
 #include <array>
 #include <atomic>
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmreg.h>

@@ -15,7 +15,7 @@ target_compile_definitions(luabind
         _HAS_ITERATOR_DEBUGGING=0
 )
 
-if(NOT WIN32)
+if(XRAY_PORTABLE)
     target_compile_definitions(luabind PRIVATE __cdecl=)
 endif()
 

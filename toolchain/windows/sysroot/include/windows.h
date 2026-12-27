@@ -117,7 +117,7 @@ typedef enum { GetFileExInfoStandard } GET_FILEEX_INFO_LEVELS;
 #include <winerror.h>
 XW_BEGIN
 DWORD GetLastError(void); void SetLastError(DWORD);
-HMODULE LoadLibraryA(LPCSTR); HMODULE LoadLibraryExA(LPCSTR, HANDLE, DWORD); FARPROC GetProcAddress(HMODULE, LPCSTR); BOOL FreeLibrary(HMODULE); HMODULE GetModuleHandleA(LPCSTR); HMODULE GetModuleHandleW(LPCWSTR); BOOL GetModuleHandleExA(DWORD, LPCSTR, HMODULE*); DWORD GetModuleFileNameA(HMODULE, LPSTR, DWORD);
+DWORD GetModuleFileNameW(HMODULE, LPWSTR, DWORD); HMODULE LoadLibraryA(LPCSTR); HMODULE LoadLibraryW(LPCWSTR); BOOL SetThreadPriority(HANDLE, int); void DebugBreak(void); HANDLE CreateFileA(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE); HMODULE LoadLibraryExA(LPCSTR, HANDLE, DWORD); FARPROC GetProcAddress(HMODULE, LPCSTR); BOOL FreeLibrary(HMODULE); HMODULE GetModuleHandleA(LPCSTR); HMODULE GetModuleHandleW(LPCWSTR); BOOL GetModuleHandleExA(DWORD, LPCSTR, HMODULE*); DWORD GetModuleFileNameA(HMODULE, LPSTR, DWORD);
 HANDLE GetCurrentProcess(void); DWORD GetCurrentProcessId(void); DWORD GetCurrentThreadId(void); HANDLE GetCurrentThread(void); DWORD GetThreadId(HANDLE); BOOL CloseHandle(HANDLE); DWORD WaitForSingleObject(HANDLE, DWORD); DWORD WaitForSingleObjectEx(HANDLE, DWORD, BOOL); BOOL SwitchToThread(void); void Sleep(DWORD);
 XW_NORETURN void ExitProcess(UINT); BOOL TerminateProcess(HANDLE, UINT); BOOL GetProcessAffinityMask(HANDLE, DWORD_PTR*, DWORD_PTR*); DWORD_PTR SetThreadAffinityMask(HANDLE, DWORD_PTR);
 void AcquireSRWLockExclusive(PSRWLOCK); void AcquireSRWLockShared(PSRWLOCK); BOOLEAN TryAcquireSRWLockExclusive(PSRWLOCK); void ReleaseSRWLockExclusive(PSRWLOCK); void ReleaseSRWLockShared(PSRWLOCK);
@@ -140,4 +140,7 @@ PEXCEPTION_ROUTINE RtlVirtualUnwind(DWORD, DWORD64, DWORD64, PRUNTIME_FUNCTION, 
 BOOL FlsFree(DWORD); BOOL SetThreadStackGuarantee(ULONG*); HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T, DWORD (*)(LPVOID), LPVOID, DWORD, LPDWORD); BOOL GetComputerNameA(LPSTR, LPDWORD);
 XW_END
 #define CopyFile CopyFileW
+#define CreateFile CreateFileA
+#define THREAD_PRIORITY_TIME_CRITICAL 15
+#define FILE_FLAG_DELETE_ON_CLOSE 0x04000000
 #endif

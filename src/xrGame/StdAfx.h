@@ -11,7 +11,7 @@
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include "../xrEngine/stdafx.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "DPlay/dplay8.h"
 #endif
 #pragma warning(pop)

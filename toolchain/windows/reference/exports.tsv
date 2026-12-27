@@ -124,6 +124,7 @@ ucrtbase.dll	_toupper_l	10.0.10240	API list
 ucrtbase.dll	_towlower_l	10.0.10240	API list
 ucrtbase.dll	_towupper_l	10.0.10240	API list
 ucrtbase.dll	_tzset	10.0.10240	API list
+ucrtbase.dll	_umask	10.0.10240	API list
 ucrtbase.dll	_unlink	10.0.10240	API list
 ucrtbase.dll	_unlock_file	10.0.10240	API list
 ucrtbase.dll	_wcscoll_l	10.0.10240	API list
@@ -132,6 +133,8 @@ ucrtbase.dll	_wcsicmp	10.0.10240	API list
 ucrtbase.dll	_wcsnicmp	10.0.10240	API list
 ucrtbase.dll	_wcsxfrm_l	10.0.10240	API list
 ucrtbase.dll	_wfopen	10.0.10240	API list
+ucrtbase.dll	_wgetcwd	10.0.10240	API list
+ucrtbase.dll	_wgetenv	10.0.17134	API list
 ucrtbase.dll	_wopen	10.0.10240	API list
 ucrtbase.dll	_write	10.0.10240	API list
 ucrtbase.dll	abort	10.0.10240	API list
@@ -440,11 +443,13 @@ kernel32.dll	AreFileApisANSI	Windows XP	windows/win32/api/fileapi/nf-fileapi-are
 kernel32.dll	CloseHandle	10.0.10240	API list
 kernel32.dll	CopyFileW	10.0.16299	API list
 kernel32.dll	CreateDirectoryW	10.0.10240	API list
+kernel32.dll	CreateFileA	Windows XP	windows/win32/api/fileapi/nf-fileapi-createfilea
 kernel32.dll	CreateFileMappingW	Windows XP	windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw
 kernel32.dll	CreateFileW	Windows XP	windows/win32/api/fileapi/nf-fileapi-createfilew
 kernel32.dll	CreateHardLinkW	Windows XP	windows/win32/api/winbase/nf-winbase-createhardlinkw
 kernel32.dll	CreateSymbolicLinkW	Windows Vista	windows/win32/api/winbase/nf-winbase-createsymboliclinkw
 kernel32.dll	CreateThread	10.0.10240	API list
+kernel32.dll	DebugBreak	10.0.17134	API list
 kernel32.dll	DeleteCriticalSection	10.0.10240	API list
 kernel32.dll	DeleteFileW	10.0.10240	API list
 kernel32.dll	DeviceIoControl	10.0.17763	API list
@@ -497,9 +502,11 @@ kernel32.dll	GetTickCount64	10.0.10240	API list
 kernel32.dll	InitOnceExecuteOnce	10.0.10240	API list
 kernel32.dll	InitializeCriticalSection	10.0.10240	API list
 kernel32.dll	IsDebuggerPresent	10.0.10240	API list
+kernel32.dll	K32GetProcessMemoryInfo	10.0.14393	API list
 kernel32.dll	LeaveCriticalSection	10.0.10240	API list
 kernel32.dll	LoadLibraryA	Windows XP	windows/win32/api/libloaderapi/nf-libloaderapi-loadlibrarya
 kernel32.dll	LoadLibraryExA	Windows XP	windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexa
+kernel32.dll	LoadLibraryW	Windows XP	windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryw
 kernel32.dll	LocalFree	10.0.14393	API list
 kernel32.dll	MapViewOfFile	Windows XP	windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile
 kernel32.dll	MoveFileExW	10.0.10240	API list
@@ -525,6 +532,7 @@ kernel32.dll	SetFilePointerEx	10.0.10240	API list
 kernel32.dll	SetFileTime	10.0.10240	API list
 kernel32.dll	SetLastError	10.0.10240	API list
 kernel32.dll	SetThreadAffinityMask	10.0.16299	API list
+kernel32.dll	SetThreadPriority	10.0.10240	API list
 kernel32.dll	SetThreadStackGuarantee	Windows Vista	windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadstackguarantee
 kernel32.dll	SetUnhandledExceptionFilter	10.0.10586	API list
 kernel32.dll	Sleep	10.0.10240	API list

@@ -3,7 +3,7 @@ xray_collect_vcxproj_sources(xrSound_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-if(NOT WIN32)
+if(XRAY_PORTABLE)
     list(REMOVE_ITEM xrSound_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/guids.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/NotificationClient.cpp"

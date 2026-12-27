@@ -3,7 +3,7 @@
 
 #include "LocatorAPI_defs.h"
 #pragma warning(disable:4995)
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #include <direct.h>
 #endif

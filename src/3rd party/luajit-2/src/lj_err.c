@@ -186,7 +186,7 @@ static void *err_unwind(lua_State *L, void *stopcf, int errcode)
 
 /* -- External frame unwinding -------------------------------------------- */
 
-#if defined(__GNUC__) && !LJ_NO_UNWIND && !LJ_TARGET_WINDOWS
+#if defined(__GNUC__) && !LJ_NO_UNWIND
 
 /*
 ** We have to use our own definitions instead of the mandatory (!) unwind.h,
@@ -197,7 +197,11 @@ typedef struct _Unwind_Exception
 {
   uint64_t exclass;
   void (*excleanup)(int, struct _Unwind_Exception *);
+#if LJ_TARGET_WINDOWS
+  uintptr_t p[6];  /* The unwinder keeps SEH state here. */
+#else
   uintptr_t p1, p2;
+#endif
 } __attribute__((__aligned__)) _Unwind_Exception;
 
 typedef struct _Unwind_Context _Unwind_Context;
@@ -227,6 +231,10 @@ extern int _Unwind_RaiseException(_Unwind_Exception *);
 #define LJ_UEXCLASS_CHECK(cl)	(((cl) ^ LJ_UEXCLASS) <= 0xff)
 #define LJ_UEXCLASS_ERRCODE(cl)	((int)((cl) & 0xff))
 
+#if LJ_TARGET_WINDOWS
+static __thread void *win_cf;  /* Frame that lj_err_unwind_win64 handles. */
+#endif
+
 /* DWARF2 personality handler referenced from interpreter .eh_frame. */
 LJ_FUNCA int lj_err_unwind_dwarf(int version, int actions,
   uint64_t uexclass, _Unwind_Exception *uex, _Unwind_Context *ctx)
@@ -236,7 +244,11 @@ LJ_FUNCA int lj_err_unwind_dwarf(int version, int actions,
   if (version != 1)
     return _URC_FATAL_PHASE1_ERROR;
   UNUSED(uexclass);
+#if LJ_TARGET_WINDOWS
+  cf = win_cf;
+#else
   cf = (void *)_Unwind_GetCFA(ctx);
+#endif
   L = cframe_L(cf);
   if ((actions & _UA_SEARCH_PHASE)) {
 #if LJ_UNWIND_EXT
@@ -287,6 +299,24 @@ LJ_FUNCA int lj_err_unwind_dwarf(int version, int actions,
   }
   return _URC_CONTINUE_UNWIND;
 }
+
+#if LJ_TARGET_WINDOWS
+/* xray-monolith: without the Microsoft C++ runtime, Lua errors are exceptions
+** of the C++ ABI, as on Linux. C++ destructors between the error and the
+** protected call then run. libunwind calls the handler above for each frame.
+*/
+typedef int (*PersonalityFn)(int, int, uint64_t, _Unwind_Exception *,
+			     _Unwind_Context *);
+extern int _GCC_specific_handler(void *rec, void *cf, void *ctx, void *disp,
+				 PersonalityFn fn);
+
+/* Referenced from the interpreter's .xdata. */
+LJ_FUNCA int lj_err_unwind_win64(void *rec, void *cf, void *ctx, void *disp)
+{
+  win_cf = cf;
+  return _GCC_specific_handler(rec, cf, ctx, disp, lj_err_unwind_dwarf);
+}
+#endif
 
 #if LJ_UNWIND_EXT
 #if LJ_TARGET_OSX || defined(__OpenBSD__)

@@ -8,6 +8,7 @@
 
 #pragma once
 #include "luabind_api.h"
+#include <cstdlib>
 #include <vector>
 #include <list>
 #include <map>

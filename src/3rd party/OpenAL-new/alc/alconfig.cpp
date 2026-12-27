@@ -25,7 +25,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <windows.h>
 #include <shlobj.h>
 #endif
@@ -329,10 +329,16 @@ const char *GetConfigValue(const char *devName, const char *blockName, const cha
 #ifdef _WIN32
 void ReadALConfig()
 {
+#ifdef XRAY_PORTABLE_WINDOWS
+    if(const auto folder = al::getenv(L"APPDATA"))
+    {
+        std::string filepath{wstr_to_utf8(folder->c_str())};
+#else
     WCHAR buffer[MAX_PATH];
     if(SHGetSpecialFolderPathW(nullptr, buffer, CSIDL_APPDATA, FALSE) != FALSE)
     {
         std::string filepath{wstr_to_utf8(buffer)};
+#endif
         filepath += "\\alsoft.ini";
 
         TRACE("Loading config %s...\n", filepath.c_str());

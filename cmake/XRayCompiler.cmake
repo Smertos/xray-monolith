@@ -33,6 +33,12 @@ function(xray_configure_code_generation)
         # default, and then use values from before the float was written.
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>)
     endif()
+
+    if(XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # The engine marks unused parameters as /**name/**/, which Clang reports
+        # as a nested comment in each file that includes the header.
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-Wno-comment>)
+    endif()
 endfunction()
 
 function(xray_target_compiler_defaults target)
@@ -45,7 +51,7 @@ function(xray_target_compiler_defaults target)
             /Zc:__cplusplus
         )
     elseif(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
-        if(XRAY_BUILD_NATIVE_LINUX)
+        if(XRAY_PORTABLE)
             # Keep explicit xr_new/xalloc allocations on xrMemory, but do not
             # override global new/delete in native objects. Template code can
             # allocate in the executable and deallocate inside shared
@@ -53,6 +59,11 @@ function(xray_target_compiler_defaults target)
             # xrMemory uses that allocator too, so both kinds still pair up.
             target_compile_definitions(${target} INTERFACE _MT XRAY_STATIC_BUILD NO_XRNEW)
             target_include_directories(${target} INTERFACE "${XRAY_SOURCE_DIR}/3rd party")
+        endif()
+        if(XRAY_BUILD_PORTABLE_WINDOWS)
+            # _WIN32 is defined as on every Windows compiler. This selects the
+            # portable code where _WIN32 alone would select windows.h.
+            target_compile_definitions(${target} INTERFACE XRAY_PORTABLE_WINDOWS)
         endif()
     endif()
 

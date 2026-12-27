@@ -176,19 +176,10 @@ namespace luabind
 		template<typename Fn, typename Class, typename... Policies>
 		struct mem_fn_matcher
 		{
-			using result_type = int;
-
-			int operator()(lua_State* L) const
+			static int apply(lua_State* L)
 			{
-				return match(fn, L, static_cast<Class*>(nullptr), policy_cons<Policies...>());
+				return match(static_cast<Fn>(nullptr), L, static_cast<Class*>(nullptr), policy_cons<Policies...>());
 			}
-
-			mem_fn_matcher(Fn fn_)
-				: fn(fn_)
-			{
-			}
-
-			Fn fn;
 		};
 
 		struct pure_virtual_tag
@@ -1134,7 +1125,7 @@ namespace luabind
 			// normal def() call
 			detail::overload_rep o(fn, policies);
 
-			o.set_match_fun(detail::mem_fn_matcher<F, T, Policies...>(fn));
+			o.set_match_fun(&detail::mem_fn_matcher<F, T, Policies...>::apply);
 			o.set_fun(detail::mem_fn_callback<F, T, Policies...>(fn));
 
 #ifndef LUABIND_NO_ERROR_CHECKING
@@ -1153,7 +1144,7 @@ namespace luabind
 			// normal def() call
 			detail::overload_rep o(fn, policies);
 
-			o.set_match_fun(detail::mem_fn_matcher<F, T, Policies...>(fn));
+			o.set_match_fun(&detail::mem_fn_matcher<F, T, Policies...>::apply);
 			o.set_fun(detail::mem_fn_callback<F, T, Policies...>(fn));
 
 			o.set_fun_static(
