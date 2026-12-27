@@ -21,7 +21,10 @@ void InitLog();
 void CloseLog();
 void XRCORE_API FlushLog();
 
-extern XRCORE_API xr_vector<xr_string> LogFile;
+// Any thread can write to the log, so its lines are only handed out as copies.
+u32 XRCORE_API LogLineCount();
+bool XRCORE_API LogLine(u32 index, xr_string& line); // false if there is no such line
+void XRCORE_API ClearLog();
 extern XRCORE_API BOOL LogExecCB;
 
 xr_string FormatString(LPCSTR fmt, ...);

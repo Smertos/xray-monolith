@@ -396,7 +396,8 @@ void CConsole::OnRender()
 	}
 
 	// ---------------------
-	u32 log_line = LogFile.size() - 1;
+	u32 log_line = LogLineCount() - 1;
+	xr_string line;
 	ypos -= LDIST;
 	for (int i = log_line - scroll_delta; i >= 0; --i)
 	{
@@ -405,12 +406,11 @@ void CConsole::OnRender()
 		{
 			break;
 		}
-		LPCSTR ls = LogFile[i].c_str();
-
-		if (!ls)
+		if (!LogLine(i, line))
 		{
 			continue;
 		}
+		LPCSTR ls = line.c_str();
 		Console_mark cm = (Console_mark)ls[0];
 		pFont->SetColor(get_mark_color(cm));
 		//u8 b = (is_mark( cm ))? 2 : 0;

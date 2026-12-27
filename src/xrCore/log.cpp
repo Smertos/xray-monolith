@@ -24,7 +24,7 @@ static xrCriticalSection flushCS(MUTEX_PROFILE_ID(flush_log));
 static xrCriticalSection logCS;
 static xrCriticalSection flushCS;
 #endif // PROFILE_CRITICAL_SECTIONS
-xr_vector<xr_string> LogFile;
+static xr_vector<xr_string> LogFile;
 static LogCallback LogCB = 0;
 
 void FlushLog()
@@ -300,6 +300,27 @@ void CreateLog(BOOL nl)
 void CloseLog(void)
 {
 	FlushLog();
+	ClearLog();
+}
+
+u32 LogLineCount()
+{
+	xrCriticalSectionGuard guard(logCS);
+	return LogFile.size();
+}
+
+bool LogLine(u32 index, xr_string& line)
+{
+	xrCriticalSectionGuard guard(logCS);
+	if (index >= LogFile.size())
+		return false;
+	line = LogFile[index];
+	return true;
+}
+
+void ClearLog()
+{
+	xrCriticalSectionGuard guard(logCS);
 	LogFile.clear();
 }
 

@@ -1245,7 +1245,7 @@ public:
 
 	virtual void Execute(LPCSTR)
 	{
-		LogFile.clear_not_free();
+		ClearLog();
 		FlushLog();
 		Msg("* Log file has been cleaned successfully!");
 	}
