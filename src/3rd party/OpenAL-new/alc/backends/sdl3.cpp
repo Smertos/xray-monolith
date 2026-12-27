@@ -5,6 +5,7 @@
 #include "sdl3.h"
 
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "almalloc.h"
@@ -15,6 +16,7 @@
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 
@@ -39,20 +41,41 @@ void ForEachDevice(F function)
 }
 
 struct Sdl3Backend final : public BackendBase {
-    Sdl3Backend(DeviceBase *device) noexcept : BackendBase{device} { }
-    ~Sdl3Backend() override { SDL_DestroyAudioStream(mStream); }
+    Sdl3Backend(DeviceBase *device) noexcept : BackendBase{device}
+    { SDL_AddEventWatch(&Sdl3Backend::eventWatchC, this); }
+    ~Sdl3Backend() override
+    {
+        SDL_RemoveEventWatch(&Sdl3Backend::eventWatchC, this);
+        close();
+    }
 
     void audioCallback(SDL_AudioStream *stream, int additional) noexcept;
     static void SDLCALL audioCallbackC(void *ptr, SDL_AudioStream *stream, int additional, int) noexcept
     { static_cast<Sdl3Backend*>(ptr)->audioCallback(stream, additional); }
+
+    static bool SDLCALL eventWatchC(void *ptr, SDL_Event *event) noexcept
+    {
+        if(event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED)
+            static_cast<Sdl3Backend*>(ptr)->deviceRemoved(event->adevice.which);
+        return true;
+    }
+    void deviceRemoved(SDL_AudioDeviceID removed) noexcept;
+
+    bool connect(SDL_AudioDeviceID devid) noexcept;
+    void close() noexcept;
 
     void open(const char *name) override;
     bool reset() override;
     void start() override;
     void stop() override;
 
+    /* The device to open, and the logical device that SDL opened for it. */
     SDL_AudioDeviceID mDeviceID{SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK};
+    std::mutex mLogicalMutex;
+    SDL_AudioDeviceID mLogicalID{0};
+    bool mRunning{false};
     SDL_AudioStream *mStream{nullptr};
+    SDL_AudioSpec mSpec{};
     al::vector<al::byte> mBuffer;
     uint mFrameSize{0};
 
@@ -70,6 +93,47 @@ void Sdl3Backend::audioCallback(SDL_AudioStream *stream, int additional) noexcep
         SDL_PutAudioStreamData(stream, mBuffer.data(), static_cast<int>(todo * mFrameSize));
         frames -= todo;
     }
+}
+
+/* Opens a paused device and lets it play the stream. */
+bool Sdl3Backend::connect(SDL_AudioDeviceID devid) noexcept
+{
+    mLogicalID = SDL_OpenAudioDevice(devid, &mSpec);
+    if(!mLogicalID)
+        return false;
+    SDL_PauseAudioDevice(mLogicalID);
+    if(SDL_BindAudioStream(mLogicalID, mStream))
+        return true;
+    SDL_CloseAudioDevice(mLogicalID);
+    mLogicalID = 0;
+    return false;
+}
+
+void Sdl3Backend::close() noexcept
+{
+    std::lock_guard<std::mutex> _{mLogicalMutex};
+    if(mLogicalID)
+        SDL_CloseAudioDevice(mLogicalID);
+    mLogicalID = 0;
+    SDL_DestroyAudioStream(mStream);
+    mStream = nullptr;
+}
+
+/* SDL moves a stream of the default device by itself, and sends no event. For a
+ * device that was opened by its name, continue on the default device.
+ */
+void Sdl3Backend::deviceRemoved(SDL_AudioDeviceID removed) noexcept
+{
+    std::lock_guard<std::mutex> _{mLogicalMutex};
+    if(!mLogicalID || removed != mLogicalID)
+        return;
+
+    WARN("Playback device \"%s\" was removed\n", mDevice->DeviceName.c_str());
+    SDL_CloseAudioDevice(mLogicalID);
+    if(!connect(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK))
+        mDevice->handleDisconnect("Device removed, no default device: %s", SDL_GetError());
+    else if(mRunning)
+        SDL_ResumeAudioDevice(mLogicalID);
 }
 
 void Sdl3Backend::open(const char *name)
@@ -100,8 +164,7 @@ void Sdl3Backend::open(const char *name)
 
 bool Sdl3Backend::reset()
 {
-    SDL_DestroyAudioStream(mStream);
-    mStream = nullptr;
+    close();
 
     /* The device can have changed since open(), if it is the default one. */
     SDL_AudioSpec spec{};
@@ -150,21 +213,28 @@ bool Sdl3Backend::reset()
     mFrameSize = mDevice->frameSizeFromFmt();
     mBuffer.resize(size_t{mDevice->UpdateSize} * mFrameSize);
 
-    mStream = SDL_OpenAudioDeviceStream(mDeviceID, &spec, &Sdl3Backend::audioCallbackC, this);
-    if(!mStream)
+    std::lock_guard<std::mutex> _{mLogicalMutex};
+    mSpec = spec;
+    mStream = SDL_CreateAudioStream(&spec, &spec);
+    if(!mStream || !SDL_SetAudioStreamGetCallback(mStream, &Sdl3Backend::audioCallbackC, this)
+        || !connect(mDeviceID))
         throw al::backend_exception{al::backend_error::DeviceError, "%s", SDL_GetError()};
     return true;
 }
 
 void Sdl3Backend::start()
 {
-    if(!SDL_ResumeAudioStreamDevice(mStream))
+    std::lock_guard<std::mutex> _{mLogicalMutex};
+    if(!SDL_ResumeAudioDevice(mLogicalID))
         throw al::backend_exception{al::backend_error::DeviceError, "%s", SDL_GetError()};
+    mRunning = true;
 }
 
 void Sdl3Backend::stop()
 {
-    SDL_PauseAudioStreamDevice(mStream);
+    std::lock_guard<std::mutex> _{mLogicalMutex};
+    mRunning = false;
+    SDL_PauseAudioDevice(mLogicalID);
     /* Wait for a callback that already runs. */
     SDL_LockAudioStream(mStream);
     SDL_UnlockAudioStream(mStream);
