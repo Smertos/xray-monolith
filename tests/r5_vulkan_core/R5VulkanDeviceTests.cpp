@@ -2066,6 +2066,8 @@ void TransparentSurfacesMatchR4()
         Fog = {.6, .5, .7}, Baked = {40 / 255.0, 50 / 255.0, 60 / 255.0};
     constexpr Vector SunDirection = {.36, -.48, .8};
     constexpr double FogNear = 4, FogFar = 24;
+    // L_material.xy, from CROS_impl.
+    constexpr float ObjectSky = .6f, ObjectSun = .3f;
     std::array<float, 2> sight = {};
     device.frame_setup = [&](R5GpuFrameData& frame) {
         look_along_z(frame);
@@ -2186,6 +2188,8 @@ void TransparentSurfacesMatchR4()
             const Quad& surface = quads.emplace_back(
                 quad(left, -1, left + Width, 1, Distance, PulledNormal, flags));
             draws.push_back(surface.draw(glass));
+            draws.back().vegetation_color_scale[3] = ObjectSky;
+            draws.back().vegetation_color_bias[3] = ObjectSun;
             if (reversed)
                 draws.back().dynamic_indices = std::span(both_windings).last(6);
         }
@@ -2268,8 +2272,8 @@ void TransparentSurfacesMatchR4()
             }
             const double sky = Hemi[channel] * (.5 + .5 * shaded[1]);
             const double lit = !level ? Ambient[channel] +
-                    .75 * std::max(shaded[1], 0.0) * Hemi[channel] +
-                    .75 * std::clamp(sun, 0.0, 1.0) * Sun[channel] :
+                    ObjectSky * std::max(shaded[1], 0.0) * Hemi[channel] +
+                    ObjectSun * std::clamp(sun, 0.0, 1.0) * Sun[channel] :
                 shader == "def_shaders\\def_trans_v" ? Ambient[channel] + Baked[channel] +
                     sky * VertexHemi / 255.0 + Sun[channel] * sun * 128 / 255.0 :
                 Ambient[channel] + LightLightmap[channel] + Sun[channel] * sun * SunLightmap +
@@ -2465,6 +2469,21 @@ void LightmapAndTerrainMatchR4()
         scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
     device.expect("lightmap hemisphere", pixel,
         r4::surface(scene, pixel.position(scene.depth)));
+
+    // deffer_model_flat.vs: the sky that CROS_impl finds through three faces of a
+    // cube replaces the vertex value. Here they are +x, +y, and -z.
+    constexpr std::array<int, 3> packed = {0xa0, 0xe8, 0x50};
+    scene.normal = r4::normalize(
+        {packed[0] / 127.5f - 1.f, packed[1] / 127.5f - 1.f, packed[2] / 127.5f - 1.f});
+    scene.hemi = .5f * scene.normal[0] + .3f * scene.normal[1] - .8f * scene.normal[2];
+    device.draws.clear();
+    device.add_draw(device.core.create_sampled_opaque_material(device.create_solid(base)),
+        scene.depth, 0xff000000u | packed[2] << 16 | packed[1] << 8 | packed[0],
+        R5GameplayShaderFamily::SkinnedOpaque, R5GameplayDrawObjectLight);
+    device.draws.back().vegetation_color_scale = {.5f, .3f, 0.f, 1.f};
+    device.draws.back().vegetation_color_bias = {0.f, 0.f, .8f, 1.f};
+    device.expect("light of an object", pixel, r4::surface(scene, pixel.position(scene.depth)));
+    scene.normal = r4::Up;
 
     // deffer_impl_flat.ps: twice the base times the details, weighted by the
     // normalized mask. The base alpha holds the hemisphere.

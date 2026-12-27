@@ -78,9 +78,6 @@ public:
 		ui_allocator.destroy(p_);
 	}
 
-	void construct(pointer p, const T& _Val) { std::_Construct(p, _Val); }
-	void destroy(pointer p) { std::_Destroy(p); }
-
 	size_type max_size() const
 	{
 		size_type _Count = (size_type)(-1) / sizeof(T);

@@ -29,6 +29,8 @@ inline constexpr std::uint32_t R5GameplayDrawSorted = 1U << 15U;
 inline constexpr std::uint32_t R5GameplayDrawNear = 1U << 16U;
 // Three bits: R5OrderedStream.
 inline constexpr std::uint32_t R5GameplayDrawStreamShift = 17U;
+// The instance holds the light that reaches an object; see R5InstanceRecord.
+inline constexpr std::uint32_t R5GameplayDrawObjectLight = 1U << 20U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 
@@ -267,6 +269,7 @@ struct R5GpuInstanceRecord
     // World-space center.xyz and radius. A negative radius disables culling
     // when a transitional producer cannot yet provide conservative bounds.
     std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
+    // Also the light of an object; see R5InstanceRecord in abi_types.hlsl.
     std::array<float, 4> vegetation_color_scale = {};
     std::array<float, 4> vegetation_color_bias = {};
     std::uint32_t material_index = R5GameplayInvalidIndex;
