@@ -4393,6 +4393,68 @@ void CastersBehindTheCameraShadowVisibleGround()
         r4::surface(shaded, receiver));
 }
 
+// r__tf_aniso and r__tf_mipbias select the mip of a texture. Each mip of this one
+// has its own color.
+void TextureFilterFollowsTheSettings()
+{
+    Device device;
+    device.frame_setup = [](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {1, 1, 1, 1};
+    };
+    constexpr std::array<std::array<std::uint8_t, 4>, 7> Colors = {{{250, 20, 20, 255},
+        {20, 250, 20, 255}, {20, 20, 250, 255}, {250, 250, 20, 255}, {20, 250, 250, 255},
+        {250, 20, 250, 255}, {250, 250, 250, 255}}};
+    constexpr std::uint32_t Size = 64;
+    R5PreparedSampledImage image;
+    image.width = image.height = Size;
+    image.mip_levels = Colors.size();
+    image.array_layers = 1;
+    for (std::uint32_t mip = 0; mip != Colors.size(); ++mip)
+    {
+        const std::uint32_t size = Size >> mip;
+        image.subresources.push_back({.mip_level = mip, .width = size, .height = size,
+            .data_offset = image.data.size(), .data_size = std::size_t{4} * size * size});
+        for (std::uint32_t texel = 0; texel != size * size; ++texel)
+        {
+            for (const std::uint8_t channel : Colors[mip])
+                image.data.push_back(std::byte{channel});
+        }
+    }
+    const TextureHandle texture = device.core.reserve_sampled_image(
+        {.format = TextureFormat::Rgba8Unorm, .width = Size, .height = Size,
+            .mip_levels = image.mip_levels, .array_layers = 1});
+    Require(device.core.enqueue_sampled_image(texture, std::move(image)),
+        "texture upload was not queued");
+    const std::uint32_t material = device.create_material(texture).slot;
+    const std::vector<std::uint32_t> plain = device.create_color_materials(
+        {Colors[0], Colors[1], Colors[2], Colors[3]});
+    Require(device.core.sampled_image_ready(texture), "the texture did not arrive");
+
+    // Texels for each pixel, across and down.
+    const auto check = [&](const std::string& name, float across, float down, float anisotropy,
+                           float bias, std::size_t mip) {
+        if (device.core.set_texture_filter(anisotropy, bias))
+            device.publish_graph();
+        Quad wall = quad(-1, -1, 1, 1, 2, 0xff80ff80, 0);
+        for (std::size_t corner = 0; corner != 4; ++corner)
+        {
+            wall.vertices[corner].uv0 = {corner % 2 ? across * 320 / Size : 0.f,
+                corner / 2 ? down * 180 / Size : 0.f};
+        }
+        const Color expected =
+            PixelColor(device.capture(std::array{opaque(wall, plain[mip])}), 160, 90);
+        RequirePixel(device.capture(std::array{opaque(wall, material)}), 160, 90, expected, name);
+    };
+    check("standard", 4, 4, 8, 0, 2);
+    check("smaller mip", 4, 4, 8, 1, 3);
+    check("larger mip", 4, 4, 8, -1, 1);
+    check("standard again", 4, 4, 8, 0, 2);
+    check("flat view with anisotropy", 4, 1, 8, 0, 0);
+    check("flat view without anisotropy", 4, 1, 1, 0, 2);
+    Require(!device.core.fatal_failed(), "the texture filter was fatal");
+}
+
 // def_aref of common_defines.h. Smaller mips blend the edges of leaves, so a lower
 // threshold makes trees and fences thicker in the distance.
 void CutoutsUseTheThresholdOfR4()
@@ -6584,6 +6646,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);
+    Run("TextureFilterFollowsTheSettings", TextureFilterFollowsTheSettings);
     Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);

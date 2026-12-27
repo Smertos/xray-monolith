@@ -20,6 +20,7 @@
 #include "../../xrEngine/x_ray.h"
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
+#include "../xrRender/xrRender_console.h"
 
 #include <algorithm>
 #include <chrono>
@@ -583,6 +584,35 @@ struct R5RenderDeviceRender::Impl
         Debug.fatal(DEBUG_INFO, "%s", message);
     }
 
+    // The graph takes over new settings when it is staged. Until that succeeds, the
+    // old ones stay on the screen, so a failure is no reason to stop the game.
+    void apply_graph_settings()
+    {
+        if (core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic), ps_r__tf_Mipbias))
+        {
+            graph_settings_wait = true;
+            graph_settings_retry_at = 0;
+        }
+        const u32 now = Device.TimerAsync_MMT();
+        if (!graph_settings_wait || now < graph_settings_retry_at)
+            return;
+        graph_settings_retry_at = now + 1000;
+        std::string diagnostics;
+        graph_settings_wait = !stage_active_render_graph(diagnostics);
+        if (graph_settings_wait)
+            Msg("! R5 render graph rejected new settings: %s", diagnostics.c_str());
+    }
+
+    bool stage_active_render_graph(std::string& diagnostics)
+    {
+        const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
+        return !active || !active->layout_plan || !active->resource_plan ||
+            !active->synchronization_plan || !active->rendering_plan ||
+            (core->stage_render_graph_layout(*active->layout_plan, *active->resource_plan,
+                 *active->synchronization_plan, *active->rendering_plan, diagnostics) &&
+                core->publish_render_graph_layout_at_frame_boundary(diagnostics));
+    }
+
     bool restage_active_render_graph()
     {
         if (graph_runtime && !graph_runtime->active())
@@ -591,15 +621,8 @@ struct R5RenderDeviceRender::Impl
             load_bootstrap_render_graph();
             return graph_runtime->active() != nullptr;
         }
-        const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
-        if (!active || !active->layout_plan || !active->resource_plan ||
-            !active->synchronization_plan || !active->rendering_plan)
-            return true;
         std::string diagnostics;
-        if (!core->stage_render_graph_layout(*active->layout_plan,
-                *active->resource_plan, *active->synchronization_plan,
-                *active->rendering_plan, diagnostics) ||
-            !core->publish_render_graph_layout_at_frame_boundary(diagnostics))
+        if (!stage_active_render_graph(diagnostics))
         {
             if (!graph_restage_failed)
             {
@@ -616,6 +639,7 @@ struct R5RenderDeviceRender::Impl
             return false;
         }
         graph_restage_failed = false;
+        graph_settings_wait = false;
         Msg("* R5 render graph resources restaged at %ux%u",
             core->extent().width, core->extent().height);
         return true;
@@ -792,6 +816,8 @@ struct R5RenderDeviceRender::Impl
     bool gameplay_graph_active = false;
     bool graph_restage_failed = false;
     u32 graph_restage_failed_at = 0;
+    bool graph_settings_wait = false;
+    u32 graph_settings_retry_at = 0;
 };
 
 R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& platform)
@@ -931,6 +957,7 @@ void R5RenderDeviceRender::Begin()
     R_ASSERT2(drained, "R5 deferred resource drain failed before frame begin");
     if (!drained)
         return;
+    m_impl->apply_graph_settings();
     Status status = m_impl->core->begin_frame(m_impl->window_state());
     // Also covers a swapchain recreated by the previous end_frame(): the core does
     // not start a frame until the graph matches the swapchain again.

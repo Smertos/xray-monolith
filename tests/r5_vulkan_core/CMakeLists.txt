@@ -3,6 +3,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_frame_recipe R5FrameRecipeTests.cpp
     xray.r5_gameplay_abi R5GameplayAbiTests.cpp
     xray.r5_gameplay_scene R5GameplaySceneTests.cpp
+    xray.r5_geometry_optimization R5GeometryOptimizationTests.cpp
     xray.r5_model_pool R5ModelPoolTests.cpp
     xray.r5_render_graph R5RenderGraphTests.cpp
     xray.r5_render_graph_execution R5RenderGraphExecutionTests.cpp
@@ -19,6 +20,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_vulkan_device R5VulkanDeviceTests.cpp
     xray.r5_vulkan_memory R5VulkanMemoryTests.cpp
     xray.r5_wallmarks R5WallmarksTests.cpp
+    xray.r5_world_queue R5WorldQueueTests.cpp
     # These undefine NDEBUG, so they come last in a unity file.
     xray.r5_light_world R5LightWorldTests.cpp
     xray.r5_spot_shadow_atlas R5SpotShadowAtlasTests.cpp

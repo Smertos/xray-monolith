@@ -2,6 +2,7 @@
 
 -- UI entrypoint
 function on_xml_read()
+	ui_options_r5.show_options_of_r4()
 	ui_options_base = ui_options.init_opt_base
 	ui_options.init_opt_base = function()
 		ui_options_base()
@@ -129,6 +130,8 @@ function on_xml_read()
 				need_init_opt_coder = true
 			end
 		end
+
+		ui_options_r5.hide_missing_options()
 
 		if need_init_opt_coder and ui_options.init_opt_coder then
 			ui_options.init_opt_coder()

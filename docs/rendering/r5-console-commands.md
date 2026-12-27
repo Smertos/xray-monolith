@@ -1,0 +1,90 @@
+# Console commands of stock Anomaly 1.5.3 in R5
+
+Stock scripts, the options menu, the five presets `rspec_*.ltx`, and
+`default_controls.ltx` use 188 commands. Stock Anomaly has no `user.ltx`; the
+first start loads `rspec_default.ltx`.
+
+"Works" means that code of the R5 build reads the value. Only the automated tests
+have run these; nobody has compared each option in the game.
+
+| State in R5 | Commands |
+|---|---:|
+| Registered, and the value is used | 133 |
+| Registered without effect | 7 |
+| Missing, R4 has it | 36 |
+| Missing until #110 is merged: `r2_mask_control`, `r2_drops_control` | 2 |
+| Missing in R4 as well, or only in debug builds | 10 |
+
+The menu shows an option on R5 if and only if the command exists
+(`gamedata/scripts/ui_options_r5.script`). `xray.options_menu` checks this for all
+commands of the stock menu, and that each option of all pages has a value.
+
+## Registered without effect
+
+| Command | In stock | What a player notices | What should happen |
+|---|---|---|---|
+| `r2_dof`, `_near`, `_focus`, `_far`, `_sky` | Presets, controls | No blur of near and far things while aiming or in dialogs | Port depth of field, together with `r2_dof_enable` |
+| `r3_dynamic_wet_surfaces_near` | Controls | Nothing at the stock value | Read it where wetness fades with the distance |
+| `r__supersample` | Presets, menu of R1 and R2 | Nothing. R4 ignores it too | Leave it |
+
+`r__detail_density` and `r__detail_height` work, but only from the next level on. R4
+applies them at once.
+
+## Missing, and a player can notice it
+
+| Command | In stock | What a player notices | What should happen |
+|---|---|---|---|
+| `r__detail_radius` | Menu, presets: 50 to 150 m, 100 by default | Grass ends at 48 m, half as far as in R4 | Comes with the grass work |
+| `r3_msaa` | Menu, presets: 2x by default | Edges a little less smooth than in R4 | Left out on purpose; SMAA stays |
+| `r2_sun_quality` | Menu, presets: medium by default | Edges of sun shadows do not get softer with the distance to the caster. R4 takes 8 to 32 samples | Port `shadow_pcss`, or leave it |
+| `r2_volumetric_lights` | Menu, presets: on by default | No faint halo around 21 lamps | Low priority; see the roadmap |
+| `r4_enable_tessellation` | Menu, presets: on for high and extreme | Surfaces that R4 tessellates look flatter from near | Decide whether to port it |
+| `r2_dof_enable` | Menu, presets: off | Depth of field cannot be switched on | See `r2_dof` |
+| `r2_mblur_enabled`, `r2_mblur` | Menu | No motion blur | Port it with the other image effects |
+| `r2_ssao`, `r2_ssao_mode`, `r2_ssao_hbao`, `r2_ssao_hdao` | Menu, presets: off | Ambient occlusion cannot be switched on | Owner's decision; see the roadmap |
+
+## Missing, and nobody notices it
+
+| Command | In stock | Why |
+|---|---|---|
+| `r2_sun_near`, `r2_sun_depth_near_*`, `r2_sun_depth_far_*`, `r2_sun_tsm`, `r2_sun_tsm_bias`, `r2_sun_tsm_proj`, `r2_sun_focus`, `r3_minmax_sm` | Presets | They tune the shadow maps of R4. R5 has cascades of its own |
+| `r2_sun_near_border`, `r1_detail_textures`, `r1_dlights_clip`, `r1_glows_per_frame` | Presets | R4 does not use them either |
+| `r2_sun_details` | Presets | Shadows of grass. R5 decides this with `r__enable_grass_shadow` alone |
+| `r2_exp_donttest_shad`, `r3_use_dx10_1`, `rs_skeleton_update` | Presets | Only for the speed of R4 |
+| `r3_volumetric_smoke` | Menu, presets | It simulates fluid volumes. `level.fog_vol` of all stock levels lists none |
+| `r2_parallax_h` | Presets: 0 | With 0, the simple parallax of R4 does nothing. R5 has only the steep one |
+| `r2_ls_bloom_kernel_b`, `r2_ls_bloom_speed` | Controls | The bloom of the stock settings rounds to nothing |
+| `r4_wireframe` | Controls | For developers |
+| `r__clear_models_on_unload` | `_g.script` sets 0 | R5 always removes the models of a level |
+
+## Missing in R4 as well
+
+`r2_sun_shafts_min` and `r2_sun_shafts_value` are misspelled in a debug menu.
+`alife_release`, `get_nearest_object`, `invisible`, `money`, `psi_storm`,
+`reload_system_ini`, and `surge` belong to the debug menu, which handles them
+itself. `g_god` exists only in debug builds.
+
+## Registered, and the value is used
+
+Renderer: `r2_detail_bump`, `r2_gloss_factor`, `r2_gloss_min`, `r2_ls_bloom_fast`,
+`r2_ls_bloom_kernel_g`, `r2_ls_bloom_kernel_scale`, `r2_ls_bloom_threshold`,
+`r2_ls_squality`, `r2_slight_fade`, `r2_smaa`, `r2_soft_particles`, `r2_soft_water`,
+`r2_ssa_lod_a`, `r2_ssa_lod_b`, `r2_steep_parallax`, `r2_sun`, `r2_sun_lumscale`,
+`r2_sun_lumscale_amb`, `r2_sun_lumscale_hemi`, `r2_sunshafts_min`,
+`r2_sunshafts_mode`, `r2_sunshafts_quality`, `r2_sunshafts_value`, `r2_tnmp_*` (10),
+`r2_tonemap`, `r2_tonemap_adaptation`, `r2_tonemap_amount`, `r2_tonemap_lowlum`,
+`r2_tonemap_middlegray`, `r3_dynamic_wet_surfaces`, `r3_dynamic_wet_surfaces_far`,
+`r3_dynamic_wet_surfaces_sm_res` (changes the blur, but the map keeps 256 texels),
+`r__actor_shadow`, `r__detail_density`, `r__detail_height`, `r__enable_grass_shadow`,
+`r__exposure`, `r__framelimit`, `r__gamma`, `r__geometry_lod`, `r__lens_flares`,
+`r__optimize_dynamic_geom`, `r__optimize_shadow_geom`, `r__optimize_static_geom`,
+`r__saturation`, `r__tf_aniso`, `r__tf_mipbias`, `r__wallmark_ttl`, `renderer`,
+`rs_c_brightness`, `rs_c_contrast`, `rs_c_gamma`, `rs_screenmode`, `rs_v_sync`,
+`rs_vis_distance`, `texture_lod`, `vid_mode`, `vid_restart`.
+
+Game, sound, and input, the same code as with R4: `ai_*` (6), `bind`, `cfg_load`,
+`cfg_save`, `cl_cod_pickup_mode`, `clear_log`, `default_controls`, `demo_record`, `disconnect`, `discord_*` (2),
+`fov`, `g_*` (17), `head_bob_factor`, `hud_*` (6), `load`, `load_last_save`,
+`main_menu`, `mouse_*` (3), `ph_iterations`, `power_loss_bias`, `quit`, `rs_cam_pos`,
+`rs_stats`, `save`, `slot_0` to `slot_3`, `snd_*` (6), `start`, `wpn_aim_toggle`,
+`wpn_degradation`.

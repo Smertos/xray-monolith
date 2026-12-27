@@ -123,8 +123,13 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         bool grassShadow = false;
 #ifdef XRAY_R5_BINDING_sunShadowData
         if (!rainView)
-            grassShadow = (sunShadowData[0].settings.y &
-                (1u << (cullConstants.viewIndex - 2u))) != 0u;
+        {
+            uint cascade = 1u << (cullConstants.viewIndex - 2u);
+            // Without a sun there is nothing to draw.
+            if ((sunShadowData[0].settings.x & cascade) == 0u)
+                return;
+            grassShadow = (sunShadowData[0].settings.y & cascade) != 0u;
+        }
 #endif
         bool sunCaster = r5_casts_light_shadow(draw) ||
             (draw.familyIndex == XRAY_R5_FAMILY_DETAIL && grassShadow);

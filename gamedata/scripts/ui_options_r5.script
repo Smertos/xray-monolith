@@ -1,0 +1,45 @@
+--- Fits the stock options menu to R5
+-- The stock menu knows the renderers up to R4. R5 draws what R4 draws, so it shows
+-- the same options, but only those whose console command exists.
+
+local function has_command(option)
+	return type(option.cmd) ~= "string" or get_console():get_string(option.cmd) ~= nil
+end
+
+local function hidden()
+	return false
+end
+
+local function hide_options_without_command(options)
+	for _, option in ipairs(options) do
+		if option.gr then
+			hide_options_without_command(option.gr)
+		elseif not has_command(option) then
+			-- The menu would do arithmetic with the missing value and stop.
+			option.precondition = {hidden}
+		end
+	end
+end
+
+-- Must run before the menu builds its options, which keep the function.
+function show_options_of_r4()
+	if get_console_cmd(0, "renderer") ~= "renderer_r5" then
+		return
+	end
+	local for_renderer = ui_options.for_renderer
+	ui_options.for_renderer = function(...)
+		for _, renderer in ipairs({...}) do
+			if renderer == "renderer_r4" then
+				return true
+			end
+		end
+		return for_renderer(...)
+	end
+end
+
+-- Must run after the last change of the options.
+function hide_missing_options()
+	if get_console_cmd(0, "renderer") == "renderer_r5" then
+		hide_options_without_command(ui_options.options)
+	end
+end
