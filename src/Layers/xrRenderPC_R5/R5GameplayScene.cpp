@@ -38,6 +38,16 @@ void pack_affine_rows(const std::array<float, 16>& matrix,
 }
 } // namespace
 
+std::uint32_t first_r5_ordered_draw(
+    std::span<const R5GpuDrawRecord> draws) noexcept
+{
+    const auto first = std::ranges::partition_point(draws,
+        [](const R5GpuDrawRecord& draw) {
+            return (draw.flags & R5GameplayDrawOrdered) == 0;
+        });
+    return static_cast<std::uint32_t>(first - draws.begin());
+}
+
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept
 {
@@ -300,6 +310,14 @@ bool append_r5_gameplay_draws(
         {
             diagnostics = "Gameplay draw " + std::to_string(index) +
                 " has no geometry or indices";
+            return false;
+        }
+        if ((input.flags & R5GameplayDrawOrdered) == 0 &&
+            !candidate.draws.empty() &&
+            (candidate.draws.back().flags & R5GameplayDrawOrdered) != 0)
+        {
+            diagnostics = "Gameplay draw " + std::to_string(index) +
+                " follows the ordered draws but is not ordered";
             return false;
         }
         if (dynamic_geometry &&

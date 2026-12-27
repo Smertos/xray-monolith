@@ -16,14 +16,17 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -210,8 +213,155 @@ struct DiagnosticLog
     std::vector<std::string> entries;
 };
 
+// A minimal graph around one blended pass: fill color and depth, blend the
+// ordered draws in place, copy the result to the screen.
+const std::unordered_map<std::string_view, std::string_view> OrderedBlendFiles = {
+    {"tests/ordered.json", R"json({
+        "name": "ordered_blend",
+        "nodeFiles": ["tests/fill.json", "tests/blend.json", "tests/show.json"],
+        "outputs": {"frame": {"source": "show.frame", "type": "image2d<present_color>"}}
+    })json"},
+    {"tests/fill.json", R"json({
+        "id": "fill", "kind": "graphics",
+        "program": {
+            "vertex": {"source": "tests/ordered.hlsl", "entry": "vs_fullscreen"},
+            "fragment": {"source": "tests/ordered.hlsl", "entry": "ps_fill"}
+        },
+        "outputs": {
+            "color": {"type": "image2d<scene_color>", "extent": "frame", "binding": {"class": "color_attachment", "location": 0, "load": "discard", "store": "store"}},
+            "depth": {"type": "image2d<depth>", "extent": "frame", "binding": {"class": "depth_attachment", "load": "clear", "store": "store"}}
+        },
+        "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "less_equal", "depthWrite": true, "blend": false}
+    })json"},
+    {"tests/blend.json", R"json({
+        "id": "blend", "kind": "graphics",
+        "program": {
+            "vertex": {"source": "tests/ordered.hlsl", "entry": "vs_draw"},
+            "fragment": {"source": "tests/ordered.hlsl", "entry": "ps_draw"}
+        },
+        "work": {"source": "builtin.draw_stream.ordered", "type": "draw_stream<ordered>", "operation": "draw_ordered"},
+        "inputs": {
+            "color": {"source": "fill.color", "type": "image2d<scene_color>", "access": "read_write", "binding": {"class": "color_attachment", "location": 0, "load": "load", "store": "store"}},
+            "depth": {"source": "fill.depth", "type": "image2d<depth>", "binding": {"class": "depth_attachment", "load": "load", "store": "store"}},
+            "depthTexture": {"source": "fill.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+            "draws": {"source": "builtin.scene.draws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+            "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+            "dynamicIndexData": {"source": "builtin.scene.dynamicIndexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+            "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}
+        },
+        "outputs": {},
+        "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "less_equal", "depthWrite": false, "blend": true, "blendMode": "dual_source"}
+    })json"},
+    {"tests/show.json", R"json({
+        "id": "show", "kind": "graphics",
+        "program": {
+            "vertex": {"source": "tests/ordered.hlsl", "entry": "vs_fullscreen"},
+            "fragment": {"source": "tests/ordered.hlsl", "entry": "ps_show"}
+        },
+        "inputs": {
+            "sceneColor": {"source": "fill.color", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+        },
+        "outputs": {
+            "frame": {"type": "image2d<present_color>", "extent": "swapchain", "lifetime": "external", "binding": {"class": "color_attachment", "location": 0, "load": "discard", "store": "store"}}
+        },
+        "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+    })json"},
+    {"tests/ordered.hlsl", R"hlsl(
+#include "common/abi_types.hlsl"
+#include "common/vertex_pulling.hlsl"
+
+struct Fullscreen { float4 position : SV_Position; };
+
+Fullscreen vs_fullscreen(uint vertex : SV_VertexID)
+{
+    Fullscreen output;
+    output.position = float4(vertex == 2 ? 3.0 : -1.0, vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
+    return output;
+}
+
+#ifdef XRAY_R5_COLOR_OUTPUT_color
+#ifndef XRAY_R5_BINDING_draws
+struct Fill
+{
+    XRAY_R5_COLOR_OUTPUT_color float4 color : SV_Target0;
+    float depth : SV_Depth;
+};
+
+// A wall at depth 0.5 in the left half, open space in the right half.
+Fill ps_fill(Fullscreen input)
+{
+    Fill output;
+    output.color = float4(0.25, 0.25, 0.25, 1.0);
+    output.depth = input.position.x < 160.0 ? 0.5 : 1.0;
+    return output;
+}
+#else
+XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
+XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
+XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
+XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
+XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
+
+struct Draw
+{
+    float4 position : SV_Position;
+    float4 color : COLOR0;
+    nointerpolation uint multiply : TEXCOORD0;
+};
+
+Draw vs_draw(uint vertex : SV_VertexID, uint drawIndex : SV_InstanceID)
+{
+    R5DrawRecord draw = draws[drawIndex];
+    R5GeometryRecord geometry = dynamicGeometries[draw.geometryIndex];
+    uint index = r5_pull_index(dynamicIndexData, geometry, draw, vertex);
+    uint color = dynamicVertexData.Load(r5_vertex_address(geometry, index, geometry.normalOffsetBytes));
+    Draw output;
+    output.position = float4(r5_pull_position(dynamicVertexData, geometry, index), 1.0);
+    output.color = float4((color >> 16u) & 255u, (color >> 8u) & 255u, color & 255u, color >> 24u) / 255.0;
+    output.multiply = draw.flags & 0x100u;
+    return output;
+}
+
+struct Blend
+{
+    XRAY_R5_COLOR_OUTPUT_color float4 color : SV_Target0;
+    XRAY_R5_DESTINATION_FACTOR_color float4 factor : SV_Target1;
+};
+
+// Draws fade out where the sampled depth shows no wall behind them.
+Blend ps_draw(Draw input)
+{
+    float alpha = input.color.a *
+        (depthTexture.Load(int3(input.position.xy, 0)) < 1.0 ? 1.0 : 0.5);
+    Blend output;
+    output.color = float4(input.multiply ? 0.0 : input.color.rgb * alpha, 0.0);
+    output.factor = input.multiply ? input.color : 1.0 - alpha;
+    return output;
+}
+#endif
+#endif
+
+#ifdef XRAY_R5_COLOR_OUTPUT_frame
+XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
+struct Show { XRAY_R5_COLOR_OUTPUT_frame float4 frame : SV_Target0; };
+Show ps_show(Fullscreen input)
+{
+    Show output;
+    output.frame = sceneColor.Load(int3(input.position.xy, 0));
+    return output;
+}
+#endif
+)hlsl"},
+};
+
 bool ReadShaderFile(void* context, std::string_view path, std::vector<std::byte>& bytes)
 {
+    if (const auto file = OrderedBlendFiles.find(path); file != OrderedBlendFiles.end())
+    {
+        const auto contents = std::as_bytes(std::span(file->second));
+        bytes.assign(contents.begin(), contents.end());
+        return true;
+    }
     const auto& root = *static_cast<const std::filesystem::path*>(context);
     std::ifstream input(root / std::filesystem::path(path), std::ios::binary | std::ios::ate);
     if (!input)
@@ -222,13 +372,17 @@ bool ReadShaderFile(void* context, std::string_view path, std::vector<std::byte>
         static_cast<std::streamsize>(bytes.size())).good();
 }
 
-// The production gameplay graph, compiled once and shared by every test.
-const R5LoadedRenderGraph& GameplayGraph()
+constexpr const char* GameplayGraph = "r5/rendergraphs/gameplay.json";
+
+// Compiles each graph once and shares it between the tests.
+const R5LoadedRenderGraph& LoadGraph(const char* path)
 {
     static std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
     static R5RenderGraphShaderCompiler compiler(ReadShaderFile, &root);
-    static R5RenderGraphRuntime runtime(ReadShaderFile, &root,
-        {{"builtin.draw_stream.ui", "draw_stream<ui>"},
+    static std::map<std::string, R5RenderGraphRuntime> runtimes;
+    R5RenderGraphRuntime& runtime = runtimes.try_emplace(path, ReadShaderFile, &root,
+        std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
+            {"builtin.draw_stream.ordered", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -255,20 +409,20 @@ const R5LoadedRenderGraph& GameplayGraph()
             {"builtin.scene.materialTextures", "sampled_image_array"},
             {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
             {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
-        &compiler);
+        &compiler).first->second;
     if (!runtime.active())
     {
         std::string diagnostics;
-        Require(runtime.stage_reload("r5/rendergraphs/gameplay.json", diagnostics) &&
+        Require(runtime.stage_reload(path, diagnostics) &&
                 runtime.publish_pending_at_frame_boundary(),
-            "gameplay graph did not compile: " + diagnostics);
+            std::string(path) + " did not compile: " + diagnostics);
     }
     return *runtime.active();
 }
 
 struct Device
 {
-    Device()
+    explicit Device(const char* graph = GameplayGraph) : graph_path(graph)
     {
         if (core.initialize(Window) == Status::Fatal)
         {
@@ -286,7 +440,7 @@ struct Device
 
     void publish_graph()
     {
-        const R5LoadedRenderGraph& graph = GameplayGraph();
+        const R5LoadedRenderGraph& graph = LoadGraph(graph_path);
         std::string diagnostics;
         Require(core.stage_render_graph_layout(*graph.layout_plan, *graph.resource_plan,
                     *graph.synchronization_plan, *graph.rendering_plan, diagnostics) &&
@@ -378,6 +532,24 @@ struct Device
         RequireStatus(core.end_frame(), Status::Success, "frame did not end");
     }
 
+    // Renders until the frame with these draws has been read back.
+    ScreenshotImage capture(std::span<const R5GameplayDrawInput> inputs)
+    {
+        ScreenshotImage image;
+        for (int frame = 0; frame != 8; ++frame)
+        {
+            RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
+            if (frame == 0)
+                Require(core.request_screenshot(), "screenshot was not queued");
+            Require(publish(inputs), "gameplay scene was rejected");
+            RequireStatus(core.end_frame(), Status::Success, "frame did not end");
+            if (core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured)
+                return image;
+        }
+        Fail("the frame was not captured");
+    }
+
+    const char* graph_path;
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
     DiagnosticLog log;
@@ -534,6 +706,130 @@ void RepeatedLevelLoadsReclaimGeometryMemory()
     }
 }
 
+// A quad in clip space. Its color reaches the shader through the packed normal.
+struct Quad
+{
+    Quad(std::array<float, 4> rectangle, float depth, std::uint32_t argb,
+        std::uint32_t draw_flags = 0) : flags(draw_flags)
+    {
+        for (std::size_t corner = 0; corner != 4; ++corner)
+        {
+            vertices[corner].position = {rectangle[corner % 2 ? 2 : 0],
+                rectangle[corner / 2 ? 3 : 1], depth};
+            vertices[corner].normal_hemi = argb;
+        }
+    }
+    R5GameplayDrawInput draw(std::uint32_t material) const
+    {
+        static constexpr std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
+        R5GameplayDrawInput input = Device::draw(R5GameplayInvalidIndex, material);
+        input.index_count = 6;
+        input.flags = R5GameplayDrawOrdered | flags;
+        input.dynamic_canonical_vertices = vertices;
+        input.dynamic_indices = indices;
+        return input;
+    }
+    std::array<R5CanonicalVertex, 4> vertices;
+    std::uint32_t flags;
+};
+
+using Color = std::array<double, 3>;
+
+Color Blend(const Color& below, const Color& above, double alpha)
+{
+    Color result;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        result[channel] = below[channel] * (1.0 - alpha) + above[channel] * alpha;
+    return result;
+}
+
+void RequirePixel(const Device& device, const ScreenshotImage& image, std::uint32_t x,
+    std::uint32_t y, const Color& expected, const std::string& message)
+{
+    const VkFormat format =
+        device.core.active_render_graph_layout()->external_present_format;
+    const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
+    const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+    const std::uint8_t* pixel = image.pixels.data() + (y * image.extent.width + x) * 4;
+    bool equal = true;
+    std::string detail;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        double value = std::clamp(expected[channel], 0.0, 1.0);
+        if (srgb)
+            value = value <= 0.0031308 ? value * 12.92 : 1.055 * std::pow(value, 1 / 2.4) - 0.055;
+        const int actual = pixel[bgra ? 2 - channel : channel];
+        equal = equal && std::abs(actual - value * 255.0) <= 2.0;
+        detail += " " + std::to_string(actual) + "/" + std::to_string(value * 255.0);
+    }
+    Require(equal, message + " at " + std::to_string(x) + "," + std::to_string(y) +
+        ", actual/expected:" + detail);
+}
+
+void OrderedDrawsBlendInPlaceInSubmissionOrder()
+{
+    Device device("tests/ordered.json");
+    const std::uint32_t material =
+        device.create_material(device.reserve_texture()).slot;
+    // The unordered draw takes a slot of the scene, but not of the stream.
+    const R5GameplayDrawInput world =
+        Device::draw(device.create_mesh().slot, material);
+    const Quad red({-1, -1, 1, 1}, 0.4f, 0x80ff0000);
+    const Quad green({-1, -1, 1, 0}, 0.3f, 0x8000ff00);
+    const Quad behind_wall({-1, -1, 1, 1}, 0.7f, 0xff0000ff);
+    const Quad multiply({-1, 0, 1, 1}, 0.4f, 0xff4080ff, 0x100);
+    constexpr Color background = {0.25, 0.25, 0.25};
+    constexpr double alpha = 128.0 / 255.0;
+    const auto over = [](const Color& below, const Color& above, double opacity, bool open) {
+        return Blend(below, above, open ? opacity * 0.5 : opacity);
+    };
+    constexpr Color Red = {1, 0, 0}, Green = {0, 1, 0}, Blue = {0, 0, 1};
+    for (const bool red_first : {true, false})
+    {
+        std::vector<R5GameplayDrawInput> draws = {world, behind_wall.draw(material)};
+        draws.push_back((red_first ? red : green).draw(material));
+        draws.push_back((red_first ? green : red).draw(material));
+        draws.push_back(multiply.draw(material));
+        const ScreenshotImage image = device.capture(draws);
+        for (const bool open : {false, true})
+        {
+            const std::uint32_t x = open ? 240 : 80;
+            // The wall hides the blue quad in the left half.
+            const Color base = open ? over(background, Blue, 1.0, true) : background;
+            const Color both = red_first ?
+                over(over(base, Red, alpha, open), Green, alpha, open) :
+                over(over(base, Green, alpha, open), Red, alpha, open);
+            RequirePixel(device, image, x, 45, both, "overlapping draws lost their order");
+            Color multiplied = over(base, Red, alpha, open);
+            multiplied[0] *= 64.0 / 255.0;
+            multiplied[1] *= 128.0 / 255.0;
+            RequirePixel(device, image, x, 135, multiplied,
+                "a multiplied draw did not scale the draws below it");
+        }
+    }
+
+    // Many more overlapping layers than one GPU batch holds, in both orders.
+    for (const bool red_last : {true, false})
+    {
+        std::vector<R5GameplayDrawInput> layers = {world};
+        Color expected = background;
+        for (int layer = 0; layer != 300; ++layer)
+        {
+            const bool is_red = (layer % 2 != 0) == red_last;
+            layers.push_back((is_red ? red : green).draw(material));
+            expected = Blend(expected, is_red ? Red : Green, alpha);
+        }
+        const ScreenshotImage first = device.capture(layers);
+        RequirePixel(device, first, 80, 45, expected, "a deep stack lost its order");
+        Require(device.capture(layers).pixels == first.pixels,
+            "the same ordered draws rendered differently in a second frame");
+    }
+    // A frame without ordered draws keeps the target untouched.
+    RequirePixel(device, device.capture(std::array{world}), 80, 45, background,
+        "an empty ordered stream changed its target");
+    Require(!device.core.fatal_failed(), "ordered blending was fatal");
+}
+
 void Run(const char* name, void (*test)())
 {
     Log.write(std::string("test ") + name);
@@ -549,6 +845,7 @@ int main()
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);
+    Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Log.remove();
     return EXIT_SUCCESS;

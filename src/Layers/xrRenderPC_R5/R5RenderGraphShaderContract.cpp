@@ -221,6 +221,42 @@ bool add_program_stages(const R5RenderGraphNode& node, R5RenderGraphShaderContra
     return true;
 }
 
+// A color attachment is a fragment output whether the node creates it or
+// continues one that an earlier node wrote.
+bool add_color_output(const std::string& name, const R5RenderGraphBinding& binding,
+                      R5ShaderStageMask program_stages, R5RenderGraphShaderContract& contract,
+                      std::string& diagnostics)
+{
+    if ((program_stages & r5_shader_stage_bit(R5ShaderStage::Fragment)) == 0)
+    {
+        diagnostics = "Color output '" + name + "' requires a fragment shader stage";
+        return false;
+    }
+    if (!binding.visibility.empty() &&
+        binding.visibility != std::vector<std::string>{"fragment"})
+    {
+        diagnostics = "Color output '" + name + "' visibility must be fragment-only";
+        return false;
+    }
+    if (!binding.location)
+    {
+        diagnostics = "Color output '" + name + "' has no attachment location";
+        return false;
+    }
+    if (!hlsl_identifier(name) ||
+        std::ranges::any_of(contract.color_outputs, [&](const auto& existing) {
+            return existing.name == name ||
+                   existing.location == *binding.location;
+        }))
+    {
+        diagnostics =
+            "Color output '" + name + "' has an invalid name or duplicate location";
+        return false;
+    }
+    contract.color_outputs.push_back({name, *binding.location});
+    return true;
+}
+
 const char* stage_name(R5ShaderStage stage)
 {
     switch (stage)
@@ -255,6 +291,11 @@ std::string generated_hlsl(const R5RenderGraphShaderContract& contract)
     {
         source += "#define XRAY_R5_COLOR_OUTPUT_" + output.name + " [[vk::location(" +
                   std::to_string(output.location) + ")]]\n";
+        if (contract.dual_source_blend)
+        {
+            source += "#define XRAY_R5_DESTINATION_FACTOR_" + output.name + " [[vk::location(" +
+                      std::to_string(output.location) + "), vk::index(1)]]\n";
+        }
     }
     if (!contract.push_constant_members.empty())
         source += "#define XRAY_R5_PUSH_CONSTANT [[vk::push_constant]]\n";
@@ -289,6 +330,13 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
         if (input.binding->resource_class == "execution" ||
             input.binding->resource_class == "depth_attachment")
             continue;
+        if (input.binding->resource_class == "color_attachment")
+        {
+            if (!add_color_output(input.name, *input.binding, program_stages, candidate,
+                                  diagnostics))
+                return false;
+            continue;
+        }
         if (!add_binding(input.name, input.source, *input.binding, program_stages,
                          candidate.bindings, diagnostics))
         {
@@ -304,33 +352,9 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
         }
         if (output.binding->resource_class == "color_attachment")
         {
-            if ((program_stages & r5_shader_stage_bit(R5ShaderStage::Fragment)) == 0)
-            {
-                diagnostics = "Color output '" + output.name + "' requires a fragment shader stage";
+            if (!add_color_output(output.name, *output.binding, program_stages, candidate,
+                                  diagnostics))
                 return false;
-            }
-            if (!output.binding->visibility.empty() &&
-                output.binding->visibility != std::vector<std::string>{"fragment"})
-            {
-                diagnostics = "Color output '" + output.name + "' visibility must be fragment-only";
-                return false;
-            }
-            if (!output.binding->location)
-            {
-                diagnostics = "Color output '" + output.name + "' has no attachment location";
-                return false;
-            }
-            if (!hlsl_identifier(output.name) ||
-                std::ranges::any_of(candidate.color_outputs, [&](const auto& existing) {
-                    return existing.name == output.name ||
-                           existing.location == *output.binding->location;
-                }))
-            {
-                diagnostics =
-                    "Color output '" + output.name + "' has an invalid name or duplicate location";
-                return false;
-            }
-            candidate.color_outputs.push_back({output.name, *output.binding->location});
             continue;
         }
         if (output.binding->resource_class == "depth_attachment" ||
@@ -352,6 +376,14 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
     for (auto& binding : candidate.bindings)
         binding.binding = next_binding[binding.descriptor_set]++;
     std::ranges::sort(candidate.color_outputs, {}, &R5RenderGraphColorOutputContract::location);
+    candidate.dual_source_blend =
+        node.pipeline && node.pipeline->blend_mode == "dual_source";
+    if (candidate.dual_source_blend && candidate.color_outputs.size() != 1)
+    {
+        diagnostics =
+            "Node '" + node.id + "' must have exactly one color attachment for dual-source blending";
+        return false;
+    }
 
     if (node.push_constants)
     {
@@ -592,7 +624,9 @@ bool validate_r5_render_graph_shader_contract(const R5RenderGraphShaderContract&
                                  [](const auto& variable) {
                                      return variable.storage_class == R5SpirvStorageClass::Output;
                                  });
-            if (outputs.size() != contract.color_outputs.size())
+            const std::size_t expected_outputs =
+                contract.color_outputs.size() + (contract.dual_source_blend ? 1U : 0U);
+            if (outputs.size() != expected_outputs)
             {
                 diagnostics =
                     "Node '" + contract.node_id + "' fragment output count does not match JSON";
@@ -601,7 +635,8 @@ bool validate_r5_render_graph_shader_contract(const R5RenderGraphShaderContract&
             for (const auto& output : contract.color_outputs)
             {
                 const bool found = std::ranges::any_of(outputs, [&](const auto& reflected) {
-                    return reflected.location == output.location && reflected.component == 0;
+                    return reflected.location == output.location && reflected.component == 0 &&
+                           reflected.index == 0;
                 });
                 if (!found)
                 {
@@ -616,6 +651,16 @@ bool validate_r5_render_graph_shader_contract(const R5RenderGraphShaderContract&
                     }
                     return false;
                 }
+            }
+            if (contract.dual_source_blend &&
+                std::ranges::none_of(outputs, [&](const auto& reflected) {
+                    return reflected.location == contract.color_outputs[0].location &&
+                           reflected.component == 0 && reflected.index == 1;
+                }))
+            {
+                diagnostics = "Node '" + contract.node_id +
+                              "' has no destination factor output for dual-source blending";
+                return false;
             }
         }
     }

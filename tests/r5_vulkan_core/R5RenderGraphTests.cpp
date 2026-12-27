@@ -534,6 +534,65 @@ bool preserves_good_reload_state_after_candidate_failures()
            expect(runtime.active()->generation == 2U,
                   "unsafe-path failure must preserve the active graph");
 }
+
+bool orders_in_place_writers_after_earlier_readers()
+{
+    const auto node = [](std::string id, std::string source, std::string access,
+                          std::string output) {
+        R5RenderGraphNode result;
+        result.id = id;
+        result.source_path = "nodes/" + id + ".json";
+        if (!source.empty())
+            result.inputs.push_back({"scene", source, "image2d<scene_color>", access, {}});
+        if (!output.empty())
+            result.outputs.push_back({output, "image2d<scene_color>", "frame", "transient", {}});
+        return result;
+    };
+    R5RenderGraphDescription description;
+    description.name = "in_place";
+    description.nodes = {
+        node("scene", "", "", "color"),
+        node("unused_reader", "scene.color", "read", "copy"),
+        // Sorts after the writer, so only the replaced contents order the two.
+        node("z_reader", "scene.color", "read", "copy"),
+        node("first_writer", "scene.color", "read_write", ""),
+        node("second_writer", "scene.color", "read_write", ""),
+        node("compose", "scene.color", "read", ""),
+    };
+    R5RenderGraphNode& compose = description.nodes.back();
+    compose.inputs.push_back({"before", "z_reader.copy", "image2d<scene_color>", "read", {}});
+    compose.outputs.push_back(
+        {"frame", std::string(R5PresentFrameType), "swapchain", "external", {}});
+    description.outputs = {{"frame", "compose.frame", std::string(R5PresentFrameType)}};
+
+    R5CompiledRenderGraph compiled;
+    std::string diagnostics;
+    if (!expect(compile_r5_render_graph(description, {}, compiled, diagnostics),
+                "a graph with in-place writers must compile"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    std::vector<std::string> order;
+    for (const R5CompiledRenderGraphNode& compiled_node : compiled.nodes)
+        order.push_back(compiled_node.id);
+    if (!expect(order == std::vector<std::string>{"scene", "z_reader", "first_writer",
+                             "second_writer", "compose"},
+                "in-place writers must run in listed order, after the readers of the replaced "
+                "contents, and must not keep an unused reader alive"))
+    {
+        return false;
+    }
+
+    // The reader needs a result of the node that replaces what it reads.
+    description.nodes[3].outputs.push_back(
+        {"mask", "image2d<scene_color>", "frame", "transient", {}});
+    description.nodes[2].inputs.push_back(
+        {"mask", "first_writer.mask", "image2d<scene_color>", "read", {}});
+    return expect(!compile_r5_render_graph(description, {}, compiled, diagnostics) &&
+                      diagnostics.find("cycle") != std::string::npos,
+                  "a reader of replaced contents that depends on the writer must be rejected");
+}
 } // namespace
 
 int main()
@@ -542,6 +601,7 @@ int main()
                     rejects_invalid_modular_documents_transactionally() &&
                     rejects_missing_and_mistyped_sources_transactionally() &&
                     rejects_cycles_and_invalid_frame_contracts() &&
+                    orders_in_place_writers_after_earlier_readers() &&
                     stages_and_publishes_vfs_graphs_at_an_explicit_boundary() &&
                     preserves_good_reload_state_after_candidate_failures();
     return ok ? 0 : 1;

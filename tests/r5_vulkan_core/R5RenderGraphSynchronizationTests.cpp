@@ -255,7 +255,7 @@ void depth_write_history_survives_sampled_reads_before_layout_transition()
     read_depth.name = "sceneDepth";
     read_depth.source = "scene.depth";
     read_depth.type = "image2d<depth>";
-    read_depth.access = "read";
+    read_depth.access = "read_write";
     read_depth.binding = binding("depth_attachment");
     rain.inputs.push_back(std::move(read_depth));
     graph.description.nodes.push_back(std::move(rain));
@@ -280,9 +280,79 @@ void depth_write_history_survives_sampled_reads_before_layout_transition()
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) != 0 &&
             (found->source_access_mask &
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) != 0 &&
-            found->old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-            found->new_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+            found->old_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL &&
+            found->new_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         "sampled depth lost its last attachment write before a later layout transition");
+}
+
+void in_place_color_and_shared_depth_lower_to_one_barrier_each()
+{
+    BootstrapGraph graph = bootstrap_graph();
+    R5RenderGraphOutput depth;
+    depth.name = "depth";
+    depth.type = "image2d<depth>";
+    depth.binding = binding("depth_attachment");
+    graph.description.nodes[0].outputs.push_back(std::move(depth));
+    R5RenderGraphNode blend;
+    blend.id = "blend";
+    blend.kind = R5RenderGraphNodeKind::Graphics;
+    blend.inputs = {
+        {"sceneColor", "scene.color", "image2d<scene_color>", "read_write",
+            binding("color_attachment", {"fragment"})},
+        {"sceneDepth", "scene.depth", "image2d<depth>", "read",
+            binding("depth_attachment")},
+        {"depthTexture", "scene.depth", "image2d<depth>", "read",
+            binding("sampled_image", {"fragment"})},
+    };
+    graph.description.nodes.push_back(blend);
+    graph.compiled.nodes = {{"scene", {}, 0, {}}, {"blend", {}, 2, {0}},
+        {"compose", {}, 1, {1}}};
+    graph.resources.images.push_back({"scene.depth", "image2d<depth>",
+        R5RenderGraphImageFormat::D32Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageDepthAttachment | R5RenderGraphImageSampled});
+
+    R5RenderGraphSynchronizationPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_synchronization_plan(graph.description,
+                graph.compiled, graph.resources, plan, diagnostics), diagnostics);
+    require(plan.nodes[1].image_barriers.size() == 2,
+        "a blended pass must synchronize its color target and its depth once");
+    const auto& color = plan.nodes[1].image_barriers[0];
+    require(color.source == "scene.color" &&
+            color.source_access_mask == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT &&
+            color.destination_stage_mask ==
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT &&
+            color.destination_access_mask ==
+                (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) &&
+            color.old_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+            color.new_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        "in-place blending did not wait for the previous color write");
+    const auto& shared = plan.nodes[1].image_barriers[1];
+    require(shared.source == "scene.depth" &&
+            shared.destination_access_mask ==
+                (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) &&
+            (shared.destination_stage_mask &
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) != 0 &&
+            (shared.destination_stage_mask &
+                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT) != 0 &&
+            shared.new_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+        "depth that is tested and sampled by one node needs one shared layout");
+    const auto sampled = std::ranges::find(plan.nodes[2].image_barriers,
+        "scene.color", &R5RenderGraphImageBarrierPlan::source);
+    require(sampled != plan.nodes[2].image_barriers.end() &&
+            (sampled->source_access_mask &
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) != 0 &&
+            sampled->new_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        "a later reader did not wait for the in-place write");
+
+    graph.description.nodes[2].inputs[0].access = "read";
+    require(!build_r5_render_graph_synchronization_plan(graph.description,
+                graph.compiled, graph.resources, plan, diagnostics) &&
+            diagnostics.find("read_write") != std::string::npos,
+        "a color attachment input must not claim read-only access");
 }
 
 void storage_images_follow_compute_access_contracts()
@@ -438,6 +508,7 @@ int main()
     initialized_external_sampled_images_need_no_first_read_barrier();
     depth_producers_synchronize_with_read_only_depth_consumers();
     depth_write_history_survives_sampled_reads_before_layout_transition();
+    in_place_color_and_shared_depth_lower_to_one_barrier_each();
     storage_images_follow_compute_access_contracts();
     counted_indirect_work_synchronizes_clear_compute_and_draw();
     persistent_compute_state_synchronizes_previous_frame_writes();

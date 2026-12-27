@@ -330,13 +330,28 @@ bool build_r5_render_graph_resource_plan(
                 image->usage |= R5RenderGraphImageDepthAttachment;
                 continue;
             }
+            if (input.binding &&
+                input.binding->resource_class == "color_attachment")
+            {
+                if (node.kind != R5RenderGraphNodeKind::Graphics ||
+                    input.access != "read_write" ||
+                    image->lifetime != R5RenderGraphImageLifetime::Transient ||
+                    image->format == R5RenderGraphImageFormat::D32Float)
+                {
+                    diagnostics = "Graph color input '" + node.id + "." +
+                        input.name +
+                        "' must continue a transient color image with read_write access in a graphics node";
+                    return false;
+                }
+                continue;
+            }
             if (!input.binding ||
                 (input.binding->resource_class != "sampled_image" &&
                     input.binding->resource_class != "storage_image"))
             {
                 diagnostics = "Graph image input '" + node.id + "." +
                     input.name +
-                    "' must use sampled_image, storage_image, or depth_attachment";
+                    "' must use sampled_image, storage_image, color_attachment, or depth_attachment";
                 return false;
             }
             const bool builtin = input.source.starts_with("builtin.");

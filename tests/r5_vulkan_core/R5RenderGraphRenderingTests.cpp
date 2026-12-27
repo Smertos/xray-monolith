@@ -284,7 +284,7 @@ void read_only_depth_inputs_lower_as_dynamic_rendering_attachments()
             plan.nodes[0].depth_attachment->load_operation ==
                 VK_ATTACHMENT_LOAD_OP_LOAD &&
             plan.nodes[0].depth_attachment->store_operation ==
-                VK_ATTACHMENT_STORE_OP_STORE &&
+                VK_ATTACHMENT_STORE_OP_NONE &&
             plan.nodes[0].depth_attachment->layout ==
                 VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL &&
             plan.nodes[0].depth_test_enable &&
@@ -382,6 +382,71 @@ void procedural_work_lowers_json_vertex_count()
         "Vulkan rendering plan lost the procedural vertex count");
 }
 
+void ordered_in_place_blending_lowers_to_vulkan_state()
+{
+    R5RenderGraphDescription description;
+    description.nodes.push_back(graphics_node("blend", "unused",
+        "image2d<scene_color>", "transient"));
+    R5RenderGraphNode& blend = description.nodes[0];
+    R5RenderGraphInput target;
+    target.name = "sceneColor";
+    target.source = "scene.color";
+    target.type = "image2d<scene_color>";
+    target.access = "read_write";
+    target.binding = blend.outputs[0].binding;
+    target.binding->load_operation = "load";
+    blend.outputs.clear();
+    blend.inputs.push_back(target);
+    blend.pipeline->blend = true;
+    blend.pipeline->blend_mode = "dual_source";
+    blend.work = R5RenderGraphWork{"builtin.draw_stream.ordered",
+        "draw_stream<ordered>", "draw_ordered"};
+    R5CompiledRenderGraph compiled;
+    compiled.nodes.push_back({"blend", {}, 0, {}});
+    R5RenderGraphResourcePlan resources;
+    resources.images.push_back({"scene.color", "image2d<scene_color>",
+        R5RenderGraphImageFormat::Rgba16Float,
+        R5RenderGraphImageLifetime::Transient,
+        R5RenderGraphImageColorAttachment});
+    const std::vector artifacts = {artifact("blend")};
+    R5RenderGraphRenderingPlan plan;
+    std::string diagnostics;
+    require(build_r5_render_graph_rendering_plan(description, compiled,
+                resources, artifacts, plan, diagnostics), diagnostics);
+    R5RenderGraphVulkanRenderingPlan resolved;
+    require(resolve_r5_render_graph_vulkan_rendering_plan(plan, {1280, 720},
+                VK_FORMAT_B8G8R8A8_SRGB, resolved, diagnostics), diagnostics);
+    require(resolved.nodes.size() == 1 &&
+            resolved.nodes[0].operation ==
+                R5RenderGraphGraphicsOperation::DrawOrdered &&
+            resolved.nodes[0].blend_enable &&
+            resolved.nodes[0].blend_mode == R5RenderGraphBlendMode::DualSource &&
+            resolved.nodes[0].color_attachments.size() == 1 &&
+            resolved.nodes[0].color_attachments[0].source == "scene.color" &&
+            resolved.nodes[0].color_attachments[0].load_operation ==
+                VK_ATTACHMENT_LOAD_OP_LOAD &&
+            resolved.nodes[0].color_attachments[0].store_operation ==
+                VK_ATTACHMENT_STORE_OP_STORE,
+        "in-place ordered blending lost its target, order, or blend state");
+
+    const R5RenderGraphRenderingPlan retained = plan;
+    for (const char* load : {"clear", "discard"})
+    {
+        blend.inputs[0].binding->load_operation = load;
+        require(!build_r5_render_graph_rendering_plan(description, compiled,
+                    resources, artifacts, plan, diagnostics) &&
+                diagnostics.find("load and store") != std::string::npos &&
+                plan == retained,
+            "an in-place color target must keep its earlier contents");
+    }
+    blend.inputs[0].binding->load_operation = "load";
+    blend.work->count_source = "cull.count";
+    require(!build_r5_render_graph_rendering_plan(description, compiled,
+                resources, artifacts, plan, diagnostics) &&
+            diagnostics.find("unsupported work contract") != std::string::npos,
+        "ordered work must not accept a GPU draw count");
+}
+
 void invalid_pipeline_state_preserves_previous_plan()
 {
     R5RenderGraphDescription description;
@@ -440,6 +505,7 @@ int main()
     ui_work_nodes_lower_without_generic_shader_pipelines();
     invalid_ui_work_contract_preserves_previous_plan();
     procedural_work_lowers_json_vertex_count();
+    ordered_in_place_blending_lowers_to_vulkan_state();
     invalid_pipeline_state_preserves_previous_plan();
     unresolved_present_format_preserves_previous_vulkan_plan();
     return EXIT_SUCCESS;

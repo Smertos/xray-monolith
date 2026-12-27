@@ -17,8 +17,18 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
 {
     Fullscreen,
     DrawIndirect,
+    DrawOrdered,
     DrawProcedural,
     DrawUi,
+};
+
+enum class R5RenderGraphBlendMode : std::uint8_t
+{
+    Alpha,
+    Additive,
+    // source0 + destination * source1, so that one ordered pass can mix draws
+    // with different blend equations.
+    DualSource,
 };
 
 struct R5RenderGraphPipelineStagePlan
@@ -72,7 +82,7 @@ struct R5RenderGraphGraphicsNodePlan
     bool depth_write_enable = false;
     VkCompareOp depth_compare_operation = VK_COMPARE_OP_ALWAYS;
     bool blend_enable = false;
-    bool additive_blend = false;
+    R5RenderGraphBlendMode blend_mode = R5RenderGraphBlendMode::Alpha;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     R5RenderGraphExtent2D extent = {};
 
@@ -151,7 +161,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
     bool depth_write_enable = false;
     VkCompareOp depth_compare_operation = VK_COMPARE_OP_ALWAYS;
     bool blend_enable = false;
-    bool additive_blend = false;
+    R5RenderGraphBlendMode blend_mode = R5RenderGraphBlendMode::Alpha;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 
     bool operator==(
@@ -175,7 +185,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
             depth_write_enable == other.depth_write_enable &&
             depth_compare_operation == other.depth_compare_operation &&
             blend_enable == other.blend_enable &&
-            additive_blend == other.additive_blend && samples == other.samples;
+            blend_mode == other.blend_mode && samples == other.samples;
     }
 };
 

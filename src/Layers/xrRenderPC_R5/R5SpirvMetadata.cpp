@@ -36,6 +36,7 @@ constexpr std::uint32_t DecorationArrayStride = 6;
 constexpr std::uint32_t DecorationMatrixStride = 7;
 constexpr std::uint32_t DecorationLocation = 30;
 constexpr std::uint32_t DecorationComponent = 31;
+constexpr std::uint32_t DecorationIndex = 32;
 constexpr std::uint32_t DecorationBinding = 33;
 constexpr std::uint32_t DecorationDescriptorSet = 34;
 constexpr std::uint32_t DecorationOffset = 35;
@@ -165,6 +166,7 @@ bool reflect_r5_spirv(std::span<const std::uint32_t> words, R5SpirvMetadata& met
     std::vector<std::string> names(bound);
     std::vector<std::optional<std::uint32_t>> locations(bound);
     std::vector<std::optional<std::uint32_t>> components(bound);
+    std::vector<std::optional<std::uint32_t>> indices(bound);
     std::vector<std::optional<std::uint32_t>> descriptor_sets(bound);
     std::vector<std::optional<std::uint32_t>> bindings(bound);
     std::vector<std::optional<std::uint32_t>> constants(bound);
@@ -339,6 +341,10 @@ bool reflect_r5_spirv(std::span<const std::uint32_t> words, R5SpirvMetadata& met
                          !set_decoration(components[target], target, "Component", instruction[3],
                                          diagnostics))
                     return false;
+                else if (word_count >= 4 && decoration == DecorationIndex &&
+                         !set_decoration(indices[target], target, "Index", instruction[3],
+                                         diagnostics))
+                    return false;
                 else if (word_count >= 4 && decoration == DecorationBinding &&
                          !set_decoration(bindings[target], target, "Binding", instruction[3],
                                          diagnostics))
@@ -391,6 +397,7 @@ bool reflect_r5_spirv(std::span<const std::uint32_t> words, R5SpirvMetadata& met
                                       : R5SpirvStorageClass::Output;
         reflected.location = *locations[id];
         reflected.component = components[id].value_or(0);
+        reflected.index = indices[id].value_or(0);
         metadata.interface_variables.push_back(std::move(reflected));
     }
 

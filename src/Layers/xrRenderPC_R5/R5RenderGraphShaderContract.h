@@ -47,6 +47,9 @@ struct R5RenderGraphShaderContract
     std::vector<std::string> push_constant_members;
     R5ShaderStageMask push_constant_stages = 0;
     std::vector<R5RenderGraphColorOutputContract> color_outputs;
+    // The fragment stage also writes the per-channel factor that scales the
+    // destination, at index 1 of the only color location.
+    bool dual_source_blend = false;
     std::string generated_hlsl;
 
     bool operator==(const R5RenderGraphShaderContract&) const = default;

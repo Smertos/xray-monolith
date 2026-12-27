@@ -619,6 +619,48 @@ bool preserves_canonical_lod_geometry_transactionally()
                     static_cast<std::uint32_t>(R5GameplayShaderFamily::Lod),
             "LOD draws must retain their merged surface family selector");
 }
+
+bool keeps_ordered_draws_at_the_tail_of_the_scene()
+{
+    const auto draw = [](std::uint32_t geometry, std::uint32_t flags) {
+        R5GameplayDrawInput input;
+        input.geometry_index = geometry;
+        input.material_index = 0;
+        input.world = transform(0, 0, 0);
+        input.previous_world = input.world;
+        input.index_count = 3;
+        input.flags = flags;
+        return input;
+    };
+    const std::array inputs = {draw(5, 0), draw(6, 0),
+        draw(9, R5GameplayDrawOrdered), draw(7, R5GameplayDrawOrdered),
+        draw(3, 0), draw(8, R5GameplayDrawOrdered)};
+    R5GameplaySceneSnapshot snapshot;
+    std::string diagnostics;
+    if (!expect(rebuild_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics),
+            "ordered draws must build") ||
+        !expect(snapshot.omitted_draws == 1 &&
+                diagnostics.find("follows the ordered draws") != std::string::npos,
+            "a draw behind the ordered tail must be omitted and reported") ||
+        !expect(first_r5_ordered_draw(snapshot.draws) == 2 &&
+                snapshot.draws.size() == 5 &&
+                snapshot.draws[2].geometry_index == 9 &&
+                snapshot.draws[3].geometry_index == 7 &&
+                snapshot.draws[4].geometry_index == 8,
+            "ordered draws must keep their submission order after the others"))
+    {
+        return false;
+    }
+    const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(snapshot,
+        [](const R5GpuDrawRecord& record) {
+            return record.geometry_index != 5 && record.geometry_index != 7;
+        });
+    return expect(omitted == 2 && first_r5_ordered_draw(snapshot.draws) == 1 &&
+                snapshot.draws[1].geometry_index == 9 &&
+                snapshot.draws[2].geometry_index == 8,
+               "omitting draws must preserve the ordered tail") &&
+        expect(first_r5_ordered_draw({}) == 0, "an empty scene has no ordered draws");
+}
 } // namespace
 
 int main()
@@ -636,6 +678,7 @@ int main()
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
-            preserves_canonical_lod_geometry_transactionally() ?
+            preserves_canonical_lod_geometry_transactionally() &&
+            keeps_ordered_draws_at_the_tail_of_the_scene() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

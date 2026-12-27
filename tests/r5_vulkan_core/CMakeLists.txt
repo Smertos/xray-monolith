@@ -281,4 +281,6 @@ set_target_properties(xray_r5_vulkan_device_tests PROPERTIES
 
 add_test(NAME xray.r5_vulkan_device COMMAND xray_r5_vulkan_device_tests)
 # Exit code 77: no Vulkan device, for example on a build machine without a driver.
-set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77)
+# The settings file adds synchronization validation to the validation layer.
+set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77
+    ENVIRONMENT "VK_LAYER_SETTINGS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/vk_layer_settings.txt")

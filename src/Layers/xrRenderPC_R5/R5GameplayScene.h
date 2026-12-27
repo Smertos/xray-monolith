@@ -16,6 +16,9 @@ inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
+// The draw keeps its place in the scene and is drawn by the ordered draw
+// stream. GPU culling, which compacts draws in any order, never sees it.
+inline constexpr std::uint32_t R5GameplayDrawOrdered = 16U;
 
 // Per-frame draw sources, in the order they keep their slots when a frame
 // exceeds R5GameplayMaxDraws. World includes the HUD.
@@ -272,6 +275,11 @@ struct R5GameplaySceneSnapshot
     // Inputs that the runtime rebuild left out because they were invalid.
     std::uint32_t omitted_draws = 0;
 };
+
+// Ordered draws are the tail of the scene, back to front. Returns where they
+// begin, which is also the number of draws for GPU culling.
+std::uint32_t first_r5_ordered_draw(
+    std::span<const R5GpuDrawRecord> draws) noexcept;
 
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;

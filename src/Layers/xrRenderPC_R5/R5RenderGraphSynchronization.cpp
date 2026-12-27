@@ -204,7 +204,8 @@ bool append_input_use(const R5RenderGraphNode& node,
     const R5RenderGraphInput& input, std::vector<ImageState>& states,
     std::vector<ImageUse>& uses, std::string& diagnostics)
 {
-    if (!find_state(states, input.source))
+    const ImageState* state = find_state(states, input.source);
+    if (!state)
         return true;
     if (!input.binding)
     {
@@ -233,6 +234,22 @@ bool append_input_use(const R5RenderGraphNode& node,
         use.layout = use.writes ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL :
             VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
     }
+    else if (input.binding->resource_class == "color_attachment")
+    {
+        if (node.kind != R5RenderGraphNodeKind::Graphics ||
+            input.access != "read_write")
+        {
+            diagnostics = "Graph color input '" + node.id + "." +
+                input.name + "' must be a graphics read_write attachment";
+            return false;
+        }
+        use.reads = true;
+        use.writes = true;
+        use.stage_mask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        use.access_mask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        use.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
     else if (input.binding->resource_class == "sampled_image")
     {
         const VkPipelineStageFlags2 stages =
@@ -248,7 +265,8 @@ bool append_input_use(const R5RenderGraphNode& node,
         }
         use.reads = true;
         use.access_mask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-        use.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        use.layout = r5_render_graph_sampled_layout(
+            state->format == R5RenderGraphImageFormat::D32Float);
     }
     else if (input.binding->resource_class == "storage_image")
     {
