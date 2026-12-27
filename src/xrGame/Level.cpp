@@ -226,6 +226,17 @@ namespace crash_saving {
         if (g_isSaving) return;
         if (saveCountMax <= 0) return;
 
+        // The second thread may be updating the objects that are saved here.
+        for (int wait = 0; Device.isRendering && !Device.mt_csEnter.TryEnter(); ++wait)
+        {
+            if (wait == 200)
+            {
+                Msg("! No crash save, because the second thread does not stop");
+                return;
+            }
+            Sleep(10);
+        }
+
         int saveCount = -1;
         g_isSaving = true;
         auto data = make_intrusive<ProcessNetPacket>();

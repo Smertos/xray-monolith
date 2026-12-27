@@ -1,4 +1,5 @@
 xray_add_test_group(xray_core_tests TESTS
+    xray.crash_log ../crash_log/CrashLogTests.cpp
     xray.core_paths ../core_paths/CorePathTests.cpp
     xray.file_locator_threads ../file_locator_threads/FileLocatorThreadTests.cpp
     xray.freeze_detector ../freeze_detector/FreezeDetectorTests.cpp

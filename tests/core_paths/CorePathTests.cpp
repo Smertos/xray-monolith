@@ -385,6 +385,7 @@ int CorePathTests(int, char**)
     ModFilesApplyThroughBothSeparators();
     RequireNoBackslashNames(root);
 
+    CloseLog(); // Windows does not remove open files.
     fs::current_path("/");
     fs::remove_all(root);
     std::cout << "core path tests passed" << std::endl;
