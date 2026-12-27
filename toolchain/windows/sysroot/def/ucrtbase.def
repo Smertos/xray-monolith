@@ -99,7 +99,9 @@ _pclose
 _popen
 _putenv_s
 _read
+_register_thread_local_exe_atexit_callback
 _rmdir
+_seh_filter_exe
 _set_app_type
 _setmode
 _strcoll_l

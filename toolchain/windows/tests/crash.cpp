@@ -43,15 +43,30 @@ void report(int number, siginfo_t* information, void*)
 }
 } // namespace
 
+void report_plain(int number)
+{
+    std::fprintf(stderr, "signal() handler %d\n", number);
+    std::_Exit(8);
+}
+
 int main(int count, char** arguments)
 {
+    const std::string_view mode = count > 1 ? arguments[1] : "";
+    if (mode == "signal" || mode == "signal-thread")
+    {
+        const auto fault = [] {
+            std::signal(SIGSEGV, report_plain);
+            *reinterpret_cast<volatile int*>(16) = 1;
+        };
+        mode == "signal" ? fault() : std::thread(fault).join();
+    }
+
     struct sigaction action = {};
     action.sa_sigaction = report;
     action.sa_flags = SA_SIGINFO | SA_RESETHAND;
     for (const int number : {SIGSEGV, SIGILL, SIGFPE, SIGABRT})
         sigaction(number, &action, nullptr);
 
-    const std::string_view mode = count > 1 ? arguments[1] : "";
     if (mode == "access")
         *reinterpret_cast<volatile int*>(16) = 1;
     if (mode == "stack")

@@ -32,6 +32,8 @@ static DWORD on_other_stack(void* p)
     return 0;
 }
 
+int _seh_filter_exe(unsigned long, PEXCEPTION_POINTERS);
+
 /* The process-wide filter, installed by crt0. */
 static LONG filter(PEXCEPTION_POINTERS p)
 {
@@ -62,8 +64,10 @@ static LONG filter(PEXCEPTION_POINTERS p)
     default:
         return EXCEPTION_CONTINUE_SEARCH;
     }
+    /* Without a sigaction() handler, UCRT looks for one from signal(). Its own
+     * startup code does this in a filter around main(). */
     if (!acts[s].sa_sigaction)
-        return EXCEPTION_CONTINUE_SEARCH;
+        return _seh_filter_exe(r->ExceptionCode, p);
     if (r->ExceptionCode == 0xC00000FDu)
     { /* almost no stack left here: run the handler on a new thread */
         HANDLE t = CreateThread(0, 0, on_other_stack, p, 0, 0);

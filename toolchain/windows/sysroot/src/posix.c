@@ -616,8 +616,9 @@ int sem_post(sem_t* s)
 {
     AcquireSRWLockExclusive((PSRWLOCK)&s->lock);
     ++s->count;
-    ReleaseSRWLockExclusive((PSRWLOCK)&s->lock);
+    /* After the unlock, a waiter can return and destroy the semaphore. */
     WakeConditionVariable((PCONDITION_VARIABLE)&s->cond);
+    ReleaseSRWLockExclusive((PSRWLOCK)&s->lock);
     return 0;
 }
 

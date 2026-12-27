@@ -1,5 +1,10 @@
-/* Stack probe. LLVM's compiler-rt version has no unwind records, so on real
- * Windows an overflow inside the probe cannot be dispatched to any handler. */
+/* Stack probe from compiler-rt/lib/builtins/x86_64/chkstk.S.
+ * Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+ * See https://llvm.org/LICENSE.txt for license information.
+ * SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+ *
+ * Changed for xray-monolith: the unwind directives. Without them, real Windows
+ * cannot dispatch an overflow inside the probe to any handler. */
     .text
     .globl ___chkstk_ms
     .seh_proc ___chkstk_ms

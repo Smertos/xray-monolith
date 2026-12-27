@@ -72,15 +72,43 @@ static void flush_all(void)
 }
 
 void xw_install_filter(void);
+void xw_install_thread_exit(void);
+int _setmode(int, int);
+
+/* The manifest makes narrow strings UTF-8. Older versions ignore it, and every
+ * file name that is not ASCII would then be wrong. */
+static void check_windows_version(void)
+{
+    static const char message[] = "This program needs Windows 10 version 1903 or later.\n";
+    HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
+    if (GetACP() == CP_UTF8)
+        return;
+    if (error && error != INVALID_HANDLE_VALUE)
+        fputs(message, stderr);
+    else
+    {
+        int (*message_box)(HANDLE, const char*, const char*, unsigned) =
+            (int (*)(HANDLE, const char*, const char*, unsigned))GetProcAddress(LoadLibraryA("user32.dll"), "MessageBoxA");
+        if (message_box)
+            message_box(0, message, 0, 0x10 /* MB_ICONERROR */);
+    }
+    exit(1);
+}
 
 _Noreturn void mainCRTStartup(void)
 {
     size_t count = 0;
+    int stream;
     xw_install_filter();
+    xw_install_thread_exit();
     _set_app_type(1);
-    *__p__fmode() = 0x8000; /* binary stdio, as on Linux */
+    /* Binary files, as on Linux. _fmode has no effect on the open streams. */
+    *__p__fmode() = 0x8000;
+    for (stream = 0; stream < 3; ++stream)
+        _setmode(stream, 0x8000);
     /* ucrtbase flushes stdio only at DLL unload, after ExitProcess has killed the other threads */
     _crt_atexit(flush_all);
+    check_windows_version();
     _configure_narrow_argv(1);
     _initialize_narrow_environment();
     while (__CTOR_LIST__[count + 1])

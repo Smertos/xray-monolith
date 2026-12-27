@@ -100,6 +100,8 @@ ucrtbase.dll	_open_osfhandle	10.0.10240	API list
 ucrtbase.dll	_pclose	10.0.10130	export listing
 ucrtbase.dll	_popen	10.0.10130	export listing
 ucrtbase.dll	_putenv_s	10.0.17134	API list
+ucrtbase.dll	_register_thread_local_exe_atexit_callback	10.0.10240	API list
+ucrtbase.dll	_seh_filter_exe	10.0.10240	API list
 ucrtbase.dll	_read	10.0.10240	API list
 ucrtbase.dll	_rmdir	10.0.10240	API list
 ucrtbase.dll	_set_app_type	10.0.10240	API list

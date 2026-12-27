@@ -100,12 +100,18 @@ def write(path, text):
         path.write_text(text)
 
 
-def sync(source, target):
-    for path in source.rglob("*"):
-        copy = target / path.relative_to(source)
-        if path.is_file() and (not copy.exists() or copy.read_bytes() != path.read_bytes()):
+def sync(source, target, others=()):
+    """Copy a folder. Delete what the source does not have, except the others."""
+    wanted = {path.relative_to(source) for path in source.rglob("*") if path.is_file()}
+    for name in wanted:
+        path, copy = source / name, target / name
+        if not copy.exists() or copy.read_bytes() != path.read_bytes():
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, copy)
+    for copy in list(target.rglob("*")):
+        name = copy.relative_to(target)
+        if copy.is_file() and name not in wanted and not any(name.is_relative_to(other) for other in others):
+            copy.unlink()
 
 
 def check_compiler():
@@ -121,8 +127,8 @@ def build_sysroot():
     check_compiler()
     llvm, build = unpack_llvm(), OUT / "sysroot-build"
     cxx_include = SYSROOT / "include/c++/v1"
-    sync(HERE / "sysroot/include", SYSROOT / "include")
-    sync(llvm / "libcxx/include", cxx_include)
+    sync(HERE / "sysroot/include", SYSROOT / "include", ["c++"])
+    sync(llvm / "libcxx/include", cxx_include, ["cxxabi.h", "__cxxabi_config.h", "__config_site", "__assertion_handler"])
     for name in ("cxxabi.h", "__cxxabi_config.h"):
         write(cxx_include / name, (llvm / "libcxxabi/include" / name).read_text())
     write(cxx_include / "__config_site", "#pragma once\n" + "".join(f"#define {k} {v}\n" for k, v in CONFIG_SITE.items()))
@@ -130,7 +136,9 @@ def build_sysroot():
     write(SYSROOT / "xray-windows.cfg", (HERE / "xray-windows.cfg").read_text())
     # LLVM names only MSVC and MinGW in the Windows branches of this file.
     locale = (llvm / "libcxx/src/locale.cpp").read_text()
-    write(build / "locale.cpp", locale.replace("defined(_LIBCPP_MSVCRT) || defined(__MINGW32__)", "defined(_LIBCPP_MSVCRT_LIKE)"))
+    windows = "defined(_LIBCPP_MSVCRT) || defined(__MINGW32__)"
+    expect(windows in locale, "locale.cpp has changed. See 'When you change the LLVM version' in README.md")
+    write(build / "locale.cpp", locale.replace(windows, "defined(_LIBCPP_MSVCRT_LIKE)"))
 
     lines = [f"config = {SYSROOT / 'xray-windows.cfg'}",
              "rule cc\n  command = clang --config=$config -O2 -g -gcodeview -w $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc",
@@ -295,6 +303,12 @@ def test():
         headers = program.with_suffix(".d").read_text().replace("\\\n", " ").split()[1:]
         check_origins({pathlib.Path(name) for name in headers} | linked_files(program.with_suffix(".tar")), source.name)
         check_program(program)
+    # Without UTF-8 in its manifest, a program sees what Windows before 1903 shows.
+    programs["old_windows"] = tests / "old_windows.exe"
+    manifest = (HERE / "xray-windows.manifest").read_bytes()
+    program, old = programs["exit_order"].read_bytes(), manifest.replace(b">UTF-8<", b">en-US<")
+    expect(program.count(manifest) == 1 and old != manifest, "the program does not contain the manifest")
+    programs["old_windows"].write_bytes(program.replace(manifest, old))
     print("programs built; origins, imports and unwind data checked")
 
     abort = {3, 0xC0000409 & 0xFF}
@@ -304,6 +318,9 @@ def test():
         ("cxx_runtime", [], {0}, "failures=0"),
         ("paths", [], {0}, "failures=0"),
         ("exit_output", [], {0}, "text without a line feed or a flush"),
+        ("exit_order", [], {0}, "thread_local static"),
+        ("semaphore", [], {0}, "passed"),
+        ("old_windows", [], {1}, "needs Windows 10 version 1903"),
         ("allocator_pairing", [], {0}, ""),
         ("allocator_pairing", ["free-aligned"], {99}, "free() of an aligned block"),
         ("allocator_pairing", ["aligned-free-ordinary"], {99}, "_aligned_free() of an ordinary block"),
@@ -311,6 +328,8 @@ def test():
         # Wine has its own exit codes for a stack overflow.
         ("crash", ["stack"], range(256), "handler signal=11"),
         ("crash", ["stack-thread"], range(256), "handler signal=11"),
+        ("crash", ["signal"], {8}, "signal() handler 11"),
+        ("crash", ["signal-thread"], {8}, "signal() handler 11"),
         ("crash", ["throw"], abort, uncaught),
         ("crash", ["throw-thread"], abort, uncaught),
         ("crash", ["noexcept"], abort, uncaught),
@@ -322,7 +341,7 @@ def test():
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         results = list(pool.map(lambda case: wine(programs[case[0]], *case[1]), cases))
     for (name, arguments, codes, text), (code, output) in zip(cases, results):
-        passed = code in codes and text in output
+        passed = code in codes and text in output and "\r" not in output
         failures += not passed
         print(f"{'passed' if passed else 'FAILED'}  {name} {' '.join(arguments)}" + ("" if passed else f"\n  exit code {code}\n{output}"))
     expect(not failures, f"{failures} tests failed under Wine")
