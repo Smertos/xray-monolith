@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-namespace
+namespace r5_vulkan_device_tests
 {
 using namespace xray::render::r5;
 
@@ -54,6 +54,8 @@ constexpr FrameWindowState ResizedWindow = {{200, 120}, false};
 // Shared by every test of the process; the core also reports from its worker.
 struct RunLog
 {
+    // Not in the constructor, which also runs in the other tests of the executable.
+    void open() { file.open(path); }
     void write(const std::string& line)
     {
         const std::lock_guard lock(mutex);
@@ -66,7 +68,7 @@ struct RunLog
         std::filesystem::remove(path);
     }
     std::string path = "r5_vulkan_device_" + std::to_string(getpid()) + ".log";
-    std::ofstream file{path};
+    std::ofstream file;
     std::mutex mutex;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 } Log;
@@ -5307,10 +5309,13 @@ void Run(const char* name, void (*test)())
     Log.write(std::string("test ") + name);
     test();
 }
-} // namespace
+} // namespace r5_vulkan_device_tests
 
-int main(int argument_count, char** arguments)
+int R5VulkanDeviceTests(int argument_count, char** arguments)
 {
+    using namespace r5_vulkan_device_tests;
+
+    Log.open();
     selected.assign(arguments + 1, arguments + argument_count);
     Run("GameplayShadersCompileOnlyOnceForAnAbiVersion", GameplayShadersCompileOnlyOnceForAnAbiVersion);
     Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
