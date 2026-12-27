@@ -698,7 +698,7 @@ void CActor::Hit(SHit* pHDS)
 					this->lua_game_object(),
 					HDS.damage(),
 					HDS.direction(),
-					smart_cast<const CGameObject*>(HDS.who)->lua_game_object(),
+					lua_object_or_null(smart_cast<const CGameObject*>(HDS.who)),
 					HDS.boneID
 				);
 			}

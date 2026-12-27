@@ -628,7 +628,6 @@ void CSpectator::net_Relcase(CObject* O)
 
 void CSpectator::GetSpectatorString(string1024& pStr)
 {
-	if (!pStr) return;
 	if (GameID() == eGameIDSingle) return;
 
 	xr_string SpectatorMsg;

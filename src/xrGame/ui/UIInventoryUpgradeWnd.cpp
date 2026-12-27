@@ -357,7 +357,7 @@ void CUIInventoryUpgradeWnd::OnMesBoxYes()
 			if (funct)
 			{
 				CGameObject* GO = m_inv_item->cast_game_object();
-				funct(GO->lua_game_object(), m_cur_upgrade_id);
+				funct(lua_object_or_null(GO), m_cur_upgrade_id);
 			}
 			//-Alundaio
 			parent_wnd->UpdateActor();

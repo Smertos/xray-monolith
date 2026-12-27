@@ -267,7 +267,7 @@ void CBaseMonster::HitSignal(float amount, Fvector& vLocalDir, CObject* who, s16
 		lua_game_object(),
 		amount,
 		vLocalDir,
-		smart_cast<const CGameObject*>(who)->lua_game_object(),
+		lua_object_or_null(smart_cast<const CGameObject*>(who)),
 		element
 	);
 

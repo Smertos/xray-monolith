@@ -350,4 +350,10 @@ public:
 	xr_map<shared_str, script_attachment*>* GetAttachments() { return &m_script_attachments; }
 };
 
+// The object for Lua, or null when there is no object. Scripts get nil then.
+inline CScriptGameObject* lua_object_or_null(const CGameObject* object)
+{
+	return object ? object->lua_game_object() : nullptr;
+}
+
 #endif // !defined(AFX_GAMEOBJECT_H__3DA72D03_C759_4688_AEBB_89FA812AA873__INCLUDED_)

@@ -1051,7 +1051,7 @@ bool CPhysicObject::PhysicContactFunction(CGameObject *who)
 {
 	if (m_physic_contact_callback)
 	{
-		return m_physic_contact_function(cast_game_object()->lua_game_object(), who->lua_game_object());
+		return m_physic_contact_function(lua_object_or_null(cast_game_object()), lua_object_or_null(who));
 	}
 	return true;
 }

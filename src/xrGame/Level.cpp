@@ -277,10 +277,9 @@ namespace crash_saving {
         path.append(std::to_string(saveCount));
         net_packet.w_stringZ(path.c_str());
         net_packet.w_u8(1);
-        CLevel& level = Level();
-        if (&level != nullptr)
+        if (g_pGameLevel)
         {
-            level.Send(net_packet, net_flags(1));
+            Level().Send(net_packet, net_flags(1));
         }
 
     }

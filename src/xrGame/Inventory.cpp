@@ -1127,14 +1127,14 @@ bool CInventory::Eat(PIItem pIItem)
 		::luabind::functor<bool>	funct;
 		if (ai().script_engine().functor("_G.CInventory__eat", funct))
 		{
-			if (!funct(smart_cast<CGameObject*>(pItemToEat->object().H_Parent())->lua_game_object(), (smart_cast<CGameObject*>(pIItem))->lua_game_object()))
+			if (!funct(lua_object_or_null(smart_cast<CGameObject*>(pItemToEat->object().H_Parent())), lua_object_or_null(smart_cast<CGameObject*>(pIItem))))
 				return false;
 		}
 	*/
 	if (Actor()->m_inventory == this)
 	{
 		if (IsGameTypeSingle())
-			Actor()->callback(GameObject::eUseObject)((smart_cast<CGameObject*>(pIItem))->lua_game_object());
+			Actor()->callback(GameObject::eUseObject)(lua_object_or_null(smart_cast<CGameObject*>(pIItem)));
 
 		if (pItemToEat->IsUsingCondition() && pItemToEat->GetRemainingUses() < 1 && pItemToEat->CanDelete())
 			CurrentGameUI()->GetActorMenu().RefreshCurrentItemCell();
@@ -1353,8 +1353,8 @@ void CInventory::AddAvailableItems(TIItemContainer& items_container, bool for_tr
 				::luabind::functor<bool> funct;
 				if (ai().script_engine().functor("actor_menu_inventory.CInventory_ItemAvailableToTrade", funct))
 				{
-					if (!funct(m_pOwner->cast_game_object()->lua_game_object(),
-					           pIItem->cast_game_object()->lua_game_object()))
+					if (!funct(lua_object_or_null(m_pOwner->cast_game_object()),
+					           lua_object_or_null(pIItem->cast_game_object())))
 						continue;
 				}
 			}
@@ -1374,8 +1374,8 @@ void CInventory::AddAvailableItems(TIItemContainer& items_container, bool for_tr
 					::luabind::functor<bool> funct;
 					if (ai().script_engine().functor("actor_menu_inventory.CInventory_ItemAvailableToTrade", funct))
 					{
-						if (!funct(m_pOwner->cast_game_object()->lua_game_object(),
-						           pIItem->cast_game_object()->lua_game_object()))
+						if (!funct(lua_object_or_null(m_pOwner->cast_game_object()),
+						           lua_object_or_null(pIItem->cast_game_object())))
 							continue;
 					}
 				}
@@ -1400,8 +1400,8 @@ void CInventory::AddAvailableItems(TIItemContainer& items_container, bool for_tr
 						::luabind::functor<bool> funct;
 						if (ai().script_engine().functor("actor_menu_inventory.CInventory_ItemAvailableToTrade", funct))
 						{
-							if (!funct(m_pOwner->cast_game_object()->lua_game_object(),
-							           item->cast_game_object()->lua_game_object()))
+							if (!funct(lua_object_or_null(m_pOwner->cast_game_object()),
+							           lua_object_or_null(item->cast_game_object())))
 								continue;
 						}
 					}

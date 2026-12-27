@@ -202,7 +202,7 @@ LPCSTR CPhraseDialog::GetPhraseText(const shared_str& phrase_id, bool current_sp
 
 			bool functor_exists = ai().script_engine().functor(str, lua_function);
 			THROW3(functor_exists, "Cannot find phrase script text ", (ph->m_script_text_id.length() == 0) ? ph->GetText() : ph->m_script_text_id.c_str());
-			ph->m_script_text_val = lua_function(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), m_DialogId.c_str(), phrase_id.c_str(), "", parameters_table);
+			ph->m_script_text_val = lua_function(lua_object_or_null(pSpeakerGO1), lua_object_or_null(pSpeakerGO2), m_DialogId.c_str(), phrase_id.c_str(), "", parameters_table);
 			return ph->m_script_text_val.c_str();
 		}
 	}
