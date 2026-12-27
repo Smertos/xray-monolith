@@ -51,6 +51,57 @@ void store_r5_gameplay_matrix(const float* row_vector_matrix,
     }
 }
 
+bool store_r5_gameplay_inverse_matrix(const float* row_vector_matrix,
+    std::array<float, 16>& shader_matrix) noexcept
+{
+    // Gauss-Jordan elimination with partial pivoting on [clip | identity],
+    // where clip is the transposed (column-vector) matrix.
+    std::array<std::array<double, 8>, 4> rows = {};
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        for (std::size_t column = 0; column != 4; ++column)
+            rows[row][column] = row_vector_matrix[column * 4 + row];
+        rows[row][4 + row] = 1.0;
+    }
+    for (std::size_t pivot = 0; pivot != 4; ++pivot)
+    {
+        std::size_t best = pivot;
+        for (std::size_t row = pivot + 1; row != 4; ++row)
+        {
+            if (std::abs(rows[row][pivot]) > std::abs(rows[best][pivot]))
+                best = row;
+        }
+        const double divisor = rows[best][pivot];
+        if (!std::isfinite(divisor) || divisor == 0.0)
+            return false;
+        std::swap(rows[pivot], rows[best]);
+        for (double& value : rows[pivot])
+            value /= divisor;
+        for (std::size_t row = 0; row != 4; ++row)
+        {
+            if (row == pivot)
+                continue;
+            const double factor = rows[row][pivot];
+            for (std::size_t column = 0; column != 8; ++column)
+                rows[row][column] -= factor * rows[pivot][column];
+        }
+    }
+    std::array<float, 16> result = {};
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        const double depth = rows[row][6];
+        result[row * 4 + 0] = static_cast<float>(rows[row][4]);
+        result[row * 4 + 1] = static_cast<float>(rows[row][5]);
+        // depth = 1 - (1 - depth), folded into the constant column.
+        result[row * 4 + 2] = static_cast<float>(-depth);
+        result[row * 4 + 3] = static_cast<float>(rows[row][7] + depth);
+    }
+    if (!finite_matrix(result))
+        return false;
+    shader_matrix = result;
+    return true;
+}
+
 bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
     const std::byte* source, R5CanonicalVertex& vertex) noexcept
 {

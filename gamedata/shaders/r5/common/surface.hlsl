@@ -4,7 +4,6 @@
 struct R5SurfaceData
 {
     float3 albedo;
-    float opacity;
     float3 worldNormal;
     float gloss;
     float hemi;
@@ -12,6 +11,18 @@ struct R5SurfaceData
     float3 emissive;
     uint materialClass;
 };
+
+// The G-buffer albedo alpha carries the draw domain, because HUD pixels need a
+// different projection to recover their world position.
+float r5_encode_draw_domain(uint domain)
+{
+    return float(domain) * 0.5;
+}
+
+uint r5_decode_draw_domain(float encoded)
+{
+    return uint(encoded * 2.0 + 0.5);
+}
 
 float2 r5_encode_normal_octahedron(float3 normal)
 {

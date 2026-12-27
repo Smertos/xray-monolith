@@ -28,9 +28,9 @@ float r5_rain_random(inout uint seed)
 
 float3 r5_rain_camera_forward(R5FrameData frame)
 {
-    float4 farWorld = mul(frame.inverseViewProjection,
-        float4(0.0, 0.0, 1.0, 1.0));
-    return normalize(farWorld.xyz / farWorld.w - frame.cameraPosition.xyz);
+    return normalize(
+        r5_unproject(frame.inverseViewProjection, float2(0.0, 0.0), 1.0) -
+        frame.cameraPosition.xyz);
 }
 
 void r5_spawn_drop(uint index, R5FrameData frame,

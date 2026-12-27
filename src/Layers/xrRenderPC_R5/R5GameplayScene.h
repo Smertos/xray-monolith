@@ -41,10 +41,13 @@ struct R5GameplayEnvironmentImages
 struct R5GpuFrameData
 {
     std::array<float, 16> view_projection = {};
+    // Clip-to-world matrices; see store_r5_gameplay_inverse_matrix.
     std::array<float, 16> inverse_view_projection = {};
     std::array<float, 16> previous_view_projection = {};
     std::array<float, 16> hud_view_projection = {};
     std::array<float, 16> camera_hud_view_projection = {};
+    std::array<float, 16> inverse_hud_view_projection = {};
+    std::array<float, 16> inverse_camera_hud_view_projection = {};
     std::array<float, 4> camera_position = {};
     std::array<float, 4> resolution_and_inverse = {};
     std::array<float, 4> time_and_frame = {};
@@ -236,6 +239,14 @@ struct R5GameplaySceneSnapshot
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;
 
+// Stores the full 4x4 inverse of a projective row-vector matrix for
+// mul(matrix, float4(ndc.xy, 1 - depth, 1)). With the engine's 5 mm near plane
+// most of the scene sits just below depth 1, where 1 - depth is exact but a
+// float inverse fed with depth itself cancels catastrophically. Returns false,
+// leaving the output untouched, when the matrix is singular.
+bool store_r5_gameplay_inverse_matrix(const float* row_vector_matrix,
+    std::array<float, 16>& shader_matrix) noexcept;
+
 bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
     const std::byte* source, R5CanonicalVertex& vertex) noexcept;
 
@@ -252,7 +263,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 800);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 928);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 272);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

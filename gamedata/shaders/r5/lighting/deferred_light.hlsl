@@ -121,9 +121,8 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     {
         float2 uv = input.position.xy *
             frameData[0].resolutionAndInvResolution.zw;
-        float4 world = mul(frameData[0].inverseViewProjection,
-            float4(uv * 2.0 - 1.0, depth, 1.0));
-        float3 worldPosition = world.xyz / world.w;
+        float3 worldPosition = r5_world_position(frameData[0],
+            r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
         sun *= r5_sun_shadow(worldPosition);
         uint lightCount = min(frameData[0].rendererSettings0.x, 64u);
         [loop]
@@ -153,6 +152,6 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
 
     R5LightingOutput output;
     output.sceneColor = float4(albedo.rgb * (ambient + hemi + sun + local) + material.yzw,
-        albedo.a);
+        1.0);
     return output;
 }
