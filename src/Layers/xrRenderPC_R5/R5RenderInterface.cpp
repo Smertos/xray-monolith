@@ -399,31 +399,66 @@ bool read_r4_terrain_recipe(IReader& record, u16 version, R4MaterialRecipeData& 
     return true;
 }
 
-bool read_r4_tree_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
+// The properties that the tree and the model blender of R4 have in common.
+struct R4SurfaceProperties
+{
+    bool strict_sorting = false;
+    bool uses_alpha = false;
+};
+
+bool read_r4_surface_properties(IReader& record, R4SurfaceProperties& properties)
 {
     xrP_Integer priority;
     xrP_BOOL strict_sorting;
     string64 base_texture = {};
     string64 base_transform = {};
-    xrP_BOOL alpha_blend;
-    xrP_BOOL object_lod;
+    xrP_BOOL uses_alpha;
     if (!read_r4_property(record, xrPID_MARKER) ||
         !read_r4_property(record, xrPID_INTEGER, &priority, sizeof(priority)) ||
         !read_r4_property(record, xrPID_BOOL, &strict_sorting, sizeof(strict_sorting)) ||
         !read_r4_property(record, xrPID_MARKER) ||
         !read_r4_property(record, xrPID_TEXTURE, base_texture, sizeof(base_texture)) ||
         !read_r4_property(record, xrPID_MATRIX, base_transform, sizeof(base_transform)) ||
-        !read_r4_property(record, xrPID_BOOL, &alpha_blend, sizeof(alpha_blend)))
+        !read_r4_property(record, xrPID_BOOL, &uses_alpha, sizeof(uses_alpha)))
     {
         return false;
     }
+    properties = {strict_sorting.value != FALSE, uses_alpha.value != FALSE};
+    return true;
+}
+
+bool read_r4_tree_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
+{
+    R4SurfaceProperties properties;
+    xrP_BOOL object_lod;
+    if (!read_r4_surface_properties(record, properties))
+        return false;
     object_lod.value = FALSE;
     if (version >= 1 && !read_r4_property(record, xrPID_BOOL, &object_lod, sizeof(object_lod)))
         return false;
-    recipe.recipe =
-        object_lod.value
-            ? (alpha_blend.value ? R4MaterialRecipe::TreeStaticBlend : R4MaterialRecipe::TreeStatic)
-            : (alpha_blend.value ? R4MaterialRecipe::TreeWindBlend : R4MaterialRecipe::TreeWind);
+    recipe.recipe = object_lod.value ?
+        (properties.uses_alpha ? R4MaterialRecipe::TreeStaticBlend : R4MaterialRecipe::TreeStatic) :
+        (properties.uses_alpha ? R4MaterialRecipe::TreeWindBlend : R4MaterialRecipe::TreeWind);
+    return true;
+}
+
+bool read_r4_model_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
+{
+    // The first version had no alpha.
+    if (version == 0)
+        return true;
+    R4SurfaceProperties properties;
+    xrP_Integer reference;
+    if (!read_r4_surface_properties(record, properties) ||
+        !read_r4_property(record, xrPID_INTEGER, &reference, sizeof(reference)))
+    {
+        return false;
+    }
+    if (xray::render::r5::r4_cuts_model(
+            properties.uses_alpha, reference.value, properties.strict_sorting))
+    {
+        recipe.recipe = R4MaterialRecipe::AlphaTest;
+    }
     return true;
 }
 
@@ -478,6 +513,9 @@ bool load_r4_material_recipes(
                 loaded = false;
             else if (description.class_id == B_TREE &&
                      !read_r4_tree_recipe(*record, description.version, recipe))
+                loaded = false;
+            else if (description.class_id == B_MODEL &&
+                     !read_r4_model_recipe(*record, description.version, recipe))
                 loaded = false;
             record->close();
             if (!loaded)
