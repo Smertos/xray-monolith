@@ -678,7 +678,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                           R5RenderGraphImageFormat::D32Float &&
                       particle_node != rendering.nodes.end() &&
                       particle_node->blend_enable &&
-                      particle_node->additive_blend &&
+                      particle_node->blend_mode == R5RenderGraphBlendMode::Additive &&
                       opaque_sun_node != rendering.nodes.end() &&
                       opaque_sun_node->stages.size() == 1U &&
                       opaque_sun_node->depth_attachment &&

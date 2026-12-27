@@ -50,6 +50,14 @@ struct R5RenderGraphSynchronizationPlan
     bool operator==(const R5RenderGraphSynchronizationPlan&) const = default;
 };
 
+// Sampled depth keeps the read-only attachment layout, so that one node can
+// test against the scene depth and sample it.
+constexpr VkImageLayout r5_render_graph_sampled_layout(bool depth) noexcept
+{
+    return depth ? VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL :
+                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+}
+
 bool build_r5_render_graph_synchronization_plan(
     const R5RenderGraphDescription& description,
     const R5CompiledRenderGraph& compiled,

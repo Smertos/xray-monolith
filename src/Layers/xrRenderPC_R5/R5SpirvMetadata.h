@@ -32,6 +32,7 @@ struct R5SpirvInterfaceVariable
     R5SpirvStorageClass storage_class = R5SpirvStorageClass::Input;
     std::uint32_t location = 0;
     std::uint32_t component = 0;
+    std::uint32_t index = 0;
 };
 
 struct R5SpirvBlockMember

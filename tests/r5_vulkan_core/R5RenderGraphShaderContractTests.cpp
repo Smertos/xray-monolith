@@ -398,6 +398,59 @@ bool links_shared_bindings_graph_wide_transactionally()
            expect(contracts == prior,
                   "failed graph linking must preserve every prior contract");
 }
+
+bool in_place_color_inputs_become_blended_outputs()
+{
+    R5RenderGraphNode node = graphics_node();
+    node.outputs.clear();
+    node.inputs.push_back(input("target", "lighting.composite", binding("color_attachment")));
+    node.inputs.back().access = "read_write";
+    node.inputs.back().binding->location = 0U;
+    node.pipeline.emplace();
+    node.pipeline->blend = true;
+    node.pipeline->blend_mode = "dual_source";
+    R5RenderGraphShaderContract contract;
+    std::string diagnostics;
+    if (!expect(build_r5_render_graph_shader_contract(node, contract, diagnostics),
+                "an in-place color attachment must produce a shader contract") ||
+        !expect(contract.color_outputs.size() == 1U &&
+                    contract.color_outputs[0].name == "target" && contract.bindings.size() == 3U,
+                "an in-place color attachment is an output, not a descriptor") ||
+        !expect(contract.generated_hlsl.find(
+                    "#define XRAY_R5_COLOR_OUTPUT_target [[vk::location(0)]]") !=
+                        std::string::npos &&
+                    contract.generated_hlsl.find("#define XRAY_R5_DESTINATION_FACTOR_target "
+                                                 "[[vk::location(0), vk::index(1)]]") !=
+                        std::string::npos,
+                "dual-source blending must publish both fragment outputs"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+
+    std::vector<R5SpirvMetadata> metadata = compatible_graphics_metadata();
+    metadata[1].interface_variables.push_back(
+        {"factor", R5SpirvStorageClass::Output, 0U, 0U, 1U});
+    if (!expect(validate_r5_render_graph_shader_contract(contract, metadata, diagnostics),
+                "matching dual-source outputs must validate"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    metadata[1].interface_variables.back() = {"other", R5SpirvStorageClass::Output, 1U, 0U};
+    if (!expect(!validate_r5_render_graph_shader_contract(contract, metadata, diagnostics) &&
+                    diagnostics.find("destination factor") != std::string::npos,
+                "a shader without the destination factor must be rejected"))
+    {
+        return false;
+    }
+
+    node.inputs.push_back(input("second", "lighting.mask", binding("color_attachment")));
+    node.inputs.back().binding->location = 1U;
+    return expect(!build_r5_render_graph_shader_contract(node, contract, diagnostics) &&
+                      diagnostics.find("exactly one color attachment") != std::string::npos,
+                  "dual-source blending supports a single attachment");
+}
 } // namespace
 
 int main()
@@ -406,6 +459,7 @@ int main()
                         validates_structural_spirv_against_json() &&
                         validates_push_constant_members_and_visibility() &&
                         rejects_ambiguous_contracts_transactionally() &&
+                        in_place_color_inputs_become_blended_outputs() &&
                         links_shared_bindings_graph_wide_transactionally();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

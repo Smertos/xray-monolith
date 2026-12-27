@@ -1,0 +1,4 @@
+khronos_validation.validate_sync = true
+khronos_validation.syncval_record_time_validation = true
+khronos_validation.syncval_full_validation = true
+khronos_validation.syncval_shader_accesses_heuristic = true

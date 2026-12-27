@@ -413,6 +413,7 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
+                    {"builtin.draw_stream.ordered", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},

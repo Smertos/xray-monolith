@@ -1102,6 +1102,10 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
     }
 
     std::vector<std::vector<std::size_t>> dependencies(description.nodes.size());
+    // An in-place writer runs after every node that reads the contents it
+    // replaces. Such an edge orders live nodes but keeps no reader alive.
+    std::vector<std::vector<std::size_t>> replaced_readers(description.nodes.size());
+    std::unordered_map<std::string, std::vector<std::size_t>> readers;
     std::unordered_map<std::string, std::size_t> latest_writers;
     const auto resolve = [&](std::size_t consumer, std::string_view source, std::string_view type,
                              std::string_view context) -> bool {
@@ -1145,8 +1149,19 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
         {
             if (!resolve(index, input.source, input.type, "input '" + input.name + "'"))
                 return false;
-            if (input.access == "read_write")
-                latest_writers[input.source] = index;
+            std::vector<std::size_t>& source_readers = readers[input.source];
+            if (input.access != "read_write")
+            {
+                source_readers.push_back(index);
+                continue;
+            }
+            for (const std::size_t reader : source_readers)
+            {
+                if (reader != index)
+                    replaced_readers[index].push_back(reader);
+            }
+            source_readers.clear();
+            latest_writers[input.source] = index;
         }
         if (node.push_constants)
         {
@@ -1232,6 +1247,11 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
             if (!self(self, dependency))
                 return false;
         }
+        for (const std::size_t reader : replaced_readers[index])
+        {
+            if (!self(self, reader))
+                return false;
+        }
         state[index] = 2U;
         return true;
     };
@@ -1252,12 +1272,27 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
         return description.nodes[left].id < description.nodes[right].id;
     });
     roots.erase(std::unique(roots.begin(), roots.end()), roots.end());
+    std::vector<std::uint8_t> live(description.nodes.size(), 0U);
+    const auto mark_live = [&](auto&& self, std::size_t index) -> void {
+        if (live[index])
+            return;
+        live[index] = 1U;
+        for (const std::size_t dependency : dependencies[index])
+            self(self, dependency);
+    };
+    for (const std::size_t root : roots)
+        mark_live(mark_live, root);
     std::vector<std::size_t> compiled_indices(description.nodes.size(), NoProducer);
     const auto append_live = [&](auto&& self, std::size_t index) -> void {
         if (compiled_indices[index] != NoProducer)
             return;
         for (const std::size_t dependency : dependencies[index])
             self(self, dependency);
+        for (const std::size_t reader : replaced_readers[index])
+        {
+            if (live[reader])
+                self(self, reader);
+        }
         R5CompiledRenderGraphNode compiled_node;
         compiled_node.id = description.nodes[index].id;
         compiled_node.source_path = description.nodes[index].source_path;

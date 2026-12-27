@@ -1205,13 +1205,14 @@ bool VulkanCore::create_device()
     if (!supported_features.features.multiDrawIndirect ||
         !supported_features.features.drawIndirectFirstInstance ||
         !supported_features.features.shaderInt64 ||
+        !supported_features.features.dualSrcBlend ||
         !supported_vulkan11.shaderDrawParameters ||
         !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
+            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
     const bool descriptor_indexing =
@@ -1272,6 +1273,7 @@ bool VulkanCore::create_device()
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
         .pNext = &enabled_vulkan11,
         .features = {
+            .dualSrcBlend = VK_TRUE,
             .multiDrawIndirect = VK_TRUE,
             .drawIndirectFirstInstance = VK_TRUE,
             .samplerAnisotropy =
@@ -13248,7 +13250,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             record_barriers(node.image_barriers, node.buffer_barriers);
             const std::uint32_t element_count = node.element_count != 0U ?
                 node.element_count :
-                static_cast<std::uint32_t>(gameplay_scene_.draws.size());
+                first_r5_ordered_draw(gameplay_scene_.draws);
             if (element_count == 0U)
             {
                 finish_profile_node();
@@ -13351,6 +13353,21 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         node.indirect_offset, node.indirect_count_buffer,
                         node.indirect_count_offset, draw_count,
                         sizeof(VkDrawIndirectCommand));
+                }
+            }
+            else if (node.operation ==
+                R5RenderGraphGraphicsOperation::DrawOrdered)
+            {
+                // Same vertex and instance contract as a compacted command:
+                // SV_InstanceID is the index of the draw record.
+                const std::uint32_t draw_count =
+                    static_cast<std::uint32_t>(gameplay_scene_.draws.size());
+                for (std::uint32_t draw =
+                         first_r5_ordered_draw(gameplay_scene_.draws);
+                     draw != draw_count; ++draw)
+                {
+                    vkCmdDraw(command,
+                        gameplay_scene_.draws[draw].index_count, 1, 0, draw);
                 }
             }
             else

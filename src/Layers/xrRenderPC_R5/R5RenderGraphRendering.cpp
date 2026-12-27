@@ -88,6 +88,31 @@ bool lower_attachments(const R5RenderGraphNode& node,
     };
     for (const R5RenderGraphInput& input : node.inputs)
     {
+        if (input.binding &&
+            input.binding->resource_class == "color_attachment")
+        {
+            const R5RenderGraphImageResourcePlan* image =
+                image_resource(resources, input.source);
+            R5RenderGraphColorAttachmentPlan attachment;
+            if (!image || !input.binding->location ||
+                !load_operation(input.binding->load_operation,
+                    attachment.load_operation) ||
+                !store_operation(input.binding->store_operation,
+                    attachment.store_operation) ||
+                attachment.load_operation != VK_ATTACHMENT_LOAD_OP_LOAD ||
+                attachment.store_operation != VK_ATTACHMENT_STORE_OP_STORE)
+            {
+                diagnostics = "Graphics color input '" + node.id + "." +
+                    input.name +
+                    "' must load and store an earlier color image at an attachment location";
+                return false;
+            }
+            attachment.source = input.source;
+            attachment.location = *input.binding->location;
+            attachment.format = image->format;
+            plan.color_attachments.push_back(std::move(attachment));
+            continue;
+        }
         if (!input.binding ||
             input.binding->resource_class != "depth_attachment")
         {
@@ -118,6 +143,13 @@ bool lower_attachments(const R5RenderGraphNode& node,
             diagnostics = "Graphics depth input '" + node.id + "." +
                 input.name + "' has an unsupported load or store operation";
             return false;
+        }
+        // A read-only attachment must not count as a write of the image that the
+        // same node may sample.
+        if (input.access == "read" &&
+            attachment.store_operation == VK_ATTACHMENT_STORE_OP_STORE)
+        {
+            attachment.store_operation = VK_ATTACHMENT_STORE_OP_NONE;
         }
         if (plan.extent != R5RenderGraphExtent2D{} &&
             plan.extent != image->extent)
@@ -307,9 +339,11 @@ bool lower_pipeline(const R5RenderGraphNode& node,
     plan.depth_write_enable = *pipeline.depth_write;
     plan.blend_enable = *pipeline.blend;
     if (pipeline.blend_mode.empty() || pipeline.blend_mode == "alpha")
-        plan.additive_blend = false;
+        plan.blend_mode = R5RenderGraphBlendMode::Alpha;
     else if (pipeline.blend_mode == "additive" && plan.blend_enable)
-        plan.additive_blend = true;
+        plan.blend_mode = R5RenderGraphBlendMode::Additive;
+    else if (pipeline.blend_mode == "dual_source" && plan.blend_enable)
+        plan.blend_mode = R5RenderGraphBlendMode::DualSource;
     else
     {
         diagnostics = "Graphics node '" + node.id +
@@ -441,6 +475,15 @@ bool build_r5_render_graph_rendering_plan(
                     R5RenderGraphGraphicsOperation::DrawProcedural;
                 node_plan.vertex_count = *node.work->vertex_count;
             }
+            else if (node.work->operation == "draw_ordered" &&
+                node.work->source == "builtin.draw_stream.ordered" &&
+                node.work->type == "draw_stream<ordered>" &&
+                node.work->count_source.empty() &&
+                !node.work->vertex_count)
+            {
+                node_plan.operation =
+                    R5RenderGraphGraphicsOperation::DrawOrdered;
+            }
             else if (!node.work->type.starts_with("draw_stream<") ||
                 node.work->operation != "draw_indirect" ||
                 node.work->count_source.empty() ||
@@ -517,7 +560,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.depth_write_enable = node.depth_write_enable;
         lowered.depth_compare_operation = node.depth_compare_operation;
         lowered.blend_enable = node.blend_enable;
-        lowered.additive_blend = node.additive_blend;
+        lowered.blend_mode = node.blend_mode;
         lowered.samples = node.samples;
         if (node.depth_attachment)
         {
