@@ -24,6 +24,8 @@ enum class WorldQueuePhase : std::uint8_t
 };
 } // namespace xray::render::r5
 
+class ISpatial;
+
 class R5RenderInterface final : public IRender_interface
 {
 public:
@@ -173,6 +175,11 @@ private:
     void add_static_wallmark(const shared_str& texture, const Fvector& contact, float size,
         CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
         float rotation) noexcept;
+    void load_hemi_lights();
+    // Starts the frame for the light that reaches moving objects.
+    void begin_object_lights(const xr_vector<ISpatial*>& visible);
+    // An index into the object lights of the frame.
+    std::uint32_t current_object_light();
     // Queues a surface of the frame's world queue for the sorted transparent pass.
     void append_transparent_surface(
         std::size_t index, const xray::render::r5::R5GameplayDrawInput& input);

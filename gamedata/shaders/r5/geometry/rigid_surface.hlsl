@@ -188,6 +188,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     }
     if (detail)
         output.hemi = instance.vegetationColorScale.w;
+    if ((draw.flags & XRAY_R5_DRAW_OBJECT_LIGHT) != 0u)
+        output.hemi = r5_object_hemi(instance, output.worldNormal);
     return output;
 }
 #endif

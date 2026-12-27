@@ -101,15 +101,14 @@ float3 r5_forward_level_light(
         frame.forwardAmbientAndWater.rgb;
 }
 
-// R4 calc_model_lq_lighting. L_material scales the sky and the sun by 0.75 of
-// the light that CROS_impl traces for the object. R5 does not trace it yet, so
-// every object receives full light.
-float3 r5_forward_model_light(R5FrameData frame, float3 normal)
+// R4 calc_model_lq_lighting. occlusion is L_material.xy: the sky and the sun that
+// reach the object.
+float3 r5_forward_model_light(
+    R5FrameData frame, float3 normal, float2 occlusion)
 {
-    const float occlusion = 0.75;
     return frame.forwardAmbientAndWater.rgb +
-        occlusion * max(normal.y, 0.0) * frame.forwardHemi.rgb +
-        occlusion * saturate(dot(normal, -frame.sunDirection.xyz)) *
+        occlusion.x * max(normal.y, 0.0) * frame.forwardHemi.rgb +
+        occlusion.y * saturate(dot(normal, -frame.sunDirection.xyz)) *
             frame.forwardSun.rgb;
 }
 

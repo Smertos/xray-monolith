@@ -16,6 +16,14 @@ float3 r5_transform_direction(R5InstanceRecord instance, float3 direction)
         dot(instance.worldRow1.xyz, direction), dot(instance.worldRow2.xyz, direction)));
 }
 
+// The hemisphere of R4 deffer_model_*.vs.
+float r5_object_hemi(R5InstanceRecord instance, float3 worldNormal)
+{
+    float3 faces = select(worldNormal < 0.0, instance.vegetationColorBias.xyz,
+        instance.vegetationColorScale.xyz);
+    return saturate(dot(faces, abs(worldNormal)));
+}
+
 float3 r5_skin_position(R5SkinMatrix skin, float3 position)
 {
     float4 homogeneous = float4(position, 1.0);

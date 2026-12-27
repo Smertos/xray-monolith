@@ -28,6 +28,7 @@
 #include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/xr_object.h"
 #include "../../xrEngine/Properties.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
@@ -2817,6 +2818,19 @@ struct R5RenderInterface::Impl
     BOOL hud = FALSE;
     BOOL camera_attached = FALSE;
     BOOL invisible = FALSE;
+    // The object whose visuals arrive, as set_Object of R4.
+    IRenderable* object = nullptr;
+    std::optional<std::uint32_t> object_light;
+    // The first element lights everything that belongs to no object. R4 leaves
+    // the light of an arbitrary object there; this one is for the viewer.
+    std::vector<R5ObjectLight> object_lights = std::vector<R5ObjectLight>(1);
+    std::array<std::uint32_t, world_queue_capacity> world_queue_object_light = {};
+    std::uint32_t object_trace_turn = 0;
+    std::uint32_t object_traces = 0;
+    double object_light_ms = 0.0;
+    // The submissions before this one are level geometry.
+    std::size_t world_queue_static_count = 0;
+    std::vector<std::unique_ptr<R5HemiLight>> level_hemi_lights;
     bool created = false;
 };
 
@@ -4017,6 +4031,7 @@ void R5RenderInterface::level_Load(IReader* level)
             }
             lights->close();
         }
+        load_hemi_lights();
         if (!load_rain_splash_resource())
         {
             Msg("! R5 level load: rain splash resource upload failed");
@@ -4045,12 +4060,41 @@ void R5RenderInterface::level_Load(IReader* level)
     }
 }
 
+// CLight_DB::LoadHemi of R4.
+void R5RenderInterface::load_hemi_lights()
+{
+    string_path path;
+    if (!FS.exist(path, "$level$", "build.lights"))
+        return;
+    IReader* file = FS.r_open(path);
+    if (!file)
+        return;
+    if (IReader* lights = file->open_chunk(1))
+    {
+        constexpr u16 point = 1; // D3DLIGHT_POINT; LegacyD3D9Formats.h lacks it.
+        const std::size_t count = lights->length() / sizeof(R_Light);
+        for (std::size_t index = 0; index != count; ++index)
+        {
+            R_Light source;
+            lights->r(&source, sizeof(source));
+            if (source.type != point)
+                continue;
+            m_impl->level_hemi_lights.push_back(std::make_unique<R5HemiLight>(source));
+            m_impl->level_hemi_lights.back()->set_active(true);
+        }
+        lights->close();
+    }
+    FS.r_close(file);
+    Msg("* R5 level load: lamps for moving objects=%zu", m_impl->level_hemi_lights.size());
+}
+
 void R5RenderInterface::level_Unload()
 {
     clear_static_wallmarks();
     unload_rain_splash_resource();
     unload_detail_resources();
     m_impl->level_static_lights.clear();
+    m_impl->level_hemi_lights.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
     m_impl->skeletal_geometry_scratch.clear();
@@ -4273,8 +4317,65 @@ void R5RenderInterface::set_Invisible(BOOL value)
 void R5RenderInterface::flush()
 {
 }
-void R5RenderInterface::set_Object(IRenderable*)
+void R5RenderInterface::set_Object(IRenderable* object)
 {
+    m_impl->object = object;
+    m_impl->object_light.reset();
+}
+
+std::uint32_t R5RenderInterface::current_object_light()
+{
+    // A ray takes a few microseconds, and one trace casts r2_dhemi_count of them.
+    // Beyond this count, objects only smooth their last light until a later
+    // frame. R4 has no limit.
+    constexpr std::uint32_t max_traces = 32;
+    if (!m_impl->object)
+        return 0;
+    if (!m_impl->object_light)
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        bool traced = false;
+        const std::optional<R5ObjectLight> light = r5_object_light(
+            *m_impl->object, m_impl->object_traces < max_traces, traced);
+        m_impl->object_traces += traced;
+        m_impl->object_light = 0;
+        if (light)
+        {
+            m_impl->object_light = static_cast<std::uint32_t>(m_impl->object_lights.size());
+            m_impl->object_lights.push_back(*light);
+        }
+        m_impl->object_light_ms += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - begin).count();
+    }
+    return *m_impl->object_light;
+}
+
+void R5RenderInterface::begin_object_lights(const xr_vector<ISpatial*>& visible)
+{
+    const auto begin = std::chrono::steady_clock::now();
+    m_impl->object = nullptr;
+    m_impl->object_light.reset();
+    m_impl->object_traces = 0;
+    m_impl->object_lights.assign(1, {});
+    const float* sun = m_impl->frame_environment.sun_direction;
+    r5_set_object_sun_direction(Fvector().set(sun[0], sun[1], sun[2]));
+    // R4 also traces the viewer, and one more object in turn, in every frame.
+    if (CObject* viewer = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr)
+    {
+        r5_trace_object_light(*viewer);
+        bool traced = false;
+        if (const auto light = r5_object_light(*viewer, true, traced))
+            m_impl->object_lights.front() = *light;
+    }
+    if (!visible.empty())
+    {
+        IRenderable* next =
+            visible[m_impl->object_trace_turn++ % visible.size()]->dcast_Renderable();
+        if (next)
+            r5_trace_object_light(*next);
+    }
+    m_impl->object_light_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - begin).count();
 }
 void R5RenderInterface::add_Occluder(Fbox2&)
 {
@@ -4303,7 +4404,14 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
     const RenderDomain domain = m_impl->camera_attached
                                     ? RenderDomain::CameraAttachedHud
                                     : (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
+    const std::size_t first = m_impl->world_queue_size;
     collect_visual_or_omit(owned_visual, snapshot_matrix(m_impl->model), domain, 0);
+    if (m_impl->world_queue_size != first)
+    {
+        std::fill(m_impl->world_queue_object_light.begin() + first,
+            m_impl->world_queue_object_light.begin() + m_impl->world_queue_size,
+            current_object_light());
+    }
 }
 
 void R5RenderInterface::add_Geometry(IRenderVisual* visual)
@@ -4921,17 +5029,12 @@ bool R5RenderInterface::replace_visual_material(R5RenderVisual& visual, LPCSTR s
 
 IRender_ObjectSpecific* R5RenderInterface::ros_create(IRenderable*)
 {
-    return xr_new<R5ObjectSpecific>();
+    return r5_create_object_specific();
 }
 
 void R5RenderInterface::ros_destroy(IRender_ObjectSpecific*& object)
 {
-    R5ObjectSpecific* owned = dynamic_cast<R5ObjectSpecific*>(object);
-    R_ASSERT2(!object || owned, "R5 renderer received a foreign object-specific adapter");
-    if (object && !owned)
-        FATAL("R5 renderer received a foreign object-specific adapter");
-    xr_delete(owned);
-    object = nullptr;
+    xr_delete(object);
 }
 
 IRender_Light* R5RenderInterface::light_create()
@@ -6279,6 +6382,7 @@ void R5RenderInterface::Calculate()
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     static_submission_count = m_impl->world_queue_size;
+    m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
     auto& visible_sector_set = m_impl->visible_sector_set_scratch;
     visible_sector_set.clear();
@@ -6296,6 +6400,7 @@ void R5RenderInterface::Calculate()
         std::sort(spatial_results.begin(), spatial_results.end(),
             [](const ISpatial* left, const ISpatial* right)
             { return std::less<const ISpatial*>{}(left, right); });
+        begin_object_lights(spatial_results);
         ISpatial* previous = nullptr;
         for (ISpatial* spatial : spatial_results)
         {
@@ -6317,7 +6422,9 @@ void R5RenderInterface::Calculate()
                 !spatial->canOptimizeCalculateBones() ||
                 Device.CalcSSADynamic(spatial->spatial.sphere.P, spatial->spatial.sphere.R) >=
                     r4_default_bone_calculation_ssa;
+            set_Object(renderable);
             renderable->renderable_Render();
+            set_Object(nullptr);
             m_impl->dynamic_force_exact_bones = previous_force_exact_bones;
             if (m_impl->world_collection_failed || !m_impl->device.recording_active())
                 break;
@@ -6345,6 +6452,7 @@ void R5RenderInterface::Calculate()
         {
             m_impl->hud_collection_active = true;
             g_hud->Render_Last();
+            set_Object(nullptr);
             m_impl->hud_collection_active = false;
             if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
                 !m_impl->device.recording_active())
@@ -6384,11 +6492,12 @@ void R5RenderInterface::Calculate()
         {
             Msg("* R5 XRAY_R5_WORLD_PROFILE: frame=%llu total=%.3f ms "
                 "setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f "
-                "details=%.3f hud=%.3f seal=%.3f sectors=%zu static_draws=%zu "
+                "details=%.3f hud=%.3f seal=%.3f object_light=%.3f object_traces=%u "
+                "sectors=%zu static_draws=%zu "
                 "dynamic_candidates=%zu detail_draws=%zu total_draws=%zu%s",
                 static_cast<unsigned long long>(m_impl->calculate_profile_count), total_ms,
                 setup_ms, portal_ms, static_ms, dynamic_ms, details_ms, hud_ms, seal_ms,
-                visible_sectors.size(), static_submission_count, dynamic_candidate_count,
+                m_impl->object_light_ms, m_impl->object_traces, visible_sectors.size(), static_submission_count, dynamic_candidate_count,
                 detail_submission_count,
                 m_impl->world_queue_size + detail_submission_count,
                 slow ? " SLOW" : "");
@@ -6688,6 +6797,17 @@ void R5RenderInterface::Render()
         if (Device.vCameraPosition.distance_to(center) - std::max(input.bounding_sphere[3], 0.f) <
             m_impl->near_range)
             input.flags |= xray::render::r5::R5GameplayDrawNear;
+        if (submission.flags != WorldSubmissionFlags::Tree)
+        {
+            // Static surfaces have baked light. Only their glass uses this.
+            const R5ObjectLight& light =
+                m_impl->object_lights[index < m_impl->world_queue_static_count ?
+                    0 : m_impl->world_queue_object_light[index]];
+            input.vegetation_color_scale = light.positive_and_hemi;
+            input.vegetation_color_bias = light.negative_and_sun;
+            if (index >= m_impl->world_queue_static_count)
+                input.flags |= xray::render::r5::R5GameplayDrawObjectLight;
+        }
         const auto& record = m_impl->world_queue_geometry[index];
         const auto& material = m_impl->world_queue_material[index];
         std::uint32_t ordered_flags = material ?

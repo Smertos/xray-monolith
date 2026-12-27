@@ -138,7 +138,10 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     output.reflection = reflect(direction, normal);
     output.color = r5_surface_fade(draw.flags, abs(dot(direction, normal)));
     if (kind == R5_TRANSPARENT_MODEL || kind == R5_TRANSPARENT_MODEL_REFLECTION)
-        output.color.rgb = r5_forward_model_light(frame, normal);
+    {
+        output.color.rgb = r5_forward_model_light(frame, normal, float2(
+            instance.vegetationColorScale.w, instance.vegetationColorBias.w));
+    }
     else if (kind == R5_TRANSPARENT_LEVEL)
     {
         output.color.rgb = r5_forward_level_light(frame, normal, hemi,
