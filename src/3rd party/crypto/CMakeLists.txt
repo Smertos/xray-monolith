@@ -3,7 +3,7 @@ xray_collect_vcxproj_sources(crypto_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-if(NOT WIN32)
+if(NOT WIN32 AND NOT XW_WINDOWS)
     set(crypto_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/crypto.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/xr_dsa.cpp"
@@ -12,6 +12,10 @@ if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 
+if(XW_WINDOWS)
+    list(FILTER crypto_sources EXCLUDE REGEX "rand_win")
+    list(APPEND crypto_sources "${CMAKE_CURRENT_SOURCE_DIR}/xw_rand.c")
+endif()
 add_library(crypto STATIC ${crypto_sources})
 
 xray_apply_target_defaults(crypto)
@@ -29,7 +33,7 @@ target_include_directories(crypto
         "${XRAY_SOURCE_DIR}/Include"
 )
 
-if(WIN32)
+if(WIN32 OR XW_WINDOWS)
     target_include_directories(crypto PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/openssl")
     target_compile_definitions(crypto PRIVATE XRAY_BUNDLED_OPENSSL)
 endif()
@@ -39,6 +43,6 @@ target_link_libraries(crypto
         xrCore
 )
 
-if(NOT WIN32)
+if(NOT WIN32 AND NOT XW_WINDOWS)
     target_link_libraries(crypto PUBLIC OpenSSL::Crypto)
 endif()

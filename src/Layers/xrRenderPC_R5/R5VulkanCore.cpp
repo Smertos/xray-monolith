@@ -865,7 +865,7 @@ bool VulkanCore::create_instance()
     }
     if (has_validation)
         layers.push_back(ValidationLayer);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(XW_WINDOWS)
     else
     {
         validation_enabled_ = false;
@@ -7518,7 +7518,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
 
     try
     {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
         if (!force_validation_layer_environment())
         {
             fail("Vulkan validation", VK_ERROR_INITIALIZATION_FAILED,

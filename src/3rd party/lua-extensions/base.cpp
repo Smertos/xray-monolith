@@ -16,7 +16,9 @@
 extern "C"{
     #include "lfs.h"
     #include "lmarshal.h"
-    #include "luasocket/socket.h"
+    #ifndef XW_WINDOWS
+#include "luasocket/socket.h"
+#endif
     #include "luasocket/luasocket.h"
 }
 

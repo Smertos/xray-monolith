@@ -47,7 +47,7 @@ FS_Path::FS_Path(LPCSTR _Root, LPCSTR _Add, LPCSTR _DefExt, LPCSTR _FilterCaptio
 	m_FilterCaption = _FilterCaption ? xr_strlwr(xr_strdup(_FilterCaption)) : 0;
 	m_Add = _Add ? xr_strdup(_Add) : 0;
 	m_Root = _Root ? xr_strdup(_Root) : 0;
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(m_Path);
 	if (m_Add) xr_strlwr(m_Add);
 	if (m_Root) xr_strlwr(m_Root);
@@ -74,7 +74,7 @@ void FS_Path::_set(LPCSTR add)
 	R_ASSERT(add);
 	xr_free(m_Add);
 	m_Add = xr_strdup(add);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(m_Add);
 #endif
 
@@ -84,7 +84,7 @@ void FS_Path::_set(LPCSTR add)
 	if (temp[xr_strlen(temp) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Path);
 	m_Path = xr_strdup(temp);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(m_Path);
 #endif
 }
@@ -96,7 +96,7 @@ void FS_Path::_set_root(LPCSTR root)
 	if (m_Root[0] && m_Root[xr_strlen(m_Root) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Root);
 	m_Root = xr_strdup(temp);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(m_Root);
 #endif
 
@@ -105,7 +105,7 @@ void FS_Path::_set_root(LPCSTR root)
 	if (*temp && temp[xr_strlen(temp) - 1] != '\\') xr_strcat(temp, "\\");
 	xr_free(m_Path);
 	m_Path = xr_strdup(temp);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(m_Path);
 #endif
 }

@@ -214,3 +214,7 @@ target_link_libraries(xrRenderPC_R5
             xrParticles
 )
 target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
+
+if(XW_WINDOWS)
+    set_source_files_properties(R5VulkanCore.cpp PROPERTIES COMPILE_OPTIONS "-include;xw_extra.h")
+endif()

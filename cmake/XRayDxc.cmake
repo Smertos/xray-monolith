@@ -24,6 +24,10 @@ function(xray_configure_dxc)
             IMPORTED_IMPLIB "${_dxc_import_library}"
             INTERFACE_INCLUDE_DIRECTORIES "${_dxc_include_dir}"
         )
+    elseif(XW_WINDOWS)
+        set(_dxc_runtime "${_dxc_root}/bin/windows-x64/dxcompiler.dll")
+        add_library(xray_dxc SHARED IMPORTED GLOBAL)
+        set_target_properties(xray_dxc PROPERTIES IMPORTED_LOCATION "${_dxc_runtime}" IMPORTED_IMPLIB "${XW_IMP}/dxcompiler.lib" INTERFACE_INCLUDE_DIRECTORIES "${_dxc_include_dir}")
     elseif(UNIX)
         set(_dxc_runtime "${_dxc_root}/lib/linux-x86_64/libdxcompiler.so")
         if(NOT EXISTS "${_dxc_runtime}")
@@ -58,7 +62,7 @@ function(xray_stage_dxc_runtime target)
         VERBATIM
     )
 
-    if(UNIX)
+    if(UNIX AND NOT XW_WINDOWS)
         set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
     endif()
 endfunction()

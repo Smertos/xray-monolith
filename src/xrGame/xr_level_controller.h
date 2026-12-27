@@ -185,7 +185,7 @@ public:
 
 	void bind(int dik, LPCSTR N);
 	void unbind(int dik);
-	bool is_binded(int dik) const { return m_bindConsoleCmds.contains(dik); }
+	bool is_binded(int dik) const { return m_bindConsoleCmds.count(dik) != 0; }
 	bool execute(int dik);
 	void clear();
 	void save(IWriter* F);

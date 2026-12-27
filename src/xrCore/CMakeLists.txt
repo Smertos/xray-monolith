@@ -88,7 +88,7 @@ if(XRAY_BUILD_WINDOWS_DX11)
 endif()
 
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
-    set_source_files_properties(crc32.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
+    set_source_files_properties(crc32.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS "-msse4.2")
     set_source_files_properties(
         rt_lzo1x_9x.cpp
         rt_lzo1x_d3.cpp

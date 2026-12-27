@@ -24,3 +24,5 @@ target_include_directories(OptickCore
 if(WIN32)
     target_link_libraries(OptickCore PUBLIC ws2_32 dbghelp psapi)
 endif()
+
+set_target_properties(OptickCore PROPERTIES EXCLUDE_FROM_ALL TRUE)

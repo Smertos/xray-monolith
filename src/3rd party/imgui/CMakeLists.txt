@@ -19,3 +19,7 @@ target_include_directories(imgui
     PRIVATE
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
+
+if(XW_WINDOWS)
+    target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+endif()

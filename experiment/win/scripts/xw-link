@@ -1,0 +1,4 @@
+#!/bin/bash
+# xw-link -o OUT.exe OBJS LIBS... ; ignores ELF-only flags CMake adds
+. "$(dirname "$(readlink -f "$0")")/xw-env.sh"; a=(); while [ $# -gt 0 ]; do case $1 in -o) o=$2; shift;; -l*|-Wl,*|-rdynamic|-O*|-g|-D*|-pthread) ;; *) a+=("$1");; esac; shift; done
+xwlink "$o" /errorlimit:0 $RT/lib/ws2_32.lib /verbose "${a[@]}" > "$o.link.log" 2>&1; r=$?; grep -aE "error:|undefined symbol|duplicate symbol|warning:|^>>>" "$o.link.log" | head -400; exit $r

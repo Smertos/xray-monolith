@@ -1,0 +1,5 @@
+#!/bin/bash
+# compiler driver for engine code: portable view (_WIN32 hidden), isolated headers
+. "$(dirname "$(readlink -f "$0")")/xw-env.sh"
+F="-fno-ms-extensions -U_WIN32 -U_WIN64 -U__WIN32__ -U__WIN32 -UWIN32 -U_M_X64 -DXW_WINDOWS -Dalloca=__builtin_alloca -D__MM_MALLOC_H -Wno-unused-command-line-argument"
+case $(basename "$0") in xw-cc) exec clang-$V $XWC $F '-D__int64=long long' -I$XW/sysroot/compat "$@";; *) exec clang++-$V $XWCXX $F -I$XW/sysroot/compat "$@";; esac

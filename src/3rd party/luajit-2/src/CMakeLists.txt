@@ -1,3 +1,8 @@
+if(XW_WINDOWS) # prebuilt by scripts/build-luajit.sh
+    add_library(lua51 STATIC IMPORTED GLOBAL)
+    set_target_properties(lua51 PROPERTIES IMPORTED_LOCATION "${XW_LUAJIT}/lua51.lib" INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
+    return()
+endif()
 xray_collect_vcxproj_sources(lua51_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/luajit.vcxproj"
     "${CMAKE_CURRENT_SOURCE_DIR}"

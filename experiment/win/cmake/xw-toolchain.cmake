@@ -1,0 +1,16 @@
+# Windows x64 from LLVM + own sysroot, presented to the engine as its portable
+# (native) platform. Host "Linux" only means "not windows.h" here.
+get_filename_component(XW "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_C_COMPILER "${XW}/scripts/xw-cc")
+set(CMAKE_CXX_COMPILER "${XW}/scripts/xw-cxx")
+set(CMAKE_AR /usr/bin/llvm-ar-20 CACHE FILEPATH "")
+set(CMAKE_RANLIB /usr/bin/llvm-ranlib-20 CACHE FILEPATH "")
+set(CMAKE_EXECUTABLE_SUFFIX .exe)
+set(CMAKE_CXX_LINK_EXECUTABLE "${XW}/scripts/xw-link -o <TARGET> <OBJECTS> <LINK_LIBRARIES>")
+set(CMAKE_C_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}")
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_C_USING_LINKER_DEFAULT "")

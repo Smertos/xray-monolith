@@ -41,7 +41,7 @@ std::experimental::filesystem::path fsRoot;
 
 static void canonicalize_locator_key(char* path)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(path);
 #else
 	const std::string root = fsRoot.generic_string();
@@ -565,7 +565,7 @@ void CLocatorAPI::ProcessOne(LPCSTR path, const _finddata_t& entry)
 	string_path N;
 	xr_strcpy(N, sizeof(N), path);
 	xr_strcat(N, entry.name);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(N);
 #endif
 
@@ -751,7 +751,7 @@ IReader* CLocatorAPI::setup_fs_ltx(LPCSTR fs_name)
 	searchForFsltx(fs_name, fs_path);
 	CHECK_OR_EXIT(fs_path[0] != 0,
 	              make_string("Cannot find fsltx file: \"%s\"\nCheck your working directory", fs_name));
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 	xr_strlwr(fs_path);
 #endif
 	fsRoot = fs_path;
