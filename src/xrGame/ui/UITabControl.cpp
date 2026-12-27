@@ -183,14 +183,10 @@ bool CUITabControl::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 	return false;
 }
 
-bool operator ==(const CUITabButton* btn, const shared_str& id)
-{
-	return (btn->m_btn_id == id);
-}
-
 CUITabButton* CUITabControl::GetButtonById(const shared_str& id)
 {
-	TABS_VECTOR::const_iterator it = std::find(m_TabsArr.begin(), m_TabsArr.end(), id);
+	TABS_VECTOR::const_iterator it = std::find_if(m_TabsArr.begin(), m_TabsArr.end(),
+		[&](const CUITabButton* btn) { return btn->m_btn_id == id; });
 	if (it != m_TabsArr.end())
 		return *it;
 	else

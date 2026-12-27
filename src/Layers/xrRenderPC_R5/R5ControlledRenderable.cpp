@@ -9,12 +9,12 @@
 
 namespace
 {
-bool finite_vector(const Fvector& value) noexcept
+bool is_finite_vector(const Fvector& value) noexcept
 {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
-bool finite_matrix(const Fmatrix& value) noexcept
+bool is_finite_matrix(const Fmatrix& value) noexcept
 {
     for (u32 row = 0; row != 4; ++row)
     {
@@ -43,8 +43,8 @@ R5ControlledRenderable::R5ControlledRenderable(R5RenderInterface& owner, ISpatia
         renderable.xform.k.magnitude() });
     const float radius = visibility.sphere.R * scale;
 
-    valid_ = finite_matrix(renderable.xform) && finite_vector(center) &&
-        finite_vector(visibility.sphere.P) && std::isfinite(visibility.sphere.R) &&
+    valid_ = is_finite_matrix(renderable.xform) && is_finite_vector(center) &&
+        is_finite_vector(visibility.sphere.P) && std::isfinite(visibility.sphere.R) &&
         visibility.sphere.R > 0.f && std::isfinite(scale) && scale > 0.f &&
         std::isfinite(radius) && radius > 0.f;
     if (!valid_)
@@ -85,7 +85,7 @@ bool R5ControlledRenderable::replace_visual(R5RenderVisual& visual) noexcept
     const float scale = std::max({ renderable.xform.i.magnitude(), renderable.xform.j.magnitude(),
         renderable.xform.k.magnitude() });
     const float radius = visibility.sphere.R * scale;
-    if (!finite_vector(center) || !finite_vector(visibility.sphere.P) ||
+    if (!is_finite_vector(center) || !is_finite_vector(visibility.sphere.P) ||
         !std::isfinite(visibility.sphere.R) || visibility.sphere.R <= 0.f ||
         !std::isfinite(scale) || scale <= 0.f || !std::isfinite(radius) || radius <= 0.f)
     {
