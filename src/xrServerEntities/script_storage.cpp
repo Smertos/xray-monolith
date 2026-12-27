@@ -584,7 +584,7 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 
 	xr_strcpy(S2, SS);
 	S1 = S2 + xr_strlen(SS);
-	vsnprintf(S1, sizeof(S2) - xr_strlen(SS), caFormat, second_marker);
+	vsnprintf(S1, sizeof(S2) - xr_strlen(SS) - 2, caFormat, second_marker); // room for the line end
 	va_end(second_marker);
 	xr_strcat(S2, "\r\n");
 
