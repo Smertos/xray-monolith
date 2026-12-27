@@ -377,6 +377,12 @@ struct R5LightRecord
     uint pad0;
 };
 
+// One bit for each light that can reach the tile of the screen.
+struct R5LightTile
+{
+    uint lights[8];
+};
+
 // A view of a local light. The lights with a shadow map come first.
 struct R5LocalShadowRecord
 {

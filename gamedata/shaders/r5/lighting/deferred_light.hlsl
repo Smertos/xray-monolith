@@ -3,6 +3,7 @@
 #include "common/material.hlsl"
 #include "common/shadow_filter.hlsl"
 #include "common/surface.hlsl"
+#include "lighting/light_tiles.hlsl"
 #include "lighting/wet_surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -16,6 +17,7 @@ XRAY_R5_BINDING_sunShadow1 Texture2D<float> sunShadow1;
 XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
 XRAY_R5_BINDING_localShadowAtlas Texture2D<float> localShadowAtlas;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
+XRAY_R5_BINDING_lightTiles StructuredBuffer<R5LightTile> lightTiles;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
@@ -277,6 +279,29 @@ float r5_point_shadow(R5LightRecord light, float3 worldPosition, float3 normal,
     return r5_local_shadow(shadow, worldPosition, axialDistance, normal, toLight);
 }
 
+// Light of a lamp in the accumulator of R4.
+float4 r5_local_light(R5LightRecord source, float3 worldPosition, float3 normal,
+    float3 receiverNormal, float3 toViewer, float materialCoordinate)
+{
+    float3 toLight = source.positionAndRange.xyz - worldPosition;
+    float distanceSquared = dot(toLight, toLight);
+    float range = r5_light_reach(source);
+    float rangeSquared = range * range;
+    if (distanceSquared >= rangeSquared || rangeSquared <= 0.0001)
+        return 0.0;
+    float3 lightDirection = toLight * rsqrt(max(distanceSquared, 0.0001));
+    float4 beam = saturate(1.0 - distanceSquared / rangeSquared);
+    if (source.projectionIndex != XRAY_R5_INVALID_INDEX)
+    {
+        if (source.type == XRAY_R5_LIGHT_SPOT)
+            beam *= r5_spot_light(source, worldPosition, receiverNormal, lightDirection);
+        else
+            beam *= r5_point_shadow(source, worldPosition, receiverNormal, lightDirection);
+    }
+    return source.colorAndSpecular * r5_direct_light(normal,
+        lightDirection, toViewer, materialCoordinate) * beam;
+}
+
 struct R5LightingOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
@@ -326,32 +351,32 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     else if (material.y < 0.0)
         light = float4(frame.environmentAmbient.www, 0.0);
 
-    uint lightCount = min(frame.rendererSettings0.x, XRAY_R5_MAX_LIGHTS);
-    [loop]
-    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
+    uint lightCount = r5_light_count(frame);
+    [branch]
+    if (!r5_has_light_tiles(lightCount))
     {
-        R5LightRecord source = lights[lightIndex];
-        float3 toLight = source.positionAndRange.xyz - worldPosition;
-        float distanceSquared = dot(toLight, toLight);
-        // R4 attenuates over 95% of the range, linear in the square.
-        float range = source.positionAndRange.w * 0.95;
-        float rangeSquared = range * range;
-        if (distanceSquared >= rangeSquared || rangeSquared <= 0.0001)
-            continue;
-        float3 lightDirection = toLight * rsqrt(max(distanceSquared, 0.0001));
-        float attenuation = saturate(1.0 - distanceSquared / rangeSquared);
-        float4 beam = attenuation;
-        if (source.projectionIndex != XRAY_R5_INVALID_INDEX)
+        [loop]
+        for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
         {
-            if (source.type == XRAY_R5_LIGHT_SPOT)
-                beam *= r5_spot_light(
-                    source, worldPosition, receiverNormal, lightDirection);
-            else
-                beam *= r5_point_shadow(
-                    source, worldPosition, receiverNormal, lightDirection);
+            light += r5_local_light(lights[lightIndex], worldPosition, normal,
+                receiverNormal, toViewer, materialCoordinate);
         }
-        light += source.colorAndSpecular * r5_direct_light(normal,
-            lightDirection, toViewer, materialCoordinate) * beam;
+    }
+    else
+    {
+        uint tile = r5_light_tile_index(uint2(pixel) / r5_light_tile_size(frame));
+        [loop]
+        for (uint word = 0u; word * 32u < lightCount; ++word)
+        {
+            uint remaining = lightTiles[tile].lights[word];
+            [loop]
+            while (remaining != 0u)
+            {
+                light += r5_local_light(lights[word * 32u + firstbitlow(remaining)],
+                    worldPosition, normal, receiverNormal, toViewer, materialCoordinate);
+                remaining &= remaining - 1u;
+            }
+        }
     }
 
     // R4 combine_1.ps.
