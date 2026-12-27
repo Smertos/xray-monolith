@@ -94,7 +94,11 @@ are in the repository.
 - To run the renderer: a Vulkan loader and a driver. The test
   `xray.r5_vulkan_device` also needs `VK_LAYER_KHRONOS_validation` and is
   skipped without it. Mesa lavapipe is sufficient for the
-  test, which is skipped without a driver.
+  test, which is skipped without a driver. The test `xray.r5_level_loading`
+  needs a driver too. It can also load the levels of a game and fails if R5
+  drops one: start `xray_engine_tests R5LevelLoadingTests fsgame.ltx <level>...`
+  in a folder with the `fsgame.ltx` and the `db` folder of the game, and with
+  the `gamedata/shaders/r5` folder of this repository.
 
 On Arch Linux:
 

@@ -20,18 +20,22 @@ xray_add_test_group(xray_engine_tests
         xray.options_menu ../options_menu/OptionsMenuTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
+        xray.r5_level_loading ../r5_level_loading/R5LevelLoadingTests.cpp
 )
 
 xray_apply_target_defaults(xray_engine_test_objects)
 target_compile_definitions(xray_engine_test_objects PRIVATE
     $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
     XRAY_TEST_SCRIPTS="${CMAKE_SOURCE_DIR}/gamedata/scripts"
+    XRAY_TEST_SHADERS="${CMAKE_SOURCE_DIR}/gamedata/shaders"
 )
 target_include_directories(xray_engine_test_objects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     $<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:xrRenderPC_R5,INTERFACE_INCLUDE_DIRECTORIES>
 )
+
+target_link_libraries(xray_engine_test_objects PRIVATE xray::volk)
 
 target_sources(xray_engine_tests PRIVATE $<TARGET_OBJECTS:xrEngine>)
 target_link_libraries(xray_engine_tests PRIVATE
@@ -44,6 +48,9 @@ xray_stage_dxc_runtime(xray_engine_tests)
 set_tests_properties(xray.lua_server_objects xray.space_restrictions PROPERTIES
     ENVIRONMENT "GLIBC_TUNABLES=glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"
 )
+
+# Exit code 77: no Vulkan device, for example on a build machine without a driver.
+set_tests_properties(xray.r5_level_loading PROPERTIES SKIP_RETURN_CODE 77)
 
 if(XRAY_BUILD_NATIVE_LINUX)
     add_test(NAME xray.sound_no_driver COMMAND xray_engine_tests SoundDeviceTests no-driver
