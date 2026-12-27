@@ -34,6 +34,8 @@ R5OrderedStream ordered_stream(std::string_view source)
         return R5OrderedStream::Transparent;
     if (source == "builtin.draw_stream.distortion")
         return R5OrderedStream::Distortion;
+    if (source == "builtin.draw_stream.flares")
+        return R5OrderedStream::Flares;
     return R5OrderedStream::None;
 }
 
