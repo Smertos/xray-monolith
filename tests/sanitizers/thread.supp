@@ -1,0 +1,12 @@
+# Known ThreadSanitizer findings of the nightly run. Give a reason for each.
+#
+# These libraries come from the distribution without instrumentation. The
+# sanitizer sees their memory accesses, but not the atomics that order them.
+called_from_lib:libopenal.so
+called_from_lib:libvulkan_lvp.so
+called_from_lib:libLLVM.so
+called_from_lib:libVkLayer_khronos_validation.so
+# The unlock of a mutex whose lock was ignored above, seen in the caller.
+mutex:CSoundRender_CoreA::use_device
+mutex:CSoundRender_CoreA::_clear
+mutex:std::condition_variable::wait

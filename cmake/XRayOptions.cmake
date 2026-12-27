@@ -15,6 +15,8 @@ function(xray_configure_options)
     option(XRAY_ENABLE_OPTIONAL_INTEGRATIONS "Enable optional third-party integrations when available." ON)
     option(XRAY_DISABLE_PCH "Disable CMake precompiled-header helpers." OFF)
     option(XRAY_UNITY_BUILD "Compile many sources of a target as one translation unit." OFF)
+    set(XRAY_SANITIZER "" CACHE STRING "Clang on Linux: 'address' also finds undefined behaviour, 'thread' finds data races.")
+    set_property(CACHE XRAY_SANITIZER PROPERTY STRINGS "" address thread)
 
     if(NOT XRAY_BUILD_VARIANT IN_LIST XRAY_VALID_BUILD_VARIANTS)
         message(FATAL_ERROR "Unsupported XRAY_BUILD_VARIANT='${XRAY_BUILD_VARIANT}'. Expected one of: ${XRAY_VALID_BUILD_VARIANTS}")

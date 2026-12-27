@@ -99,6 +99,29 @@ function(xray_configure_code_generation)
     endif()
 endfunction()
 
+# Compiles and links everything that is added later with a sanitizer. The tests
+# then need the options that .github/workflows/linux-r5.yml sets.
+function(xray_configure_sanitizer)
+    if(NOT XRAY_SANITIZER)
+        return()
+    endif()
+    if(NOT XRAY_BUILD_NATIVE_LINUX OR NOT XRAY_COMPILER_FAMILY STREQUAL "clang")
+        message(FATAL_ERROR "XRAY_SANITIZER needs a native Linux build with Clang.")
+    endif()
+
+    if(XRAY_SANITIZER STREQUAL "address")
+        set(_sanitizer -fsanitize=address,undefined
+            "-fsanitize-ignorelist=${CMAKE_SOURCE_DIR}/tests/sanitizers/ignore.txt")
+    elseif(XRAY_SANITIZER STREQUAL "thread")
+        set(_sanitizer -fsanitize=thread)
+    else()
+        message(FATAL_ERROR "Unsupported XRAY_SANITIZER='${XRAY_SANITIZER}'. Expected address or thread.")
+    endif()
+    # Line tables are enough for the reports and keep the files small.
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:${_sanitizer};-fno-omit-frame-pointer;-gline-tables-only>")
+    add_link_options(${_sanitizer})
+endfunction()
+
 function(xray_target_compiler_defaults target)
     target_compile_features(${target} INTERFACE cxx_std_${XRAY_CXX_STANDARD})
 
