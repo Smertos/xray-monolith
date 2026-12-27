@@ -155,6 +155,13 @@ struct R5GpuFrameData
     std::array<float, 4> effect_add = {};
     std::array<float, 4> effect_shift = {};
     std::array<float, 4> effect_noise = {};
+    // Neutral values; see store_r4_corrections.
+    std::array<float, 4> image_corrections = {1, 1, 1, 0};
+    std::array<float, 4> color_grading = {};
+    std::array<float, 4> vignette = {};
+    std::array<std::array<float, 4>, 2> film_curve = {};
+    std::array<float, 4> film_gamma_and_bloom = {1, 0, 0, 0};
+    std::array<std::array<float, 4>, 4> bloom_weights = {};
 };
 
 struct R5GpuSunShadowData
@@ -382,6 +389,33 @@ constexpr float r4_material_coordinate(float thm_material) noexcept
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept;
 
+// The console settings behind R4's combine_2 and its bloom.
+struct R5PictureSettings
+{
+    float exposure = 1.f;
+    float gamma = 1.f;
+    float saturation = 1.f;
+    std::array<float, 3> color_grading = {};
+    // Corners, center, size of the corners.
+    std::array<float, 3> vignette = {};
+    // r2_tnmp_onoff, a to f, w, exposure, and gamma.
+    bool film_curve = false;
+    std::array<float, 6> film = {.205f, .35f, .55f, .2f, .02f, .15f};
+    float film_white = 7.5f;
+    float film_exposure = 7.f;
+    float film_gamma = .25f;
+    // r2_ls_bloom_fast reads an unbound texture in R4, so its bloom is black.
+    bool fast_bloom = false;
+    float bloom_threshold = 1.f;
+    float bloom_kernel = 3.f;
+    float bloom_scale = .7f;
+};
+
+// Also switches the bloom off when even a white picture would round it to
+// nothing, as the settings of stock Anomaly do.
+void store_r4_corrections(const R5PictureSettings& settings, float aspect,
+    R5GpuFrameData& frame) noexcept;
+
 // What the game asks of the whole picture: damage, radiation, drunkenness, psi
 // storms, and so on. Colors have 8 bits.
 struct R5ScreenEffects
@@ -511,7 +545,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1056);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1216);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

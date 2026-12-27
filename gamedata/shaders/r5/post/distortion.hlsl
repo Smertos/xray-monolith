@@ -61,7 +61,7 @@ R5DistortOutput ps_distort(R5FullscreenOutput input)
     R5FrameData frame = frameData[0];
     float2 pixel = input.position.xy;
     float2 resolution = frame.resolutionAndInvResolution.xy;
-    // R4 also adds bloom by the blue channel, which R5 does not have yet.
+    // fullscreen_copy.hlsl applies the blue channel.
     float2 offset = (mask.Load(int3(pixel, 0)).xy - R5_NEUTRAL_DISTORTION) * 0.05;
     // R4 reads black beyond the edge of the screen.
     float2 moved = clamp(pixel + offset * resolution, 0.5, resolution - 0.5);

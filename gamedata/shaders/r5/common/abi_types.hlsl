@@ -66,7 +66,7 @@ struct R5FrameData
     float4 displayParameters;
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
-    // x: r2_smaa, 0 is off.
+    // x: r2_smaa, 0 is off. y: bloom is on. z: something distorts the image.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
     // The last components are the R4 water intensity, and x (aiming progress)
@@ -84,6 +84,19 @@ struct R5FrameData
     float4 effectShift;
     // Offset and repetitions of the noise texture.
     float4 effectNoise;
+    // R4 combine_2: brightness, gamma, saturation, and whether the second tone
+    // curve is on.
+    float4 imageCorrections;
+    float4 colorGrading;
+    // Darkness of the corners and of the center, and size of the corners.
+    float4 vignette;
+    // Uncharted2: a to d, then e, f, white, and exposure.
+    float4 filmCurve0;
+    float4 filmCurve1;
+    // x: gamma of that curve, y: bloom threshold.
+    float4 filmGammaAndBloom;
+    // Weights of a texel and the seven before it, along x and along y.
+    float4 bloomWeights[4];
 };
 
 // Scale of all light before the tone curve. It survives between frames.
@@ -98,6 +111,12 @@ struct R5ExposureState
 struct R5LuminanceTile
 {
     float luminance;
+};
+
+// 8 bits each for red, green, blue, and the brightness above the threshold.
+struct R5BloomTexel
+{
+    uint color;
 };
 
 struct R5SunShadowData

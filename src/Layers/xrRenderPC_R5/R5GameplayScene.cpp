@@ -58,6 +58,55 @@ std::array<float, 4> R5ExposureFeedback::advance(
     return previous;
 }
 
+void store_r4_corrections(const R5PictureSettings& settings, float aspect,
+    R5GpuFrameData& frame) noexcept
+{
+    frame.image_corrections = {settings.exposure, settings.gamma, settings.saturation,
+        settings.film_curve ? 1.f : 0.f};
+    std::ranges::copy(settings.color_grading, frame.color_grading.begin());
+    std::ranges::copy(settings.vignette, frame.vignette.begin());
+    std::copy_n(settings.film.begin(), 4, frame.film_curve[0].begin());
+    frame.film_curve[1] = {
+        settings.film[4], settings.film[5], settings.film_white, settings.film_exposure};
+    frame.film_gamma_and_bloom = {settings.film_gamma, settings.bloom_threshold, 0.f, 0.f};
+
+    // R4 CalcGauss_wave: a wide and a narrow curve over 15 taps, of which
+    // bloom_filter.ps reads only the first eight.
+    float white = 1.f, white_alpha = std::clamp(3.f - settings.bloom_threshold, 0.f, 1.f);
+    for (std::size_t pass = 0; pass != 2; ++pass)
+    {
+        // The second pass keeps the glow round on a wide screen.
+        const float radius = settings.bloom_kernel / (pass == 0 ? 1.f : aspect);
+        std::array<float, 8> weights = {};
+        for (const float curve : {radius, radius / 3.f})
+        {
+            std::array<float, 8> values;
+            float total = 0.f;
+            for (std::size_t tap = 0; tap != values.size(); ++tap)
+            {
+                const float distance = static_cast<float>(tap);
+                values[tap] = std::exp(-distance * distance / (2.f * curve * curve));
+                total += tap == 0 ? values[tap] : 2.f * values[tap];
+            }
+            for (std::size_t tap = 0; tap != values.size(); ++tap)
+                weights[tap] += settings.bloom_scale * values[tap] / total;
+        }
+        std::copy_n(weights.begin(), 4, frame.bloom_weights[2 * pass].begin());
+        std::copy_n(weights.begin() + 4, 4, frame.bloom_weights[2 * pass + 1].begin());
+        float sum = 0.f;
+        for (const float weight : weights)
+            sum += weight;
+        // Each pass rounds to 8 bits.
+        const auto filtered = [sum](float value) {
+            return std::floor(std::min(value * sum, 1.f) * 255.f + .5f) / 255.f;
+        };
+        white = filtered(white);
+        white_alpha = filtered(white_alpha);
+    }
+    frame.renderer_settings1[1] =
+        !settings.fast_bloom && white * white_alpha >= .5f / 255.f ? 1U : 0U;
+}
+
 std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,
     std::uint32_t texture_width, std::uint32_t texture_height) noexcept
 {

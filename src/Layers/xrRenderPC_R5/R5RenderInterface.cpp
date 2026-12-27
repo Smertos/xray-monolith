@@ -6915,6 +6915,25 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.renderer_settings1[0] =
             m_impl->device.sampled_image_ready(images.smaa_area) &&
                 m_impl->device.sampled_image_ready(images.smaa_search) ? ps_smaa_quality : 0u;
+        xray::render::r5::store_r4_corrections({
+            .exposure = ps_r2_img_exposure,
+            .gamma = ps_r2_img_gamma,
+            .saturation = ps_r2_img_saturation,
+            .color_grading = {ps_r2_img_cg.x, ps_r2_img_cg.y, ps_r2_img_cg.z},
+            .vignette = {ps_vignette_control.x, ps_vignette_control.y, ps_vignette_control.z},
+            .film_curve = ps_r2_tnmp_onoff == 1.f,
+            .film = {ps_r2_tnmp_a, ps_r2_tnmp_b, ps_r2_tnmp_c, ps_r2_tnmp_d, ps_r2_tnmp_e,
+                ps_r2_tnmp_f},
+            .film_white = ps_r2_tnmp_w,
+            .film_exposure = ps_r2_tnmp_exposure,
+            .film_gamma = ps_r2_tnmp_gamma,
+            .fast_bloom = ps_r2_ls_flags.test(R2FLAG_FASTBLOOM) != 0,
+            .bloom_threshold = ps_r2_ls_bloom_threshold,
+            .bloom_kernel = ps_r2_ls_bloom_kernel_g,
+            .bloom_scale = ps_r2_ls_bloom_kernel_scale},
+            static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) /
+                static_cast<float>(std::max<u32>(Device.dwHeight, 1u)),
+            gameplay_scene.frame);
         xray::render::r5::R5ScreenEffects effects =
             static_cast<const R5RenderTarget&>(*m_impl->device.render_target()).effects();
         SampledImageInfo noise;

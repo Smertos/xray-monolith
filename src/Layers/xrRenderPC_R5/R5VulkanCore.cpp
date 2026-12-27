@@ -8429,6 +8429,10 @@ void VulkanCore::omit_unusable_gameplay_resources()
                 mesh_usable(draw.geometry_index);
             return geometry_usable && material_usable(draw.material_index);
         });
+    const R5DrawRange distortion =
+        r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::Distortion);
+    // Without distortion the mask keeps the content of an earlier frame.
+    gameplay_scene_.frame.renderer_settings1[2] = distortion.first != distortion.end ? 1 : 0;
     auto& rain = gameplay_scene_.frame.rain_simulation;
     const bool rain_splash_omitted = rain[2] != R5GameplayInvalidIndex &&
         (!mesh_usable(rain[2]) || rain[3] == 0 ||

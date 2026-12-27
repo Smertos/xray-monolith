@@ -1,10 +1,13 @@
 #include "common/abi_types.hlsl"
+#include "common/bloom.hlsl"
 #include "common/present.hlsl"
 
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
 XRAY_R5_BINDING_uiColor Texture2D<float4> uiColor;
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_smaaWeights Texture2D<float4> smaaWeights;
+XRAY_R5_BINDING_distortionMask Texture2D<float4> distortionMask;
+XRAY_R5_BINDING_bloom StructuredBuffer<R5BloomTexel> bloom;
 XRAY_R5_BINDING_noise Texture2D<float4> noise;
 XRAY_R5_BINDING_colorMap0 Texture2D<float4> colorMap0;
 XRAY_R5_BINDING_colorMap1 Texture2D<float4> colorMap1;
@@ -53,6 +56,85 @@ float3 r5_antialiased_scene(int2 pixel)
             (uv - axis * distances.y) * texel, 0.0).rgb;
 }
 
+float4 r5_bloom(float2 uv)
+{
+    float2 position = uv * float(XRAY_R5_BLOOM_SIZE) - 0.5;
+    float2 share = frac(position);
+    int2 last = int(XRAY_R5_BLOOM_SIZE) - 1;
+    int2 low = clamp(int2(floor(position)), int2(0, 0), last);
+    int2 high = clamp(int2(floor(position)) + 1, int2(0, 0), last);
+    int row = int(XRAY_R5_BLOOM_SIZE);
+    return lerp(
+        lerp(r5_unpack_bloom(bloom[low.y * row + low.x].color),
+            r5_unpack_bloom(bloom[low.y * row + high.x].color), share.x),
+        lerp(r5_unpack_bloom(bloom[high.y * row + low.x].color),
+            r5_unpack_bloom(bloom[high.y * row + high.x].color), share.x),
+        share.y);
+}
+
+float3 r5_film_curve(R5FrameData frame, float3 color)
+{
+    float a = frame.filmCurve0.x;
+    float b = frame.filmCurve0.y;
+    float c = frame.filmCurve0.z;
+    float d = frame.filmCurve0.w;
+    float e = frame.filmCurve1.x;
+    float f = frame.filmCurve1.y;
+    return (color * (a * color + c * b) + d * e) /
+        (color * (a * color + b) + d * f) - e / f;
+}
+
+// R4 combine_2_naa.ps with img_corrections.h and tonemapping.h.
+float3 r5_corrected_scene(int2 pixel)
+{
+    R5FrameData frame = frameData[0];
+    float3 image = r5_antialiased_scene(pixel);
+    float2 uv = (float2(pixel) + 0.5) * frame.resolutionAndInvResolution.zw;
+    float4 glow = 0.0;
+    [branch]
+    if (frame.rendererSettings1.y != 0u)
+    {
+        glow = r5_bloom(uv);
+        image = 1.0 - (1.0 - image) * (1.0 - glow.rgb * glow.a);
+    }
+    if (frame.imageCorrections.w == 1.0)
+    {
+        image = r5_film_curve(frame, image * frame.filmCurve1.w) /
+            r5_film_curve(frame, frame.filmCurve1.zzz);
+        image = pow(max(image, 0.0), 1.0 / frame.filmGammaAndBloom.x);
+    }
+
+    const float3 luminance = float3(0.2125, 0.7154, 0.0721);
+    image *= frame.imageCorrections.x;
+    if (any(frame.colorGrading.rgb > 0.0))
+    {
+        float bright = dot(image, luminance);
+        float3 tint = lerp(0.0, frame.colorGrading.rgb, saturate(bright * 2.0));
+        tint = lerp(tint, 1.0, saturate(bright - 0.5) * 2.0);
+        image = saturate(lerp(image, tint, saturate(bright * 0.15)));
+    }
+    image = lerp(dot(image, luminance).xxx, image, frame.imageCorrections.z);
+    if (frame.imageCorrections.y != 1.0)
+        image = pow(max(image, 0.0), 1.0 / frame.imageCorrections.y);
+
+    if (any(frame.vignette.xy != 0.0))
+    {
+        // 0 in the center, 1 at the middle of an edge.
+        float reach = 2.0 * length(uv - 0.5);
+        float edge = sqrt(2.0) * (1.0 - saturate(frame.vignette.z));
+        reach = reach > edge ? 1.0 : (edge == 0.0 ? 0.0 : reach / edge);
+        image *= lerp(1.0 - frame.vignette.y, 1.0 - frame.vignette.x,
+            saturate(reach));
+    }
+    // The blue channel of the distortion mask shows only the bloom, which is
+    // black at stock settings. Teleports are darker for that reason.
+    [branch]
+    if (frame.rendererSettings1.z != 0u)
+        image = lerp(image, glow.rgb * 9.0, distortionMask.Load(int3(pixel, 0)).b);
+    // R4 keeps the result in 8 bits.
+    return saturate(image);
+}
+
 // The scene between four pixels.
 float3 r5_scene_between(float2 uv)
 {
@@ -63,10 +145,10 @@ float3 r5_scene_between(float2 uv)
     int2 low = clamp(first, int2(0, 0), size - 1);
     int2 high = clamp(first + 1, int2(0, 0), size - 1);
     return lerp(
-        lerp(r5_antialiased_scene(low),
-            r5_antialiased_scene(int2(high.x, low.y)), share.x),
-        lerp(r5_antialiased_scene(int2(low.x, high.y)),
-            r5_antialiased_scene(high), share.x), share.y);
+        lerp(r5_corrected_scene(low),
+            r5_corrected_scene(int2(high.x, low.y)), share.x),
+        lerp(r5_corrected_scene(int2(low.x, high.y)),
+            r5_corrected_scene(high), share.x), share.y);
 }
 
 // R4 phase_pp with postprocess.ps and postprocess_cm.ps.
@@ -86,7 +168,7 @@ float3 r5_screen_effects(int2 pixel)
             r5_scene_between(uv + frame.effectShift.xy));
     }
     else
-        image = r5_antialiased_scene(pixel);
+        image = r5_corrected_scene(pixel);
 
     if (frame.effectAdd.a > 0.0)
     {

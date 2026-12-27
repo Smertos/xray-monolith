@@ -9,5 +9,7 @@
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["compute"]}},
     "tiles": {"source": "gameplay_exposure.tiles", "type": "storage_buffer<R5LuminanceTile>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   },
-  "outputs": {}
+  "outputs": {
+    "bloom": {"type": "storage_buffer<R5BloomTexel>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
 }
