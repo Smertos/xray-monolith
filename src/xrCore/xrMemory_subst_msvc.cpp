@@ -6,6 +6,55 @@
 
 #ifndef __BORLANDC__
 
+#if defined(XR_PLATFORM_POSIX)
+#ifdef DEBUG_MEMORY_NAME
+#error "The native allocator keeps no allocation names"
+#endif
+
+#include <algorithm>
+#include <cstdlib>
+#include <malloc.h>
+
+// The global operators new and delete belong to the C++ library here (see
+// NO_XRNEW). Engine code pairs them freely with xr_new, xr_delete and xr_free,
+// which works on Windows because the operators forward to xrMemory there. So
+// xrMemory must hand out plain malloc blocks, without a header or pools.
+namespace
+{
+// Malloc rounds a request up to 16n + 8 bytes, and to at least 24. Asking for all
+// of them leaves no tail with stale data behind the zeroed bytes, because
+// mem_realloc only sees the size of the whole block.
+size_t whole_block(size_t size)
+{
+	return std::max<size_t>(((size + 8 + 15) & ~size_t(15)) - 8, 24);
+}
+}
+
+void* xrMemory::mem_alloc(size_t size)
+{
+	stat_calls++;
+	return calloc(1, whole_block(size));
+}
+
+void xrMemory::mem_free(void* P)
+{
+	stat_calls++;
+	free(P);
+}
+
+void* xrMemory::mem_realloc(void* P, size_t size)
+{
+	stat_calls++;
+	const size_t old_size = P ? malloc_usable_size(P) : 0;
+	size = whole_block(size);
+	void* result = realloc(P, size);
+	if (result && size > old_size)
+		memset((u8*)result + old_size, 0, size - old_size);
+	return result;
+}
+
+#else // XR_PLATFORM_POSIX
+
 #ifndef DEBUG_MEMORY_MANAGER
 # define debug_mode 0
 #endif // DEBUG_MEMORY_MANAGER
@@ -306,5 +355,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 
 	return _ptr;
 }
+
+#endif // XR_PLATFORM_POSIX
 
 #endif // __BORLANDC__

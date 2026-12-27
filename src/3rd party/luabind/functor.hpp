@@ -226,6 +226,14 @@ namespace luabind
 				mutable bool m_called;
 			};
 
+		// luabind::functor is still incomplete here. Naming functor<void> through
+		// a template parameter delays its lookup until instantiation.
+			template<typename...>
+			struct dependent_void_functor
+			{
+				using type = luabind::functor<void>;
+			};
+
 		// if the proxy_member_caller returns void
 			template<typename... Ts>
 			class proxy_functor_void_caller
@@ -344,7 +352,7 @@ namespace luabind
 
 			private:
 
-				luabind::functor<void>* m_func;
+				typename dependent_void_functor<Ts...>::type* m_func;
 				tuple_t m_args;
 				mutable bool m_called;
 			};

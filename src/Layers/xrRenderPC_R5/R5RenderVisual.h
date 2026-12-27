@@ -161,6 +161,8 @@ protected:
         u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept;
     const std::vector<R5RenderVisual*>& child_visuals() const noexcept;
     const vis_data& visibility_data() const noexcept;
+    // Undoes what an earlier user changed, before a pooled model is handed out again.
+    virtual void restore_spawn_state();
 
 private:
     friend class R5RenderInterface;
@@ -168,6 +170,7 @@ private:
     bool release_geometry(const R5RenderInterface& owner,
         xray::render::r5::GeometryOwnerToken owner_token) noexcept;
     void detach_owner() noexcept;
+    void remember_spawn_state() noexcept;
     bool compile_particle_effect(
         xray::render::r5::ParticleEffectDefinition* definition) noexcept;
 
@@ -214,4 +217,6 @@ private:
     BOOL particle_deferred_stop_ = FALSE;
     BOOL particle_hud_ = FALSE;
     vis_data visibility_ = {};
+    vis_data spawn_visibility_ = {};
+    Flags16 spawn_flags_ = {};
 };

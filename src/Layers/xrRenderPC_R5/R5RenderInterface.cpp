@@ -9,6 +9,7 @@
 #include "R5GameplayScene.h"
 #include "R5LightAdapters.h"
 #include "R5LightWorld.h"
+#include "R5ModelPool.h"
 #include "R5ObjectSpecific.h"
 #include "R5OrderedDraws.h"
 #include "R5ParticleDefinitions.h"
@@ -63,6 +64,7 @@
 #include <utility>
 #include <vector>
 
+extern ENGINE_API BOOL g_bRendering;
 extern float psHUD_FOV;
 extern Fvector4 ps_vignette_control;
 extern float r_ssaDISCARD;
@@ -2739,6 +2741,9 @@ struct R5RenderInterface::Impl
     std::unordered_map<const R5RenderVisual*, std::uint64_t> static_collection_marks;
     std::uint64_t static_collection_generation = 0;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
+    xray::render::r5::R5ModelPool<R5RenderVisual> model_pool;
+    // Deleted while a frame was being rendered; retired between frames.
+    std::vector<R5RenderVisual*> models_to_retire;
     std::unordered_set<R5Light*> light_adapters;
     std::unordered_map<const R5Light*, R5IndirectLightCache> indirect_light_cache;
     CDB::COLLIDER indirect_light_collider;
@@ -3001,6 +3006,8 @@ void R5RenderInterface::destroy()
     m_impl->bootstrap_visual = nullptr;
     m_impl->bootstrap_visual_secondary = nullptr;
     m_impl->model_prototypes.clear();
+    m_impl->model_pool.clear();
+    m_impl->models_to_retire.clear();
     for (auto& owned : m_impl->visuals)
     {
         if (!owned)
@@ -4065,6 +4072,8 @@ void R5RenderInterface::level_Load(IReader* level)
 void R5RenderInterface::level_Unload()
 {
     clear_static_wallmarks();
+    // The objects of the level are gone, so nothing can still use their models.
+    destroy_pooled_models();
     unload_rain_splash_resource();
     unload_detail_resources();
     m_impl->level_static_lights.clear();
@@ -5886,8 +5895,6 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
 
 IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
 {
-    if (data)
-        return load_visual(name, *data, false);
     if (!name || !*name)
         return nullptr;
 
@@ -5895,6 +5902,20 @@ IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
     std::string canonical_name;
     if (!canonical_model_name(name, canonical_name))
         return nullptr;
+    if (R5RenderVisual* pooled = m_impl->model_pool.reuse(canonical_name))
+    {
+        pooled->restore_spawn_state();
+        return pooled;
+    }
+    const auto create_instance = [&](const R5RenderVisual& prototype) -> R5RenderVisual*
+    {
+        R5RenderVisual* instance = duplicate_visual(prototype);
+        if (!instance)
+            return nullptr;
+        instance->remember_spawn_state();
+        m_impl->model_pool.enroll(instance, canonical_name);
+        return instance;
+    };
     for (const auto& prototype : m_impl->model_prototypes)
     {
         if (prototype.first == canonical_name)
@@ -5909,32 +5930,37 @@ IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
                     m_impl->live_visual_count);
                 FlushLog();
             }
-            return prototype.second ? duplicate_visual(*prototype.second) : nullptr;
+            return prototype.second ? create_instance(*prototype.second) : nullptr;
         }
     }
     ++m_impl->model_cache_misses;
 
-    string_path path;
-    string_path normalized;
-    if (strext(name))
-        xr_strcpy(normalized, name);
-    else
-        strconcat(sizeof(normalized), normalized, name, ".ogf");
-    if (FS.exist(name))
-        xr_strcpy(path, name);
-    else if (!FS.exist(path, "$level$", normalized) && !FS.exist(path, "$game_meshes$", normalized))
-        return nullptr;
-
-    IReader* reader = FS.r_open(path);
+    IReader* reader = data;
     if (!reader)
-        return nullptr;
+    {
+        string_path path;
+        string_path normalized;
+        if (strext(name))
+            xr_strcpy(normalized, name);
+        else
+            strconcat(sizeof(normalized), normalized, name, ".ogf");
+        if (FS.exist(name))
+            xr_strcpy(path, name);
+        else if (!FS.exist(path, "$level$", normalized) &&
+            !FS.exist(path, "$game_meshes$", normalized))
+            return nullptr;
+        reader = FS.r_open(path);
+        if (!reader)
+            return nullptr;
+    }
     R5RenderVisual* prototype = load_visual(name, *reader, false);
-    FS.r_close(reader);
+    if (!data)
+        FS.r_close(reader);
     if (!prototype)
         return nullptr;
     try
     {
-        m_impl->model_prototypes.emplace_back(std::move(canonical_name), prototype);
+        m_impl->model_prototypes.emplace_back(canonical_name, prototype);
     }
     catch (...)
     {
@@ -5943,9 +5969,8 @@ IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
     }
     if (g_pGamePersistent)
         g_pGamePersistent->RegisterModel(prototype);
-    R5RenderVisual* duplicate = duplicate_visual(*prototype);
-    if (duplicate)
-        return duplicate;
+    if (R5RenderVisual* instance = create_instance(*prototype))
+        return instance;
     m_impl->model_prototypes.pop_back();
     destroy_visual(prototype);
     return nullptr;
@@ -5969,23 +5994,41 @@ IRenderVisual* R5RenderInterface::model_Duplicate(IRenderVisual* visual)
     return nullptr;
 }
 
-void R5RenderInterface::model_Delete(IRenderVisual*& visual, BOOL)
+void R5RenderInterface::model_Delete(IRenderVisual*& visual, BOOL discard)
 {
-    if (!visual)
+    // The address alone decides: the pointer may be stale.
+    R5RenderVisual* model = static_cast<R5RenderVisual*>(visual);
+    visual = nullptr;
+    if (!m_impl->owns_visual_address(model))
         return;
+    if (g_bRendering)
+        m_impl->models_to_retire.push_back(model);
+    else
+        retire_model(model, discard != FALSE);
+}
 
-    for (const auto& candidate : m_impl->visuals)
+void R5RenderInterface::retire_model(R5RenderVisual* visual, bool discard)
+{
+    if (!m_impl->owns_visual_address(visual) ||
+        (!discard && m_impl->model_pool.park(visual)))
     {
-        if (static_cast<IRenderVisual*>(candidate.get()) != visual)
-            continue;
-
-        R5RenderVisual* owned_visual = candidate.get();
-        const bool destroyed = destroy_visual(owned_visual);
-        if (!owned_visual)
-            visual = nullptr;
-        R_ASSERT2(destroyed, "R5 model visual destruction failed");
         return;
     }
+    const bool destroyed = destroy_visual(visual);
+    R_ASSERT2(destroyed, "R5 model visual destruction failed");
+}
+
+void R5RenderInterface::retire_queued_models()
+{
+    for (R5RenderVisual* visual : std::exchange(m_impl->models_to_retire, {}))
+        retire_model(visual, false);
+}
+
+void R5RenderInterface::destroy_pooled_models()
+{
+    retire_queued_models();
+    for (R5RenderVisual* visual : m_impl->model_pool.parked_models())
+        retire_model(visual, true);
 }
 
 void R5RenderInterface::model_Logging(BOOL)
@@ -5999,6 +6042,7 @@ void R5RenderInterface::models_PrefetchOne(LPCSTR, bool)
 }
 void R5RenderInterface::models_Clear(BOOL)
 {
+    destroy_pooled_models();
     std::vector<R5RenderVisual*> prototypes;
     prototypes.reserve(m_impl->model_prototypes.size());
     for (const auto& entry : m_impl->model_prototypes)
@@ -8230,6 +8274,7 @@ bool R5RenderInterface::ready() const noexcept
 
 bool R5RenderInterface::drain_released_resources() noexcept
 {
+    retire_queued_models();
     return !m_impl->device.recording_active() && m_impl->collect_released_resources();
 }
 
@@ -9114,6 +9159,7 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         if (!visual->release_geometry(*this, m_impl->owner_token))
             return false;
         visual->detach_owner();
+        m_impl->model_pool.forget(visual);
         m_impl->visual_indices.erase(registered);
         m_impl->visuals[visual_slot].reset();
         R_ASSERT(m_impl->live_visual_count != 0);
@@ -9137,6 +9183,7 @@ bool R5RenderInterface::destroy_visual(R5RenderVisual*& visual) noexcept
         m_impl->bootstrap_visual = nullptr;
     if (m_impl->bootstrap_visual_secondary == visual)
         m_impl->bootstrap_visual_secondary = nullptr;
+    m_impl->model_pool.forget(visual);
     m_impl->visual_indices.erase(registered);
     m_impl->visuals[visual_slot].reset();
     R_ASSERT(m_impl->live_visual_count != 0);

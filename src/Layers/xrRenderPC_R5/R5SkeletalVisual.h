@@ -198,6 +198,9 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     void collect_wallmarks(const Fmatrix& transform,
         std::vector<xray::render::r5::R5WallmarkBatch<shared_str>>& batches);
 
+  protected:
+    void restore_spawn_state() override;
+
   private:
     struct MotionsSlot
     {
@@ -210,6 +213,8 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     R5SkeletalVisual(R5RenderInterface& owner, xray::render::r5::GeometryOwnerToken owner_token,
         u32 type, const xray::render::r5::GeometryBounds& bounds) noexcept;
 
+    // Puts bones, blends and callbacks into the state of a newly created model.
+    void reset_skeleton();
     bool load(LPCSTR name, IReader& reader);
     bool load_bones(IReader& reader);
     bool load_geometry(IReader& reader);

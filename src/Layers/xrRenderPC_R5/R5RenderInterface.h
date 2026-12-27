@@ -128,6 +128,10 @@ public:
     R5RenderVisual* create_visual(std::shared_ptr<const xray::render::r5::GeometryRecord> geometry) noexcept;
     R5RenderVisual* duplicate_visual(const R5RenderVisual& visual) noexcept;
     bool destroy_visual(R5RenderVisual*& visual) noexcept;
+    // Pools or destroys a model that the engine has given back.
+    void retire_model(R5RenderVisual* visual, bool discard);
+    void retire_queued_models();
+    void destroy_pooled_models();
 
     xray::render::r5::WorldQueuePhase world_queue_phase() const noexcept;
     // reset: Idle/Consumed -> Collecting; seal: Collecting -> Sealed;
