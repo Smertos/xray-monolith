@@ -604,9 +604,11 @@ void detail::update_frame_statistics_metric(
 
 VulkanCore::VulkanCore(VulkanSurfaceProvider& surface_provider,
     DiagnosticCallback diagnostic_callback, void* diagnostic_user,
-    R5ShaderProgramProvider* shader_program_provider) noexcept
+    R5ShaderProgramProvider* shader_program_provider,
+    bool request_validation) noexcept
     : surface_provider_(surface_provider), shader_program_provider_(shader_program_provider),
       diagnostic_callback_(diagnostic_callback), diagnostic_user_(diagnostic_user),
+      validation_requested_(request_validation),
       resource_owner_(allocate_resource_owner())
 {
 }
@@ -854,36 +856,33 @@ bool VulkanCore::create_instance()
 
     const bool has_validation = has_name(ValidationLayer, layer_properties);
     const bool has_debug_utils = has_name(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, extension_properties);
-    std::vector<const char*> layers;
-    if (!has_debug_utils)
-    {
-        validation_enabled_ = false;
-        emit(DiagnosticSeverity::Error, "Vulkan validation",
-            VK_ERROR_EXTENSION_NOT_PRESENT,
-            "VK_EXT_debug_utils is required for mandatory validation");
-        fatal_ = true;
-        return false;
-    }
-    if (has_validation)
-        layers.push_back(ValidationLayer);
-#if !defined(_WIN32)
-    else
-    {
-        validation_enabled_ = false;
-        emit(DiagnosticSeverity::Error, "Vulkan validation",
-            VK_ERROR_LAYER_NOT_PRESENT,
-            "VK_LAYER_KHRONOS_validation is required for R5");
-        fatal_ = true;
-        return false;
-    }
+#if defined(_WIN32)
+    // Wine hides the layers of the host loader; VK_INSTANCE_LAYERS still reaches them.
+    constexpr bool hidden_layer_allowed = true;
+#else
+    constexpr bool hidden_layer_allowed = false;
 #endif
-    if (!has_name(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, extensions))
-        extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-    validation_enabled_ = true;
-    emit(DiagnosticSeverity::Info, "Vulkan validation", VK_SUCCESS,
-        has_validation ?
-            "Khronos validation and debug utils required and enabled" :
-            "Khronos validation forced through VK_INSTANCE_LAYERS; frontend layer enumeration is hidden");
+    std::vector<const char*> layers;
+    validation_enabled_ = validation_requested_ && has_debug_utils &&
+        (has_validation || hidden_layer_allowed);
+    if (validation_enabled_)
+    {
+        if (has_validation)
+            layers.push_back(ValidationLayer);
+        if (!has_name(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, extensions))
+            extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        emit(DiagnosticSeverity::Info, "Vulkan validation", VK_SUCCESS,
+            has_validation ?
+                "Khronos validation and debug utils enabled" :
+                "Khronos validation forced through VK_INSTANCE_LAYERS; frontend layer enumeration is hidden");
+    }
+    else if (validation_requested_)
+    {
+        emit(DiagnosticSeverity::Warning, "Vulkan validation",
+            has_debug_utils ? VK_ERROR_LAYER_NOT_PRESENT : VK_ERROR_EXTENSION_NOT_PRESENT,
+            "Validation was requested but %s is not installed; continuing without validation",
+            has_debug_utils ? ValidationLayer : VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    }
 
     const VkApplicationInfo application = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -1387,7 +1386,7 @@ bool VulkanCore::create_device()
         .create_graphics_pipelines = vkCreateGraphicsPipelines,
         .create_compute_pipelines = vkCreateComputePipelines,
         .destroy_pipeline = vkDestroyPipeline,
-        .set_debug_utils_object_name = vkSetDebugUtilsObjectNameEXT,
+        .set_debug_utils_object_name = validation_enabled_ ? vkSetDebugUtilsObjectNameEXT : nullptr,
     };
     render_graph_layouts_ =
         std::make_unique<R5RenderGraphVulkanLayoutOwner>(device_, graph_api,
@@ -7523,7 +7522,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     try
     {
 #if defined(_WIN32)
-        if (!force_validation_layer_environment())
+        if (validation_requested_ && !force_validation_layer_environment())
         {
             fail("Vulkan validation", VK_ERROR_INITIALIZATION_FAILED,
                 "Failed to force VK_LAYER_KHRONOS_validation");

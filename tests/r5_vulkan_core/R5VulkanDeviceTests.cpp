@@ -114,9 +114,11 @@ struct SurfaceFormatFilter
     }
 };
 
-// Makes the driver report an error for image views while an upload runs.
+// Makes the driver report an error for image views while an upload runs, or the
+// loader report that no validation layer is installed.
 struct ImageViewFault
 {
+    static inline bool hide_layers = false;
     static inline std::atomic<VkResult> result = VK_SUCCESS;
     static inline std::atomic<int> hits = 0;
     static inline PFN_vkCreateImageView create_image_view = nullptr;
@@ -132,6 +134,12 @@ struct ImageViewFault
             return create_image_view(device, info, allocator, view);
         ++hits;
         return injected;
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL no_layers(
+        std::uint32_t* count, VkLayerProperties*)
+    {
+        *count = 0;
+        return VK_SUCCESS;
     }
     static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(
         VkDevice device, const char* name)
@@ -162,6 +170,8 @@ struct ImageViewFault
             get_device_proc_addr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(function);
             return reinterpret_cast<PFN_vkVoidFunction>(device_proc);
         }
+        if (hide_layers && std::strcmp(name, "vkEnumerateInstanceLayerProperties") == 0)
+            return reinterpret_cast<PFN_vkVoidFunction>(no_layers);
         return function;
     }
 };
@@ -531,13 +541,28 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     return *runtime.active();
 }
 
+struct DeviceOptions
+{
+    const char* graph = GameplayGraph;
+    bool request_validation = true;
+    bool require_validation = true;
+};
+
 struct Device
 {
-    explicit Device(const char* graph = GameplayGraph) : graph_path(graph)
+    explicit Device(const char* graph) : Device(DeviceOptions{.graph = graph}) {}
+    explicit Device(const DeviceOptions& options = {})
+        : graph_path(options.graph),
+          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation)
     {
-        if (core.initialize(Window) == Status::Fatal)
+        // Without the layer the tests would pass without checking Vulkan usage.
+        const bool initialized = core.initialize(Window) != Status::Fatal;
+        if (!initialized || (options.require_validation && !core.validation_enabled()))
         {
-            std::cerr << std::ifstream(Log.path).rdbuf() << "SKIP: no usable Vulkan device\n";
+            std::cerr << std::ifstream(Log.path).rdbuf() << (initialized ?
+                "SKIP: the Vulkan validation layer is not installed\n" :
+                "SKIP: no usable Vulkan device\n");
+            core.shutdown();
             Log.remove();
             std::exit(SkippedExitCode);
         }
@@ -708,7 +733,7 @@ struct Device
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
     DiagnosticLog log;
-    VulkanCore core{surface, DiagnosticLog::record, &log, &legacy_programs};
+    VulkanCore core;
     R5GameplaySceneSnapshot scene;
     FrameWindowState window = Window;
 };
@@ -4508,6 +4533,32 @@ void SwapchainFormatDoesNotChangeColors()
     Require(encoding != 0 && plain != 0, "the surface offers no sRGB and UNORM pair to compare");
 }
 
+void RenderOneFrame(Device& device)
+{
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    device.render(draws);
+}
+
+void ValidationIsOffUnlessRequested()
+{
+    Device device({.request_validation = false, .require_validation = false});
+    Require(!device.core.validation_enabled(), "validation was enabled without a request");
+    Require(device.log.count("Vulkan validation") == 0, "validation reported something without a request");
+    RenderOneFrame(device);
+}
+
+void MissingValidationLayerIsReportedAndNotFatal()
+{
+    ImageViewFault::hide_layers = true;
+    Device device({.require_validation = false});
+    ImageViewFault::hide_layers = false;
+    Require(!device.core.validation_enabled(), "a missing validation layer was reported as enabled");
+    Require(device.log.count("Vulkan validation: Validation was requested but") == 1,
+        "the missing validation layer was not reported once");
+    RenderOneFrame(device);
+}
+
 // The names on the command line, or none to run every test.
 std::vector<std::string_view> selected;
 
@@ -4523,6 +4574,8 @@ void Run(const char* name, void (*test)())
 int main(int argument_count, char** arguments)
 {
     selected.assign(arguments + 1, arguments + argument_count);
+    Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
+    Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
