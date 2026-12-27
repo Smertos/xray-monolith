@@ -1,15 +1,16 @@
-# Top-most EditorConfig file
+# Describes the code as it is, so editors do not reformat it on save.
 root = true
 
-# All files
 [*]
-insert_final_newline = true
-trim_trailing_whitespace = true
 charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+# Many engine files carry trailing whitespace; trimming it would add diff noise.
+trim_trailing_whitespace = false
 
-# C++ Files
-[*.{cpp,h,hpp,c,cc}]
-indent_style = space
+# C++: most engine code uses tabs
+[*.{cpp,h,hpp,c,cc,inl}]
+indent_style = tab
 indent_size = 4
 tab_width = 4
 
@@ -34,3 +35,18 @@ cpp_clang_tidy_checks = -*,llvm-header-guard,readability-misplaced-array-index
 # x64 Specific Performance Hints
 # Encourages using size_t over u32 for memory sizes/offsets
 cpp_analyze_local_variable_naming_convention = size_t_for_sizes
+
+# Newer modules use spaces
+[{Layers/xrRenderPC_R5,xrImageCodec,xrInputContract,xrInputSystem,xrPlatformRuntime,xrR5LinuxTracer,xrR5MinGWTracer,xrShaderCompiler}/**.{cpp,h,hpp,c,cc,inl}]
+indent_style = space
+
+# Visual Studio and batch files are checked out with CRLF, see .gitattributes
+[*.{sln,vcxproj,filters,props,bat,cmd}]
+end_of_line = crlf
+
+# Vendored code keeps its own style
+[3rd party/**]
+indent_style = unset
+indent_size = unset
+tab_width = unset
+insert_final_newline = unset

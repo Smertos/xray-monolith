@@ -20,7 +20,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 WORK = REPO / "_build/r5-shader-migration"
-ARCHIVE = Path("/extra/Games/Anomaly/db/shaders.db0")
+ARCHIVE_DISPLAY = "~/.local/share/xray-shared/Anomaly/db/shaders.db0"
+ARCHIVE = Path(ARCHIVE_DISPLAY).expanduser()
 ARCHIVE_R3 = WORK / "r4-reference/shaders/r3"
 ARCHIVE_SHADERS = WORK / "r4-reference/shaders"
 ARCHIVE_SHARED = ARCHIVE_SHADERS / "shared"
@@ -574,7 +575,7 @@ manifest or a declaration that two pipelines are compatible.
 
 ## Provenance
 
-- Canonical archive: `{ARCHIVE}`
+- Canonical archive: `{ARCHIVE_DISPLAY}`
 - Archive SHA-256: `{sha256(ARCHIVE)}`
 - All extracted shader files (R1/R2/R3/shared): {len(extracted_outputs)}
 - Archive R3 files: {len(archive_files)}

@@ -9,7 +9,7 @@ Program hierarchy: `XRA-104` -> `XRA-137`, with completed workflow guidance
 in `XRA-143`, existing foundation work in `XRA-138` through `XRA-142`, and
 execution children `XRA-144` through `XRA-150`.
 
-Design provenance: `.omegacode/workflows/r5-shader-snapshot-scan-design.workflow.js`,
+Design provenance: `docs/superpowers/workflows/r5-shader-snapshot-scan-design.workflow.js`,
 OmegaCode run `wf_695a83225013` at
 `~/.omegacode/runs/wf_695a83225013/result.json`
 

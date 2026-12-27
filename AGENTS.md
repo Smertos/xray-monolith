@@ -99,8 +99,11 @@ acceptance condition is answered.
 
 ## Anomaly Test Environment
 
-* `/extra/Games/Anomaly/` is the canonical Anomaly source and is strictly
-  read-only.
+* `~/.local/share/xray-shared/Anomaly/` is the canonical Anomaly source and is
+  strictly read-only.
+* Unpacked R4 shaders are in
+  `~/.local/share/xray-shared/unpacked-anomaly-shaders/` and captures are in
+  `~/.local/share/xray-shared/captures/`.
 * Create at most one disposable repository-local copy at
   `_build/runtime/anomaly-smoke/`. The `_build/` tree is Git-ignored. All
   launches and experiments must use this copy; never launch modified binaries

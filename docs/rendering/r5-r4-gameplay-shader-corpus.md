@@ -6,7 +6,7 @@ manifest or a declaration that two pipelines are compatible.
 
 ## Provenance
 
-- Canonical archive: `/extra/Games/Anomaly/db/shaders.db0`
+- Canonical archive: `~/.local/share/xray-shared/Anomaly/db/shaders.db0`
 - Archive SHA-256: `f18413b82890ea43bc55ec50df2c6477d451c8dabfe09cc4b5c040f0ee8de669`
 - All extracted shader files (R1/R2/R3/shared): 948
 - Archive R3 files: 440
