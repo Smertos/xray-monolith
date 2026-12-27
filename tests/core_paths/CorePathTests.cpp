@@ -69,6 +69,33 @@ void RequireNoBackslashNames(const fs::path& root)
             "a file name contains a backslash: " + entry.path().string());
 }
 
+void AFileIsReplacedAsAWhole(const fs::path& root)
+{
+    const auto replace = [](LPCSTR name, std::string_view text) {
+        return FS.file_replace(EnginePath("$game_saves$", name).c_str(), text.data(), static_cast<u32>(text.size()));
+    };
+    const fs::path saves = root / "appdata/savedgames";
+    Require(replace("whole.scop", "first") && ReadEngine("$game_saves$", "whole.scop") == "first",
+        "a new file was not written");
+    Require(replace("whole.scop", "the second") && ReadEngine("$game_saves$", "whole.scop") == "the second",
+        "a file was not replaced");
+
+    fs::create_directory(saves / "whole.scop.tmp");
+    Require(!replace("whole.scop", "third"), "a file was written without a temporary file");
+    fs::remove(saves / "whole.scop.tmp");
+    Require(ReadNative(saves / "whole.scop") == "the second", "a failure damaged the old file");
+
+#if defined(_WIN32)
+    // Another program reads the old file.
+    FILE* reader = fopen((saves / "whole.scop").string().c_str(), "rb");
+    Require(reader && !replace("whole.scop", "third"), "an open file was replaced");
+    fclose(reader);
+    Require(ReadNative(saves / "whole.scop") == "the second", "an open file was damaged");
+    Require(replace("whole.scop", "third"), "a closed file was not replaced");
+#endif
+    Require(!fs::exists(saves / "whole.scop.tmp"), "a temporary file is left");
+}
+
 void VerifyPathCreatesDirectoriesForBothSeparators(const fs::path& root)
 {
     VerifyPath((root.string() + "\\engine\\Mixed/native\\file.txt").c_str());
@@ -250,6 +277,7 @@ int CorePathTests(int, char**)
     LogIsCreatedInANewLogDirectory(root);
     SaveIsWrittenAndRegistered(root);
     RenamedFileReplacesTheOldOne(root);
+    AFileIsReplacedAsAWhole(root);
     FilesKeepTheirCaseOnDisk(root);
     IgnoredDirectoryIsNotScanned();
     AttributesAndAgeUseThePhysicalFile(root);

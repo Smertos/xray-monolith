@@ -17,6 +17,7 @@
 #include "ef_storage.h"
 #include "xrServer.h"
 #include "Level.h"
+#include "MainMenu.h"
 #include "graph_engine.h"
 #include "../xrEngine/x_ray.h"
 #include "restriction_space.h"
@@ -220,9 +221,11 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	LPCSTR temp0 = strstr(**m_server_command_line, "/");
 	VERIFY(temp0);
 	string256 temp;
+	const shared_str safe_command_line = *m_server_command_line;
 	*m_server_command_line = strconcat(sizeof(temp), temp, autoave_name, temp0);
 
-	save(autoave_name);
+	// The next level is loaded from this file.
+	const bool saved = save(autoave_name);
 
 	graph().actor()->m_tGraphID = safe_graph_vertex_id;
 	graph().actor()->m_tNodeID = safe_level_vertex_id;
@@ -239,7 +242,13 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 		holder->o_Angle = holder_safe_angles;
 	}
 
-	return (true);
+	if (!saved)
+	{
+		*m_server_command_line = safe_command_line;
+		m_changing_level = false;
+		MainMenu()->OnSavedGameError("st_save_failed", autoave_name);
+	}
+	return (saved);
 }
 
 #include "../xrEngine/IGame_Persistent.h"

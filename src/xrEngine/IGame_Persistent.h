@@ -106,6 +106,8 @@ public:
 	void destroy_particles(const bool& all_particles);
 
 public:
+	// Checked before anything of a game is created. Tells the player the reason.
+	virtual bool CanStart(LPCSTR op) { return true; }
 	virtual void PreStart(LPCSTR op);
 	virtual void Start(LPCSTR op);
 	virtual void Disconnect();

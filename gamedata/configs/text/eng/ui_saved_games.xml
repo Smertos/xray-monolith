@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+	<string id="st_save_failed">
+		<text>The game could not be saved. See the log</text>
+	</string>
+	<string id="st_saved_game_damaged">
+		<text>This saved game is missing, damaged or too old</text>
+	</string>
+</string_table>
