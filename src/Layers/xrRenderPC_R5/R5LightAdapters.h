@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-class R5Light final : public IRender_Light, public ISpatial
+class R5Light : public IRender_Light, public ISpatial
 {
 public:
     R5Light();
