@@ -1214,7 +1214,7 @@ void xrServer::KickCheaters()
 		IClient* tmp_client = GetClientByID(i->cheater_id);
 		if (!tmp_client)
 		{
-			Msg("! ERROR: KickCheaters: client [%u] not found", i->cheater_id);
+			Msg("! ERROR: KickCheaters: client [%u] not found", i->cheater_id.value());
 			continue;
 		}
 		ClientID tmp_client_id = tmp_client->ID;
@@ -1240,7 +1240,7 @@ void xrServer::MakeScreenshot(ClientID const& admin_id, ClientID const& cheater_
 		if (!m_screenshot_proxies[i]->is_active())
 		{
 			m_screenshot_proxies[i]->make_screenshot(admin_id, cheater_id);
-			Msg("* admin [%d] is making screeshot of client [%d]", admin_id, cheater_id);
+			Msg("* admin [%d] is making screeshot of client [%d]", admin_id.value(), cheater_id.value());
 			return;
 		}
 	}
@@ -1258,7 +1258,7 @@ void xrServer::MakeConfigDump(ClientID const& admin_id, ClientID const& cheater_
 		if (!m_screenshot_proxies[i]->is_active())
 		{
 			m_screenshot_proxies[i]->make_config_dump(admin_id, cheater_id);
-			Msg("* admin [%d] is making config dump of client [%d]", admin_id, cheater_id);
+			Msg("* admin [%d] is making config dump of client [%d]", admin_id.value(), cheater_id.value());
 			return;
 		}
 	}

@@ -65,7 +65,7 @@ namespace debug
 					UI().Font().pFontStat->SetColor(s_params.color2);
 				}
 
-				UI().Font().pFontStat->OutNext(s);
+				UI().Font().pFontStat->OutNext("%s", s);
 				s_params.cur_row++;
 			}
 		};
@@ -76,7 +76,7 @@ namespace debug
 		{
 			void operator ()(const char* s, int num_siblings)
 			{
-				Msg(s);
+				Msg("%s", s);
 			}
 		};
 	} // namespace detail

@@ -60,14 +60,16 @@
 #define NOMINMAX
 #endif
 
+#include <type_traits>
+
 template <typename Left, typename Right>
-static inline auto min(Left left, Right right) -> decltype((left < right) ? left : right)
+static inline std::common_type_t<Left, Right> min(Left left, Right right)
 {
 	return (left < right) ? left : right;
 }
 
 template <typename Left, typename Right>
-static inline auto max(Left left, Right right) -> decltype((left > right) ? left : right)
+static inline std::common_type_t<Left, Right> max(Left left, Right right)
 {
 	return (left > right) ? left : right;
 }

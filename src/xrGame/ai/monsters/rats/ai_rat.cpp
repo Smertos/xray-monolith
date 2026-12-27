@@ -517,8 +517,7 @@ void CAI_Rat::UpdateCL()
 		CMonsterSquad* squad = monster_squad().get_squad(this);
 
 		if (squad &&
-			((squad->GetLeader() != this && !squad->GetLeader()->g_Alive()) ||
-				squad->get_index(this) == u32(-1))
+			squad->GetLeader() != this && !squad->GetLeader()->g_Alive()
 		)
 			squad->SetLeader(this);
 

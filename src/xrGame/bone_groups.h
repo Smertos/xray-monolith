@@ -10,7 +10,7 @@ namespace award_system
 	class bone_group
 	{
 	public:
-		enum enum_group_id
+		enum enum_group_id : u16
 		{
 			gid_head = 0x00,
 			gid_eyes,

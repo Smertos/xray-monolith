@@ -4,6 +4,8 @@
 // should use the engine platform runtime instead of adding more Win32-shaped
 // calls here.
 
+#include "printf_format.h"
+
 #include <algorithm>
 #include <alloca.h>
 #include <cerrno>
@@ -410,7 +412,7 @@ private:
     std::string m_path;
 };
 
-void __cdecl Msg(LPCSTR format, ...);
+XR_PRINTF_FORMAT(1, 2) void __cdecl Msg(LPCSTR format, ...);
 
 // The sharing flags and the permissions of the Windows functions mean something
 // else here: a new file gets the usual permissions, which the umask of the user

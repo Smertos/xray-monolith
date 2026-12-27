@@ -1,5 +1,7 @@
 #include "R5SavePicture.h"
 
+#include <volk.h>
+
 #include "R5DdsImage.h"
 #include "R5VulkanCore.h"
 

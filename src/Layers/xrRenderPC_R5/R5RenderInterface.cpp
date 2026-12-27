@@ -2469,7 +2469,7 @@ bool R5RenderInterface::load_detail_resources() noexcept
             resource.sphere_radius = object->bv_sphere.R;
             m_impl->detail_resources.push_back(std::move(resource));
         }
-        Msg("* R5 details: models=%zu graph_meshes=%zu",
+        Msg("* R5 details: models=%u graph_meshes=%zu",
             m_impl->details->objects.size(), m_impl->detail_resources.size());
         FlushLog();
         return true;

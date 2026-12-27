@@ -1028,7 +1028,7 @@ void CWeaponMagazinedWGrenade::save(NET_Packet& output_packet)
 void CWeaponMagazinedWGrenade::load(IReader& input_packet)
 {
 	inherited::load(input_packet);
-	bool b;
+	bool b = false;
 	load_data(b, input_packet);
 	if (b != m_bGrenadeMode)
 		SwitchMode(true);
@@ -1038,7 +1038,7 @@ void CWeaponMagazinedWGrenade::load(IReader& input_packet)
 		return;
 	}
 
-	u32 sz;
+	u32 sz = 0;
 	load_data(sz, input_packet);
 
 	CCartridge l_cartridge;
@@ -1046,7 +1046,7 @@ void CWeaponMagazinedWGrenade::load(IReader& input_packet)
 
     if (sz > 0xffff)
     {
-        Msg("![%s] ERROR: CWeaponMagazinedWGrenade::load: current magazine size %zu for underbarrel is too big, truncate to 1", Name(), sz);
+        Msg("![%s] ERROR: CWeaponMagazinedWGrenade::load: current magazine size %u for underbarrel is too big, truncate to 1", Name(), sz);
         sz = 1;
     }
 

@@ -653,8 +653,7 @@ NO_LOOP:
 	{
 		PPM_CONTEXT* pc1 = (PPM_CONTEXT*)AllocContext();
 		if (!pc1) return NULL;
-		((DWORD*)pc1)[0] = ((DWORD*)&ct)[0];
-		((DWORD*)pc1)[1] = ((DWORD*)&ct)[1];
+		*pc1 = ct;
 		pc1->Suffix = pc;
 		(*--pps)->Successor = pc = pc1;
 	}

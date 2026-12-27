@@ -196,7 +196,7 @@ void clientdata_proxy::download_screenshot_callback(file_transfer::receiving_sta
 	{
 	case file_transfer::receiving_data:
 		{
-			Msg("* downloaded %d from %d bytes of screenshot from client [%d]", downloaded, total, m_chearer_id);
+			Msg("* downloaded %d from %d bytes of screenshot from client [%d]", downloaded, total, m_chearer_id.value());
 			if (m_first_receive)
 			{
 				notify_admin(e_screenshot_response, "prepare for receive...");
@@ -222,7 +222,7 @@ void clientdata_proxy::download_screenshot_callback(file_transfer::receiving_sta
 		break;
 	case file_transfer::receiving_aborted_by_peer:
 		{
-				Msg("* download screenshot aborted by peer [%u]", m_chearer_id);
+				Msg("* download screenshot aborted by peer [%u]", m_chearer_id.value());
 				LPCSTR error_msg;
 				char bufforint[16];
 				xr_sprintf(bufforint, sizeof(bufforint), "%u", m_chearer_id.value());
@@ -234,7 +234,7 @@ void clientdata_proxy::download_screenshot_callback(file_transfer::receiving_sta
 	case file_transfer::receiving_timeout:
 		{
 			LPCSTR error_msg = "* download screenshot incomplete - timeout";
-			Msg(error_msg);
+			Msg("%s", error_msg);
 			notify_admin(e_screenshot_error_notif, error_msg);
 		}
 		break;
@@ -273,7 +273,7 @@ void clientdata_proxy::download_config_callback(file_transfer::receiving_status_
 	{
 	case file_transfer::receiving_data:
 		{
-			Msg("* downloaded %d from %d bytes of config from client [%d]", downloaded, total, m_chearer_id);
+			Msg("* downloaded %d from %d bytes of config from client [%d]", downloaded, total, m_chearer_id.value());
 			if (m_first_receive)
 			{
 				notify_admin(e_configs_response, "prepare for receive...");
@@ -299,7 +299,7 @@ void clientdata_proxy::download_config_callback(file_transfer::receiving_status_
 		break;
 	case file_transfer::receiving_aborted_by_peer:
 		{
-				Msg("* download config aborted by peer [%u]", m_chearer_id);
+				Msg("* download config aborted by peer [%u]", m_chearer_id.value());
 				LPCSTR error_msg;
 				char bufforint[16];
 				xr_sprintf(bufforint, sizeof(bufforint), "%u", m_chearer_id.value());
@@ -311,7 +311,7 @@ void clientdata_proxy::download_config_callback(file_transfer::receiving_status_
 	case file_transfer::receiving_timeout:
 		{
 			LPCSTR error_msg = "* download config incomplete - timeout";
-			Msg(error_msg);
+			Msg("%s", error_msg);
 			notify_admin(e_configs_error_notif, error_msg);
 		}
 		break;
@@ -350,7 +350,7 @@ void clientdata_proxy::upload_file_callback(file_transfer::sending_status_t stat
 	{
 	case file_transfer::sending_data:
 		{
-			Msg("* uploaded %d from %d bytes to client [%d]", uploaded, total, m_admin_id);
+			Msg("* uploaded %d from %d bytes to client [%d]", uploaded, total, m_admin_id.value());
 		}
 		break;
 	case file_transfer::sending_aborted_by_user:
@@ -360,12 +360,12 @@ void clientdata_proxy::upload_file_callback(file_transfer::sending_status_t stat
 		break;
 	case file_transfer::sending_rejected_by_peer:
 		{
-			Msg("* upload file terminated by peer [%d]", m_admin_id);
+			Msg("* upload file terminated by peer [%d]", m_admin_id.value());
 		}
 		break;
 	case file_transfer::sending_complete:
 		{
-			Msg("* upload file to admin [%d] complete !", m_admin_id);
+			Msg("* upload file to admin [%d] complete !", m_admin_id.value());
 		}
 		break;
 	};

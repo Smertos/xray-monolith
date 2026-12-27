@@ -233,7 +233,7 @@ void xrGameSpyServer::Assign_ServerType(string512& res)
 			{
 				ServerFlags.set(server_flag_protected, 1);
 				xr_strcpy(res, "# Server started as protected, using users list.");
-				Msg(res);
+				Msg("%s", res);
 				return;
 			}
 			else
@@ -251,10 +251,10 @@ void xrGameSpyServer::Assign_ServerType(string512& res)
 		xr_strcpy(res, "File <server_users.ltx> not found in folder <$app_data_root$>.");
 	} // if FS.exist(fn)
 
-	Msg(res);
+	Msg("%s", res);
 	ServerFlags.set(server_flag_protected, 0);
 	xr_strcpy(res, "# Server started without users list.");
-	Msg(res);
+	Msg("%s", res);
 }
 
 void xrGameSpyServer::GetServerInfo(CServerInfo* si)

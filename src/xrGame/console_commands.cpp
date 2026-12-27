@@ -373,22 +373,22 @@ static void full_memory_stats()
 	Msg("* [ D3D ]: textures[%d K]", (m_base + m_lmaps) / 1024);
 
 #ifndef SEVERAL_ALLOCATORS
-	Msg("* [x-ray]: process heap[%u K]", _process_heap / 1024);
+	Msg("* [x-ray]: process heap[%zu K]", _process_heap / 1024);
 #else // SEVERAL_ALLOCATORS
-	Msg("* [x-ray]: process heap[%u K], game lua[%d K], render[%d K]", _process_heap / 1024, _game_lua / 1024, _render / 1024);
+	Msg("* [x-ray]: process heap[%zu K], game lua[%d K], render[%d K]", _process_heap / 1024, _game_lua / 1024, _render / 1024);
 #endif // SEVERAL_ALLOCATORS
 
-	Msg("* [x-ray]: shared strings: memory[%ld K], count[%lu]", _eco_strings / 1024, _eco_strings_count);
-	Msg("* [x-ray]: shared memory: memory[%ld K]", _eco_smem);
+	Msg("* [x-ray]: shared strings: memory[%d K], count[%u]", _eco_strings / 1024, _eco_strings_count);
+	Msg("* [x-ray]: shared memory: memory[%d K]", _eco_smem);
 
 	u64 DLTX_total_bytes = 0;
 	u64 DLTX_section_count = 0;
 	u64 DLTX_files_cached = 0;
 	CInifile::GetCacheStats(DLTX_files_cached, DLTX_total_bytes, DLTX_section_count);
-	Msg("* [x-ray]: DLTX Cache: Files Cached: %zu, Sections Total %zu, Usage: %.2f MB", DLTX_files_cached, DLTX_section_count, (double)DLTX_total_bytes / 1024 / 1024);
+	Msg("* [x-ray]: DLTX Cache: Files Cached: %llu, Sections Total %llu, Usage: %.2f MB", DLTX_files_cached, DLTX_section_count, (double)DLTX_total_bytes / 1024 / 1024);
 	
 	size_t lua_mem = lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0);
-	Msg("* [Lua]: Memory usage: %u K", lua_mem);
+	Msg("* [Lua]: Memory usage: %zu K", lua_mem);
 
 #ifdef FS_DEBUG
 	Msg("* [x-ray]: file mapping: memory[%d K], count[%d]", g_file_mapped_memory / 1024, g_file_mapped_count);

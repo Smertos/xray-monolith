@@ -80,7 +80,7 @@ namespace file_transfer
 			IClient* tmp_client = Level().Server->GetClientByID(ti->first.first); //dst
 			if (!tmp_client)
 			{
-				Msg("! ERROR: SV: client [%u] not found for transfering file", ti->first);
+				Msg("! ERROR: SV: client [%u] not found for transfering file", ti->first.first.value());
 				to_stop_transfers.push_back(ti->first);
 				ti->second->signal_callback(sending_rejected_by_peer);
 				continue;
@@ -204,7 +204,7 @@ namespace file_transfer
 	{
 		if (is_transfer_active(to_client, from_client))
 		{
-			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client);
+			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client.value());
 			return;
 		}
 		filetransfer_node* ftnode = xr_new<filetransfer_node>(
@@ -229,7 +229,7 @@ namespace file_transfer
 	{
 		if (is_transfer_active(to_client, from_client))
 		{
-			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client);
+			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client.value());
 			return;
 		}
 		filetransfer_node* ftnode = xr_new<filetransfer_node>(
@@ -254,7 +254,7 @@ namespace file_transfer
 	{
 		if (is_transfer_active(to_client, from_client))
 		{
-			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client);
+			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client.value());
 			return;
 		}
 		filetransfer_node* ftnode = xr_new<filetransfer_node>(
@@ -280,7 +280,7 @@ namespace file_transfer
 	{
 		if (is_transfer_active(to_client, from_client))
 		{
-			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client);
+			Msg("! ERROR: SV: transfering file to client [%d] already active.", to_client.value());
 			return;
 		}
 		filetransfer_node* ftnode = xr_new<filetransfer_node>(
@@ -303,7 +303,7 @@ namespace file_transfer
 		if (temp_iter == m_transfers.end())
 		{
 			Msg("! ERROR: SV: no file transfer for client [%d] found from client [%d].",
-			    tkey.first, tkey.second);
+			    tkey.first.value(), tkey.second.value());
 			return;
 		}
 		if (!temp_iter->second->is_complete())
@@ -326,7 +326,7 @@ namespace file_transfer
 		receiving_sessions_t::iterator temp_iter = m_receivers.find(from_client);
 		if (temp_iter != m_receivers.end())
 		{
-			Msg("! ERROR: SV: file already receiving from client [%d]", from_client);
+			Msg("! ERROR: SV: file already receiving from client [%d]", from_client.value());
 			return NULL;
 		}
 		filereceiver_node* frnode = xr_new<filereceiver_node>(file_name, rstate_callback);
@@ -347,7 +347,7 @@ namespace file_transfer
 		receiving_sessions_t::iterator temp_iter = m_receivers.find(from_client);
 		if (temp_iter != m_receivers.end())
 		{
-			Msg("! ERROR: SV: file already receiving from client [%d]", from_client);
+			Msg("! ERROR: SV: file already receiving from client [%d]", from_client.value());
 			return NULL;
 		}
 		filereceiver_node* frnode = xr_new<filereceiver_node>(&mem_writer, rstate_callback);
@@ -361,7 +361,7 @@ namespace file_transfer
 		receiving_sessions_t::iterator temp_iter = m_receivers.find(from_client);
 		if (temp_iter == m_receivers.end())
 		{
-			Msg("! ERROR: SV: no file receiving from client [%u] found", from_client);
+			Msg("! ERROR: SV: no file receiving from client [%u] found", from_client.value());
 			return;
 		}
 		if (!temp_iter->second->is_complete())
@@ -564,7 +564,7 @@ namespace file_transfer
 	{
 		if (is_receiving_active(from_client))
 		{
-			Msg("! ERROR: CL: file already receiving from client [%d]", from_client);
+			Msg("! ERROR: CL: file already receiving from client [%d]", from_client.value());
 			return NULL;
 		}
 		filereceiver_node* frnode = xr_new<filereceiver_node>(file_name, rstate_callback);
@@ -584,7 +584,7 @@ namespace file_transfer
 	{
 		if (is_receiving_active(from_client))
 		{
-			Msg("! ERROR: CL: file already receiving from client [%d]", from_client);
+			Msg("! ERROR: CL: file already receiving from client [%d]", from_client.value());
 			return NULL;
 		}
 		mem_writer.clear();
@@ -599,7 +599,7 @@ namespace file_transfer
 		receiving_sessions_t::iterator temp_iter = m_receivers.find(from_client);
 		if (temp_iter == m_receivers.end())
 		{
-			Msg("! ERROR: CL: no file receiving from client [%u] found", from_client);
+			Msg("! ERROR: CL: no file receiving from client [%u] found", from_client.value());
 			return;
 		}
 		if (!temp_iter->second->is_complete())

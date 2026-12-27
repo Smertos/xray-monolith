@@ -45,7 +45,7 @@ void draw_multiline_text(CGameFont& font, float target_width, LPCSTR text)
         const float token_width = font.SizeOf_(token.c_str());
         if (!line.empty() && line_width + token_width > target_width)
         {
-            font.OutNext(line.c_str());
+            font.OutNext("%s", line.c_str());
             line.clear();
             line_width = 0.0f;
         }
@@ -54,7 +54,7 @@ void draw_multiline_text(CGameFont& font, float target_width, LPCSTR text)
     }
 
     if (!line.empty())
-        font.OutNext(line.c_str());
+        font.OutNext("%s", line.c_str());
 }
 } // namespace
 
@@ -188,9 +188,9 @@ void R5ApplicationRender::load_draw_internal(CApplication& owner)
         owner.pFontSystem->SetColor(color_rgba(103, 103, 103, 255));
         owner.pFontSystem->SetAligment(CGameFont::alCenter);
         owner.pFontSystem->OutSet(width * 0.5f, 622.0f * scale_y);
-        owner.pFontSystem->OutNext(owner.ls_header);
+        owner.pFontSystem->OutNext("%s", owner.ls_header);
         owner.pFontSystem->OutNext("");
-        owner.pFontSystem->OutNext(owner.ls_tip_number);
+        owner.pFontSystem->OutNext("%s", owner.ls_tip_number);
         const float target_width = 600.0f * scale_x * (widescreen ? 0.8f : 1.0f);
         draw_multiline_text(*owner.pFontSystem, target_width, owner.ls_tip);
         owner.pFontSystem->OnRender();

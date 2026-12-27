@@ -69,5 +69,5 @@ void CSoundRender_Core::i_create_all_sources()
 	for (const FS_File& file : flist)
 		processFile(file);
 
-	Msg("Finished creating %d sound sources. Duration: %d ms", s_sources.size() - sizeBefore, T.GetElapsed_ms());
+	Msg("Finished creating %zu sound sources. Duration: %d ms", s_sources.size() - sizeBefore, T.GetElapsed_ms());
 }

@@ -278,6 +278,8 @@ public:
 		return (*m_ai_location);
 	}
 
+	IC bool has_ai_location() const { return m_ai_location != nullptr; }
+
 private:
 	u32 m_spawn_time;
 

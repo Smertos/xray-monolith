@@ -782,7 +782,7 @@ bool CUIActorMenu::ToSlot(CUICellItem* itm, bool force_place, u16 slot_id)
 
 		if (slot_list != GetListByType(iActorBag))
 		{
-			if (!slot_list->ItemsCount() == 1)
+			if (slot_list->ItemsCount() == 0)
 				return false;
 
 			CUICellItem* slot_cell = slot_list->GetItemIdx(0);

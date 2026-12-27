@@ -440,7 +440,7 @@ bool game_sv_mp::CheckPlayerMapName(ClientID const& clientID, NET_Packet& P)
 
 	if (xr_strcmp(Level().name().c_str(), temp_map_name))
 	{
-		Msg("! Player 0x%08x has incorrect map name", clientID, temp_map_name);
+		Msg("! Player 0x%08x has incorrect map name [%s]", clientID.value(), temp_map_name);
 		//ReconnectPlayer(clientID);
 		return false;
 	}

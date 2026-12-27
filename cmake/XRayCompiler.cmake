@@ -81,6 +81,21 @@ function(xray_configure_code_generation)
         # The engine marks unused parameters as /**name/**/, which Clang reports
         # as a nested comment in each file that includes the header.
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-Wno-comment>)
+
+        # Each of these found real errors, some of which only optimized builds
+        # show. A function with a printf format needs XR_PRINTF_FORMAT to be
+        # checked. load_data() writes through a const reference on purpose.
+        set(_bugs
+            -Werror=format
+            -Werror=format-security
+            -Werror=return-stack-address
+            -Werror=tautological-compare
+            -Werror=undefined-bool-conversion
+            -Werror=uninitialized
+            -Wno-uninitialized-const-pointer
+            -Wno-uninitialized-const-reference
+        )
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:${_bugs}>")
     endif()
 endfunction()
 

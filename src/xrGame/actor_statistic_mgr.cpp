@@ -46,7 +46,7 @@ void SStatSectionData::load(IReader& stream)
 	load_data(data, stream);
 	if (ai().get_alife()->header().version() == 0x0002)
 	{
-		int tmp;
+		int tmp = 0;
 		load_data(tmp, stream);
 		switch (tmp)
 		{
@@ -72,7 +72,7 @@ void SStatSectionData::load(IReader& stream)
 			key = "foo";
 			break;
 		}
-		s32 tmp2;
+		s32 tmp2 = 0;
 		load_data(tmp2, stream); // old total_points
 	}
 	else

@@ -459,7 +459,7 @@ void script_attachment::SetParent(CGameObject* obj)
 
 void script_attachment::SetParent(CScriptGameObject* obj)
 {
-	if (!obj || !&obj->object())
+	if (!obj || !obj->is_valid())
 		return;
 
 	if (m_parent_attachment)
@@ -943,7 +943,7 @@ void script_attachment::SetBoneCallback(u16 bone_id, LPCSTR parent_bone, bool ov
 		return;
 	}
 
-	Msg("![SetBoneCallback]: Parent has no bone with name %i", parent_bone);
+	Msg("![SetBoneCallback]: Parent has no bone with name %s", parent_bone);
 }
 
 void script_attachment::SetBoneCallback(LPCSTR bone, LPCSTR parent_bone, bool overwrite)
@@ -960,7 +960,7 @@ void script_attachment::SetBoneCallback(LPCSTR bone, LPCSTR parent_bone, bool ov
 		return;
 	}
 
-	Msg("![SetBoneCallback]: Parent has no bone with name %i", parent_bone);
+	Msg("![SetBoneCallback]: Parent has no bone with name %s", parent_bone);
 }
 
 void script_attachment::SetBoneCallback(u16 bone_id, u16 parent_bone, bool overwrite)
