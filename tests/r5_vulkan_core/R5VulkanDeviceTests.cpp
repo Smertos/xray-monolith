@@ -3769,6 +3769,68 @@ void CastersBehindTheCameraShadowVisibleGround()
         r4::surface(shaded, receiver));
 }
 
+// def_aref of common_defines.h. Smaller mips blend the edges of leaves, so a lower
+// threshold makes trees and fences thicker in the distance.
+void CutoutsUseTheThresholdOfR4()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene ground = DaylightScene();
+    ground.normal = TowardCamera;
+    ground.sun_direction = {.707f, 0.f, .707f};
+    ground.hemi = 1.f;
+    r4::Scene leaf = ground;
+    leaf.albedo = {.1f, .5f, .3f};
+    const auto material = [&](const r4::Color& albedo, float alpha, R4MaterialRecipe recipe) {
+        return device.core.create_sampled_opaque_material(
+            device.create_solid(albedo, false, alpha), {}, recipe);
+    };
+    const r4::Color position = pixel.position(ground.depth);
+    const auto draw_ground = [&] {
+        device.set_environment(ground);
+        device.draws.clear();
+        device.add_draw(material(ground.albedo, 1.f, R4MaterialRecipe::Opaque), ground.depth,
+            PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    };
+    using enum R5GameplayShaderFamily;
+    for (const auto& [name, recipe, family] : {
+             std::tuple{"wall", R4MaterialRecipe::AlphaTest, RigidOpaque},
+             std::tuple{"model", R4MaterialRecipe::AlphaTest, SkinnedOpaque},
+             std::tuple{"tree", R4MaterialRecipe::TreeStaticBlend, Tree}})
+    {
+        for (const int alpha : {199, 200})
+        {
+            draw_ground();
+            leaf.depth = ground.depth - .01f;
+            // Trees that bend would take their normal from the position.
+            device.add_draw(material(leaf.albedo, alpha / 255.f, recipe), leaf.depth,
+                PackedTowardCamera, family, family == Tree ? R5GameplayDrawTreeStatic : 0);
+            device.draws.back().vegetation_color_scale[3] = 1.f;
+            const bool visible = alpha == 200;
+            device.expect(std::string(name) + " with alpha " + std::to_string(alpha), pixel,
+                r4::surface(visible ? leaf : ground,
+                    pixel.position(visible ? leaf.depth : ground.depth)));
+        }
+    }
+
+    // shadow_direct_base_aref.ps, for a leaf between the sun and the ground.
+    for (const int alpha : {199, 200})
+    {
+        draw_ground();
+        device.sun_shadow = SunShadow(ground);
+        device.add_draw(material(leaf.albedo, alpha / 255.f, R4MaterialRecipe::AlphaTest), .3f,
+            PackedTowardCamera, RigidOpaque);
+        device.triangles.back()[0].position = {-.45f, -1.f, .3f};
+        device.triangles.back()[1].position = {-.05f, -1.f, .3f};
+        device.triangles.back()[2].position = {-.25f, 3.f, .3f};
+        r4::Scene shaded = ground;
+        if (alpha == 200)
+            shaded.sun_color = {};
+        device.expect("shadow with alpha " + std::to_string(alpha), pixel,
+            r4::surface(shaded, position));
+    }
+}
+
 void GrassMatchesR4()
 {
     ColorDevice device;
@@ -5529,6 +5591,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);
+    Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
