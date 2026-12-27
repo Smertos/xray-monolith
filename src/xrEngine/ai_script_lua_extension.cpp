@@ -96,6 +96,8 @@ int __cdecl Lua::LuaOut(Lua::ELuaMessageType tLuaMessageType, LPCSTR caFormat, .
 
 	xr_strcpy(S2, SS);
 	S1 = S2 + xr_strlen(SS);
+	va_end(l_tMarker);
+	va_start(l_tMarker, caFormat);
 	vsprintf(S1, caFormat, l_tMarker);
 
 #ifdef ENGINE_BUILD
