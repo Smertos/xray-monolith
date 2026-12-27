@@ -6043,8 +6043,8 @@ std::uint32_t R5RenderInterface::light_texture_material(const std::string& name)
     }
     if (!entry->second)
     {
-        return name.empty() || key == default_name ?
-            xray::render::r5::R5GameplayInvalidIndex : light_texture_material({});
+        return key == default_name ? xray::render::r5::R5GameplayInvalidIndex :
+            light_texture_material(default_name);
     }
     // The fallback of a texture that still streams is white.
     return m_impl->device.sampled_image_ready(entry->second->texture()) ?
@@ -6930,7 +6930,6 @@ void R5RenderInterface::Render()
                         xray::render::r5::r5_local_shadow_record(
                             local.projection, local.tile ? &*local.tile : nullptr));
                 }
-                record.shadowed = shadowed ? 1U : 0U;
                 gameplay_scene.lights.push_back(record);
             }
             if (shadowed)

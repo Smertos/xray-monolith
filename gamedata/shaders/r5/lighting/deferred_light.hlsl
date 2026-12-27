@@ -167,10 +167,8 @@ float4 r5_direct_light(float3 normal, float3 toLight, float3 toViewer,
 }
 
 float r5_local_shadow(R5LocalShadowRecord shadow, float3 worldPosition,
-    float3 normal, float3 toLight)
+    float axialDistance, float3 normal, float3 toLight)
 {
-    float axialDistance =
-        mul(shadow.viewProjection, float4(worldPosition, 1.0)).w;
     float texel = shadow.axisAndTexel.w * axialDistance;
     // Depth is measured along the axis. Across a filter radius r it changes by
     // r * sin / dot(normal, ray), and a step d along the normal gains
@@ -216,8 +214,9 @@ float4 r5_spot_light(R5LightRecord light, float3 worldPosition, float3 normal,
     }
     else
         beam = smoothstep(coneCosine, min(1.0, coneCosine + 0.1), cosine);
-    if (light.shadowed != 0u)
-        beam *= r5_local_shadow(projection, worldPosition, normal, toLight);
+    if (projection.axisAndTexel.w > 0.0)
+        beam *= r5_local_shadow(
+            projection, worldPosition, clip.w, normal, toLight);
     return beam;
 }
 

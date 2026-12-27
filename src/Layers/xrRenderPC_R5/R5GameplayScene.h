@@ -210,10 +210,9 @@ struct R5GpuLightRecord
     std::uint32_t type = 0;
     // Element of local_shadows. All spot lights have one.
     std::uint32_t projection_index = R5GameplayInvalidIndex;
-    // Whether the projection has a tile in the shadow atlas.
-    std::uint32_t shadowed = 0;
     // Material whose base texture a spot projects, or the invalid index.
     std::uint32_t projected_material = R5GameplayInvalidIndex;
+    std::uint32_t padding = 0;
 };
 
 // The view of a spot light. Records with a shadow map come first.
@@ -224,7 +223,8 @@ struct R5GpuLocalShadowRecord
     std::array<float, 4> atlas_transform = {};
     // First and last texel of the tile.
     std::array<float, 4> tile_texels = {};
-    // Axis of the light, and the texel size at a distance of one metre.
+    // Axis of the light, and the texel size at a distance of one metre, which
+    // is 0 without a shadow map.
     std::array<float, 4> axis_and_texel = {};
 };
 

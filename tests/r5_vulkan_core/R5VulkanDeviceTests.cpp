@@ -2345,7 +2345,6 @@ void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile_index,
         r4::specular_strength({light.color[0], light.color[1], light.color[2]})};
     record.type = static_cast<std::uint32_t>(light.type);
     record.projection_index = static_cast<std::uint32_t>(device.local_shadows.size());
-    record.shadowed = 1;
     record.projected_material = projected_material;
     device.local_shadows.push_back(
         r5_local_shadow_record(r4_spot_projection(light), &tile));

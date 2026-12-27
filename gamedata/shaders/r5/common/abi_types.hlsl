@@ -265,10 +265,9 @@ struct R5LightRecord
     uint type;
     // Element of localShadows. All spot lights have one.
     uint projectionIndex;
-    // Whether the projection has a tile in the shadow atlas.
-    uint shadowed;
     // Material whose base texture a spot projects, or the invalid index.
     uint projectedMaterial;
+    uint pad0;
 };
 
 // The view of a spot light. Records with a shadow map come first.
@@ -279,7 +278,8 @@ struct R5LocalShadowRecord
     float4 atlasTransform;
     // First and last texel of the tile.
     float4 tileTexels;
-    // Axis of the light, and the texel size at a distance of one metre.
+    // Axis of the light, and the texel size at a distance of one metre, which
+    // is 0 without a shadow map.
     float4 axisAndTexel;
 };
 
