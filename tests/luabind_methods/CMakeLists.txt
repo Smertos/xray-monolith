@@ -1,6 +1,7 @@
 add_executable(xray_luabind_method_tests LuabindMethodTests.cpp)
 
 xray_apply_target_defaults(xray_luabind_method_tests)
+xray_target_core_pch(xray_luabind_method_tests)
 target_link_libraries(xray_luabind_method_tests PRIVATE luabind xrCore)
 
 set_target_properties(xray_luabind_method_tests PROPERTIES

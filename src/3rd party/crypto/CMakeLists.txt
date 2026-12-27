@@ -47,3 +47,9 @@ target_link_libraries(crypto
 if(NOT WIN32)
     target_link_libraries(crypto PUBLIC OpenSSL::Crypto)
 endif()
+
+if(NOT WIN32)
+    # The bundled OpenSSL sources do not combine, and C has no precompiled header.
+    xray_target_unity(crypto 0)
+    xray_target_core_pch(crypto)
+endif()

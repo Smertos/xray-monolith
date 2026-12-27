@@ -9,10 +9,10 @@
 #include <limits>
 #include <vector>
 
-using namespace xray::render::r5;
-
-int main()
+int R5LightWorldTests(int, char**)
 {
+    using namespace xray::render::r5;
+
     FrameLight point;
     point.shadow = true;
     point.volumetric = true;

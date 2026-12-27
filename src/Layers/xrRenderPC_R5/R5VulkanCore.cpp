@@ -187,7 +187,7 @@ VkPrimitiveTopology vk_topology(UiTopology topology) noexcept
     return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 }
 
-VkDeviceSize align_up(VkDeviceSize value, VkDeviceSize alignment) noexcept
+VkDeviceSize align_up_saturated(VkDeviceSize value, VkDeviceSize alignment) noexcept
 {
     if (alignment <= 1)
         return value;
@@ -2090,7 +2090,7 @@ bool VulkanCore::create_descriptor_resources()
   const VkDeviceSize alignment = std::max<VkDeviceSize>(
       1, physical_device_properties_.limits.minUniformBufferOffsetAlignment);
   deferred_transform_stride_ =
-      align_up(sizeof(DeferredStaticTransformBlock), alignment);
+      align_up_saturated(sizeof(DeferredStaticTransformBlock), alignment);
   if (deferred_transform_stride_ == std::numeric_limits<VkDeviceSize>::max())
     return false;
   VkBufferCreateInfo buffer_info = {
@@ -2135,19 +2135,19 @@ bool VulkanCore::create_descriptor_resources()
         return true;
       };
   tree_static_globals_stride_ =
-      align_up(sizeof(R4StaticGlobalsBlock), alignment);
+      align_up_saturated(sizeof(R4StaticGlobalsBlock), alignment);
   tree_constants_stride_ =
-      align_up(sizeof(TreeConstantsBlock), alignment);
+      align_up_saturated(sizeof(TreeConstantsBlock), alignment);
   dynamic_light_stride_ =
-      align_up(sizeof(DynamicLightBlock), alignment);
+      align_up_saturated(sizeof(DynamicLightBlock), alignment);
   combine_globals_stride_ =
-      align_up(sizeof(CombineGlobalsBlock), alignment);
+      align_up_saturated(sizeof(CombineGlobalsBlock), alignment);
   post_combine_globals_stride_ =
-      align_up(sizeof(PostCombineGlobalsBlock), alignment);
+      align_up_saturated(sizeof(PostCombineGlobalsBlock), alignment);
   luminance_vertex_globals_stride_ =
-      align_up(R4StaticGlobalsSize, alignment);
+      align_up_saturated(R4StaticGlobalsSize, alignment);
   luminance_globals_stride_ =
-      align_up(LuminanceGlobalsSize, alignment);
+      align_up_saturated(LuminanceGlobalsSize, alignment);
   if (tree_static_globals_stride_ ==
           std::numeric_limits<VkDeviceSize>::max() ||
       tree_constants_stride_ == std::numeric_limits<VkDeviceSize>::max() ||
@@ -7999,9 +7999,9 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
 
         const VkDeviceSize vertex_bytes = static_cast<VkDeviceSize>(mesh.vertex_bytes.size);
         const VkDeviceSize index_bytes = static_cast<VkDeviceSize>(mesh.index_bytes.size);
-        const VkDeviceSize vertex_copy_size = align_up(vertex_bytes, 4);
-        const VkDeviceSize index_offset = align_up(vertex_copy_size, 4);
-        const VkDeviceSize index_copy_size = align_up(index_bytes, 4);
+        const VkDeviceSize vertex_copy_size = align_up_saturated(vertex_bytes, 4);
+        const VkDeviceSize index_offset = align_up_saturated(vertex_copy_size, 4);
+        const VkDeviceSize index_copy_size = align_up_saturated(index_bytes, 4);
         if (vertex_copy_size == std::numeric_limits<VkDeviceSize>::max() ||
             index_offset == std::numeric_limits<VkDeviceSize>::max() ||
             index_copy_size == std::numeric_limits<VkDeviceSize>::max() ||
@@ -8912,7 +8912,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                             std::string source, const void* data,
                             std::size_t data_size, VkDeviceSize reservation,
                             bool static_data) {
-        const VkDeviceSize offset = align_up(required_capacity, alignment);
+        const VkDeviceSize offset = align_up_saturated(required_capacity, alignment);
         const VkDeviceSize stored_size = std::max<VkDeviceSize>(data_size, 16);
         reservation = std::max(reservation, stored_size);
         required_capacity = offset + reservation;
@@ -12710,10 +12710,10 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
     {
         const VkDeviceSize alignment = (chunk.properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ?
             4u : allocation_alignment;
-        const VkDeviceSize vertex = align_up(chunk.used, alignment);
+        const VkDeviceSize vertex = align_up_saturated(chunk.used, alignment);
         if (vertex > chunk.capacity || vertex_size > chunk.capacity - vertex)
             continue;
-        const VkDeviceSize index = align_up(vertex + vertex_size, 4);
+        const VkDeviceSize index = align_up_saturated(vertex + vertex_size, 4);
         if (index <= chunk.capacity && index_size <= chunk.capacity - index)
         {
             selected = &chunk;
@@ -12724,7 +12724,7 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
         }
     }
 
-    const VkDeviceSize aligned_vertex_size = align_up(vertex_size, allocation_alignment);
+    const VkDeviceSize aligned_vertex_size = align_up_saturated(vertex_size, allocation_alignment);
     if (aligned_vertex_size == std::numeric_limits<VkDeviceSize>::max() ||
         index_size > std::numeric_limits<VkDeviceSize>::max() - aligned_vertex_size)
     {
@@ -12733,7 +12733,7 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
         return false;
     }
     const VkDeviceSize required_size = aligned_vertex_size + index_size;
-    const VkDeviceSize capacity = align_up(std::max(DynamicUploadChunkSize, required_size), allocation_alignment);
+    const VkDeviceSize capacity = align_up_saturated(std::max(DynamicUploadChunkSize, required_size), allocation_alignment);
     if (capacity == std::numeric_limits<VkDeviceSize>::max())
     {
         emit(DiagnosticSeverity::Error, "allocate_dynamic_upload", VK_ERROR_OUT_OF_DEVICE_MEMORY,
@@ -12780,7 +12780,7 @@ bool VulkanCore::allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize 
     const VkDeviceSize alignment = (selected->properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ?
         4u : allocation_alignment;
     vertex_offset = 0;
-    index_offset = align_up(vertex_size, alignment);
+    index_offset = align_up_saturated(vertex_size, alignment);
     selected->used = index_offset + index_size;
     return true;
 }

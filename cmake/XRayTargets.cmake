@@ -165,3 +165,80 @@ function(xray_target_unity target batch_size)
         set_source_files_properties(${_unity_SKIP} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
     endif()
 endfunction()
+
+# Precompiles xrCore.h once for all targets that call xray_target_core_pch().
+function(xray_create_core_pch_target)
+    if(NOT XRAY_UNITY_BUILD OR XRAY_DISABLE_PCH OR NOT XRAY_COMPILER_FAMILY STREQUAL "clang")
+        return()
+    endif()
+
+    set(_source "${CMAKE_CURRENT_BINARY_DIR}/xrCorePch.cpp")
+    file(CONFIGURE OUTPUT "${_source}" CONTENT "")
+    add_library(xrCorePch OBJECT "${_source}")
+    xray_apply_target_defaults(xrCorePch)
+    target_include_directories(xrCorePch PRIVATE "${XRAY_SOURCE_DIR}/xrCore")
+    xray_target_pch(xrCorePch "${XRAY_SOURCE_DIR}/xrCore/xrCore.h" "")
+endfunction()
+
+# xray_target_core_pch(<target>)
+# Only for targets with the default C++ standard. Clang reports an error if a
+# target defines a macro differently than the precompiled header. A macro that
+# only the target defines must not matter to xrCore.h.
+function(xray_target_core_pch target)
+    if(NOT TARGET xrCorePch)
+        return()
+    endif()
+
+    set_property(TARGET ${target} PROPERTY PRECOMPILE_HEADERS)
+    set_target_properties(${target} PROPERTIES DISABLE_PRECOMPILE_HEADERS OFF)
+    target_precompile_headers(${target} REUSE_FROM xrCorePch)
+endfunction()
+
+# xray_add_test_group(<target> [OBJECT_LIBRARY <target>] [DRIVER_INCLUDE <header>]
+#     TESTS <test name> <source> [<test name> <source>...])
+# Links tests that need the same headers and libraries into one executable. Each
+# source defines int <file name>(int, char**), and the first argument of the
+# executable selects it. So each test still has a process of its own. A unity
+# build combines the sources, so each keeps its names in its own namespace.
+# OBJECT_LIBRARY compiles the sources in a separate target.
+function(xray_add_test_group target)
+    cmake_parse_arguments(_group "" "OBJECT_LIBRARY;DRIVER_INCLUDE" "TESTS" ${ARGN})
+    if(_group_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "xray_add_test_group received unknown arguments: ${_group_UNPARSED_ARGUMENTS}")
+    endif()
+
+    set(_names)
+    set(_sources)
+    set(_functions)
+    while(_group_TESTS)
+        list(POP_FRONT _group_TESTS _name _source)
+        cmake_path(GET _source STEM _function)
+        list(APPEND _names ${_name})
+        list(APPEND _sources ${_source})
+        list(APPEND _functions ${_function})
+    endwhile()
+
+    set(_driver_options)
+    if(_group_DRIVER_INCLUDE)
+        set(_driver_options EXTRA_INCLUDE "${_group_DRIVER_INCLUDE}")
+    endif()
+    create_test_sourcelist(_driver_and_tests ${target}_main.cpp ${_functions} ${_driver_options})
+    list(GET _driver_and_tests 0 _driver)
+
+    if(_group_OBJECT_LIBRARY)
+        add_library(${_group_OBJECT_LIBRARY} OBJECT ${_driver} ${_sources})
+        xray_target_unity(${_group_OBJECT_LIBRARY} 0)
+        add_executable(${target} $<TARGET_OBJECTS:${_group_OBJECT_LIBRARY}>)
+    else()
+        add_executable(${target} ${_driver} ${_sources})
+        xray_target_unity(${target} 0)
+    endif()
+    set_target_properties(${target} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+
+    foreach(_name _function IN ZIP_LISTS _names _functions)
+        add_test(NAME ${_name} COMMAND ${target} ${_function}
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endforeach()
+endfunction()

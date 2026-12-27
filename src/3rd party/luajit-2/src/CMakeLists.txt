@@ -7,6 +7,9 @@ if(XRAY_BUILD_NATIVE_LINUX)
     list(REMOVE_ITEM lua51_sources "${CMAKE_CURRENT_SOURCE_DIR}/xr_alloc.c")
 endif()
 
+if(NOT CMAKE_CROSSCOMPILING AND NOT MSVC)
+    set(XRAY_HOST_CC "${CMAKE_C_COMPILER}" CACHE FILEPATH "C compiler for the LuaJIT build tools.")
+endif()
 find_program(XRAY_HOST_CC NAMES cc gcc clang REQUIRED)
 
 set(lua51_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -57,10 +60,12 @@ else()
     set(lua51_dynasm_platform_defines -D WIN -D JIT -D FFI -D P64)
 endif()
 
+# The two tools run for less than a second, so optimizing them costs more time
+# than it saves.
 add_custom_command(
     OUTPUT "${lua51_minilua}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${lua51_generated_host_dir}"
-    COMMAND "${XRAY_HOST_CC}" -O2 -D_CRT_SECURE_NO_DEPRECATE
+    COMMAND "${XRAY_HOST_CC}" -O0 -D_CRT_SECURE_NO_DEPRECATE
             "${CMAKE_CURRENT_SOURCE_DIR}/host/minilua.c"
             -lm
             -o "${lua51_minilua}"
@@ -83,7 +88,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT "${lua51_buildvm}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${lua51_generated_host_dir}"
-    COMMAND "${XRAY_HOST_CC}" -O2
+    COMMAND "${XRAY_HOST_CC}" -O0
             ${lua51_target_defines}
             -I "${lua51_generated_host_dir}"
             -I "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -155,3 +160,6 @@ target_include_directories(lua51
         "${CMAKE_CURRENT_SOURCE_DIR}/host"
         "${lua51_generated_host_dir}"
 )
+
+# lj_alloc.c defines _GNU_SOURCE, which changes what strtoul accepts in lib_base.c.
+xray_target_unity(lua51 0 SKIP lj_alloc.c)

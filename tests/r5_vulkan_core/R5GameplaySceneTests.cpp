@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace
+namespace r5_gameplay_scene_tests
 {
 using namespace xray::render::r5;
 
@@ -921,10 +921,12 @@ bool eases_exposure_like_r4()
         expect(near(off[0], 1.f) && near(off[1], 0.f) && near(off[2], 1.f),
             "r2_tonemap off must lead to a scale of one");
 }
-} // namespace
+} // namespace r5_gameplay_scene_tests
 
-int main()
+int R5GameplaySceneTests(int, char**)
 {
+    using namespace r5_gameplay_scene_tests;
+
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
             runtime_rebuild_omits_only_invalid_draws() &&
