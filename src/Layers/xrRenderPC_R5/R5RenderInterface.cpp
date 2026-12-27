@@ -876,6 +876,7 @@ void update_frame_environment(
     std::copy_n(&source->rain_color.x, 3, result.rain_color);
     result.rain_density = std::clamp(source->rain_density, 0.f, 1.f);
     result.water_intensity = source->m_fWaterIntensity;
+    result.sun_shafts_intensity = source->m_fSunShaftsIntensity;
     result.fog_density = source->fog_density;
     result.fog_near = source->fog_near;
     result.fog_far = source->fog_far;
@@ -6775,6 +6776,31 @@ static xray::render::r5::R5SunCascadeInput sun_cascade_view(const float (&sun_di
     return input;
 }
 
+// Without light from the sun R4 draws neither its shadow maps nor its shafts.
+static bool sun_shines(const xray::render::r5::FrameEnvironment& environment)
+{
+    const float (&color)[3] = environment.sun_color;
+    return color[0] + color[1] + color[2] > EPS;
+}
+
+// need_to_render_sunshafts. R4 also asks r2_advanced_pp, which is no setting: it
+// is on for every renderer that R5 follows.
+static float sun_shafts_intensity(const xray::render::r5::FrameEnvironment& environment)
+{
+    const bool enabled =
+        ps_sunshafts_mode == R2SS_VOLUMETRIC || ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS;
+    return enabled && sun_shines(environment) && environment.sun_shafts_intensity >= .0001f ?
+        environment.sun_shafts_intensity : 0.f;
+}
+
+static xray::render::r5::R5SunCascadeSettings sun_cascade_settings(
+    const xray::render::r5::FrameEnvironment& environment)
+{
+    auto settings = xray::render::r5::default_r5_sun_cascade_settings();
+    settings.last_covers_camera = sun_shafts_intensity(environment) > 0.f;
+    return settings;
+}
+
 // Only the camera sees the light on an object, so that objects which merely cast
 // a shadow must not use up its rays.
 void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool seen)
@@ -6875,13 +6901,11 @@ std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
 void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
 {
     m_impl->sun_has_casters = false;
-    // render_sun_cascades of R4 does nothing without light either.
-    const float (&color)[3] = m_impl->frame_environment.sun_color;
     xray::render::r5::R5SunCasterVolume volume;
-    if (color[0] + color[1] + color[2] <= EPS ||
+    if (!sun_shines(m_impl->frame_environment) ||
         !xray::render::r5::build_r5_sun_caster_volume(
             sun_cascade_view(m_impl->frame_environment.sun_direction),
-            xray::render::r5::default_r5_sun_cascade_settings(), volume))
+            sun_cascade_settings(m_impl->frame_environment), volume))
     {
         return;
     }
@@ -7754,6 +7778,9 @@ void R5RenderInterface::Render()
             g_pGamePersistent->pda_shader_data.pda_display_factor,
             g_pGamePersistent->pda_shader_data.pda_psy_influence,
             g_pGamePersistent->pda_shader_data.pda_displaybrightness, 0.f};
+        gameplay_scene.frame.sun_shafts = {
+            sun_shafts_intensity(m_impl->frame_environment),
+            ps_r_sun_shafts == 1 ? 15.f : ps_r_sun_shafts == 2 ? 25.f : 30.f, 0.f, 0.f};
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
@@ -7761,11 +7788,9 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.sun_direction[3] = 0.f;
         const xray::render::r5::R5SunCascadeInput sun_cascade_input =
             sun_cascade_view(m_impl->frame_environment.sun_direction);
-        const xray::render::r5::R5SunCascadeSettings sun_cascade_settings =
-            xray::render::r5::default_r5_sun_cascade_settings();
         xray::render::r5::R5SunCascadeSet sun_cascades;
         if (xray::render::r5::build_r5_sun_cascades(sun_cascade_input,
-                sun_cascade_settings, sun_cascades))
+                sun_cascade_settings(m_impl->frame_environment), sun_cascades))
         {
             gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
             // r2_R_sun.cpp draws grass while cascade <= ssfx_grass_shadows.x.

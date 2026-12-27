@@ -184,7 +184,9 @@ R5WaterOutput ps_water(R5WaterVertexOutput input)
     float3 background =
         r5_water_background(input, frame, base.a, waterDepth);
     R5WaterOutput output;
+    // The alpha holds the sun shafts of clouds.hlsl.
     output.sceneColor = float4(
-        lerp(background, saturate(color), saturate(alpha)), 1.0);
+        lerp(background, saturate(color), saturate(alpha)),
+        sceneCopy.Load(int3(input.position.xy, 0)).a);
     return output;
 }

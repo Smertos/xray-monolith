@@ -17,6 +17,9 @@ struct R5SunCascadeSettings
     // casters from 1,200 m toward the sun, so that hills shade the low sun.
     float distance_toward_sun = 1200.f;
     float distance_from_sun = 256.f;
+    // The sun shafts look up whole view rays in the last map, so it must begin at
+    // the camera. The range in which surfaces use it stays the same.
+    bool last_covers_camera = false;
 };
 
 struct R5SunCascadeInput

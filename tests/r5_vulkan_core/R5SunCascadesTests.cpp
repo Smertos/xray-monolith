@@ -223,7 +223,78 @@ bool biases_every_slope_without_losing_contact()
 
 // Compares the caster volume with its definition: a point belongs to it if its
 // shadow falls on something in the camera frustum.
-bool holds_exactly_the_casters_of_visible_receivers()
+// The sun shafts look up every point between the camera and a surface.
+bool covers_whole_view_rays_when_asked()
+{
+    R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
+    bool misses_without = false;
+    // Up to 70 degrees. Far corners of a wider view leave the depth of the map.
+    for (const float half_height : {.02f, .09f, .13f, .18f, .25f, .5f, .7f})
+    {
+        for (int side = 0; side != 12; ++side)
+        {
+            R5SunCascadeInput input = reference_input();
+            input.camera_position = {130.f, -7.f, 45.f};
+            input.tangent_half_vertical_fov = half_height;
+            const float angle = .5236f * static_cast<float>(side);
+            input.sun_direction = {std::cos(angle), -.3f, std::sin(angle)};
+            const auto inside = [&](const R5SunCascade& cascade, float x, float y, float z) {
+                const std::array<float, 3> point = {
+                    input.camera_position[0] + x, input.camera_position[1] + y,
+                    input.camera_position[2] + z};
+                for (std::size_t row = 0; row != 3; ++row)
+                {
+                    const float* values = cascade.view_projection.data() + row * 4;
+                    const float value = values[0] * point[0] + values[1] * point[1] +
+                        values[2] * point[2] + values[3];
+                    // The map snaps to whole texels.
+                    constexpr float Texel = 2.f / 1024.f;
+                    if (value > 1.f + Texel || value < (row == 2 ? 0.f : -1.f - Texel))
+                        return false;
+                }
+                return true;
+            };
+            settings.last_covers_camera = false;
+            R5SunCascadeSet without, with;
+            const bool built = build_r5_sun_cascades(input, settings, without);
+            settings.last_covers_camera = true;
+            if (!expect(built && build_r5_sun_cascades(input, settings, with),
+                    "both kinds of cascades must build"))
+            {
+                return false;
+            }
+            for (const float distance : {0.f, .5f, 5.f, 17.f, 40.f, 100.f, 160.f})
+            {
+                for (const float across : {-1.f, 0.f, 1.f})
+                {
+                    const float height = across * half_height * distance;
+                    const float width = height * input.aspect_ratio;
+                    if (!expect(inside(with.cascades[2], width, height, distance) &&
+                                inside(with.cascades[2], -width, height, distance),
+                            "the last map must hold whole view rays"))
+                    {
+                        return false;
+                    }
+                    misses_without |= !inside(without.cascades[2], width, height, distance);
+                }
+            }
+            const R5SunCascade& changed = with.cascades[2];
+            const R5SunCascade& usual = without.cascades[2];
+            if (!expect(with.cascades[0].view_projection == without.cascades[0].view_projection &&
+                        with.cascades[1].view_projection == without.cascades[1].view_projection &&
+                        changed.near_distance == usual.near_distance &&
+                        changed.far_distance == usual.far_distance &&
+                        changed.transition_width == usual.transition_width,
+                    "surfaces must use the maps at the same distances"))
+            {
+                return false;
+            }
+        }
+    }
+    return expect(misses_without, "the usual last map must not already hold them");
+}
+
+bool holds_exactly_the_casters_of_visible_receivers(bool last_covers_camera)
 {
     using Vector = std::array<float, 3>;
     const auto along = [](const Vector& origin, const Vector& direction, float distance) {
@@ -233,7 +304,8 @@ bool holds_exactly_the_casters_of_visible_receivers()
     const auto dot = [](const Vector& left, const Vector& right) {
         return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
     };
-    const R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
+    R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
+    settings.last_covers_camera = last_covers_camera;
     std::uint32_t state = 1;
     const auto random = [&state](float low, float high) {
         state = state * 1664525u + 1013904223u;
@@ -368,7 +440,9 @@ int main()
             remains_stable_below_one_shadow_texel() &&
             moves_after_crossing_a_shadow_texel() &&
             biases_every_slope_without_losing_contact() &&
-            holds_exactly_the_casters_of_visible_receivers() &&
+            covers_whole_view_rays_when_asked() &&
+            holds_exactly_the_casters_of_visible_receivers(false) &&
+            holds_exactly_the_casters_of_visible_receivers(true) &&
             holds_the_depth_of_distant_casters() &&
             rejects_invalid_basis_or_settings() ?
         0 :
