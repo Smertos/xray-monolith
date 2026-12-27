@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2]
+        n: [1]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     container:
@@ -31,16 +31,12 @@ jobs:
           git config --global --add safe.directory '*'
           nproc; lscpu | grep -E 'Model name|Thread|L3'; free -g | head -2; cat /sys/kernel/mm/transparent_hugepage/enabled
           git worktree add ../base origin/feat/overhaul
-          s=$SECONDS; mkdir /llvm; curl -sL https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz | tar -xJ -C /llvm --strip-components=1 --wildcards '*/bin/clang' '*/bin/clang++' '*/bin/clang-23' '*/lib/clang/*'; echo "LLVM download and unpack: $((SECONDS-s)) s"; du -sh /llvm
-          TIMEFORMAT='%R wall %U user %S sys'
-          b() { # label dir cmake-args...
-            local l=$1 d=$2; shift 2; (cd $d; rm -rf _build; cmake --preset linux-r5-vulkan-clang -DXRAY_ENABLE_CCACHE=OFF -DXRAY_UNITY_BUILD=ON "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" "$@" >/tmp/conf 2>&1 || tail -20 /tmp/conf
-            echo -n "RESULT $l: "; time cmake --build _build/cmake/linux-r5-vulkan-clang -j4 >/tmp/log 2>&1; grep -E 'error|FAILED' /tmp/log | head -5; true); }
-          b base ../base
-          b new .
-          b new+mold . -DCMAKE_LINKER_TYPE=MOLD
-          export LD_PRELOAD=/usr/lib/libmimalloc.so; b new+mold+mimalloc . -DCMAKE_LINKER_TYPE=MOLD; unset LD_PRELOAD
-          export PATH=/llvm/bin:$PATH; clang --version
-          b base+llvm ../base
-          b new+mold+llvm . -DCMAKE_LINKER_TYPE=MOLD
-          export LD_PRELOAD=/usr/lib/libmimalloc.so; b new+mold+llvm+mimalloc . -DCMAKE_LINKER_TYPE=MOLD; unset LD_PRELOAD
+          cmake --preset linux-r5-vulkan-clang -DXRAY_ENABLE_CCACHE=OFF -DXRAY_UNITY_BUILD=ON -DCMAKE_LINKER_TYPE=MOLD "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" >/tmp/conf
+          cmake --build _build/cmake/linux-r5-vulkan-clang -j4 >/tmp/log 2>&1 || tail -30 /tmp/log
+          cd _build/cmake/linux-r5-vulkan-clang/tests/r5_vulkan_core; export VK_LAYER_SETTINGS_PATH=$GITHUB_WORKSPACE/tests/r5_vulkan_core/vk_layer_settings.txt
+          TIMEFORMAT='%R wall %U user %S sys'; X=./xray_r5_core_tests
+          echo -n "RESULT all: "; time $X R5VulkanDeviceTests >/dev/null 2>&1
+          T=$(grep -oP '^    Run\("\K[^"]+' $GITHUB_WORKSPACE/tests/r5_vulkan_core/R5VulkanDeviceTests.cpp)
+          for t in $T; do echo -n "RESULT $t: "; time $X R5VulkanDeviceTests $t >/dev/null 2>&1; done
+          for n in 2 3 4; do echo -n "RESULT parts $n: "; time { for k in $(seq 0 $((n-1))); do $X R5VulkanDeviceTests $(echo "$T" | awk "NR%$n==$k") >/dev/null 2>&1 || echo FAIL $k & done; wait; }; done
+          cd $GITHUB_WORKSPACE; echo -n "RESULT rest: "; time ctest --test-dir _build/cmake/linux-r5-vulkan-clang -j4 -E 'r5_vulkan_device' | grep -E 'Passed +[0-9]{1,}\.[0-9]+' | awk '{print $(NF-1),$(NF-3)}' | sort -rn | head -5
