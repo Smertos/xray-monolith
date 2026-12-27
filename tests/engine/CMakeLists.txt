@@ -5,6 +5,7 @@ xray_add_test_group(xray_engine_tests
     DRIVER_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/EngineTestMain.h"
     TESTS
         xray.lua_server_objects ../lua_server_objects/LuaServerObjectTests.cpp
+        xray.dialog_cursor ../dialog_cursor/DialogCursorTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
 )
