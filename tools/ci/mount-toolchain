@@ -1,0 +1,20 @@
+#!/bin/bash
+# Mounts IMAGE from build-toolchain at /toolchain/root for run-in-toolchain. All
+# changes to its files stay in memory.
+# usage: sudo mount-toolchain IMAGE
+set -euo pipefail
+
+mkdir -p /toolchain/{image,changes,root}
+mount -o loop,ro "$1" /toolchain/image
+mount -t tmpfs tmpfs /toolchain/changes
+mkdir /toolchain/changes/{upper,work}
+mount -t overlay -o lowerdir=/toolchain/image,upperdir=/toolchain/changes/upper,workdir=/toolchain/changes/work \
+    overlay /toolchain/root
+
+cd /toolchain/root
+cp /etc/hosts /etc/resolv.conf etc/
+# The checkout, the caches and the files of the runner keep their paths.
+mkdir -p home/runner
+for directory in dev proc sys home/runner; do
+    mount --rbind "/$directory" "$directory"
+done
