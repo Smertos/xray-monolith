@@ -81,6 +81,8 @@ export START_COMMAND="bin/AnomalyR5"
 export SYMBOLS_HINT="Put AnomalyR5.debug into the folder \"bin\" before you start gdb."
 envsubst < "$root/tools/package_readme.txt" > "$output/game/README.txt"
 
-tar -czf "$output/game/AnomalyR5-linux.tar.gz" --owner=0 --group=0 -C "$stage" bin db
+# pigz writes the same format as gzip, but uses all cores.
+compressor=$(command -v pigz || echo gzip)
+tar --use-compress-program="$compressor" -cf "$output/game/AnomalyR5-linux.tar.gz" --owner=0 --group=0 -C "$stage" bin db
 rm -r "$stage"
 ls -l "$output"/*
