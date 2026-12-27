@@ -87,6 +87,8 @@ int main()
     // than that forces them to.
     assert(texels > 4'000'000);
     assert(fit_r5_spot_shadow_tiles(requests, tiles) && tiles[0].size == 1536);
+    crowd[0].size = R5SpotShadowAtlasExtent + 1;
+    assert(!fit_r5_spot_shadow_tiles(crowd, tiles) && tiles.empty());
     crowd.resize(4096, {1, 1024});
     assert(!fit_r5_spot_shadow_tiles(crowd, tiles) && tiles.empty());
 
