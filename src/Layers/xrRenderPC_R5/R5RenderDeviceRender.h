@@ -146,6 +146,8 @@ public:
         const xray::render::r5::SunLightDraw& draw) noexcept;
     bool record_emissive(
         const xray::render::r5::EmissiveDraw& draw) noexcept;
+    void capture_ui() noexcept;
+    void replay_captured_ui() noexcept;
     bool begin_forward_subpass(
         const xray::render::r5::CombineDraw* combine = nullptr) noexcept;
     bool restore_world_depth_range() noexcept;

@@ -12800,6 +12800,9 @@ void VulkanCore::reset_dynamic_upload(std::uint32_t frame) noexcept
 {
     DynamicUploadFrame& upload = dynamic_uploads_[frame];
     ui_draw_packets_[frame].clear();
+    captured_ui_packets_[frame].clear();
+    copies_ui_ = std::exchange(ui_captured_, false);
+    ui_copies_ = {};
     VkDeviceSize used = 0;
     VkDeviceSize capacity = 0;
     for (DynamicUploadChunk& chunk : upload.chunks)
@@ -12853,6 +12856,52 @@ UiPipelineHandle VulkanCore::bootstrap_ui_pipeline(UiTopology topology) const no
 
 bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
 {
+    if (!queue_ui_draw(draw, ui_draw_packets_[frame_index_]))
+        return false;
+    if (!copies_ui_)
+        return true;
+    try
+    {
+        ui_copies_.vertices.insert(
+            ui_copies_.vertices.end(), draw.vertices, draw.vertices + draw.vertex_count);
+        ui_copies_.indices.insert(
+            ui_copies_.indices.end(), draw.indices, draw.indices + draw.index_count);
+        ui_copies_.draws.push_back(draw);
+    }
+    catch (...)
+    {
+        copies_ui_ = false;
+    }
+    return true;
+}
+
+void VulkanCore::capture_ui() noexcept
+{
+    captured_ui_packets_[frame_index_].swap(ui_draw_packets_[frame_index_]);
+    if (std::exchange(copies_ui_, false))
+        captured_ui_ = std::exchange(ui_copies_, {});
+    ui_captured_ = true;
+}
+
+void VulkanCore::replay_captured_ui() noexcept
+{
+    std::vector<UiDrawPacket>& packets = captured_ui_packets_[frame_index_];
+    if (ui_captured_ || !packets.empty())
+        return;
+    const VertexTL* vertices = captured_ui_.vertices.data();
+    const std::uint32_t* indices = captured_ui_.indices.data();
+    for (UiDraw draw : captured_ui_.draws)
+    {
+        draw.vertices = std::exchange(vertices, vertices + draw.vertex_count);
+        draw.indices = std::exchange(indices, indices + draw.index_count);
+        // A draw whose texture is gone is left out.
+        queue_ui_draw(draw, packets);
+    }
+}
+
+bool VulkanCore::queue_ui_draw(
+    const UiDraw& draw, std::vector<UiDrawPacket>& packets) noexcept
+{
     if (!frame_acquired_ || !valid(validate_ui_draw(draw)) ||
         draw.texture.owner != resource_owner_ || draw.texture.slot >= textures_.size() ||
         draw.pipeline.slot >= ui_pipelines_.size())
@@ -12901,7 +12950,7 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
         texture.ui_descriptor_set : texture.descriptor_set;
     try
     {
-        ui_draw_packets_[frame_index_].push_back({pipeline.pipeline, layout,
+        packets.push_back({pipeline.pipeline, layout,
             descriptor_set, chunk->buffer, vertex_offset, index_offset,
             scissor, draw.topology,
             static_cast<std::uint32_t>(draw.index_count),
@@ -12917,9 +12966,10 @@ bool VulkanCore::record_ui_draw(const UiDraw& draw) noexcept
     return true;
 }
 
-bool VulkanCore::record_ui_packets(VkCommandBuffer command)
+bool VulkanCore::record_ui_packets(
+    VkCommandBuffer command, const std::vector<UiDrawPacket>& packets)
 {
-    for (const UiDrawPacket& packet : ui_draw_packets_[frame_index_])
+    for (const UiDrawPacket& packet : packets)
     {
         vkCmdBindPipeline(
             command, VK_PIPELINE_BIND_POINT_GRAPHICS, packet.pipeline);
@@ -13561,7 +13611,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             if (node.operation == R5RenderGraphGraphicsOperation::DrawUi &&
                 attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR)
             {
-                color.clearValue.color = node.node_id == "gameplay_ui" ?
+                color.clearValue.color = node.node_id != "main_ui" ?
                     VkClearColorValue{{0.f, 0.f, 0.f, 0.f}} :
                     VkClearColorValue{{0.035f, 0.075f, 0.12f, 1.0f}};
             }
@@ -13599,7 +13649,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdSetScissor(command, 0, 1, &node.render_area);
         if (node.operation == R5RenderGraphGraphicsOperation::DrawUi)
         {
-            if (!record_ui_packets(command))
+            if (!record_ui_packets(command, node.node_id == "gameplay_pda" ?
+                        captured_ui_packets_[frame_index_] : ui_draw_packets_[frame_index_]))
                 return false;
         }
         else

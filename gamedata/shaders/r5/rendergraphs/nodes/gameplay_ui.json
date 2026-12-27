@@ -6,18 +6,8 @@
     "type": "draw_stream<ui>",
     "operation": "draw_ui"
   },
-  "outputs": {
-    "color": {
-      "type": "image2d<scene_color>",
-      "extent": "frame",
-      "lifetime": "transient",
-      "binding": {
-        "class": "color_attachment",
-        "visibility": ["fragment"],
-        "location": 0,
-        "load": "clear",
-        "store": "store"
-      }
-    }
-  }
+  "inputs": {
+    "color": {"source": "gameplay_pda.color", "type": "image2d<scene_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
+  },
+  "outputs": {}
 }
