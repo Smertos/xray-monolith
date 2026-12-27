@@ -3,6 +3,7 @@
 #include "lua.hpp"
 #include <luabind/luabind.hpp>
 #include <luabind/adopt_policy.hpp>
+#include <luabind/iterator_policy.hpp>
 #include <luabind/operator.hpp>
 #include <luabind/out_value_policy.hpp>
 #include <luabind/return_reference_to_policy.hpp>
@@ -26,6 +27,16 @@ struct CounterWrapper : Counter, luabind::wrap_base
 };
 
 int twice(Counter* counter) { return counter->total * 2; }
+
+// Stands for CScriptEngine::lua_error(), which gets the message on top.
+int error_count = 0;
+std::string error_message;
+void count_error(lua_State* L)
+{
+    ++error_count;
+    const char* message = lua_tostring(L, -1);
+    error_message = message ? message : "";
+}
 
 // Stands for CScriptEngine::lua_error_not_crash().
 int callback_count = 0;
@@ -70,6 +81,42 @@ struct Item
     int id;
 };
 int items() { return live_items; }
+
+struct Lists
+{
+    std::vector<int> numbers = {3, 1, 2};
+    std::vector<int> none;
+    std::vector<Point> path = {Point(1, 2), Point(3, 4)};
+
+    const std::vector<int>& const_numbers() const { return numbers; }
+    std::vector<int>& mutable_numbers() { return numbers; }
+    const std::vector<int>& empty() const { return none; }
+    const std::vector<Point>& const_path() const { return path; }
+    std::vector<Point>& mutable_path() { return path; }
+};
+
+// Covers return_stl_iterator for const, mutable and empty containers.
+const char* const iterator_script = R"(
+    local lists = Lists()
+    local function join(...)
+        local result = ""
+        for value in ... do result = result .. tostring(value) .. " " end
+        return result
+    end
+    assert(join(lists:const_numbers()) == "3 1 2 ")
+    assert(join(lists:mutable_numbers()) == "3 1 2 ")
+    assert(join(lists:empty()) == "")
+
+    local sum = 0
+    for point in lists:const_path() do sum = sum + point.x * point.y end
+    for point in lists:mutable_path() do sum = sum + point.x * point.y end
+    assert(sum == 28)
+
+    -- each loop has its own position, and the end is stable
+    local first, second = lists:const_numbers(), lists:const_numbers()
+    assert(first() == 3 and first() == 1 and second() == 3 and first() == 2)
+    assert(first() == nil and first() == nil and second() == 1)
+)";
 
 // Each method takes or returns one kind of value.
 struct Values : Padding, Counter
@@ -305,6 +352,63 @@ const char* const script = R"(
     assert(f:step() == 10)
     assert(step_twice(f) == 20)
 )";
+
+bool check(bool condition, const char* what)
+{
+    if (!condition)
+        std::fprintf(stderr, "FAIL: %s\n", what);
+    return condition;
+}
+
+// A Lua error inside a functor call: the error callback runs once and sees the
+// message, and the call leaves nothing on the stack. The engine stops there, so
+// this matters to callbacks that continue.
+bool functor_errors_are_reported_once(lua_State* L)
+{
+#ifndef NDEBUG
+    // Such a call ends in an assertion.
+    (void)L;
+    return true;
+#else
+    if (luaL_dostring(L, "function broken(a) broken_calls = (broken_calls or 0) + 1 error('broken ' .. a, 0) end "
+                         "function working(a) return a + 1 end"))
+        return check(false, lua_tostring(L, -1));
+    luabind::set_error_callback(&count_error);
+    bool ok = true;
+    {
+        const luabind::functor<int> with_result(L, "broken");
+        const luabind::functor<void> without_result(L, "broken");
+        const luabind::functor<int> working(L, "working");
+        // A value of the caller, which must stay on top.
+        lua_pushinteger(L, 4711);
+        const int top = lua_gettop(L);
+        const auto balanced = [&] { return lua_gettop(L) == top && lua_tointeger(L, -1) == 4711; };
+
+        error_count = 0;
+        const int result = with_result(1);
+        ok &= check(error_count == 1 && error_message == "broken 1", "a used result: error callback");
+        ok &= check(result == 0, "a used result: value");
+        ok &= check(balanced(), "a used result: stack");
+
+        with_result(2);
+        ok &= check(error_count == 2 && error_message == "broken 2", "an unused result: error callback");
+        ok &= check(balanced(), "an unused result: stack");
+
+        without_result(3);
+        ok &= check(error_count == 3 && error_message == "broken 3", "no result: error callback");
+        ok &= check(balanced(), "no result: stack");
+
+        const int sum = working(5);
+        ok &= check(sum == 6 && error_count == 3 && balanced(), "a call after an error");
+
+        lua_getglobal(L, "broken_calls");
+        ok &= check(lua_tointeger(L, -1) == 3, "each function runs once");
+        lua_pop(L, 2);
+    }
+    luabind::set_error_callback(nullptr);
+    return ok;
+#endif
+}
 } // namespace
 
 int main()
@@ -401,9 +505,18 @@ int main()
         def("call_object", &call_object),
         def("area_of", &area_of)
     )];
+    module(L)[
+        class_<Lists>("Lists")
+            .def(constructor<>())
+            .def("const_numbers", &Lists::const_numbers, return_stl_iterator)
+            .def("mutable_numbers", &Lists::mutable_numbers, return_stl_iterator)
+            .def("empty", &Lists::empty, return_stl_iterator)
+            .def("const_path", &Lists::const_path, return_stl_iterator)
+            .def("mutable_path", &Lists::mutable_path, return_stl_iterator)
+    ];
     set_error_callback_not_crash(&count_callback);
 
-    for (const char* text : {script, value_script})
+    for (const char* text : {script, value_script, iterator_script})
     {
         if (luaL_loadbuffer(L, text, std::strlen(text), "@test.lua") || lua_pcall(L, 0, 0, 0))
         {
@@ -411,6 +524,7 @@ int main()
             return 1;
         }
     }
+    const bool ok = functor_errors_are_reported_once(L);
     lua_close(L);
-    return 0;
+    return ok ? 0 : 1;
 }

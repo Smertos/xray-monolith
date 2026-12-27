@@ -5,9 +5,24 @@
 #include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <type_traits>
 
 namespace luabind::detail
 {
+	// MSVC needs up to 24 bytes for a pointer to a member function.
+	inline constexpr std::size_t callable_storage_size = 24;
+
+	// The size of a callable of type F, after a check that bound_callback can
+	// store it. Use this where the type is known: bound_callback sees only bytes.
+	template <typename F>
+	struct stored_callable
+	{
+		static_assert(sizeof(F) <= callable_storage_size, "the callable is too large for bound_callback");
+		static_assert(alignof(F) <= alignof(void*), "the callable needs a stricter alignment than bound_callback has");
+		static_assert(std::is_trivially_copyable_v<F>, "bound_callback copies the bytes of the callable");
+		static constexpr std::size_t size = sizeof(F);
+	};
+
 	// Stores a function pointer, a member function pointer or a data member
 	// pointer, and the function that calls it.
 	//
@@ -32,8 +47,7 @@ namespace luabind::detail
 		explicit operator bool() const { return m_invoke != nullptr; }
 
 	private:
-		// MSVC needs up to 24 bytes for a pointer to a member function.
-		alignas(void*) std::byte m_storage[24] = {};
+		alignas(void*) std::byte m_storage[callable_storage_size] = {};
 		invoke_t m_invoke = nullptr;
 	};
 

@@ -180,9 +180,9 @@ namespace luabind
 		lua_callback make_callback(Fn fn)
 		{
 			if constexpr (sizeof...(Policies) == 0)
-				return lua_callback(get_direct_call<Class>(fn), &fn, sizeof(fn));
+				return lua_callback(get_direct_call<Class>(fn), &fn, detail::stored_callable<decltype(fn)>::size);
 			else
-				return lua_callback(&mem_fn_callback<Fn, Class, Policies...>::apply, &fn, sizeof(fn));
+				return lua_callback(&mem_fn_callback<Fn, Class, Policies...>::apply, &fn, detail::stored_callable<decltype(fn)>::size);
 		}
 
 		struct pure_virtual_tag
@@ -775,7 +775,7 @@ namespace luabind
 		{
 			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
 			target.add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, false,
-				&match_arguments<1, C&, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+				&match_arguments<1, C&, Args...>, get_direct_call<T>(f), &f, detail::stored_callable<decltype(f)>::size, default_);
 		}
 
 		template<typename T, typename R, typename C, typename... Args>
@@ -783,7 +783,7 @@ namespace luabind
 		{
 			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
 			target.add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, true,
-				&match_arguments<1, const C&, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+				&match_arguments<1, const C&, Args...>, get_direct_call<T>(f), &f, detail::stored_callable<decltype(f)>::size, default_);
 		}
 
 		template<typename T, typename R, typename... Args>
@@ -791,7 +791,7 @@ namespace luabind
 		{
 			LUABIND_TYPE_INFO const params[] = { &typeid(Args)..., nullptr };
 			target.add_method(name, params, sizeof...(Args), sizeof...(Args), false,
-				&match_arguments<1, Args...>, get_direct_call<T>(f), &f, sizeof(f), default_);
+				&match_arguments<1, Args...>, get_direct_call<T>(f), &f, detail::stored_callable<decltype(f)>::size, default_);
 		}
 
 		// The same for a method with policies.
@@ -920,7 +920,7 @@ namespace luabind
 			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, false,
 				&detail::match_arguments<1, C&, Args...>,
 				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...), detail::most_derived_t<C, T>>,
-				&f, sizeof(f), nullptr);
+				&f, detail::stored_callable<decltype(f)>::size, nullptr);
 			return static_cast<class_&&>(*this);
 		}
 
@@ -931,7 +931,7 @@ namespace luabind
 			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args) + 1, true,
 				&detail::match_arguments<1, const C&, Args...>,
 				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...) const, const detail::most_derived_t<C, T>>,
-				&f, sizeof(f), nullptr);
+				&f, detail::stored_callable<decltype(f)>::size, nullptr);
 			return static_cast<class_&&>(*this);
 		}
 
@@ -942,7 +942,7 @@ namespace luabind
 			class_base::add_method(name, params, sizeof...(Args), sizeof...(Args), false,
 				&detail::match_arguments<1, Args...>,
 				&detail::direct_call<std::index_sequence_for<Args...>, R, Args...>::function,
-				&f, sizeof(f), nullptr);
+				&f, detail::stored_callable<decltype(f)>::size, nullptr);
 			return static_cast<class_&&>(*this);
 		}
 #else
@@ -1003,7 +1003,7 @@ namespace luabind
 		template<typename Getter>
 		class_&& property(const char* name, Getter g) &&
 		{
-			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, sizeof(g)});
+			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, detail::stored_callable<decltype(g)>::size});
             return std::move(*this);
 		}
 
@@ -1016,15 +1016,15 @@ namespace luabind
 		template<typename Getter, typename Setter, typename... GetPolicies>
 		class_&& property(const char* name, Getter g, Setter s, const detail::policy_cons<GetPolicies...>) &&
 		{
-			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, detail::stored_callable<decltype(g)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)}
+				, {&detail::set_caller<T, Setter>::apply, &s, detail::stored_callable<decltype(s)>::size}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr))
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)});
+			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, detail::stored_callable<decltype(s)>::size});
 #endif
 			return std::move(*this);
 		}
@@ -1034,15 +1034,15 @@ namespace luabind
                           const detail::policy_cons<GetPolicies...>,
                           const detail::policy_cons<SetPolicies...> set_policies) &&
 		{
-			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, detail::stored_callable<decltype(g)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, sizeof(s)}
+				, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, detail::stored_callable<decltype(s)>::size}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr), set_policies)
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, sizeof(s)});
+			add_setter(name, {&detail::set_caller<T, Setter, SetPolicies...>::apply, &s, detail::stored_callable<decltype(s)>::size});
 #endif
 			return std::move(*this);
 		}
@@ -1050,29 +1050,29 @@ namespace luabind
 		template<typename D>
 		class_&& def_readonly(const char* name, D T::*member_ptr) &&
 		{
-			add_getter(name, {&detail::auto_get<T,D>::apply, &member_ptr, sizeof(member_ptr)});
+			add_getter(name, {&detail::auto_get<T,D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 			return std::move(*this);
 		}
 
 		template<typename D, typename... Policies>
 		class_&& def_readonly(const char* name, D T::*member_ptr, const detail::policy_cons<Policies...>) &&
 		{
-			add_getter(name, {&detail::auto_get<T, D, Policies...>::apply, &member_ptr, sizeof(member_ptr)});
+			add_getter(name, {&detail::auto_get<T, D, Policies...>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
             return std::move(*this);
 		}
 
 		template<typename D>
 		class_&& def_readwrite(const char* name, D T::*member_ptr) &&
 		{
-			add_getter(name, {&detail::auto_get<T, D>::apply, &member_ptr, sizeof(member_ptr)});
+			add_getter(name, {&detail::auto_get<T, D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)}
+				, {&detail::auto_set<T, D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size}
 				, &detail::set_matcher<D>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)});
+			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #endif
             return std::move(*this);
 		}
@@ -1080,15 +1080,15 @@ namespace luabind
 		template<typename D, typename... GetPolicies>
 		class_&& def_readwrite(const char* name, D T::*member_ptr, const detail::policy_cons<GetPolicies...>) &&
 		{
-			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
+			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)}
+				, {&detail::auto_set<T, D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size}
 				, &detail::set_matcher<D>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, sizeof(member_ptr)});
+			add_setter(name, {&detail::auto_set<T, D>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #endif
             return std::move(*this);
 		}
@@ -1096,15 +1096,15 @@ namespace luabind
 		template<typename D, typename... GetPolicies, typename... SetPolicies>
 		class_&& def_readwrite(const char* name, D T::*member_ptr, const detail::policy_cons<GetPolicies...>, const detail::policy_cons<SetPolicies...>) &&
 		{
-			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
+			add_getter(name, {&detail::auto_get<T, D, GetPolicies...>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, sizeof(member_ptr)}
+				, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size}
 				, &detail::set_matcher<D, SetPolicies...>::apply
 				, &detail::get_setter_signature<D>::apply);
 #else
-			add_setter(name, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, sizeof(member_ptr)});
+			add_setter(name, {&detail::auto_set<T, D, SetPolicies...>::apply, &member_ptr, detail::stored_callable<decltype(member_ptr)>::size});
 #endif
             return std::move(*this);
 		}
@@ -1146,7 +1146,7 @@ namespace luabind
 									 const detail::policy_cons<GetPolicies...>,
 									 std::true_type /*is policy_cons*/) &&
 		{
-			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, sizeof(g)});
+			add_getter(name, {&detail::get_caller<T, Getter, GetPolicies...>::apply, &g, detail::stored_callable<decltype(g)>::size});
 			return std::move(*this);
 		}
 
@@ -1156,15 +1156,15 @@ namespace luabind
 									 Setter s,
 									 std::false_type /*is policy_cons*/) &&
 		{
-			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, sizeof(g)});
+			add_getter(name, {&detail::get_caller<T, Getter>::apply, &g, detail::stored_callable<decltype(g)>::size});
 #ifndef LUABIND_NO_ERROR_CHECKING
 			add_setter(
 				name
-				, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)}
+				, {&detail::set_caller<T, Setter>::apply, &s, detail::stored_callable<decltype(s)>::size}
 				, detail::gen_set_matcher(static_cast<Setter>(nullptr), detail::policy_cons<>())
 				, &detail::get_member_signature<Setter>::apply);
 #else
-			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, sizeof(s)});
+			add_setter(name, {&detail::set_caller<T, Setter>::apply, &s, detail::stored_callable<decltype(s)>::size});
 #endif
 			return std::move(*this);
 		}
