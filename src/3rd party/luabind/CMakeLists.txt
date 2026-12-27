@@ -19,7 +19,7 @@ if(NOT WIN32)
     target_compile_definitions(luabind PRIVATE __cdecl=)
 endif()
 
-if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
+if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     target_compile_options(luabind PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstring -include limits>
         $<$<COMPILE_LANGUAGE:CXX>:-UUSE_LUAJIT_ONE>

@@ -52,6 +52,8 @@ BOOL CCF_DynamicMesh::_RayQuery(const collide::ray_defs& Q, collide::rq_results&
 			return !res;
 		}
 
+		spick(const spick&) = default;
+
 	private:
 		spick& operator =(spick&)
 		{

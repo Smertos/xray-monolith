@@ -465,7 +465,7 @@ void CHangingLamp::Hit(SHit* pHDS)
 		lua_game_object(),
 		HDS.power,
 		HDS.dir,
-		smart_cast<const CGameObject*>(HDS.who)->lua_game_object(),
+		lua_object_or_null(smart_cast<const CGameObject*>(HDS.who)),
 		HDS.bone()
 	);
 	BOOL bWasAlive = Alive();

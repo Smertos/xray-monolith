@@ -7,7 +7,6 @@ function(xray_configure_options)
     set_property(CACHE XRAY_BUILD_VARIANT PROPERTY STRINGS ${XRAY_VALID_BUILD_VARIANTS})
 
     option(XRAY_BUILD_WINDOWS_DX11 "Configure the Windows DX11 build path." ON)
-    option(XRAY_BUILD_MINGW "Configure for Linux-hosted MinGW Windows builds." OFF)
     option(XRAY_BUILD_MSVC "Configure for Windows MSVC builds." OFF)
     option(XRAY_BUILD_NATIVE_LINUX "Configure the native Linux design path." OFF)
     option(XRAY_ENABLE_PROFILER "Enable ProfiledDX11 profiler definitions." OFF)
@@ -33,10 +32,10 @@ function(xray_configure_options)
     endif()
 
     if(XRAY_BUILD_NATIVE_LINUX)
-        if(XRAY_BUILD_WINDOWS_DX11 OR XRAY_BUILD_MINGW OR XRAY_BUILD_MSVC)
+        if(XRAY_BUILD_WINDOWS_DX11 OR XRAY_BUILD_MSVC)
             message(FATAL_ERROR
-                "XRAY_BUILD_NATIVE_LINUX=ON cannot be combined with Windows, MinGW, or MSVC build options. "
-                "Use XRAY_BUILD_WINDOWS_DX11=OFF, XRAY_BUILD_MINGW=OFF, and XRAY_BUILD_MSVC=OFF.")
+                "XRAY_BUILD_NATIVE_LINUX=ON cannot be combined with Windows or MSVC build options. "
+                "Use XRAY_BUILD_WINDOWS_DX11=OFF and XRAY_BUILD_MSVC=OFF.")
         endif()
 
         if(NOT XRAY_BUILD_VARIANT STREQUAL "r5-vulkan" AND NOT XRAY_BUILD_VARIANT STREQUAL "linux-gcc")
@@ -46,17 +45,11 @@ function(xray_configure_options)
         endif()
     endif()
 
-    if(XRAY_BUILD_MINGW AND NOT MINGW)
-        message(FATAL_ERROR "XRAY_BUILD_MINGW=ON but CMake did not detect a MinGW compiler.")
-    endif()
-
     if(XRAY_BUILD_MSVC AND NOT MSVC)
         message(WARNING "XRAY_BUILD_MSVC=ON but this host did not detect MSVC. This preset is a Windows shape only unless configured with MSVC.")
     endif()
 
-    if(XRAY_BUILD_MINGW)
-        set(XRAY_COMPILER_FAMILY "mingw" CACHE INTERNAL "Normalized compiler family.")
-    elseif(MSVC)
+    if(MSVC)
         set(XRAY_COMPILER_FAMILY "msvc" CACHE INTERNAL "Normalized compiler family.")
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
         set(XRAY_COMPILER_FAMILY "gcc" CACHE INTERNAL "Normalized compiler family.")

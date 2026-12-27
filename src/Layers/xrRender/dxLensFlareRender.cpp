@@ -79,6 +79,8 @@ void dxLensFlareRender::Render(CLensFlare& owner, BOOL bSun, BOOL bFlares, BOOL 
 				                                                                                 .m_Current->m_Flares.
 				                                                                                 end(); it++)
 				{
+					// The vertex buffer is locked for MAX_Flares as well
+					if (!_2render.has_room()) break;
 					CLensFlareDescriptor::SFlare& F = *it;
 					vec.mul(owner.vecAxis, F.fPosition);
 					vec.add(owner.vecCenter);
@@ -103,7 +105,7 @@ void dxLensFlareRender::Render(CLensFlare& owner, BOOL bSun, BOOL bFlares, BOOL 
 		// gradient
 		if (bGradient && (owner.fGradientValue >= EPS_L))
 		{
-			if (owner.m_Current->m_Flags.is(CLensFlareDescriptor::flGradient))
+			if (owner.m_Current->m_Flags.is(CLensFlareDescriptor::flGradient) && _2render.has_room())
 			{
 				vecSx.mul(owner.vecX, owner.m_Current->m_Gradient.fRadius * owner.fGradientValue * fDistance);
 				vecSy.mul(owner.vecY, owner.m_Current->m_Gradient.fRadius * owner.fGradientValue * fDistance);

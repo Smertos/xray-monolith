@@ -19,6 +19,8 @@ CSeniorityHierarchyHolder::~CSeniorityHierarchyHolder()
 CTeamHierarchyHolder& CSeniorityHierarchyHolder::team(u32 team_id)
 {
 	VERIFY3(team_id < max_team_count, "Team id is invalid : ", *SeniorityHierarchy::to_string(team_id));
+	static bool reported = false;
+	team_id = SeniorityHierarchy::valid_id(team_id, max_team_count, "Team", reported);
 	if (!m_teams[team_id])
 		m_teams[team_id] = xr_new<CTeamHierarchyHolder>(this);
 	return (*m_teams[team_id]);

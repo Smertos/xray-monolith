@@ -19,6 +19,18 @@ namespace SeniorityHierarchy
 		return (shared_str(S));
 	}
 
+	// The ids come from spawn data. One that is too large shares the last holder.
+	IC u32 valid_id(u32 id, u32 count, LPCSTR kind, bool& reported)
+	{
+		if (id < count)
+			return (id);
+
+		if (!reported)
+			Msg("! %s id %d is too large, %d is used instead", kind, id, count - 1);
+		reported = true;
+		return (count - 1);
+	}
+
 	template <typename T1>
 	IC void assign_svector(T1& container, u32 count, const typename T1::value_type& value)
 	{

@@ -2855,7 +2855,6 @@ struct R5RenderInterface::Impl
     }
     bool calculate_active = false;
     bool hud_collection_active = false;
-    bool render_to_target_reported = false;
     bool dynamic_force_exact_bones = true;
     GeometryOwnerToken owner_token;
     R5RenderVisual* bootstrap_visual = nullptr;
@@ -6926,6 +6925,9 @@ void R5RenderInterface::append_transparent_surface(
     if (!m_impl->device.sampled_image_ready(m_impl->world_queue_material[index]->texture()))
         return;
 
+    if (r5_transparent_kind(input.flags) == R5TransparentKind::PdaScreen)
+        m_impl->device.replay_captured_ui();
+
     // R4 sorts by the center of the bounding sphere.
     Fvector center = {input.bounding_sphere[0], input.bounding_sphere[1],
         input.bounding_sphere[2]};
@@ -7707,6 +7709,10 @@ void R5RenderInterface::Render()
         }
         gameplay_scene.frame.environment_ambient[3] =
             g_pGamePersistent->pda_shader_data.pda_display_factor;
+        gameplay_scene.frame.pda_screen = {
+            g_pGamePersistent->pda_shader_data.pda_display_factor,
+            g_pGamePersistent->pda_shader_data.pda_psy_influence,
+            g_pGamePersistent->pda_shader_data.pda_displaybrightness, 0.f};
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
@@ -8757,13 +8763,9 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
 }
 void R5RenderInterface::RenderToTarget(RRT target)
 {
-    // R5 queues UI above the world instead of capturing it, so the 3D PDA stays
-    // readable as a flat screen. CRenderDevice never schedules rtSVP frames for R5.
-    if (m_impl->render_to_target_reported)
-        return;
-    m_impl->render_to_target_reported = true;
-    Msg("! R5 has no %s render target; drawing its contents directly to the screen",
-        target == rtPDA ? "PDA" : "secondary viewport");
+    // CRenderDevice never schedules rtSVP frames for R5.
+    if (target == rtPDA)
+        m_impl->device.capture_ui();
 }
 void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* writer)
 {

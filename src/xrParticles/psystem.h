@@ -87,6 +87,8 @@ namespace PAPI
 			return *this;
 		}
 
+		pVector(const pVector& a) = default;
+
 		IC pVector& operator=(const pVector& a)
 		{
 			x = a.x;

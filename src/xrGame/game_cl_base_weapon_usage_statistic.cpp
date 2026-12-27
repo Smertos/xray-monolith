@@ -107,6 +107,8 @@ void Weapon_Statistic::net_save(NET_Packet* P, victims_table const& vt, bone_tab
 		{
 		};
 
+		CompleteFilter(CompleteFilter const& copy) = default;
+
 		bool operator()(HitData& hit)
 		{
 			if (hit.Completed)

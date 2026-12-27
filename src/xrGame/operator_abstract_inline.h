@@ -54,7 +54,6 @@ void CAbstractOperator::setup(bool* actuality)
 TEMPLATE_SPECIALIZATION
 IC void CAbstractOperator::actual(bool value)
 {
-	if (!this) return;
 	if (!m_actuality)
 		return;
 
@@ -76,7 +75,6 @@ IC const typename CAbstractOperator::CSConditionState&CAbstractOperator::effects
 TEMPLATE_SPECIALIZATION
 IC void CAbstractOperator::add_condition(const COperatorCondition& condition)
 {
-	if (!this) return;
 	actual(false);
 	m_conditions.add_condition(condition);
 }
@@ -84,7 +82,6 @@ IC void CAbstractOperator::add_condition(const COperatorCondition& condition)
 TEMPLATE_SPECIALIZATION
 IC void CAbstractOperator::remove_condition(const typename COperatorCondition::_condition_type& condition)
 {
-	if (!this) return;
 	actual(false);
 	m_conditions.remove_condition(condition);
 }
@@ -92,7 +89,6 @@ IC void CAbstractOperator::remove_condition(const typename COperatorCondition::_
 TEMPLATE_SPECIALIZATION
 IC void CAbstractOperator::add_effect(const COperatorCondition& effect)
 {
-	if (!this) return;
 	actual(false);
 	m_effects.add_condition(effect);
 }
@@ -100,7 +96,6 @@ IC void CAbstractOperator::add_effect(const COperatorCondition& effect)
 TEMPLATE_SPECIALIZATION
 IC void CAbstractOperator::remove_effect(const typename COperatorCondition::_condition_type& effect)
 {
-	if (!this) return;
 	actual(false);
 	m_effects.remove_condition(effect);
 }

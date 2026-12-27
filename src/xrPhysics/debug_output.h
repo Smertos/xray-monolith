@@ -91,7 +91,7 @@ virtual	void DBG_DrawMatrix( const Fmatrix &m, float size, u8 a=255 )			=0;
 //virtual	void DBG_DrawRotationX( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 ) = 0;
 //virtual	void DBG_DrawRotationY( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 ) = 0;
 //virtual	void DBG_DrawRotationZ( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 ) = 0;
-virtual	void _cdecl DBG_OutText( LPCSTR s,... )									=0;
+virtual	void __cdecl DBG_OutText( LPCSTR s,... )									=0;
 //virtual	void DBG_TextOutSet( float x, float y )									=0;
 //virtual	void DBG_TextSetColor( u32 color )										=0;
 //virtual	void DBG_DrawBind( CObject &O )											=0;

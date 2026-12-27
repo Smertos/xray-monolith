@@ -712,7 +712,7 @@ void CUIActorMenu::DonateCurrentItem(CUICellItem* cell_item)
 	::luabind::functor<bool> funct;
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_DonateCurrentItem", funct))
 	{
-		if (funct(m_pPartnerInvOwner->cast_game_object()->lua_game_object(), item->object().lua_game_object()) == false)
+		if (funct(lua_object_or_null(m_pPartnerInvOwner->cast_game_object()), item->object().lua_game_object()) == false)
 			return;
 	}
 	//-Alundaio

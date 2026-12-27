@@ -49,8 +49,8 @@ extern "C" {
 
 #include <stdint.h>
 
-#if !defined(_WIN32) && !defined(_cdecl)
-#define _cdecl
+#if !defined(_WIN32) && !defined(__cdecl)
+#define __cdecl
 #endif
 
 #if !defined(_WIN32) && !defined(__forceinline)

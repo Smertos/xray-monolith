@@ -64,22 +64,20 @@ wineboot -u
 winetricks -q dxvk2071 vcrun2022 d3dcompiler_47 nocrashdialog
 ```
 
-MinGW builds intentionally import `D3DCOMPILER_47.dll`, matching the original
-R4 executables and the smoke-root staging contract. If that DLL is missing,
-install `d3dcompiler_47` into the same prefix or stage a native copy beside the
+The R4 executables import `D3DCOMPILER_47.dll`. If that DLL is missing, install
+`d3dcompiler_47` into the same prefix or stage a native copy beside the
 executable. Do not substitute Wine's `d3dcompiler_46.dll` stub: it is not the
 runtime used by the original R4 pipeline.
 
 ### Build Prerequisites
 
-Both builds run on a Linux host and need CMake 3.24 or newer and Ninja. All
-other libraries, including libogg, Vulkan headers and DXC, are in the
-repository.
-
-For the native Linux build (`linux-r5-vulkan`):
+The native Linux build (`linux-r5-vulkan`) needs CMake 3.24 or newer, Ninja and
+the items below. All other libraries, including libogg, Vulkan headers and DXC,
+are in the repository.
 
 - GCC with C++20 support. CI uses GCC 16.
 - The development packages of SDL3, OpenAL and OpenSSL.
+- libpng 1.6 for the test `xray.image_codec`. Without it that test is not built.
 - To run the renderer: a Vulkan loader and a driver. The test
   `xray.r5_vulkan_device` also needs `VK_LAYER_KHRONOS_validation` and is
   skipped without it. Mesa lavapipe is sufficient for the
@@ -88,7 +86,7 @@ For the native Linux build (`linux-r5-vulkan`):
 On Arch Linux:
 
 ```sh
-sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl \
+sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl libpng \
     vulkan-icd-loader vulkan-swrast vulkan-validation-layers
 ```
 
@@ -98,49 +96,27 @@ whole group of files. CI builds this way, and compiles each source on its own
 once a night. When a new file-scope name clashes with another file, rename it,
 or add the file to `SKIP` in the `xray_target_unity` call of its target.
 
-For the MinGW builds (`mingw-*`):
+The R4 executables can only be built on Windows with Visual Studio 2022. See
+"How to compile exes" in the [README](README.md).
 
-- The `x86_64-w64-mingw32` GCC toolchain with its C and C++ runtime DLLs. On
-  Arch Linux, install `mingw-w64-gcc`.
-- SDL3 for MinGW. Unpack `SDL3-devel-<version>-mingw.tar.gz` from the
-  [SDL releases](https://github.com/libsdl-org/SDL/releases) and copy the
-  content of its `x86_64-w64-mingw32` directory to `/usr/x86_64-w64-mingw32`.
-  The toolchain file searches only there.
-
-`mingw-r5-vulkan` also needs the path of the DLL that it puts beside the
-executable:
-
-```sh
-cmake --preset mingw-r5-vulkan \
-    -DXRAY_SDL3_DLL=/usr/x86_64-w64-mingw32/bin/SDL3.dll
-```
-
-If you cannot install the SDL3 package there, set `XRAY_SDL3_DLL` and
-`XRAY_SDL3_INCLUDE_DIR` for every MinGW preset. The build then makes the import
-library itself and needs `gendef` (mingw-w64-tools).
-
-If ccache is installed, GCC and MinGW builds use it. To turn that off, configure
+If ccache is installed, GCC and Clang builds use it. To turn that off, configure
 with `-DXRAY_ENABLE_CCACHE=OFF`.
 
 ### Build an Executable
 
-For crash diagnosis, prefer the profiled DX11 executable because it keeps the
-smoke binary distinct from the normal release names.
+Build the native Linux R5 executable `AnomalyR5` with CMake:
 
 ```sh
 cd "$(git rev-parse --show-toplevel)"
 
-cmake --preset mingw-profiled-dx11
-cmake --build --preset mingw-profiled-dx11 --target xrEngine -j4
+cmake --preset linux-r5-vulkan
+cmake --build --preset linux-r5-vulkan --target xrEngine -j4
 ```
 
-Other useful presets are:
-
-- `mingw-dx11` for `AnomalyDX11.exe`
-- `mingw-dx11-avx` for `AnomalyDX11AVX.exe`
-- `mingw-profiled-dx11` for `ProfiledDX11.exe`
-- `mingw-r5-vulkan` for `AnomalyR5.exe`
-- `linux-r5-vulkan` for the native Linux `AnomalyR5`
+Build the R4 executables on Windows from `src/engine-vs2022.sln`. For crash
+diagnosis, prefer the `ProfiledDX11` configuration because it keeps the smoke
+binary distinct from the normal release names. There is no Windows R5 build at
+the moment.
 
 All local configure calls for this project should include
 `-DCMAKE_EXPORT_COMPILE_COMMANDS=1` when it is not already supplied by the
@@ -370,7 +346,7 @@ smoke run:
 
 ```sh
 llvm-addr2line -f -C -e "$ANOMALY_SMOKE/bin/$EXE" <address-or-rva>
-x86_64-w64-mingw32-objdump -d -M intel "$ANOMALY_SMOKE/bin/$EXE" | less
+llvm-objdump -d --x86-asm-syntax=intel "$ANOMALY_SMOKE/bin/$EXE" | less
 ```
 
 If Wine debugger output and minidumps do not provide enough context, add

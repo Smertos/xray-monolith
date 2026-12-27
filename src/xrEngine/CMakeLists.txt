@@ -111,7 +111,6 @@ target_link_libraries(xrEngine
         libvorbisfile_static
         libtheora_static
         giflib
-        stdc++fs
 )
 
 if(NOT XRAY_BUILD_NATIVE_LINUX)
@@ -134,9 +133,6 @@ else()
     target_include_directories(xrEngine PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R4")
     target_link_libraries(xrEngine PRIVATE
         xrRender_R4
-        $<$<BOOL:${MINGW}>:$<TARGET_FILE:xrParticles>>
-        $<$<BOOL:${MINGW}>:$<TARGET_FILE:imgui>>
-        $<$<BOOL:${MINGW}>:-ld3dx11>
         "${XRAY_SDK_DIR}/libraries/x64/d3dx9.lib"
     )
 endif()

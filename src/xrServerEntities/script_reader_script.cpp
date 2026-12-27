@@ -68,9 +68,9 @@ void CScriptReader::script_register(lua_State* L)
 		.def("r_angle8", &IReader::r_angle8)
 		.def("r_dir", &IReader::r_dir)
 		.def("r_sdir", &IReader::r_sdir)
-		.def("r_stringZ", &r_stringZ)
+		.def("r_stringZ", &reader_r_stringZ)
 		.def("r_elapsed", &IReader::elapsed)
 		.def("r_advance", &IReader::advance)
-		.def("r_eof", &r_eof)
+		.def("r_eof", &reader_r_eof)
 	];
 }

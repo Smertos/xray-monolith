@@ -65,7 +65,7 @@ void DBG_DrawMatrix( const Fmatrix &m, float size, u8 a=255 );
 void DBG_DrawRotationX( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 );
 void DBG_DrawRotationY( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 );
 void DBG_DrawRotationZ( const Fmatrix &m, float ang0, float ang1, float size, u32 ac, bool solid = false, u32 tessel = 7 );
-void _cdecl DBG_OutText( LPCSTR s,... );
+void __cdecl DBG_OutText( LPCSTR s,... );
 void DBG_TextOutSet( float x, float y );
 void DBG_TextSetColor( u32 color );
 void DBG_DrawBind( CObject &O );

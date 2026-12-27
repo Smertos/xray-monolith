@@ -14,11 +14,7 @@
 #ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
-#if defined(__MINGW32__)
-#include <dplay8.h>
-#else
 #include <DPlay/dplay8.h>
-#endif
 #pragma warning(pop)
 #endif
 

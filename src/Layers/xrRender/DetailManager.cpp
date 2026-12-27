@@ -464,7 +464,7 @@ void CDetailManager::Render()
 
 void __stdcall CDetailManager::MT_CALC()
 {
-	if (!this || !MT.IsValid()) return; // DIIIRTY HACK !!!
+	if (!MT.IsValid()) return;
 
 #ifndef XRAY_R5_V1
 	if (0 == RImplementation.Details) return; // possibly deleted

@@ -2895,7 +2895,7 @@ CScriptGameObject* CScriptGameObject::GetActorObjectLookingAt()
 	if (!obj) {
 		return nullptr;
 	}
-	return obj->lua_game_object();
+	return lua_object_or_null(obj);
 }
 
 CScriptGameObject* CScriptGameObject::GetActorPersonLookingAt()
@@ -2915,7 +2915,7 @@ CScriptGameObject* CScriptGameObject::GetActorPersonLookingAt()
 	if (!gobj) {
 		return nullptr;
 	}
-	return gobj->lua_game_object();
+	return lua_object_or_null(gobj);
 }
 
 LPCSTR CScriptGameObject::GetActorDefaultActionForObject()

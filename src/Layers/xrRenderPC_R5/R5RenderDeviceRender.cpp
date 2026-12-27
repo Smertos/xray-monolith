@@ -416,6 +416,7 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
+                    {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
                     {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
                     {"builtin.draw_stream.water", "draw_stream<ordered>"},
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
@@ -1110,6 +1111,18 @@ bool R5RenderDeviceRender::record_emissive(
 {
     return m_impl->recording && m_impl->core &&
         m_impl->core->record_emissive(draw);
+}
+
+void R5RenderDeviceRender::capture_ui() noexcept
+{
+    if (m_impl->core)
+        m_impl->core->capture_ui();
+}
+
+void R5RenderDeviceRender::replay_captured_ui() noexcept
+{
+    if (m_impl->core)
+        m_impl->core->replay_captured_ui();
 }
 
 bool R5RenderDeviceRender::begin_forward_subpass(

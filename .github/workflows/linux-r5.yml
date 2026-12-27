@@ -70,7 +70,7 @@ jobs:
     # On the job, so that a skipped run does not cancel a build. For a push,
     # only the newest commit that needs a build matters.
     concurrency:
-      group: linux-r5-${{ github.event.pull_request.number || github.ref }}
+      group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -80,7 +80,7 @@ jobs:
       image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     env:
       ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache cmake git ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+      PACKAGES: ccache cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
@@ -142,8 +142,10 @@ jobs:
         id: configure
         run: |
           gcc --version
+          # Without libpng the test xray.image_codec would silently be left out.
           cmake --preset linux-r5-vulkan -DXRAY_UNITY_BUILD=$UNITY_BUILD \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build
         run: cmake --build $BUILD_DIR -j4

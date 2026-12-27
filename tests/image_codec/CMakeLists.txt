@@ -26,7 +26,11 @@ if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
 endif()
 
 find_package(Threads REQUIRED)
-find_package(PNG 1.6 REQUIRED)
+find_package(PNG 1.6)
+if(NOT PNG_FOUND)
+    message(WARNING "libpng 1.6 was not found; the test xray.image_codec is not built")
+    return()
+endif()
 
 add_executable(xray_image_codec_tests ImageCodecTests.cpp)
 

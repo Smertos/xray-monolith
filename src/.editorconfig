@@ -37,7 +37,7 @@ cpp_clang_tidy_checks = -*,llvm-header-guard,readability-misplaced-array-index
 cpp_analyze_local_variable_naming_convention = size_t_for_sizes
 
 # Newer modules use spaces
-[{Layers/xrRenderPC_R5,xrImageCodec,xrInputContract,xrInputSystem,xrPlatformRuntime,xrR5LinuxTracer,xrR5MinGWTracer,xrShaderCompiler}/**.{cpp,h,hpp,c,cc,inl}]
+[{Layers/xrRenderPC_R5,xrImageCodec,xrInputContract,xrInputSystem,xrPlatformRuntime,xrR5LinuxTracer,xrShaderCompiler}/**.{cpp,h,hpp,c,cc,inl}]
 indent_style = space
 
 # Visual Studio and batch files are checked out with CRLF, see .gitattributes

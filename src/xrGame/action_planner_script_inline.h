@@ -21,7 +21,7 @@ TEMPLATE_SPECIALIZATION
 void _CActionPlannerScript::setup(_object_type* object)
 {
 	VERIFY(object);
-	inherited::setup(object->lua_game_object());
+	inherited::setup(lua_object_or_null(object));
 	m_object = object;
 }
 

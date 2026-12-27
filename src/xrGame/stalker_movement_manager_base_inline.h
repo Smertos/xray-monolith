@@ -53,7 +53,7 @@ IC EBodyState stalker_movement_manager_base::body_state_combat_override(EWorldOp
 	::luabind::functor<EBodyState> lua_function;
 	if (ai().script_engine().functor("_G.CAI_Stalker__CombatSetBodyState", lua_function))
 	{
-		body_state = lua_function(m_object->lua_game_object(), wo, body_state);
+		body_state = lua_function(lua_object_or_null(m_object), wo, body_state);
 	}
 	return body_state;
 }
