@@ -5,6 +5,7 @@
 #include <fstream>
 #include <random>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace xray::render::r5
@@ -136,6 +137,14 @@ bool R5ShaderCacheDirectory::replace(
         const bool written = !output.fail();
         if (written)
             std::filesystem::rename(temporary, destination, error);
+#if defined(_WIN32)
+        // Windows does not replace a file while another thread or instance has it open.
+        for (int attempt = 0; written && error && attempt != 50; ++attempt)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::filesystem::rename(temporary, destination, error);
+        }
+#endif
         if (written && !error)
             return true;
         report_failure("write", written ? error.message() : "the disk may be full");

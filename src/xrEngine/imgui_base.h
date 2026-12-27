@@ -48,10 +48,10 @@ namespace xr_imgui
         void OnAppStart() final;
         void OnAppEnd() final;
 
-        virtual void OnScreenResolutionChanged();
+        virtual void OnScreenResolutionChanged() override;
 
-        virtual void IR_Capture();
-        virtual void IR_Release();
+        virtual void IR_Capture() override;
+        virtual void IR_Release() override;
 
         void IR_OnMousePress(int key) final;
         void IR_OnMouseRelease(int key) final;

@@ -153,6 +153,7 @@ FILE_BEGIN	0x0	windows.h	windows-sys
 FILE_CURRENT	0x1	windows.h	windows-sys
 FILE_END	0x2	windows.h	windows-sys
 FILE_FLAG_BACKUP_SEMANTICS	0x2000000	windows.h	windows-sys
+FILE_FLAG_DELETE_ON_CLOSE	0x4000000	windows.h	windows-sys
 FILE_FLAG_OPEN_REPARSE_POINT	0x200000	windows.h	windows-sys
 FILE_MAP_COPY	0x1	windows.h	windows-sys
 FILE_MAP_READ	0x4	windows.h	windows-sys
@@ -249,6 +250,7 @@ STD_OUTPUT_HANDLE	0xfffffff5	windows.h	windows-sys
 SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE	0x2	windows.h	windows-sys
 SYMBOLIC_LINK_FLAG_DIRECTORY	0x1	windows.h	windows-sys
 TCP_NODELAY	0x1	winsock2.h	windows-sys
+THREAD_PRIORITY_TIME_CRITICAL	0xf	windows.h	windows-sys
 TLS_OUT_OF_INDEXES	0xffffffff	windows.h	windows-sys
 TRUE	0x1	windows.h	windows-sys
 UNWIND_HISTORY_TABLE_SIZE	0xc	_xw_nt.h	windows-sys

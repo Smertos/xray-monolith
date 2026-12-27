@@ -21,7 +21,7 @@ namespace Opcode
 using namespace CDB;
 using namespace Opcode;
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 //BOOL APIENTRY DllMain( HANDLE hModule,
 BOOL DllMainIgnore1(HANDLE hModule,
                     u32 ul_reason_for_call,

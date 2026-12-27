@@ -1,6 +1,6 @@
 # Windows toolchain
 
-This folder cross-compiles Windows 10 and Windows 11 x64 programs on Linux. It
+This folder builds `AnomalyR5.exe` for Windows 10 and Windows 11 x64 on Linux. It
 uses Clang, LLD and the LLVM runtime libraries. It uses no MinGW file and no
 Microsoft SDK, CRT or Visual Studio file. At run time, the programs use only
 DLLs that are part of Windows.
@@ -8,16 +8,26 @@ DLLs that are part of Windows.
 ## Use
 
 ```sh
-toolchain/windows/build.py                # build the sysroot
-toolchain/windows/build.py sysroot test   # build it and run its tests
+toolchain/windows/build.py                # build the sysroot and the engine
+toolchain/windows/build.py sysroot test   # build the sysroot and run its tests
 ```
 
-These commands need Clang 23, LLD 23, the LLVM tools, Ninja and Python 3.11 or
-later. The tests also need Wine. With `--container`, each command does the same
+These commands need Clang 23, LLD 23, the LLVM tools, CMake, Ninja and Python
+3.11 or later. The tests also need Wine. With `--container`, each command does the same
 in a pinned container and needs only Podman or Docker and Python. It builds the image from [`Containerfile`](Containerfile), which
 pins Arch Linux by digest and its packages by archive date.
 
-The result is `_build/windows/sysroot`. To compile a program with it:
+The engine is in `_build/_game/bin_dbg`, with the two DLLs that it needs. The
+script uses the CMake preset `windows-r5-vulkan`. When the sysroot is there, you
+can use that preset directly:
+
+```sh
+cmake --preset windows-r5-vulkan
+cmake --build --preset windows-r5-vulkan --parallel 4
+ctest --preset windows-r5-vulkan    # under Wine
+```
+
+To compile another program with the sysroot:
 
 ```sh
 clang++ --config=_build/windows/sysroot/xray-windows.cfg -std=c++26 program.cpp -o program.exe
@@ -25,15 +35,15 @@ clang++ --config=_build/windows/sysroot/xray-windows.cfg -std=c++26 program.cpp 
 
 ### Downloads and offline builds
 
-`build.py` downloads one file, the LLVM source archive, from the official LLVM
-release. It stores the file in `~/.cache/xray-monolith/downloads`, or in
+`build.py` downloads three files: the LLVM source from the official LLVM release,
+and SDL 3.4.22 as source and as `SDL3.dll` from libsdl.org. It stores them in `~/.cache/xray-monolith/downloads`, or in
 `$XDG_CACHE_HOME/xray-monolith/downloads`. To use a different folder, set
-`XRAY_DOWNLOAD_CACHE`. The script checks the SHA-256 of the file before each use
-and downloads only a file that is missing. When the file is there, the build
+`XRAY_DOWNLOAD_CACHE`. The script checks the SHA-256 of a file before each use
+and downloads only a file that is missing. When the files are there, the build
 needs no network. The container route also needs its image, which it builds one
 time.
 
-You can also download the file by hand, from any mirror. The hash decides.
+You can also download the files by hand, from any mirror. The hash decides.
 
 ## Contents
 
@@ -81,6 +91,7 @@ and Windows Server 2025. No test ran on Windows 10 or Windows 11 x64.
 | `sysroot/src/thread_exit.c` | Follows `cxa_thread_atexit.cpp` in LLVM's libc++abi | Apache-2.0 with LLVM exceptions |
 | Other files in `sysroot`, `tests`, `build.py` | Written for this project | The same as this repository |
 | libc++, libc++abi, libunwind, compiler-rt builtins | LLVM 23.1.7 source, not stored here | Apache-2.0 with LLVM exceptions |
+| SDL3 | Official release, not stored here | Zlib |
 | `reference/layouts.tsv` | Sizes and offsets that `rustc` computed from the `windows-sys` 0.101.0 crate | Facts only. The crate is MIT or Apache-2.0 |
 | `reference/constants.tsv` | Values from the same crate and from Microsoft Learn | Facts only |
 | `reference/exports.tsv` | Function names and versions from Microsoft Learn. 12 functions are not documented, and come from published export lists | Facts only |
@@ -98,6 +109,22 @@ toolchains share, because LLD and Windows expect it:
 
 A review compared the first two files with LLVM. No file was compared with
 MinGW-w64 or Microsoft sources, because neither may be downloaded here.
+
+## How the engine uses it
+
+`_WIN32` is defined, as with every compiler for Windows. The CMake option
+`XRAY_BUILD_PORTABLE_WINDOWS` also defines `XRAY_PORTABLE_WINDOWS`, which selects
+the engine's portable code (SDL3, Vulkan, POSIX functions) where `_WIN32` alone
+would select `windows.h`. Use this pattern in engine code:
+
+```cpp
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)  // needs the Windows SDK
+#if defined(_WIN32)                                     // behaviour of Windows
+```
+
+If new engine code needs a C or POSIX function that is missing, add it to
+`sysroot/include` and `sysroot/src`. If it needs a Windows function, also add the
+function to `sysroot/def` and `reference/exports.tsv`.
 
 ## When you change the LLVM version
 

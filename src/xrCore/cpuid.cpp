@@ -2,7 +2,7 @@
 #pragma hdrstop
 
 #include "cpuid.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <intrin.h>
 #endif
 

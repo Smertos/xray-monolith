@@ -15,7 +15,7 @@ list(REMOVE_ITEM xrEngine_sources
     "${XRAY_SOURCE_DIR}/xrEngine/Platform/SdlKeyboardTranslation.cpp"
 )
 
-if(XRAY_BUILD_NATIVE_LINUX)
+if(XRAY_PORTABLE)
     # Discord's checked-in SDK wrapper exposes Win32 message and DXGI types and
     # is paired with a Windows-only prebuilt library. Native builds keep the
     # engine-facing presence state but compile no Discord SDK implementation.
@@ -28,6 +28,10 @@ if(XRAY_BUILD_NATIVE_LINUX)
         "${CMAKE_CURRENT_SOURCE_DIR}/tntQAVI.cpp"
     )
     list(APPEND xrEngine_sources "${CMAKE_CURRENT_SOURCE_DIR}/MonitorList_posix.cpp")
+    if(XRAY_BUILD_PORTABLE_WINDOWS)
+        enable_language(RC)
+        list(APPEND xrEngine_sources "${CMAKE_CURRENT_SOURCE_DIR}/portable_windows.rc")
+    endif()
 endif()
 
 add_executable(xrEngine ${xrEngine_sources})
@@ -75,7 +79,7 @@ target_include_directories(xrEngine
         "${XRAY_SDK_DIR}/include/vorbis"
 )
 
-if(NOT XRAY_BUILD_NATIVE_LINUX)
+if(NOT XRAY_PORTABLE)
     target_include_directories(xrEngine PRIVATE
         "${XRAY_SOURCE_DIR}/Layers/xrRenderDX10"
         "${XRAY_SDK_DIR}/include/OpenAutomate"
@@ -113,7 +117,7 @@ target_link_libraries(xrEngine
         giflib
 )
 
-if(NOT XRAY_BUILD_NATIVE_LINUX)
+if(NOT XRAY_PORTABLE)
     target_link_libraries(xrEngine PRIVATE
         ${XRAY_DEFAULT_IMPORT_TARGETS}
         xray_import_d3d10
@@ -144,3 +148,13 @@ endif()
 xray_stage_runtime_dlls(xrEngine)
 
 xray_target_unity(xrEngine 24 SKIP perlin.cpp xrImage_Resampler.cpp XR_IOConsole.cpp)
+
+if(XRAY_BUILD_PORTABLE_WINDOWS)
+    add_custom_command(TARGET xrEngine POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:xrEngine>
+        COMMENT "Staging SDL3.dll beside $<TARGET_FILE_NAME:xrEngine>"
+        VERBATIM
+    )
+    # toolchain/windows/build.py reads the map to check the unwind data.
+    target_link_options(xrEngine PRIVATE "-Wl,-Map=$<TARGET_FILE_DIR:xrEngine>/$<TARGET_FILE_BASE_NAME:xrEngine>.map")
+endif()

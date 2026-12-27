@@ -3,14 +3,17 @@
 
 No MinGW and no Microsoft SDK, CRT or Visual Studio file is used. See README.md.
 
-  build.py [--container] [sysroot] [test]
+  build.py [--container] [sysroot] [engine] [test]
 
 sysroot  download the pinned sources and build _build/windows/sysroot
-test     check the sysroot and run its tests under Wine
+engine   build AnomalyR5.exe with the CMake preset windows-r5-vulkan
+test     check the sysroot and run its tests under Wine, then the engine's tests
+         if the engine is there
 
-Without a command, sysroot runs. --container does the same in the pinned container.
+Without a command, sysroot and engine run. --container does the same in the
+pinned container.
 """
-import argparse, bisect, concurrent.futures, hashlib, os, pathlib, re, shutil, subprocess, sys, tarfile, urllib.request
+import argparse, bisect, concurrent.futures, hashlib, os, pathlib, re, shutil, struct, subprocess, sys, tarfile, urllib.request, zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -25,11 +28,18 @@ MINIMUM_BUILD = 18362
 # DLLs that we ship.
 OUR_DLLS = {"sdl3.dll", "dxcompiler.dll"}
 
+ENGINE_BUILD = REPO / "_build/cmake/windows-r5-vulkan"
+
 LLVM_VERSION = "23.1.7"
+SDL_VERSION = "3.4.22"
 # name: (official URL, SHA-256)
 DOWNLOADS = {
     "llvm": (f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM_VERSION}/llvm-project-{LLVM_VERSION}.src.tar.xz",
              "dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c"),
+    "sdl-headers": (f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}.tar.gz",
+                    "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"),
+    "sdl-dll": (f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}-win32-x64.zip",
+                "274a51d063f1e66dc4a529af80e52e5f9de382be3f045b84f0560d76b277f417"),
 }
 LLVM_PARTS = ("libcxx/include/", "libcxx/src/", "libcxx/vendor/", "libcxxabi/include/", "libcxxabi/src/",
               "libunwind/include/", "libunwind/src/", "compiler-rt/lib/builtins/", "libc/", "LICENSE.TXT")
@@ -57,18 +67,35 @@ def fetch(name):
     return path
 
 
+def unpack(name, target, parts):
+    """Unpack the parts of a source archive below target, without the archive's top folder."""
+    with tarfile.open(fetch(name)) as tar:
+        def wanted(member, path):
+            name = member.name.partition("/")[2]
+            return tarfile.data_filter(member.replace(name=name), path) if name.startswith(parts) else None
+        tar.extractall(target, filter=wanted)
+
+
 def unpack_llvm():
     target = OUT / f"llvm-{LLVM_VERSION}"
     if not target.exists():
-        archive, partial = fetch("llvm"), target.with_suffix(".part")
+        partial = target.with_suffix(".part")
         shutil.rmtree(partial, ignore_errors=True)
-        with tarfile.open(archive) as tar:
-            def wanted(member, path):
-                name = member.name.partition("/")[2]
-                return tarfile.data_filter(member.replace(name=name), path) if name.startswith(LLVM_PARTS) else None
-            tar.extractall(partial, filter=wanted)
+        unpack("llvm", partial, LLVM_PARTS)
         partial.rename(target)
     return target
+
+
+def unpack_sdl():
+    """Unpack the official SDL release where cmake/XRaySDL.cmake expects it."""
+    target, version = OUT / "sdl3", OUT / "sdl3/VERSION"
+    if version.exists() and version.read_text() == SDL_VERSION:
+        return
+    shutil.rmtree(target, ignore_errors=True)
+    unpack("sdl-headers", target, "include/")
+    with zipfile.ZipFile(fetch("sdl-dll")) as archive:
+        archive.extract("SDL3.dll", target)
+    version.write_text(SDL_VERSION)
 
 
 # The settings that LLVM's CMake build would write for this target.
@@ -182,6 +209,10 @@ def compiled_files(build):
     return {build / line.strip() for line in listing.splitlines() if line.startswith("    ")}
 
 
+# Files of Microsoft's SDKs in this repository, for the Visual Studio build.
+MICROSOFT = ("sdk/libraries", "sdk/include/dxsdk", "sdk/include/DPlay")
+
+
 def linked_files(archive):
     """Return the linker's input files, from the archive that LLD's --reproduce writes."""
     with tarfile.open(archive) as tar:
@@ -189,11 +220,12 @@ def linked_files(archive):
     return {path for path in paths if path.name not in ("response.txt", "version.txt") and path.parent != pathlib.Path("/tmp")}
 
 
-def check_origins(files, what):
-    """Allow only Clang's own headers, the pinned LLVM sources, and files of this repository."""
+def check_origins(files, what, others=()):
+    """Allow only Clang's own headers, files that this script made or unpacked, and the other folders."""
     resources = run("clang", "-print-resource-dir", capture_output=True, text=True).stdout.strip()
-    allowed = [pathlib.Path(resources).resolve(), OUT.resolve(), HERE]
-    foreign = sorted(str(path) for path in {file.resolve() for file in files} if not any(path.is_relative_to(top) for top in allowed))
+    allowed = [pathlib.Path(resources).resolve(), OUT.resolve(), HERE, *others]
+    foreign = sorted(str(path) for path in {file.resolve() for file in files}
+                     if not any(path.is_relative_to(top) for top in allowed) or any(path.is_relative_to(REPO / top) for top in MICROSOFT))
     expect(files and not foreign, f"{what} uses files of unknown origin:\n  " + "\n  ".join(foreign[:20]))
 
 
@@ -215,7 +247,7 @@ def expect(condition, message):
 
 def check_reference():
     """Compare the sysroot's headers and import libraries with the documented Windows API."""
-    headers = "windows.h winsock2.h winioctl.h winerror.h errno.h io.h fcntl.h ntstatus.h".split()
+    headers = "windows.h psapi.h winsock2.h winioctl.h winerror.h errno.h io.h fcntl.h ntstatus.h".split()
     text = "".join(f"#include <{name}>\n" for name in headers)
     for name, value, header, _ in rows("constants.tsv"):
         text += f"#include <{header}>\n" if header not in headers and not header.startswith("_") else ""
@@ -264,29 +296,40 @@ def check_program(program):
 
     # A function that moves the stack pointer without an unwind entry breaks exceptions and crash handlers.
     # Wine tolerates it.
-    text = run("llvm-readobj", "--file-headers", "--unwind", program, capture_output=True, text=True).stdout
-    base = int(re.search(r"ImageBase: 0x([0-9A-F]+)", text)[1], 16)
-    entries = sorted((int(a, 16), int(b, 16)) for a, b in
-                     re.findall(r"StartAddress: .*?\(?0x([0-9A-F]+)\)?\n\s+EndAddress: .*?\(?0x([0-9A-F]+)\)?", text))
+    base, entries = unwind_entries(program)
+    expect(entries, f"{program.name} has no unwind data")
     starts = [start for start, _ in entries]
-    missing = {}
+    disassembly = subprocess.Popen(["llvm-objdump", "-d", "-j", ".text", "--no-show-raw-insn", program], stdout=subprocess.PIPE)
+    pushes = subprocess.run(["grep", "-E", r"\s(push|sub.*, %rsp$)"], stdin=disassembly.stdout, capture_output=True, text=True)
+    expect(disassembly.wait() == 0, f"{program.name}: cannot disassemble it")
+    for line in pushes.stdout.splitlines():
+        address = int(line.partition(":")[0], 16) - base
+        index = bisect.bisect_right(starts, address) - 1
+        if index < 0 or address >= entries[index][1]:
+            sys.exit(f"FAILED: {program.name}: {symbol_at(program, address)} has no unwind entry")
+
+
+def unwind_entries(program):
+    """Return the image base and the sorted (start, end) addresses in the .pdata section."""
+    image = program.read_bytes()
+    header = struct.unpack_from("<I", image, 0x3C)[0]
+    sections, optional_size = struct.unpack_from("<H", image, header + 6)[0], struct.unpack_from("<H", image, header + 20)[0]
+    base = struct.unpack_from("<Q", image, header + 24 + 24)[0]
+    for index in range(sections):
+        name, size, _, _, offset = struct.unpack_from("<8sIIII", image, header + 24 + optional_size + 40 * index)
+        if name.rstrip(b"\0") == b".pdata":
+            return base, sorted((start, end) for start, end, _ in struct.iter_unpack("<III", image[offset:offset + size // 12 * 12]) if start)
+    return base, []
+
+
+def symbol_at(program, address):
+    """Return the last symbol before an address, from the program's link map."""
+    found = (0, "?")
     for line in open(program.with_suffix(".map"), errors="replace"):
-        # address, size, alignment, then the symbol after the section and file columns
         if match := re.match(r"([0-9a-f]+) [0-9a-f]+ +\d+ {17}(\S.*)$", line):
-            address = base + int(match[1], 16)
-            index = bisect.bisect_right(starts, address) - 1
-            if index < 0 or address >= entries[index][1]:
-                missing[address] = match[2]
-    function = None
-    process = subprocess.Popen(["llvm-objdump", "-d", "-j", ".text", "--no-show-raw-insn", str(program)], stdout=subprocess.PIPE, text=True, errors="replace")
-    for line in process.stdout:
-        if match := re.match(r"\s*([0-9a-f]+):\s+(\S+)\s*(.*)$", line):
-            function = missing.get(int(match[1], 16), function)
-            if function and (match[2].startswith("push") or (match[2].startswith("sub") and match[3].rstrip().endswith("%rsp"))):
-                sys.exit(f"FAILED: {program.name}: {function} has no unwind entry")
-            if match[2].startswith(("ret", "jmp", "int", "ud2")):
-                function = None
-    expect(process.wait() == 0 and entries, f"{program.name}: cannot read the unwind data")
+            if found[0] <= int(match[1], 16) <= address:
+                found = (int(match[1], 16), match[2])
+    return found[1]
 
 
 def test():
@@ -345,6 +388,8 @@ def test():
         failures += not passed
         print(f"{'passed' if passed else 'FAILED'}  {name} {' '.join(arguments)}" + ("" if passed else f"\n  exit code {code}\n{output}"))
     expect(not failures, f"{failures} tests failed under Wine")
+    if (ENGINE_BUILD / "CTestTestfile.cmake").exists():
+        run("ctest", "--preset", "windows-r5-vulkan", "--parallel", JOBS, "--timeout", 120, cwd=REPO)
 
 
 WINE_PREFIX = OUT / "wine"
@@ -369,7 +414,18 @@ def wine(program, *arguments, timeout=60):
         return "timeout", (error.stdout or b"").decode("utf-8", "replace")
 
 
-COMMANDS = {"sysroot": build_sysroot, "test": test}
+def build_engine():
+    unpack_sdl()
+    run("cmake", "--preset", "windows-r5-vulkan", cwd=REPO)
+    run("cmake", "--build", ENGINE_BUILD, "--parallel", JOBS)
+    program = REPO / "_build/_game/bin_dbg/AnomalyR5.exe"
+    inputs = run("ninja", "-C", ENGINE_BUILD, "-t", "inputs", program, capture_output=True, text=True).stdout.splitlines()[1:]
+    check_origins(compiled_files(ENGINE_BUILD) | {ENGINE_BUILD / name for name in inputs if (ENGINE_BUILD / name).is_file()}, program.name, [REPO])
+    check_program(program)
+    print(f"engine ready: {program}")
+
+
+COMMANDS = {"sysroot": build_sysroot, "engine": build_engine, "test": test}
 
 
 def in_container(arguments):
@@ -394,7 +450,7 @@ def main():
         parser.error(f"unknown command: {', '.join(sorted(unknown))}")
     if options.container:
         return in_container(options.commands)
-    for name in options.commands or ["sysroot"]:
+    for name in options.commands or ["sysroot", "engine"]:
         COMMANDS[name]()
 
 

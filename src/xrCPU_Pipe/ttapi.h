@@ -1,7 +1,7 @@
 #ifndef _TTAPI_H_INCLUDED_
 #define _TTAPI_H_INCLUDED_
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <windows.h>
 #else
 #include <cstdint>

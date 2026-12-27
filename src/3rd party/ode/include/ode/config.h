@@ -53,7 +53,7 @@ extern "C" {
 #define __cdecl
 #endif
 
-#if !defined(_WIN32) && !defined(__forceinline)
+#if (!defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)) && !defined(__forceinline)
 #define __forceinline inline __attribute__((always_inline))
 #endif
 

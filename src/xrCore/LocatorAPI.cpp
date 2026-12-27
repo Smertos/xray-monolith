@@ -6,7 +6,7 @@
 #pragma hdrstop
 
 #pragma warning(disable:4995)
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <direct.h>
 #endif
 #include <fcntl.h>

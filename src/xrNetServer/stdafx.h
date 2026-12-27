@@ -11,7 +11,7 @@
 
 #include "../xrCore/xrCore.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <DPlay/dplay8.h>

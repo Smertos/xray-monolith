@@ -10,7 +10,7 @@
 #endif
 
 #include "../xrCore/net_utils.h"
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <DPlay/dplay8.h>
 #else
 struct DPN_APPLICATION_DESC { u32 dwSize = sizeof(DPN_APPLICATION_DESC); };
@@ -57,7 +57,7 @@ XRNETSERVER_API extern BOOL psNET_direct_connect;
 // work around for GUID symbol conflicts
 #define XR_GUID(x) xrInternalGuid_ ## x
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 // externs
 extern const GUID XR_GUID(CLSID_DirectPlay8Client);
 

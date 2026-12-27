@@ -35,11 +35,8 @@ int ar_lastdef_line = 0;
 int bp_twice_check_res = 1;
 int lua_debugger_ver = 0;             // luapanda.lua的版本，便于做向下兼容
 struct path_transfer_node;
-struct breakpoint;
 // 路径缓存队列 getinfo -> format
 std::list<path_transfer_node*> getinfo_to_format_cache;
-// 存放断点map，key为source
-std::map<std::string, std::map<int, breakpoint>> all_breakpoint_map;
 
 enum run_state
 {
@@ -94,6 +91,9 @@ struct breakpoint {
     breakpoint_type type;
     std::string info;
 };
+
+// 存放断点map，key为source
+std::map<std::string, std::map<int, breakpoint>> all_breakpoint_map;
 
 struct debug_auto_stack
 {

@@ -20,19 +20,19 @@ public:
 	void Init(u32 max_char_count, bool number_only_mode = false, bool read_mode = false, bool fn_mode = false);
 
 	virtual void InitCustomEdit(Fvector2 pos, Fvector2 size);
-	virtual void SendMessage(CUIWindow* pWnd, s16 msg, void* pData = NULL);
+	virtual void SendMessage(CUIWindow* pWnd, s16 msg, void* pData = NULL) override;
 
-	virtual bool OnMouseAction(float x, float y, EUIMessages mouse_action);
-	virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action);
-	virtual bool OnKeyboardHold(int dik);
+	virtual bool OnMouseAction(float x, float y, EUIMessages mouse_action) override;
+	virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action) override;
+	virtual bool OnKeyboardHold(int dik) override;
 	bool WantsTextInput() const override;
 	bool OnTextInput(LPCSTR utf8) override;
 	bool OnTextComposition(LPCSTR text, int start, int length) override;
 
-	virtual void OnFocusLost();
-	virtual void Update();
-	virtual void Draw();
-	virtual void Show(bool status);
+	virtual void OnFocusLost() override;
+	virtual void Update() override;
+	virtual void Draw() override;
+	virtual void Show(bool status) override;
 
 	void CaptureFocus(bool bCapture);
 	void SetNextFocusCapturer(CUICustomEdit* next_capturer) { m_next_focus_capturer = next_capturer; };
@@ -41,7 +41,7 @@ public:
 	virtual void SetText(LPCSTR str);
 	virtual LPCSTR GetText() const;
 
-	virtual void Enable(bool status);
+	virtual void Enable(bool status) override;
 
 	void SetPasswordMode(bool mode = true);
 

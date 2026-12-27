@@ -7,11 +7,19 @@
 #include <unistd.h>
 #endif
 
+#if defined(XRAY_PORTABLE_WINDOWS)
+// memory_usage_portable_windows.cpp
+size_t committed_process_memory();
+#endif
+
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 {
 #if defined(XR_PLATFORM_POSIX)
 	*_free = *reserved = *committed = 0;
 
+#if defined(XRAY_PORTABLE_WINDOWS)
+	*committed = committed_process_memory();
+#else
 	FILE* statm = std::fopen("/proc/self/statm", "r");
 	if (!statm)
 		return;
@@ -29,6 +37,7 @@ XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 
 	*committed = static_cast<size_t>(resident_pages) * static_cast<size_t>(page_size);
 	*reserved = static_cast<size_t>(total_pages - resident_pages) * static_cast<size_t>(page_size);
+#endif
 #else
 	MEMORY_BASIC_INFORMATION memory_info;
 	memory_info.BaseAddress = 0;

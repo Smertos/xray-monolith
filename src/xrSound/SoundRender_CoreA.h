@@ -77,7 +77,7 @@ public:
 	ALuint effectfv{};
 	ALuint slot{};
 
-	virtual void update_listener(const Fvector& P, const Fvector& D, const Fvector& N, float dt);
+	virtual void update_listener(const Fvector& P, const Fvector& D, const Fvector& N, float dt) override;
 
 	// EFX Slots
 	void LoadEffect();
@@ -89,21 +89,21 @@ public:
 
 	int load_reverb(ALuint effect, const EFXEAXREVERBPROPERTIES* reverb);
 
-	virtual void _initialize(int stage);
-	virtual void _clear();
-	virtual void _restart();
+	virtual void _initialize(int stage) override;
+	virtual void _clear() override;
+	virtual void _restart() override;
 	virtual void refresh_devices() override;
 	virtual void default_device_changed() override;
 	virtual void switch_device(LPCSTR device_name) override;
 
-	virtual void set_master_volume(float f);
+	virtual void set_master_volume(float f) override;
 
-	virtual const Fvector& listener_position() { return Listener.position; }
+	virtual const Fvector& listener_position() override { return Listener.position; }
 
 	// EFX listener
-	void set_listener(const CSoundRender_Environment& env);
-	void get_listener(CSoundRender_Environment& env);
-	void commit();
+	void set_listener(const CSoundRender_Environment& env) override;
+	void get_listener(CSoundRender_Environment& env) override;
+	void commit() override;
 };
 
 extern CSoundRender_CoreA* SoundRenderA;

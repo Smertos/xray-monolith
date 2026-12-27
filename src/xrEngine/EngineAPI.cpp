@@ -169,7 +169,7 @@ void CEngineAPI::Initialize(void)
 	tune_enabled = FALSE;
 	if (strstr(Core.Params, "-tune"))
 	{
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 		LPCSTR g_name = "vTuneAPI.dll";
 		Log("Loading DLL:", g_name);
 		hTuner = LoadLibrary(g_name);

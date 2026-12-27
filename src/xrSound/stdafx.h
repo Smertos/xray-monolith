@@ -9,7 +9,7 @@
 #include "../xrCore/xrCore.h"
 
 // mmsystem.h
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define MMNOSOUND
 #define MMNOMIDI
 #define MMNOAUX

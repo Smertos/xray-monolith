@@ -14,7 +14,7 @@
 #define MMNOAUX
 #define MMNOMIXER
 #define MMNOJOY
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <mmsystem.h>
 #endif
 #ifndef STATIC_RENDERER_R5
@@ -24,7 +24,7 @@
 #pragma warning(default:4995)
 
 #include "x_ray.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "discord/discord.h"
 #endif
 #include "Render.h"
@@ -32,7 +32,7 @@
 #include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
 #endif
 #include <chrono>
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 #include <SDL3/SDL.h>
 #endif
 
@@ -40,7 +40,7 @@ namespace
 {
 u32 device_time_get_time() noexcept
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	return timeGetTime();
 #else
 	using namespace std::chrono;
@@ -50,7 +50,7 @@ u32 device_time_get_time() noexcept
 
 long monitor_dirty_exchange(long value) noexcept
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	return InterlockedExchange(&g_monitor_list_dirty, value);
 #else
 	return __atomic_exchange_n(&g_monitor_list_dirty, value, __ATOMIC_SEQ_CST);
@@ -147,7 +147,7 @@ BOOL psLua_ParallelGC_debug = FALSE;
 int psLua_ParallelGC_CallAmount = 25;
 static std::atomic_bool parallel_gc_rendering{false};
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 extern discord::Core* discord_core;
 extern bool use_discord;
 #endif
@@ -253,7 +253,7 @@ void CRenderDevice::End(void)
 
 			if (g_pGamePersistent->GameType() == 1) //haCk
 			{
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 				WINDOWINFO wi = {};
 				wi.cbSize = sizeof(wi);
 				const BOOL window_info_available = GetWindowInfo(m_hWnd, &wi);
@@ -402,7 +402,7 @@ static void InitMonitor()
 		return;
 
 	HMONITOR chosen = ResolveSelectedMonitor();
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (chosen)
 	{
 		MONITORINFO mi;
@@ -446,7 +446,7 @@ void GetMonitorResolution(u32& horizontal, u32& vertical)
 {
 	InitMonitor();
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	MONITORINFO mi;
 	mi.cbSize = sizeof(mi);
 	if (GetMonitorInfoA(g_StartupMonitor, &mi))
@@ -483,7 +483,7 @@ void GetMonitorPosition(int& x, int& y)
 {
 	InitMonitor();
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	MONITORINFO mi;
 	mi.cbSize = sizeof(mi);
 	if (GetMonitorInfoA(g_StartupMonitor, &mi))
@@ -514,7 +514,7 @@ void GetMonitorPosition(int& x, int& y)
 
 float GetMonitorRefresh()
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	DEVMODE lpDevMode;
 	memset(&lpDevMode, 0, sizeof(DEVMODE));
 	lpDevMode.dmSize = sizeof(DEVMODE);
@@ -886,7 +886,7 @@ void CRenderDevice::process_platform_event(const xray::platform::PlatformEvent& 
 	}
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 void mt_DiscordThread(void*)
 {
 	while (true)
@@ -937,7 +937,7 @@ void CRenderDevice::Run()
 	mt_bMustExit = FALSE;
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 #endif
 	// Message cycle
@@ -1095,7 +1095,7 @@ bool CRenderDevice::Paused()
 
 void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	u16 fActive = LOWORD(wParam);
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;

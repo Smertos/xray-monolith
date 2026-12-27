@@ -88,6 +88,24 @@
       }
     },
     {
+      "name": "windows-r5-vulkan",
+      "displayName": "Windows R5 Vulkan",
+      "description": "AnomalyR5.exe for Windows 10 and 11 x64, built on Linux. See toolchain/windows/README.md.",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/windows-x64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_STANDARD": "26",
+        "XRAY_BUILD_VARIANT": "r5-vulkan",
+        "XRAY_BUILD_WINDOWS_DX11": "OFF",
+        "XRAY_BUILD_MSVC": "OFF",
+        "XRAY_BUILD_NATIVE_LINUX": "OFF",
+        "XRAY_BUILD_PORTABLE_WINDOWS": "ON",
+        "XRAY_ENABLE_AVX": "OFF",
+        "XRAY_ENABLE_PROFILER": "OFF"
+      }
+    },
+    {
       "name": "linux-gcc",
       "displayName": "Linux GCC Design Path",
       "description": "Native Linux neutral-test scaffold; gameplay and production render targets are excluded.",
@@ -125,6 +143,10 @@
       "configurePreset": "linux-r5-vulkan-clang"
     },
     {
+      "name": "windows-r5-vulkan",
+      "configurePreset": "windows-r5-vulkan"
+    },
+    {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc"
     }
@@ -135,6 +157,19 @@
       "configurePreset": "linux-r5-vulkan",
       "output": {
         "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-r5-vulkan",
+      "configurePreset": "windows-r5-vulkan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "WINEPREFIX": "${sourceDir}/_build/windows/wine",
+        "WINEDEBUG": "-all",
+        "WINEDLLOVERRIDES": "winedbg.exe=d;mscoree=;mshtml=",
+        "WINEPATH": "Z:${sourceDir}/_build/windows/sdl3;Z:${sourceDir}/src/3rd party/dxc/bin/windows-x64"
       }
     }
   ]
