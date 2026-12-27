@@ -1687,7 +1687,7 @@ bool CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 
 bool sync_file(FILE* file)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	return fflush(file) == 0 && _commit(_fileno(file)) == 0;
 #else
 	return fflush(file) == 0 && fsync(fileno(file)) == 0;
