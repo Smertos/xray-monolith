@@ -19,25 +19,34 @@
 // NO_XRNEW). Engine code pairs them freely with xr_new, xr_delete and xr_free,
 // which works on Windows because the operators forward to xrMemory there. So
 // xrMemory must hand out plain malloc blocks, without a header or pools.
-//
+namespace
+{
+// For the statistics screen. Several threads allocate: a lost count does not
+// matter, but a locked increment for every allocation would.
+void count_call(u32& calls)
+{
+	__atomic_store_n(&calls, __atomic_load_n(&calls, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+}
+}
+
 // New memory is zeroed, as on Windows. Only the size of the whole block is known
 // later, so the unused bytes at its end are kept zeroed as well. A sanitizer
 // build has none, because its malloc_usable_size returns the requested size.
 void* xrMemory::mem_alloc(size_t size)
 {
-	stat_calls++;
+	count_call(stat_calls);
 	return calloc(1, size);
 }
 
 void xrMemory::mem_free(void* P)
 {
-	stat_calls++;
+	count_call(stat_calls);
 	free(P);
 }
 
 void* xrMemory::mem_realloc(void* P, size_t size)
 {
-	stat_calls++;
+	count_call(stat_calls);
 	if (!P)
 		return calloc(1, size);
 	const size_t old_size = malloc_usable_size(P);
