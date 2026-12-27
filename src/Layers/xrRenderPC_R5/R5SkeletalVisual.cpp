@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -27,6 +28,27 @@ bool read_string(IReader& reader, shared_str& destination)
     xr_string value;
     reader.r_stringZ(value);
     destination = value.c_str();
+    return true;
+}
+
+// CInifile stops the game if it cannot find an included file.
+bool includes_exist(IReader& user_data)
+{
+    const std::string_view text(
+        static_cast<const char*>(user_data.pointer()), user_data.elapsed());
+    constexpr std::string_view keyword = "#include";
+    for (std::size_t at = text.find(keyword); at != text.npos; at = text.find(keyword, at))
+    {
+        at += keyword.size();
+        const std::string_view line = text.substr(at, text.find('\n', at) - at);
+        const std::size_t first = line.find('"');
+        const std::size_t last = line.rfind('"');
+        string_path path;
+        if (first != line.npos && last > first &&
+            !FS.exist(path, "$game_config$",
+                std::string(line.substr(first + 1, last - first - 1)).c_str()))
+            return false;
+    }
     return true;
 }
 
@@ -85,55 +107,68 @@ bool valid_position(const Fvector& position)
     return std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
 }
 
-bool valid_texcoord(float u, float v)
+// R4 stores the weights in 8 bits. The last one is the rest up to 1, which can be
+// negative: the weights of many stock characters add up to 1.01.
+float r4_weight(float weight)
 {
-    return std::isfinite(u) && std::isfinite(v);
+    return std::floor(std::clamp(weight, 0.f, 1.f) * 255.f + .5f) / 255.f;
 }
 
-bool geometry_bones_valid(const vertBoned1W& vertex, std::size_t bone_count)
+void prepare_weights(vertBoned1W&) {}
+void prepare_weights(vertBoned2W& vertex) { vertex.w = r4_weight(vertex.w); }
+template <typename Vertex>
+void prepare_weights(Vertex& vertex)
 {
-    return vertex.matrix < bone_count && valid_position(vertex.P) &&
-           valid_texcoord(vertex.u, vertex.v);
+    for (float& weight : vertex.w)
+        weight = r4_weight(weight);
 }
 
-bool geometry_bones_valid(const vertBoned2W& vertex, std::size_t bone_count)
+bool vertex_valid(const vertBoned1W& vertex, std::size_t bone_count)
 {
-    return vertex.matrix0 < bone_count && vertex.matrix1 < bone_count && valid_position(vertex.P) &&
-           valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w) && vertex.w >= 0.f &&
-           vertex.w <= 1.f;
+    return vertex.matrix < bone_count && valid_position(vertex.P);
+}
+bool vertex_valid(const vertBoned2W& vertex, std::size_t bone_count)
+{
+    return vertex.matrix0 < bone_count && vertex.matrix1 < bone_count &&
+           valid_position(vertex.P) && std::isfinite(vertex.w);
+}
+template <typename Vertex>
+bool vertex_valid(const Vertex& vertex, std::size_t bone_count)
+{
+    return std::ranges::all_of(vertex.m, [&](u16 bone) { return bone < bone_count; }) &&
+           valid_position(vertex.P) &&
+           std::ranges::all_of(vertex.w, [](float weight) { return std::isfinite(weight); });
 }
 
-bool geometry_bones_valid(const vertBoned3W& vertex, std::size_t bone_count)
-{
-    return vertex.m[0] < bone_count && vertex.m[1] < bone_count && vertex.m[2] < bone_count &&
-           valid_position(vertex.P) && valid_texcoord(vertex.u, vertex.v) &&
-           std::isfinite(vertex.w[0]) && std::isfinite(vertex.w[1]) && vertex.w[0] >= 0.f &&
-           vertex.w[1] >= 0.f && vertex.w[0] + vertex.w[1] <= 1.f;
-}
-
-bool geometry_bones_valid(const vertBoned4W& vertex, std::size_t bone_count)
-{
-    return vertex.m[0] < bone_count && vertex.m[1] < bone_count && vertex.m[2] < bone_count &&
-           vertex.m[3] < bone_count && valid_position(vertex.P) &&
-           valid_texcoord(vertex.u, vertex.v) && std::isfinite(vertex.w[0]) &&
-           std::isfinite(vertex.w[1]) && std::isfinite(vertex.w[2]) && vertex.w[0] >= 0.f &&
-           vertex.w[1] >= 0.f && vertex.w[2] >= 0.f &&
-           vertex.w[0] + vertex.w[1] + vertex.w[2] <= 1.f + std::numeric_limits<float>::epsilon();
-}
-
+// Removes the triangles that cannot be drawn. R4 checks nothing here, so a
+// damaged triangle must not cost the whole model.
 template <typename Geometry>
-bool geometry_valid(const Geometry& geometry, std::size_t bone_count)
+std::size_t repair_geometry(Geometry& geometry, std::size_t bone_count)
 {
-    if (geometry.indices.empty() || geometry.indices.size() % 3 != 0)
-        return false;
-    for (u16 index : geometry.indices)
+    std::vector<bool> usable(geometry.vertices.size());
+    for (std::size_t index = 0; index != usable.size(); ++index)
     {
-        if (index >= geometry.vertices.size())
-            return false;
+        usable[index] = vertex_valid(geometry.vertices[index], bone_count);
+        if (usable[index])
+            prepare_weights(geometry.vertices[index]);
+        else
+            geometry.vertices[index] = {};
     }
-    return std::all_of(geometry.vertices.begin(), geometry.vertices.end(),
-        [bone_count](const auto& vertex)
-        { return geometry_bones_valid(vertex, bone_count); });
+    std::size_t removed = 0;
+    for (std::size_t first = 0; first < geometry.indices.size(); first += 3)
+    {
+        bool keep = first + 3 <= geometry.indices.size();
+        for (std::size_t corner = first; keep && corner != first + 3; ++corner)
+            keep = geometry.indices[corner] < usable.size() && usable[geometry.indices[corner]];
+        if (keep)
+            continue;
+        // The progressive windows count on the place of the others.
+        ++removed;
+        for (std::size_t corner = first;
+             corner != std::min(first + 3, geometry.indices.size()); ++corner)
+            geometry.indices[corner] = 0;
+    }
+    return removed;
 }
 
 bool source_has_bone(const xray::render::r5::SkeletalSourceGeometryRecord& source, u16 bone_id)
@@ -421,8 +456,19 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Load(
         if (!visual->belongs_to(owner, owner_token))
             return {};
         reader.rewind();
+        if (visual->load(name, reader))
+            return visual;
+        if (type != MT_SKELETON_ANIM)
+            return {};
+        // Without its motions, the model can still be drawn. Characters need them.
+        if (name && _strnicmp(name, "actors", 6) == 0)
+            return {};
+        visual = std::unique_ptr<R5SkeletalVisual>(
+            new R5SkeletalVisual(owner, owner_token, MT_SKELETON_RIGID, bounds));
+        reader.rewind();
         if (!visual->load(name, reader))
             return {};
+        Msg("! R5 found no motions for the model '%s', so it does not move", name);
         return visual;
     }
     catch (...)
@@ -673,7 +719,14 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
 
     if (IReader* user_data = reader.open_chunk(OGF_S_USERDATA))
     {
-        user_data_ = std::make_shared<CInifile>(user_data, FS.get_path("$game_config$")->m_Path);
+        if (includes_exist(*user_data))
+        {
+            user_data_ =
+                std::make_shared<CInifile>(user_data, FS.get_path("$game_config$")->m_Path);
+        }
+        else
+            Msg("! R5 skips the user data of the model '%s', whose include is missing",
+                *model_name_);
         user_data->close();
     }
     return true;
@@ -754,58 +807,60 @@ bool R5SkeletalVisual::load_geometry_record(IReader& reader,
         if (valid)
         {
             const std::size_t bone_count = bones_.empty() ? 64 : bones_.size();
-            valid = std::visit([bone_count](const auto& geometry)
-                { return geometry_valid(geometry, bone_count); }, record.geometry);
-            if (valid)
+            const std::size_t removed = std::visit([bone_count](auto& geometry)
+                { return repair_geometry(geometry, bone_count); }, record.geometry);
+            if (removed != 0)
             {
-                try
-                {
-                    std::visit(
-                        [&record](const auto& geometry)
-                        {
-                            record.indices32.assign(geometry.indices.begin(),
-                                geometry.indices.end());
-                        },
-                        record.geometry);
-                    if (header.type == MT_SKELETON_GEOMDEF_PM)
+                Msg("! R5 skips %zu damaged triangles of the model '%s'", removed,
+                    *model_name_);
+            }
+            try
+            {
+                std::visit(
+                    [&record](const auto& geometry)
                     {
-                        IReader* slide_windows = reader.open_chunk(OGF_SWIDATA);
-                        valid = slide_windows &&
-                                slide_windows->elapsed() >=
-                                    static_cast<int>(5 * sizeof(u32) + sizeof(FSlideWindow));
+                        record.indices32.assign(geometry.indices.begin(),
+                            geometry.indices.end());
+                    },
+                    record.geometry);
+                if (header.type == MT_SKELETON_GEOMDEF_PM)
+                {
+                    IReader* slide_windows = reader.open_chunk(OGF_SWIDATA);
+                    valid = slide_windows &&
+                            slide_windows->elapsed() >=
+                                static_cast<int>(5 * sizeof(u32) + sizeof(FSlideWindow));
+                    if (valid)
+                    {
+                        slide_windows->advance(4 * sizeof(u32));
+                        const u32 window_count = slide_windows->r_u32();
+                        valid = window_count != 0 &&
+                                window_count <= static_cast<u32>(slide_windows->elapsed() /
+                                                                 sizeof(FSlideWindow));
                         if (valid)
                         {
-                            slide_windows->advance(4 * sizeof(u32));
-                            const u32 window_count = slide_windows->r_u32();
-                            valid = window_count != 0 &&
-                                    window_count <= static_cast<u32>(slide_windows->elapsed() /
-                                                                     sizeof(FSlideWindow));
+                            FSlideWindow full_lod = {};
+                            slide_windows->r(&full_lod, sizeof(full_lod));
+                            const std::size_t first_index = full_lod.offset;
+                            const std::size_t index_count =
+                                static_cast<std::size_t>(full_lod.num_tris) * 3U;
+                            valid = full_lod.num_verts != 0 && index_count != 0 &&
+                                    first_index <= record.indices32.size() &&
+                                    index_count <= record.indices32.size() - first_index;
                             if (valid)
                             {
-                                FSlideWindow full_lod = {};
-                                slide_windows->r(&full_lod, sizeof(full_lod));
-                                const std::size_t first_index = full_lod.offset;
-                                const std::size_t index_count =
-                                    static_cast<std::size_t>(full_lod.num_tris) * 3U;
-                                valid = full_lod.num_verts != 0 && index_count != 0 &&
-                                        first_index <= record.indices32.size() &&
-                                        index_count <= record.indices32.size() - first_index;
-                                if (valid)
-                                {
-                                    record.indices32 = std::vector<std::uint32_t>(
-                                        record.indices32.begin() + first_index,
-                                        record.indices32.begin() + first_index + index_count);
-                                }
+                                record.indices32 = std::vector<std::uint32_t>(
+                                    record.indices32.begin() + first_index,
+                                    record.indices32.begin() + first_index + index_count);
                             }
                         }
-                        if (slide_windows)
-                            slide_windows->close();
                     }
+                    if (slide_windows)
+                        slide_windows->close();
                 }
-                catch (...)
-                {
-                    valid = false;
-                }
+            }
+            catch (...)
+            {
+                valid = false;
             }
         }
     }
@@ -825,21 +880,21 @@ bool R5SkeletalVisual::load_geometry(IReader& reader)
         return true;
 
     std::vector<xray::render::r5::SkeletalSourceGeometryRecord> records;
-    bool valid = true;
-    for (u32 child_index = 0; valid; ++child_index)
+    for (u32 child_index = 0;; ++child_index)
     {
         IReader* child = children->open_chunk(child_index);
         if (!child)
             break;
         xray::render::r5::SkeletalSourceGeometryRecord record;
-        valid = load_geometry_record(*child, record) && record.visual_type != MT_SKELETON_ANIM;
+        const bool usable =
+            load_geometry_record(*child, record) && record.visual_type != MT_SKELETON_ANIM;
         child->close();
-        if (valid)
+        if (usable)
             records.push_back(std::move(record));
+        else
+            Msg("! R5 skips the damaged surface %u of the model '%s'", child_index, *model_name_);
     }
     children->close();
-    if (!valid)
-        return false;
     *source_geometry_ = std::move(records);
     return true;
 }
@@ -847,28 +902,31 @@ bool R5SkeletalVisual::load_geometry(IReader& reader)
 bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
 {
     std::vector<MotionsSlot> slots;
+    // Another model may have loaded the file with other bones. A bone without
+    // motions keeps its bind pose.
+    const auto add_slot = [&](MotionsSlot&& slot)
+    {
+        slot.bone_motions.resize(bones_.size());
+        for (u16 bone = 0; bone < bones_.size(); ++bone)
+            slot.bone_motions[bone] = slot.motions.bone_motions(bones_[bone]->name);
+        slots.push_back(std::move(slot));
+    };
+    // As in R4, the model does without a motion file that cannot be used.
     const auto load_motion_file = [&](LPCSTR reference)
     {
         string_path path;
-        if (!FS.exist(path, "$level$", reference) && !FS.exist(path, "$game_meshes$", reference))
-            return false;
-        IReader* motion_reader = FS.r_open(path);
-        if (!motion_reader)
-            return false;
         MotionsSlot slot;
-        const bool created = slot.motions.create(reference, motion_reader, &bones_);
-        FS.r_close(motion_reader);
-        if (!created)
-            return false;
-        slot.bone_motions.resize(bones_.size());
-        for (u16 bone = 0; bone < bones_.size(); ++bone)
-        {
-            slot.bone_motions[bone] = slot.motions.bone_motions(bones_[bone]->name);
-            if (!slot.bone_motions[bone])
-                return false;
-        }
-        slots.push_back(std::move(slot));
-        return true;
+        IReader* motion_reader = nullptr;
+        if (FS.exist(path, "$level$", reference) || FS.exist(path, "$game_meshes$", reference))
+            motion_reader = FS.r_open(path);
+        const bool created =
+            motion_reader && slot.motions.create(reference, motion_reader, &bones_);
+        if (motion_reader)
+            FS.r_close(motion_reader);
+        if (created)
+            add_slot(std::move(slot));
+        else
+            Msg("! R5 cannot use the motions '%s' of the model '%s'", reference, *model_name_);
     };
     const auto load_motion_reference = [&](LPCSTR reference)
     {
@@ -877,49 +935,36 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
             FS_FileSet files;
             FS.file_list(files, "$game_meshes$", FS_ListFiles, reference);
             FS.file_list(files, "$level$", FS_ListFiles, reference);
-            if (files.empty())
-                return false;
             for (const auto& file : files)
-            {
-                if (!load_motion_file(file.name.c_str()))
-                    return false;
-            }
-            return true;
+                load_motion_file(file.name.c_str());
+            return;
         }
         string_path motion_name;
         xr_strcpy(motion_name, reference);
         if (!strext(motion_name))
             xr_strcat(motion_name, ".omf");
-        return load_motion_file(motion_name);
+        load_motion_file(motion_name);
     };
 
-    bool valid = true;
     if (IReader* references = reader.open_chunk(OGF_S_MOTION_REFS2))
     {
-        valid = references->elapsed() >= static_cast<int>(sizeof(u32));
-        const u32 count = valid ? references->r_u32() : 0;
-        valid = valid && count != 0 && count < MAX_ANIM_SLOT;
-        for (u32 index = 0; valid && index < count; ++index)
-        {
-            shared_str reference;
-            valid = read_string(*references, reference);
-            if (valid)
-                valid = load_motion_reference(reference.c_str());
-        }
+        const u32 count = references->elapsed() >= static_cast<int>(sizeof(u32)) ?
+            references->r_u32() : 0;
+        shared_str reference;
+        for (u32 index = 0; index < count && read_string(*references, reference); ++index)
+            load_motion_reference(reference.c_str());
         references->close();
     }
     else if (IReader* references = reader.open_chunk(OGF_S_MOTION_REFS))
     {
         shared_str list;
-        valid = read_string(*references, list);
+        const u32 count = read_string(*references, list) ? _GetItemCount(list.c_str()) : 0;
         references->close();
-        const u32 count = valid ? _GetItemCount(list.c_str()) : 0;
-        valid = count != 0 && count < MAX_ANIM_SLOT;
-        for (u32 index = 0; valid && index < count; ++index)
+        for (u32 index = 0; index < count; ++index)
         {
             string_path reference;
             _GetItem(list.c_str(), index, reference);
-            valid = load_motion_reference(reference);
+            load_motion_reference(reference);
         }
     }
     else
@@ -927,36 +972,15 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
         MotionsSlot slot;
         string_path identity;
         strconcat(sizeof(identity), identity, name ? name : model_name_.c_str(), ".ogf");
-        valid = slot.motions.create(identity, &reader, &bones_);
-        if (valid)
-        {
-            slot.bone_motions.resize(bones_.size());
-            for (u16 bone = 0; valid && bone < bones_.size(); ++bone)
-            {
-                slot.bone_motions[bone] = slot.motions.bone_motions(bones_[bone]->name);
-                valid = slot.bone_motions[bone] != nullptr;
-            }
-            if (valid)
-                slots.push_back(std::move(slot));
-        }
+        if (slot.motions.create(identity, &reader, &bones_))
+            add_slot(std::move(slot));
     }
-    if (!valid || slots.empty())
+    if (slots.empty())
         return false;
     partition_ = slots.front().motions.partition();
     if (!partition_)
         return false;
     partition_->load(this, name ? name : model_name_.c_str());
-    for (u16 part = 0; part < MAX_PARTS; ++part)
-    {
-        const CPartDef* definition = partition_->part(part);
-        if (!definition)
-            continue;
-        for (u32 bone : definition->bones)
-        {
-            if (bone >= bones_.size())
-                return false;
-        }
-    }
     motions_ = std::move(slots);
     return true;
 }
@@ -964,7 +988,10 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
 void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,
     const Fmatrix& parent, u8 channel_mask)
 {
-    if (bone_blends_[bone.GetSelfID()].empty())
+    const bool moves = std::ranges::any_of(bone_blends_[bone.GetSelfID()],
+        [&](const CBlend* blend)
+        { return LL_GetMotion(blend->motionID, bone.GetSelfID()) != nullptr; });
+    if (!moves)
     {
         if (LL_GetBoneVisible(bone.GetSelfID()))
         {
@@ -1466,9 +1493,10 @@ void R5SkeletalVisual::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 chan
         int& count = keys.chanel_blend_conts[blend->channel];
         if (count >= MAX_BLENDED)
             continue;
-        keys.blends[blend->channel][count] = blend;
         CMotion* motion = LL_GetMotion(blend->motionID, bone->GetSelfID());
-        R_ASSERT(motion);
+        if (!motion)
+            continue;
+        keys.blends[blend->channel][count] = blend;
         Dequantize(keys.keys[blend->channel][count], *blend, *motion);
         QR2Quat(motion->_keysR[0], base_keys[blend->channel][count].Q);
         if (motion->test_flag(flTKeyPresent))
@@ -1617,7 +1645,10 @@ void R5SkeletalVisual::destroy_blend(CBlend& blend)
         if (const CPartDef* part = partition_->part(blend.bone_or_part))
         {
             for (u32 bone : part->bones)
-                detach_blend(*bones_[bone], &blend);
+            {
+                if (bone < bones_.size())
+                    detach_blend(*bones_[bone], &blend);
+            }
         }
     }
     blend.set_free_state();
@@ -1688,8 +1719,12 @@ CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mixing, f
     blend->fall_at_end = no_loop && channel > 1;
     blend->Callback = callback;
     blend->CallbackParam = callback_parameter;
+    // The parts of a shared motion file can name bones that this model lacks.
     for (u32 bone : definition->bones)
-        attach_blend(*bones_[bone], blend);
+    {
+        if (bone < bones_.size())
+            attach_blend(*bones_[bone], blend);
+    }
     blend_cycles_[part].push_back(blend);
     CalculateBones_Invalidate();
     return blend;
