@@ -15,7 +15,7 @@
 #ifndef LLVM_SUPPORT_WIN_ADAPTER_H
 #define LLVM_SUPPORT_WIN_ADAPTER_H
 
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 
 #ifdef __cplusplus
 #include <atomic>

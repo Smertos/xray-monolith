@@ -13,7 +13,7 @@
 #ifndef __DXC_API__
 #define __DXC_API__
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #ifndef DXC_API_IMPORT
 #define DXC_API_IMPORT __declspec(dllimport)
 #endif
@@ -23,7 +23,7 @@
 #endif
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 
 #ifndef CROSS_PLATFORM_UUIDOF
 // Warning: This macro exists in WinAdapter.h as well
@@ -216,7 +216,7 @@ public:
   virtual SIZE_T STDMETHODCALLTYPE GetStringLength(void) = 0;
 };
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 /// IDxcBlobUtf16 is a legacy alias for IDxcBlobWide on Win32.
 typedef IDxcBlobWide IDxcBlobUtf16;
 #endif
@@ -354,7 +354,7 @@ struct IDxcLibrary : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetBlobAsWide(
       _In_ IDxcBlob *pBlob, _COM_Outptr_ IDxcBlobEncoding **pBlobEncoding) = 0;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
   // Alias to GetBlobAsWide on Win32
   /// \deprecated
   inline HRESULT GetBlobAsUtf16(_In_ IDxcBlob *pBlob,
@@ -640,7 +640,7 @@ struct IDxcUtils : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetBlobAsWide(
       _In_ IDxcBlob *pBlob, _COM_Outptr_ IDxcBlobWide **ppBlobEncoding) = 0;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
   /// \brief Convert or return matching encoded text blob as UTF-16.
   ///
   /// \param pBlob The blob to convert.

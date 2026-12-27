@@ -21,7 +21,7 @@
 
 #include "ui/UICDkey.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <shellapi.h>
 #else
 #include <SDL3/SDL.h>
@@ -438,7 +438,7 @@ bool CMainMenu::OnRenderPPUI_query()
 
 extern void draw_wnds_rects();
 extern bool use_reshade;
-#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS) && !defined(STATIC_RENDERER_R5)
 extern void render_reshade_effects();
 #endif
 
@@ -450,7 +450,7 @@ void CMainMenu::OnRender()
 	if (g_pGameLevel)
 		Render->Calculate();
 
-#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS) && !defined(STATIC_RENDERER_R5)
 	if (use_reshade)
 		render_reshade_effects();
 #endif
@@ -472,7 +472,7 @@ void CMainMenu::OnRenderPPUI_main()
 	if (m_Flags.test(flGameSaveScreenshot))
 		return;
 
-#if defined(_WIN32) && !defined(STATIC_RENDERER_R5)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS) && !defined(STATIC_RENDERER_R5)
 	if (use_reshade)
 		render_reshade_effects();
 #endif
@@ -940,7 +940,7 @@ demo_info const* CMainMenu::GetDemoInfo(LPCSTR file_name)
 
 void open_originals_link()
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	LPCSTR params = "/C start https://www.stalker-game.com/en/available-on";
 	ShellExecute(0, "open", "cmd.exe", params, NULL, SW_SHOW);
 #else

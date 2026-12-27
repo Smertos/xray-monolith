@@ -34,7 +34,12 @@ bool AllowRTTimeLimit{true};
 
 #ifdef _WIN32
 
+#ifndef XRAY_PORTABLE_WINDOWS
 #include <shlobj.h>
+#else
+#include <direct.h>
+#include <windows.h>
+#endif
 
 const PathNamePair &GetProcBinary()
 {
@@ -150,6 +155,15 @@ al::vector<std::string> SearchDataFiles(const char *ext, const char *subdir)
     DirectorySearch(path.c_str(), ext, &results);
 
     /* Search the local and global data dirs. */
+#ifdef XRAY_PORTABLE_WINDOWS
+    for(const WCHAR *name : {L"APPDATA", L"ProgramData"})
+    {
+        const auto folder = al::getenv(name);
+        if(!folder)
+            continue;
+
+        path = wstr_to_utf8(folder->c_str());
+#else
     static const int ids[2]{ CSIDL_APPDATA, CSIDL_COMMON_APPDATA };
     for(int id : ids)
     {
@@ -158,6 +172,7 @@ al::vector<std::string> SearchDataFiles(const char *ext, const char *subdir)
             continue;
 
         path = wstr_to_utf8(buffer);
+#endif
         if(!is_slash(path.back()))
             path += '\\';
         path += subdir;

@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 #include "RegistryFuncs.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define REGISTRY_BASE	HKEY_LOCAL_MACHINE
 #define REGISTRY_PATH	"Software\\GSC Game World\\STALKER-Anomaly\\"
 

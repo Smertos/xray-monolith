@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <process.h>
 #define MMNOSOUND
 #define MMNOMIDI
@@ -266,7 +266,7 @@ void Detect()
 	clk_to_microsec = float(a / b);
 
 	// Ensure the OS timer resolution is set to 1ms globally for the engine
-	#if defined(_WIN32)
+	#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	timeBeginPeriod(1);
 	#endif
 }

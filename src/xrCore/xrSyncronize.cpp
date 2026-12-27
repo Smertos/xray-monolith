@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "profiler.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <synchapi.h>
 #endif
 

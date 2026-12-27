@@ -44,13 +44,19 @@
 /* #undef HAVE_SNDIO */
 
 /* Define if we have the WASAPI backend */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_WASAPI
+#endif
 
 /* Define if we have the DSound backend */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_DSOUND
+#endif
 
 /* Define if we have the Windows Multimedia backend */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_WINMM
+#endif
 
 /* Define if we have the PortAudio backend */
 /* #undef HAVE_PORTAUDIO */
@@ -76,6 +82,11 @@
 /* Define if we have the SDL2 backend */
 /* #undef HAVE_SDL2 */
 
+/* Define if we have the SDL3 backend */
+#ifdef XRAY_PORTABLE_WINDOWS
+#define HAVE_SDL3
+#endif
+
 /* Define if we have dlfcn.h */
 /* #undef HAVE_DLFCN_H */
 
@@ -86,22 +97,32 @@
 #define HAVE_MALLOC_H
 
 /* Define if we have cpuid.h */
-/* #undef HAVE_CPUID_H */
+#ifdef XRAY_PORTABLE_WINDOWS
+#define HAVE_CPUID_H
+#endif
 
 /* Define if we have intrin.h */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_INTRIN_H
+#endif
 
 /* Define if we have guiddef.h */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_GUIDDEF_H
+#endif
 
 /* Define if we have initguid.h */
 /* #undef HAVE_INITGUID_H */
 
 /* Define if we have GCC's __get_cpuid() */
-/* #undef HAVE_GCC_GET_CPUID */
+#ifdef XRAY_PORTABLE_WINDOWS
+#define HAVE_GCC_GET_CPUID
+#endif
 
 /* Define if we have the __cpuid() intrinsic */
+#ifndef XRAY_PORTABLE_WINDOWS
 #define HAVE_CPUID_INTRINSIC
+#endif
 
 /* Define if we have SSE intrinsics */
 #define HAVE_SSE_INTRINSICS

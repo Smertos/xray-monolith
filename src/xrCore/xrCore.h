@@ -117,7 +117,7 @@
 
 #include <time.h>
 // work-around dumb borland compiler
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <sys/utime.h>
 #else
 #include <utime.h>

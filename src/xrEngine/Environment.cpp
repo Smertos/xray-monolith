@@ -481,7 +481,7 @@ void CEnvironment::SelectEnvs(float gt)
 	}
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 int get_ref_count(IUnknown* ii)
 {
 	if (ii)

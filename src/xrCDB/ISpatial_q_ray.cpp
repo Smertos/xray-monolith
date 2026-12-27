@@ -7,7 +7,7 @@
 
 // can you say "barebone"?
 #ifndef _MM_ALIGN16
-#	if defined(_WIN32)
+#	if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #		define _MM_ALIGN16		__declspec(align(16))
 #	else
 // Native builds define __declspec as nothing.

@@ -25,7 +25,7 @@
 
 #include "OpenALDeviceList.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <objbase.h>

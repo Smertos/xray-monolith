@@ -149,6 +149,11 @@ int chmod(const char* p, mode_t m)
     return _chmod(p, m & 0600);
 }
 
+int umask(int m)
+{
+    return _umask(m);
+}
+
 int open(const char* p, int f, ...)
 {
     int m = 0600;
@@ -535,7 +540,7 @@ locale_t uselocale(locale_t l)
     return old;
 }
 
-int gethostname(char* b, size_t n)
+int gethostname(char* b, int n)
 {
     DWORD l = (DWORD)n;
     return GetComputerNameA(b, &l) ? 0 : seterr();

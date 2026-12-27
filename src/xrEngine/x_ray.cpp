@@ -22,17 +22,17 @@
 #include "resource.h"
 #include "LightAnimLibrary.h"
 #include "../xrCDB/ISpatial.h"
-#if defined(DEDICATED_SERVER) && defined(_WIN32)
+#if defined(DEDICATED_SERVER) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "Text_Console.h"
 #endif
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <process.h>
 #endif
 #include <locale.h>
 #include <algorithm>
 #include <cmath>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <discord/discord.h>
 #endif
 #include "../xrCore/profiler.h"
@@ -51,7 +51,7 @@ ENGINE_API CInifile* pGameIni = NULL;
 BOOL g_bIntroFinished = FALSE;
 extern void Intro(void* fn);
 extern void Intro_DSHOW(void* fn);
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 extern int PASCAL IntroDSHOW_wnd(HINSTANCE hInstC, HINSTANCE hInstP, LPSTR lpCmdLine, int nCmdShow);
 #endif
 //int max_load_stage = 0;
@@ -66,7 +66,7 @@ XRCORE_API u32 build_id;
 
 
 //Discord
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 discord::Core* discord_core{};
 discord::Activity discordPresence{};
 static int64_t StartTime;
@@ -299,7 +299,7 @@ PROTECT_API void InitConsole()
 {
 	////SECUROM_MARKER_SECURITY_ON(5)
 
-#if defined(DEDICATED_SERVER) && defined(_WIN32)
+#if defined(DEDICATED_SERVER) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
     {
         Console = xr_new<CTextConsole>();
     }
@@ -425,7 +425,7 @@ LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 	static std::string g;
 	g.clear();
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	const int input_length = static_cast<int>(strlen(input));
 	const int wide_length = MultiByteToWideChar(1251, 0, input, input_length, nullptr, 0);
 	if (wide_length <= 0)
@@ -469,7 +469,7 @@ LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 
 //Discord Rich Presence - Rezy ------------------------------------------------
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 void DiscordLog(discord::LogLevel level, std::string message)
 {
 	Msg("[Discord RPC]: %s", message.c_str());
@@ -734,7 +734,7 @@ void Startup()
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
 	// Destroy LOGO
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	DestroyWindow(logoWindow);
 #endif
 	logoWindow = NULL;
@@ -805,7 +805,7 @@ void Startup()
 	destroyEngine();
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch (msg)
@@ -903,7 +903,7 @@ IntroDSHOW_wnd (g_hInstance,g_hPrevInstance,"GameData\\Stalker_Intro.avi",g_nCmd
 g_bIntroFinished = TRUE ;
 }
 */
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define dwStickyKeysStructSize sizeof( STICKYKEYS )
 #define dwFilterKeysStructSize sizeof( FILTERKEYS )
 #define dwToggleKeysStructSize sizeof( TOGGLEKEYS )
@@ -1077,7 +1077,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	Debug._initialize(false);
 #endif // DEDICATED_SERVER
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (!IsDebuggerPresent())
 	{
 		HMODULE const kernel32 = LoadLibrary("kernel32.dll");
@@ -1109,7 +1109,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #ifndef DEDICATED_SERVER
 
 	// Check for another instance
-#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define STALKER_PRESENCE_MUTEX "Local\\STALKER-COP"
 	char exePath[MAX_PATH] = {};
 	DWORD bytes = GetModuleFileNameA(NULL, exePath, MAX_PATH);
@@ -1147,7 +1147,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif // DEDICATED_SERVER
 
 	// Title window
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	HINSTANCE const applicationModule = GetModuleHandle(NULL);
 	Debug.record_win32_resource_context("CreateDialog", "xrEngine", "DIALOG", IDD_STARTUP);
 	logoWindow = CreateDialog(applicationModule, MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
@@ -1324,7 +1324,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		// check for need to execute something external
 		if (/*xr_strlen(g_sLaunchOnExit_params) && */xr_strlen(g_sLaunchOnExit_app))
 		{
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 			//CreateProcess need to return results to next two structures
 			STARTUPINFO si;
 			PROCESS_INFORMATION pi;
@@ -1340,7 +1340,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 		}
 #ifndef DEDICATED_SERVER
-#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 		// Delete application presence mutex
 		CloseHandle(hCheckPresenceMutex);
 #endif
@@ -1351,7 +1351,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	return 0;
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 int stack_overflow_exception_filter(int exception_code)
 {
 	if (exception_code == EXCEPTION_STACK_OVERFLOW)
@@ -1382,7 +1382,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 {
 	// Initialize LuaJIT low-memory pool FIRST, before any DLLs load and fragment
 	// the lower 2GB address space.
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	XR_EARLY_INIT();
 #endif
   
@@ -1391,7 +1391,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	// (e.g. a 1920x1080 secondary monitor reports 2400x1290 when primary is at 125%).
 	// Uses dynamic loading since _WIN32_WINNT is too old for these APIs.
 	// Try Win10 1703+ API first, fall back to Win 8.1+ API, silently skip on Win 7 or older.
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	{
 		bool dpi_set = false;
 		HMODULE user32 = GetModuleHandleA("user32.dll");
@@ -1417,12 +1417,12 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	}
 #endif
   
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	//DllMainOpenAL32(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrPhysics(NULL, DLL_PROCESS_ATTACH, NULL);
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	DllMainXrCore(NULL, DLL_THREAD_ATTACH, NULL);
 #endif
 #endif
@@ -1441,7 +1441,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	WinMain_impl(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
 #endif
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	DllMainXrPhysics(NULL, DLL_PROCESS_DETACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_DETACH, NULL);
 	//DllMainOpenAL32(NULL, DLL_PROCESS_DETACH, NULL);
@@ -1450,7 +1450,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	return (0);
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 int main(int argc, char** argv)
 {
 	std::string command_line;
@@ -2019,7 +2019,7 @@ LauncherFunc* pLauncher = NULL;
 
 void InitLauncher()
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (hLauncher)
 		return;
 	hLauncher = LoadLibrary("xrLauncher.dll");
@@ -2036,7 +2036,7 @@ void InitLauncher()
 
 void FreeLauncher()
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (hLauncher)
 	{
 		FreeLibrary(hLauncher);

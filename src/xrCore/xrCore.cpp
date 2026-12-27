@@ -3,7 +3,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <mmsystem.h>
 #include <objbase.h>
 #else
@@ -28,6 +28,14 @@ namespace
 {
 xr_string posix_command_line()
 {
+#if defined(_WIN32)
+	xr_string result;
+	for (int index = 0; index < __argc; ++index)
+	{
+		result += __argv[index];
+		result += ' ';
+	}
+#else
 	std::ifstream stream("/proc/self/cmdline", std::ios::binary);
 	xr_string result((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
 	for (char& character : result)
@@ -35,6 +43,7 @@ xr_string posix_command_line()
 		if (character == '\0')
 			character = ' ';
 	}
+#endif
 	return result;
 }
 }
@@ -82,7 +91,7 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 		Params = xr_strdup(GetCommandLine());
 		#endif
 		xr_strlwr(Params);
-		#if defined(_WIN32)
+		#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 		if (!strstr(Params, "-editor"))
 			CoInitializeEx(NULL, COINIT_MULTITHREADED);
 		#endif
@@ -248,7 +257,7 @@ void xrCore::_destroy()
 	}
 }
 
-#if !defined(XRCORE_STATIC) && defined(_WIN32)
+#if !defined(XRCORE_STATIC) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 
 //. why ???
 //BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved)

@@ -429,7 +429,7 @@ void CEnvDescriptorMixer::clear()
 	*/
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 int get_ref_count(IUnknown* ii);
 #endif
 

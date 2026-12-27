@@ -38,6 +38,10 @@
 #include <sys/stat.h>
 
 #ifdef _WIN32
+#ifdef XRAY_PORTABLE_WINDOWS
+#include <dirent.h>
+#define st_rdev st_dev /* Windows has one value for both. */
+#endif
 #include <direct.h>
 #include <windows.h>
 #include <io.h>
@@ -78,7 +82,7 @@
 #define MAX_DIR_LENGTH 1023
 typedef struct dir_data {
 	int  closed;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	long hFile;
 	char pattern[MAX_DIR_LENGTH+1];
 #else
@@ -407,14 +411,14 @@ static int remove_dir (lua_State *L) {
 ** Directory iterator
 */
 static int dir_iter (lua_State *L) {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	struct _finddata_t c_file;
 #else
 	struct dirent *entry;
 #endif
 	dir_data *d = (dir_data *)luaL_checkudata (L, 1, DIR_METATABLE);
 	luaL_argcheck (L, !d->closed, 1, "closed directory");
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (d->hFile == 0L) { /* first entry */
 		if ((d->hFile = _findfirst (d->pattern, &c_file)) == -1L) {
 			lua_pushnil (L);
@@ -454,7 +458,7 @@ static int dir_iter (lua_State *L) {
 */
 static int dir_close (lua_State *L) {
 	dir_data *d = (dir_data *)lua_touserdata (L, 1);
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	if (!d->closed && d->hFile) {
 		_findclose (d->hFile);
 		d->closed = 1;
@@ -478,7 +482,7 @@ static int dir_iter_factory (lua_State *L) {
 	lua_pushcfunction (L, dir_iter);
 	d = (dir_data *) lua_newuserdata (L, sizeof(dir_data));
 	d->closed = 0;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	d->hFile = 0L;
 	luaL_getmetatable (L, DIR_METATABLE);
 	lua_setmetatable (L, -2);

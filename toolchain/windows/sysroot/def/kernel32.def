@@ -7,11 +7,13 @@ AreFileApisANSI
 CloseHandle
 CopyFileW
 CreateDirectoryW
+CreateFileA
 CreateFileMappingW
 CreateFileW
 CreateHardLinkW
 CreateSymbolicLinkW
 CreateThread
+DebugBreak
 DeleteCriticalSection
 DeleteFileW
 DeviceIoControl
@@ -64,9 +66,11 @@ GetTickCount64
 InitOnceExecuteOnce
 InitializeCriticalSection
 IsDebuggerPresent
+K32GetProcessMemoryInfo
 LeaveCriticalSection
 LoadLibraryA
 LoadLibraryExA
+LoadLibraryW
 LocalFree
 MapViewOfFile
 MoveFileExW
@@ -92,6 +96,7 @@ SetFilePointerEx
 SetFileTime
 SetLastError
 SetThreadAffinityMask
+SetThreadPriority
 SetThreadStackGuarantee
 SetUnhandledExceptionFilter
 Sleep
