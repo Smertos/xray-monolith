@@ -407,6 +407,29 @@ bool canonicalizes_r4_static_vertices()
             "the pulled gameplay vertex must retain the LOD blend payload");
 }
 
+bool moves_the_noise_at_its_own_rate()
+{
+    R5ScreenEffects effects;
+    effects.noise_fps = 10.f;
+    int calls = 0;
+    const auto random = [&calls](std::uint32_t count) {
+        ++calls;
+        return static_cast<std::uint32_t>(calls) % count;
+    };
+    R5NoiseShift noise;
+    const std::array<std::uint32_t, 2> tile = r4_noise_tile(effects, 256, 128);
+    const auto first = noise.advance(effects, .02f, tile, random);
+    // Two values for each move, and a move every tenth of a second.
+    const bool held = noise.advance(effects, .05f, tile, random) == first && calls == 2;
+    const bool moved = noise.advance(effects, .05f, tile, random) != first && calls == 4;
+    noise.advance(effects, 1000.f, tile, random);
+    noise.advance(effects, .001f, tile, random);
+    return expect(tile == std::array<std::uint32_t, 2>{256, 128},
+               "noise at scale 1 must cover one pixel for each texel") &&
+        expect(held && moved, "the noise must move at its frame rate") &&
+        expect(calls == 6, "a long pause must move the noise once");
+}
+
 bool canonicalizes_r4_model_tangents()
 {
     VertexDeferredModel source = {};
@@ -858,6 +881,7 @@ int main()
             rejects_singular_view_projections() &&
             canonicalizes_r4_static_vertices() &&
             canonicalizes_r4_model_tangents() &&
+            moves_the_noise_at_its_own_rate() &&
             finds_the_lightmap_in_r4_texture_lists() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&

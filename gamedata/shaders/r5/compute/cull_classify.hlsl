@@ -172,7 +172,7 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
     uint flags = draw.flags;
-    uint shadowCount = frameData[0].rendererSettings1.x;
+    uint shadowCount = frameData[0].rendererSettings1.w;
     [loop]
     for (uint shadow = 0u; shadow < shadowCount; ++shadow)
     {

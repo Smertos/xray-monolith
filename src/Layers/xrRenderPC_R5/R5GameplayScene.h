@@ -3,6 +3,7 @@
 #include "R5DrawPacket.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -106,6 +107,11 @@ struct R5GameplayEnvironmentImages
     TextureHandle water_foam = {};
     // By R5Reflection, without its first element.
     std::array<TextureHandle, 3> reflections = {};
+    // Lookup tables of the antialiasing.
+    TextureHandle smaa_area = {};
+    TextureHandle smaa_search = {};
+    TextureHandle noise = {};
+    std::array<TextureHandle, 2> color_maps = {};
 };
 
 struct R5GpuFrameData
@@ -142,11 +148,24 @@ struct R5GpuFrameData
     // See R5ExposureFeedback. These values lead to an exposure of 1.
     std::array<float, 4> display_parameters = {1, 0, 1, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
-    // Number of local shadow maps.
+    // r2_smaa, bloom, distortion, and the number of local shadow maps.
     std::array<std::uint32_t, 4> renderer_settings1 = {};
     std::array<float, 4> forward_ambient_and_water = {};
     std::array<float, 4> forward_hemi = {};
     std::array<float, 4> forward_sun = {};
+    // Neutral values; see store_r4_screen_effects.
+    std::array<float, 4> effect_color = {1, 1, 1, 1};
+    std::array<float, 4> effect_gray = {0, 0, 0, 1};
+    std::array<float, 4> effect_add = {};
+    std::array<float, 4> effect_shift = {};
+    std::array<float, 4> effect_noise = {};
+    // Neutral values; see store_r4_corrections.
+    std::array<float, 4> image_corrections = {1, 1, 1, 0};
+    std::array<float, 4> color_grading = {};
+    std::array<float, 4> vignette = {};
+    std::array<std::array<float, 4>, 2> film_curve = {};
+    std::array<float, 4> film_gamma_and_bloom = {1, 0, 0, 0};
+    std::array<std::array<float, 4>, 4> bloom_weights = {};
 };
 
 struct R5GpuSunShadowData
@@ -391,6 +410,85 @@ constexpr float r4_material_coordinate(float thm_material) noexcept
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept;
 
+// The console settings behind R4's combine_2 and its bloom.
+struct R5PictureSettings
+{
+    float exposure = 1.f;
+    float gamma = 1.f;
+    float saturation = 1.f;
+    std::array<float, 3> color_grading = {};
+    // Corners, center, size of the corners.
+    std::array<float, 3> vignette = {};
+    // r2_tnmp_onoff, a to f, w, exposure, and gamma.
+    bool film_curve = false;
+    std::array<float, 6> film = {.205f, .35f, .55f, .2f, .02f, .15f};
+    float film_white = 7.5f;
+    float film_exposure = 7.f;
+    float film_gamma = .25f;
+    // r2_ls_bloom_fast reads an unbound texture in R4, so its bloom is black.
+    bool fast_bloom = false;
+    float bloom_threshold = 1.f;
+    float bloom_kernel = 3.f;
+    float bloom_scale = .7f;
+};
+
+// Also switches the bloom off when even a white picture would round it to
+// nothing, as the settings of stock Anomaly do.
+void store_r4_corrections(const R5PictureSettings& settings, float aspect,
+    R5GpuFrameData& frame) noexcept;
+
+// What the game asks of the whole picture: damage, radiation, drunkenness, psi
+// storms, and so on. Colors have 8 bits.
+struct R5ScreenEffects
+{
+    float blur = 0.f;
+    float gray = 0.f;
+    std::array<float, 2> duality = {};
+    float noise = 0.f;
+    float noise_scale = 1.f;
+    float noise_fps = 25.f;
+    std::array<float, 3> color_base = {127.f / 255.f, 127.f / 255.f, 127.f / 255.f};
+    std::array<float, 3> color_gray = {85.f / 255.f, 85.f / 255.f, 85.f / 255.f};
+    std::array<float, 3> color_add = {};
+    float color_map_influence = 0.f;
+    float color_map_interpolate = 0.f;
+};
+
+// Moves the noise at its own rate, R4 u_calc_tc_noise.
+class R5NoiseShift
+{
+public:
+    // random(n) returns a number from 0 to n - 1.
+    template <typename Random>
+    std::array<std::uint32_t, 2> advance(const R5ScreenEffects& effects, float time_delta,
+        const std::array<std::uint32_t, 2>& tile, Random random)
+    {
+        remaining_ -= time_delta;
+        if (remaining_ < 0.f)
+        {
+            shift_ = {random(tile[0]), random(tile[1])};
+            const float period = 1.f / effects.noise_fps;
+            // A loop as in R4 would not end after a long pause.
+            remaining_ += (std::floor(-remaining_ / period) + 1.f) * period;
+        }
+        return shift_;
+    }
+
+private:
+    float remaining_ = .01f;
+    std::array<std::uint32_t, 2> shift_ = {};
+};
+
+// Pixels that one copy of the noise texture covers.
+std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,
+    std::uint32_t texture_width, std::uint32_t texture_height) noexcept;
+
+// R4 phase_pp. Even without any effect R4 multiplies the picture by 254/255.
+void store_r4_screen_effects(const R5ScreenEffects& effects,
+    const std::array<std::uint32_t, 2>& resolution,
+    const std::array<std::uint32_t, 2>& noise_tile,
+    const std::array<std::uint32_t, 2>& noise_shift, R5GpuFrameData& frame) noexcept;
+
 // The r2_tonemap settings of R4's console.
 struct R5ExposureSettings
 {
@@ -468,7 +566,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 976);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1216);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
