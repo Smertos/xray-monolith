@@ -1,11 +1,18 @@
 # These tests run game and engine code that needs the engine globals. So they
 # link the objects of the engine executable and replace its main().
+# Replaces functions of the OpenAL library, which only ELF executables can do.
+set(_linux_tests)
+if(XRAY_BUILD_NATIVE_LINUX)
+    set(_linux_tests xray.sound_device ../sound_device/SoundDeviceTests.cpp)
+endif()
+
 xray_add_test_group(xray_engine_tests
     OBJECT_LIBRARY xray_engine_test_objects
     DRIVER_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/EngineTestMain.h"
     TESTS
         xray.lua_server_objects ../lua_server_objects/LuaServerObjectTests.cpp
         xray.dialog_cursor ../dialog_cursor/DialogCursorTests.cpp
+        ${_linux_tests}
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
 )
@@ -32,3 +39,8 @@ xray_stage_dxc_runtime(xray_engine_tests)
 set_tests_properties(xray.lua_server_objects xray.space_restrictions PROPERTIES
     ENVIRONMENT "GLIBC_TUNABLES=glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"
 )
+
+if(XRAY_BUILD_NATIVE_LINUX)
+    add_test(NAME xray.sound_no_driver COMMAND xray_engine_tests SoundDeviceTests no-driver
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+endif()

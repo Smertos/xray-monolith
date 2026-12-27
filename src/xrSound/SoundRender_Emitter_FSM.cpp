@@ -40,7 +40,8 @@ void CSoundRender_Emitter::update(float dt)
 
 	if (bRewind)
 	{
-		if (target) SoundRender->i_rewind(this);
+		// A target that has not started yet begins at the cursor anyway.
+		if (target && target->get_Rendering()) SoundRender->i_rewind(this);
 		bRewind = FALSE;
 	}
 
