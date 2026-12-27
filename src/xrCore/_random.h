@@ -34,7 +34,12 @@ public:
 	IC void seed(s32 val) { holdrand = val; }
 	IC s32 maxI() { return 32767; }
 
-	ICN s32 randI() { return (((holdrand = holdrand * 214013L + 2531011L) >> 16) & 0x7fff); }
+	// Unsigned, because the product is meant to wrap around.
+	ICN s32 randI()
+	{
+		holdrand = s32(u32(holdrand) * 214013U + 2531011U);
+		return (holdrand >> 16) & 0x7fff;
+	}
 	IC s32 randI(s32 max)
 	{
         if (max <= 0)
