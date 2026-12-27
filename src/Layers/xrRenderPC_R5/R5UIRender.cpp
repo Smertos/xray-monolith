@@ -65,7 +65,6 @@ void R5UIRender::SetShader(IUIShader& shader)
     m_texture_width = 0;
     m_texture_height = 0;
     m_shader_bound = false;
-    m_tracer_texture = nullptr;
     if (!initialized)
         return;
 
@@ -73,8 +72,9 @@ void R5UIRender::SetShader(IUIShader& shader)
     m_texture_width = r5_shader->width();
     m_texture_height = r5_shader->height();
     m_shader_bound = true;
-    if (!xr_strcmp(r5_shader->shader_name(), "effects\\bullet_tracer"))
-        m_tracer_texture = r5_shader->texture_name();
+    m_texture_name = r5_shader->texture_name();
+    m_is_tracer = !xr_strcmp(r5_shader->shader_name(), "effects\\bullet_tracer");
+    m_ignores_color = !xr_strcmp(r5_shader->shader_name(), "hud\\p3d");
 }
 
 void R5UIRender::SetAlphaRef(int aref)
@@ -201,15 +201,22 @@ void R5UIRender::FlushPrimitive()
         return;
     }
 
-    if (m_point_type == pttLIT && m_primitive_type == ptTriList && m_tracer_texture.size())
+    std::vector<R5SpriteMesh>* displays = r5_display_target();
+    if (m_point_type == pttLIT && m_primitive_type == ptTriList && (displays || m_is_tracer))
     {
         for (auto& vertex : m_world_vertices)
         {
             Fvector position = {vertex.position[0], vertex.position[1], vertex.position[2]};
             m_world.transform_tiny(position);
             vertex.position = {position.x, position.y, position.z};
+            if (m_ignores_color)
+                vertex.normal_hemi = 0xffffffff;
         }
-        r5_add_tracers({std::move(m_world_vertices), std::move(m_indices), m_tracer_texture});
+        R5SpriteMesh mesh = {std::move(m_world_vertices), std::move(m_indices), m_texture_name};
+        if (displays)
+            displays->push_back(std::move(mesh));
+        else
+            r5_add_tracers(std::move(mesh));
         reset_primitive();
         return;
     }

@@ -2693,6 +2693,9 @@ struct R5RenderInterface::Impl
     // The draws refer to these until the scene is built.
     std::vector<R5SpriteMesh> sky_meshes;
     std::map<shared_str, std::shared_ptr<const SampledOpaqueMaterialRecord>> effect_materials;
+    // Displays of the devices in the hands, and of objects fixed to the camera.
+    std::vector<R5SpriteMesh> hud_displays;
+    std::vector<R5SpriteMesh> camera_displays;
     std::vector<xray::render::r5::R5GameplayDrawInput> flare_inputs_scratch;
     std::mutex wallmark_mutex;
     xray::render::r5::R5WallmarkProjector wallmark_projector;
@@ -4096,6 +4099,13 @@ void R5RenderInterface::level_Load(IReader* level)
         }
         load_hemi_lights();
         load_effect_images();
+        // The game creates these displays when it first shows the device.
+        for (const char* texture : {"ui\\ui_actor_sleep_screen", "ui\\ui_ingame2_common",
+                 "ui\\items\\ui_detector_rf", "ui\\items\\ui_detector_rfproxy",
+                 "ui\\items\\ui_dosimeter"})
+        {
+            r5_request_effect_texture(texture);
+        }
         load_requested_effect_textures();
         if (!load_rain_splash_resource())
         {
@@ -6669,6 +6679,19 @@ void R5RenderInterface::Calculate()
             m_impl->hud_collection_active = true;
             g_hud->Render_Last();
             set_Object(nullptr);
+            m_impl->hud_displays.clear();
+            m_impl->camera_displays.clear();
+            if (g_hud->RenderActiveItemUIQuery())
+            {
+                r5_collect_displays(&m_impl->hud_displays);
+                g_hud->RenderActiveItemUI();
+            }
+            if (g_hud->RenderCamAttachedUIQuery())
+            {
+                r5_collect_displays(&m_impl->camera_displays);
+                g_hud->RenderCamAttachedUI();
+            }
+            r5_collect_displays(nullptr);
             m_impl->hud_collection_active = false;
             if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
                 !m_impl->device.recording_active())
@@ -7025,9 +7048,11 @@ void R5RenderInterface::append_sky_effects()
     // The draws point into the meshes, so these must not move.
     std::vector<R5SpriteMesh> tracers = r5_take_tracers();
     m_impl->sky_meshes.reserve(
-        1 + effects.lightning_glows.size() + effects.flares.size() + tracers.size());
-    const auto draw = [&](R5SpriteMesh mesh, R5OrderedStream stream,
-                          R5TransparentKind kind) -> std::optional<R5GameplayDrawInput> {
+        1 + effects.lightning_glows.size() + effects.flares.size() + tracers.size() +
+        m_impl->hud_displays.size() + m_impl->camera_displays.size());
+    const auto draw = [&](R5SpriteMesh mesh, R5OrderedStream stream, R5TransparentKind kind,
+                          R5DrawBlend blend = R5DrawBlend::AlphaAdd)
+        -> std::optional<R5GameplayDrawInput> {
         if (mesh.indices.empty() || !mesh.texture.size())
             return std::nullopt;
         const auto material = effect_material(mesh.texture);
@@ -7041,7 +7066,7 @@ void R5RenderInterface::append_sky_effects()
         input.bounding_sphere[3] = -1.f;
         input.index_count = static_cast<std::uint32_t>(stored.indices.size());
         input.family = R5GameplayShaderFamily::Particle;
-        input.flags = r5_ordered_draw_flags(stream, R5DrawBlend::AlphaAdd) |
+        input.flags = r5_ordered_draw_flags(stream, blend) |
             (static_cast<std::uint32_t>(kind) << R5GameplayDrawKindShift);
         input.dynamic_canonical_vertices = stored.vertices;
         input.dynamic_indices = stored.indices;
@@ -7059,6 +7084,22 @@ void R5RenderInterface::append_sky_effects()
     for (const R5SkySprite& sprite : effects.lightning_glows)
         behind(draw(r5_sky_sprite_mesh(sprite), R5OrderedStream::Transparent,
             R5TransparentKind::PlainSky));
+    // R4 draws the displays of devices before the forward surfaces of the HUD.
+    const auto draw_displays = [&](std::vector<R5SpriteMesh>& displays, RenderDomain domain) {
+        for (R5SpriteMesh& mesh : displays)
+        {
+            if (auto input = draw(std::move(mesh), R5OrderedStream::Transparent,
+                    R5TransparentKind::Plain, R5DrawBlend::Alpha))
+            {
+                input->flags |= static_cast<std::uint32_t>(domain);
+                m_impl->transparent_draws_scratch.push_back({{.hud = true,
+                    .distance_squared = std::numeric_limits<float>::max()}, *input});
+            }
+        }
+        displays.clear();
+    };
+    draw_displays(m_impl->hud_displays, RenderDomain::Hud);
+    draw_displays(m_impl->camera_displays, RenderDomain::CameraAttachedHud);
     // R4 draws tracers over the finished image, but still behind what hides them.
     for (R5SpriteMesh& mesh : tracers)
     {

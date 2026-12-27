@@ -49,8 +49,11 @@ private:
     std::vector<u32> m_indices;
     // The points of pttLIT as the caller gave them.
     std::vector<xray::render::r5::R5CanonicalVertex> m_world_vertices;
-    // Texture of effects\\bullet_tracer, which R4 draws into the scene.
-    shared_str m_tracer_texture;
+    shared_str m_texture_name;
+    // effects\\bullet_tracer, which R4 draws into the scene.
+    bool m_is_tracer = false;
+    // hud\\p3d.
+    bool m_ignores_color = false;
     ePrimitiveType m_primitive_type = ptNone;
     ePointType m_point_type = pttNone;
     u32 m_max_vertices = 0;
