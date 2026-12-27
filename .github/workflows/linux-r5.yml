@@ -77,14 +77,16 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    container:
+    defaults:
+      run:
+        shell: sudo --preserve-env tools/ci/run-in-toolchain {0}
+    env:
       # GCC 16. The packages below come from the archive of the same day, so
       # the toolchain changes only when both dates change.
-      image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
-    env:
+      ARCH_IMAGE: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
       ARCH_SNAPSHOT: 2026/12/20
       PACKAGES: ccache clang cmake git libpng mimalloc mold ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
-      CCACHE_DIR: /ccache
+      CCACHE_DIR: /home/runner/ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
       CCACHE_DEPEND: 1
@@ -99,44 +101,35 @@ jobs:
       OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
 
     steps:
-      - name: Restore packages
-        id: packages
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The finished Arch Linux system is one file that only has to be mounted.
+      # Pulling the container and installing the packages took 20 seconds in every
+      # run. Increase the number in the key when tools/ci/build-toolchain changes.
+      - name: Restore toolchain
+        id: toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            /var/cache/pacman/pkg
-            /var/lib/pacman/sync
-          key: pacman-${{ env.ARCH_SNAPSHOT }}-${{ env.PACKAGES }}
+          path: /home/runner/toolchain
+          key: toolchain-1-${{ env.ARCH_SNAPSHOT }}-${{ env.PACKAGES }}
 
-      # The archive is often slow. A retry continues from the finished packages.
-      - name: Download packages
-        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Build toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        shell: bash
         run: |
-          echo "Server=https://archive.archlinux.org/repos/$ARCH_SNAPSHOT/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
-          for attempt in 1 2 3 4 5; do
-            if timeout 300 pacman -Syuuw --noconfirm --needed --disable-download-timeout $PACKAGES; then
-              exit 0
-            fi
-            echo "::warning::Package download attempt $attempt failed"
-            rm -f /var/lib/pacman/db.lck
-            sleep $((attempt * 10))
-          done
-          exit 1
+          mkdir -p /home/runner/toolchain
+          tools/ci/build-toolchain /home/runner/toolchain/arch.squashfs
 
-      # Needs no network. pacman checks the signature of each cached package.
-      - name: Install packages
-        run: pacman -Suu --noconfirm --needed $PACKAGES
+      - name: Mount toolchain
+        shell: bash
+        run: sudo tools/ci/mount-toolchain /home/runner/toolchain/arch.squashfs
 
-      - name: Save packages
-        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Save toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            /var/cache/pacman/pkg
-            /var/lib/pacman/sync
-          key: ${{ steps.packages.outputs.cache-primary-key }}
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          path: /home/runner/toolchain
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
 
       # Only runs of feat/overhaul save the cache. A pull request with a cache of
       # its own would prefer it, even if that of the base is newer. The nightly run
@@ -145,7 +138,7 @@ jobs:
         id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /ccache
+          path: ${{ env.CCACHE_DIR }}
           key: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
 
@@ -171,10 +164,8 @@ jobs:
 
       - name: Build
         id: build
-        env:
-          # The compilers spend less time in this allocator than in the default one.
-          LD_PRELOAD: /usr/lib/libmimalloc.so
-        run: cmake --build _build/cmake/$PRESET -j4
+        # The compilers spend less time in this allocator than in the default one.
+        run: LD_PRELOAD=/usr/lib/libmimalloc.so cmake --build _build/cmake/$PRESET -j4
 
       - name: Show ccache statistics
         if: always() && steps.configure.outcome == 'success'
@@ -191,14 +182,13 @@ jobs:
         if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /ccache
+          path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Test
         run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device'
 
       - name: Test on software Vulkan
-        shell: bash
         run: |
           ctest --test-dir _build/cmake/$PRESET -j3 --timeout 600 -V -R '^xray\.r5_vulkan_device' 2>&1 | tee device-test.log
           # Without a driver the test skips itself, and ctest still succeeds.
@@ -218,7 +208,6 @@ jobs:
       - name: Package the build
         id: package
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
         env:
           # A pull request is built merged into its base, but is known by its head.
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -233,7 +222,7 @@ jobs:
           if [ -n "$FAILED" ]; then
             commit+=" - TESTS FAILED"
           fi
-          tools/package_linux_build.sh _build/cmake/$PRESET /tmp/package "$commit"
+          tools/package_linux_build.sh _build/cmake/$PRESET /home/runner/package "$commit"
           echo "name=AnomalyR5-linux-${SOURCE//\//-}-${HEAD_SHA:0:8}$UNOPTIMIZED$FAILED" | tee -a "$GITHUB_OUTPUT"
 
       - name: Upload the build
@@ -241,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package.outputs.name }}
-          path: /tmp/package/game
+          path: /home/runner/package/game
           compression-level: 0
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
 
@@ -250,7 +239,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package.outputs.name }}-symbols
-          path: /tmp/package/symbols
+          path: /home/runner/package/symbols
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
 
   # Nobody watches a nightly run, and it is the only one that builds with GCC
