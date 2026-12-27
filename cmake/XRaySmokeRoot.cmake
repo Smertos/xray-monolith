@@ -15,7 +15,7 @@ function(xray_configure_smoke_root_options)
     option(XRAY_STAGE_RUNTIME_DLLS "Stage runtime DLLs beside produced Windows executables." ON)
     set(XRAY_MINGW_RUNTIME_DIR "${_xray_mingw_runtime_default}" CACHE PATH "Directory containing MinGW runtime DLLs for executable and smoke staging.")
     set(XRAY_MINGW_RUNTIME_DLLS "libgcc_s_seh-1.dll;libstdc++-6.dll;libwinpthread-1.dll" CACHE STRING "Semicolon-separated MinGW runtime DLLs staged beside MinGW executables.")
-    set(XRAY_SDK_RUNTIME_DLLS "tbb.dll;soft_oal.dll;discord_game_sdk.dll" CACHE STRING "Semicolon-separated non-DirectX SDK runtime DLLs staged beside Windows executables.")
+    set(XRAY_SDK_RUNTIME_DLLS "soft_oal.dll;discord_game_sdk.dll" CACHE STRING "Semicolon-separated non-DirectX SDK runtime DLLs staged beside Windows executables.")
     set(XRAY_SMOKE_EXTRA_DLL_DIRS "" CACHE STRING "Semicolon-separated directories searched for optional smoke runtime DLLs.")
 endfunction()
 

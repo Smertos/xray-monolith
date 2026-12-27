@@ -1,5 +1,6 @@
 #include "R5VulkanCore.h"
 #include "R5DdsImage.h"
+#include "R5PipelineCacheFile.h"
 #include "R5RenderGraphVulkanLayout.h"
 
 #include <array>
@@ -9,6 +10,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -101,6 +103,54 @@ void RenderGraphLayoutPublicationRequiresADeviceFrameBoundary()
     Require(core.active_render_graph_layout() == nullptr &&
             core.pending_render_graph_layout() == nullptr,
         "uninitialized core exposed a render-graph generation");
+}
+
+void PipelineCacheFileIsAcceptedOnlyByItsDriver()
+{
+    VkPhysicalDeviceProperties device = {};
+    device.vendorID = 0x8086;
+    device.deviceID = 0x46a6;
+    device.driverVersion = 7;
+    device.pipelineCacheUUID[3] = 9;
+    VkPipelineCacheHeaderVersionOne header = {
+        .headerSize = sizeof(VkPipelineCacheHeaderVersionOne),
+        .headerVersion = VK_PIPELINE_CACHE_HEADER_VERSION_ONE,
+        .vendorID = device.vendorID, .deviceID = device.deviceID};
+    header.pipelineCacheUUID[3] = 9;
+    const auto encode = [&] {
+        std::vector<std::byte> data(sizeof(header) + 5, std::byte{42});
+        std::memcpy(data.data(), &header, sizeof(header));
+        return encode_pipeline_cache_file(device, data);
+    };
+    const std::vector<std::byte> file = encode();
+    const auto decoded = decode_pipeline_cache_file(device, file);
+    Require(decoded.size() == sizeof(header) + 5 && decoded.back() == std::byte{42} &&
+            std::memcmp(decoded.data(), &header, sizeof(header)) == 0,
+        "an intact pipeline cache was rejected or changed");
+
+    for (std::size_t size = 0; size != file.size(); ++size)
+        Require(decode_pipeline_cache_file(device, std::span(file).first(size)).empty(),
+            "a truncated pipeline cache was accepted");
+    for (std::size_t index = 0; index != file.size(); ++index)
+    {
+        std::vector<std::byte> damaged = file;
+        damaged[index] ^= std::byte{1};
+        Require(decode_pipeline_cache_file(device, damaged).empty(),
+            "a damaged pipeline cache was accepted");
+    }
+    const auto rejected_by = [&](auto change) {
+        VkPhysicalDeviceProperties other = device;
+        change(other);
+        return decode_pipeline_cache_file(other, file).empty();
+    };
+    Require(rejected_by([](auto& other) { ++other.driverVersion; }) &&
+            rejected_by([](auto& other) { ++other.vendorID; }) &&
+            rejected_by([](auto& other) { ++other.deviceID; }) &&
+            rejected_by([](auto& other) { ++other.pipelineCacheUUID[15]; }),
+        "a pipeline cache of another driver was accepted");
+    header.headerSize = 16;
+    Require(decode_pipeline_cache_file(device, encode()).empty(),
+        "a pipeline cache with a short Vulkan header was accepted");
 }
 
 void DeferredStaticContractMatchesReflectedR4Abi()
@@ -775,7 +825,7 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }
 
-// The lookup tables of SMAA use these two formats.
+// The lookup tables of SMAA and the color maps of the screen effects use these.
 void OldDdsPixelsBecome32Bit()
 {
     const auto file = [](std::uint32_t flags, std::array<std::uint32_t, 4> bits_and_masks,
@@ -808,6 +858,10 @@ void OldDdsPixelsBecome32Bit()
         "24-bit RGB was not expanded");
     Require(expands_to(file(0x20000u, {8, 0xff, 0, 0}, {7, 8}), {7, 7, 7, 255, 8, 8, 8, 255}),
         "8-bit gray was not expanded");
+    // Pure red, then half green with full blue.
+    Require(expands_to(file(0x40u, {16, 0xf800, 0x07e0, 0x001f}, {0x00, 0xf8, 0x1f, 0x04}),
+                {0, 0, 255, 255, 255, 130, 0, 255}),
+        "16-bit RGB was not expanded");
     std::vector<std::byte> other =
         file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8});
     const std::vector<std::byte> before = other;
@@ -819,6 +873,7 @@ void OldDdsPixelsBecome32Bit()
 int main()
 {
     RenderGraphLayoutPublicationRequiresADeviceFrameBoundary();
+    PipelineCacheFileIsAcceptedOnlyByItsDriver();
     DeferredStaticContractMatchesReflectedR4Abi();
     TreeContractMatchesReflectedR4Abi();
     SurfaceMaintenanceDependencyChainSelectionIsDeterministic();

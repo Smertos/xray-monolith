@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -101,13 +102,19 @@ void expand_dds_pixels(std::vector<std::byte>& file)
         return;
     const std::uint32_t flags = read_u32(file.data() + 80);
     const std::uint32_t bits = read_u32(file.data() + 88);
-    const std::uint32_t red_mask = read_u32(file.data() + 92);
-    const bool rgb = flags == DdpfRgb && bits == 24 && red_mask == 0x00ff0000 &&
-        read_u32(file.data() + 96) == 0x0000ff00 && read_u32(file.data() + 100) == 0x000000ff;
-    const bool gray = flags == DdpfLuminance && bits == 8 && red_mask == 0x000000ff;
-    const std::size_t pixel_size = rgb ? 3 : 1;
-    if ((!rgb && !gray) || (file.size() - header_size) % pixel_size != 0)
+    const bool gray = (flags & DdpfLuminance) != 0;
+    const std::size_t pixel_size = bits / 8;
+    if ((flags & DdpfFourCc) != 0 || (!gray && (flags & DdpfRgb) == 0) ||
+        (bits != 8 && bits != 16 && bits != 24) ||
+        (file.size() - header_size) % pixel_size != 0)
+    {
         return;
+    }
+    // Blue, green, red, alpha.
+    std::array<std::uint32_t, 4> masks;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        masks[channel] = read_u32(file.data() + (gray ? 92 : 100 - channel * 4));
+    masks[3] = (flags & DdpfAlphaPixels) != 0 ? read_u32(file.data() + 104) : 0;
 
     std::vector<std::byte> expanded(file.begin(), file.begin() + header_size);
     constexpr std::array<std::uint32_t, 7> format = {DdpfRgb | DdpfAlphaPixels, 0, 32,
@@ -116,9 +123,22 @@ void expand_dds_pixels(std::vector<std::byte>& file)
     expanded.reserve(header_size + (file.size() - header_size) / pixel_size * 4);
     for (std::size_t offset = header_size; offset != file.size(); offset += pixel_size)
     {
-        for (std::size_t channel = 0; channel != 3; ++channel)
-            expanded.push_back(file[offset + (rgb ? channel : 0)]);
-        expanded.push_back(std::byte{0xff});
+        std::uint32_t pixel = 0;
+        std::memcpy(&pixel, file.data() + offset, pixel_size);
+        for (std::size_t channel = 0; channel != masks.size(); ++channel)
+        {
+            const std::uint32_t mask = masks[channel];
+            const int shift = std::countr_zero(mask);
+            if (mask == 0)
+            {
+                // A format without alpha is opaque.
+                expanded.push_back(static_cast<std::byte>(channel == 3 ? 255 : 0));
+                continue;
+            }
+            const std::uint32_t largest = mask >> shift;
+            const std::uint32_t value = (pixel & mask) >> shift;
+            expanded.push_back(static_cast<std::byte>((value * 255 + largest / 2) / largest));
+        }
     }
     file = std::move(expanded);
 }

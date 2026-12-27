@@ -13,7 +13,10 @@ struct R5SunCascadeSettings
     std::array<float, R5SunCascadeCount> split_distances{};
     std::array<std::uint32_t, R5SunCascadeCount> resolutions{};
     float transition_fraction = 0.1f;
-    float depth_extent = 256.f;
+    // Range of the maps on both sides of the middle of a cascade. R4 looks for
+    // casters from 1,200 m toward the sun, so that hills shade the low sun.
+    float distance_toward_sun = 1200.f;
+    float distance_from_sun = 256.f;
 };
 
 struct R5SunCascadeInput
@@ -53,4 +56,17 @@ R5SunCascadeSettings default_r5_sun_cascade_settings();
 
 bool build_r5_sun_cascades(const R5SunCascadeInput& input,
     const R5SunCascadeSettings& settings, R5SunCascadeSet& output);
+
+// The space from which something can shadow what the camera sees. A point p is
+// inside if normal * p + distance <= 0 for the four values of every plane.
+struct R5SunCasterVolume
+{
+    std::array<std::array<float, 4>, 12> planes{};
+    std::size_t plane_count = 0;
+};
+
+// Sweeps the camera frustum, up to the last cascade, toward the sun. It holds the
+// casters of all cascades, as cull_frustum of R4 render_sun_cascade does for one.
+bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
+    const R5SunCascadeSettings& settings, R5SunCasterVolume& output);
 } // namespace xray::render::r5

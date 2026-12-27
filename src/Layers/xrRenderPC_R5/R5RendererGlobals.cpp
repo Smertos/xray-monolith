@@ -109,11 +109,15 @@ float ps_r2_GI_refl = .9f;
 float ps_r2_ls_depth_scale = 1.00001f;
 float ps_r2_ls_depth_bias = -0.001f;
 float ps_r2_ls_squality = 1.0f;
+float ps_r2_slight_fade = 0.5f;
 Fvector3 ps_ssfx_shadows = { 256.f, 1536.f, 0.f };
 float ps_r2_tonemap_middlegray = 1.f;
 float ps_r2_tonemap_adaptation = 1.f;
 float ps_r2_tonemap_low_lum = .4f;
 float ps_r2_tonemap_amount = .7f;
+float ps_r2_ls_bloom_threshold = 1.f;
+float ps_r2_ls_bloom_kernel_g = 3.f;
+float ps_r2_ls_bloom_kernel_scale = .7f;
 float ps_r2_tnmp_a = .205f;
 float ps_r2_tnmp_b = .35f;
 float ps_r2_tnmp_c = .55f;
@@ -149,6 +153,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r__detail_height", &ps_current_detail_height, 0.5f, 2.f);
     CMD4(CCC_Integer, "ssfx_terrain_grass_align", &ps_ssfx_terrain_grass_align, 0, 1);
     CMD4(CCC_Float, "ssfx_terrain_grass_slope", &ps_ssfx_terrain_grass_slope, 0.f, 1.f);
+    CMD3(CCC_Mask, "r__actor_shadow", &ps_actor_shadow_flags, RFLAG_ACTOR_SHADOW);
     CMD3(CCC_Mask, "r__enable_grass_shadow", &psDeviceFlags2, rsGrassShadow);
     CMD4(CCC_Vector4, "ssfx_grass_shadows", &ps_ssfx_grass_shadows,
         Fvector4().set(0.f, 0.f, 0.f, 0.f), Fvector4().set(3.f, 1.f, 100.f, 100.f));
@@ -173,6 +178,8 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
+    CMD4(CCC_Float, "r2_slight_fade", &ps_r2_slight_fade, .2f, 1.f);
+    CMD3(CCC_Mask, "r2_allow_r1_lights", &ps_r2_ls_flags, R2FLAG_R1LIGHTS);
     CMD3(CCC_Mask, "r2_soft_particles", &ps_r2_ls_flags, R2FLAG_SOFT_PARTICLES);
     CMD3(CCC_Mask, "r2_soft_water", &ps_r2_ls_flags, R2FLAG_SOFT_WATER);
     CMD3(CCC_Mask, "r2_tonemap", &ps_r2_ls_flags, R2FLAG_TONEMAP);
@@ -191,6 +198,10 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_sun_lumscale_amb", &ps_r2_sun_lumscale_amb, 0.f, 3.f);
     CMD4(CCC_Vector3, "r2_sun_lumscale_color", &ps_r2_sun_lumscale_color,
         Fvector3().set(0, 0, 0), Fvector3().set(1, 1, 1));
+    CMD4(CCC_Float, "r2_ls_bloom_kernel_scale", &ps_r2_ls_bloom_kernel_scale, .05f, 2.f);
+    CMD4(CCC_Float, "r2_ls_bloom_kernel_g", &ps_r2_ls_bloom_kernel_g, 1.f, 7.f);
+    CMD4(CCC_Float, "r2_ls_bloom_threshold", &ps_r2_ls_bloom_threshold, 0.f, 1.f);
+    CMD3(CCC_Mask, "r2_ls_bloom_fast", &ps_r2_ls_flags, R2FLAG_FASTBLOOM);
     CMD4(CCC_Float, "r2_tnmp_a", &ps_r2_tnmp_a, 0.f, 20.f);
     CMD4(CCC_Float, "r2_tnmp_b", &ps_r2_tnmp_b, 0.f, 20.f);
     CMD4(CCC_Float, "r2_tnmp_c", &ps_r2_tnmp_c, 0.f, 20.f);

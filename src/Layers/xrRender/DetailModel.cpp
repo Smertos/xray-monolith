@@ -127,12 +127,12 @@ void CDetail::Load(IReader* S)
 		bv_bb.modify(vertices[i].P);
 	bv_bb.getsphere(bv_sphere.P, bv_sphere.R);
 
-#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
+#ifndef XRAY_R5_V1
 	Optimize();
 #endif
 }
 
-#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
+#ifndef XRAY_R5_V1
 #include "xrStripify.h"
 
 void CDetail::Optimize()

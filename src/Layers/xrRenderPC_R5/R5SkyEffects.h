@@ -41,6 +41,11 @@ struct R5SkyEffects
 
 R5SkyEffects& r5_sky_effects();
 
+// Announces the texture of an effect that can appear at any moment. The renderer
+// loads it with the level, so that the effect does not wait for its texture.
+void r5_request_effect_texture(LPCSTR name);
+std::vector<shared_str> r5_take_requested_effect_textures();
+
 // Tracers reach R5 through IUIRender, before the scene that they belong to.
 void r5_add_tracers(R5SpriteMesh mesh);
 std::vector<R5SpriteMesh> r5_take_tracers();

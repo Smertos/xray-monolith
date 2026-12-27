@@ -1,0 +1,208 @@
+// Runs the engine file locator on a temporary game directory. The engine
+// separates path components with '\'; on Linux every file it writes must still
+// land in real directories.
+#include "stdafx.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+#include "../../src/xrGame/Actor_Flags.h"
+
+extern LPCSTR log_name();
+
+// xrCore refers to these symbols of the engine executable and of the game.
+enum Console_mark : int;
+Flags32 psActorFlags = {};
+XRCORE_API u32 build_id = 0;
+XRCORE_API LPCSTR build_date = "";
+bool is_console_mark(Console_mark) { return false; }
+xr_string get_modded_exes_version_string() { return "0"; }
+LPCSTR get_modded_exes_name() { return "xrCore tests"; }
+
+namespace
+{
+namespace fs = std::filesystem;
+
+void Require(bool condition, const std::string& message)
+{
+    if (condition)
+        return;
+    std::cerr << "FAIL: " << message << std::endl;
+    std::_Exit(EXIT_FAILURE);
+}
+
+void WriteNative(const fs::path& path, std::string_view text)
+{
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+std::string ReadNative(const fs::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input), {}};
+}
+
+void WriteEngine(LPCSTR alias, LPCSTR name, std::string_view text)
+{
+    IWriter* writer = FS.w_open(alias, name);
+    Require(writer && writer->valid(), std::string("cannot write ") + name);
+    writer->w(text.data(), static_cast<u32>(text.size()));
+    FS.w_close(writer);
+}
+
+std::string ReadEngine(LPCSTR alias, LPCSTR name)
+{
+    IReader* reader = FS.r_open(alias, name);
+    Require(reader != nullptr, std::string("cannot read ") + name);
+    std::string text(static_cast<const char*>(reader->pointer()), reader->length());
+    FS.r_close(reader);
+    return text;
+}
+
+std::string EnginePath(LPCSTR alias, LPCSTR name)
+{
+    string_path path;
+    FS.update_path(path, alias, name);
+    return path;
+}
+
+void RequireNoBackslashNames(const fs::path& root)
+{
+    for (const auto& entry : fs::recursive_directory_iterator(root))
+        Require(entry.path().filename().string().find('\\') == std::string::npos,
+            "a file name contains a backslash: " + entry.path().string());
+}
+
+void VerifyPathCreatesDirectoriesForBothSeparators(const fs::path& root)
+{
+    VerifyPath((root.string() + "\\engine\\Mixed/native\\file.txt").c_str());
+    Require(fs::is_directory(root / "engine/Mixed/native"), "mixed separators were not split");
+    VerifyPath((root.string() + "/converted/by/script.ltx").c_str());
+    Require(fs::is_directory(root / "converted/by"), "a converted path was not split");
+    Require(!fs::exists(root / "converted/by/script.ltx"), "the file component became a directory");
+}
+
+void LogIsCreatedInANewLogDirectory(const fs::path& root)
+{
+    std::string name = log_name();
+    xr_strlwr(name.data());
+    Require(fs::is_regular_file(root / "appdata/logs" / name), "the log file is missing");
+}
+
+void SaveIsWrittenAndRegistered(const fs::path& root)
+{
+    WriteEngine("$game_saves$", "Player - quicksave_1.scop", "save");
+    Require(ReadNative(root / "appdata/savedgames/player - quicksave_1.scop") == "save",
+        "the save has the wrong content on disk");
+    const auto* entry = FS.exist("$game_saves$", "player - quicksave_1.scop");
+    Require(entry && entry->size_real == 4, "the save was registered with the wrong size");
+    Require(ReadEngine("$game_saves$", "Player - quicksave_1.scop") == "save",
+        "the save cannot be read back");
+}
+
+// Replaces a file through a temporary one.
+void RenamedFileReplacesTheOldOne(const fs::path& root)
+{
+    constexpr LPCSTR final_name = "shaders_cache\\r5\\combine_2_NAA.ps.spv-cache";
+    constexpr LPCSTR temporary_name = "shaders_cache\\r5\\combine_2_NAA.ps.spv-cache.tmp";
+    for (const std::string_view content : {"first", "second one"})
+    {
+        WriteEngine("$app_data_root$", temporary_name, content);
+        Require(FS.file_rename(EnginePath("$app_data_root$", temporary_name).c_str(),
+                    EnginePath("$app_data_root$", final_name).c_str(), true),
+            "the cache entry was not renamed");
+        Require(ReadEngine("$app_data_root$", final_name) == content,
+            "the renamed cache entry cannot be read in the same session");
+        Require(!FS.exist("$app_data_root$", temporary_name), "the temporary entry is still registered");
+    }
+    const fs::path directory = root / "appdata/shaders_cache/r5";
+    Require(ReadNative(directory / "combine_2_naa.ps.spv-cache") == "second one",
+        "the cache entry has the wrong content on disk");
+    Require(std::distance(fs::directory_iterator(directory), {}) == 1, "the temporary file was left on disk");
+    Require(!FS.file_rename(EnginePath("$app_data_root$", "missing").c_str(),
+                EnginePath("$app_data_root$", "other").c_str(), true),
+        "renaming a missing file reported success");
+}
+
+void FilesKeepTheirCaseOnDisk(const fs::path& root)
+{
+    Require(FS.exist("$game_data$", "scripts\\Mixed_Case.script"), "a mixed-case file was not registered");
+    FS.file_rename(EnginePath("$game_data$", "scripts\\mixed_case.script").c_str(),
+        EnginePath("$game_data$", "scripts\\renamed.script").c_str(), true);
+    Require(ReadNative(root / "gamedata/scripts/renamed.script") == "mixed" &&
+            !fs::exists(root / "gamedata/scripts/Mixed_Case.script"),
+        "a mixed-case file was not renamed");
+    Require(ReadEngine("$game_data$", "scripts\\renamed.script") == "mixed",
+        "a renamed file cannot be read back");
+
+    FS.file_delete("$game_data$", "scripts\\Deleted.script");
+    Require(!fs::exists(root / "gamedata/scripts/Deleted.script"), "a mixed-case file was not deleted");
+
+    FS.dir_delete("$game_data$", "Old_Dir\\", TRUE);
+    Require(!fs::exists(root / "gamedata/Old_Dir"), "a directory was not deleted");
+}
+
+void IgnoredDirectoryIsNotScanned()
+{
+    Require(!FS.exist("$game_data$", "ignored\\hidden.script"), ".xrignore had no effect");
+}
+
+void AttributesAndAgeUseThePhysicalFile(const fs::path& root)
+{
+    // cfg_save refuses to write user.ltx when this fails.
+    WriteEngine("$app_data_root$", "user.ltx", "config");
+    const std::string path = EnginePath("$app_data_root$", "user.ltx");
+    Require(SetFileAttributes(path.c_str(), FILE_ATTRIBUTE_READONLY), "cannot make a file read-only");
+    Require(GetFileAttributes(path.c_str()) == FILE_ATTRIBUTE_READONLY, "the read-only state is not visible");
+    Require(SetFileAttributes(path.c_str(), FILE_ATTRIBUTE_NORMAL), "cannot make a file writable");
+    Require(FS.can_modify_file("$app_data_root$", "user.ltx"), "a writable file is reported as read-only");
+    Require(FS.can_write_to_alias("$app_data_root$"), "a writable directory is reported as read-only");
+
+    FS.set_file_age(path.c_str(), 1000);
+    struct stat info = {};
+    Require(stat((root / "appdata/user.ltx").c_str(), &info) == 0 && info.st_mtime == 1000,
+        "the file age was not changed");
+}
+} // namespace
+
+int main()
+{
+    std::string pattern = (fs::temp_directory_path() / "Xray Core Paths XXXXXX").string();
+    Require(mkdtemp(pattern.data()) != nullptr, "cannot create a temporary directory");
+    const fs::path root = pattern;
+    fs::current_path(root);
+
+    WriteNative(root / "fsgame.ltx",
+        "$game_data$ = true| true| $fs_root$| gamedata\\\n"
+        "$app_data_root$ = true| false| $fs_root$| appdata\\\n"
+        "$logs$ = true| false| $app_data_root$| logs\\\n"
+        "$game_saves$ = true| false| $app_data_root$| savedgames\\\n");
+    WriteNative("gamedata/scripts/Mixed_Case.script", "mixed");
+    WriteNative("gamedata/scripts/Deleted.script", "deleted");
+    WriteNative("gamedata/Old_Dir/Nested/File.txt", "old");
+    WriteNative("gamedata/ignored/.xrignore", "");
+    WriteNative("gamedata/ignored/hidden.script", "hidden");
+
+    Core._initialize("CorePathTests", nullptr, TRUE, "fsgame.ltx");
+
+    VerifyPathCreatesDirectoriesForBothSeparators(root);
+    LogIsCreatedInANewLogDirectory(root);
+    SaveIsWrittenAndRegistered(root);
+    RenamedFileReplacesTheOldOne(root);
+    FilesKeepTheirCaseOnDisk(root);
+    IgnoredDirectoryIsNotScanned();
+    AttributesAndAgeUseThePhysicalFile(root);
+    RequireNoBackslashNames(root);
+
+    fs::current_path("/");
+    fs::remove_all(root);
+    std::cout << "core path tests passed" << std::endl;
+    // Engine teardown is not part of this test.
+    std::_Exit(EXIT_SUCCESS);
+}

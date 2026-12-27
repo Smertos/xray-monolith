@@ -31,11 +31,7 @@ const u32 BIG_FILE_READER_WINDOW_SIZE = 1024 * 1024;
 
 CLocatorAPI* xr_FS = NULL;
 
-#ifdef _EDITOR
-# define FSLTX "fs.ltx"
-#else
 # define FSLTX "fsgame.ltx"
-#endif
 
 std::experimental::filesystem::path fsRoot;
 
@@ -54,6 +50,17 @@ static void canonicalize_locator_key(char* path)
 	else if (path[0] != '/')
 		xr_strlwr(path);
 #endif
+}
+
+// The path a registered loose file has on disk. Locator keys are lower case, so
+// on a case-sensitive file system they are not usable as file names.
+static LPCSTR physical_path(const CLocatorAPI::file& entry)
+{
+#if defined(XR_PLATFORM_POSIX)
+	if (entry.physical_name.size())
+		return entry.physical_name.c_str();
+#endif
+	return entry.name;
 }
 
 struct _open_file
@@ -124,6 +131,11 @@ struct eq_fname_check
 };
 
 XRCORE_API xr_vector<_open_file> g_open_files;
+#ifdef PROFILE_CRITICAL_SECTIONS
+static xrCriticalSection g_open_files_lock(MUTEX_PROFILE_ID(g_open_files_lock));
+#else // PROFILE_CRITICAL_SECTIONS
+static xrCriticalSection g_open_files_lock;
+#endif // PROFILE_CRITICAL_SECTIONS
 
 void _check_open_file(const shared_str& _fname)
 {
@@ -159,8 +171,7 @@ void setup_reader(IReader* _r, _open_file& _of)
 template <typename T>
 void _register_open_file(T* _r, LPCSTR _fname)
 {
-	xrCriticalSection _lock;
-	_lock.Enter();
+	xrCriticalSectionGuard guard(g_open_files_lock);
 
 	shared_str f = _fname;
 	_check_open_file(f);
@@ -168,25 +179,22 @@ void _register_open_file(T* _r, LPCSTR _fname)
 	_open_file& _of = find_free_item(_fname);
 	setup_reader(_r, _of);
 	_of._used += 1;
-
-	_lock.Leave();
 }
 
 template <typename T>
 void _unregister_open_file(T* _r)
 {
-	xrCriticalSection _lock;
-	_lock.Enter();
+	xrCriticalSectionGuard guard(g_open_files_lock);
 
 	xr_vector<_open_file>::iterator it = std::find_if(g_open_files.begin(), g_open_files.end(), eq_pointer<T>(_r));
-	VERIFY(it != g_open_files.end());
-	_open_file& _of = *it;
-	_of._reader = NULL;
-	_lock.Leave();
+	// A file opened before the activity dump was switched on is not in the list.
+	if (it != g_open_files.end())
+		it->_reader = NULL;
 }
 
 XRCORE_API void _dump_open_files(int mode)
 {
+	xrCriticalSectionGuard guard(g_open_files_lock);
 	xr_vector<_open_file>::iterator it = g_open_files.begin();
 	xr_vector<_open_file>::iterator it_e = g_open_files.end();
 
@@ -222,7 +230,7 @@ XRCORE_API void _dump_open_files(int mode)
 
 CLocatorAPI::CLocatorAPI()
 #ifdef PROFILE_CRITICAL_SECTIONS
-    :m_auth_lock(MUTEX_PROFILE_ID(CLocatorAPI::m_auth_lock))
+    :m_index_lock(MUTEX_PROFILE_ID(CLocatorAPI::m_index_lock)), m_auth_lock(MUTEX_PROFILE_ID(CLocatorAPI::m_auth_lock))
 #endif // PROFILE_CRITICAL_SECTIONS
 {
 	m_Flags.zero();
@@ -242,8 +250,9 @@ CLocatorAPI::~CLocatorAPI()
 
 void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real, u32 size_compressed, u32 modif)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	//Msg("Register[%d] [%s]",vfs,name);
-	string256 temp_file_name;
+	string_path temp_file_name;
 	xr_strcpy(temp_file_name, sizeof(temp_file_name), name);
 	canonicalize_locator_key(temp_file_name);
 
@@ -363,6 +372,7 @@ IReader* open_chunk(void* ptr, u32 ID)
 
 void CLocatorAPI::LoadArchive(archive& A, LPCSTR entrypoint)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	// Create base path
 	string_path fs_entry_point;
 	fs_entry_point[0] = 0;
@@ -486,6 +496,7 @@ void CLocatorAPI::archive::close()
 
 void CLocatorAPI::ProcessArchive(LPCSTR _path)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	// find existing archive
 	shared_str path = _path;
 
@@ -524,6 +535,7 @@ void CLocatorAPI::ProcessArchive(LPCSTR _path)
 
 void CLocatorAPI::unload_archive(CLocatorAPI::archive& A)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	files_it I = m_files.begin();
 	for (; I != m_files.end(); ++I)
 	{
@@ -544,6 +556,7 @@ void CLocatorAPI::unload_archive(CLocatorAPI::archive& A)
 
 bool CLocatorAPI::load_all_unloaded_archives()
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	archives_it it = m_archives.begin();
 	archives_it it_e = m_archives.end();
 	bool res = false;
@@ -635,7 +648,7 @@ bool CLocatorAPI::Recurse(const char* path)
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, ".xrignore");
 	struct stat buffer;
-	if (!stat(scanPath, &buffer))
+	if (!stat(native_path(scanPath), &buffer))
 		return true;
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, "*.*");
@@ -934,6 +947,7 @@ void CLocatorAPI::_destroy()
 
 const CLocatorAPI::file* CLocatorAPI::exist(const char* fn)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	files_it it = file_find_it(fn);
 	return (it != m_files.end()) ? &(*it) : 0;
 }
@@ -969,6 +983,7 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* initial, const char* f
 
 xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	R_ASSERT(_path);
 	VERIFY(flags);
 	// проверить нужно ли пересканировать пути
@@ -1031,6 +1046,7 @@ void CLocatorAPI::file_list_close(xr_vector<char*>*& lst)
 
 int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	R_ASSERT(path);
 	VERIFY(flags);
 	// проверить нужно ли пересканировать пути
@@ -1104,6 +1120,7 @@ int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask
 
 void CLocatorAPI::check_cached_files(LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	string_path fname_copy;
 	if (pathes.size() <= 1)
 		return;
@@ -1199,10 +1216,17 @@ void CLocatorAPI::file_from_cache(T*& R, LPSTR fname, const u32& fname_size, con
 	file_from_cache_impl(R, fname, desc);
 }
 
+CLocatorAPI::mapped_archive CLocatorAPI::find_archive(u32 vfs)
+{
+	xrCriticalSectionGuard guard(m_index_lock);
+	const archive& A = m_archives[vfs];
+	return {*A.path, A.hSrcMap, A.size};
+}
+
 void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file& desc)
 {
 	// Archived one
-	archive& A = m_archives[desc.vfs];
+	const mapped_archive A = find_archive(desc.vfs);
 	u32 start = (desc.ptr / dwAllocGranularity) * dwAllocGranularity;
 	u32 end = (desc.ptr + desc.size_compressed) / dwAllocGranularity;
 	if ((desc.ptr + desc.size_compressed) % dwAllocGranularity) end += 1;
@@ -1212,10 +1236,9 @@ void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file& desc)
 	u8* ptr = (u8*)MapViewOfFile(A.hSrcMap, FILE_MAP_READ, 0, start, sz);
 	VERIFY3(ptr, "cannot create file mapping on file", fname);
 
+#ifdef FS_DEBUG
 	string512 temp;
 	xr_sprintf(temp, sizeof(temp), "%s:%s", *A.path, fname);
-
-#ifdef FS_DEBUG
     register_file_mapping(ptr, sz, temp);
 #endif // DEBUG
 
@@ -1239,7 +1262,7 @@ void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file& desc)
 
 void CLocatorAPI::file_from_archive(CStreamReader*& R, LPCSTR fname, const file& desc)
 {
-	archive& A = m_archives[desc.vfs];
+	const mapped_archive A = find_archive(desc.vfs);
 	R_ASSERT2(
 		desc.size_compressed == desc.size_real,
 		make_string(
@@ -1350,8 +1373,9 @@ void CLocatorAPI::copy_file_to_build(T*& r, LPCSTR source_name)
 	}
 }
 
-bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname, const file*& desc)
+bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname, file& desc)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	// проверить нужно ли пересканировать пути
 	check_pathes();
 
@@ -1370,7 +1394,20 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 		return (false);
 
 	++dwOpenCounter;
-	desc = &*I;
+	// Another thread may change or remove the entry while the file is being read.
+	// The names stay out of the copy: the key can be freed, and shared_str does
+	// not count references atomically.
+	desc.name = nullptr;
+	desc.vfs = I->vfs;
+	desc.crc = I->crc;
+	desc.ptr = I->ptr;
+	desc.size_real = I->size_real;
+	desc.size_compressed = I->size_compressed;
+	desc.modif = I->modif;
+#if defined(XR_PLATFORM_POSIX)
+	if (I->vfs == u32(-1) && I->physical_name.size())
+		xr_strcpy(fname, sizeof(fname), I->physical_name.c_str());
+#endif
 	return (true);
 }
 
@@ -1381,23 +1418,16 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 {
 	T* R = 0;
 	string_path fname;
-	const file* desc = 0;
+	file entry;
 	LPCSTR source_name = &fname[0];
 
-	if (!check_for_file(path, _fname, fname, desc))
+	if (!check_for_file(path, _fname, fname, entry))
 	{
 		if (m_Flags.test(flPrintLTX))
 			Log("Warning : Unable to find", _fname);
 		return (0);
 	}
-
-#if defined(XR_PLATFORM_POSIX)
-	if (desc->vfs == u32(-1) && desc->physical_name.size())
-	{
-		xr_strcpy(fname, sizeof(fname), desc->physical_name.c_str());
-		source_name = fname;
-	}
-#endif
+	const file* const desc = &entry;
 
 	// OK, analyse
 	if (0xffffffff == desc->vfs)
@@ -1449,9 +1479,6 @@ IWriter* CLocatorAPI::w_open(LPCSTR path, LPCSTR _fname)
 	if (path && path[0]) update_path(fname, path, fname);
 	canonicalize_locator_key(fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, false);
-#ifdef _EDITOR
-    if (!W->valid()) xr_delete(W);
-#endif
 	return W;
 }
 
@@ -1462,9 +1489,6 @@ IWriter* CLocatorAPI::w_open_ex(LPCSTR path, LPCSTR _fname)
 	if (path && path[0]) update_path(fname, path, fname);
 	canonicalize_locator_key(fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, true);
-#ifdef _EDITOR
-    if (!W->valid()) xr_delete(W);
-#endif
 	return W;
 }
 
@@ -1481,7 +1505,7 @@ void CLocatorAPI::w_close(IWriter*& S)
 		if (bReg)
 		{
 			struct _stat st;
-			_stat(fname, &st);
+			_stat(native_path(fname), &st);
 			Register(fname, 0xffffffff, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
 		}
 	}
@@ -1506,9 +1530,13 @@ CLocatorAPI::files_it CLocatorAPI::file_find_it(LPCSTR fname)
 
 BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	string_path fpath;
 	if (path && path[0]) update_path(fpath, path, nm);
 	else xr_strcpy(fpath, sizeof(fpath), nm);
+#if !defined(_WIN32)
+	canonicalize_locator_key(fpath);
+#endif
 
 	files_set folders;
 	files_it I;
@@ -1529,7 +1557,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 			{
 				// const char* entry_begin = entry.name+base_len;
 				if (!remove_files) return FALSE;
-				unlink(entry.name);
+				unlink(native_path(physical_path(entry)));
 				m_files.erase(cur_item);
 			}
 			else
@@ -1545,7 +1573,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 		const char* end_symbol = r_it->name + xr_strlen(r_it->name) - 1;
 		if ((*end_symbol) == '\\')
 		{
-			_rmdir(r_it->name);
+			_rmdir(physical_path(*r_it));
 			m_files.erase(*r_it);
 		}
 	}
@@ -1554,6 +1582,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 
 void CLocatorAPI::file_delete(LPCSTR path, LPCSTR nm)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	string_path fname;
 	if (path && path[0]) update_path(fname, path, nm);
 	else xr_strcpy(fname, sizeof(fname), nm);
@@ -1562,7 +1591,7 @@ void CLocatorAPI::file_delete(LPCSTR path, LPCSTR nm)
 	if (I != m_files.end())
 	{
 		// remove file
-		unlink(I->name);
+		unlink(native_path(physical_path(*I)));
 		char* str = LPSTR(I->name);
 		xr_free(str);
 		m_files.erase(I);
@@ -1587,22 +1616,26 @@ void CLocatorAPI::file_copy(LPCSTR src, LPCSTR dest)
 	}
 }
 
-void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
+bool CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	files_it S = file_find_it(src);
 	if (S != m_files.end())
 	{
 		files_it D = file_find_it(dest);
 		if (D != m_files.end())
 		{
-			if (!bOwerwrite) return;
-			unlink(D->name);
+			if (!bOwerwrite) return false;
+			unlink(native_path(physical_path(*D)));
 			char* str = LPSTR(D->name);
 			xr_free(str);
 			m_files.erase(D);
 		}
 
 		file new_desc = *S;
+#if defined(XR_PLATFORM_POSIX)
+		const shared_str source = physical_path(*S);
+#endif
 		// remove existing item
 		char* str = LPSTR(S->name);
 		xr_free(str);
@@ -1610,28 +1643,38 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		// insert updated item
 		new_desc.name = xr_strdup(dest);
 		canonicalize_locator_key(LPSTR(new_desc.name));
+#if defined(XR_PLATFORM_POSIX)
+		// Same name as w_open() gives to a new file.
+		new_desc.physical_name = new_desc.name;
+		src = source.c_str();
+		dest = new_desc.name;
+#endif
 		m_files.insert(new_desc);
 
 		// physically rename file
 		VerifyPath(dest);
-		rename(src, dest);
+		return rename(native_path(src), native_path(dest)) == 0;
 	}
+	return false;
 }
 
 int CLocatorAPI::file_length(LPCSTR src)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	files_it I = file_find_it(src);
 	return (I != m_files.end()) ? I->size_real : -1;
 }
 
 bool CLocatorAPI::path_exist(LPCSTR path)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	PathPairIt P = pathes.find(path);
 	return (P != pathes.end());
 }
 
 FS_Path* CLocatorAPI::append_path(LPCSTR path_alias, LPCSTR root, LPCSTR add, BOOL recursive)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	VERIFY(root/**&&root[0]/**/);
 	VERIFY(false == path_exist(path_alias));
 	FS_Path* P = xr_new<FS_Path>(root, add, LPCSTR(0), LPCSTR(0), 0);
@@ -1643,6 +1686,7 @@ FS_Path* CLocatorAPI::append_path(LPCSTR path_alias, LPCSTR root, LPCSTR add, BO
 
 FS_Path* CLocatorAPI::get_path(LPCSTR path)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	PathPairIt P = pathes.find(path);
 	R_ASSERT2(P != pathes.end(), path);
 	return P->second;
@@ -1650,6 +1694,7 @@ FS_Path* CLocatorAPI::get_path(LPCSTR path)
 
 LPCSTR CLocatorAPI::update_path(string_path& dest, LPCSTR initial, LPCSTR src)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	return get_path(initial)->_update(dest, src);
 }
 
@@ -1661,6 +1706,7 @@ return get_path(initial)->_update(dest,src);
 
 u32 CLocatorAPI::get_file_age(LPCSTR nm)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	// проверить нужно ли пересканировать пути
 	check_pathes();
 
@@ -1670,6 +1716,7 @@ u32 CLocatorAPI::get_file_age(LPCSTR nm)
 
 void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	// проверить нужно ли пересканировать пути
 	check_pathes();
 
@@ -1677,7 +1724,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 	_utimbuf tm;
 	tm.actime = age;
 	tm.modtime = age;
-	int res = _utime(nm, &tm);
+	int res = _utime(native_path(nm), &tm);
 	if (0 != res)
 	{
 		Msg("!Can't set file age: '%s'. Error: '%s'", nm, strerror(errno));
@@ -1696,6 +1743,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 
 void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	file desc;
 	desc.name = full_path;
 	files_it I = m_files.lower_bound(desc);
@@ -1723,6 +1771,7 @@ void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 
 void CLocatorAPI::rescan_pathes()
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	m_Flags.set(flNeedRescan, FALSE);
 	for (PathPairIt p_it = pathes.begin(); p_it != pathes.end(); p_it++)
 	{
@@ -1737,11 +1786,13 @@ void CLocatorAPI::rescan_pathes()
 
 void CLocatorAPI::lock_rescan()
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	m_iLockRescan++;
 }
 
 void CLocatorAPI::unlock_rescan()
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	m_iLockRescan--;
 	VERIFY(m_iLockRescan >= 0);
 	if ((0 == m_iLockRescan) && m_Flags.is(flNeedRescan))
@@ -1750,6 +1801,7 @@ void CLocatorAPI::unlock_rescan()
 
 void CLocatorAPI::check_pathes()
 {
+	xrCriticalSectionGuard guard(m_index_lock);
 	if (m_Flags.is(flNeedRescan) && (0 == m_iLockRescan))
 	{
 		lock_rescan();
@@ -1765,12 +1817,12 @@ BOOL CLocatorAPI::can_write_to_folder(LPCSTR path)
 		string_path temp;
 		LPCSTR fn = "$!#%TEMP%#!$.$$$";
 		strconcat(sizeof(temp), temp, path, path[xr_strlen(path) - 1] != '\\' ? "\\" : "", fn);
-		FILE* hf = fopen(temp, "wb");
+		FILE* hf = fopen(native_path(temp), "wb");
 		if (hf == 0) return FALSE;
 		else
 		{
 			fclose(hf);
-			unlink(temp);
+			unlink(native_path(temp));
 			return TRUE;
 		}
 	}
@@ -1789,7 +1841,7 @@ BOOL CLocatorAPI::can_write_to_alias(LPCSTR path)
 
 BOOL CLocatorAPI::can_modify_file(LPCSTR fname)
 {
-	FILE* hf = fopen(fname, "r+b");
+	FILE* hf = fopen(native_path(fname), "r+b");
 	if (hf)
 	{
 		fclose(hf);

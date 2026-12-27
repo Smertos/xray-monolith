@@ -35,7 +35,6 @@ class IRenderFactory
 public:
     virtual ~IRenderFactory() = default;
 
-#ifndef _EDITOR
     RENDER_FACTORY_INTERFACE(UISequenceVideoItem)
     RENDER_FACTORY_INTERFACE(UIShader)
     RENDER_FACTORY_INTERFACE(StatGraphRender)
@@ -57,7 +56,6 @@ public:
     RENDER_FACTORY_INTERFACE(EnvironmentRender)
     RENDER_FACTORY_INTERFACE(EnvDescriptorMixerRender)
     RENDER_FACTORY_INTERFACE(EnvDescriptorRender)
-#endif
 
     RENDER_FACTORY_INTERFACE(FontRender)
 };

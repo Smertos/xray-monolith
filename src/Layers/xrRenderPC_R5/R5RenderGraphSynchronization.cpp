@@ -390,6 +390,18 @@ bool build_r5_render_graph_synchronization_plan(
                 VK_ACCESS_2_NONE;
             state.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
+        else if (image.lifetime == R5RenderGraphImageLifetime::Persistent)
+        {
+            // Every frame leaves the image in this layout, and may have ended
+            // in any use of it.
+            state.produced = true;
+            state.wrote = true;
+            state.stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            state.access_mask = VK_ACCESS_2_MEMORY_READ_BIT |
+                VK_ACCESS_2_MEMORY_WRITE_BIT;
+            state.layout = r5_render_graph_sampled_layout(
+                image.format == R5RenderGraphImageFormat::D32Float);
+        }
         states.push_back(std::move(state));
     }
     std::ranges::sort(states, {}, &ImageState::source);
@@ -548,9 +560,16 @@ bool build_r5_render_graph_synchronization_plan(
 
     for (const ImageState& state : states)
     {
-        if (state.lifetime != R5RenderGraphImageLifetime::External ||
-            state.format != R5RenderGraphImageFormat::ExternalPresent ||
-            !state.produced || state.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
+        const bool persistent =
+            state.lifetime == R5RenderGraphImageLifetime::Persistent;
+        const VkImageLayout final_layout = persistent ?
+            r5_render_graph_sampled_layout(
+                state.format == R5RenderGraphImageFormat::D32Float) :
+            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        if ((!persistent &&
+                (state.lifetime != R5RenderGraphImageLifetime::External ||
+                    state.format != R5RenderGraphImageFormat::ExternalPresent)) ||
+            !state.produced || state.layout == final_layout)
         {
             continue;
         }
@@ -561,7 +580,7 @@ bool build_r5_render_graph_synchronization_plan(
             .destination_stage_mask = VK_PIPELINE_STAGE_2_NONE,
             .destination_access_mask = VK_ACCESS_2_NONE,
             .old_layout = state.layout,
-            .new_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            .new_layout = final_layout,
         });
     }
     plan = std::move(candidate);

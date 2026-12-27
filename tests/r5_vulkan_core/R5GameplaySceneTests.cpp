@@ -1,4 +1,5 @@
 #include "R5OrderedDraws.h"
+#include "R5StaticVisits.h"
 
 #include <algorithm>
 #include <bit>
@@ -7,6 +8,8 @@
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <string>
+#include <string_view>
 
 namespace
 {
@@ -420,6 +423,29 @@ bool canonicalizes_r4_static_vertices()
             "the pulled gameplay vertex must retain the LOD blend payload");
 }
 
+bool moves_the_noise_at_its_own_rate()
+{
+    R5ScreenEffects effects;
+    effects.noise_fps = 10.f;
+    int calls = 0;
+    const auto random = [&calls](std::uint32_t count) {
+        ++calls;
+        return static_cast<std::uint32_t>(calls) % count;
+    };
+    R5NoiseShift noise;
+    const std::array<std::uint32_t, 2> tile = r4_noise_tile(effects, 256, 128);
+    const auto first = noise.advance(effects, .02f, tile, random);
+    // Two values for each move, and a move every tenth of a second.
+    const bool held = noise.advance(effects, .05f, tile, random) == first && calls == 2;
+    const bool moved = noise.advance(effects, .05f, tile, random) != first && calls == 4;
+    noise.advance(effects, 1000.f, tile, random);
+    noise.advance(effects, .001f, tile, random);
+    return expect(tile == std::array<std::uint32_t, 2>{256, 128},
+               "noise at scale 1 must cover one pixel for each texel") &&
+        expect(held && moved, "the noise must move at its frame rate") &&
+        expect(calls == 6, "a long pause must move the noise once");
+}
+
 bool canonicalizes_r4_model_tangents()
 {
     VertexDeferredModel source = {};
@@ -618,6 +644,8 @@ bool clamps_draws_to_the_gpu_limit()
         clamp_r5_gameplay_draws({100, 20, 30, limit});
     const R5GameplayDrawCounts everything_overflows =
         clamp_r5_gameplay_draws({limit - 10, 4, 100, 100});
+    const R5GameplayDrawCounts casters_overflow =
+        clamp_r5_gameplay_draws({100, 20, 30, 40, limit});
     return expect(fits.total() == limit && fits.details == limit - 150,
                "a scene at the limit must keep every draw") &&
         expect(details_overflow.total() == limit &&
@@ -628,7 +656,43 @@ bool clamps_draws_to_the_gpu_limit()
                 everything_overflows.lods == 4 &&
                 everything_overflows.particles == 6 &&
                 everything_overflows.details == 0,
-            "a severe overflow must keep the world and never exceed the limit");
+            "a severe overflow must keep the world and never exceed the limit") &&
+        expect(casters_overflow.total() == limit && casters_overflow.world == 100 &&
+                casters_overflow.lods == 20 && casters_overflow.particles == 30 &&
+                casters_overflow.details == 40,
+            "unseen casters must be dropped before anything visible");
+}
+
+// The trunk of a tree is on the screen, and its crown is above it. The camera
+// leaves the crown out, so the pass of a light must still reach it.
+bool lights_reach_the_unseen_part_of_an_lod()
+{
+    R5StaticVisits visits;
+    constexpr std::array<char, 2> children = {'t', 'c'};
+    const char lod = 'l';
+    std::string queued;
+    const auto pass = [&](std::string_view view, bool billboard = true) {
+        return visits.visit_lod(&lod, billboard, true,
+            [&] { queued += lod; return true; },
+            [&] {
+                for (const char& child : children)
+                {
+                    bool first = false;
+                    if (view.find(child) != view.npos && visits.mark(&child, first) && first)
+                        queued += child;
+                }
+            });
+    };
+    if (!expect(pass("t") && queued == "lt", "the camera must queue what it sees") ||
+        !expect(pass("tc") && queued == "ltc", "a light must add the unseen part once") ||
+        !expect(pass("tc") && queued == "ltc", "nothing may enter a frame twice"))
+    {
+        return false;
+    }
+    visits.next_frame();
+    queued.clear();
+    return expect(pass("c", false) && queued == "c", "a near tree has no billboard") &&
+        expect(pass("t") && queued == "clt", "each frame must start anew");
 }
 
 bool preserves_canonical_lod_geometry_transactionally()
@@ -872,11 +936,13 @@ int main()
             places_sky_sprites_on_the_screen() &&
             canonicalizes_r4_static_vertices() &&
             canonicalizes_r4_model_tangents() &&
+            moves_the_noise_at_its_own_rate() &&
             finds_the_lightmap_in_r4_texture_lists() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
+            lights_reach_the_unseen_part_of_an_lod() &&
             packs_r4_lighting_inputs() &&
             eases_exposure_like_r4() &&
             preserves_canonical_lod_geometry_transactionally() &&

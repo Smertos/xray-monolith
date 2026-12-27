@@ -456,7 +456,7 @@ public:
 	void ResetData();
 	void CopyData(CBone* bone);
 
-#if defined _EDITOR || defined _MAYA_EXPORT
+#ifdef _MAYA_EXPORT
     void ShapeScale(const Fvector& amount);
     void ShapeRotate(const Fvector& amount);
     void ShapeMove(const Fvector& amount);

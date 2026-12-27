@@ -519,11 +519,7 @@ private:
 
 extern ENGINE_API CRenderDevice Device;
 
-#ifndef _EDITOR
 #define RDEVICE Device
-#else
-#define RDEVICE EDevice
-#endif
 
 #ifdef ECO_RENDER
 extern ENGINE_API float refresh_rate;

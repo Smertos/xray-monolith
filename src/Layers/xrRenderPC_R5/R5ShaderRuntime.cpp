@@ -3,7 +3,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <limits>
+#include <filesystem>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -11,12 +12,25 @@ namespace xray::render::r5
 {
 namespace
 {
-std::string cache_path(std::string_view identity)
+std::filesystem::path cache_directory()
 {
-    std::string filename(identity);
-    std::replace(filename.begin(), filename.end(), '/', '_');
-    std::replace(filename.begin(), filename.end(), '\\', '_');
-    return "shaders_cache\\r5\\" + filename + ".spv-cache";
+    if (!FS.path_exist("$app_data_root$"))
+        return {};
+    string_path path = {};
+    FS.update_path(path, "$app_data_root$", "shaders_cache\\r5");
+#if defined(_WIN32)
+    // Engine paths use the ANSI code page; std::filesystem expects UTF-8.
+    wchar_t wide[MAX_PATH * 2] = {};
+    MultiByteToWideChar(CP_ACP, 0, path, -1, wide, static_cast<int>(std::size(wide)));
+    return wide;
+#else
+    return std::filesystem::path(static_cast<const char*>(native_path(path)));
+#endif
+}
+
+void report_cache_failure(const char* message)
+{
+    Msg("! R5 %s", message);
 }
 
 void apply_spirv_compatibility_rewrites(
@@ -148,65 +162,10 @@ bool apply_program_binding_compatibility(
 
 }
 
-class R5ShaderRuntime::Storage final : public R5ShaderCacheStorage
-{
-public:
-    bool read(std::string_view identity, std::vector<std::byte>& bytes) override
-    {
-        bytes.clear();
-        const std::string relative = cache_path(identity);
-        IReader* reader = FS.r_open("$app_data_root$", relative.c_str());
-        if (!reader)
-            return false;
-        if (reader->length() > std::numeric_limits<std::size_t>::max())
-        {
-            FS.r_close(reader);
-            return false;
-        }
-        const auto* begin = static_cast<const std::byte*>(reader->pointer());
-        bytes.assign(begin, begin + reader->length());
-        FS.r_close(reader);
-        return true;
-    }
-
-    bool replace(std::string_view identity,
-        const std::vector<std::byte>& bytes) override
-    {
-        const std::string relative = cache_path(identity);
-        const std::string temporary = relative + ".tmp";
-        IWriter* writer = FS.w_open("$app_data_root$", temporary.c_str());
-        if (!writer)
-            return false;
-        if (!bytes.empty())
-            writer->w(bytes.data(), static_cast<u32>(bytes.size()));
-        FS.w_close(writer);
-
-        string_path source = {};
-        string_path destination = {};
-        FS.update_path(source, "$app_data_root$", temporary.c_str());
-        FS.update_path(destination, "$app_data_root$", relative.c_str());
-#if defined(_WIN32)
-        if (MoveFileExA(source, destination,
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
-            return true;
-        }
-        DeleteFileA(source);
-#else
-        if (std::rename(source, destination) == 0)
-            return true;
-        std::remove(source);
-#endif
-        return false;
-    }
-};
-
 R5ShaderRuntime::R5ShaderRuntime()
-    : storage_(std::make_unique<Storage>()),
-      source_provider_(read_shader, this)
+    : storage_(cache_directory, report_cache_failure),
+      source_provider_(read_shader, this), cache_(storage_)
 {
-    cache_ = std::make_unique<R5ShaderCache>(
-        *storage_, static_cast<R5ShaderCrc32>(&crc32));
 }
 
 R5ShaderRuntime::~R5ShaderRuntime() = default;
@@ -281,8 +240,8 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
         request.arguments.emplace_back(L"0");
     }
     const R5ShaderCacheKey key =
-        cache_->key(program, request, compiler_.identity());
-    if (cache_->restore(key, source_provider_, spirv) ==
+        cache_.key(program, request, compiler_.identity());
+    if (cache_.restore(key, source_provider_, spirv) ==
         R5ShaderCacheLookup::Hit)
     {
         if (!apply_program_binding_compatibility(program, spirv))
@@ -328,13 +287,7 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
         spirv.clear();
         return false;
     }
-    if (!cache_->save(key, result.dependencies, spirv))
-    {
-        Msg("! R5 shader cache write failed: %.*s (%s)",
-            static_cast<int>(program.source_identity.size()),
-            program.source_identity.data(),
-            r5_shader_stage_name(program.stage).data());
-    }
+    cache_.save(key, result.dependencies, spirv);
     return true;
 }
 }

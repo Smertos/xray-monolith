@@ -263,11 +263,7 @@ void CInput::InputFocusGained()
 void CInput::BeginInputFrame()
 {
 	ZeroMemory(offs, sizeof(offs));
-#ifndef _EDITOR
 	m_input_dispatcher.begin_frame(Device.dwPrecacheFrame == 0);
-#else
-	m_input_dispatcher.begin_frame(true);
-#endif
 }
 
 void CInput::FlushInputBoundary()
@@ -449,7 +445,5 @@ IInputReceiver* CInput::CurrentIR()
 void CInput::feedback(u16 s1, u16 s2, float time)
 {
 	stop_vibration_time = RDEVICE.fTimeGlobal + time;
-#ifndef _EDITOR
 	//. set_vibration (s1, s2);
-#endif
 }

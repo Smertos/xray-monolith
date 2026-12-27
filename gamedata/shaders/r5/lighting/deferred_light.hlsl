@@ -12,11 +12,35 @@ XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sunShadow0 Texture2D<float> sunShadow0;
 XRAY_R5_BINDING_sunShadow1 Texture2D<float> sunShadow1;
 XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
+XRAY_R5_BINDING_localShadowAtlas Texture2D<float> localShadowAtlas;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
+XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
+XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_environment0 TextureCube<float4> environment0;
 XRAY_R5_BINDING_environment1 TextureCube<float4> environment1;
 XRAY_R5_BINDING_materialCurves Texture3D<float4> materialCurves;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+
+// The share of 3x3 texels around a receiver that nothing covers. The taps stay
+// between the first and the last texel of the map.
+float r5_filter_shadow(Texture2D<float> shadowMap, int2 center, int2 first,
+    int2 last, float receiverDepth)
+{
+    float visibility = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            int2 tap = clamp(center + int2(x, y), first, last);
+            float blockerDepth = shadowMap.Load(int3(tap, 0));
+            visibility += receiverDepth <= blockerDepth ? 1.0 : 0.0;
+        }
+    }
+    return visibility / 9.0;
+}
 
 float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
     float4x4 viewProjection, float3 worldPosition, float depthBias)
@@ -31,21 +55,9 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
     uint width;
     uint height;
     shadowMap.GetDimensions(width, height);
-    int2 center = int2(uv * float2(width, height));
-    float visibility = 0.0;
-    [unroll]
-    for (int y = -1; y <= 1; ++y)
-    {
-        [unroll]
-        for (int x = -1; x <= 1; ++x)
-        {
-            int2 tap = clamp(center + int2(x, y), int2(0, 0),
-                int2(width, height) - 1);
-            float blockerDepth = shadowMap.Load(int3(tap, 0));
-            visibility += coordinate.z + depthBias <= blockerDepth ? 1.0 : 0.0;
-        }
-    }
-    return visibility / 9.0;
+    int2 size = int2(width, height);
+    return r5_filter_shadow(shadowMap, int2(uv * float2(size)), int2(0, 0),
+        size - 1, coordinate.z + depthBias);
 }
 
 float r5_sun_shadow(float3 worldPosition, float3 normal)
@@ -154,6 +166,74 @@ float4 r5_direct_light(float3 normal, float3 toLight, float3 toViewer,
         materialCoordinate).xxxy;
 }
 
+float r5_local_shadow(R5LocalShadowRecord shadow, float3 worldPosition,
+    float axialDistance, float3 normal, float3 toLight)
+{
+    float texel = shadow.axisAndTexel.w * axialDistance;
+    // Depth is measured along the axis. Across a filter radius r it changes by
+    // r * sin / dot(normal, ray), and a step d along the normal gains
+    // d / dot(normal, ray), so d = r * sin covers every slope. The sine is that
+    // of the angle between the normal and the axis. Half a texel more absorbs
+    // normals that differ from the geometry.
+    float cosine = dot(normal, shadow.axisAndTexel.xyz);
+    float3 receiver = worldPosition +
+        normal * (1.5 * sqrt(2.0) * texel * sqrt(saturate(1.0 - cosine * cosine))) +
+        toLight * (0.5 * texel);
+    float4 clip = mul(shadow.viewProjection, float4(receiver, 1.0));
+    float2 atlas = clip.xy / clip.w * shadow.atlasTransform.xy +
+        shadow.atlasTransform.zw;
+    uint width;
+    uint height;
+    localShadowAtlas.GetDimensions(width, height);
+    return r5_filter_shadow(localShadowAtlas,
+        int2((atlas * 0.5 + 0.5) * float2(width, height)),
+        int2(shadow.tileTexels.xy), int2(shadow.tileTexels.zw),
+        clip.z / clip.w);
+}
+
+// R4 draws the cone of a spot and multiplies the light, including its specular
+// strength, by a projected texture. The texture alone shapes the beam.
+float4 r5_spot_light(R5LightRecord light, float3 worldPosition, float3 normal,
+    float3 toLight)
+{
+    R5LocalShadowRecord projection = localShadows[light.projectionIndex];
+    float4 clip = mul(projection.viewProjection, float4(worldPosition, 1.0));
+    float coneCosine = cos(light.directionAndCone.w * 0.5);
+    float cosine = -dot(toLight, projection.axisAndTexel.xyz);
+    if (clip.w <= 0.0 || clip.w > light.positionAndRange.w ||
+        cosine < coneCosine)
+        return 0.0;
+    float4 beam;
+    if (light.projectedMaterial != XRAY_R5_INVALID_INDEX)
+    {
+        uint textureIndex = NonUniformResourceIndex(
+            materials[light.projectedMaterial].baseTexture);
+        beam = materialTextures[textureIndex].SampleLevel(
+            materialSamplers[XRAY_R5_SAMPLER_CLAMP],
+            clip.xy / clip.w * float2(0.5, -0.5) + 0.5, 0.0);
+    }
+    else
+        beam = smoothstep(coneCosine, min(1.0, coneCosine + 0.1), cosine);
+    if (projection.axisAndTexel.w > 0.0)
+        beam *= r5_local_shadow(
+            projection, worldPosition, clip.w, normal, toLight);
+    return beam;
+}
+
+float r5_point_shadow(R5LightRecord light, float3 worldPosition, float3 normal,
+    float3 toLight)
+{
+    float3 size = abs(toLight);
+    uint face = size.x >= size.y && size.x >= size.z ? (toLight.x < 0.0 ? 0u : 1u) :
+        (size.y >= size.z ? (toLight.y < 0.0 ? 2u : 3u) : (toLight.z < 0.0 ? 4u : 5u));
+    R5LocalShadowRecord shadow = localShadows[light.projectionIndex + face];
+    if (shadow.axisAndTexel.w <= 0.0)
+        return 1.0;
+    float axialDistance =
+        mul(shadow.viewProjection, float4(worldPosition, 1.0)).w;
+    return r5_local_shadow(shadow, worldPosition, axialDistance, normal, toLight);
+}
+
 struct R5LightingOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
@@ -181,11 +261,12 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     float3 worldPosition = r5_world_position(frame,
         r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
     float3 toViewer = normalize(frame.cameraPosition.xyz - worldPosition);
+    float3 receiverNormal = r5_decode_normal_octahedron(material.zw);
 
     // R4's accumulator: rgb light and a specular strength.
     float4 light = frame.sunColor * r5_direct_light(normal,
         -normalize(frame.sunDirection.xyz), toViewer, materialCoordinate) *
-        r5_sun_shadow(worldPosition, r5_decode_normal_octahedron(material.zw));
+        r5_sun_shadow(worldPosition, receiverNormal);
     // R4 draws selflight models over the accumulator after the sun and before
     // the local lights. Only accum_emissive.ps (16) fills the specular channel.
     if (material.y > 0.0)
@@ -193,7 +274,7 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     else if (material.y < 0.0)
         light = float4(frame.environmentAmbient.www, 0.0);
 
-    uint lightCount = min(frame.rendererSettings0.x, 64u);
+    uint lightCount = min(frame.rendererSettings0.x, XRAY_R5_MAX_LIGHTS);
     [loop]
     for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
     {
@@ -207,15 +288,18 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
             continue;
         float3 lightDirection = toLight * rsqrt(max(distanceSquared, 0.0001));
         float attenuation = saturate(1.0 - distanceSquared / rangeSquared);
-        if (source.type == 2u || source.type == 3u)
+        float4 beam = attenuation;
+        if (source.projectionIndex != XRAY_R5_INVALID_INDEX)
         {
-            float coneCos = cos(source.directionAndCone.w * 0.5);
-            float cone = dot(-lightDirection,
-                normalize(source.directionAndCone.xyz));
-            attenuation *= smoothstep(coneCos, min(1.0, coneCos + 0.1), cone);
+            if (source.type == XRAY_R5_LIGHT_SPOT)
+                beam *= r5_spot_light(
+                    source, worldPosition, receiverNormal, lightDirection);
+            else
+                beam *= r5_point_shadow(
+                    source, worldPosition, receiverNormal, lightDirection);
         }
         light += source.colorAndSpecular * r5_direct_light(normal,
-            lightDirection, toViewer, materialCoordinate) * attenuation;
+            lightDirection, toViewer, materialCoordinate) * beam;
     }
 
     // R4 combine_1.ps.

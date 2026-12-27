@@ -9,7 +9,9 @@
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
+#include "R5SpotShadowAtlas.h"
 #include "R5SunCascades.h"
 #include "R5VulkanCore.h"
 #include "ShaderCompiler.h"
@@ -28,11 +30,14 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <list>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -111,9 +116,11 @@ struct SurfaceFormatFilter
     }
 };
 
-// Makes the driver report an error for image views while an upload runs.
+// Makes the driver report an error for image views while an upload runs, or the
+// loader report that no validation layer is installed.
 struct ImageViewFault
 {
+    static inline bool hide_layers = false;
     static inline std::atomic<VkResult> result = VK_SUCCESS;
     static inline std::atomic<int> hits = 0;
     static inline PFN_vkCreateImageView create_image_view = nullptr;
@@ -129,6 +136,12 @@ struct ImageViewFault
             return create_image_view(device, info, allocator, view);
         ++hits;
         return injected;
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL no_layers(
+        std::uint32_t* count, VkLayerProperties*)
+    {
+        *count = 0;
+        return VK_SUCCESS;
     }
     static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(
         VkDevice device, const char* name)
@@ -159,6 +172,8 @@ struct ImageViewFault
             get_device_proc_addr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(function);
             return reinterpret_cast<PFN_vkVoidFunction>(device_proc);
         }
+        if (hide_layers && std::strcmp(name, "vkEnumerateInstanceLayerProperties") == 0)
+            return reinterpret_cast<PFN_vkVoidFunction>(no_layers);
         return function;
     }
 };
@@ -502,6 +517,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.reflectionCone", "texture_cube<environment>"},
             {"builtin.environment.smaaArea", "texture2d<environment>"},
             {"builtin.environment.smaaSearch", "texture2d<environment>"},
+            {"builtin.environment.noise", "texture2d<environment>"},
+            {"builtin.environment.colorMap0", "texture2d<environment>"},
+            {"builtin.environment.colorMap1", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -509,6 +527,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+            {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
             {"builtin.scene.materialSamplers", "sampler_array<16>"},
             {"builtin.scene.materialTextures", "sampled_image_array"},
             {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
@@ -517,20 +536,37 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     if (!runtime.active())
     {
         std::string diagnostics;
-        Require(runtime.stage_reload(path, diagnostics) &&
-                runtime.publish_pending_at_frame_boundary(),
-            std::string(path) + " did not compile: " + diagnostics);
+        const bool compiled = runtime.stage_reload(path, diagnostics) &&
+            runtime.publish_pending_at_frame_boundary();
+        Require(compiled, std::string(path) + " did not compile: " + diagnostics);
     }
     return *runtime.active();
 }
 
+struct DeviceOptions
+{
+    const char* graph = GameplayGraph;
+    bool request_validation = true;
+    bool require_validation = true;
+    R5ShaderCacheStorage* pipeline_cache = nullptr;
+};
+
 struct Device
 {
-    explicit Device(const char* graph = GameplayGraph) : graph_path(graph)
+    explicit Device(const char* graph) : Device(DeviceOptions{.graph = graph}) {}
+    explicit Device(const DeviceOptions& options = {})
+        : graph_path(options.graph),
+          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation,
+              options.pipeline_cache)
     {
-        if (core.initialize(Window) == Status::Fatal)
+        // Without the layer the tests would pass without checking Vulkan usage.
+        const bool initialized = core.initialize(Window) != Status::Fatal;
+        if (!initialized || (options.require_validation && !core.validation_enabled()))
         {
-            std::cerr << std::ifstream(Log.path).rdbuf() << "SKIP: no usable Vulkan device\n";
+            std::cerr << std::ifstream(Log.path).rdbuf() << (initialized ?
+                "SKIP: the Vulkan validation layer is not installed\n" :
+                "SKIP: no usable Vulkan device\n");
+            core.shutdown();
             Log.remove();
             std::exit(SkippedExitCode);
         }
@@ -701,7 +737,7 @@ struct Device
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
     DiagnosticLog log;
-    VulkanCore core{surface, DiagnosticLog::record, &log, &legacy_programs};
+    VulkanCore core;
     R5GameplaySceneSnapshot scene;
     FrameWindowState window = Window;
 };
@@ -1448,6 +1484,8 @@ struct Light
     Color position;
     float range = 0.f;
     Color color;
+    // s_lmap of a spot times its shadow: rgb and specular strength.
+    std::array<float, 4> beam = {1.f, 1.f, 1.f, 1.f};
 };
 
 struct Scene
@@ -1521,15 +1559,16 @@ Color radiance(const Scene& scene, const Color& position)
     const Color to_viewer = normalize({-position[0], -position[1], -position[2]});
     // rgb and specular.
     std::array<float, 4> accumulator = {};
-    const auto accumulate = [&](const Color& color, const Color& to_light, float attenuation) {
+    const auto accumulate = [&](const Color& color, const Color& to_light, float attenuation,
+                                const std::array<float, 4>& beam = {1.f, 1.f, 1.f, 1.f}) {
         const Color light = normalize(to_light);
         const Color half = normalize({light[0] + to_viewer[0], light[1] + to_viewer[1],
             light[2] + to_viewer[2]});
         const auto [diffuse, specular] =
             material_sample(dot(light, scene.normal), dot(half, scene.normal), material);
         for (std::size_t channel = 0; channel != 3; ++channel)
-            accumulator[channel] += color[channel] * diffuse * attenuation;
-        accumulator[3] += specular_strength(color) * specular * attenuation;
+            accumulator[channel] += color[channel] * diffuse * attenuation * beam[channel];
+        accumulator[3] += specular_strength(color) * specular * attenuation * beam[3];
     };
     accumulate(scene.sun_color, {-scene.sun_direction[0], -scene.sun_direction[1],
         -scene.sun_direction[2]}, 1.f);
@@ -1541,7 +1580,7 @@ Color radiance(const Scene& scene, const Color& position)
             light.position[1] - position[1], light.position[2] - position[2]};
         const float range = light.range * .95f;
         accumulate(light.color, to_light,
-            saturate(1.f - dot(to_light, to_light) / (range * range)));
+            saturate(1.f - dot(to_light, to_light) / (range * range)), light.beam);
     }
 
     // dot(reflect(-V, N), -V) is 1 - 2 (N.V)^2.
@@ -1628,6 +1667,22 @@ std::byte Unorm(float value)
 {
     return static_cast<std::byte>(std::lround(value * 255.f));
 }
+
+// The colors of a whole frame, from 0 to 1.
+struct Image
+{
+    static constexpr int Width = 320, Height = 180;
+    std::vector<std::array<float, 4>> pixels =
+        std::vector<std::array<float, 4>>(std::size_t{Width} * Height);
+    std::array<float, 4>& at(int x, int y)
+    {
+        return pixels[std::clamp(y, 0, Height - 1) * Width + std::clamp(x, 0, Width - 1)];
+    }
+    const std::array<float, 4>& at(int x, int y) const
+    {
+        return const_cast<Image*>(this)->at(x, y);
+    }
+};
 
 // Renders frames of the production graph and compares one pixel of the
 // swapchain with the 8-bit value that R4 writes.
@@ -1773,6 +1828,8 @@ struct ColorDevice : Device
                 static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
             scene.lights = lights;
             scene.sun_shadow = sun_shadow;
+            scene.local_shadows = local_shadows;
+            scene.frame.renderer_settings1[3] = shadow_maps;
             Require(core.publish_gameplay_scene(scene, images), "gameplay scene was rejected");
         }
         if (ui)
@@ -1782,6 +1839,20 @@ struct ColorDevice : Device
         Require(core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured,
             "the frame was not captured");
         return image;
+    }
+
+    Image render_colors()
+    {
+        const ScreenshotImage image = render_image();
+        const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+        Image result;
+        for (std::size_t index = 0; index != result.pixels.size(); ++index)
+        {
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                result.pixels[index][channel] =
+                    image.pixels[index * 4 + (bgra ? 2 - channel : channel)] / 255.f;
+        }
+        return result;
     }
 
     // Renders one frame and returns the color of a pixel.
@@ -1836,6 +1907,8 @@ struct ColorDevice : Device
     R5GpuFrameData frame;
     R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
+    std::vector<R5GpuLocalShadowRecord> local_shadows;
+    std::uint32_t shadow_maps = 0;
     R5GameplayEnvironmentImages images;
     std::array<float, 2> uv = {};
     // The draws refer to these, so they must not move.
@@ -2320,7 +2393,8 @@ void DistortionMovesTheImageLikeR4()
     constexpr std::array<std::array<std::uint8_t, 4>, 2> Shapes = {
         {{230, 77, 0, 210}, {128, 50, 0, 210}}};
     const std::vector<std::uint32_t> materials = device.create_color_materials(
-        {{230, 30, 30, 255}, {30, 30, 230, 255}, {30, 230, 30, 255}, Shapes[0], Shapes[1]});
+        {{230, 30, 30, 255}, {30, 30, 230, 255}, {30, 230, 30, 255}, Shapes[0], Shapes[1],
+            {127, 127, 200, 210}});
     // Red and blue walls, a green post in front of the blue one, and sky below.
     const std::array<Quad, 3> scene = {quad(-1, -1, 0, .5, 10, 0xff80ff80, 0),
         quad(0, -1, 1, .5, 10, 0xff80ff80, 0), quad(.25, -1, .5, .5, 3, 0xff80ff80, 0)};
@@ -2393,6 +2467,21 @@ void DistortionMovesTheImageLikeR4()
         // The sky takes the colors of the wall above it.
         for (std::uint32_t y = 135; y != 138; ++y)
             check(60, y, false);
+    }
+
+    // The blue channel mixes in the bloom, which is black here.
+    draws.push_back(quad(-1, -1, 1, 1, Distance, White,
+        r5_distortion_flags({}, R5TransparentKind::Particle)).draw(materials[5]));
+    const ScreenshotImage darker = device.capture(draws);
+    draws.pop_back();
+    const double fog = 1 - (Distance - DepthScale * Near / (DepthScale + 1)) / FogFar;
+    const double share = std::round(200 * 210 / 255.0 * 1.8 * .33 * fog * fog) / 255;
+    for (const std::uint32_t x : {60, 180, 220})
+    {
+        Color expected = PixelColor(dry, x, 60);
+        for (double& channel : expected)
+            channel *= 1 - share;
+        RequirePixel(darker, x, 60, expected, "blue distortion");
     }
 
     const Quad behind = quad(-1, -1, 1, 1, 20, White,
@@ -2797,7 +2886,7 @@ void TerrainBumpMatchesR4AtEveryDistance()
     check("mirrored terrain bump at the feet", .003f, true);
 }
 
-R5GpuSunShadowData SunShadow(const r4::Scene& scene)
+R5SunCascadeInput SunView(const r4::Scene& scene)
 {
     R5SunCascadeInput input;
     input.camera_position = {0.f, 0.f, 0.f};
@@ -2808,8 +2897,13 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene)
     input.tangent_half_vertical_fov = .66f;
     input.aspect_ratio = 16.f / 9.f;
     input.near_distance = .1f;
+    return input;
+}
+
+R5GpuSunShadowData SunShadow(const r4::Scene& scene)
+{
     R5SunCascadeSet cascades;
-    Require(build_r5_sun_cascades(input, default_r5_sun_cascade_settings(), cascades),
+    Require(build_r5_sun_cascades(SunView(scene), default_r5_sun_cascade_settings(), cascades),
         "sun cascades were not built");
     R5GpuSunShadowData shadow;
     shadow.settings[0] = cascades.valid_mask;
@@ -2824,6 +2918,429 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene)
         shadow.normal_offsets[index] = cascade.normal_offset;
     }
     return shadow;
+}
+
+// Adds a light and the views that cast its shadows, from the given tile on.
+void AddShadowedLight(ColorDevice& device, const FrameLight& light,
+    std::span<const FrameLight> views, std::uint32_t first_tile,
+    std::uint32_t projected_material = R5GameplayInvalidIndex)
+{
+    R5GpuLightRecord record;
+    record.position_and_range = {
+        light.position[0], light.position[1], light.position[2], light.range};
+    record.direction_and_cone = {
+        light.direction[0], light.direction[1], light.direction[2], light.cone};
+    record.color_and_specular = {light.color[0], light.color[1], light.color[2],
+        r4::specular_strength({light.color[0], light.color[1], light.color[2]})};
+    record.type = static_cast<std::uint32_t>(light.type);
+    record.projection_index = static_cast<std::uint32_t>(device.local_shadows.size());
+    record.projected_material = projected_material;
+    for (const FrameLight& view : views)
+    {
+        constexpr std::uint32_t Size = 512;
+        const SpotShadowTile tile = {
+            first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
+        device.local_shadows.push_back(
+            r5_local_shadow_record(r4_spot_projection(view), &tile, true));
+        ++first_tile;
+    }
+    device.shadow_maps = static_cast<std::uint32_t>(device.local_shadows.size());
+    device.lights.push_back(record);
+    device.frame.renderer_settings0[0] = static_cast<std::uint32_t>(device.lights.size());
+}
+
+void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile,
+    std::uint32_t projected_material)
+{
+    light.type = FrameLightType::Spot;
+    AddShadowedLight(device, light, std::span(&light, 1), tile, projected_material);
+}
+
+void SpotLightsMatchR4AndDoNotLeak()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    constexpr std::array<float, 4> Beam = {.8f, .4f, .6f, .2f};
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({Beam[0], Beam[1], Beam[2]}, false, Beam[3])).slot;
+    // Above and to the right of the camera; both look along +z.
+    FrameLight lamp;
+    lamp.position[0] = .6f;
+    lamp.position[1] = .3f;
+    lamp.position[2] = -1.f;
+    lamp.direction[1] = 0.f;
+    lamp.direction[2] = 1.f;
+    lamp.range = 4.f;
+    lamp.cone = 1.4f;
+    lamp.color[0] = 1.f;
+    lamp.color[1] = .9f;
+    lamp.color[2] = .7f;
+    const auto begin = [&] {
+        device.set_environment(scene);
+        device.local_shadows.clear();
+        device.shadow_maps = 0;
+        device.draws.clear();
+        device.add_draw(opaque, scene.depth, PackedTowardCamera,
+            R5GameplayShaderFamily::RigidOpaque);
+    };
+    // A wall across the light, at a depth and between two values of x.
+    const auto add_wall = [&](float depth, float left, float right) {
+        device.add_draw(opaque, depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        device.triangles.back()[0].position = {left, -9.f, depth};
+        device.triangles.back()[1].position = {right, -9.f, depth};
+        device.triangles.back()[2].position = {(left + right) / 2.f, 60.f, depth};
+    };
+    const auto expect = [&](const std::string& name, const Pixel& where,
+                            const std::vector<std::pair<FrameLight, std::array<float, 4>>>& lit) {
+        r4::Scene expected = scene;
+        for (const auto& [light, beam] : lit)
+        {
+            expected.lights.push_back({{light.position[0], light.position[1], light.position[2]},
+                light.range, {light.color[0], light.color[1], light.color[2]}, beam});
+        }
+        device.expect(name, where, r4::surface(expected, where.position(scene.depth)));
+    };
+
+    begin();
+    AddSpot(device, lamp, 0, projected);
+    expect("spot through its texture", pixel, {{lamp, Beam}});
+    expect("outside the cone of a spot", {4, 90}, {});
+
+    // The ray from the lamp to the pixel passes x = .12 at z = .2 and x = .4 at
+    // z = -.5, which is behind the camera.
+    begin();
+    add_wall(.2f, .06f, .4f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall between lamp and ground", pixel, {});
+    begin();
+    add_wall(-.5f, .2f, .59f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall behind the camera", pixel, {});
+    begin();
+    add_wall(.9f, -9.f, 9.f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall behind the ground", pixel, {{lamp, Beam}});
+
+    // Each light has its own tile.
+    FrameLight other = lamp;
+    other.position[0] = -.6f;
+    other.color[0] = .3f;
+    begin();
+    add_wall(.2f, .06f, .4f);
+    AddSpot(device, other, 0, projected);
+    AddSpot(device, lamp, 1, projected);
+    expect("wall in front of the second lamp", pixel, {{other, Beam}});
+    // This wall is beside the view of the first lamp, where its image would
+    // reach into the tile of the second one.
+    begin();
+    add_wall(.2f, 2.6f, 3.9f);
+    AddSpot(device, lamp, 0, projected);
+    AddSpot(device, other, 1, projected);
+    expect("wall beside both lamps", pixel, {{lamp, Beam}, {other, Beam}});
+
+    // The texture stands upright: its first row is at the top of the beam.
+    begin();
+    const std::vector<std::array<float, 4>> rows = {{.9f, .1f, .1f, .5f}, {.1f, .9f, .1f, .5f},
+        {.1f, .1f, .9f, .5f}, {.9f, .9f, .1f, .5f}};
+    const std::uint32_t upright = device.core.create_sampled_opaque_material(
+        device.create_texture(rows)).slot;
+    AddSpot(device, lamp, 0, upright);
+    const Pixel high = {160, 150};
+    const float top = high.position(scene.depth)[1] - lamp.position[1];
+    const float row = (.5f - top / (1.5f * r4_spot_projection([&] {
+        FrameLight spot = lamp;
+        spot.type = FrameLightType::Spot;
+        return spot;
+    }()).width_per_metre)) * 4.f - .5f;
+    const auto first = static_cast<std::size_t>(row);
+    std::array<float, 4> beam;
+    for (std::size_t channel = 0; channel != beam.size(); ++channel)
+        beam[channel] = std::lerp(rows[first][channel], rows[first + 1][channel],
+            row - static_cast<float>(first));
+    expect("texture of a spot stands upright", high, {{lamp, beam}});
+
+    // Light that grazes the ground must not shadow the ground itself.
+    FrameLight grazing = lamp;
+    grazing.position[0] = 1.6f;
+    grazing.position[1] = .05f;
+    grazing.position[2] = .1f;
+    grazing.direction[0] = -.97f;
+    grazing.direction[2] = .2425f;
+    begin();
+    AddSpot(device, grazing, 0, projected);
+    for (std::uint32_t x = 60; x <= 220; x += 16)
+        expect("ground in grazing light", {x, 88}, {{grazing, Beam}});
+}
+
+// The features that share the settings of the frame and the bits of the draw
+// flags with the shadow maps: SMAA and the light on moving objects.
+void ShadowsWorkBesideSmaaAndLitObjects()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.images.smaa_area = device.create_solid({}, false, 0.f);
+    device.images.smaa_search = device.create_solid({}, false, 0.f);
+    device.frame.renderer_settings1[0] = 1;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    // A character that keeps the first and the last lamp from the pixel.
+    device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::SkinnedOpaque,
+        R5GameplayDrawObjectLight);
+    device.triangles.back()[0].position = {.06f, -9.f, .2f};
+    device.triangles.back()[1].position = {.4f, -9.f, .2f};
+    device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    // Bits that must not reach the camera or the shadow maps.
+    device.add_draw(opaque, .1f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawShadowOnly);
+    device.triangles.back()[0].position = {-.02f, -.5f, .1f};
+    device.triangles.back()[1].position = {.02f, -.5f, .1f};
+    device.triangles.back()[2].position = {0.f, .5f, .1f};
+    device.add_draw(opaque, .3f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawCameraOnly);
+    device.triangles.back()[0].position = {-.5f, -9.f, .3f};
+    device.triangles.back()[1].position = {-.03f, -9.f, .3f};
+    device.triangles.back()[2].position = {-.26f, 60.f, .3f};
+    r4::Scene expected = scene;
+    for (std::uint32_t index = 0; index != 5; ++index)
+    {
+        const bool blocked = index == 0 || index == 4;
+        FrameLight lamp;
+        lamp.position[0] = blocked ? .6f : -.6f;
+        lamp.position[1] = .1f * static_cast<float>(index);
+        lamp.position[2] = -1.f;
+        lamp.direction[1] = 0.f;
+        lamp.direction[2] = 1.f;
+        lamp.range = 4.f;
+        lamp.cone = 1.4f;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            lamp.color[channel] = .1f + .05f * static_cast<float>(index + channel);
+        AddSpot(device, lamp, index, projected);
+        if (!blocked)
+        {
+            expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+                lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+        }
+    }
+    device.expect("five lamps, SMAA, and a lit character", pixel,
+        r4::surface(expected, pixel.position(scene.depth)));
+}
+
+// A map that is not drawn again keeps its contents in every later frame, while
+// the maps beside it change.
+void ShadowMapsKeepTheirContents()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    std::array<FrameLight, 2> lamps;
+    lamps[0].position[0] = .6f;
+    lamps[1].position[0] = -.6f;
+    lamps[1].color[0] = .3f;
+    r4::Scene expected = scene;
+    for (std::size_t index = 0; index != lamps.size(); ++index)
+    {
+        FrameLight& lamp = lamps[index];
+        lamp.position[2] = -1.f;
+        lamp.direction[1] = 0.f;
+        lamp.direction[2] = 1.f;
+        lamp.range = 4.f;
+        lamp.cone = 1.4f;
+        AddSpot(device, lamp, static_cast<std::uint32_t>(index), projected);
+        expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+            lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+    }
+    const r4::Color both = r4::surface(expected, pixel.position(scene.depth));
+    std::swap(expected.lights[0], expected.lights[1]);
+    expected.lights.pop_back();
+    const r4::Color second_only = r4::surface(expected, pixel.position(scene.depth));
+
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    device.triangles.back()[0].position = {.06f, -9.f, .2f};
+    device.triangles.back()[1].position = {.4f, -9.f, .2f};
+    device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    device.expect("map of a wall", pixel, second_only);
+
+    // Without the wall, only the second map is drawn again.
+    device.draws.pop_back();
+    device.local_shadows[0].redraw = 0;
+    for (int frame = 0; frame != 8; ++frame)
+    {
+        const std::array<int, 3> actual = device.render_pixel(pixel);
+        Require(frame < 3 || device.matches(actual, second_only),
+            "a kept shadow map lost its contents");
+    }
+    device.local_shadows[0].redraw = 1;
+    device.expect("map drawn again without the wall", pixel, both);
+}
+
+// The first frame of a level still runs the graph of the menu, and a frame can
+// fail. Maps that were due in such a frame must be drawn in the next one.
+void ShadowMapsOfLostFramesAreDrawnLater()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    FrameLight lamp;
+    lamp.position[0] = .6f;
+    lamp.position[2] = -1.f;
+    lamp.direction[1] = 0.f;
+    lamp.direction[2] = 1.f;
+    lamp.range = 4.f;
+    lamp.cone = 1.4f;
+    AddSpot(device, lamp, 0, device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot);
+    const r4::Color dark = r4::surface(scene, pixel.position(scene.depth));
+    r4::Scene expected = scene;
+    expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+        lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+    const r4::Color lit = r4::surface(expected, pixel.position(scene.depth));
+
+    const auto add_wall = [&] {
+        device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        device.triangles.back()[0].position = {.06f, -9.f, .2f};
+        device.triangles.back()[1].position = {.4f, -9.f, .2f};
+        device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    };
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    device.expect("map without a wall", pixel, lit);
+
+    R5ShadowMapCache cache;
+    const auto decide = [&] {
+        cache.begin_frame(device.core.gameplay_frames_drawn());
+        const bool redraw = cache.redraw({1, 0, 0, 0, 512}, {}, false);
+        device.local_shadows[0].redraw = redraw;
+        return redraw;
+    };
+    const auto check_next_frames = [&](const std::string& name, const r4::Color& color) {
+        Require(decide(), name + ": the lost map is not drawn");
+        Require(device.matches(device.render_pixel(pixel), color),
+            name + ": the first frame shows an old map");
+        Require(!decide(), name + ": a map that was drawn is drawn again");
+        Require(device.matches(device.render_pixel(pixel), color),
+            name + ": the map did not stay");
+    };
+
+    add_wall();
+    device.graph_path = "r5/rendergraphs/bootstrap.json";
+    device.publish_graph();
+    Require(decide(), "a new map must be drawn");
+    device.render_pixel(pixel);
+    device.graph_path = GameplayGraph;
+    device.publish_graph();
+    check_next_frames("frame of the menu graph", dark);
+
+    device.draws.pop_back();
+    cache.clear();
+    Require(decide(), "a new map must be drawn");
+    RequireStatus(device.core.begin_frame(device.window), Status::Success, "frame did not begin");
+    Require(device.publish(device.draws), "gameplay scene was rejected");
+    RequireStatus(device.core.abort_frame(), Status::Success, "frame did not abort");
+    RequireStatus(device.core.end_frame(), Status::Success, "aborted frame did not end");
+    check_next_frames("aborted frame", lit);
+}
+
+void PointLightsCastShadowsToAllSides()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    // Close to the ground, so that the row of pixels crosses three faces.
+    FrameLight lamp;
+    lamp.type = FrameLightType::Point;
+    lamp.position[1] = .1f;
+    lamp.position[2] = .1f;
+    lamp.range = 3.f;
+    lamp.color[1] = .7f;
+    lamp.color[2] = .4f;
+    const auto check = [&](const std::string& name, bool wall) {
+        device.set_environment(scene);
+        device.local_shadows.clear();
+        device.draws.clear();
+        device.add_draw(opaque, scene.depth, PackedTowardCamera,
+            R5GameplayShaderFamily::RigidOpaque);
+        if (wall)
+        {
+            // Halfway to the ground: covers the rays to x = .7 ... 1.1.
+            device.add_draw(opaque, .3f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+            device.triangles.back()[0].position = {.35f, -9.f, .3f};
+            device.triangles.back()[1].position = {.55f, -9.f, .3f};
+            device.triangles.back()[2].position = {.45f, 60.f, .3f};
+        }
+        AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0);
+        for (const std::uint32_t x : {8u, 60u, 94u, 98u, 130u, 160u, 190u, 222u, 226u, 300u})
+        {
+            const Pixel pixel = {x, 60};
+            r4::Scene expected = scene;
+            if (!wall || x != 300)
+            {
+                expected.lights = {{{lamp.position[0], lamp.position[1], lamp.position[2]},
+                    lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}}};
+            }
+            // The wall hides the ground behind it from the camera.
+            if (!wall || x < 190 || x == 300)
+            {
+                device.expect(name + " at " + std::to_string(x), pixel,
+                    r4::surface(expected, pixel.position(scene.depth)));
+            }
+        }
+    };
+    check("point light", false);
+    check("point light behind a wall", true);
+
+    // A face without a map lights as if nothing were in the way.
+    device.set_environment(scene);
+    device.local_shadows[0].axis_and_texel[3] = 0.f;
+    device.lights.clear();
+    r4::Scene open = scene;
+    const Pixel pixel = {300, 60};
+    open.lights = {{{lamp.position[0], lamp.position[1], lamp.position[2]},
+        lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}}};
+    R5GpuLightRecord record;
+    record.position_and_range = {
+        lamp.position[0], lamp.position[1], lamp.position[2], lamp.range};
+    record.color_and_specular = {lamp.color[0], lamp.color[1], lamp.color[2],
+        r4::specular_strength(open.lights[0].color)};
+    record.type = static_cast<std::uint32_t>(FrameLightType::Point);
+    record.projection_index = 0;
+    device.lights.push_back(record);
+    device.frame.renderer_settings0[0] = 1;
+    device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
 }
 
 void TerrainBumpDoesNotShadowItself()
@@ -2842,6 +3359,61 @@ void TerrainBumpDoesNotShadowItself()
     AddBumpedTerrain(device, scene, bumps, .1f, .1f);
     device.expect("sunlit terrain bump", pixel,
         r4::surface(scene, pixel.position(scene.depth)));
+}
+
+// The renderer collects casters by volume, because most of them can be outside the
+// camera view. This one is behind the camera.
+void CastersBehindTheCameraShadowVisibleGround()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {0.f, -.6f, .8f};
+    scene.normal = TowardCamera;
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.add_draw(device.core.create_sampled_opaque_material(
+            device.create_solid(scene.albedo)),
+        scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    device.sun_shadow = SunShadow(scene);
+    const r4::Color receiver = pixel.position(scene.depth);
+    device.expect("sunlit ground", pixel, r4::surface(scene, receiver));
+
+    // Two meters back toward the sun.
+    const std::array<float, 3> center = {
+        receiver[0], receiver[1] + 1.2f, receiver[2] - 1.6f};
+    Require(center[2] < 0.f, "the caster is not behind the camera");
+    R5SunCasterVolume volume;
+    Require(build_r5_sun_caster_volume(
+                SunView(scene), default_r5_sun_cascade_settings(), volume),
+        "the caster volume was not built");
+    const auto collected = [&volume](const std::array<float, 3>& point) {
+        return std::all_of(volume.planes.begin(), volume.planes.begin() + volume.plane_count,
+            [&point](const std::array<float, 4>& plane) {
+                return plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2] +
+                    plane[3] <= 0.f;
+            });
+    };
+    Require(collected(center), "the caster behind the camera was not collected");
+    Require(!collected({receiver[0], receiver[1] - 60.f, receiver[2] + 80.f - 100.f}),
+        "geometry that shadows nothing visible was collected");
+
+    std::array<R5CanonicalVertex, 3>& triangle = device.triangles.emplace_back();
+    triangle[0].position = {center[0] - 1.f, center[1], center[2] - 1.f};
+    triangle[1].position = {center[0] + 1.f, center[1], center[2] - 1.f};
+    triangle[2].position = {center[0], center[1], center[2] + 1.f};
+    static constexpr std::array<std::uint32_t, 3> indices = {0, 1, 2};
+    R5GameplayDrawInput caster = device.draws.front();
+    caster.dynamic_canonical_vertices = triangle;
+    caster.dynamic_indices = indices;
+    caster.index_count = 3;
+    caster.flags = R5GameplayDrawShadowOnly;
+    caster.bounding_sphere = {center[0], center[1], center[2], 1.5f};
+    device.draws.push_back(caster);
+    r4::Scene shaded = scene;
+    shaded.sun_color = {};
+    device.expect("ground in the shadow of a caster behind the camera", pixel,
+        r4::surface(shaded, receiver));
 }
 
 void GrassMatchesR4()
@@ -2901,21 +3473,7 @@ void GrassMatchesR4()
 // bilinear reads between them, and counted lines instead of a search table.
 namespace smaa
 {
-constexpr int Width = 320, Height = 180;
-
-struct Image
-{
-    std::vector<std::array<float, 4>> pixels =
-        std::vector<std::array<float, 4>>(std::size_t{Width} * Height);
-    std::array<float, 4>& at(int x, int y)
-    {
-        return pixels[std::clamp(y, 0, Height - 1) * Width + std::clamp(x, 0, Width - 1)];
-    }
-    const std::array<float, 4>& at(int x, int y) const
-    {
-        return const_cast<Image*>(this)->at(x, y);
-    }
-};
+constexpr int Width = Image::Width, Height = Image::Height;
 
 struct Preset
 {
@@ -3223,16 +3781,7 @@ void AntialiasingMatchesSmaa()
 
     const auto capture = [&](std::uint32_t quality) {
         device.frame.renderer_settings1[0] = quality;
-        const ScreenshotImage image = device.render_image();
-        const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
-        smaa::Image result;
-        for (std::size_t index = 0; index != result.pixels.size(); ++index)
-        {
-            for (std::size_t channel = 0; channel != 3; ++channel)
-                result.pixels[index][channel] =
-                    image.pixels[index * 4 + (bgra ? 2 - channel : channel)] / 255.f;
-        }
-        return result;
+        return device.render_colors();
     };
     const auto ready = [&] {
         return std::ranges::all_of(textures,
@@ -3242,18 +3791,18 @@ void AntialiasingMatchesSmaa()
         capture(0);
     Require(ready(), "the textures did not arrive");
 
-    const smaa::Image plain = capture(0);
+    const Image plain = capture(0);
     for (std::uint32_t quality = 1; quality != 5; ++quality)
     {
         const smaa::Preset& preset = smaa::Presets[quality];
-        const smaa::Image expected = smaa::blend(
+        const Image expected = smaa::blend(
             plain, smaa::find_weights(smaa::find_edges(plain, preset), preset));
-        const smaa::Image actual = capture(quality);
+        const Image actual = capture(quality);
         int smoothed = 0, wrong = 0;
         std::string first;
-        for (int y = 0; y != smaa::Height; ++y)
+        for (int y = 0; y != Image::Height; ++y)
         {
-            for (int x = 0; x != smaa::Width; ++x)
+            for (int x = 0; x != Image::Width; ++x)
             {
                 float change = 0.f, error = 0.f;
                 for (std::size_t channel = 0; channel != 3; ++channel)
@@ -3277,6 +3826,545 @@ void AntialiasingMatchesSmaa()
         Require(smoothed > 200 && wrong == 0, name + first);
     }
     Require(!device.core.fatal_failed(), "antialiasing was fatal");
+}
+
+// R4 combine_2_naa.ps, img_corrections.h, and tonemapping.h.
+Image r4_combine_2(const Image& scene, const R5PictureSettings& settings, const Image* glow = nullptr)
+{
+    const auto film = [&settings](float color) {
+        const auto& [a, b, c, d, e, f] = settings.film;
+        return (color * (a * color + c * b) + d * e) / (color * (a * color + b) + d * f) - e / f;
+    };
+    constexpr r4::Color luminance = {.2125f, .7154f, .0721f};
+    Image result;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+        {
+            const auto& source = scene.at(x, y);
+            r4::Color color = {source[0], source[1], source[2]};
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                float& value = color[channel];
+                if (glow)
+                    value = 1.f - (1.f - value) * (1.f - glow->at(x, y)[channel]);
+                if (settings.film_curve)
+                    value = std::pow(film(value * settings.film_exposure) /
+                        film(settings.film_white), 1.f / settings.film_gamma);
+                value *= settings.exposure;
+            }
+            const float bright = r4::dot(color, luminance);
+            if (settings.color_grading != std::array<float, 3>{})
+            {
+                const float share = r4::saturate(bright * .15f);
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    const float tint = std::lerp(
+                        settings.color_grading[channel] * r4::saturate(bright * 2.f), 1.f,
+                        r4::saturate(bright - .5f) * 2.f);
+                    color[channel] = r4::saturate(std::lerp(color[channel], tint, share));
+                }
+            }
+            const float gray = r4::dot(color, luminance);
+            const float across = (static_cast<float>(x) + .5f) / Image::Width - .5f;
+            const float down = (static_cast<float>(y) + .5f) / Image::Height - .5f;
+            const float reach = std::min(2.f * std::hypot(across, down) /
+                (std::numbers::sqrt2_v<float> * (1.f - settings.vignette[2])), 1.f);
+            const float shade =
+                std::lerp(1.f - settings.vignette[1], 1.f - settings.vignette[0], reach);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float value = std::lerp(gray, color[channel], settings.saturation);
+                result.at(x, y)[channel] = std::round(r4::saturate(
+                    std::pow(std::max(value, 0.f), 1.f / settings.gamma) * shade) * 255.f) / 255.f;
+            }
+        }
+    }
+    return result;
+}
+
+// The largest difference of two pictures, in steps of 8 bits.
+float difference(const Image& left, const Image& right)
+{
+    float result = 0.f;
+    for (std::size_t index = 0; index != left.pixels.size(); ++index)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result = std::max(result, std::abs(left.pixels[index][channel] -
+                right.pixels[index][channel]) * 255.f);
+    }
+    return result;
+}
+
+// R4 phase_pp with postprocess.ps and postprocess_cm.ps, on a finished picture.
+struct ScreenEffectTextures
+{
+    // Rows of square textures.
+    std::vector<std::array<float, 4>> noise;
+    // Columns.
+    std::array<std::vector<std::array<float, 4>>, 2> color_maps;
+};
+
+r4::Color between(const std::array<float, 4>& first, const std::array<float, 4>& second, float share)
+{
+    r4::Color color;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        color[channel] = std::lerp(first[channel], second[channel], share);
+    return color;
+}
+
+Image r4_postprocess(const Image& scene, const R5ScreenEffects& effects,
+    const ScreenEffectTextures& textures, int noise_shift)
+{
+    // c.x + 0.5 cancels the half pixel that phase_pp adds to its coordinates.
+    const auto read = [&scene](float x, float y) {
+        const float left = std::floor(x), top = std::floor(y);
+        const int px = static_cast<int>(left), py = static_cast<int>(top);
+        r4::Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            color[channel] = std::lerp(
+                std::lerp(scene.at(px, py)[channel], scene.at(px + 1, py)[channel], x - left),
+                std::lerp(scene.at(px, py + 1)[channel], scene.at(px + 1, py + 1)[channel],
+                    x - left), y - top);
+        return color;
+    };
+    const float color_share = std::floor((1.f - effects.gray) * 255.f) / 255.f;
+    const float clean_share = std::floor((1.f - effects.noise) * 255.f) / 255.f;
+    const int rows = static_cast<int>(textures.noise.size());
+    const int tile = static_cast<int>(std::ceil(static_cast<float>(rows) * effects.noise_scale));
+    Image result;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+        {
+            const float shift_x = .5f * effects.duality[0], shift_y = .5f * effects.duality[1];
+            const float first_x = static_cast<float>(x) * (1.f - shift_x) + .5f * effects.blur;
+            const float first_y = static_cast<float>(y) * (1.f - shift_y) + .5f * effects.blur;
+            const r4::Color first = read(first_x, first_y),
+                second = read(first_x + shift_x * Image::Width, first_y + shift_y * Image::Height);
+            r4::Color image;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                image[channel] = (first[channel] + second[channel]) * .5f;
+            if (effects.color_map_influence > 0.f)
+            {
+                const float brightness = (image[0] + image[1] + image[2]) * .3333f;
+                const auto mapped = [&](std::size_t index) {
+                    const auto& map = textures.color_maps[index];
+                    const float at = std::clamp(brightness * static_cast<float>(map.size()) - .5f,
+                        0.f, static_cast<float>(map.size() - 1));
+                    const auto low = static_cast<std::size_t>(at);
+                    return between(map[low], map[std::min(low + 1, map.size() - 1)],
+                        at - static_cast<float>(low));
+                };
+                const r4::Color low = mapped(0), high = mapped(1);
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    image[channel] = std::lerp(image[channel],
+                        std::lerp(low[channel], high[channel], effects.color_map_interpolate),
+                        effects.color_map_influence);
+            }
+            const float gray = r4::dot(image, effects.color_gray);
+            // The noise starts in the middle of a pixel of its own.
+            const float noise_row = (static_cast<float>(noise_shift) + .5f +
+                static_cast<float>(y) / Image::Height *
+                    static_cast<float>((Image::Height / tile + 1) * tile)) /
+                static_cast<float>(tile) * static_cast<float>(rows) - .5f;
+            const int row = static_cast<int>(std::floor(noise_row));
+            const r4::Color grain = between(textures.noise[(row % rows + rows) % rows],
+                textures.noise[((row + 1) % rows + rows) % rows],
+                noise_row - static_cast<float>(row));
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float clean = std::lerp(gray, image[channel], color_share);
+                const float noised = clean * grain[channel] * 2.f;
+                result.at(x, y)[channel] = std::clamp((std::lerp(noised, clean, clean_share) *
+                    effects.color_base[channel] + effects.color_add[channel]) * 2.f, 0.f, 1.f);
+            }
+        }
+    }
+    return result;
+}
+
+void ScreenEffectsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    ScreenEffectTextures textures;
+    textures.noise = {{.2f, .4f, .6f, 1}, {.8f, .6f, .2f, 1}, {.4f, .8f, .4f, 1},
+        {.6f, .2f, .8f, 1}};
+    textures.color_maps = {{{{0, .2f, .4f, 1}, {.8f, .4f, 0, 1}, {1, 1, .2f, 1}, {1, 1, 1, 1}},
+        {{.2f, 0, 0, 1}, {.4f, .8f, .2f, 1}}}};
+    device.images.noise = device.create_texture(textures.noise);
+    // create_texture makes rows, and a color map is read along its columns.
+    for (std::size_t index = 0; index != 2; ++index)
+    {
+        const auto& map = textures.color_maps[index];
+        const auto size = static_cast<std::uint32_t>(map.size());
+        R5PreparedSampledImage image;
+        image.width = image.height = size;
+        image.mip_levels = image.array_layers = 1;
+        for (std::uint32_t texel = 0; texel != size * size; ++texel)
+        {
+            for (const float channel : map[texel % size])
+                image.data.push_back(Unorm(channel));
+        }
+        image.subresources.push_back(
+            {.width = size, .height = size, .data_size = image.data.size()});
+        device.images.color_maps[index] = device.core.reserve_sampled_image(
+            {.format = TextureFormat::Rgba8Unorm, .width = size, .height = size,
+                .mip_levels = 1, .array_layers = 1});
+        Require(device.core.enqueue_sampled_image(
+                    device.images.color_maps[index], std::move(image)),
+            "texture upload was not queued");
+    }
+    std::vector<TextureHandle> pending = {device.images.noise, device.images.color_maps[0],
+        device.images.color_maps[1]};
+    const auto shape = [&](const r4::Color& color, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        pending.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(pending.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.4f, .5f, .7f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    shape({.9f, .3f, .1f}, .8f, {{{-.8f, -.7f}, {.6f, -.4f}, {-.3f, .8f}}});
+    shape({.1f, .7f, .2f}, .7f, {{{.1f, -.9f}, {.9f, .3f}, {.3f, .9f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(pending,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    const auto check = [&](const std::string& name, const R5ScreenEffects& effects,
+                           float smallest_change) {
+        constexpr std::uint32_t shift = 3;
+        const auto tile = r4_noise_tile(effects, 4, 4);
+        store_r4_screen_effects(
+            effects, {Image::Width, Image::Height}, tile, {shift, shift}, device.frame);
+        const Image actual = device.render_colors();
+        const Image expected = r4_postprocess(plain, effects, textures, shift);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + ": changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        Require(change >= smallest_change && error <= 2.1f, text);
+    };
+    // Even here R4 darkens the picture, by up to one step of 255.
+    check("no effect", {}, .3f);
+    check("tint", {.color_base = {.7f, .4f, .3f}, .color_add = {.1f, 0.f, -.05f}}, 20.f);
+    check("gray", {.gray = .7f, .color_gray = {.5f, .3f, .2f}}, 20.f);
+    check("noise", {.noise = .8f, .noise_scale = 5.f}, 20.f);
+    check("double vision", {.duality = {.06f, .03f}}, 20.f);
+    check("blur", {.blur = 1.f}, 20.f);
+    check("color map", {.color_map_influence = .6f, .color_map_interpolate = .3f}, 20.f);
+    check("all effects", {.blur = .6f, .gray = .3f, .duality = {.02f, .05f}, .noise = .4f,
+        .noise_scale = 3.f, .color_base = {.5f, .6f, .4f}, .color_add = {0.f, .05f, .02f},
+        .color_map_influence = .5f, .color_map_interpolate = .8f}, 20.f);
+    Require(!device.core.fatal_failed(), "screen effects were fatal");
+}
+
+void PictureSettingsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    std::vector<TextureHandle> pending;
+    const auto shape = [&](const r4::Color& color, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        pending.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(pending.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.4f, .5f, .7f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    shape({.9f, .3f, .1f}, .8f, {{{-.8f, -.7f}, {.6f, -.4f}, {-.3f, .8f}}});
+    shape({.05f, .1f, .02f}, .7f, {{{.1f, -.9f}, {.9f, .3f}, {.3f, .9f}}});
+    shape({1.f, .95f, .9f}, .6f, {{{-.9f, .5f}, {-.5f, .5f}, {-.7f, .95f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(pending,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    constexpr float aspect = static_cast<float>(Image::Width) / Image::Height;
+    const auto check = [&](const std::string& name, const R5PictureSettings& settings,
+                           float smallest_change) {
+        store_r4_corrections(settings, aspect, device.frame);
+        const Image actual = device.render_colors();
+        const Image expected = r4_combine_2(plain, settings);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + ": changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        Require(change >= smallest_change && error <= 1.6f, text);
+    };
+    // The bloom of these settings rounds to nothing.
+    const auto with = [](auto change) {
+        R5PictureSettings settings;
+        settings.bloom_threshold = 0.f;
+        settings.bloom_kernel = 1.f;
+        settings.bloom_scale = .05f;
+        change(settings);
+        return settings;
+    };
+    check("stock settings", with([](R5PictureSettings&) {}), 0.f);
+    Require(device.frame.renderer_settings1[1] == 1,
+        "the bloom of stock Anomaly is visible only where the image is distorted");
+    // The sliders for brightness, gamma, and contrast.
+    check("r__exposure", with([](R5PictureSettings& s) { s.exposure = 1.6f; }), 20.f);
+    check("r__gamma", with([](R5PictureSettings& s) { s.gamma = 1.8f; }), 20.f);
+    check("r__saturation low", with([](R5PictureSettings& s) { s.saturation = .3f; }), 20.f);
+    check("r__saturation high", with([](R5PictureSettings& s) { s.saturation = 1.7f; }), 20.f);
+    check("r__color_grading", with([](R5PictureSettings& s) {
+        s.exposure = 3.f;
+        s.color_grading = {.9f, .1f, .4f};
+    }), 20.f);
+    check("vignette", with([](R5PictureSettings& s) { s.vignette = {.9f, .2f, .4f}; }), 20.f);
+    check("Uncharted2 curve", with([](R5PictureSettings& s) {
+        s.film_curve = true;
+        s.film_gamma = .8f;
+    }), 20.f);
+    const R5PictureSettings all = with([](R5PictureSettings& s) {
+        s.exposure = 1.3f;
+        s.gamma = 1.2f;
+        s.saturation = 1.4f;
+        s.color_grading = {.3f, .2f, .6f};
+        s.vignette = {.5f, .1f, .2f};
+        s.film_curve = true;
+        s.film_gamma = .9f;
+    });
+    check("all settings", all, 20.f);
+
+    // The effects of the game work on the corrected picture.
+    const R5ScreenEffects effects = {.gray = .4f, .duality = {.05f, .02f}};
+    store_r4_screen_effects(effects, {Image::Width, Image::Height}, {1, 1}, {}, device.frame);
+    const float error = difference(device.render_colors(),
+        r4_postprocess(r4_combine_2(plain, all), effects, {.noise = {{}}}, 0));
+    Require(error <= 2.1f, "effects on corrected colors are off by " + std::to_string(error));
+    Require(!device.core.fatal_failed(), "picture settings were fatal");
+}
+
+void BloomMatchesR4()
+{
+    ColorDevice device;
+    // Strong even light: the bright surface is far above white, the other dark.
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    scene.ambient = {2.5f, 2.f, 1.5f};
+    device.set_environment(scene);
+    r4::Scene lamp = scene, wall = scene;
+    lamp.albedo = {1.f, .9f, .8f};
+    wall.albedo = {.02f, .03f, .04f};
+    lamp.hemi = wall.hemi = 1.f;
+    lamp.depth = .8f;
+    wall.depth = .9f;
+    const std::array textures = {
+        device.create_solid(wall.albedo), device.create_solid(lamp.albedo),
+        device.create_solid({1.f, 127.f / 255.f, .8f}, false, .6f)};
+    device.add_draw(device.create_material(textures[0]), wall.depth,
+        ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
+    device.add_draw(device.create_material(textures[1]), lamp.depth,
+        ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{-.3f, -.5f}, {.4f, -.2f}, {-.1f, .6f}}});
+    const auto ready = [&] {
+        return std::ranges::all_of(textures,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    // rt_Generic_1: the light before the tone curve, over 9, in 8 bits.
+    const auto bright_color = [](const r4::Scene& surface) {
+        r4::Color color = r4::radiance(surface, {0.f, 0.f, surface.depth});
+        for (float& channel : color)
+            channel = std::round(r4::saturate(channel / 9.f) * 255.f) / 255.f;
+        return color;
+    };
+    const r4::Color lamp_color = bright_color(lamp), wall_color = bright_color(wall);
+    const auto bright = [&](int x, int y) {
+        // Everything but the lamp is almost black.
+        return plain.at(x, y)[0] > .5f ? lamp_color : wall_color;
+    };
+
+    // The alpha of the last one is 0, so only distorted areas show it.
+    for (const std::string name : {"narrow", "wide", "hidden"})
+    {
+        const bool wide = name == "wide", hidden = name == "hidden";
+        R5PictureSettings settings;
+        settings.bloom_threshold = wide ? .4f : hidden ? 3.f : 0.f;
+        settings.bloom_kernel = wide ? 6.f : 2.f;
+        settings.bloom_scale = wide ? 1.4f : .9f;
+        constexpr int size = 256;
+        using Texels = std::vector<std::array<float, 4>>;
+        const auto rounded = [](float value) {
+            return std::round(r4::saturate(value) * 255.f) / 255.f;
+        };
+        // bloom_build.ps with the coordinates of phase_bloom.
+        Texels texels(size * size);
+        for (int y = 0; y != size; ++y)
+        {
+            for (int x = 0; x != size; ++x)
+            {
+                r4::Color sum = {};
+                for (int tap = 0; tap != 4; ++tap)
+                {
+                    const float px = (static_cast<float>(x) + .5f * (tap % 2)) / size *
+                        Image::Width;
+                    const float py = (static_cast<float>(y) + .5f * (tap / 2)) / size *
+                        Image::Height;
+                    const int left = static_cast<int>(px), top = static_cast<int>(py);
+                    for (int corner = 0; corner != 4; ++corner)
+                    {
+                        const float share =
+                            (corner % 2 ? px - left : 1.f - (px - left)) *
+                            (corner / 2 ? py - top : 1.f - (py - top));
+                        const r4::Color color = bright(left + corner % 2, top + corner / 2);
+                        for (std::size_t channel = 0; channel != 3; ++channel)
+                            sum[channel] += .5f * share * color[channel];
+                    }
+                }
+                texels[y * size + x] = {rounded(sum[0]), rounded(sum[1]), rounded(sum[2]),
+                    rounded(sum[0] + sum[1] + sum[2] - settings.bloom_threshold)};
+            }
+        }
+        for (const bool vertical : {false, true})
+        {
+            // CalcGauss_wave.
+            const double kernel = settings.bloom_kernel *
+                (vertical ? static_cast<double>(Image::Height) / Image::Width : 1.);
+            std::array<double, 8> weights = {};
+            for (const double radius : {kernel, kernel / 3.})
+            {
+                double total = 0.;
+                for (int tap = -7; tap != 8; ++tap)
+                    total += std::exp(-tap * tap / (2. * radius * radius));
+                for (int tap = 0; tap != 8; ++tap)
+                    weights[tap] += settings.bloom_scale *
+                        std::exp(-tap * tap / (2. * radius * radius)) / total;
+            }
+            Texels filtered(texels.size());
+            for (int y = 0; y != size; ++y)
+            {
+                for (int x = 0; x != size; ++x)
+                {
+                    const auto at = [&](int back) -> const std::array<float, 4>& {
+                        return vertical ? texels[std::max(y - back, 0) * size + x] :
+                            texels[y * size + std::max(x - back, 0)];
+                    };
+                    for (std::size_t channel = 0; channel != 4; ++channel)
+                    {
+                        double sum = weights[0] * at(0)[channel];
+                        for (int tap = 1; tap != 8; ++tap)
+                            sum += weights[tap] * .5 *
+                                (at(2 * tap - 1)[channel] + at(2 * tap)[channel]);
+                        filtered[y * size + x][channel] = rounded(static_cast<float>(sum));
+                    }
+                }
+            }
+            texels = std::move(filtered);
+        }
+        const auto bloom_at = [&](float x, float y) {
+            const float px = x / Image::Width * size - .5f;
+            const float py = y / Image::Height * size - .5f;
+            const int left = static_cast<int>(std::floor(px)),
+                top = static_cast<int>(std::floor(py));
+            std::array<float, 4> color = {};
+            for (int corner = 0; corner != 4; ++corner)
+            {
+                const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
+                    (corner / 2 ? py - top : 1.f - (py - top));
+                const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
+                    std::clamp(left + corner % 2, 0, size - 1)];
+                for (std::size_t channel = 0; channel != 4; ++channel)
+                    color[channel] += share * texel[channel];
+            }
+            return color;
+        };
+        // The distortion mask, in 8 bits as well: how far it moves the image
+        // to the right, and how much of the bloom it mixes in.
+        constexpr float Opacity = .6f * .99f;
+        const float shift = (rounded(std::lerp(127.f / 255.f, 1.f, Opacity)) - 127.f / 255.f) *
+            .05f * Image::Width;
+        const float mixed = rounded(.8f * Opacity);
+        const auto picture = [&](bool distorts) {
+            Image source = plain, glow, blurred;
+            for (int y = 0; y != Image::Height; ++y)
+            {
+                for (int x = 0; x != Image::Width; ++x)
+                {
+                    float position = static_cast<float>(x) + .5f;
+                    if (distorts)
+                    {
+                        // The view depth is the same everywhere with this
+                        // camera, so nothing blocks the distortion.
+                        position += shift;
+                        source.at(x, y) = plain.at(
+                            std::min(static_cast<int>(position), Image::Width - 1), y);
+                    }
+                    const auto color = bloom_at(position, static_cast<float>(y) + .5f);
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                    {
+                        glow.at(x, y)[channel] = color[channel] * color[3];
+                        blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    }
+                }
+            }
+            Image result = r4_combine_2(source, settings, &glow);
+            for (std::size_t index = 0; distorts && index != result.pixels.size(); ++index)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    result.pixels[index][channel] = r4::saturate(std::lerp(
+                        result.pixels[index][channel], blurred.pixels[index][channel], mixed));
+            }
+            return result;
+        };
+
+        store_r4_corrections(
+            settings, static_cast<float>(Image::Width) / Image::Height, device.frame);
+        // The brightness of a frame reaches the picture of the same frame.
+        const Image actual = device.render_colors();
+        const Image expected = picture(false);
+        const float change = difference(expected, plain), error = difference(expected, actual);
+        const std::string text = name + " bloom: changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
+        Log.write(text);
+        // Color and alpha each round three times and are then multiplied, so one
+        // step more or less at the start becomes up to three.
+        Require((hidden ? change == 0.f : change >= 20.f) && error <= 3.1f, text);
+
+        device.add_draw(device.create_material(textures[2]), .3f, 0xffffffff,
+            R5GameplayShaderFamily::RigidOpaque,
+            r5_distortion_flags({}, R5TransparentKind::Particle));
+        Image distorted = device.render_colors();
+        device.draws.pop_back();
+        Image expected_distorted = picture(true);
+        // R5 repeats the last column where R4 reads black.
+        for (int y = 0; y != Image::Height; ++y)
+        {
+            for (int x = Image::Width - 6; x != Image::Width; ++x)
+                distorted.at(x, y) = expected_distorted.at(x, y) = {};
+        }
+        const float distorted_error = difference(expected_distorted, distorted);
+        Log.write("largest error with distortion " + std::to_string(distorted_error));
+        // The same three steps as above, which count nine times in the mask.
+        Require(distorted_error <= 3.1f * std::lerp(1.f, 9.f, mixed),
+            name + " bloom in the distortion mask is off by " + std::to_string(distorted_error));
+    }
+
+    // R4 reads an unbound texture for r2_ls_bloom_fast.
+    R5PictureSettings fast;
+    fast.fast_bloom = true;
+    store_r4_corrections(fast, 16.f / 9.f, device.frame);
+    Require(difference(device.render_colors(), plain) == 0.f, "fast bloom is black in R4");
+    Require(!device.core.fatal_failed(), "bloom was fatal");
 }
 
 // R4 blends each particle into an 8-bit target, so a bright stack stops at white
@@ -3640,15 +4728,187 @@ void SwapchainFormatDoesNotChangeColors()
     Require(encoding != 0 && plain != 0, "the surface offers no sRGB and UNORM pair to compare");
 }
 
+void RenderOneFrame(Device& device)
+{
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    device.render(draws);
+}
+
+void ValidationIsOffUnlessRequested()
+{
+    Device device({.request_validation = false, .require_validation = false});
+    Require(!device.core.validation_enabled(), "validation was enabled without a request");
+    Require(device.log.count("Vulkan validation") == 0, "validation reported something without a request");
+    RenderOneFrame(device);
+}
+
+void MissingValidationLayerIsReportedAndNotFatal()
+{
+    ImageViewFault::hide_layers = true;
+    Device device({.require_validation = false});
+    ImageViewFault::hide_layers = false;
+    Require(!device.core.validation_enabled(), "a missing validation layer was reported as enabled");
+    Require(device.log.count("Vulkan validation: Validation was requested but") == 1,
+        "the missing validation layer was not reported once");
+    RenderOneFrame(device);
+}
+
+struct PipelineCacheFile final : R5ShaderCacheStorage
+{
+    bool read(std::string_view, std::vector<std::byte>& result) override
+    {
+        result = bytes;
+        return !bytes.empty();
+    }
+    bool replace(std::string_view, const std::vector<std::byte>& source) override
+    {
+        bytes = source;
+        ++writes;
+        return true;
+    }
+    std::vector<std::byte> bytes;
+    std::atomic<int> writes = 0;
+};
+
+void PipelineCacheSurvivesARestart()
+{
+    PipelineCacheFile file;
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Loaded 0 bytes") == 1,
+            "a missing pipeline cache was not reported as empty");
+        RenderOneFrame(device);
+        // The write happens on another thread, without a shutdown.
+        for (int wait = 0; file.writes == 0 && wait != 500; ++wait)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        Require(file.writes == 1, "publishing a graph did not save the pipeline cache");
+    }
+    const std::vector<std::byte> saved = file.bytes;
+    const int writes = file.writes;
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Loaded ") == 1 &&
+                device.log.count("Vulkan pipeline cache: Loaded 0 bytes") == 0,
+            "the saved pipeline cache was not loaded");
+        RenderOneFrame(device);
+    }
+    Require(file.writes == writes, "the second run created pipelines that the cache did not hold");
+
+    file.bytes[file.bytes.size() / 2] ^= std::byte{1};
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Stored cache does not match") == 1,
+            "a damaged pipeline cache was not reported");
+        RenderOneFrame(device);
+    }
+    Require(file.bytes.size() == saved.size(), "a damaged pipeline cache was not replaced");
+}
+
+struct ShaderCacheEntries final : R5ShaderCacheStorage
+{
+    bool read(std::string_view identity, std::vector<std::byte>& bytes) override
+    {
+        const auto entry = entries.find(std::string(identity));
+        if (entry == entries.end())
+            return false;
+        bytes = entry->second;
+        return true;
+    }
+    bool replace(std::string_view identity, const std::vector<std::byte>& bytes) override
+    {
+        entries[std::string(identity)] = bytes;
+        return true;
+    }
+    std::map<std::string, std::vector<std::byte>> entries;
+};
+
+// Every shader of the production graph, with the files that ship.
+void GameplayShadersCompileOnlyOnceForAnAbiVersion()
+{
+    struct Files
+    {
+        static bool read(void* context, std::string_view path, std::vector<std::byte>& bytes)
+        {
+            auto& files = *static_cast<Files*>(context);
+            if (!ReadShaderFile(&files.root, path, bytes))
+                return false;
+            if (path.ends_with("common/abi_version.hlsl"))
+            {
+                files.abi_read = true;
+                if (files.next_abi)
+                    std::ranges::copy(std::as_bytes(std::span(std::string_view("\n#undef "
+                        "XRAY_R5_GAMEPLAY_ABI_VERSION\n#define XRAY_R5_GAMEPLAY_ABI_VERSION 9999\n"))),
+                        std::back_inserter(bytes));
+            }
+            return true;
+        }
+        std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+        bool abi_read = false;
+        bool next_abi = false;
+    } files;
+    const R5LoadedRenderGraph& graph = LoadGraph(GameplayGraph);
+    ShaderCacheEntries storage;
+    R5ShaderCache cache(storage);
+    std::size_t abi_stages = 0;
+    for (const int pass : {0, 1, 2})
+    {
+        files.next_abi = pass == 2;
+        R5RenderGraphShaderCompiler compiler(Files::read, &files, &cache);
+        std::size_t index = 0;
+        for (const R5CompiledRenderGraphNode& compiled : graph.compiled.nodes)
+        {
+            const R5RenderGraphNode& node = graph.description.nodes[compiled.description_index];
+            if (!node.program)
+                continue;
+            files.abi_read = false;
+            const R5RenderGraphShaderStatistics before = compiler.statistics();
+            R5RenderGraphShaderArtifact artifact;
+            std::string diagnostics;
+            Require(compiler.compile(node, graph.shader_contracts[index], artifact, diagnostics),
+                node.id + " did not compile: " + diagnostics);
+            const std::size_t compilations = compiler.statistics().compiled - before.compiled;
+            const auto& expected = graph.shader_artifacts[index++].stages;
+            if (pass == 0)
+                Require(compilations == expected.size(), node.id + " came from an empty cache");
+            else if (pass == 1)
+                Require(compilations == 0, node.id + " compiled again without a change");
+            else
+            {
+                Require((compilations != 0) == files.abi_read,
+                    node.id + " did not follow the shader ABI version");
+                abi_stages += compilations;
+            }
+            for (std::size_t stage = 0; pass != 2 && stage != expected.size(); ++stage)
+                Require(artifact.stages[stage].spirv == expected[stage].spirv,
+                    node.id + " differs from the shader compiled without a cache");
+        }
+        Log.write("pass " + std::to_string(pass) + ": " +
+            std::to_string(compiler.statistics().compiled) + " compiled, " +
+            std::to_string(compiler.statistics().cached) + " cached");
+    }
+    Require(abi_stages != 0, "no shader depends on the ABI version");
+}
+
+// The names on the command line, or none to run every test.
+std::vector<std::string_view> selected;
+
 void Run(const char* name, void (*test)())
 {
+    if (!selected.empty() && std::ranges::find(selected, name) == selected.end())
+        return;
     Log.write(std::string("test ") + name);
     test();
 }
 } // namespace
 
-int main()
+int main(int argument_count, char** arguments)
 {
+    selected.assign(arguments + 1, arguments + argument_count);
+    Run("GameplayShadersCompileOnlyOnceForAnAbiVersion", GameplayShadersCompileOnlyOnceForAnAbiVersion);
+    Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
+    Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
+    Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
@@ -3666,10 +4926,20 @@ int main()
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
+    Run("CastersBehindTheCameraShadowVisibleGround",
+        CastersBehindTheCameraShadowVisibleGround);
     Run("GrassMatchesR4", GrassMatchesR4);
+    Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
+    Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
+    Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
+    Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
+    Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
+    Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
+    Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
+    Run("BloomMatchesR4", BloomMatchesR4);
     Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
