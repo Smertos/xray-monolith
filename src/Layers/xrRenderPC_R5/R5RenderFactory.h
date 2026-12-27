@@ -19,7 +19,6 @@ public:
     R5RenderFactory(xray::render::r5::VulkanCore& core,
         xray::render::r5::UiState& ui_state, LoadingProgressReader progress_reader) noexcept;
 
-#ifndef _EDITOR
     IUISequenceVideoItem* CreateUISequenceVideoItem() override;
     void DestroyUISequenceVideoItem(IUISequenceVideoItem* object) override;
     IUIShader* CreateUIShader() override;
@@ -58,7 +57,6 @@ public:
     void DestroyEnvDescriptorMixerRender(IEnvDescriptorMixerRender* object) override;
     IEnvDescriptorRender* CreateEnvDescriptorRender() override;
     void DestroyEnvDescriptorRender(IEnvDescriptorRender* object) override;
-#endif
     IFontRender* CreateFontRender() override;
     void DestroyFontRender(IFontRender* object) override;
 

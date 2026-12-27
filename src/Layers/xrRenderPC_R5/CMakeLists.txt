@@ -87,13 +87,6 @@ add_library(xrRenderPC_R5Core STATIC
     Shaders/canonical_deffer_base_flat.vert.hlsl
     Shaders/canonical_deffer_base_flat.vert.spv
     Shaders/canonical_deffer_base_flat.vert.spv.inc
-    Shaders/canonical_deffer_base_lmh_flat.frag.hlsl
-    Shaders/canonical_deffer_base_lmh_flat.frag.spv
-    Shaders/canonical_deffer_base_lmh_flat.frag.spv.inc
-    Shaders/canonical_deffer_base_lmh_flat.provenance.json
-    Shaders/canonical_deffer_base_lmh_flat.vert.hlsl
-    Shaders/canonical_deffer_base_lmh_flat.vert.spv
-    Shaders/canonical_deffer_base_lmh_flat.vert.spv.inc
     Shaders/bootstrap_position_color.frag
     Shaders/bootstrap_position_color.frag.spv
     Shaders/bootstrap_position_color.frag.spv.inc
@@ -142,10 +135,11 @@ add_library(xrRenderPC_R5 STATIC
         R5EnvironmentAdapters.cpp
         R5LightAdapters.cpp
         R5LightAdapters.h
-        R5LightVolumeGeometry.cpp
         R5ModelPool.h
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h
+        R5MaterialRecipes.cpp
+        R5MaterialRecipes.h
         R5ParticleDefinitions.cpp
         R5ParticleDefinitions.h
         R5FontRender.cpp
@@ -183,7 +177,6 @@ add_library(xrRenderPC_R5 STATIC
         ../xrRender/DetailManager_Decompress.cpp
         ../xrRender/DetailModel.cpp
         ../xrRender/DetailModel.h
-        ../xrRender/du_sphere.h
 )
 
 xray_apply_target_defaults(xrRenderPC_R5)

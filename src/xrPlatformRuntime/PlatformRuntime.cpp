@@ -1,6 +1,7 @@
 #include "PlatformRuntimeBackend.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace xray
@@ -20,11 +21,7 @@ bool PlatformRuntime::create_main_window(WindowCreateDesc const& desc)
     if (!m_backend || !m_backend->create_main_window(desc, observed))
         return false;
 
-    m_window_state.requested = {
-        WindowMode::Windowed,
-        observed.position,
-        { desc.width, desc.height },
-    };
+    m_window_state.requested = { WindowMode::Windowed, { desc.width, desc.height } };
     m_window_state.observed = observed;
     return true;
 }
@@ -44,6 +41,23 @@ bool PlatformRuntime::request_window(WindowRequest const& request)
 WindowState const& PlatformRuntime::window_state() const
 {
     return m_window_state;
+}
+
+std::vector<WindowExtent> PlatformRuntime::display_resolutions() const
+{
+    std::vector<WindowExtent> resolutions;
+    if (m_backend)
+    {
+        for (detail::DisplayMode const& mode : m_backend->display_modes())
+            resolutions.push_back(mode.pixel_size);
+        resolutions.push_back(m_backend->desktop_resolution());
+    }
+    return detail::unique_resolutions(std::move(resolutions));
+}
+
+WindowExtent PlatformRuntime::desktop_resolution() const
+{
+    return m_backend ? m_backend->desktop_resolution() : WindowExtent{};
 }
 
 void PlatformRuntime::drain_events(std::vector<PlatformEvent>& events)
@@ -122,6 +136,51 @@ bool PlatformRuntime::set_input_active(bool active)
 
 namespace detail
 {
+WindowRect fit_window(WindowRect const& usable, WindowBorders const& borders, WindowExtent size)
+{
+    auto const fit = [](std::int32_t start, std::uint32_t available, std::uint32_t before,
+        std::uint32_t after, std::uint32_t wanted, std::int32_t& position, std::uint32_t& extent)
+    {
+        std::uint32_t const free = available > before + after ? available - before - after : available;
+        extent = std::max<std::uint32_t>(1, std::min(wanted, free));
+        position = start + static_cast<std::int32_t>(
+            (free == available ? 0 : before) + (free - std::min(extent, free)) / 2);
+    };
+
+    WindowRect result = {};
+    fit(usable.position.x, usable.size.width, borders.left, borders.right, size.width,
+        result.position.x, result.size.width);
+    fit(usable.position.y, usable.size.height, borders.top, borders.bottom, size.height,
+        result.position.y, result.size.height);
+    return result;
+}
+
+std::vector<WindowExtent> unique_resolutions(std::vector<WindowExtent> resolutions)
+{
+    resolutions.erase(std::remove_if(resolutions.begin(), resolutions.end(),
+        [](WindowExtent const& size) { return size.width == 0 || size.height == 0; }), resolutions.end());
+    std::sort(resolutions.begin(), resolutions.end(), [](WindowExtent const& left, WindowExtent const& right)
+    {
+        return left.width != right.width ? left.width < right.width : left.height < right.height;
+    });
+    resolutions.erase(std::unique(resolutions.begin(), resolutions.end()), resolutions.end());
+    return resolutions;
+}
+
+std::size_t choose_display_mode(std::vector<DisplayMode> const& modes, WindowExtent pixel_size, float refresh_rate)
+{
+    std::size_t best = modes.size();
+    for (std::size_t index = 0; index < modes.size(); ++index)
+    {
+        if (modes[index].pixel_size == pixel_size && (best == modes.size() ||
+            std::abs(modes[index].refresh_rate - refresh_rate) < std::abs(modes[best].refresh_rate - refresh_rate)))
+        {
+            best = index;
+        }
+    }
+    return best;
+}
+
 std::unique_ptr<PlatformRuntime> PlatformRuntimeAccess::make(std::unique_ptr<PlatformRuntimeBackend> backend)
 {
     return std::unique_ptr<PlatformRuntime>(new PlatformRuntime(std::move(backend)));

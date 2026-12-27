@@ -21,6 +21,15 @@
       }
     }
   },
+  "pushConstants": {
+    "type": "R5OutputCorrection",
+    "visibility": ["fragment"],
+    "values": {
+      "gamma": {"source": "builtin.frame.gamma", "type": "float"},
+      "brightness": {"source": "builtin.frame.brightness", "type": "float"},
+      "contrast": {"source": "builtin.frame.contrast", "type": "float"}
+    }
+  },
   "outputs": {
     "frame": {
       "type": "image2d<present_color>",

@@ -207,7 +207,8 @@ struct R5RenderDeviceRender::Impl
     FrameWindowState window_state() const noexcept
     {
         const auto& observed = platform.window_state().observed;
-        return { { observed.pixel_size.width, observed.pixel_size.height }, observed.minimized };
+        return { { observed.pixel_size.width, observed.pixel_size.height }, observed.minimized,
+            !!psDeviceFlags.test(rsVSync) };
     }
 
     void publish_ui_extent(bool available = true) noexcept
@@ -255,6 +256,7 @@ struct R5RenderDeviceRender::Impl
             return;
         }
 
+        xray::render::r5::remove_output_correction(screenshot);
         const std::size_t row_pitch = static_cast<std::size_t>(screenshot.extent.width) * 4;
         const xray::image::PixelFormat pixel_format =
             screenshot.format == xray::render::r5::ScreenshotPixelFormat::Bgra8 ?
@@ -312,6 +314,7 @@ struct R5RenderDeviceRender::Impl
         save_picture_paths.erase(save_picture_paths.begin());
         try
         {
+            xray::render::r5::remove_output_correction(picture);
             const std::vector<std::byte> file = xray::render::r5::make_save_picture_file(picture);
             IWriter* writer = file.empty() ? nullptr : FS.w_open(path.c_str());
             if (writer)
@@ -478,6 +481,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.sunCascade0ViewIndex", "uint"},
                     {"builtin.frame.sunCascade1ViewIndex", "uint"},
                     {"builtin.frame.sunCascade2ViewIndex", "uint"},
+                    {"builtin.frame.gamma", "float"},
+                    {"builtin.frame.brightness", "float"},
+                    {"builtin.frame.contrast", "float"},
                     {"builtin.frame.wetViewIndex", "uint"},
                     {"builtin.environment.cloud0", "texture2d<environment>"},
                     {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -554,6 +560,28 @@ struct R5RenderDeviceRender::Impl
             shaders.compiled, shaders.cached);
     }
 
+    void require_running(Status status) const
+    {
+        if (!xray::render::r5::is_fatal(status))
+            return;
+        stop(core->failure() == VK_ERROR_DEVICE_LOST ?
+            "The graphics card stopped responding, or its driver restarted (Vulkan device lost). "
+            "The game cannot continue and has to close. If this happens often, update the driver "
+            "and undo any overclocking." :
+            "The renderer cannot continue and the game has to close. The log names the reason.");
+    }
+
+    static void stop(const char* message)
+    {
+#ifndef _WIN32
+        // Debug.fatal() has a window on Windows only.
+        Msg("! %s", message);
+        FlushLog();
+        xray::platform::show_error_window(message);
+#endif
+        Debug.fatal(DEBUG_INFO, "%s", message);
+    }
+
     bool restage_active_render_graph()
     {
         if (graph_runtime && !graph_runtime->active())
@@ -577,7 +605,13 @@ struct R5RenderDeviceRender::Impl
                 Msg("! R5 render graph resize restage rejected: %s",
                     diagnostics.empty() ? "no diagnostic" : diagnostics.c_str());
             }
+            const u32 now = Device.TimerAsync_MMT();
+            if (!graph_restage_failed)
+                graph_restage_failed_at = now;
             graph_restage_failed = true;
+            // Memory can come back, but do not show nothing forever.
+            if (now - graph_restage_failed_at > 5000)
+                stop("The renderer cannot allocate its images for this resolution. The log names the reason.");
             return false;
         }
         graph_restage_failed = false;
@@ -588,7 +622,7 @@ struct R5RenderDeviceRender::Impl
 
     bool switch_render_graph(std::string_view root_path)
     {
-        if (!core || !graph_runtime || recording)
+        if (!core || !graph_runtime || recording || core->extent().width == 0)
             return false;
         std::string diagnostics;
         try
@@ -748,6 +782,7 @@ struct R5RenderDeviceRender::Impl
     std::unique_ptr<R5RenderInterface> renderer;
     std::string screenshot_filename;
     std::vector<std::string> save_picture_paths;
+    xray::render::r5::OutputCorrection correction;
     u32 frames_since_picture = 0;
     bool game_rendered = false;
     bool recording = false;
@@ -755,6 +790,7 @@ struct R5RenderDeviceRender::Impl
     bool gameplay_graph_requested = false;
     bool gameplay_graph_active = false;
     bool graph_restage_failed = false;
+    u32 graph_restage_failed_at = 0;
 };
 
 R5RenderDeviceRender::R5RenderDeviceRender(xray::platform::PlatformRuntime& platform)
@@ -772,10 +808,14 @@ R5RenderDeviceRender::~R5RenderDeviceRender()
 }
 
 void R5RenderDeviceRender::Copy(IRenderDeviceRender&) {}
-void R5RenderDeviceRender::setGamma(float) {}
-void R5RenderDeviceRender::setBrightness(float) {}
-void R5RenderDeviceRender::setContrast(float) {}
-void R5RenderDeviceRender::updateGamma() {}
+void R5RenderDeviceRender::setGamma(float value) { m_impl->correction.gamma = value; }
+void R5RenderDeviceRender::setBrightness(float value) { m_impl->correction.brightness = value; }
+void R5RenderDeviceRender::setContrast(float value) { m_impl->correction.contrast = value; }
+void R5RenderDeviceRender::updateGamma()
+{
+    if (m_impl->core)
+        m_impl->core->set_output_correction(m_impl->correction);
+}
 void R5RenderDeviceRender::OnDeviceDestroy(BOOL) { m_impl->destroy_interface(); }
 void R5RenderDeviceRender::ValidateHW() {}
 void R5RenderDeviceRender::DestroyHW() { m_impl->shutdown(); }
@@ -786,14 +826,13 @@ void R5RenderDeviceRender::Reset(HWND, u32& width, u32& height, float& half_widt
         return;
 
     const Status status = m_impl->core->recreate_swapchain(m_impl->window_state());
-    m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
-    R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 swapchain recreation failed");
-    if (xray::render::r5::is_fatal(status))
+    if (status == Status::Skipped)
         return;
-    const bool graph_restaged = status == Status::Skipped ||
-        m_impl->restage_active_render_graph();
-    R_ASSERT2(graph_restaged,
-        "R5 render graph resources failed to restage after resize");
+    m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
+    m_impl->require_running(status);
+    // Begin() tries again.
+    if (!m_impl->restage_active_render_graph())
+        return;
 
     m_impl->update_dimensions(width, height, half_width, half_height);
 }
@@ -867,9 +906,13 @@ IRenderDeviceRender::DeviceState R5RenderDeviceRender::GetDeviceState()
     const FrameWindowState window = m_impl->window_state();
     if (window.minimized || window.pixel_extent.width == 0 || window.pixel_extent.height == 0)
         return dsLost;
+    // Begin() tries to get the surface back. A reset would do more than that.
+    if (m_impl->core->recovering_surface())
+        return dsOK;
 
     const PixelExtent swapchain_extent = m_impl->core->extent();
-    if (swapchain_extent.width != window.pixel_extent.width || swapchain_extent.height != window.pixel_extent.height)
+    if (swapchain_extent.width != window.pixel_extent.width || swapchain_extent.height != window.pixel_extent.height ||
+        m_impl->core->vsync() != window.vsync)
         return dsNeedReset;
 
     return dsOK;
@@ -897,7 +940,7 @@ void R5RenderDeviceRender::Begin()
     }
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
-    R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 begin frame failed");
+    m_impl->require_running(status);
     m_impl->recording = status == Status::Success;
 }
 void R5RenderDeviceRender::Clear() {}
@@ -925,7 +968,7 @@ void R5RenderDeviceRender::End()
     m_impl->publish_ui_extent(status == Status::Success || status == Status::SwapchainRecreated);
     m_impl->publish_device_dimensions();
     R_ASSERT2(drained, "R5 deferred resource drain failed after frame end");
-    R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 end frame failed");
+    m_impl->require_running(status);
 }
 
 void R5RenderDeviceRender::request_gameplay_graph(bool gameplay) noexcept
@@ -1071,6 +1114,12 @@ bool R5RenderDeviceRender::sampled_opaque_material_texture(
     return m_impl->core && m_impl->core->sampled_opaque_material_texture(material, texture);
 }
 
+bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
+    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
+{
+    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
+}
+
 bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept
 {
     return m_impl->core && m_impl->core->validate_indexed_draw(draw);
@@ -1084,92 +1133,6 @@ bool R5RenderDeviceRender::publish_gameplay_scene(
         m_impl->core->publish_gameplay_scene(snapshot, environment);
 }
 
-bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->record_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
-    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
-{
-    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_dynamic_indexed_draw(
-    const xray::render::r5::DynamicIndexedDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->record_dynamic_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_deferred_static_lmh_draw(
-    const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_deferred_static_lmh_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_deferred_dynamic_draw(
-    const xray::render::r5::DeferredDynamicDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_deferred_dynamic_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_tree_draw(
-    const xray::render::r5::TreeDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_tree_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_lod_draw(
-    const xray::render::r5::LodDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_lod_draw(draw);
-}
-
-bool R5RenderDeviceRender::begin_lighting_subpass() noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->begin_lighting_subpass();
-}
-
-bool R5RenderDeviceRender::render_spot_shadow(
-    const xray::render::r5::SpotShadowPass& pass) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->render_spot_shadow(pass);
-}
-
-bool R5RenderDeviceRender::record_point_light(
-    const xray::render::r5::PointLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_point_light(draw);
-}
-
-bool R5RenderDeviceRender::record_spot_light(
-    const xray::render::r5::SpotLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_spot_light(draw);
-}
-
-bool R5RenderDeviceRender::record_sun_light(
-    const xray::render::r5::SunLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_sun_light(draw);
-}
-
-bool R5RenderDeviceRender::record_emissive(
-    const xray::render::r5::EmissiveDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_emissive(draw);
-}
-
 void R5RenderDeviceRender::capture_ui() noexcept
 {
     if (m_impl->core)
@@ -1180,18 +1143,6 @@ void R5RenderDeviceRender::replay_captured_ui() noexcept
 {
     if (m_impl->core)
         m_impl->core->replay_captured_ui();
-}
-
-bool R5RenderDeviceRender::begin_forward_subpass(
-    const xray::render::r5::CombineDraw* combine) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->begin_forward_subpass(combine);
-}
-
-bool R5RenderDeviceRender::restore_world_depth_range() noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->restore_world_depth_range();
 }
 
 bool R5RenderDeviceRender::abort_frame() noexcept

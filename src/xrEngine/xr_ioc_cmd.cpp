@@ -500,6 +500,19 @@ public:
 };
 
 //-----------------------------------------------------------------------
+static void apply_video_settings(bool force)
+{
+	// Commands from user.ltx only store their values.
+	if (!Device.b_is_Ready)
+		return;
+#ifdef STATIC_RENDERER_R5
+	Device.ApplyVideoSettings(force);
+#else
+	(void)force;
+	Device.Reset();
+#endif
+}
+
 class CCC_VID_Reset : public IConsole_Command
 {
 public:
@@ -507,10 +520,7 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		if (Device.b_is_Ready)
-		{
-			Device.Reset();
-		}
+		apply_video_settings(false);
 	}
 };
 
@@ -524,13 +534,18 @@ public:
 	{
 		u32 _w, _h;
 		int cnt = sscanf(args, "%dx%d", &_w, &_h);
-		if (cnt == 2)
+		if (cnt == 2 && _w > 0 && _h > 0 && _w <= 16384 && _h <= 16384)
 		{
-			const bool changed = (psCurrentVidMode[0] != _w) || (psCurrentVidMode[1] != _h);
+#ifdef STATIC_RENDERER_R5
+			// The same size again restores a window that was resized by hand.
+			const bool apply = true;
+#else
+			const bool apply = (psCurrentVidMode[0] != _w) || (psCurrentVidMode[1] != _h);
+#endif
 			psCurrentVidMode[0] = _w;
 			psCurrentVidMode[1] = _h;
-			if (changed && Device.b_is_Ready)
-				Device.Reset();
+			if (apply)
+				apply_video_settings(true);
 		}
 		else
 		{
@@ -627,9 +642,7 @@ public:
 			// but the fixes make no sense and contradicts MSDN, and this isn't a major priority since ResizeBuffers is called
 			// immediately after (before our Present call) so it works, just so stupid
 
-			if (Device.b_is_Ready) {
-				Device.Reset();
-			}
+			apply_video_settings(true);
 		}
 
 	}

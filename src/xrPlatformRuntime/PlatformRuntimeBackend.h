@@ -2,7 +2,9 @@
 
 #include "PlatformRuntime.h"
 
+#include <cstddef>
 #include <memory>
+#include <vector>
 
 namespace xray
 {
@@ -41,6 +43,36 @@ struct RawPlatformEvent
     xray::input::InputEvent input = {};
 };
 
+struct WindowRect
+{
+    WindowPosition position = {};
+    WindowExtent size = {};
+};
+
+struct WindowBorders
+{
+    std::uint32_t left = 0;
+    std::uint32_t top = 0;
+    std::uint32_t right = 0;
+    std::uint32_t bottom = 0;
+};
+
+// The client area of a window that is centred with its borders in the usable
+// area, and shrunk if it does not fit.
+WindowRect fit_window(WindowRect const& usable, WindowBorders const& borders, WindowExtent size);
+
+std::vector<WindowExtent> unique_resolutions(std::vector<WindowExtent> resolutions);
+
+struct DisplayMode
+{
+    WindowExtent pixel_size = {};
+    float refresh_rate = 0.0f;
+};
+
+// The index of the mode with this size and the closest refresh rate, or the
+// number of modes if none has the size.
+std::size_t choose_display_mode(std::vector<DisplayMode> const& modes, WindowExtent pixel_size, float refresh_rate);
+
 class PlatformRuntimeBackend
 {
 public:
@@ -49,6 +81,8 @@ public:
     virtual bool create_main_window(WindowCreateDesc const& desc, WindowObservedState& observed) = 0;
     virtual bool request_window(WindowRequest const& request) = 0;
     virtual bool observe_window(WindowObservedState& observed) const = 0;
+    virtual std::vector<DisplayMode> display_modes() const { return {}; }
+    virtual WindowExtent desktop_resolution() const { return {}; }
     virtual bool poll_event(RawPlatformEvent& event) = 0;
     virtual bool set_text_input_enabled(bool) { return true; }
     virtual bool set_cursor_mode(CursorMode mode) = 0;

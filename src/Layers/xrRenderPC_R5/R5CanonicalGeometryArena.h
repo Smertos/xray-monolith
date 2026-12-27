@@ -111,6 +111,9 @@ public:
         std::span<const std::byte> indices,
         R5CanonicalGeometryArenaAddresses& addresses,
         std::string& diagnostics) noexcept;
+    // Forgets the uploads of a mesh that no frame has recorded yet. Without this,
+    // a later frame could still write to the ranges when release() frees them.
+    void cancel_pending(const R5CanonicalGeometryArenaAddresses& addresses) noexcept;
     // Gives back the ranges of a mesh and frees every chunk left without a mesh.
     // The GPU must have finished all work that can read these addresses.
     // Returns the number of device bytes freed.

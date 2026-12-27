@@ -2,10 +2,22 @@ xray_add_test_group(xray_core_tests TESTS
     xray.core_paths ../core_paths/CorePathTests.cpp
     xray.file_locator_threads ../file_locator_threads/FileLocatorThreadTests.cpp
     xray.frustum_clip ../frustum_clip/FrustumClipTests.cpp
+    xray.r5_material_recipes ../r5_material_recipes/R5MaterialRecipeTests.cpp
     # Defines ENGINE_API, so it comes last in a unity file.
     xray.fixed_lists ../fixed_lists/FixedListTests.cpp
 )
 
 xray_apply_target_defaults(xray_core_tests)
 target_sources(xray_core_tests PRIVATE EngineSymbols.cpp)
+# Parts of R5 that need neither the device nor the game.
+set(_r5_sources
+    "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5/R5MaterialRecipes.cpp"
+)
+target_sources(xray_core_tests PRIVATE ${_r5_sources})
+set_source_files_properties(${_r5_sources}
+    ../r5_material_recipes/R5MaterialRecipeTests.cpp
+    PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION ON
+        INCLUDE_DIRECTORIES "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5;${XRAY_SOURCE_DIR}/xrEngine;${XRAY_SOURCE_DIR}/Include;${XRAY_SOURCE_DIR}"
+)
 target_link_libraries(xray_core_tests PRIVATE xrCDB xrCore)

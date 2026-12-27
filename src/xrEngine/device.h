@@ -316,6 +316,12 @@ public:
 	void Run(void);
 	void Destroy(void);
 	void Reset(bool precache = true);
+#ifdef STATIC_RENDERER_R5
+	// Applies vid_mode and rs_screenmode to the window, then calls Reset(). Reset()
+	// alone only follows the window, because its size can also change from outside.
+	void ApplyVideoSettings(bool force);
+	void RefreshVideoModes();
+#endif
 
 	bool ChangeOutputMonitor(HMONITOR hTargetMon);
 

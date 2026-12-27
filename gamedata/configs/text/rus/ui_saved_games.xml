@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+	<string id="st_save_failed">
+		<text>Не удалось сохранить игру. Подробности в логе</text>
+	</string>
+	<string id="st_saved_game_damaged">
+		<text>Сохранение не найдено, повреждено или устарело</text>
+	</string>
+</string_table>

@@ -121,6 +121,60 @@ struct SurfaceFormatFilter
     }
 };
 
+// Makes the window system report errors for the next calls.
+struct SurfaceFault
+{
+    static inline VkResult acquire = VK_SUCCESS;
+    static inline VkResult present = VK_SUCCESS;
+    static inline VkResult swapchain = VK_SUCCESS;
+    // How often there is no surface to be had.
+    static inline int missing_surfaces = 0;
+    static inline int surfaces = 0;
+    static inline PFN_vkAcquireNextImageKHR acquire_image = nullptr;
+    static inline PFN_vkQueuePresentKHR queue_present = nullptr;
+    static inline PFN_vkCreateSwapchainKHR create_swapchain = nullptr;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL get_image(VkDevice device, VkSwapchainKHR chain,
+        std::uint64_t timeout, VkSemaphore semaphore, VkFence fence, std::uint32_t* index)
+    {
+        const VkResult injected = std::exchange(acquire, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected :
+            acquire_image(device, chain, timeout, semaphore, fence, index);
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL show(VkQueue queue, const VkPresentInfoKHR* info)
+    {
+        const VkResult injected = std::exchange(present, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected : queue_present(queue, info);
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice device,
+        const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator,
+        VkSwapchainKHR* chain)
+    {
+        const VkResult injected = std::exchange(swapchain, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected : create_swapchain(device, info, allocator, chain);
+    }
+    static PFN_vkVoidFunction replace(const char* name, PFN_vkVoidFunction function)
+    {
+        const std::string_view wanted = name;
+        if (wanted == "vkAcquireNextImageKHR")
+        {
+            acquire_image = reinterpret_cast<PFN_vkAcquireNextImageKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(get_image);
+        }
+        if (wanted == "vkQueuePresentKHR")
+        {
+            queue_present = reinterpret_cast<PFN_vkQueuePresentKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(show);
+        }
+        if (wanted == "vkCreateSwapchainKHR")
+        {
+            create_swapchain = reinterpret_cast<PFN_vkCreateSwapchainKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(create);
+        }
+        return function;
+    }
+};
+
 // Makes the driver report an error for image views while an upload runs, or the
 // loader report that no validation layer is installed.
 struct ImageViewFault
@@ -153,7 +207,7 @@ struct ImageViewFault
     {
         const PFN_vkVoidFunction function = get_device_proc_addr(device, name);
         if (std::strcmp(name, "vkCreateImageView") != 0)
-            return function;
+            return function ? SurfaceFault::replace(name, function) : nullptr;
         create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
         return reinterpret_cast<PFN_vkVoidFunction>(create);
     }
@@ -211,6 +265,12 @@ public:
     }
     bool create_surface(VkInstance instance, VkSurfaceKHR& surface) noexcept override
     {
+        ++SurfaceFault::surfaces;
+        if (SurfaceFault::missing_surfaces > 0)
+        {
+            --SurfaceFault::missing_surfaces;
+            return false;
+        }
         const auto create = reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(
             get_instance_proc_addr()(instance, "vkCreateHeadlessSurfaceEXT"));
         const VkHeadlessSurfaceCreateInfoEXT info = {
@@ -507,6 +567,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.frame.sunCascade0ViewIndex", "uint"},
             {"builtin.frame.sunCascade1ViewIndex", "uint"},
             {"builtin.frame.sunCascade2ViewIndex", "uint"},
+            {"builtin.frame.gamma", "float"},
+            {"builtin.frame.brightness", "float"},
+            {"builtin.frame.contrast", "float"},
             {"builtin.frame.wetViewIndex", "uint"},
             {"builtin.environment.cloud0", "texture2d<environment>"},
             {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -831,6 +894,85 @@ void ResizeStopsFramesUntilTheGraphIsRestaged()
     device.render(draws);
 }
 
+void LostSurfaceIsMadeAgain()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    // As the device adapter: a new swapchain may need new graph resources.
+    const auto render_again = [&] {
+        for (int attempt = 0; attempt != 100; ++attempt)
+        {
+            const Status status = device.core.begin_frame(device.window);
+            Require(status != Status::Fatal, "a lost surface was fatal");
+            if (status == Status::Success)
+            {
+                Require(device.publish(draws), "gameplay scene was rejected");
+                return device.core.end_frame();
+            }
+            if (status == Status::SwapchainRecreated)
+                device.publish_graph();
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        Fail("the surface did not come back");
+    };
+    const auto expect_new_surface = [&](const std::string& name, int surfaces) {
+        const int before = SurfaceFault::surfaces;
+        const Status status = render_again();
+        Require(status == Status::Success || status == Status::SwapchainRecreated,
+            name + " lost the frame loop");
+        for (int frame = 0; frame != 3; ++frame)
+            RequireStatus(render_again(), Status::Success, name + ": a later frame failed");
+        Require(SurfaceFault::surfaces - before == surfaces, name + ": wrong number of new surfaces");
+        Require(!device.core.recovering_surface() && !device.core.fatal_failed(),
+            name + " was not recovered");
+        Log.write(name + ": recovered");
+    };
+    device.render(draws);
+
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    expect_new_surface("a surface lost before a frame", 1);
+    SurfaceFault::present = VK_ERROR_SURFACE_LOST_KHR;
+    expect_new_surface("a surface lost after a frame", 1);
+    device.window = ResizedWindow;
+    SurfaceFault::swapchain = VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
+    expect_new_surface("a failed resize", 1);
+    // The compositor needs a moment.
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    SurfaceFault::missing_surfaces = 2;
+    expect_new_surface("a surface that comes back later", 3);
+}
+
+void SurfaceThatStaysLostIsFatal()
+{
+    Device device;
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    SurfaceFault::missing_surfaces = std::numeric_limits<int>::max();
+    const auto start = std::chrono::steady_clock::now();
+    while (device.core.begin_frame(device.window) == Status::Skipped)
+    {
+        Require(std::chrono::steady_clock::now() - start < std::chrono::seconds(10),
+            "the renderer never gave up on a lost surface");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    SurfaceFault::missing_surfaces = 0;
+    Require(device.core.fatal_failed() && device.core.failure() == VK_ERROR_SURFACE_LOST_KHR,
+        "a surface that stays lost must name the reason");
+    Require(std::chrono::steady_clock::now() - start > std::chrono::seconds(4),
+        "the renderer gave up too early");
+}
+
+void LostDeviceIsFatalAtOnce()
+{
+    Device device;
+    SurfaceFault::acquire = VK_ERROR_DEVICE_LOST;
+    RequireStatus(device.core.begin_frame(device.window), Status::Fatal, "a lost device went unnoticed");
+    // What the game does next must not hide the reason.
+    device.core.recreate_swapchain(device.window);
+    Require(device.core.failure() == VK_ERROR_DEVICE_LOST, "the reason of the failure was lost");
+}
+
 void FailedTextureUploadKeepsTheFallback()
 {
     Device device;
@@ -889,14 +1031,19 @@ void RepeatedLevelLoadsReclaimGeometryMemory()
             "the level did not allocate geometry memory");
         for (const MeshHandle mesh : meshes)
             Require(device.core.destroy_mesh(mesh), "level mesh was not destroyed");
-        Require(device.core.geometry_arena_statistics().device.allocated_bytes == baseline,
-            "the level unload kept geometry memory");
+        Require(device.core.geometry_arena_statistics().pending_bytes == 0,
+            "an upload of the unloaded level is still pending");
         // A frame without a new world must not read the unloaded level.
         RequireStatus(device.core.begin_frame(device.window), Status::Success,
             "the frame after a level unload did not begin");
         RequireStatus(device.core.end_frame(), Status::Success,
             "the frame after a level unload did not end");
         device.render(draws);
+        // The memory goes back when the frames that could read it have finished.
+        for (int frame = 0; frame != 3; ++frame)
+            device.render(draws);
+        Require(device.core.geometry_arena_statistics().device.allocated_bytes == baseline,
+            "the level unload kept geometry memory");
     }
 }
 
@@ -3055,6 +3202,125 @@ void BumpAndDetailTexturesMatchR4()
 }
 
 constexpr r4::Color TowardCamera = {0.f, 0.f, -1.f};
+
+// sload.h UpdateTC with steep parallax. The heights are rows of a texture, so
+// only v counts for them.
+std::array<float, 2> SteepParallax(const std::array<float, 2>& tcdh, const r4::Color& eye,
+    float depth, const std::function<float(float)>& height)
+{
+    if (depth >= 12.f)
+        return tcdh;
+    const float nNumSteps = std::lerp(25.f, 5.f, eye[2]);
+    const float fStepSize = 1.f / nNumSteps;
+    const std::array<float, 2> vDelta = {eye[0] * -.013f * 1.2f, eye[1] * -.013f * 1.2f};
+    float v = tcdh[1], fCurrHeight = 0.f, fCurrentBound = 1.f;
+    for (int i = 0; static_cast<float>(i) < nNumSteps; ++i)
+    {
+        if (fCurrHeight < fCurrentBound)
+        {
+            v += fStepSize * vDelta[1];
+            fCurrHeight = height(v);
+            fCurrentBound -= fStepSize;
+        }
+    }
+    v -= fStepSize * vDelta[1];
+    const float fDelta2 = fCurrentBound + fStepSize - height(v);
+    const float fDelta1 = fCurrentBound - fCurrHeight;
+    const float fParallaxAmount = (fCurrentBound * fDelta2 -
+        (fCurrentBound + fStepSize) * fDelta1) / (fDelta2 - fDelta1);
+    const float t = std::clamp((depth - 12.f) / (8.f - 12.f), 0.f, 1.f);
+    const float fParallaxFade = t * t * (3.f - 2.f * t);
+    return {tcdh[0] + vDelta[0] * ((1.f - fParallaxAmount) * fParallaxFade),
+        tcdh[1] + vDelta[1] * ((1.f - fParallaxAmount) * fParallaxFade)};
+}
+
+void SteepParallaxMatchesR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    using Rows = std::vector<std::array<float, 4>>;
+    // The error of the normal is constant; its alpha is the height.
+    const r4::Color error = {.6f, .45f, .5f};
+    Rows heights, colors, details;
+    for (const float height : {.9f, .2f, .6f, .1f, 1.f, .4f, .7f, 0.f})
+        heights.push_back({error[0], error[1], error[2], height});
+    // Fine enough that a shift by the relief, at most 1.6% of the texture, shows.
+    for (int row = 0; row != 128; ++row)
+    {
+        const float step = static_cast<float>(row % 4) / 4.f;
+        colors.push_back({.1f + step, .8f - step, row % 8 < 4 ? .2f : .6f, 1.f});
+        details.push_back({.5f, row % 16 < 8 ? .3f : .7f, .5f, .5f});
+    }
+    const auto sample = [](const Rows& rows, float v, std::size_t channel) {
+        const auto size = static_cast<int>(rows.size());
+        const float at = v * static_cast<float>(size) - .5f, first = std::floor(at);
+        const auto row = [&](int index) {
+            return r4::unorm(rows[static_cast<std::size_t>((index % size + size) % size)][channel]);
+        };
+        return std::lerp(row(static_cast<int>(first)), row(static_cast<int>(first) + 1), at - first);
+    };
+    const std::array<float, 4> bump = {.3f, .5f, .9f, .5f};
+    R4MaterialTextures textures;
+    const auto slot = [&textures](R4SurfaceTexture kind) -> TextureHandle&
+    { return textures.handles[static_cast<std::size_t>(kind)]; };
+    slot(R4SurfaceTexture::Bump) = device.create_texture({bump});
+    slot(R4SurfaceTexture::BumpError) = device.create_texture(heights);
+    slot(R4SurfaceTexture::Detail) = device.create_texture(details);
+    textures.detail_scale = 1.5f;
+    const TextureHandle base = device.create_texture(colors);
+
+    bool shifted = false;
+    const auto check = [&](const std::string& name, bool steep, std::uint32_t flags,
+                           float depth, bool moves) {
+        device.set_environment(scene);
+        // The same picture, seen from another distance.
+        for (float& element : device.frame.view_projection)
+            element *= depth;
+        textures.steep_parallax = steep;
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                base, {}, R4MaterialRecipe::Opaque, textures),
+            scene.depth, ColorDevice::normal_hemi(scene.hemi),
+            R5GameplayShaderFamily::RigidOpaque, flags);
+        auto& corners = device.triangles.back();
+        for (auto& corner : corners)
+            corner.uv0 = {corner.position[1] * .2f, corner.position[0] * .3f + .4f};
+        // The surface faces up, and world y grows downward on the screen.
+        for (const Pixel pixel : {Pixel{40, 20}, Pixel{100, 30}, Pixel{161, 10}, Pixel{230, 50},
+                 Pixel{300, 70}})
+        {
+            const r4::Color position = pixel.position(scene.depth);
+            const r4::Color view = r4::normalize({-position[0], -position[1], -position[2]});
+            const r4::Color eye = r4::normalize({r4::dot(r4::Axes[0], view),
+                r4::dot(r4::Axes[1], view), r4::dot(r4::Axes[2], view)});
+            const std::array<float, 2> plain = {position[1] * .2f, position[0] * .3f + .4f};
+            const auto uv = moves ? SteepParallax(plain, eye, depth,
+                [&](float v) { return sample(heights, v, 3); }) : plain;
+            r4::Scene expected = scene;
+            expected.normal = r4::bumped(r4::Axes, r4::bump_normal(bump, error));
+            expected.gloss = r4::unorm(bump[0]) * r4::unorm(bump[0]);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                expected.albedo[channel] = sample(colors, uv[1], channel);
+                if (flags & R5GameplayDrawNear)
+                    expected.albedo[channel] *= 2.f * sample(details, uv[1] * 1.5f, channel);
+            }
+            if (flags & R5GameplayDrawNear)
+                expected.gloss *= 2.f * r4::unorm(.5f);
+            shifted = shifted || std::abs(sample(colors, uv[1], 0) -
+                sample(colors, plain[1], 0)) > .1f;
+            device.expect(name + " at " + std::to_string(pixel.x), pixel,
+                r4::surface(expected, position));
+        }
+    };
+    check("steep parallax", true, R5GameplayDrawNear, 1.f, true);
+    Require(shifted, "the relief changes too little to be tested");
+    check("steep parallax fades", true, R5GameplayDrawNear, 10.f, true);
+    check("steep parallax has ended", true, R5GameplayDrawNear, 12.5f, false);
+    check("far surface", true, 0, 1.f, false);
+    check("parallax is off", false, R5GameplayDrawNear, 1.f, false);
+}
 
 // The bump texels of the four terrain layers, as x, y and z.
 using TerrainBumps = std::array<r4::Color, 4>;
@@ -5465,6 +5731,81 @@ void PdaScreenMatchesR4()
     Require(!device.core.fatal_failed(), "the PDA was fatal");
 }
 
+// CGammaControl::GenLUT in R4's xr_effgamma.cpp.
+float r4_monitor_curve(float color, const OutputCorrection& settings)
+{
+    const float gamma = 1.f / (settings.gamma + .00001f);
+    const float brightness = settings.brightness / 2.f;
+    const float contrast = settings.contrast / 2.f;
+    return r4::saturate((contrast + .5f) * std::pow(r4::saturate(color), gamma) +
+        (brightness - .5f) * .5f - contrast * .5f + .25f);
+}
+
+void MonitorSettingsMatchR4()
+{
+    const r4::Scene scene = DaylightScene();
+    int checked = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        ColorDevice device;
+        if (!SurfaceFormatFilter::matched)
+            continue;
+        ++checked;
+        device.set_environment(scene);
+        device.set_surface(scene);
+        // A dark edge and saturated channels, over a part of the scene.
+        UiDraw ui = FullscreenUi(device, device.create_solid({1.f, 1.f, 1.f}), 0xff10c0ffu);
+        ui.scissor = {0, 0, Window.pixel_extent.width / 2, Window.pixel_extent.height};
+        device.ui = &ui;
+        for (const char* graph : {GameplayGraph, "r5/rendergraphs/bootstrap.json"})
+        {
+            device.graph_path = graph;
+            device.world = graph == GameplayGraph;
+            device.publish_graph();
+            for (int frame = 0; frame != 20; ++frame)
+                device.render_image();
+            const ScreenshotImage plain = device.render_image();
+            for (const OutputCorrection& settings : {OutputCorrection{1.5f, 1.f, 1.f},
+                     OutputCorrection{1.f, 1.5f, 1.f}, OutputCorrection{1.f, 1.f, .5f},
+                     OutputCorrection{.7f, .8f, 1.4f}})
+            {
+                device.core.set_output_correction(settings);
+                ScreenshotImage shown = device.render_image();
+                Require(shown.correction == settings, "the picture does not name its correction");
+                ScreenshotImage file = shown;
+                remove_output_correction(file);
+                int changed = 0;
+                for (std::size_t index = 0; index != plain.pixels.size(); ++index)
+                {
+                    if (index % 4 == 3)
+                        continue;
+                    // The shader reads the color before it is rounded to 8 bits.
+                    const float value = plain.pixels[index];
+                    const float low = r4_monitor_curve((value - .6f) / 255.f, settings) * 255.f;
+                    const float high = r4_monitor_curve((value + .6f) / 255.f, settings) * 255.f;
+                    changed += std::abs(shown.pixels[index] - plain.pixels[index]) > 8;
+                    Require(shown.pixels[index] >= low - .6f && shown.pixels[index] <= high + .6f,
+                        "R4 shows " + std::to_string(low) + " to " + std::to_string(high) +
+                        " for " + std::to_string(value) + ", R5 wrote " +
+                        std::to_string(shown.pixels[index]));
+                    // One step on the screen can be some steps in the file.
+                    Require(shown.pixels[index] == 0 || shown.pixels[index] == 255 ||
+                            std::abs(file.pixels[index] - plain.pixels[index]) <= 3,
+                        "a file kept the correction of the screen");
+                }
+                Require(changed > 1000, "the correction did not change the picture");
+            }
+            device.core.set_output_correction({});
+            Require(device.render_image().pixels == plain.pixels, "the default settings change the picture");
+        }
+        Require(!device.core.fatal_failed(), "the correction was fatal");
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(checked != 0, "the surface offers none of the formats");
+}
+
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
 // The player saves in the menu, so the picture comes from an earlier frame.
 void SavePictureShowsTheGameWithoutTheMenu()
@@ -5804,10 +6145,14 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
+    Run("LostSurfaceIsMadeAgain", LostSurfaceIsMadeAgain);
+    Run("SurfaceThatStaysLostIsFatal", SurfaceThatStaysLostIsFatal);
+    Run("LostDeviceIsFatalAtOnce", LostDeviceIsFatalAtOnce);
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
     Run("HighlightsMatchR4", HighlightsMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
+    Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
@@ -5826,6 +6171,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
+    Run("MonitorSettingsMatchR4", MonitorSettingsMatchR4);
     Run("BloomMatchesR4", BloomMatchesR4);
     Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);

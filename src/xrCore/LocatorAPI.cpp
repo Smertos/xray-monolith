@@ -36,6 +36,7 @@ std::filesystem::path fsRoot;
 
 static void canonicalize_locator_key(char* path)
 {
+	char* name = path;
 #if defined(_WIN32)
 	xr_strlwr(path);
 #else
@@ -44,10 +45,19 @@ static void canonicalize_locator_key(char* path)
 	if (root_length && _strnicmp(path, root.c_str(), root_length) == 0)
 	{
 		std::memcpy(path, root.c_str(), root_length);
-		xr_strlwr(path + root_length);
+		name = path + root_length;
+		xr_strlwr(name);
 	}
 	else if (path[0] != '/')
 		xr_strlwr(path);
+	else
+		++name;
+#endif
+#if defined(XR_PLATFORM_POSIX)
+	// update_path gives scripts '/', but the names in the index have '\\'.
+	for (; *name; ++name)
+		if (*name == '/')
+			*name = '\\';
 #endif
 }
 
@@ -299,6 +309,9 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 	{
 		_splitpath(temp, path, folder, 0, 0);
 		xr_strcat(path, folder);
+#if defined(XR_PLATFORM_POSIX)
+		canonicalize_locator_key(path);
+#endif
 		if (!exist(path))
 		{
 			desc.name = xr_strdup(path);
@@ -1001,6 +1014,9 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags)
 		update_path(N, _path, "");
 	else
 		xr_strcpy(N, sizeof(N), _path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(N);
+#endif
 
 	file desc;
 	desc.name = N;
@@ -1063,6 +1079,9 @@ int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask
 		update_path(N, path, "");
 	else
 		xr_strcpy(N, sizeof(N), path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(N);
+#endif
 
 	file desc;
 	desc.name = N;
@@ -1257,7 +1276,9 @@ void CLocatorAPI::file_from_archive(IReader*& R, LPCSTR fname, const file& desc)
 
 	// Compressed
 	u8* dest = xr_alloc<u8>(desc.size_real);
-	rtc_decompress(dest, desc.size_real, ptr + ptr_offs, desc.size_compressed);
+	const u32 size = rtc_decompress(dest, desc.size_real, ptr + ptr_offs, desc.size_compressed);
+	VERIFY3(size == desc.size_real, "a file in an archive is damaged", fname);
+	(void)size;
 	R = xr_new<CTempReader>(dest, desc.size_real, 0);
 	UnmapViewOfFile(ptr);
 
@@ -1540,7 +1561,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 	string_path fpath;
 	if (path && path[0]) update_path(fpath, path, nm);
 	else xr_strcpy(fpath, sizeof(fpath), nm);
-#if !defined(_WIN32)
+#if defined(XR_PLATFORM_POSIX)
 	canonicalize_locator_key(fpath);
 #endif
 
@@ -1664,6 +1685,82 @@ bool CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 	return false;
 }
 
+bool sync_file(FILE* file)
+{
+#if defined(_WIN32)
+	return fflush(file) == 0 && _commit(_fileno(file)) == 0;
+#else
+	return fflush(file) == 0 && fsync(fileno(file)) == 0;
+#endif
+}
+
+bool replace_file(LPCSTR from, LPCSTR to)
+{
+#if defined(_WIN32)
+	// A virus scanner or a backup program may have the old file open.
+	constexpr int attempts = 10;
+#else
+	constexpr int attempts = 1;
+#endif
+	std::error_code error;
+	for (int attempt = 0; attempt != attempts; ++attempt)
+	{
+		if (attempt != 0)
+			Sleep(50);
+		std::filesystem::rename(LPCSTR(native_path(from)), LPCSTR(native_path(to)), error);
+		if (!error)
+			return true;
+	}
+	Msg("! Cannot replace the file '%s': %s", to, error.message().c_str());
+	return false;
+}
+
+bool CLocatorAPI::file_replace(LPCSTR path, const void* data, u32 size)
+{
+	string_path target, temporary;
+	xr_strcpy(target, path);
+	canonicalize_locator_key(target);
+	{
+		// The old file may have another spelling on the disk.
+		xrCriticalSectionGuard guard(m_index_lock);
+		const files_it I = file_find_it(target);
+		if (I != m_files.end() && I->vfs == u32(-1))
+			xr_strcpy(target, physical_path(*I));
+	}
+	VerifyPath(target);
+
+#if !defined(_WIN32)
+	// rename() replaces a file even if the player has protected it.
+	if (access(native_path(target), W_OK) != 0 && errno != ENOENT)
+	{
+		Msg("! Cannot write the file '%s': %s", target, strerror(errno));
+		return false;
+	}
+#endif
+	strconcat(sizeof(temporary), temporary, target, ".tmp");
+	FILE* file = fopen(native_path(temporary), "wb");
+	bool written = file && fwrite(data, 1, size, file) == size && sync_file(file);
+	int error = errno;
+	if (file && fclose(file) != 0 && written)
+	{
+		written = false;
+		error = errno;
+	}
+	if (!written)
+		Msg("! Cannot write the file '%s': %s", temporary, strerror(error));
+	if (!written || !replace_file(temporary, target))
+	{
+		if (file)
+			unlink(native_path(temporary));
+		return false;
+	}
+
+	struct _stat st;
+	_stat(native_path(target), &st);
+	Register(target, 0xffffffff, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
+	return true;
+}
+
 int CLocatorAPI::file_length(LPCSTR src)
 {
 	xrCriticalSectionGuard guard(m_index_lock);
@@ -1750,19 +1847,24 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 {
 	xrCriticalSectionGuard guard(m_index_lock);
+	string_path key;
+	xr_strcpy(key, sizeof(key), full_path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(key);
+#endif
 	file desc;
-	desc.name = full_path;
+	desc.name = key;
 	files_it I = m_files.lower_bound(desc);
 	if (I == m_files.end()) return;
 
-	size_t base_len = xr_strlen(full_path);
+	size_t base_len = xr_strlen(key);
 	for (; I != m_files.end();)
 	{
 		files_it cur_item = I;
 		const file& entry = *cur_item;
 		I = cur_item;
 		I++;
-		if (0 != strncmp(entry.name, full_path, base_len)) break; // end of list
+		if (0 != strncmp(entry.name, key, base_len)) break; // end of list
 		if (entry.vfs != 0xFFFFFFFF) continue;
 		const char* entry_begin = entry.name + base_len;
 		if (!bRecurse && strstr(entry_begin, "\\")) continue;

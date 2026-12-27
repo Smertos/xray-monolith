@@ -3,6 +3,7 @@
 // land in real directories.
 #include "stdafx.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +68,33 @@ void RequireNoBackslashNames(const fs::path& root)
     for (const auto& entry : fs::recursive_directory_iterator(root))
         Require(entry.path().filename().string().find('\\') == std::string::npos,
             "a file name contains a backslash: " + entry.path().string());
+}
+
+void AFileIsReplacedAsAWhole(const fs::path& root)
+{
+    const auto replace = [](LPCSTR name, std::string_view text) {
+        return FS.file_replace(EnginePath("$game_saves$", name).c_str(), text.data(), static_cast<u32>(text.size()));
+    };
+    const fs::path saves = root / "appdata/savedgames";
+    Require(replace("whole.scop", "first") && ReadEngine("$game_saves$", "whole.scop") == "first",
+        "a new file was not written");
+    Require(replace("whole.scop", "the second") && ReadEngine("$game_saves$", "whole.scop") == "the second",
+        "a file was not replaced");
+
+    fs::create_directory(saves / "whole.scop.tmp");
+    Require(!replace("whole.scop", "third"), "a file was written without a temporary file");
+    fs::remove(saves / "whole.scop.tmp");
+    Require(ReadNative(saves / "whole.scop") == "the second", "a failure damaged the old file");
+
+#if defined(_WIN32)
+    // Another program reads the old file.
+    FILE* reader = fopen((saves / "whole.scop").string().c_str(), "rb");
+    Require(reader && !replace("whole.scop", "third"), "an open file was replaced");
+    fclose(reader);
+    Require(ReadNative(saves / "whole.scop") == "the second", "an open file was damaged");
+    Require(replace("whole.scop", "third"), "a closed file was not replaced");
+#endif
+    Require(!fs::exists(saves / "whole.scop.tmp"), "a temporary file is left");
 }
 
 void VerifyPathCreatesDirectoriesForBothSeparators(const fs::path& root)
@@ -222,6 +250,101 @@ void WrittenFilesCanBeOpenedAgain(const fs::path& root)
     fs::permissions(options, fs::perms::owner_read | fs::perms::owner_write);
 #endif
 }
+
+// update_path gives scripts this form, except in the R4 executables.
+std::string ScriptPath(LPCSTR alias, LPCSTR name)
+{
+    std::string path = EnginePath(alias, name);
+    std::ranges::replace(path, '\\', '/');
+    return path;
+}
+
+void SaveOption(const std::string& name, LPCSTR value)
+{
+    CInifile config(name.c_str(), FALSE, FALSE, FALSE);
+    config.w_string("options", "value", value);
+    Require(config.save_as(), "cannot save " + name);
+}
+
+std::string ReadOption(const std::string& name)
+{
+    CInifile config(name.c_str());
+    Require(config.line_exist("options", "value"), "cannot find the option in " + name);
+    return config.r_string("options", "value");
+}
+
+// The menu saves an option through one spelling of the path, and the engine
+// reads it through the other one.
+void SavedOptionIsReadThroughEverySpelling(const fs::path& root)
+{
+    const fs::path disk = root / "gamedata/configs/spelling.ltx";
+    const std::string engine = EnginePath("$game_data$", "configs\\spelling.ltx");
+    const std::string script = ScriptPath("$game_data$", "configs\\spelling.ltx");
+    const std::string spellings[] = {engine, script,
+        EnginePath("$game_data$", "configs\\\\spelling.ltx"), ScriptPath("$game_data$", "configs\\.\\spelling.ltx"),
+        EnginePath("$game_data$", "Configs\\Spelling.ltx")};
+
+    SaveOption(engine, "start");
+    int number = 0;
+    for (const std::string& saved : {engine, script})
+        for (const std::string& read : spellings)
+        {
+            // Two reads: the second one comes from the cache.
+            const std::string old_value = ReadOption(engine);
+            Require(ReadOption(script) == old_value, "two spellings give different options");
+            const std::string value = "longer_value_" + std::to_string(++number);
+            SaveOption(saved, value.c_str());
+            Require(ReadNative(disk).find(value) != std::string::npos, "the option is not in the file");
+            // The locator finds a doubled separator or "./" only through the cache.
+            ReadOption(engine);
+            Require(ReadOption(read) == value, "saved through " + saved + ", but an old option was read through " + read);
+        }
+
+    CInifile::InvalidateCache(script.c_str());
+    WriteNative(disk, "[options]\nvalue = disk\n");
+    Require(ReadOption(engine) == "disk", "the cache was not cleared through the other spelling");
+}
+
+void FilesAreFoundThroughBothSeparators(const fs::path& root)
+{
+    const std::string engine = EnginePath("$app_data_root$", "both\\separators.txt");
+    const std::string script = ScriptPath("$app_data_root$", "both\\separators.txt");
+    const auto write = [](const std::string& name, std::string_view text) {
+        IWriter* writer = FS.w_open(name.c_str());
+        Require(writer && writer->valid(), "cannot write " + name);
+        writer->w(text.data(), static_cast<u32>(text.size()));
+        FS.w_close(writer);
+    };
+
+    write(engine, "one");
+    Require(FS.exist(script.c_str()), "a script cannot find a file of the engine");
+    write(script, "three");
+    Require(FS.file_length(engine.c_str()) == 5, "the engine has the old size of a file that a script wrote");
+    Require(ReadEngine("$app_data_root$", "both\\separators.txt") == "three", "the engine reads an old file");
+
+    const auto count = [](const std::string& directory) {
+        FS_FileSet files;
+        FS.file_list(files, directory.c_str(), FS_ListFiles, "*.txt");
+        return files.size();
+    };
+    Require(count(EnginePath("$app_data_root$", "both\\")) == 1, "the file is listed more than once");
+    Require(count(ScriptPath("$app_data_root$", "both\\")) == 1, "a script cannot list the directory");
+
+    FS.file_delete(script.c_str());
+    Require(!FS.exist(engine.c_str()) && !fs::exists(root / "appdata/both/separators.txt"),
+        "a file that a script deleted is still registered");
+}
+
+// DLTX looks for mod_<name>_*.ltx beside the file.
+void ModFilesApplyThroughBothSeparators()
+{
+    for (const std::string& name : {EnginePath("$game_data$", "configs\\modded.ltx"),
+             ScriptPath("$game_data$", "configs\\modded.ltx")})
+    {
+        CInifile::InvalidateCache();
+        Require(ReadOption(name) == "mod", "a mod file has no effect on " + name);
+    }
+}
 } // namespace core_path_tests
 
 int CorePathTests(int, char**)
@@ -243,6 +366,8 @@ int CorePathTests(int, char**)
     WriteNative("gamedata/Old_Dir/Nested/File.txt", "old");
     WriteNative("gamedata/ignored/.xrignore", "");
     WriteNative("gamedata/ignored/hidden.script", "hidden");
+    WriteNative("gamedata/configs/modded.ltx", "[options]\nvalue = base\n");
+    WriteNative("gamedata/configs/mod_modded_test.ltx", "![options]\nvalue = mod\n");
 
     Core._initialize("CorePathTests", nullptr, TRUE, "fsgame.ltx");
 
@@ -250,10 +375,14 @@ int CorePathTests(int, char**)
     LogIsCreatedInANewLogDirectory(root);
     SaveIsWrittenAndRegistered(root);
     RenamedFileReplacesTheOldOne(root);
+    AFileIsReplacedAsAWhole(root);
     FilesKeepTheirCaseOnDisk(root);
     IgnoredDirectoryIsNotScanned();
     AttributesAndAgeUseThePhysicalFile(root);
     WrittenFilesCanBeOpenedAgain(root);
+    SavedOptionIsReadThroughEverySpelling(root);
+    FilesAreFoundThroughBothSeparators(root);
+    ModFilesApplyThroughBothSeparators();
     RequireNoBackslashNames(root);
 
     fs::current_path("/");

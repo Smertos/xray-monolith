@@ -1637,6 +1637,9 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
                 )
            )
 #endif // #ifdef NO_SINGLE
+		if (!g_pGamePersistent->CanStart(op_server))
+			Console->Execute("main_menu on");
+		else
 		{
 			Console->Execute("main_menu off");
 			Console->Hide();

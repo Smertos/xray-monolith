@@ -400,6 +400,18 @@ that instrumentation after the issue is fixed. Do not disable sound, LuaJIT, or
 game scripts just to make a crash disappear unless the task is explicitly to
 test that variable.
 
+### R5 Window Modes
+
+CTest runs `xray.window_modes` with the SDL dummy driver. After a change to the
+window code, also run it by hand on X11 and Wayland, with one and with two
+displays, and on Wayland with a fractional scale. A virtual X server and a
+headless compositor are enough. The test switches the display mode, so do not run
+it on a desktop in use.
+
+```sh
+SDL_VIDEO_DRIVER=wayland tests/window_modes/xray_window_mode_tests
+```
+
 ### R5 Vulkan Validation
 
 R5 runs without the Vulkan validation layer by default. Add `-r5-validation` to

@@ -59,6 +59,7 @@ public:
 	CGamePersistent();
 	virtual ~CGamePersistent();
 
+	virtual bool CanStart(LPCSTR op);
 	virtual void Start(LPCSTR op);
 	virtual void Disconnect();
 

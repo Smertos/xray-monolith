@@ -183,6 +183,8 @@ public:
 	void file_copy(LPCSTR src, LPCSTR dest);
 	// Returns whether the file was renamed on disk.
 	bool file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite = true);
+	// Writes a whole file. If anything fails, an existing file stays as it is.
+	bool file_replace(LPCSTR path, const void* data, u32 size);
 	int file_length(LPCSTR src);
 
 	u32 get_file_age(LPCSTR nm);
@@ -212,6 +214,11 @@ public:
 	void lock_rescan();
 	void unlock_rescan();
 };
+
+// Waits until the file is on the disk.
+XRCORE_API bool sync_file(FILE* file);
+// Renames a file. An existing file is replaced as a whole or not at all.
+XRCORE_API bool replace_file(LPCSTR from, LPCSTR to);
 
 extern XRCORE_API CLocatorAPI* xr_FS;
 #define FS (*xr_FS)

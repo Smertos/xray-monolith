@@ -1056,6 +1056,12 @@ public:
 #ifdef DEBUG
 		Msg("Game save overhead  : %f milliseconds", timer.GetElapsed_sec()*1000.f);
 #endif
+		if (ai().get_alife() && ai().alife().save_failed())
+		{
+			MainMenu()->OnSavedGameError("st_save_failed", S);
+			return;
+		}
+
 		StaticDrawableWrapper* _s = CurrentGameUI()->AddCustomStatic("game_saved", true);
 		LPSTR save_name;
 		STRCONCAT(save_name, CStringTable().translate("st_game_saved").c_str(), ": ", S);
@@ -1114,6 +1120,7 @@ public:
 		if (!CSavedGameWrapper::valid_saved_game(saved_game))
 		{
 			Msg("! Cannot load saved game %s, version mismatch or saved game is corrupted", saved_game);
+			MainMenu()->OnSavedGameError("st_saved_game_damaged", saved_game);
 			return;
 		}
 
@@ -1196,6 +1203,7 @@ public:
 		if (!CSavedGameWrapper::valid_saved_game(g_last_saved_game))
 		{
 			Msg("! Cannot load saved game %s, version mismatch or saved game is corrupted", g_last_saved_game);
+			MainMenu()->OnSavedGameError("st_saved_game_damaged", g_last_saved_game);
 			return;
 		}
 
