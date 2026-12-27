@@ -35,7 +35,4 @@ jobs:
           b() { local l=$1; shift; rm -rf _build /tmp/cc; cmake --preset linux-r5-vulkan-clang -DXRAY_UNITY_BUILD=ON -DCMAKE_LINKER_TYPE=MOLD "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" "$@" >/tmp/conf
             export LD_PRELOAD=/usr/lib/libmimalloc.so; time cmake --build _build/cmake/linux-r5-vulkan-clang -j${J:-4} >/tmp/log 2>&1; unset LD_PRELOAD; echo "^^ RESULT $l"; }
           CC="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
-          for i in 1 2; do b none -DXRAY_ENABLE_CCACHE=OFF; b ccache $CC; CCACHE_NOCOMPRESS=1 b ccache-nocompress $CC; J=5 b j5 -DXRAY_ENABLE_CCACHE=OFF; done
-          rm -rf _build; cmake --preset linux-r5-vulkan-clang -DXRAY_UNITY_BUILD=ON -DCMAKE_LINKER_TYPE=MOLD "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" $CC >/tmp/conf; b2() { time cmake --build _build/cmake/linux-r5-vulkan-clang -j4 >/tmp/log 2>&1; echo "^^ RESULT $1"; }
-          rm -rf /tmp/cc; b2 fill; rm -rf _build; cmake --preset linux-r5-vulkan-clang -DXRAY_UNITY_BUILD=ON -DCMAKE_LINKER_TYPE=MOLD "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" $CC >/tmp/conf; b2 warm-same
-          rm -rf _build; echo "// x" >> src/xrGame/Actor.cpp; cmake --preset linux-r5-vulkan-clang -DXRAY_UNITY_BUILD=ON -DCMAKE_LINKER_TYPE=MOLD "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" $CC >/tmp/conf; b2 warm-one-game-file
+          for i in 1 2; do b none -DXRAY_ENABLE_CCACHE=OFF; b ccache $CC; CCACHE_READONLY=1 b ccache-readonly $CC; CCACHE_NODIRECT=1 CCACHE_READONLY=1 b ro-nodirect $CC; done
