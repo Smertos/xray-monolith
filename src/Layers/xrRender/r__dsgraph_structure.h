@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../xrEngine/render.h"
+#include "../../xrEngine/Render.h"
 #include "../../xrCDB/ISpatial.h"
 #include "r__dsgraph_types.h"
 #include "r__sector.h"

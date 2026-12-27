@@ -1,0 +1,21 @@
+{
+  "id": "gameplay_water_scene",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/environment/water_scene.hlsl", "entry": "vs_fullscreen"},
+    "fragment": {"source": "r5/environment/water_scene.hlsl", "entry": "ps_copy"}
+  },
+  "work": {
+    "source": "builtin.draw_stream.water",
+    "type": "draw_stream<ordered>",
+    "operation": "draw_procedural",
+    "vertexCount": 3
+  },
+  "inputs": {
+    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "sceneCopy": {"type": "image2d<scene_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

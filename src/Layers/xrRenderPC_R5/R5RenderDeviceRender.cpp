@@ -413,7 +413,9 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
-                    {"builtin.draw_stream.ordered", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.water", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -432,6 +434,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.environment1", "texture_cube<environment>"},
                     {"builtin.environment.materialCurves", "texture3d<environment>"},
                     {"builtin.environment.rain", "texture2d<environment>"},
+                    {"builtin.environment.waterNormal", "texture2d<environment>"},
+                    {"builtin.environment.waterDistortion", "texture2d<environment>"},
+                    {"builtin.environment.waterFoam", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -939,6 +944,12 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
     xray::render::r5::SampledImageInfo& info) const noexcept
 {
     return m_impl->core && m_impl->core->sampled_image_info(texture, info);
+}
+
+bool R5RenderDeviceRender::sampled_image_ready(
+    xray::render::r5::TextureHandle texture) const noexcept
+{
+    return m_impl->core && m_impl->core->sampled_image_ready(texture);
 }
 
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(

@@ -38,14 +38,13 @@ void pack_affine_rows(const std::array<float, 16>& matrix,
 }
 } // namespace
 
-std::uint32_t first_r5_ordered_draw(
-    std::span<const R5GpuDrawRecord> draws) noexcept
+R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
+    R5OrderedStream stream) noexcept
 {
-    const auto first = std::ranges::partition_point(draws,
-        [](const R5GpuDrawRecord& draw) {
-            return (draw.flags & R5GameplayDrawOrdered) == 0;
-        });
-    return static_cast<std::uint32_t>(first - draws.begin());
+    const auto range = std::ranges::equal_range(draws, stream, {},
+        [](const R5GpuDrawRecord& draw) { return r5_draw_stream(draw.flags); });
+    return {static_cast<std::uint32_t>(range.begin() - draws.begin()),
+        static_cast<std::uint32_t>(range.end() - draws.begin())};
 }
 
 std::array<float, 4> R5ExposureFeedback::advance(
@@ -332,12 +331,11 @@ bool append_r5_gameplay_draws(
                 " has no geometry or indices";
             return false;
         }
-        if ((input.flags & R5GameplayDrawOrdered) == 0 &&
-            !candidate.draws.empty() &&
-            (candidate.draws.back().flags & R5GameplayDrawOrdered) != 0)
+        if (!candidate.draws.empty() && r5_draw_stream(input.flags) <
+                r5_draw_stream(candidate.draws.back().flags))
         {
             diagnostics = "Gameplay draw " + std::to_string(index) +
-                " follows the ordered draws but is not ordered";
+                " follows the draws of a later stream";
             return false;
         }
         if (dynamic_geometry &&
@@ -551,7 +549,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.omitted_draws = 0;
     snapshot.sun_shadow.settings[0] = 0;
     snapshot.frame.renderer_settings0[0] = 0;
-    snapshot.frame.renderer_settings0[2] = 0;
+    snapshot.frame.renderer_settings0[3] = 0;
     snapshot.frame.rain_simulation[1] = 0;
     snapshot.frame.rain_simulation[2] = R5GameplayInvalidIndex;
     snapshot.frame.rain_simulation[3] = 0;

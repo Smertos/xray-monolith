@@ -5310,9 +5310,6 @@
     <ClInclude Include="..\EffectorZoomInertion.h">
       <Filter>Core\Client\Effectors\Weapon</Filter>
     </ClInclude>
-    <ClInclude Include="..\DynamicHeightMap.h">
-      <Filter>Core\Client\Effects\Core</Filter>
-    </ClInclude>
     <ClInclude Include="..\GamePersistent.h">
       <Filter>Core\Client\Game Persistent</Filter>
     </ClInclude>

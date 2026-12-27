@@ -14,6 +14,14 @@
 #ifndef __D3DX10_H__
 #define __D3DX10_H__
 
+// SAL annotations that MinGW's sal.h does not provide
+#ifndef __in_range
+#define __in_range(min, max)
+#endif
+#ifndef __out_ecount_opt
+#define __out_ecount_opt(size)
+#endif
+
 
 // Defines
 #include <limits.h>
@@ -43,11 +51,11 @@
 
 // Includes
 #include "d3d10.h"
-#include "d3dx10.h"
-#include "d3dx10math.h"
-#include "d3dx10core.h"
-#include "d3dx10tex.h"
-#include "d3dx10mesh.h"
+#include "D3DX10.h"
+#include "D3DX10math.h"
+#include "D3DX10core.h"
+#include "D3DX10tex.h"
+#include "D3DX10mesh.h"
 #include "d3dx10async.h"
 
 
