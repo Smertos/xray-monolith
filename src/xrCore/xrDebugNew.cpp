@@ -17,41 +17,25 @@
 
 extern bool shared_str_initialized;
 
-#ifdef __BORLANDC__
-# include "d3d9.h"
-# include "d3dx9.h"
-# include "D3DX_Wrapper.h"
-# pragma comment(lib,"EToolsB.lib")
-# define DEBUG_INVOKE DebugBreak()
-static BOOL bException = TRUE;
-# define USE_BUG_TRAP
-#else
 #ifndef NO_BUG_TRAP
 # define USE_BUG_TRAP
 #endif //-!NO_BUG_TRAP
 # define DEBUG_INVOKE __asm int 3
 static BOOL bException = FALSE;
-#endif
 
 #ifndef USE_BUG_TRAP
 # include <exception>
 #endif
 
 #ifndef _M_AMD64
-# ifndef __BORLANDC__
 # pragma comment(lib,"dxerr.lib")
-# endif
 #endif
 
 #include <dbghelp.h> // MiniDump flags
 
 #ifdef USE_BUG_TRAP
 # include <BugTrap/source/BugTrap.h> // for BugTrap functionality
-#ifndef __BORLANDC__
 # pragma comment(lib,"BugTrap.lib") // Link to ANSI DLL
-#else
-# pragma comment(lib,"BugTrapB.lib") // Link to ANSI DLL
-#endif
 #endif // USE_BUG_TRAP
 
 #include <new.h> // for _set_new_mode
@@ -668,9 +652,7 @@ void SetupExceptionHandler(const bool& dedicated)
 // MiniDumpFilterMemory |
 // MiniDumpScanMemory |
 // MiniDumpWithUnloadedModules |
-# ifndef _EDITOR
         MiniDumpWithIndirectlyReferencedMemory |
-# endif // _EDITOR
 // MiniDumpFilterModulePaths |
 // MiniDumpWithProcessThreadData |
 // MiniDumpWithPrivateReadWriteMemory |
@@ -690,9 +672,7 @@ void SetupExceptionHandler(const bool& dedicated)
 // MiniDumpFilterMemory |
 // MiniDumpScanMemory |
 // MiniDumpWithUnloadedModules |
-# ifndef _EDITOR
                    MiniDumpWithIndirectlyReferencedMemory |
-# endif // _EDITOR
 // MiniDumpFilterModulePaths |
 // MiniDumpWithProcessThreadData |
 // MiniDumpWithPrivateReadWriteMemory |
@@ -853,10 +833,8 @@ void format_message(LPSTR buffer, const u32& buffer_size)
 	LocalFree(message);
 }
 
-#ifndef _EDITOR
 #include <errorrep.h>
 #pragma comment( lib, "faultrep.lib" )
-#endif //-!_EDITOR
 
 #ifdef NO_BUG_TRAP
 //AVO: simplify function
@@ -1003,9 +981,7 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 
 #endif // USE_OWN_ERROR_MESSAGE_WINDOW
 
-#ifndef _EDITOR
     ReportFault(pExceptionInfo, 0);
-#endif
 
     if (!previous_filter)
     {
@@ -1072,11 +1048,7 @@ void _terminate()
         __FILE__,
         __LINE__,
 #endif
-#ifndef _EDITOR
         __FUNCTION__,
-#else // _EDITOR
-        "",
-#endif // _EDITOR
         assertion_info
         );
 

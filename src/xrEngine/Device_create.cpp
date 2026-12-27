@@ -222,11 +222,6 @@ PROTECT_API void CRenderDevice::Create()
 	SetupGPU(m_pRender);
 	Log("Starting RENDER device...");
 
-#ifdef _EDITOR
-    psCurrentVidMode[0] = dwWidth;
-    psCurrentVidMode[1] = dwHeight;
-#endif // #ifdef _EDITOR
-
 	fFOV = 90.f;
 	fASPECT = 1.f;
 	m_pRender->Create(

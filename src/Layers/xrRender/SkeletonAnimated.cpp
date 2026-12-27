@@ -66,7 +66,7 @@ void CKinematicsAnimated::Bone_Motion_Stop_IM(CBoneData* bd, CBlend* handle)
 	LL_GetBlendInstance(bd->GetSelfID()).blend_remove(handle);
 }
 
-#if (defined DEBUG || defined _EDITOR)
+#ifdef DEBUG
 
 std::pair<LPCSTR,LPCSTR> CKinematicsAnimated::LL_MotionDefName_dbg	(MotionID ID)
 {
@@ -997,7 +997,6 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& bi, con
 	}
 
 #ifdef DEBUG
-#ifndef _EDITOR
 		if(!check_scale(RES))
 		{
 			VERIFY(check_scale(bi.mTransform));
@@ -1014,7 +1013,6 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& bi, con
 	//	Msg("bone %s",*bd->name)	;
 	//}
 	//BONE_INST.mPrevTransform.set(RES);
-#endif
 #endif
 }
 
@@ -1108,21 +1106,3 @@ void CKinematicsAnimated::SetBlendDestroyCallback(IBlendDestroyCallback* cb)
 	m_blend_destroy_callback = cb;
 }
 
-#ifdef _EDITOR
-MotionID CKinematicsAnimated::ID_Motion(LPCSTR  N, u16 slot)
-{
-	MotionID 				motion_ID;
-    if (slot<MAX_ANIM_SLOT){
-        shared_motions* s_mots	= &m_Motions[slot].motions;
-        // find in cycles
-        accel_map::iterator I 	= s_mots->cycle()->find(LPSTR(N));
-        if (I!=s_mots->cycle()->end())	motion_ID.set(slot,I->second);
-        if (!motion_ID.valid()){
-            // find in fx's
-            accel_map::iterator I 	= s_mots->fx()->find(LPSTR(N));
-            if (I!=s_mots->fx()->end())	motion_ID.set(slot,I->second);
-        }
-    }
-    return motion_ID;
-}
-#endif

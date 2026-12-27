@@ -19,9 +19,6 @@
 #ifdef _MSC_VER
 #define M_VISUAL
 #endif
-#ifdef __BORLANDC__
-#define M_BORLAND
-#endif
 
 // Constants
 #if defined(M_VISUAL) || defined(__MINGW32__) || defined(XR_PLATFORM_POSIX)

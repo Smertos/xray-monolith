@@ -16,17 +16,9 @@
 #include "xrRender_console.h"
 #endif
 
-#ifdef _EDITOR
-#	include "ESceneClassList.h"
-#	include "Scene.h"
-#	include "SceneObject.h"
-#	include "IGame_Persistent.h"
-#	include "Environment.h"
-#else
 #	include "../../xrEngine/IGame_Persistent.h"
 #	include "../../xrEngine/Environment.h"
 #   include <xmmintrin.h>
-#endif
 
 
 const float dbgOffset = 0.f;
@@ -179,7 +171,6 @@ CDetailManager::~CDetailManager()
 
 /*
 */
-#ifndef _EDITOR
 
 /*
 void dump	(CDetailManager::vis_list& lst)
@@ -265,7 +256,6 @@ void CDetailManager::Load()
 	swing_desc[1].rot2 = pSettings->r_float("details", "swing_fast_rot2");
 	swing_desc[1].speed = pSettings->r_float("details", "swing_fast_speed");
 }
-#endif
 void CDetailManager::Unload()
 {
 #ifndef XRAY_R5_V1
@@ -353,7 +343,7 @@ void CDetailManager::UpdateVisibleM()
 						continue; // invisible-view frustum
 					}
 				}
-#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
+#ifndef XRAY_R5_V1
 				if (!RImplementation.HOM.visible(S.vis))
 				{
 					continue; // invisible-occlusion
@@ -447,10 +437,8 @@ void CDetailManager::Render()
 	// enter the legacy RCache rendering path.
 	return;
 #else
-#ifndef _EDITOR
 	if (0 == dtFS) return;
 	if (!psDeviceFlags.is(rsDetails)) return;
-#endif
 
 	// MT
 	MT_SYNC();
@@ -458,11 +446,7 @@ void CDetailManager::Render()
 	RDEVICE.Statistic->RenderDUMP_DT_Render.Begin();
 	g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 1.0f; //--#SM+#-- Флaa нaчaлa ?aндa?a o?aвu [begin of grass render]
 
-#ifndef _EDITOR
 	float factor = g_pGamePersistent->Environment().wind_strength_factor;
-#else
-	float factor			= 0.3f;
-#endif
 	swing_current.lerp(swing_desc[0], swing_desc[1], factor);
 
 	RCache.set_CullMode(CULL_NONE);
@@ -482,7 +466,7 @@ void __stdcall CDetailManager::MT_CALC()
 {
 	if (!this || !MT.IsValid()) return; // DIIIRTY HACK !!!
 
-#if !defined(_EDITOR) && !defined(XRAY_R5_V1)
+#ifndef XRAY_R5_V1
 	if (0 == RImplementation.Details) return; // possibly deleted
 	if (0 == dtFS) return;
 	if (!psDeviceFlags.is(rsDetails)) return;
