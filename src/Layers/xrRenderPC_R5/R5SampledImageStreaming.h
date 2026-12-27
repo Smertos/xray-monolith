@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace xray::render::r5
@@ -26,6 +29,21 @@ struct R5PreparedSampledImage
             data.data(), data.size(), subresources.data(), subresources.size()};
     }
 };
+
+// R4 get_texture_load_lod: how many of the largest mips the texture_lod setting
+// skips. A texture whose path contains an entry of reduce_lod_texture_list loses
+// them at lower settings. Both sides are lower case with backslashes.
+std::uint32_t r4_texture_skipped_mips(std::string_view path, int texture_lod,
+    std::span<const std::string> reduced) noexcept;
+
+// How many mips an image must lose so that the used bytes stay within a share
+// of the budget that leaves room for render targets and geometry. Images stop
+// at 64 pixels, where they no longer matter.
+std::uint32_t r5_mips_over_budget(const R5PreparedSampledImage& image,
+    std::uint64_t used, std::uint64_t budget) noexcept;
+
+// Removes the largest mips, but always keeps the last one.
+void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count);
 
 enum class R5SampledImageResidency : std::uint8_t
 {

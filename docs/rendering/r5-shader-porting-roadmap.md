@@ -44,7 +44,7 @@ to the screen; no pass converts to or from linear light.
 
 | Step | R4 | R5 |
 |---|---|---|
-| Textures | UNORM, never sRGB | Same. `parse_dds` honors only a format that a DDS file declares itself. |
+| Textures | UNORM, never sRGB | Same. `parse_dds` honors only a format that a DDS file declares itself. `texture_lod` and `reduce_lod_texture_list` skip the largest mips as in R4. |
 | Light | Accumulated and multiplied by encoded albedo in `combine_1.ps` | Same maths in `deferred_light.hlsl` |
 | Fog | Mixed into lit geometry before the tone curve | Same, in `clouds.hlsl` |
 | Exposure | One adaptive scale for combine, sky, and clouds | Same, from `gameplay_exposure` |

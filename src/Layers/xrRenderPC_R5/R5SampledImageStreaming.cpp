@@ -15,6 +15,60 @@ std::size_t align_up(std::size_t value, std::size_t alignment) noexcept
 }
 }
 
+std::uint32_t r4_texture_skipped_mips(std::string_view path, int texture_lod,
+    std::span<const std::string> reduced) noexcept
+{
+    const bool listed = std::ranges::any_of(reduced, [path](const std::string& name) {
+        return path.find(name) != std::string_view::npos;
+    });
+    if (listed)
+        return texture_lod < 1 ? 0 : texture_lod < 3 ? 1 : 2;
+    return texture_lod < 2 ? 0 : texture_lod < 4 ? 1 : 2;
+}
+
+std::uint32_t r5_mips_over_budget(const R5PreparedSampledImage& image,
+    std::uint64_t used, std::uint64_t budget) noexcept
+{
+    const std::uint64_t limit = budget / 10 * 9;
+    std::uint64_t size = image.data.size();
+    std::uint32_t extent = std::max(image.width, image.height);
+    std::uint32_t count = 0;
+    while (used + size > limit && extent > 64 && count + 1 < image.mip_levels)
+    {
+        size /= 4;
+        extent /= 2;
+        ++count;
+    }
+    return count;
+}
+
+void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count)
+{
+    count = std::min(count, image.mip_levels > 0 ? image.mip_levels - 1 : 0);
+    if (count == 0)
+        return;
+    std::vector<std::byte> data;
+    std::vector<TextureSubresource> subresources;
+    for (TextureSubresource mip : image.subresources)
+    {
+        if (mip.mip_level < count)
+            continue;
+        const auto first = image.data.begin() + static_cast<std::ptrdiff_t>(mip.data_offset);
+        mip.mip_level -= count;
+        mip.data_offset = data.size();
+        data.insert(data.end(), first, first + static_cast<std::ptrdiff_t>(mip.data_size));
+        if (mip.mip_level == 0)
+        {
+            image.width = mip.width;
+            image.height = mip.height;
+        }
+        subresources.push_back(mip);
+    }
+    image.data = std::move(data);
+    image.subresources = std::move(subresources);
+    image.mip_levels -= count;
+}
+
 R5SampledImageStreamingEntry* R5SampledImageStreamingLedger::mutable_entry(
     R5SampledImageTicket ticket) noexcept
 {

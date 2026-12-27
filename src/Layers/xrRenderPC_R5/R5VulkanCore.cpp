@@ -7508,6 +7508,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     resource_owner_ = allocate_resource_owner();
     fatal_ = false;
     sampled_image_allocation_exhausted_ = false;
+    texture_budget_reported_ = false;
     shutdown_failed_ = false;
     validation_failed_.store(false, std::memory_order_relaxed);
     render_graph_execution_reported_ = false;
@@ -11177,12 +11178,14 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
     if (!texture.occupied || texture.generation != handle.generation ||
         !state || state->residency != R5SampledImageResidency::Preparing)
         return false;
-    texture.info = {
-        .format = image.format, .width = image.width, .height = image.height,
-        .mip_levels = image.mip_levels, .array_layers = image.array_layers,
-        .cube = image.cube, .srgb = texture_format_srgb(image.format)};
     try
     {
+        if (!image.cube)
+            fit_texture_budget(image);
+        texture.info = {
+            .format = image.format, .width = image.width, .height = image.height,
+            .mip_levels = image.mip_levels, .array_layers = image.array_layers,
+            .cube = image.cube, .srgb = texture_format_srgb(image.format)};
         pending_texture_uploads_.push_back({ticket, std::move(image)});
         sampled_image_streaming_wake_.notify_one();
         return true;
@@ -11192,6 +11195,38 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
         sampled_image_ledger_.mark_failed(ticket);
         texture.residency = R5SampledImageResidency::Failed;
         return false;
+    }
+}
+
+void VulkanCore::fit_texture_budget(R5PreparedSampledImage& image)
+{
+    const auto budgets = memory_allocator_.heap_budgets();
+    VkPhysicalDeviceMemoryProperties memory = {};
+    vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory);
+    R5VulkanHeapBudget device_heap;
+    for (std::uint32_t heap = 0; heap != memory.memoryHeapCount; ++heap)
+    {
+        if ((memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 &&
+            budgets[heap].budget > device_heap.budget)
+            device_heap = budgets[heap];
+    }
+    if (device_heap.budget == 0)
+        return;
+    std::uint64_t used = device_heap.usage;
+    for (const PendingTextureUpload& pending : pending_texture_uploads_)
+        used += pending.image.data.size();
+    const std::uint32_t mips = r5_mips_over_budget(image, used, device_heap.budget);
+    if (mips == 0)
+        return;
+    r5_drop_mips(image, mips);
+    if (!texture_budget_reported_)
+    {
+        texture_budget_reported_ = true;
+        emit(DiagnosticSeverity::Warning, "texture memory", VK_SUCCESS,
+            "Textures now load at a lower resolution: %llu of %llu MB of video memory are used. "
+            "A higher texture_lod avoids this; later cases are not reported",
+            static_cast<unsigned long long>(used >> 20),
+            static_cast<unsigned long long>(device_heap.budget >> 20));
     }
 }
 

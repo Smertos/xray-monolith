@@ -1,5 +1,7 @@
 #include "R5SampledImageStreaming.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <iostream>
 
@@ -106,10 +108,79 @@ void a_chunk_without_a_buffer_does_not_block_later_uploads()
     require(layout.reserve(100, 16, 0, next) && next.chunk == regular.chunk,
         "a later upload did not use the remaining chunk");
 }
+
+// An image whose mip n holds only the value n.
+R5PreparedSampledImage image_with_mips(std::uint32_t extent, std::uint32_t mips)
+{
+    R5PreparedSampledImage image;
+    image.width = image.height = extent;
+    image.mip_levels = mips;
+    image.array_layers = 1;
+    for (std::uint32_t mip = 0; mip != mips; ++mip, extent = std::max(extent / 2, 1u))
+    {
+        const std::size_t size = std::size_t{4} * extent * extent;
+        image.subresources.push_back({mip, 0, extent, extent, image.data.size(), size});
+        image.data.resize(image.data.size() + size, static_cast<std::byte>(mip));
+    }
+    return image;
+}
+
+void texture_lod_skips_the_mips_that_r4_skips()
+{
+    const std::vector<std::string> reduced = {"detail\\detail_beton"};
+    const std::string listed = "gamedata\\textures\\detail\\detail_beton_bump#.dds";
+    const std::string other = "gamedata\\textures\\wall\\wall_beton.dds";
+    constexpr std::array<std::uint32_t, 5> listed_mips = {0, 1, 1, 2, 2};
+    constexpr std::array<std::uint32_t, 5> other_mips = {0, 0, 1, 1, 2};
+    for (int lod = 0; lod != 5; ++lod)
+    {
+        require(r4_texture_skipped_mips(listed, lod, reduced) == listed_mips[lod],
+            "a texture of reduce_lod_texture_list has the wrong size");
+        require(r4_texture_skipped_mips(other, lod, reduced) == other_mips[lod],
+            "a texture outside the list has the wrong size");
+    }
+}
+
+void dropping_mips_keeps_the_smaller_ones()
+{
+    R5PreparedSampledImage image = image_with_mips(16, 5);
+    r5_drop_mips(image, 2);
+    require(image.width == 4 && image.height == 4 && image.mip_levels == 3 &&
+            image.subresources.size() == 3 && image.data.size() == (16 + 4 + 1) * 4 &&
+            valid(validate_texture_image(image.description())),
+        "the smaller mips do not form a valid image");
+    for (std::uint32_t mip = 0; mip != 3; ++mip)
+        require(image.subresources[mip].mip_level == mip &&
+                image.data[image.subresources[mip].data_offset] ==
+                    static_cast<std::byte>(mip + 2),
+            "a mip lost its pixels");
+
+    // UI textures and lightmaps have a single mip.
+    R5PreparedSampledImage single = image_with_mips(16, 1);
+    r5_drop_mips(single, 2);
+    require(single.width == 16 && single.data.size() == 16 * 16 * 4,
+        "an image without smaller mips changed");
+}
+
+void images_shrink_to_fit_the_memory_budget()
+{
+    // About 5.3 MB, 1.3 MB, 0.3 MB.
+    const R5PreparedSampledImage image = image_with_mips(1024, 11);
+    constexpr std::uint64_t mb = 1024 * 1024;
+    require(r5_mips_over_budget(image, 0, 100 * mb) == 0, "a free budget shrank an image");
+    require(r5_mips_over_budget(image, 88 * mb, 100 * mb) == 1, "one mip must be enough");
+    require(r5_mips_over_budget(image, 200 * mb, 100 * mb) == 4,
+        "a full budget must stop at 64 pixels");
+    require(r5_mips_over_budget(image_with_mips(1024, 1), 200 * mb, 100 * mb) == 0,
+        "an image without smaller mips cannot shrink");
+}
 }
 
 int main()
 {
+    texture_lod_skips_the_mips_that_r4_skips();
+    dropping_mips_keeps_the_smaller_ones();
+    images_shrink_to_fit_the_memory_budget();
     upload_completion_publishes_only_at_its_timeline_value();
     retired_slots_reject_late_worker_results();
     failed_preparation_keeps_a_live_fallback_ticket();
