@@ -5,8 +5,9 @@ on:
     branches: [feat/overhaul]
   pull_request:
     branches: [feat/overhaul]
-  # Uses GCC and compiles each source on its own. That finds missing includes
-  # that a unity build hides, and code that only Clang accepts.
+  # Uses GCC with optimization and compiles each source on its own. That finds
+  # missing includes that a unity build hides, code that only Clang accepts, and
+  # errors that appear only in optimized code.
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -90,6 +91,8 @@ jobs:
       # Clang compiles the game in less than half the time that GCC needs.
       PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
       UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
+      # Optimizing takes about 40% of the compile time. Only the nightly run does it.
+      OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
 
     steps:
       - name: Restore packages
@@ -147,6 +150,7 @@ jobs:
           # Without libpng the test xray.image_codec would silently be left out.
           cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
             -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build
