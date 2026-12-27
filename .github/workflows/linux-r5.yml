@@ -1,0 +1,84 @@
+name: Linux R5
+
+on:
+  push:
+    branches: [feat/overhaul]
+  pull_request:
+    branches: [feat/overhaul]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-r5-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux-r5-vulkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      # GCC 16. The packages below come from the archive of the same day, so
+      # the toolchain changes only when both dates change.
+      image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
+    env:
+      ARCH_SNAPSHOT: 2026/12/20
+      CCACHE_DIR: /ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      BUILD_DIR: _build/cmake/linux-r5-vulkan
+
+    steps:
+      - name: Install packages
+        run: |
+          echo "Server=https://archive.archlinux.org/repos/$ARCH_SNAPSHOT/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          pacman -Syuu --noconfirm --needed ccache cmake git ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ccache-linux-r5-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-r5-${{ env.ARCH_SNAPSHOT }}-
+
+      - name: Configure
+        run: |
+          gcc --version
+          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build $BUILD_DIR -j4
+
+      - name: Show ccache statistics
+        if: always()
+        run: ccache --show-stats
+
+      # A failed or cancelled build still saves what it compiled.
+      - name: Save ccache
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Test
+        run: ctest --test-dir $BUILD_DIR -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device$'
+
+      - name: Test on software Vulkan
+        shell: bash
+        run: |
+          ctest --test-dir $BUILD_DIR --timeout 600 -V -R '^xray\.r5_vulkan_device$' 2>&1 | tee device-test.log
+          # Without a driver the test skips itself, and ctest still succeeds.
+          ! grep -q '\*\*\*Skipped' device-test.log
+
+      - name: Upload the device test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: r5-vulkan-device-test-log
+          path: device-test.log
+          if-no-files-found: ignore
+          retention-days: 14
