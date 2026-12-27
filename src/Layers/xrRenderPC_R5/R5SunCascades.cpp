@@ -153,7 +153,15 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
         cascade.near_distance = cascade_near;
         cascade.far_distance = cascade_far;
         cascade.inverse_extent = 1.f / (2.f * extent);
-        cascade.depth_bias = cascade_far * -0.0000025f;
+        // The 3x3 filter compares a receiver with texel centers up to 1.5
+        // texels away on each axis. Across that distance r, a plane tilted by
+        // theta from the sun changes depth by r * tan(theta). Moving the
+        // receiver d along its normal gains d / cos(theta) of clearance, so
+        // d = r * sin(theta) covers every slope without tan's blow-up.
+        cascade.normal_offset = 1.5f * std::sqrt(2.f) * shadow_texel;
+        // Half a texel more absorbs shading normals that differ from the
+        // geometry, such as detail normals and vegetation.
+        cascade.depth_bias = -.5f * shadow_texel / (2.f * settings.depth_extent);
         cascade.transition_width =
             (cascade_far - cascade_near) * settings.transition_fraction;
 

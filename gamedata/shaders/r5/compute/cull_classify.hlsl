@@ -17,6 +17,7 @@ XRAY_R5_BINDING_effectDrawCount RWStructuredBuffer<uint> effectDrawCount;
 #endif
 #endif
 #ifdef XRAY_R5_BINDING_opaqueDraws
+XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_opaqueDraws RWStructuredBuffer<R5DrawRecord> opaqueDraws;
 XRAY_R5_BINDING_opaqueIndirectDraws RWStructuredBuffer<R5IndirectDraw> opaqueIndirectDraws;
 XRAY_R5_BINDING_opaqueDrawCount RWStructuredBuffer<uint> opaqueDrawCount;
@@ -55,6 +56,8 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
                 XRAY_R5_DRAW_DOMAIN_WORLD &&
             (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
                 draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
+                draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
+                draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST ||
                 draw.familyIndex == XRAY_R5_FAMILY_TREE ||
                 draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
                 draw.familyIndex == XRAY_R5_FAMILY_LOD ||
@@ -99,11 +102,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     // SV_InstanceID; the signed base vertex is resolved after pulling.
     command.firstVertex = 0u;
 #ifdef XRAY_R5_BINDING_opaqueDraws
-    bool alphaTested =
-        draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
-        draw.familyIndex == XRAY_R5_FAMILY_TREE ||
-        draw.familyIndex == XRAY_R5_FAMILY_LOD ||
-        draw.familyIndex == XRAY_R5_FAMILY_DETAIL;
+    // The draw family describes geometry, not coverage. Only the material knows
+    // whether the opaque stream, which has no fragment stage, may draw it.
+    uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
+        instance.materialIndex : draw.materialIndex;
+    bool alphaTested = materials[materialIndex].alphaMode != 0u;
     uint streamIndex;
     if (alphaTested)
     {

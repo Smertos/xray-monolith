@@ -2619,6 +2619,7 @@ struct R5RenderInterface::Impl
     xray::render::r5::FrameLightSet frame_lights;
     xray::render::r5::FrameEnvironment frame_environment;
     bool light_accumulation_reported = false;
+    bool gameplay_draw_limit_reported = false;
     std::size_t model_create_requests = 0;
     std::size_t model_cache_hits = 0;
     std::size_t model_cache_misses = 0;
@@ -4165,7 +4166,7 @@ void R5RenderInterface::add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWall
 }
 
 std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_world_material(
-    LPCSTR shader, LPCSTR texture) noexcept
+    LPCSTR shader, LPCSTR texture, bool lod) noexcept
 {
     std::string canonical_shader;
     std::string canonical_texture;
@@ -4197,6 +4198,10 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     R4EmissiveRecipe emissive_recipe;
     if (r4_emissive_recipe(canonical_shader, emissive_recipe))
         recipe = R4MaterialRecipe::Emissive;
+    // An LOD's second texture is its packed normal and hemisphere atlas, not a
+    // lightmap, and must be sampled as linear data.
+    if (lod)
+        recipe = R4MaterialRecipe::Lod;
     string_path resolved_path;
     bool level_local = false;
     if (!resolve_world_texture_path(canonical_texture, resolved_path, level_local))
@@ -4279,7 +4284,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             for (std::size_t index = 0; index < m_impl->world_textures.size(); ++index)
             {
                 if (m_impl->world_textures[index].canonical_name == canonical_lightmap &&
-                    m_impl->world_textures[index].source_generation == lightmap_source_generation)
+                    m_impl->world_textures[index].source_generation ==
+                        lightmap_source_generation &&
+                    (!lod || !m_impl->world_textures[index].image.srgb))
                 {
                     lightmap_texture_index = index;
                     lightmap_handle = m_impl->world_textures[index].handle;
@@ -4297,7 +4304,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             {
                 ++m_impl->texture_upload_count;
                 lightmap_handle = m_impl->request_dds_sampled_image(
-                    lightmap_path, true, false);
+                    lightmap_path, !lod, false);
                 if (valid_handle_value(lightmap_handle) &&
                     m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
                 {
@@ -4931,7 +4938,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         lod_textures += texture_identity.c_str();
         lod_textures += "_nm";
         visual->lod_material_ =
-            acquire_world_material(shader_identity.c_str(), lod_textures.c_str());
+            acquire_world_material(shader_identity.c_str(), lod_textures.c_str(), true);
         valid_lod = valid_lod && static_cast<bool>(visual->lod_material_);
         if (!valid_lod)
         {
@@ -6098,12 +6105,23 @@ void R5RenderInterface::Render()
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
-    const std::size_t gameplay_input_count =
-        m_impl->world_queue_size + m_impl->world_queue_lods.size() +
-        m_impl->detail_submissions.size() + m_impl->particle_submissions.size();
-    if (gameplay_inputs.capacity() < gameplay_input_count)
-        gameplay_inputs.reserve(gameplay_input_count);
-    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
+    const xray::render::r5::R5GameplayDrawCounts requested_draws = {
+        m_impl->world_queue_size, m_impl->world_queue_lods.size(),
+        m_impl->particle_submissions.size(), m_impl->detail_submissions.size()};
+    const xray::render::r5::R5GameplayDrawCounts draws =
+        xray::render::r5::clamp_r5_gameplay_draws(requested_draws);
+    if (draws.total() != requested_draws.total() && !m_impl->gameplay_draw_limit_reported)
+    {
+        m_impl->gameplay_draw_limit_reported = true;
+        Msg("! R5 gameplay draw limit: requested=%zu limit=%u dropped lods=%zu particles=%zu "
+            "details=%zu",
+            requested_draws.total(), xray::render::r5::R5GameplayMaxDraws,
+            requested_draws.lods - draws.lods, requested_draws.particles - draws.particles,
+            requested_draws.details - draws.details);
+    }
+    if (gameplay_inputs.capacity() < draws.total())
+        gameplay_inputs.reserve(draws.total());
+    for (std::size_t index = 0; index < draws.world; ++index)
     {
         const WorldSubmission& submission = m_impl->world_queue[index];
         if (!valid_handle_value(submission.material))
@@ -6130,7 +6148,8 @@ void R5RenderInterface::Render()
             {
                 input.dynamic_vertex_layout = xray::render::r5::vertex_deferred_model_layout();
                 input.dynamic_vertex_bytes = std::as_bytes(std::span(dynamic.deferred_vertices));
-                input.family = xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
+                if (submission.domain == RenderDomain::World)
+                    input.family = xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
             }
             else if (!dynamic.sampled_vertices.empty())
             {
@@ -6194,7 +6213,8 @@ void R5RenderInterface::Render()
         if (input.index_count != 0)
             gameplay_inputs.push_back(input);
     }
-    for (const Impl::DetailSubmission& source : m_impl->detail_submissions)
+    for (const Impl::DetailSubmission& source :
+         std::span(m_impl->detail_submissions).first(draws.details))
     {
         if (source.resource_index >= m_impl->detail_resources.size())
             continue;
@@ -6214,7 +6234,8 @@ void R5RenderInterface::Render()
         input.family = xray::render::r5::R5GameplayShaderFamily::Detail;
         gameplay_inputs.push_back(input);
     }
-    for (const Impl::ParticleSubmission& source : m_impl->particle_submissions)
+    for (const Impl::ParticleSubmission& source :
+         std::span(m_impl->particle_submissions).first(draws.particles))
     {
         if (!source.material || source.vertices.empty() || source.indices.empty())
             continue;
@@ -6235,7 +6256,8 @@ void R5RenderInterface::Render()
     }
     static constexpr std::array<std::uint32_t, 6> lod_indices = {
         0, 1, 2, 2, 1, 3};
-    for (const Impl::LodWorldSubmission& source : m_impl->world_queue_lods)
+    for (const Impl::LodWorldSubmission& source :
+         std::span(m_impl->world_queue_lods).first(draws.lods))
     {
         if (!source.material)
             continue;
@@ -6409,6 +6431,8 @@ void R5RenderInterface::Render()
                     cascade.transition_width;
                 gameplay_scene.sun_shadow.depth_bias[cascade_index] =
                     cascade.depth_bias;
+                gameplay_scene.sun_shadow.normal_offsets[cascade_index] =
+                    cascade.normal_offset;
             }
         }
         else
@@ -9092,7 +9116,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 {
                     return false;
                 }
-                vertices.clear();
+                // Keep the skinned vertices: the graph draws them in preference
+                // to the sampled copy, which carries no normals.
                 m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
                 m_impl->world_queue_is_skeletal_dynamic[slot] = true;
                 m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;

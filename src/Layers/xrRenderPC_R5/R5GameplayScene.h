@@ -17,6 +17,40 @@ inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 
+// Per-frame draw sources, in the order they keep their slots when a frame
+// exceeds R5GameplayMaxDraws. World includes the HUD.
+struct R5GameplayDrawCounts
+{
+    std::size_t world = 0;
+    std::size_t lods = 0;
+    std::size_t particles = 0;
+    std::size_t details = 0;
+
+    constexpr std::size_t total() const noexcept
+    {
+        return world + lods + particles + details;
+    }
+};
+
+// The GPU culling outputs hold exactly R5GameplayMaxDraws records, so a larger
+// scene would write past them.
+constexpr R5GameplayDrawCounts clamp_r5_gameplay_draws(
+    const R5GameplayDrawCounts& requested) noexcept
+{
+    std::size_t remaining = R5GameplayMaxDraws;
+    const auto take = [&remaining](std::size_t count) {
+        const std::size_t granted = count < remaining ? count : remaining;
+        remaining -= granted;
+        return granted;
+    };
+    R5GameplayDrawCounts granted;
+    granted.world = take(requested.world);
+    granted.lods = take(requested.lods);
+    granted.particles = take(requested.particles);
+    granted.details = take(requested.details);
+    return granted;
+}
+
 enum class R5GameplayShaderFamily : std::uint32_t
 {
     RigidOpaque,
@@ -81,6 +115,7 @@ struct R5GpuSunShadowData
     std::array<float, 4> inverse_extents = {};
     std::array<float, 4> depth_bias = {};
     std::array<float, 4> transition_widths = {};
+    std::array<float, 4> normal_offsets = {};
     std::array<std::uint32_t, 4> settings = {};
 };
 
@@ -264,7 +299,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
 static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 928);
-static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 272);
+static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);

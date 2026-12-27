@@ -1,7 +1,7 @@
 #include "common/abi_types.hlsl"
+#include "common/fog.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
-XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sky0 TextureCube<float4> sky0;
 XRAY_R5_BINDING_sky1 TextureCube<float4> sky1;
@@ -28,12 +28,15 @@ struct R5SkyOutput
 R5SkyOutput ps_sky(R5FullscreenOutput input)
 {
     int2 pixel = int2(input.position.xy);
-    float4 color = litScene.Load(int3(pixel, 0));
-    if (sceneDepth.Load(int3(pixel, 0)) >= 0.999999)
+    R5FrameData frame = frameData[0];
+    float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
+    float2 ndc = uv * 2.0 - 1.0;
+    float depth = sceneDepth.Load(int3(pixel, 0));
+    // The cloud pass blends fogged geometry over this, so it is also needed
+    // behind any pixel the fog reaches.
+    float4 color = float4(0.0, 0.0, 0.0, 1.0);
+    if (r5_is_sky(depth) || r5_fog_factor(frame, ndc, depth) > 0.0)
     {
-        R5FrameData frame = frameData[0];
-        float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
-        float2 ndc = uv * 2.0 - 1.0;
         float3 direction = normalize(
             r5_unproject(frame.inverseViewProjection, ndc, 1.0) -
             frame.cameraPosition.xyz);

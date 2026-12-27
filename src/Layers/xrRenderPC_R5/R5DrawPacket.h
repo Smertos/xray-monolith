@@ -423,6 +423,7 @@ enum class R4MaterialRecipe : std::uint8_t
     TreeWindBlend,
     TreeStaticBlend,
     Emissive,
+    Lod,
 };
 
 static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");

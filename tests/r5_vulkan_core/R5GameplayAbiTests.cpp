@@ -489,6 +489,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* rigid = artifact_for(artifacts, "gameplay_rigid");
     const auto* skinned = artifact_for(artifacts, "gameplay_skinned");
     const auto* cull = artifact_for(artifacts, "gameplay_cull");
+    const auto* sun_cull = artifact_for(artifacts, "gameplay_sun_cull0");
     const auto* lighting = artifact_for(artifacts, "gameplay_lighting");
     const auto* sky = artifact_for(artifacts, "gameplay_sky");
     const auto* clouds = artifact_for(artifacts, "gameplay_clouds");
@@ -497,7 +498,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* rain_splashes = artifact_for(artifacts, "gameplay_rain_splashes");
     const auto* rain_composite = artifact_for(artifacts, "gameplay_rain_composite");
     const auto* fullscreen = artifact_for(artifacts, "gameplay_fullscreen");
-    if (!expect(rigid && skinned && cull && lighting && sky && clouds &&
+    if (!expect(rigid && skinned && cull && sun_cull && lighting && sky && clouds &&
                     tonemap && rain && rain_splashes && rain_composite && fullscreen,
                 "every representative artifact must be retained"))
     {
@@ -533,6 +534,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* rigid_fragment = stage_for(*rigid, R5ShaderStage::Fragment);
     const auto* skinned_vertex = stage_for(*skinned, R5ShaderStage::Vertex);
     const auto* cull_compute = stage_for(*cull, R5ShaderStage::Compute);
+    const auto* sun_cull_compute = stage_for(*sun_cull, R5ShaderStage::Compute);
     const auto* lighting_fragment = stage_for(*lighting, R5ShaderStage::Fragment);
     const auto* sky_fragment = stage_for(*sky, R5ShaderStage::Fragment);
     const auto* clouds_fragment = stage_for(*clouds, R5ShaderStage::Fragment);
@@ -729,22 +731,25 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(cull_compute && cull_compute->descriptors.size() == 9U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
+           expect(sun_cull_compute &&
+                      descriptor_matches(*sun_cull_compute, "materials", 0U, 1U),
+                  "sun culling must classify casters by material alpha mode") &&
            expect(lighting_fragment && lighting_fragment->descriptors.size() == 10U &&
                       descriptor_matches(*lighting_fragment, "lights", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow0", 2U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow1", 2U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow2", 2U, 1U),
                   "environment and local lighting must retain G-buffer, lights, and three sun cascades") &&
-           expect(sky_fragment && sky_fragment->descriptors.size() == 6U &&
+           expect(sky_fragment && sky_fragment->descriptors.size() == 5U &&
                       descriptor_matches(*sky_fragment, "sky0", 0U, 1U) &&
                       descriptor_matches(*sky_fragment, "sky1", 0U, 1U) &&
                       descriptor_matches(*sky_fragment, "materialSamplers", 1U, 16U),
-                  "sky rendering must retain frame, depth, lighting, cubemaps, and samplers") &&
-           expect(clouds_fragment && clouds_fragment->descriptors.size() == 6U &&
+                  "sky rendering must retain frame, depth, cubemaps, and samplers") &&
+           expect(clouds_fragment && clouds_fragment->descriptors.size() == 7U &&
                       descriptor_matches(*clouds_fragment, "cloud0", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "cloud1", 0U, 1U) &&
                       descriptor_matches(*clouds_fragment, "materialSamplers", 1U, 16U),
-                  "cloud rendering must retain frame, depth, sky, weather textures, and samplers") &&
+                  "cloud rendering must retain frame, lit scene, depth, sky, weather textures, and samplers") &&
            expect(tonemap_fragment && tonemap_fragment->descriptors.size() == 2U &&
                       descriptor_matches(*tonemap_fragment, "frameData", 0U, 1U) &&
                       descriptor_matches(*tonemap_fragment, "sceneColor", 2U, 1U),

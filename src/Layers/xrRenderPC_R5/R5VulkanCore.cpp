@@ -8602,6 +8602,11 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             const TextureResource& texture = textures_[source.texture.slot];
             R5GpuMaterialRecord& material = candidate.materials[material_index];
             material.texture_and_sampler[0] = texture_binding ? texture.gameplay_descriptor_index : 0;
+            const bool lod = source.recipe == R4MaterialRecipe::Lod;
+            material.texture_and_sampler[1] =
+                lod && texture_binding && valid_handle_value(source.lightmap) ?
+                    textures_[source.lightmap.slot].gameplay_descriptor_index :
+                    R5GameplayInvalidIndex;
             material.texture_and_sampler[4] =
                 texture_binding && valid_handle_value(source.lightmap) ?
                     textures_[source.lightmap.slot].gameplay_descriptor_index :
@@ -8622,14 +8627,15 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 }
             }
             material.flags = static_cast<std::uint32_t>(source.recipe);
-            if (valid_handle_value(source.lightmap))
+            if (!lod && valid_handle_value(source.lightmap))
                 material.flags |= R5GpuMaterialLightmapped;
-            const bool alpha_test =
+            const bool alpha_test = lod ||
                 source.recipe == R4MaterialRecipe::AlphaTest ||
                 source.recipe == R4MaterialRecipe::TreeWindBlend ||
                 source.recipe == R4MaterialRecipe::TreeStaticBlend;
             material.alpha_mode = alpha_test ? 1U : 0U;
-            material.alpha_reference = alpha_test ? .5f : 0.f;
+            // R4 lod.ps clips at 96/255.
+            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
             material.detail_scale =
                 source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
             material.emissive_factor =

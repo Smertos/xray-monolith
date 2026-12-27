@@ -1,6 +1,8 @@
 #include "common/abi_types.hlsl"
+#include "common/fog.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
 XRAY_R5_BINDING_skyScene Texture2D<float4> skyScene;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_cloud0 Texture2D<float4> cloud0;
@@ -30,11 +32,13 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
     int2 pixel = int2(input.position.xy);
     float4 color = skyScene.Load(int3(pixel, 0));
     R5FrameData frame = frameData[0];
-    if (frame.cloudsColor.a > 0.0001 &&
-        sceneDepth.Load(int3(pixel, 0)) >= 0.999999)
+    float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
+    float2 ndc = uv * 2.0 - 1.0;
+    float depth = sceneDepth.Load(int3(pixel, 0));
+    bool isSky = r5_is_sky(depth);
+    float fog = isSky ? 1.0 : r5_fog_factor(frame, ndc, depth);
+    if (frame.cloudsColor.a > 0.0001 && fog > 0.0)
     {
-        float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
-        float2 ndc = uv * 2.0 - 1.0;
         float3 direction = normalize(
             r5_unproject(frame.inverseViewProjection, ndc, 1.0) -
             frame.cameraPosition.xyz);
@@ -62,6 +66,15 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
             clouds.a *= pow(saturate(localPosition.y), 25.0);
             color.rgb = lerp(color.rgb, clouds.rgb, saturate(clouds.a));
         }
+    }
+
+    // R4 draws sky and clouds first, then blends combine_1 over them with the
+    // squared fog factor, so distant geometry dissolves into the actual sky.
+    if (!isSky)
+    {
+        float3 fogged = lerp(litScene.Load(int3(pixel, 0)).rgb,
+            frame.fogColor.rgb, fog);
+        color.rgb = lerp(fogged, color.rgb, fog * fog);
     }
 
     R5CloudOutput output;
