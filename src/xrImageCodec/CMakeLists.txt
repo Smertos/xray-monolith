@@ -15,7 +15,7 @@ target_include_directories(xrImageCodec
 )
 
 set_source_files_properties(StbImageWrite.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc")
+if(XRAY_COMPILER_FAMILY STREQUAL "gcc")
     set_source_files_properties(StbImageWrite.cpp PROPERTIES COMPILE_OPTIONS "-fno-strict-aliasing;-w")
 elseif(XRAY_COMPILER_FAMILY STREQUAL "clang")
     set_source_files_properties(StbImageWrite.cpp PROPERTIES COMPILE_OPTIONS "-fno-strict-aliasing;-w")

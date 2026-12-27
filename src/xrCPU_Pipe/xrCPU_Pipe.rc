@@ -7,11 +7,7 @@
 //
 // Generated from the TEXTINCLUDE 2 resource.
 //
-#ifdef __GNUC__
-#include <winresrc.h>
-#else
 #include "WinResRC.h"
-#endif
 
 // Define for MFC/ATL dependency disabling
 #define IDC_STATIC (-1)

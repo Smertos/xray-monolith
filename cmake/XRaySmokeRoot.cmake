@@ -6,15 +6,7 @@ function(xray_configure_smoke_root_options)
     set(XRAY_SMOKE_ASSET_MODE "symlink" CACHE STRING "How smoke root asset directories are staged: symlink or copy.")
     set_property(CACHE XRAY_SMOKE_ASSET_MODE PROPERTY STRINGS symlink copy)
 
-    if(DEFINED XRAY_MINGW_TRIPLET AND EXISTS "/usr/${XRAY_MINGW_TRIPLET}/bin")
-        set(_xray_mingw_runtime_default "/usr/${XRAY_MINGW_TRIPLET}/bin")
-    else()
-        set(_xray_mingw_runtime_default "")
-    endif()
-
     option(XRAY_STAGE_RUNTIME_DLLS "Stage runtime DLLs beside produced Windows executables." ON)
-    set(XRAY_MINGW_RUNTIME_DIR "${_xray_mingw_runtime_default}" CACHE PATH "Directory containing MinGW runtime DLLs for executable and smoke staging.")
-    set(XRAY_MINGW_RUNTIME_DLLS "libgcc_s_seh-1.dll;libstdc++-6.dll;libwinpthread-1.dll" CACHE STRING "Semicolon-separated MinGW runtime DLLs staged beside MinGW executables.")
     set(XRAY_SDK_RUNTIME_DLLS "soft_oal.dll;discord_game_sdk.dll" CACHE STRING "Semicolon-separated non-DirectX SDK runtime DLLs staged beside Windows executables.")
     set(XRAY_SMOKE_EXTRA_DLL_DIRS "" CACHE STRING "Semicolon-separated directories searched for optional smoke runtime DLLs.")
 endfunction()
@@ -41,8 +33,6 @@ function(xray_add_cop_smoke_root_target)
             "-DXRAY_SMOKE_ASSET_MODE=${XRAY_SMOKE_ASSET_MODE}"
             "-DXRAY_GAME_BIN_DIR=${XRAY_GAME_BIN_DIR}"
             "-DXRAY_SMOKE_PRIMARY_EXE=$<TARGET_FILE:xrEngine>"
-            "-DXRAY_MINGW_RUNTIME_DIR=${XRAY_MINGW_RUNTIME_DIR}"
-            "-DXRAY_MINGW_RUNTIME_DLLS=${XRAY_MINGW_RUNTIME_DLLS}"
             "-DXRAY_SDK_BINARIES_DIR=${XRAY_SDK_DIR}/binaries"
             "-DXRAY_SDK_RUNTIME_DLLS=${XRAY_SDK_RUNTIME_DLLS}"
             "-DXRAY_SMOKE_EXTRA_DLL_DIRS=${XRAY_SMOKE_EXTRA_DLL_DIRS}"
