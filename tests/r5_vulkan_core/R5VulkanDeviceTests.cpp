@@ -1983,11 +1983,12 @@ void LightmapAndTerrainMatchR4()
     device.set_environment(scene);
     const r4::Color base = {.5f, .4f, .3f};
 
-    // deffer_base_lmh_flat.ps: the lightmap alpha replaces the vertex value.
+    // deffer_base_lmh_flat.ps: the lightmap alpha replaces the vertex value. The
+    // sampler clamps, so the last row does not reach the coordinate 0.
     scene.hemi = .4f;
     scene.albedo = base;
     device.add_draw(device.core.create_sampled_opaque_material(device.create_solid(base),
-            device.create_solid({.9f, .1f, .9f}, false, scene.hemi)),
+            device.create_texture({{.9f, .1f, .9f, scene.hemi}, {.9f, .1f, .9f, 1.f}})),
         scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
     device.expect("lightmap hemisphere", pixel,
         r4::surface(scene, pixel.position(scene.depth)));
@@ -2118,6 +2119,16 @@ void BumpAndDetailTexturesMatchR4()
         add(r4::bump_normal(bump, error), r4::bump_normal(detail_bump, detail_error)));
     check("bump and detail bump", all);
     const r4::Color all_normal = scene.normal;
+
+    // deffer_base_lmh_bump_db-hq.ps: the hemisphere comes from the lightmap.
+    const float vertex_hemi = std::exchange(scene.hemi, .25f);
+    device.draws.clear();
+    device.add_draw(device.core.create_sampled_opaque_material(base_texture,
+            device.create_solid({.9f, .1f, .9f}, false, scene.hemi), R4MaterialRecipe::Opaque, all),
+        scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawNear);
+    device.expect("lightmapped bump", pixel, r4::surface(scene, position));
+    scene.hemi = vertex_hemi;
 
     // Details can double the gloss, which the 8-bit G-buffer of R4 cuts at 1.
     R4MaterialTextures glossy = all;

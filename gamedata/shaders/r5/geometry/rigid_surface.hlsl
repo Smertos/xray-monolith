@@ -399,8 +399,8 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     if ((material.flags & (1u << 8u)) != 0u)
     {
         uint lightmapIndex = NonUniformResourceIndex(material.lightmapTexture);
-        float4 lightmap = materialTextures[lightmapIndex].Sample(
-            materialSamplers[samplerIndex], input.lodUv1);
+        float4 lightmap = materialTextures[lightmapIndex].SampleLevel(
+            materialSamplers[XRAY_R5_SAMPLER_CLAMP], input.lodUv1, 0.0);
         hemi = saturate(lightmap.a * material.hemiFactor);
     }
     if (input.familyIndex == XRAY_R5_FAMILY_LOD)
