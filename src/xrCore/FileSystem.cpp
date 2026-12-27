@@ -5,7 +5,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "cderr.h"
 #include "commdlg.h"
 #include "vfw.h"
@@ -120,7 +120,7 @@ void MakeFilter(string1024& dest, LPCSTR info, LPCSTR ext)
 //------------------------------------------------------------------------------
 
 // Vista uses this hook for old-style save dialog
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 UINT_PTR CALLBACK OFNHookProcOldStyle(HWND, UINT, WPARAM, LPARAM)
 {
 	// let default hook work on this message
@@ -132,7 +132,7 @@ bool EFS_Utils::GetOpenNameInternal(LPCSTR initial, LPSTR buffer, int sz_buf, bo
                                     int start_flt_ext)
 {
 	VERIFY(buffer && (sz_buf > 0));
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	FS_Path& P = *FS.get_path(initial);
 	string1024 flt;
 	MakeFilter(flt, P.m_FilterCaption ? P.m_FilterCaption : "", P.m_DefExt);
@@ -231,7 +231,7 @@ bool EFS_Utils::GetOpenNameInternal(LPCSTR initial, LPSTR buffer, int sz_buf, bo
 
 bool EFS_Utils::GetSaveName(LPCSTR initial, string_path& buffer, LPCSTR offset, int start_flt_ext)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	// unsigned int dwVersion = GetVersion();
 	// unsigned int dwWindowsMajorVersion = (DWORD)(LOBYTE(LOWORD(dwVersion)));
 

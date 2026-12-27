@@ -409,7 +409,7 @@ public:
         if (!m_window)
             return nullptr;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
         SDL_PropertiesID const properties = SDL_GetWindowProperties(m_window);
         return SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
 #else

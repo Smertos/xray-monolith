@@ -29,7 +29,7 @@ static void ode_free(void* ptr, size_t size) { return xr_free(ptr); }
 #endif // DEBUG_MEMORY_MANAGER
 
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 //BOOL APIENTRY DllMain( HMODULE hModule,
 BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
 {

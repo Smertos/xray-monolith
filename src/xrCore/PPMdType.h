@@ -10,7 +10,7 @@
 
 #include <stdio.h>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define _WIN32_ENVIRONMENT_
 #else
 #define _POSIX_ENVIRONMENT_

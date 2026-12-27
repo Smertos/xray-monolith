@@ -4,7 +4,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #endif
 #include <fcntl.h>

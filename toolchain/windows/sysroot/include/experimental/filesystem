@@ -1,4 +1,0 @@
-#pragma once
-#include <filesystem>
-/* libstdc++ keeps the old TS header; libc++ removed it. Only the engine uses this. */
-namespace std { namespace experimental { namespace filesystem = ::std::filesystem; } }

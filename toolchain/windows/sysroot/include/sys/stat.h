@@ -29,5 +29,6 @@ struct stat { dev_t st_dev; ino_t st_ino; mode_t st_mode; nlink_t st_nlink; uid_
 #define S_IWRITE S_IWUSR
 #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
 #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
-XW_BEGIN int stat(const char*, struct stat*); int fstat(int, struct stat*); int mkdir(const char*, mode_t); int chmod(const char*, mode_t); XW_END
+XW_BEGIN int stat(const char*, struct stat*); int fstat(int, struct stat*); int mkdir(const char*, mode_t); int chmod(const char*, mode_t); int umask(int); XW_END
+#define _stati64 stat
 #endif

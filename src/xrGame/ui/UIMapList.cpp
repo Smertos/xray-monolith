@@ -70,7 +70,7 @@ CUIMapList::~CUIMapList()
 
 void CUIMapList::StartDedicatedServer()
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	string_path ModuleFileName;
 	GetModuleFileName(NULL, ModuleFileName, sizeof(ModuleFileName));
 

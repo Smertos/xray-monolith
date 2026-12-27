@@ -23,7 +23,7 @@ namespace xr_imgui
 
     static void ImGui_UpdateKeyboardCodePage(UINT32& keyboard_code_page)
     {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
         // Retrieve keyboard code page, required for handling of non-Unicode Windows.
         HKL keyboard_layout = ::GetKeyboardLayout(0);
         LCID keyboard_lcid = MAKELCID(HIWORD(keyboard_layout), SORT_DEFAULT);

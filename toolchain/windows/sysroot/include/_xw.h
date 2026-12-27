@@ -21,9 +21,6 @@ typedef struct __crt_locale_pointers* _locale_t;
 #ifndef XW_NO_SSIZE
 typedef long long ssize_t;
 #endif
-#ifndef __int64
-#define __int64 long long
-#endif
 typedef long long off_t;
 typedef long long time_t;
 typedef long long __time64_t;

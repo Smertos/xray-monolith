@@ -7,7 +7,7 @@
 #include "SoundRender_Source.h"
 #include "SoundRender_Emitter.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "NotificationClient.h"
 #endif
 
@@ -52,7 +52,7 @@ CSoundRender_Core::CSoundRender_Core()
 	fTimer_Value = Timer.GetElapsed_sec();
 	fTimer_Delta = 0.0f;
 	m_iPauseCounter = 1;
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	pSysNotification = xr_new<CNotificationClient>();
 #endif
 }
@@ -61,7 +61,7 @@ CSoundRender_Core::~CSoundRender_Core()
 {
 	xr_delete(geom_ENV);
 	xr_delete(geom_SOM);
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	xr_delete(pSysNotification);
 #endif
 }

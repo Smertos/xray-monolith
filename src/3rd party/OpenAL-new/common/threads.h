@@ -13,7 +13,7 @@
 
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
-#elif !defined(_WIN32)
+#elif !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 #include <semaphore.h>
 #endif
 
@@ -22,7 +22,7 @@ void althrd_setname(const char *name);
 namespace al {
 
 class semaphore {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
     using native_type = void*;
 #elif defined(__APPLE__)
     using native_type = dispatch_semaphore_t;

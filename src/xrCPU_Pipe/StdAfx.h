@@ -6,7 +6,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <windows.h>
 #include <intrin.h>
 #else

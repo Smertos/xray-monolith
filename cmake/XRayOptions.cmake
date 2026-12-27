@@ -9,6 +9,7 @@ function(xray_configure_options)
     option(XRAY_BUILD_WINDOWS_DX11 "Configure the Windows DX11 build path." ON)
     option(XRAY_BUILD_MSVC "Configure for Windows MSVC builds." OFF)
     option(XRAY_BUILD_NATIVE_LINUX "Configure the native Linux design path." OFF)
+    option(XRAY_BUILD_PORTABLE_WINDOWS "Build Windows R5 from the portable code, without the Windows SDK." OFF)
     option(XRAY_ENABLE_PROFILER "Enable ProfiledDX11 profiler definitions." OFF)
     option(XRAY_ENABLE_AVX "Enable AVX compiler flags for the selected variant." OFF)
     option(XRAY_ENABLE_OPTIONAL_INTEGRATIONS "Enable optional third-party integrations when available." ON)
@@ -42,6 +43,19 @@ function(xray_configure_options)
                 "Native Linux production rendering supports only XRAY_BUILD_VARIANT=r5-vulkan. "
                 "XRAY_BUILD_VARIANT=linux-gcc remains available as the neutral test scaffold.")
         endif()
+    endif()
+
+    if(XRAY_BUILD_PORTABLE_WINDOWS AND (XRAY_BUILD_NATIVE_LINUX OR XRAY_BUILD_WINDOWS_DX11 OR XRAY_BUILD_MSVC
+        OR XRAY_ENABLE_PROFILER OR NOT WIN32 OR NOT XRAY_BUILD_VARIANT STREQUAL "r5-vulkan"))
+        message(FATAL_ERROR "XRAY_BUILD_PORTABLE_WINDOWS=ON supports only R5 without the profiler. Use the preset windows-r5-vulkan.")
+    endif()
+
+    # Code that needs neither the Windows SDK nor Direct3D: SDL3, Vulkan, and
+    # the POSIX side of the engine.
+    if(XRAY_BUILD_NATIVE_LINUX OR XRAY_BUILD_PORTABLE_WINDOWS)
+        set(XRAY_PORTABLE ON CACHE INTERNAL "Build the portable side of the engine.")
+    else()
+        set(XRAY_PORTABLE OFF CACHE INTERNAL "Build the portable side of the engine.")
     endif()
 
     if(XRAY_BUILD_MSVC AND NOT MSVC)

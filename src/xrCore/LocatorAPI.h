@@ -8,7 +8,7 @@
 
 #pragma warning(push)
 #pragma warning(disable:4995)
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #endif
 #pragma warning(pop)

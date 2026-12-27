@@ -196,9 +196,9 @@ void report_open_cost()
 
 int main()
 {
-    std::string pattern = (fs::temp_directory_path() / "xray_locator_XXXXXX").string();
-    require(mkdtemp(pattern.data()) != nullptr, "cannot create a temporary directory");
-    const fs::path root = pattern;
+    const fs::path root = fs::temp_directory_path() /
+        ("xray_locator " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    require(fs::create_directory(root), "cannot create a temporary directory");
     fs::current_path(root);
     fs::create_directories(root / "appdata/logs");
     fs::create_directories(root / "appdata/savedgames");
@@ -221,7 +221,8 @@ int main()
     report_open_cost();
 
     fs::current_path("/");
-    fs::remove_all(root);
+    std::error_code still_open; // Windows keeps the archive and the log until the process ends.
+    fs::remove_all(root, still_open);
     std::cout << "file locator thread tests passed" << std::endl;
     // Engine teardown is not part of this test.
     std::_Exit(EXIT_SUCCESS);

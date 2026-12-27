@@ -7,20 +7,20 @@
 
 #include "FileSystem.h"
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #endif
 #include <fcntl.h>
 #include <sys/stat.h>
 //#include "commdlg.h"
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <shlobj.h>
 #endif
 //#include "OSDialog.h"
 //#pragma comment(lib, "OSDialogB.lib")
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 int CALLBACK BrowseCallbackProc(HWND hWnd, UINT uMsg, LPARAM lParam,
                                 LPARAM lpData)
 {

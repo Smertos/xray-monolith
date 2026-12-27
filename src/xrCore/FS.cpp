@@ -4,7 +4,7 @@
 #include "FS_internal.h"
 
 #pragma warning(disable:4995)
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #include <direct.h>
 #endif
@@ -84,7 +84,7 @@ void VerifyPath(LPCSTR path)
 	string1024 tmp;
 	for (int i = 0; path[i]; i++)
 	{
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 		const bool separator = path[i] == '\\';
 #else
 		// The file system root and the paths that scripts convert use '/'.
@@ -100,7 +100,7 @@ void VerifyPath(LPCSTR path)
 
 static errno_t open_internal(LPCSTR fn, int& handle)
 {
-	#if !defined(_WIN32)
+	#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 	string_path normalized;
 	xr_strcpy(normalized, sizeof(normalized), fn);
 	convert_path_separators(normalized);

@@ -93,6 +93,14 @@ sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl libpng \
 The R4 executables can only be built on Windows with Visual Studio 2022. See
 "How to compile exes" in the [README](README.md).
 
+The Windows R5 build (`windows-r5-vulkan`) also runs on Linux. It needs Clang 23,
+LLD 23, the LLVM tools, CMake, Ninja and Python 3.11 or later, or only Podman or
+Docker and Python. It needs no MinGW and no Microsoft SDK. On Arch Linux:
+
+```sh
+sudo pacman -S --needed clang lld llvm cmake ninja python
+```
+
 If ccache is installed, GCC and Clang builds use it. To turn that off, configure
 with `-DXRAY_ENABLE_CCACHE=OFF`.
 
@@ -107,10 +115,20 @@ cmake --preset linux-r5-vulkan
 cmake --build --preset linux-r5-vulkan --target xrEngine -j4
 ```
 
+Build the Windows R5 executable `AnomalyR5.exe` on Linux with one command:
+
+```sh
+tools/run-heavy -- toolchain/windows/build.py
+```
+
+The command puts `AnomalyR5.exe`, `SDL3.dll` and `dxcompiler.dll` into
+`_build/_game/bin_dbg`. With `--container`, it runs in a pinned container. See
+[the toolchain's README](toolchain/windows/README.md) for downloads, offline
+builds and checks.
+
 Build the R4 executables on Windows from `src/engine-vs2022.sln`. For crash
 diagnosis, prefer the `ProfiledDX11` configuration because it keeps the smoke
-binary distinct from the normal release names. There is no Windows R5 build at
-the moment.
+binary distinct from the normal release names.
 
 All local configure calls for this project should include
 `-DCMAKE_EXPORT_COMPILE_COMMANDS=1` when it is not already supplied by the
