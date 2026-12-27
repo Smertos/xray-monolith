@@ -89,12 +89,13 @@ def unpack_llvm():
 def unpack_sdl():
     """Unpack the official SDL release where cmake/XRaySDL.cmake expects it."""
     target, version = OUT / "sdl3", OUT / "sdl3/VERSION"
-    if version.exists() and version.read_text() == SDL_VERSION:
+    if version.exists() and version.read_text() == SDL_VERSION and (target / "LICENSE.txt").exists():
         return
     shutil.rmtree(target, ignore_errors=True)
     unpack("sdl-headers", target, "include/")
     with zipfile.ZipFile(fetch("sdl-dll")) as archive:
-        archive.extract("SDL3.dll", target)
+        for name in ("SDL3.dll", "LICENSE.txt"):
+            archive.extract(name, target)
     version.write_text(SDL_VERSION)
 
 
@@ -422,6 +423,7 @@ def build_engine():
     inputs = run("ninja", "-C", ENGINE_BUILD, "-t", "inputs", program, capture_output=True, text=True).stdout.splitlines()[1:]
     check_origins(compiled_files(ENGINE_BUILD) | {ENGINE_BUILD / name for name in inputs if (ENGINE_BUILD / name).is_file()}, program.name, [REPO])
     check_program(program)
+    run(sys.executable, REPO / "tools/collect_licenses.py", program.parent / "licenses")
     print(f"engine ready: {program}")
 
 

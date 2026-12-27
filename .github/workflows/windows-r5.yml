@@ -1,0 +1,58 @@
+name: Windows R5
+
+# Only by hand. The build runs on Linux and its tests run under Wine, so this
+# does not show that the game works on Windows.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-r5-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-r5-vulkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        id: build
+        run: toolchain/windows/build.py --container sysroot engine
+
+      - name: Test under Wine
+        run: toolchain/windows/build.py --container test
+
+      # Also after a failed test, but then the name says so.
+      - name: Package the build
+        id: package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FAILED: ${{ job.status == 'failure' && '-TESTS-FAILED' || '' }}
+        run: |
+          commit="$GITHUB_SHA ($GITHUB_REF_NAME)"
+          if [ -n "$FAILED" ]; then
+            commit+=" - TESTS FAILED"
+          fi
+          tools/package_windows_build.sh /tmp/package "$commit"
+          echo "name=AnomalyR5-windows-${GITHUB_REF_NAME//\//-}-${GITHUB_SHA:0:8}$FAILED" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Upload the build
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: /tmp/package/game
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload the debug symbols
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}-symbols
+          path: /tmp/package/symbols
+          retention-days: 30

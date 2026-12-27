@@ -24,7 +24,12 @@ Vendored runtime checksums:
 | `lib/linux-x86_64/libdxcompiler.so` | `4644fa7a85e226cd3d635d470cd1ba0f1e43509b83d17aba6a00cc2bf28828a0` |
 | `include/dxc/dxcapi.h` | `1855295d3e9ed604a8f2b9dbd415a9d8f39f9e78b386f2f46fd00615da2cdfee` |
 
+`dxcapi.h` and `WinAdapter.h` have one local change: conditions on `_WIN32` also
+ask for `XRAY_PORTABLE_WINDOWS`, so that the Windows build without the Windows SDK
+gets the COM declarations of `WinAdapter.h`. The checksum above is for the
+original file.
+
 The ordinary engine build links these prebuilt libraries; it does not build
 DXC's LLVM/Clang sources. Update by downloading both assets, verifying their
 archive checksums, replacing the matching extracted files and licenses, then
-running the native and MinGW shader-compiler tests.
+running the native and Windows shader-compiler tests.

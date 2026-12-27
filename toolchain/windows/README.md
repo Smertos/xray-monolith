@@ -27,6 +27,10 @@ cmake --build --preset windows-r5-vulkan --parallel 4
 ctest --preset windows-r5-vulkan    # under Wine
 ```
 
+`tools/package_windows_build.sh` packs the finished build with our gamedata
+archive, a README and the licence texts of all included software. If you link
+another library into the engine, add it to `tools/collect_licenses.py`.
+
 To compile another program with the sysroot:
 
 ```sh
