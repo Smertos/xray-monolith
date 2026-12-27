@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-namespace
+namespace r5_shader_runtime_tests
 {
 using xray::render::r5::R5ShaderSourceProvider;
 using xray::render::r5::R5ShaderCache;
@@ -710,10 +710,12 @@ bool replaces_entry_after_a_miss()
             "replacement cache entry must restore") &&
         expect(restored == replacement, "replacement must supersede the old SPIR-V");
 }
-}
+} // namespace r5_shader_runtime_tests
 
-int main()
+int R5ShaderRuntimeTests(int, char**)
 {
+    using namespace r5_shader_runtime_tests;
+
     const bool passed =
         preserves_r4_program_identity() &&
         separates_program_permutations_in_cache() &&

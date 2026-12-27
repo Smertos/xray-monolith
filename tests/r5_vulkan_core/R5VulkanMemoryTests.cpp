@@ -3,10 +3,10 @@
 #include <cstdlib>
 #include <iostream>
 
+namespace r5_vulkan_memory_tests
+{
 using namespace xray::render::r5;
 
-namespace
-{
 void Require(bool condition, const char* message)
 {
     if (!condition)
@@ -65,10 +65,12 @@ void EmptyAllocatorCleanupIsIdempotent()
             "empty allocator reported a heap budget");
     }
 }
-} // namespace
+} // namespace r5_vulkan_memory_tests
 
-int main()
+int R5VulkanMemoryTests(int, char**)
 {
+    using namespace r5_vulkan_memory_tests;
+
     EmptyAllocatorRejectsResourceCreation();
     EmptyAllocatorCleanupIsIdempotent();
     return EXIT_SUCCESS;
