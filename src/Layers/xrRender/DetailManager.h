@@ -6,10 +6,10 @@
 #define DetailManagerH
 #pragma once
 
-#include "../../xrCore/xrpool.h"
+#include "../../xrCore/xrPool.h"
 #include "../../xrEngine/vis_common.h"
-#include "detailformat.h"
-#include "detailmodel.h"
+#include "DetailFormat.h"
+#include "DetailModel.h"
 
 #ifdef _EDITOR
 //.	#include	"ESceneClassList.h"

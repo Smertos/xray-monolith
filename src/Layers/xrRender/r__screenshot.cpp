@@ -10,7 +10,7 @@
 #endif
 
 #if defined(USE_DX10) || defined(USE_DX11)
-#include <D3DX10Tex.h>
+#include <D3DX10tex.h>
 #endif	//	USE_DX10
 
 #define	GAMESAVE_SIZE	128
