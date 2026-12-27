@@ -20,7 +20,7 @@
 		typename _data_storage\
 	>
 
-#define CFixedVertexManager	CVertexManagerFixed<_path_id_type,_index_type,mask>::template CDataStorage<_vertex,_index_vertex,_data_storage>
+#define CFixedVertexManager	CVertexManagerFixed<_path_id_type,_index_type,mask>::CDataStorage<_vertex,_index_vertex,_data_storage>
 
 TEMPLATE_SPECIALIZATION
 IC CFixedVertexManager::CDataStorage(const u32 vertex_count) :
@@ -76,7 +76,7 @@ IC bool CFixedVertexManager::is_closed(const CGraphVertex& vertex) const
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CFixedVertexManager::CGraphVertex&CFixedVertexManager::get_node(const _index_type& vertex_id) const
+IC auto CFixedVertexManager::get_node(const _index_type& vertex_id) const -> CGraphVertex&
 {
 	VERIFY(vertex_id < m_max_node_count);
 	VERIFY(is_visited(vertex_id));
@@ -84,8 +84,8 @@ IC typename CFixedVertexManager::CGraphVertex&CFixedVertexManager::get_node(cons
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CFixedVertexManager::CGraphVertex&CFixedVertexManager::create_vertex(
-	CGraphVertex& vertex, const _index_type& vertex_id)
+IC auto CFixedVertexManager::create_vertex(
+	CGraphVertex& vertex, const _index_type& vertex_id) -> CGraphVertex&
 {
 	VERIFY(vertex_id < m_max_node_count);
 	m_indexes[vertex_id].m_vertex = &vertex;
@@ -107,7 +107,7 @@ IC void CFixedVertexManager::add_closed(CGraphVertex& vertex)
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CFixedVertexManager::_path_id_type CFixedVertexManager::current_path_id() const
+IC auto CFixedVertexManager::current_path_id() const -> _path_id_type
 {
 	return (m_current_path_id);
 }

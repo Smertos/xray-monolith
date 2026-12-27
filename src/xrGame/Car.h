@@ -59,7 +59,7 @@ private:
 	CFunctionGraph 					m_dbg_torque_rpm		;
 	CStatGraph	   					*m_dbg_dynamic_plot		;
 	bool							b_plots					;
-	float _stdcall			TorqueRpmFun		(float rpm)		{return Parabola(rpm)/rpm;}
+	float __stdcall			TorqueRpmFun		(float rpm)		{return Parabola(rpm)/rpm;}
 	void 					InitDebug			()				;
 	void 					DbgSheduleUpdate	()				;
 	void 					DbgUbdateCl			()				;
@@ -476,7 +476,7 @@ private:
 	////////////////////////////////////////////////////
 	/////////////////////////////////////////////////
 	void InitParabola();
-	float _stdcall Parabola(float rpm);
+	float __stdcall Parabola(float rpm);
 	//float GetSteerAngle();
 	void LimitWheels();
 	void Drive();

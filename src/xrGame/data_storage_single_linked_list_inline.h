@@ -15,7 +15,7 @@
 		template <typename _T> class _vertex\
 	>
 
-#define CSingleLinkedList	CDataStorageSingleLinkedList<sorted>::template CDataStorage<_data_storage,_vertex>
+#define CSingleLinkedList	CDataStorageSingleLinkedList<sorted>::CDataStorage<_data_storage,_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CSingleLinkedList::CDataStorage(const u32 vertex_count, const _dist_type _max_distance) :
@@ -115,7 +115,7 @@ IC void CSingleLinkedList::add_best_closed()
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CSingleLinkedList::CGraphVertex&CSingleLinkedList::get_best() const
+IC auto CSingleLinkedList::get_best() const -> CGraphVertex&
 {
 	VERIFY(!is_opened_empty());
 

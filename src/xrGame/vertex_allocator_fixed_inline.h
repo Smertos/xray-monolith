@@ -12,7 +12,7 @@
 	template<u32 reserved_vertex_count>\
 	template<typename _vertex>
 
-#define CFixedVertexAllocator	CVertexAllocatorFixed<reserved_vertex_count>::template CDataStorage<_vertex>
+#define CFixedVertexAllocator	CVertexAllocatorFixed<reserved_vertex_count>::CDataStorage<_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CFixedVertexAllocator::CDataStorage()
@@ -46,7 +46,7 @@ IC u32 CFixedVertexAllocator::get_visited_node_count() const
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CFixedVertexAllocator::CGraphVertex&CFixedVertexAllocator::create_vertex()
+IC auto CFixedVertexAllocator::create_vertex() -> CGraphVertex&
 {
 	VERIFY(m_vertex_count < reserved_vertex_count - 1);
 	return (*(m_vertices.begin() + m_vertex_count++));

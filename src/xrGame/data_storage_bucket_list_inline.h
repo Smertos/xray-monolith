@@ -20,7 +20,7 @@
 		template <typename _T> class _vertex\
 	>
 
-#define CBucketList CDataStorageBucketList<_path_id_type,_bucket_id_type,bucket_count,clear_buckets>::template CDataStorage<_data_storage,_vertex>
+#define CBucketList CDataStorageBucketList<_path_id_type,_bucket_id_type,bucket_count,clear_buckets>::CDataStorage<_data_storage,_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CBucketList::CDataStorage(const u32 vertex_count) :
@@ -223,7 +223,7 @@ IC void CBucketList::remove_best_opened()
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CBucketList::CGraphVertex&CBucketList::get_best()
+IC auto CBucketList::get_best() -> CGraphVertex&
 {
 	VERIFY(!is_opened_empty());
 	return (*m_buckets[m_min_bucket_id]);

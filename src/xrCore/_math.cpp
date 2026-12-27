@@ -42,38 +42,38 @@ namespace FPU
 {
 	XRCORE_API void m24(void)
 	{
-		_control87(_PC_64, MCW_PC);
-		_control87(_RC_CHOP, MCW_RC);
+		_control87(_PC_64, _MCW_PC);
+		_control87(_RC_CHOP, _MCW_RC);
 	}
 
 	XRCORE_API void m24r(void)
 	{
-		_control87(_PC_64, MCW_PC);
-		_control87(_RC_NEAR, MCW_RC);
+		_control87(_PC_64, _MCW_PC);
+		_control87(_RC_NEAR, _MCW_RC);
 	}
 
 	XRCORE_API void m53(void)
 	{
-		_control87(_PC_53, MCW_PC);
-		_control87(_RC_CHOP, MCW_RC);
+		_control87(_PC_53, _MCW_PC);
+		_control87(_RC_CHOP, _MCW_RC);
 	}
 
 	XRCORE_API void m53r(void)
 	{
-		_control87(_PC_53, MCW_PC);
-		_control87(_RC_NEAR, MCW_RC);
+		_control87(_PC_53, _MCW_PC);
+		_control87(_RC_NEAR, _MCW_RC);
 	}
 
 	XRCORE_API void m64(void)
 	{
-		_control87(_PC_64, MCW_PC);
-		_control87(_RC_CHOP, MCW_RC);
+		_control87(_PC_64, _MCW_PC);
+		_control87(_RC_CHOP, _MCW_RC);
 	}
 
 	XRCORE_API void m64r(void)
 	{
-		_control87(_PC_64, MCW_PC);
-		_control87(_RC_NEAR, MCW_RC);
+		_control87(_PC_64, _MCW_PC);
+		_control87(_RC_NEAR, _MCW_RC);
 	}
 
 	void initialize()
@@ -132,22 +132,22 @@ void initialize()
 {
     _clear87();
 
-    _control87(_PC_64, MCW_PC);
-    _control87(_RC_CHOP, MCW_RC);
+    _control87(_PC_64, _MCW_PC);
+    _control87(_RC_CHOP, _MCW_RC);
     _24 = getFPUsw(); // 24, chop
-    _control87(_RC_NEAR, MCW_RC);
+    _control87(_RC_NEAR, _MCW_RC);
     _24r = getFPUsw(); // 24, rounding
 
-    _control87(_PC_53, MCW_PC);
-    _control87(_RC_CHOP, MCW_RC);
+    _control87(_PC_53, _MCW_PC);
+    _control87(_RC_CHOP, _MCW_RC);
     _53 = getFPUsw(); // 53, chop
-    _control87(_RC_NEAR, MCW_RC);
+    _control87(_RC_NEAR, _MCW_RC);
     _53r = getFPUsw(); // 53, rounding
 
-    _control87(_PC_64, MCW_PC);
-    _control87(_RC_CHOP, MCW_RC);
+    _control87(_PC_64, _MCW_PC);
+    _control87(_RC_CHOP, _MCW_RC);
     _64 = getFPUsw(); // 64, chop
-    _control87(_RC_NEAR, MCW_RC);
+    _control87(_RC_NEAR, _MCW_RC);
     _64r = getFPUsw(); // 64, rounding
 
 #ifndef XRCORE_STATIC
