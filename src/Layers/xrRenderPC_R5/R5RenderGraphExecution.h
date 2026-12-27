@@ -109,6 +109,7 @@ struct R5RenderGraphFrameGraphicsNode
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 3> descriptor_sets = {};
+    R5RenderGraphMemoryReusePlan memory_reuse;
     std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
     std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
     std::vector<R5RenderGraphFrameColorAttachment> color_attachments;
@@ -131,6 +132,7 @@ struct R5RenderGraphFrameComputeNode
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 3> descriptor_sets = {};
     std::vector<R5RenderGraphFrameBufferClear> buffer_clears;
+    R5RenderGraphMemoryReusePlan memory_reuse;
     std::vector<R5RenderGraphFrameImageBarrier> image_barriers;
     std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
     std::uint32_t element_count = 0;

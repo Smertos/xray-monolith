@@ -517,6 +517,11 @@ bool build_r5_render_graph_synchronization_plan(
                     use.source + "' before it is produced";
                 return false;
             }
+            if (state->lifetime == R5RenderGraphImageLifetime::Transient && !state->produced)
+            {
+                node_plan.memory_reuse.destination_stage_mask |= use.stage_mask;
+                node_plan.memory_reuse.destination_access_mask |= use.access_mask;
+            }
             const bool hazard = state->wrote || use.writes;
             const bool initialized_external_sampled_read =
                 state->lifetime == R5RenderGraphImageLifetime::External &&
@@ -555,6 +560,11 @@ bool build_r5_render_graph_synchronization_plan(
                 diagnostics = "Graph node '" + node.id + "' reads buffer '" +
                     use.source + "' before it is produced";
                 return false;
+            }
+            if (state->lifetime == R5RenderGraphBufferLifetime::Transient && !state->produced)
+            {
+                node_plan.memory_reuse.destination_stage_mask |= use.stage_mask;
+                node_plan.memory_reuse.destination_access_mask |= use.access_mask;
             }
             if (state->wrote || use.writes ||
                 state->stage_mask != use.stage_mask ||

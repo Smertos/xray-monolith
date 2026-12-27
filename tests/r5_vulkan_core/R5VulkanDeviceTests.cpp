@@ -190,6 +190,8 @@ struct TransientGarbage
     static inline std::unordered_set<VkBuffer> buffers;
     static inline std::atomic<unsigned> filled_images = 0;
     static inline std::atomic<unsigned> filled_buffers = 0;
+    // First uses without a barrier for writes through other resources.
+    static inline std::atomic<unsigned> unguarded = 0;
     static inline PFN_vkCreateImage create_image = nullptr;
     static inline PFN_vkDestroyImage destroy_image = nullptr;
     static inline PFN_vkCreateBuffer create_buffer = nullptr;
@@ -276,6 +278,27 @@ struct TransientGarbage
         }
         if (first_images.empty() && first_buffers.empty())
             return pipeline_barrier(command, info);
+        std::vector<VkMemoryBarrier2> memory_barriers(
+            info->pMemoryBarriers, info->pMemoryBarriers + info->memoryBarrierCount);
+        std::vector<VkMemoryBarrier2> first_memory;
+        for (VkMemoryBarrier2& reuse : memory_barriers)
+        {
+            const auto covers = [&reuse](const auto& use) {
+                return (use.dstStageMask & ~reuse.dstStageMask) == 0 &&
+                    (use.dstAccessMask & ~reuse.dstAccessMask) == 0;
+            };
+            if (reuse.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT &&
+                (reuse.srcAccessMask & VK_ACCESS_2_MEMORY_WRITE_BIT) != 0 &&
+                std::ranges::all_of(first_images, covers) &&
+                std::ranges::all_of(first_buffers, covers))
+            {
+                first_memory.push_back(reuse);
+                first_memory.back().dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+                first_memory.back().dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                add_fill(reuse);
+            }
+        }
+        unguarded += first_memory.empty();
         for (VkImageMemoryBarrier2& use : first_images)
         {
             use.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
@@ -288,6 +311,8 @@ struct TransientGarbage
             use.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         }
         const VkDependencyInfo before = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = static_cast<std::uint32_t>(first_memory.size()),
+            .pMemoryBarriers = first_memory.data(),
             .bufferMemoryBarrierCount = static_cast<std::uint32_t>(first_buffers.size()),
             .pBufferMemoryBarriers = first_buffers.data(),
             .imageMemoryBarrierCount = static_cast<std::uint32_t>(first_images.size()),
@@ -312,6 +337,7 @@ struct TransientGarbage
             ++filled_buffers;
         }
         VkDependencyInfo after = *info;
+        after.pMemoryBarriers = memory_barriers.data();
         after.pImageMemoryBarriers = image_barriers.data();
         after.pBufferMemoryBarriers = buffer_barriers.data();
         pipeline_barrier(command, &after);
@@ -1076,6 +1102,8 @@ void EveryFrameStartsItsTransientsWithGarbage()
             std::to_string(2 * expected_images) + " images and " +
             std::to_string(TransientGarbage::filled_buffers - buffers) + " of " +
             std::to_string(2 * expected_buffers) + " buffers");
+    Require(TransientGarbage::unguarded == 0,
+        "a transient did not wait for writes through other resources in its memory");
 }
 
 void ResizeStopsFramesUntilTheGraphIsRestaged()

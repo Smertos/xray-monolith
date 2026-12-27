@@ -195,6 +195,7 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         render_area.extent.height == other.render_area.extent.height &&
         pipeline == other.pipeline && pipeline_layout == other.pipeline_layout &&
         descriptor_sets == other.descriptor_sets &&
+        memory_reuse == other.memory_reuse &&
         image_barriers == other.image_barriers &&
         buffer_barriers == other.buffer_barriers &&
         color_attachments == other.color_attachments &&
@@ -258,6 +259,7 @@ bool resolve_r5_render_graph_frame_execution(
             }
             R5RenderGraphFrameComputeNode node;
             node.node_id = compute->node_id;
+            node.memory_reuse = synchronization.memory_reuse;
             node.pipeline = handles->compute_pipeline;
             node.pipeline_layout = handles->pipeline;
             node.element_count = compute->element_count;
@@ -311,6 +313,7 @@ bool resolve_r5_render_graph_frame_execution(
 
         R5RenderGraphFrameGraphicsNode node;
         node.node_id = rendering->node_id;
+        node.memory_reuse = synchronization.memory_reuse;
         node.operation = rendering->operation;
         node.vertex_count = rendering->vertex_count;
         node.ordered_stream = rendering->ordered_stream;

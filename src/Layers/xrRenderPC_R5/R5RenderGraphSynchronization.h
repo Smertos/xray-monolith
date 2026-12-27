@@ -33,9 +33,24 @@ struct R5RenderGraphBufferBarrierPlan
     bool operator==(const R5RenderGraphBufferBarrierPlan&) const = default;
 };
 
+// For the transients that a node uses first in the frame. A barrier of a
+// resource covers only accesses through that resource, but the memory may hold
+// writes through another one. The Vulkan specification requires those to be
+// available before a layout transition ("Image Layout Transitions"), and a
+// transition comes after the availability operations of its whole command.
+struct R5RenderGraphMemoryReusePlan
+{
+    // Zero when the node is not the first user of any transient.
+    VkPipelineStageFlags2 destination_stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 destination_access_mask = VK_ACCESS_2_NONE;
+
+    bool operator==(const R5RenderGraphMemoryReusePlan&) const = default;
+};
+
 struct R5RenderGraphNodeSynchronizationPlan
 {
     std::string node_id;
+    R5RenderGraphMemoryReusePlan memory_reuse;
     std::vector<R5RenderGraphImageBarrierPlan> image_barriers;
     std::vector<R5RenderGraphBufferBarrierPlan> buffer_barriers;
 
