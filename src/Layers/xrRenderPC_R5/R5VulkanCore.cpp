@@ -572,7 +572,8 @@ ResultClass classify_acquire_result(VkResult result) noexcept
 {
     if (result == VK_SUCCESS)
         return ResultClass::Success;
-    if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR)
+    if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
+        result == VK_ERROR_SURFACE_LOST_KHR)
         return ResultClass::Recoverable;
     return ResultClass::Fatal;
 }
@@ -581,7 +582,8 @@ ResultClass classify_present_result(VkResult result) noexcept
 {
     if (result == VK_SUCCESS)
         return ResultClass::Success;
-    if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR)
+    if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
+        result == VK_ERROR_SURFACE_LOST_KHR)
         return ResultClass::Recoverable;
     return ResultClass::Fatal;
 }
@@ -701,6 +703,8 @@ void VulkanCore::emit(DiagnosticSeverity severity, const char* operation,
 
 Status VulkanCore::fail(const char* operation, VkResult result, const char* message) noexcept
 {
+    if (!fatal_)
+        failure_ = result;
     fatal_ = true;
     frame_acquired_ = false;
     lighting_subpass_active_ = false;
@@ -7649,6 +7653,8 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     // handles from an earlier device lifetime must never alias new slot 0/generation 1 resources.
     resource_owner_ = allocate_resource_owner();
     fatal_ = false;
+    failure_ = VK_SUCCESS;
+    surface_recovery_ = {};
     sampled_image_allocation_exhausted_ = false;
     texture_budget_reported_ = false;
     shutdown_failed_ = false;
@@ -7733,7 +7739,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     return Status::Fatal;
 }
 
-Status VulkanCore::recreate_swapchain_impl(const FrameWindowState& state)
+Status VulkanCore::recreate_swapchain_impl(const FrameWindowState& state, bool surface_lost)
 {
     if (!initialized_ || device_ == VK_NULL_HANDLE)
         return fail("recreate_swapchain", VK_ERROR_INITIALIZATION_FAILED, "Vulkan core is not initialized");
@@ -7756,8 +7762,70 @@ Status VulkanCore::recreate_swapchain_impl(const FrameWindowState& state)
             "Vulkan device wait failed during swapchain recreation");
     }
 
-    const Status result = create_swapchain(state, true);
-    return result == Status::Success ? Status::SwapchainRecreated : result;
+    if (surface_lost)
+        failure_ = VK_ERROR_SURFACE_LOST_KHR;
+    else if (!surface_recovery_)
+    {
+        const Status result = create_swapchain(state, true);
+        if (!is_fatal(result))
+            return result == Status::Success ? Status::SwapchainRecreated : result;
+    }
+    return recover_surface(state);
+}
+
+Status VulkanCore::recover_surface(const FrameWindowState& state)
+{
+    using namespace std::chrono_literals;
+    const auto unrecoverable = [this]
+    {
+        return failure_ == VK_ERROR_DEVICE_LOST || validation_failed_.load(std::memory_order_relaxed);
+    };
+    if (unrecoverable())
+        return Status::Fatal;
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!surface_recovery_)
+    {
+        emit(DiagnosticSeverity::Warning, "recover_surface", failure_,
+            "The window surface or its swapchain was lost; making both again");
+        surface_recovery_ = {.deadline = now + 5s, .next_attempt = now};
+    }
+    fatal_ = false;
+    if (now < surface_recovery_->next_attempt)
+        return Status::Skipped;
+    surface_recovery_->next_attempt = now + 250ms;
+
+    // The caller has waited for the device, but not for the presentation.
+    if (wait_pending_present_fences(present_fences_, present_fence_pending_) == VK_ERROR_DEVICE_LOST)
+        return fail("vkWaitForFences(lost surface)", VK_ERROR_DEVICE_LOST, "Device lost with its surface");
+    destroy_swapchain();
+    if (surface_ != VK_NULL_HANDLE)
+        surface_provider_.destroy_surface(instance_, surface_);
+    surface_ = VK_NULL_HANDLE;
+
+    VkBool32 supported = VK_FALSE;
+    if (!surface_provider_.create_surface(instance_, surface_) || surface_ == VK_NULL_HANDLE)
+    {
+        surface_ = VK_NULL_HANDLE;
+        fail("create_surface", VK_ERROR_SURFACE_LOST_KHR, surface_provider_.error_string());
+    }
+    else if (check(vkGetPhysicalDeviceSurfaceSupportKHR(physical_device_, present_family_, surface_, &supported),
+                 "vkGetPhysicalDeviceSurfaceSupportKHR"))
+    {
+        const Status result = supported ? create_swapchain(state, true) :
+            fail("recover_surface", VK_ERROR_SURFACE_LOST_KHR, "The device cannot present to the new surface");
+        if (!is_fatal(result))
+        {
+            surface_recovery_.reset();
+            return result == Status::Success ? Status::SwapchainRecreated : result;
+        }
+    }
+    if (unrecoverable())
+        return Status::Fatal;
+    if (now >= surface_recovery_->deadline)
+        return fail("recover_surface", failure_, "The window surface did not come back");
+    fatal_ = false;
+    return Status::Skipped;
 }
 
 Status VulkanCore::recreate_swapchain(const FrameWindowState& state) noexcept
@@ -7858,8 +7926,8 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         std::snprintf(message, sizeof(message), "Unexpected acquire result (%d)", static_cast<int>(acquire));
         return fail("vkAcquireNextImageKHR", acquire, message);
     }
-    if (acquire == VK_ERROR_OUT_OF_DATE_KHR)
-        return recreate_swapchain_impl(state);
+    if (acquire == VK_ERROR_OUT_OF_DATE_KHR || acquire == VK_ERROR_SURFACE_LOST_KHR)
+        return recreate_swapchain_impl(state, acquire == VK_ERROR_SURFACE_LOST_KHR);
 
     recreate_after_present_ = acquire == VK_SUBOPTIMAL_KHR;
     if (image_index_ >= command_buffers_.size() || image_index_ >= images_.size() ||
@@ -14215,7 +14283,7 @@ Status VulkanCore::end_frame_impl()
     if (validation_failed_.load(std::memory_order_relaxed))
         return fail("end_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
     if (recreate)
-        return recreate_swapchain_impl(frame_window_state_);
+        return recreate_swapchain_impl(frame_window_state_, present_result == VK_ERROR_SURFACE_LOST_KHR);
     return Status::Success;
 }
 
