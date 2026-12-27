@@ -94,6 +94,7 @@ if ($sys -or $env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     if (-not $sys) { Copy-Item $edge.FullName $bin }; Note "Vulkan loader $($edge.VersionInfo.FileVersion) from $($edge.DirectoryName); driver lavapipe 26.3.3"
     if ($Kind -eq 'ladder') { $r = Run 'VK_3_sdl_vulkan' '3.exe'; Show $r '.' }
     else { foreach ($t in Get-Content "$bin\devtests.txt") { $r = Run "VK_$t" 'dev.exe' $t -timeout 240 -envs @{ XW_NO_VALIDATION = '1' } -want "RUN $t"; Show $r 'SKIP|FAIL:'
+        if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -and $r.Result -ne 'PASS') { $q = Run "SSE_$t" 'dev.exe' $t -quiet -timeout 240 -envs @{ XW_NO_VALIDATION = '1'; LP_NATIVE_VECTOR_WIDTH = '128'; GALLIUM_OVERRIDE_CPU_CAPS = 'sse4.1' } -want "RUN $t"; Note "$t with lavapipe limited to 128-bit SSE: $($q.Result) exit=$($q.Exit)" }
         Get-ChildItem "$res\VK_$t" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Where-Object { $_ -match 'Selected GPU|FAIL|error' } | Select-Object -Last 4 | ForEach-Object { Write-Host "     . $_" } } } }
   }
 } else { Note 'no Vulkan loader on this image' }
