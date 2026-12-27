@@ -160,11 +160,14 @@ void AttributesAndAgeUseThePhysicalFile(const fs::path& root)
         "the file age was not changed");
 }
 
-mode_t PermissionsOf(const fs::path& path)
+// Windows has no permissions for groups and no umask, so it has nothing to check.
+void RequirePermissions(const fs::path& path, mode_t expected, const char* message)
 {
+#if !defined(_WIN32)
     struct stat info = {};
     Require(stat(path.c_str(), &info) == 0, "a written file is missing: " + path.string());
-    return info.st_mode & 0777;
+    Require((info.st_mode & 0777) == expected, message);
+#endif
 }
 
 // The first start of the game writes axr_options.ltx, and the next one reads it.
@@ -183,7 +186,7 @@ void WrittenFilesCanBeOpenedAgain(const fs::path& root)
 
     const mode_t old_mask = umask(022);
     save_options("first");
-    Require(PermissionsOf(options) == 0644, "the options have the wrong permissions");
+    RequirePermissions(options, 0644, "the options have the wrong permissions");
     Require(read_options() == "first", "the options cannot be read back");
     save_options("second");
     Require(read_options() == "second", "the options cannot be replaced");
@@ -197,11 +200,12 @@ void WrittenFilesCanBeOpenedAgain(const fs::path& root)
         Require(writer && writer->valid(), "cannot write an exclusive file");
         writer->w("text", 4);
         FS.w_close(writer);
-        Require(PermissionsOf(root / "appdata/exclusive.txt") == (0666 & ~mask), "the umask was not respected");
+        RequirePermissions(root / "appdata/exclusive.txt", 0666 & ~mask, "the umask was not respected");
         Require(ReadEngine("$app_data_root$", "exclusive.txt") == "text", "an exclusive file cannot be read back");
     }
     umask(old_mask);
 
+#if !defined(_WIN32)
     // Root opens every file, so there is nothing to repair.
     if (geteuid() == 0)
         return;
@@ -212,9 +216,11 @@ void WrittenFilesCanBeOpenedAgain(const fs::path& root)
     Require(read_options() == "third", "a file of an earlier build cannot be replaced");
     // The user has removed only the right to read.
     fs::permissions(options, fs::perms::owner_write);
-    Require(open_file(options.c_str(), O_RDONLY) < 0 && PermissionsOf(options) == 0200,
-        "permissions that the user has chosen were changed");
+    constexpr LPCSTR changed = "permissions that the user has chosen were changed";
+    Require(open_file(options.c_str(), O_RDONLY) < 0, changed);
+    RequirePermissions(options, 0200, changed);
     fs::permissions(options, fs::perms::owner_read | fs::perms::owner_write);
+#endif
 }
 } // namespace core_path_tests
 

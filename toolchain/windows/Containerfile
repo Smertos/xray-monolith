@@ -2,10 +2,17 @@
 # Docker Hub and the Arch Linux archive; the date fixes every version.
 # Keep the date the same as in .github/workflows/linux-r5.yml.
 FROM docker.io/library/archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
-RUN echo 'Server=https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch' > /etc/pacman.d/mirrorlist \
- && pacman -Syuu --noconfirm --needed ccache clang cmake git lld llvm ninja python \
-    vulkan-swrast vulkan-validation-layers wine xorg-server-xvfb \
- && pacman -Scc --noconfirm
+# The archive is often slow. A retry continues from the finished packages.
+RUN echo 'Server=https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch' > /etc/pacman.d/mirrorlist; \
+    packages="ccache clang cmake git lld llvm ninja python \
+        vulkan-swrast vulkan-validation-layers wine xorg-server-xvfb"; \
+    for attempt in 1 2 3 4 5; do \
+        timeout 600 pacman -Syuuw --noconfirm --needed --disable-download-timeout $packages && break; \
+        echo "Download attempt $attempt failed"; \
+        rm -f /var/lib/pacman/db.lck; \
+        sleep $((attempt * 10)); \
+    done; \
+    pacman -Suu --noconfirm --needed $packages && pacman -Scc --noconfirm
 # No MinGW header, library or toolchain may exist here. Wine ships headers that
 # are derived from MinGW; the tests need only its programs.
 RUN rm -rf /usr/include/wine && ! pacman -Qq | grep -i mingw \
