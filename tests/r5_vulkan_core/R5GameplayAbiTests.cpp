@@ -435,8 +435,8 @@ bool frame_data_has_the_layout_of_the_shaders(
         {"imageCorrections", offsetof(R5GpuFrameData, image_corrections)},
         {"colorGrading", offsetof(R5GpuFrameData, color_grading)},
         {"vignette", offsetof(R5GpuFrameData, vignette)},
-        {"filmCurve0", offsetof(R5GpuFrameData, film_curve[0])},
-        {"filmCurve1", offsetof(R5GpuFrameData, film_curve[1])},
+        {"filmCurve0", offsetof(R5GpuFrameData, film_curve)},
+        {"filmCurve1", offsetof(R5GpuFrameData, film_curve) + 16},
         {"filmGammaAndBloom", offsetof(R5GpuFrameData, film_gamma_and_bloom)},
         {"bloomWeights", offsetof(R5GpuFrameData, bloom_weights)},
     });
