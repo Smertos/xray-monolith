@@ -4,7 +4,7 @@ every linked file (lld map + /verbose log) by origin; list anything unexpected."
 import sys, os, subprocess, re, collections, glob
 H=os.path.expanduser("~")
 rules=[("LLVM compiler headers","/usr/lib/llvm-20/"),("LLVM source",H+"/w/llvm/"),("LLVM patched copy / generated",H+"/w/rt/include/"),("LLVM patched copy / generated",H+"/w/rt/patched/"),("LLVM runtime libs",H+"/w/rt/lib/"),
- ("own sysroot",H+"/w/proto/"),("own import lib",H+"/w/imp/"),("SDL3 headers",H+"/dl/sdl/include/"),("engine build output",H+"/w/eng/"),("engine build output",H+"/w/xray/_build/"),("LuaJIT build",H+"/w/lj/"),("LuaJIT build",H+"/w/lj2/"),("OpenAL Soft source/build",H+"/w/oals/"),("OpenAL Soft source/build",H+"/w/oalb/"),("engine repo",H+"/w/xray/"),("SDL3 headers",H+"/w/sdlsrc/"),("test objects",H+"/out/"),("test objects",H+"/w/t/")]
+ ("own sysroot",H+"/w/proto/"),("own import lib",H+"/w/imp/"),("SDL3 headers",H+"/dl/sdl/include/"),("engine build output",H+"/w/eng/"),("engine build output",H+"/w/xray/_build/"),("LuaJIT build",H+"/w/lj/"),("LuaJIT build",H+"/w/lj2/"),("OpenAL Soft source/build",H+"/w/oals/"),("OpenAL Soft source/build",H+"/w/oalb/"),("engine repo",H+"/w/xray/"),("SDL3 headers",H+"/w/sdlsrc/"),("test objects",H+"/out/"),("test objects",H+"/w/dev/"),("test objects",H+"/w/t/")]
 seen=collections.defaultdict(set); bad=set()
 done=set()
 def add(p,b):

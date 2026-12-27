@@ -40,6 +40,9 @@ else
   proto/scripts/xw-cxx $D -O1 -I$X/xrCore -I"$X/3rd party" -I$X -I$X/Include -I$repo/sdk/include -c proto/tests/6_xrcore.cpp -o t/6.o
   proto/scripts/xw-link -o $HOME/out/6.exe t/6.o $A/libxrCore.a; proto/scripts/xw-link -o $HOME/out/6m.exe t/6.o t/xw.res $A/libxrCore.a
   echo $tests | tr ' ' '\n' > ~/out/tests.txt; for t in $tests; do cp "$(find eng xray/_build -type f -name $t | head -1)" ~/out/$t.exe; done
+  mkdir -p dev; cp $repo/tests/r5_vulkan_core/*.h dev/; python3 -I proto/tests/window-device-tests.py $repo/tests/r5_vulkan_core/R5VulkanDeviceTests.cpp dev/dev.cpp > ~/out/devtests.txt
+  n=xray_r5_vulkan_device_tests; c=$(ninja -C eng -t commands $n | grep -a -- "-c .*R5VulkanDeviceTests.cpp"); (cd eng; bash -c "$(echo "$c" | sed "s|-o [^ ]*\.o|-isystem $HOME/dl/sdl/include -o $HOME/w/dev/dev.o|; s|-c [^ ]*|-c $HOME/w/dev/dev.cpp|")" 2>&1 | grep -a error: || true)
+  l=$(ninja -C eng -t commands $n | grep -a xw-link | tail -1 | grep -aoE "[^ ]*xw-link -o [^&]*"); o=$(echo "$l" | grep -oE "[^ ]*DeviceTests.cpp\.o"); (cd eng; bash -c "$(echo "$l" | sed "s|-o [^ ]*|-o $HOME/out/dev.exe $HOME/w/imp/SDL3.lib|; s|$o|$HOME/w/dev/dev.o|")")
   cp "$(find xray/_build -type f -name AnomalyR5)" ~/out/AnomalyR5.exe
   l=$(ninja -C eng -t commands xrEngine | grep -a "xw-link -o .*AnomalyR5" | tail -1 | grep -aoE "[^ ]*xw-link -o [^&]*"); (cd eng; bash -c "$(echo "$l" | sed "s|-o [^ ]*AnomalyR5|-o $HOME/out/AnomalyR5m.exe $HOME/w/t/xw.res|")")
 fi

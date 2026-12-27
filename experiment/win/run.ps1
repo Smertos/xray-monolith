@@ -92,7 +92,8 @@ if ($sys -or $env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
     $icd = (Get-ChildItem "$driver\x64\lvp_icd*.json")[0].FullName; New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' | Out-Null; New-ItemProperty -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' -Name $icd -PropertyType DWord -Value 0 | Out-Null
     if (-not $sys) { Copy-Item $edge.FullName $bin }; Note "Vulkan loader $($edge.VersionInfo.FileVersion) from $($edge.DirectoryName); driver lavapipe 26.3.3"
     if ($Kind -eq 'ladder') { $r = Run 'VK_3_sdl_vulkan' '3.exe'; Show $r '.' }
-    else { foreach ($t in 'xray_r5_vulkan_device_tests', 'xray_r5_linux_tracer') { $r = Run "VK_$t" "$t.exe" '' $(if ($t -match 'tracer') { @(0, 1) } else { @(0) }) -timeout 300; Show $r 'SKIP|FATAL|FAIL|Selected GPU|RUN|error' ; Get-ChildItem "$res\VK_$t" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 6 | ForEach-Object { Write-Host "     . $_" } } } }
+    else { foreach ($t in Get-Content "$bin\devtests.txt") { $r = Run "VK_$t" 'dev.exe' $t -timeout 240 -envs @{ XW_NO_VALIDATION = '1' } -want "RUN $t"; Show $r 'SKIP|FAIL:'
+        Get-ChildItem "$res\VK_$t" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Where-Object { $_ -match 'Selected GPU|FAIL|error' } | Select-Object -Last 4 | ForEach-Object { Write-Host "     . $_" } } } }
   }
 } else { Note 'no Vulkan loader on this image' }
 

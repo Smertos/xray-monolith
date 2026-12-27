@@ -7519,7 +7519,8 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     try
     {
 #if defined(_WIN32) || defined(XW_WINDOWS)
-        if (!force_validation_layer_environment())
+        // Experiment only: hosted runners have no validation layer.
+        if (!getenv("XW_NO_VALIDATION") && !force_validation_layer_environment())
         {
             fail("Vulkan validation", VK_ERROR_INITIALIZATION_FAILED,
                 "Failed to force VK_LAYER_KHRONOS_validation");
