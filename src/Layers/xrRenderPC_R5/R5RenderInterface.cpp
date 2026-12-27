@@ -33,6 +33,7 @@
 #include "../xrRender/blenders/Blender_CLSID.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/DetailModel.h"
+#include "../xrRender/ETextureParams.h"
 #include "../xrRender/du_cone.h"
 #include "../xrRender/du_sphere.h"
 #include "../xrRender/xrRender_console.h"
@@ -250,6 +251,7 @@ using xray::render::r5::PointLightDraw;
 using xray::render::r5::PostCombineGlobalsBlock;
 using xray::render::r5::R4EmissiveRecipe;
 using xray::render::r5::R4MaterialRecipe;
+using xray::render::r5::R4SurfaceLighting;
 using xray::render::r5::R4StaticGlobalsBlock;
 using xray::render::r5::R4TerrainMaterialTextures;
 using xray::render::r5::R4TerrainTextureCount;
@@ -299,18 +301,10 @@ constexpr std::size_t world_queue_capacity = 65536;
 constexpr std::size_t r4_terrain_mask_texture_index = 0;
 constexpr std::size_t r4_terrain_detail_texture_first = 1;
 constexpr std::size_t r4_terrain_normal_texture_first = 5;
-constexpr std::array<bool, R4TerrainTextureCount> r4_terrain_texture_srgb_intent = {
-    false, true, true, true, true, false, false, false, false
-};
 
 static_assert(r4_terrain_detail_texture_first == r4_terrain_mask_texture_index + 1);
 static_assert(r4_terrain_normal_texture_first == r4_terrain_detail_texture_first + 4);
 static_assert(r4_terrain_normal_texture_first + 4 == R4TerrainTextureCount);
-static_assert(!r4_terrain_texture_srgb_intent[r4_terrain_mask_texture_index]);
-static_assert(r4_terrain_texture_srgb_intent[1] && r4_terrain_texture_srgb_intent[2] &&
-    r4_terrain_texture_srgb_intent[3] && r4_terrain_texture_srgb_intent[4]);
-static_assert(!r4_terrain_texture_srgb_intent[5] && !r4_terrain_texture_srgb_intent[6] &&
-    !r4_terrain_texture_srgb_intent[7] && !r4_terrain_texture_srgb_intent[8]);
 
 #pragma pack(push, 4)
 struct R4BlenderDescription
@@ -1488,6 +1482,18 @@ bool r4_emissive_recipe(std::string_view shader, R4EmissiveRecipe& recipe) noexc
     return false;
 }
 
+// Output of R4's accum_emissive, accum_emissivel and accum_emissive_det.
+float r4_emissive_light(R4EmissiveRecipe recipe) noexcept
+{
+    switch (recipe)
+    {
+    case R4EmissiveRecipe::Constant: return 16.f;
+    case R4EmissiveRecipe::Luma: return 1.f;
+    case R4EmissiveRecipe::Pda: return -1.f;
+    }
+    return 0.f;
+}
+
 bool r4_forward_only_placeholder(
     std::string_view shader, std::string_view texture) noexcept
 {
@@ -1589,6 +1595,36 @@ bool read_world_texture_detail_scale(const std::string& canonical_name,
         return loaded;
     }
     return false;
+}
+
+// R4 CTextureDescrMngr: material id plus blend weight, or 1 without a .thm.
+float read_world_texture_material(const std::string& canonical_name) noexcept
+{
+    constexpr float default_material = 1.f;
+    string_path resolved_path;
+    resolved_path[0] = 0;
+    if (!FS.exist(resolved_path, "$level$", canonical_name.c_str(), ".thm") &&
+        !FS.exist(resolved_path, "$game_textures$", canonical_name.c_str(), ".thm"))
+        return default_material;
+    IReader* reader = FS.r_open(resolved_path);
+    if (!reader)
+        return default_material;
+    float result = default_material;
+    u32 type = STextureParams::ttImage;
+    if (reader->find_chunk(THM_CHUNK_TEXTURE_TYPE) >= sizeof(u32))
+        type = reader->r_u32();
+    if ((type == STextureParams::ttImage || type == STextureParams::ttTerrain ||
+            type == STextureParams::ttNormalMap) &&
+        reader->find_chunk(THM_CHUNK_MATERIAL) >= sizeof(u32) + sizeof(float))
+    {
+        const u32 material = reader->r_u32();
+        const float weight = reader->r_float();
+        result = static_cast<float>(material) + (material < 4 ? weight : 0.f);
+    }
+    FS.r_close(reader);
+    // Editors write materials 0 to 6; anything else is a damaged file.
+    return std::isfinite(result) && result >= 0.f && result < 8.f ?
+        result : default_material;
 }
 
 bool fvf_stride(u32 fvf, u32& stride, u32& texcoord_offset) noexcept
@@ -1794,7 +1830,6 @@ struct R5RenderInterface::Impl
     {
         TextureHandle handle;
         std::string path;
-        bool srgb = true;
         bool cube = false;
     };
     struct DdsPreparationResult
@@ -2017,7 +2052,7 @@ struct R5RenderInterface::Impl
             {
                 result.read_success = true;
                 const auto parsed = xray::render::r5::parse_dds(
-                    bytes.data(), bytes.size(), job.srgb);
+                    bytes.data(), bytes.size());
                 if (parsed && parsed.info.cube == job.cube &&
                     parsed.info.array_layers == (job.cube ? 6u : 1u))
                 {
@@ -2061,13 +2096,12 @@ struct R5RenderInterface::Impl
     }
 
     TextureHandle request_dds_sampled_image(
-        LPCSTR resolved_path, bool srgb, bool cube) noexcept
+        LPCSTR resolved_path, bool cube) noexcept
     {
         const SampledImageInfo anticipated = {
-            .format = srgb ? xray::render::r5::TextureFormat::Rgba8Srgb :
-                xray::render::r5::TextureFormat::Rgba8Unorm,
+            .format = xray::render::r5::TextureFormat::Rgba8Unorm,
             .width = 1, .height = 1, .mip_levels = 1,
-            .array_layers = cube ? 6u : 1u, .cube = cube, .srgb = srgb};
+            .array_layers = cube ? 6u : 1u, .cube = cube};
         const TextureHandle handle = device.reserve_sampled_image(anticipated);
         if (!valid_handle_value(handle))
             return {};
@@ -2079,7 +2113,7 @@ struct R5RenderInterface::Impl
                 device.fail_sampled_image(handle);
                 return handle;
             }
-            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", srgb, cube});
+            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube});
         }
         catch (...)
         {
@@ -2498,7 +2532,7 @@ struct R5RenderInterface::Impl
             Msg("! R5 environment texture unavailable: '%s'", canonical_name.c_str());
             return {};
         }
-        entry.handle = request_dds_sampled_image(resolved_path, true, cube);
+        entry.handle = request_dds_sampled_image(resolved_path, cube);
         SampledImageInfo uploaded;
         if (!valid_handle_value(entry.handle) ||
             !device.sampled_image_info(entry.handle, uploaded) ||
@@ -4219,11 +4253,16 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe_data = &recipe_entry->second;
         recipe = recipe_data->recipe;
     }
+    R4SurfaceLighting lighting;
+    lighting.thm_material = read_world_texture_material(canonical_texture);
     R4EmissiveRecipe emissive_recipe;
     if (r4_emissive_recipe(canonical_shader, emissive_recipe))
+    {
         recipe = R4MaterialRecipe::Emissive;
+        lighting.emissive_light = r4_emissive_light(emissive_recipe);
+    }
     // An LOD's second texture is its packed normal and hemisphere atlas, not a
-    // lightmap, and must be sampled as linear data.
+    // lightmap.
     if (lod)
         recipe = R4MaterialRecipe::Lod;
     string_path resolved_path;
@@ -4280,7 +4319,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 canonical_texture.c_str());
             FlushLog();
         }
-        texture_handle = m_impl->request_dds_sampled_image(resolved_path, true, false);
+        texture_handle = m_impl->request_dds_sampled_image(resolved_path, false);
         if (!valid_handle_value(texture_handle) ||
             !m_impl->device.sampled_image_info(texture_handle, image))
         {
@@ -4309,8 +4348,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             {
                 if (m_impl->world_textures[index].canonical_name == canonical_lightmap &&
                     m_impl->world_textures[index].source_generation ==
-                        lightmap_source_generation &&
-                    (!lod || !m_impl->world_textures[index].image.srgb))
+                        lightmap_source_generation)
                 {
                     lightmap_texture_index = index;
                     lightmap_handle = m_impl->world_textures[index].handle;
@@ -4328,7 +4366,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             {
                 ++m_impl->texture_upload_count;
                 lightmap_handle = m_impl->request_dds_sampled_image(
-                    lightmap_path, !lod, false);
+                    lightmap_path, false);
                 if (valid_handle_value(lightmap_handle) &&
                     m_impl->device.sampled_image_info(lightmap_handle, lightmap_image))
                 {
@@ -4439,8 +4477,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             if (!valid_handle_value(pending.handle))
             {
                 ++m_impl->texture_upload_count;
-                pending.handle = m_impl->request_dds_sampled_image(path,
-                    r4_terrain_texture_srgb_intent[index], false);
+                pending.handle = m_impl->request_dds_sampled_image(path, false);
                 if (!valid_handle_value(pending.handle) ||
                     !m_impl->device.sampled_image_info(pending.handle, pending.image))
                 {
@@ -4472,7 +4509,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
 
     const SampledOpaqueMaterialHandle handle = m_impl->device.create_sampled_opaque_material(
-        texture_handle, lightmap_handle, recipe, terrain_textures);
+        texture_handle, lightmap_handle, recipe, terrain_textures, lighting);
     if (!valid_handle_value(handle))
     {
         rollback_unpublished_textures();
@@ -5843,6 +5880,8 @@ void R5RenderInterface::Calculate()
         m_impl->frame_environment_textures[index] =
             m_impl->environment_texture(m_impl->frame_environment.environment_textures[index],
                 m_impl->environment_name_scratch[index]);
+        m_impl->frame_environment_images.environment_textures[index] =
+            m_impl->frame_environment_textures[index];
         m_impl->frame_environment_images.sky_textures[index] =
             m_impl->environment_texture(m_impl->frame_environment.sky_textures[index],
                 m_impl->sky_name_scratch[index]);
@@ -6402,14 +6441,14 @@ void R5RenderInterface::Render()
         std::copy_n(&m_impl->tree_wave.x, 4,
             gameplay_scene.frame.vegetation_wave.begin());
         constexpr float minimum_ambient = .001f;
-        const float ambient_scale = 2.f *
-            (ps_r2_sun_lumscale_amb +
-                g_pGamePersistent->nv_shader_data.lum_factor);
+        const float ambient_scale = ps_r2_sun_lumscale_amb +
+            g_pGamePersistent->nv_shader_data.lum_factor;
         const float hemisphere_scale = 4.f * ps_r2_sun_lumscale_hemi;
         for (std::size_t component = 0; component != 3; ++component)
         {
             gameplay_scene.frame.environment_ambient[component] = std::max(
-                m_impl->frame_environment.ambient[component] * ambient_scale, minimum_ambient);
+                m_impl->frame_environment.ambient[component] * 2.f, minimum_ambient) *
+                ambient_scale;
             gameplay_scene.frame.fog_color[component] =
                 m_impl->frame_environment.fog_color[component];
             gameplay_scene.frame.environment_hemi[component] =
@@ -6419,10 +6458,9 @@ void R5RenderInterface::Render()
                 ps_r2_sun_lumscale * ps_r2_sun_lumscale_color[component];
             gameplay_scene.frame.sun_direction[component] =
                 m_impl->frame_environment.sun_direction[component];
-            gameplay_scene.frame.sky_color_and_weight[component] =
-                m_impl->frame_environment.sky_color[component];
         }
-        gameplay_scene.frame.environment_ambient[3] = 1.f;
+        gameplay_scene.frame.environment_ambient[3] =
+            g_pGamePersistent->pda_shader_data.pda_display_factor;
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         gameplay_scene.frame.sun_color[3] = 1.f;
         gameplay_scene.frame.sun_direction[3] = 0.f;
@@ -6476,12 +6514,16 @@ void R5RenderInterface::Render()
         {
             gameplay_scene.sun_shadow.settings[0] = 0;
         }
-        gameplay_scene.frame.sky_color_and_weight[3] =
-            m_impl->frame_environment.environment_weight;
+        const float* sky_color = m_impl->frame_environment.sky_color;
+        gameplay_scene.frame.sky_color_and_weight =
+            xray::render::r5::r4_unswizzled_vertex_color(sky_color[0], sky_color[1],
+                sky_color[2], m_impl->frame_environment.environment_weight);
         gameplay_scene.frame.sky_rotation_and_padding[0] =
             m_impl->frame_environment.sky_rotation;
-        std::copy_n(m_impl->frame_environment.clouds_color, 4,
-            gameplay_scene.frame.clouds_color.begin());
+        const float* clouds_color = m_impl->frame_environment.clouds_color;
+        gameplay_scene.frame.clouds_color =
+            xray::render::r5::r4_unswizzled_vertex_color(clouds_color[0],
+                clouds_color[1], clouds_color[2], clouds_color[3]);
         std::copy_n(m_impl->frame_environment.rain_color, 3,
             gameplay_scene.frame.rain_color_and_density.begin());
         gameplay_scene.frame.rain_color_and_density[3] =
@@ -7544,7 +7586,7 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     const xray::render::r5::DdsParseResult parsed =
-        xray::render::r5::parse_dds(dds_bytes, dds_size, true);
+        xray::render::r5::parse_dds(dds_bytes, dds_size);
     if (!parsed || parsed.info.array_layers != 1 || parsed.info.cube)
         return false;
 
@@ -7566,7 +7608,8 @@ bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
     }
 
     xray::render::r5::SampledOpaqueMaterialHandle backend_material =
-        m_impl->device.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::Opaque, {});
+        m_impl->device.create_sampled_opaque_material(
+            texture, {}, R4MaterialRecipe::Opaque, {}, {});
     if (!valid_handle_value(backend_material))
     {
         const bool destroyed = m_impl->device.destroy_sampled_image(texture);

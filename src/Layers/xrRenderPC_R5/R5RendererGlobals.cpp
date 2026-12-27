@@ -139,6 +139,11 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_tonemap_adaptation", &ps_r2_tonemap_adaptation, .01f, 10.f);
     CMD4(CCC_Float, "r2_tonemap_lowlum", &ps_r2_tonemap_low_lum, .0001f, 1.f);
     CMD4(CCC_Float, "r2_tonemap_amount", &ps_r2_tonemap_amount, 0.f, 1.f);
+    CMD4(CCC_Float, "r2_sun_lumscale", &ps_r2_sun_lumscale, -1.f, 3.f);
+    CMD4(CCC_Float, "r2_sun_lumscale_hemi", &ps_r2_sun_lumscale_hemi, 0.f, 3.f);
+    CMD4(CCC_Float, "r2_sun_lumscale_amb", &ps_r2_sun_lumscale_amb, 0.f, 3.f);
+    CMD4(CCC_Vector3, "r2_sun_lumscale_color", &ps_r2_sun_lumscale_color,
+        Fvector3().set(0, 0, 0), Fvector3().set(1, 1, 1));
     CMD4(CCC_Float, "r2_tnmp_a", &ps_r2_tnmp_a, 0.f, 20.f);
     CMD4(CCC_Float, "r2_tnmp_b", &ps_r2_tnmp_b, 0.f, 20.f);
     CMD4(CCC_Float, "r2_tnmp_c", &ps_r2_tnmp_c, 0.f, 20.f);

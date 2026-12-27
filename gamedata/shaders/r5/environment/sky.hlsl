@@ -1,5 +1,6 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
+#include "common/tonemap.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
@@ -18,6 +19,16 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
     output.position = float4(vertex == 2 ? 3.0 : -1.0,
         vertex == 1 ? 3.0 : -1.0, 0.0, 1.0);
     return output;
+}
+
+// R4 draws the sky on a box whose sides map the horizon to the bottom of the
+// cubemap: texture height is 2y - 1 above the horizon and about -1 below it.
+float3 r5_sky_box_direction(float3 direction)
+{
+    float3 box = direction /
+        max(max(abs(direction.x), abs(direction.y)), abs(direction.z));
+    box.y = box.y >= 0.0 ? box.y * 2.0 - 1.0 : box.y * 0.01 - 1.0;
+    return box;
 }
 
 struct R5SkyOutput
@@ -46,11 +57,14 @@ R5SkyOutput ps_sky(R5FullscreenOutput input)
         sincos(angle, sine, cosine);
         direction = float3(cosine * direction.x + sine * direction.z,
             direction.y, -sine * direction.x + cosine * direction.z);
-        float3 first = sky0.Sample(materialSamplers[0], direction).rgb;
-        float3 second = sky1.Sample(materialSamplers[0], direction).rgb;
+        direction = r5_sky_box_direction(direction);
+        float3 first = sky0.SampleLevel(
+            materialSamplers[0], direction, 0.0).rgb;
+        float3 second = sky1.SampleLevel(
+            materialSamplers[0], direction, 0.0).rgb;
         float weight = saturate(frame.skyColorAndWeight.w);
-        color = float4(lerp(first, second, weight) *
-            frame.skyColorAndWeight.rgb * 1.7, 1.0);
+        color = float4(r5_tonemap(lerp(first, second, weight) *
+            frame.skyColorAndWeight.rgb * 1.7), 1.0);
     }
 
     R5SkyOutput output;

@@ -38,6 +38,6 @@ struct DdsParseResult
     TextureImageDescription image_description() const noexcept;
 };
 
-DdsParseResult parse_dds(const void* bytes, std::size_t size, bool srgb_intent = false) noexcept;
+DdsParseResult parse_dds(const void* bytes, std::size_t size) noexcept;
 const char* dds_failure_string(DdsFailure failure) noexcept;
 } // namespace xray::render::r5

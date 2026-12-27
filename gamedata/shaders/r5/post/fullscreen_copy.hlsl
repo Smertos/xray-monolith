@@ -1,4 +1,5 @@
 #include "common/abi_types.hlsl"
+#include "common/present.hlsl"
 
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
 XRAY_R5_BINDING_uiColor Texture2D<float4> uiColor;
@@ -32,6 +33,6 @@ R5CopyOutput ps_copy(R5FullscreenOutput input)
     mapped = ui.rgb + mapped * (1.0 - ui.a);
 
     R5CopyOutput output;
-    output.frame = float4(mapped, 1.0);
+    output.frame = float4(r5_present_color(mapped), 1.0);
     return output;
 }

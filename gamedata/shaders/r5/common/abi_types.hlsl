@@ -44,6 +44,7 @@ struct R5FrameData
     float4 fogColor;
     float4 windDirectionAndStrength;
     float4 vegetationWave;
+    // rgb: ambient light, w: PDA display factor.
     float4 environmentAmbient;
     float4 environmentHemi;
     float4 sunColor;
@@ -199,9 +200,10 @@ struct R5MaterialRecord
     uint terrainNormalTexture1;
     uint terrainNormalTexture2;
     uint terrainNormalTexture3;
+    // Depth coordinate of R4's s_material volume, after G-buffer packing.
+    float materialCoordinate;
     uint terrainPad0;
     uint terrainPad1;
-    uint terrainPad2;
     uint flags;
     uint alphaMode;
     float alphaReference;
@@ -209,7 +211,9 @@ struct R5MaterialRecord
     float parallaxHeight;
     float glossFactor;
     float hemiFactor;
-    float emissiveFactor;
+    // Light that R4 selflight models write over the accumulator. Zero is not
+    // emissive; negative selects the PDA display factor in environmentAmbient.w.
+    float emissiveLight;
 };
 
 struct R5SkinMatrix

@@ -1,3 +1,5 @@
+#include "common/present.hlsl"
+
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -21,6 +23,7 @@ XRAY_R5_BINDING_scene Texture2D<float4> scene;
 FragmentOutput ps_main(float4 position : SV_Position)
 {
     FragmentOutput output;
-    output.frame = scene.Load(int3(int2(position.xy), 0));
+    float4 color = scene.Load(int3(int2(position.xy), 0));
+    output.frame = float4(r5_present_color(color.rgb), color.a);
     return output;
 }

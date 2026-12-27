@@ -179,6 +179,7 @@ bool build_r5_render_graph_resource_plan(
             image.source = node.id + "." + output.name;
             image.type = output.type;
             if (output.type == "image2d<scene_color>" ||
+                output.type == "image2d<display_color>" ||
                 output.type == "image2d<gbuffer_albedo>" ||
                 output.type == "image2d<gbuffer_normal_gloss>" ||
                 output.type == "image2d<gbuffer_material>" ||
@@ -196,7 +197,9 @@ bool build_r5_render_graph_resource_plan(
                         "' must use a supported transient extent";
                     return false;
                 }
-                image.format = output.type == "image2d<gbuffer_albedo>" ?
+                // display_color clamps every blend, as R4's rt_Generic_0 does.
+                image.format = output.type == "image2d<gbuffer_albedo>" ||
+                    output.type == "image2d<display_color>" ?
                     R5RenderGraphImageFormat::Rgba8Unorm :
                     output.type == "image2d<depth>" ?
                     R5RenderGraphImageFormat::D32Float :

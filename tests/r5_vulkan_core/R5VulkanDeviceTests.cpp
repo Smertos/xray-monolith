@@ -4,11 +4,14 @@
 //
 // Every run writes its diagnostics to r5_vulkan_device_<pid>.log in the working
 // directory and removes the file only on success. A failure or crash leaves it.
+#include "R5LightWorld.h"
 #include "R5OrderedDraws.h"
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5ShaderProgram.h"
 #include "R5VulkanCore.h"
+#include "ShaderCompiler.h"
 
 #include <dlfcn.h>
 #include <unistd.h>
@@ -24,8 +27,10 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <list>
 #include <map>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -74,6 +79,36 @@ void Require(bool condition, const std::string& message)
         Fail(message);
 }
 
+// Leaves one format in the list that the surface offers.
+struct SurfaceFormatFilter
+{
+    static inline VkFormat only = VK_FORMAT_UNDEFINED;
+    static inline bool matched = false;
+    static inline PFN_vkGetPhysicalDeviceSurfaceFormatsKHR get_formats = nullptr;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL get(VkPhysicalDevice device, VkSurfaceKHR surface,
+        std::uint32_t* count, VkSurfaceFormatKHR* formats)
+    {
+        std::uint32_t offered_count = 0;
+        VkResult result = get_formats(device, surface, &offered_count, nullptr);
+        std::vector<VkSurfaceFormatKHR> offered(offered_count);
+        if (result == VK_SUCCESS)
+            result = get_formats(device, surface, &offered_count, offered.data());
+        if (result != VK_SUCCESS)
+            return result;
+        const auto filtered = std::ranges::find(offered, only, &VkSurfaceFormatKHR::format);
+        if (filtered != offered.end())
+        {
+            matched = true;
+            offered = {*filtered};
+        }
+        if (formats)
+            std::copy_n(offered.begin(), std::min<std::size_t>(*count, offered.size()), formats);
+        *count = static_cast<std::uint32_t>(offered.size());
+        return VK_SUCCESS;
+    }
+};
+
 // Makes the driver report an error for image views while an upload runs.
 struct ImageViewFault
 {
@@ -110,6 +145,12 @@ struct ImageViewFault
         {
             create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
             return reinterpret_cast<PFN_vkVoidFunction>(create);
+        }
+        if (std::strcmp(name, "vkGetPhysicalDeviceSurfaceFormatsKHR") == 0 && function)
+        {
+            SurfaceFormatFilter::get_formats =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(SurfaceFormatFilter::get);
         }
         if (std::strcmp(name, "vkGetDeviceProcAddr") == 0 && function)
         {
@@ -166,9 +207,39 @@ public:
     }
 };
 
-// Graph-only frames never bind the legacy R4 pipelines, but initialization
-// still creates them from shader sources that ship only with the game. An empty
-// entry point satisfies pipeline creation.
+// The UI draws with R4's stub_notransform_t.vs and stub_default.ps. These say
+// the same, with the bindings that the R4 corpus reflects to.
+constexpr std::string_view UiVertexSource = R"hlsl(
+struct Output { float4 position : SV_Position; float2 uv : TEXCOORD0; float4 color : COLOR0; };
+Output main([[vk::location(0)]] float4 position : POSITIONT,
+    [[vk::location(1)]] float2 uv : TEXCOORD0, [[vk::location(2)]] float4 color : COLOR0)
+{
+    Output output;
+    output.position = float4(position.x * 2.0 / 320.0 - 1.0,
+        -(position.y * 2.0 / 180.0 - 1.0), position.zw);
+    output.uv = uv;
+    output.color = color.bgra;
+    return output;
+}
+)hlsl";
+constexpr std::string_view UiFragmentSource = R"hlsl(
+[[vk::binding(6)]] SamplerState smp_base;
+[[vk::binding(7)]] Texture2D s_base;
+struct Input { float4 position : SV_Position; float2 uv : TEXCOORD0; float4 color : COLOR0; };
+float4 main(Input input) : SV_Target
+{
+    return s_base.Sample(smp_base, input.uv) * input.color;
+}
+)hlsl";
+
+struct NoIncludes final : xray::shader::IncludeResolver
+{
+    bool load(std::string_view, std::vector<std::byte>&) override { return false; }
+};
+
+// Graph-only frames never bind the other legacy R4 pipelines, but
+// initialization still creates them from shader sources that ship only with the
+// game. An empty entry point satisfies pipeline creation.
 class EmptyLegacyPrograms final : public R5ShaderProgramProvider
 {
 public:
@@ -176,6 +247,19 @@ public:
         std::vector<std::byte>& spirv, std::string&) override
     {
         const bool fragment = program.stage == R5ShaderStage::Fragment;
+        if (program.source_identity == "stub_notransform_t" ||
+            program.source_identity == "stub_default")
+        {
+            static const xray::shader::DxcCompiler compiler;
+            const std::string_view source = fragment ? UiFragmentSource : UiVertexSource;
+            const auto source_bytes = std::as_bytes(std::span(source));
+            NoIncludes includes;
+            auto result = compiler.compile(make_r5_shader_compile_request(program,
+                {source_bytes.begin(), source_bytes.end()}), includes);
+            Require(result.succeeded(), "UI program did not compile: " + result.diagnostics);
+            spirv = std::move(result.object);
+            return true;
+        }
         std::vector<std::uint32_t> words = {
             0x07230203, 0x00010300, 0, 5, 0,
             2 << 16 | 17, 1,                                      // Capability Shader
@@ -399,6 +483,8 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.cloud1", "texture2d<environment>"},
             {"builtin.environment.sky0", "texture_cube<environment>"},
             {"builtin.environment.sky1", "texture_cube<environment>"},
+            {"builtin.environment.environment0", "texture_cube<environment>"},
+            {"builtin.environment.environment1", "texture_cube<environment>"},
             {"builtin.environment.rain", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
@@ -748,21 +834,16 @@ Color Blend(const Color& below, const Color& above, double alpha)
     return result;
 }
 
-void RequirePixel(const Device& device, const ScreenshotImage& image, std::uint32_t x,
+void RequirePixel(const ScreenshotImage& image, std::uint32_t x,
     std::uint32_t y, const Color& expected, const std::string& message)
 {
-    const VkFormat format =
-        device.core.active_render_graph_layout()->external_present_format;
-    const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
     const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
     const std::uint8_t* pixel = image.pixels.data() + (y * image.extent.width + x) * 4;
     bool equal = true;
     std::string detail;
     for (std::size_t channel = 0; channel != 3; ++channel)
     {
-        double value = std::clamp(expected[channel], 0.0, 1.0);
-        if (srgb)
-            value = value <= 0.0031308 ? value * 12.92 : 1.055 * std::pow(value, 1 / 2.4) - 0.055;
+        const double value = std::clamp(expected[channel], 0.0, 1.0);
         const int actual = pixel[bgra ? 2 - channel : channel];
         equal = equal && std::abs(actual - value * 255.0) <= 2.0;
         detail += " " + std::to_string(actual) + "/" + std::to_string(value * 255.0);
@@ -804,11 +885,11 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
             const Color both = red_first ?
                 over(over(base, Red, alpha, open), Green, alpha, open) :
                 over(over(base, Green, alpha, open), Red, alpha, open);
-            RequirePixel(device, image, x, 45, both, "overlapping draws lost their order");
+            RequirePixel(image, x, 45, both, "overlapping draws lost their order");
             Color multiplied = over(base, Red, alpha, open);
             multiplied[0] *= 64.0 / 255.0;
             multiplied[1] *= 128.0 / 255.0;
-            RequirePixel(device, image, x, 135, multiplied,
+            RequirePixel(image, x, 135, multiplied,
                 "a multiplied draw did not scale the draws below it");
         }
     }
@@ -825,12 +906,12 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
             expected = Blend(expected, is_red ? Red : Green, alpha);
         }
         const ScreenshotImage first = device.capture(layers);
-        RequirePixel(device, first, 80, 45, expected, "a deep stack lost its order");
+        RequirePixel(first, 80, 45, expected, "a deep stack lost its order");
         Require(device.capture(layers).pixels == first.pixels,
             "the same ordered draws rendered differently in a second frame");
     }
     // A frame without ordered draws keeps the target untouched.
-    RequirePixel(device, device.capture(std::array{world}), 80, 45, background,
+    RequirePixel(device.capture(std::array{world}), 80, 45, background,
         "an empty ordered stream changed its target");
     Require(!device.core.fatal_failed(), "ordered blending was fatal");
 }
@@ -945,7 +1026,7 @@ void ParticlesBlendOverTheSceneLikeR4()
         {
             for (const bool over_wall : {true, false})
             {
-                RequirePixel(device, image, over_wall ? 80 : 240,
+                RequirePixel(image, over_wall ? 80 : 240,
                     static_cast<std::uint32_t>(22 + 45 * band),
                     expected({blends[band], distance, hud}, over_wall),
                     name + ", blend " + std::to_string(band));
@@ -974,13 +1055,619 @@ void ParticlesBlendOverTheSceneLikeR4()
             color[channel] += Fire[channel];
         return color;
     };
-    RequirePixel(device, device.capture(std::array{wall, base.draw(material),
+    RequirePixel(device.capture(std::array{wall, base.draw(material),
         smoke.draw(material), fire.draw(material)}), 80, 90,
         add(Blend(Base, Smoke, 0.6)), "fire in front of smoke");
-    RequirePixel(device, device.capture(std::array{wall, base.draw(material),
+    RequirePixel(device.capture(std::array{wall, base.draw(material),
         fire.draw(material), smoke.draw(material)}), 80, 90,
         Blend(add(Base), Smoke, 0.6), "fire behind smoke");
     Require(!device.core.fatal_failed(), "blended particles were fatal");
+}
+
+// Recomputes R4's DX11 output on the CPU, following the r3 shaders of the game
+// and the constants of xrRenderPC_R4. Nothing here is shared with R5.
+namespace r4
+{
+using Color = std::array<float, 3>;
+
+float saturate(float value) { return std::clamp(value, 0.f, 1.f); }
+
+// r4_rendertarget.cpp: the diffuse byte of s_material, 128 texels by 4 slices.
+float material_texel(int x, int slice)
+{
+    const float cosine = static_cast<float>(x) / 127.f;
+    const float exponents[] = {.75f, .90f, 1.f, 1.f};
+    return std::floor(std::pow(cosine, exponents[slice]) * 255.5f) / 255.f;
+}
+
+// smp_material: linear, clamped in x, wrapped in z.
+float material_sample(float cosine, float material)
+{
+    const float x = std::clamp(cosine * 128.f - .5f, 0.f, 127.f);
+    const float z = material * 4.f - .5f;
+    const int x0 = static_cast<int>(x);
+    const int x1 = std::min(x0 + 1, 127);
+    const int z0 = static_cast<int>(std::floor(z));
+    const auto row = [&](int slice) {
+        return std::lerp(material_texel(x0, (slice + 4) % 4),
+            material_texel(x1, (slice + 4) % 4), x - static_cast<float>(x0));
+    };
+    return std::lerp(row(z0), row(z0 + 1), z - static_cast<float>(z0));
+}
+
+struct Light
+{
+    Color position;
+    float range = 0.f;
+    Color color;
+};
+
+struct Scene
+{
+    Color albedo = {.5f, .5f, .5f};
+    // r4.h apply_lmaterial; negative stands for lod.ps, which writes 0.
+    float thm_material = 1.f;
+    float hemi = 1.f;
+    // Output of the accum_emissive shader family: rgb and specular.
+    float emissive = 0.f;
+    float emissive_specular = 0.f;
+    float depth = .5f;
+    // Environment values as the weather files state them.
+    Color ambient = {};
+    Color hemi_color = {};
+    Color sun_color = {};
+    Color sun_direction = {0.f, -1.f, 0.f};
+    Color fog_color = {};
+    float fog_near = 1000.f;
+    float fog_far = 2000.f;
+    Color environment = {};
+    Color sky = {};
+    Color sky_color = {};
+    std::vector<Light> lights;
+};
+
+constexpr Color Up = {0.f, 1.f, 0.f};
+
+float dot(const Color& left, const Color& right)
+{
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+
+// common_functions.h tonemap() with the scale of r2_tonemap off.
+float tonemap(float color)
+{
+    return saturate(color * (1.f + color / (1.7f * 1.7f)) / (color + 1.f));
+}
+
+// sky2.vs and sky2.ps.
+Color sky(const Color& texel, const Color& vertex_color)
+{
+    Color result;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        result[channel] = tonemap(texel[channel] * vertex_color[channel] * 1.7f);
+    return result;
+}
+
+// Material coordinate and hemisphere after gbuf_pack_hemi_mtl and back.
+float unpacked_material(float thm_material)
+{
+    const float coordinate = thm_material < 0.f ? 0.f : (thm_material + .5f) / 4.f;
+    const auto packed = static_cast<unsigned>(coordinate / 1.333333333f * 31.f);
+    return static_cast<float>(packed & 31u) / 31.f * 1.333333333f;
+}
+
+// The accumulator passes followed by combine_1.ps, for a surface facing up.
+Color surface(const Scene& scene, const Color& position)
+{
+    const float material = unpacked_material(scene.thm_material);
+    const float hemi = std::floor(scene.hemi * 255.9f) / 254.8f;
+    Color result;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        const float sun_length = std::sqrt(dot(scene.sun_direction, scene.sun_direction));
+        float accumulator = scene.sun_color[channel] * material_sample(
+            -dot(scene.sun_direction, Up) / sun_length, material);
+        if (scene.emissive != 0.f)
+            accumulator = scene.emissive;
+        for (const Light& light : scene.lights)
+        {
+            Color to_light;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+                to_light[axis] = light.position[axis] - position[axis];
+            const float distance_squared = dot(to_light, to_light);
+            const float range = light.range * .95f;
+            accumulator += light.color[channel] *
+                saturate(1.f - distance_squared / (range * range)) *
+                material_sample(dot(to_light, Up) / std::sqrt(distance_squared), material);
+        }
+        const float environment =
+            scene.hemi_color[channel] * 4.f * scene.environment[channel];
+        const float light = accumulator + environment * environment *
+            material_sample(hemi, material) + std::max(scene.ambient[channel] * 2.f, .001f);
+        const float specular = 2.f / 255.f * scene.emissive_specular * accumulator;
+        const float color = scene.albedo[channel] * light + specular;
+        const float fog = saturate((std::sqrt(dot(position, position)) - scene.fog_near) /
+            (scene.fog_far - scene.fog_near));
+        result[channel] = std::lerp(
+            tonemap(std::lerp(color, scene.fog_color[channel], fog)),
+            sky(scene.sky, scene.sky_color)[channel], fog * fog);
+    }
+    return result;
+}
+} // namespace r4
+
+constexpr std::array<float, 16> IdentityMatrix = {
+    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+struct Pixel
+{
+    std::uint32_t x = Window.pixel_extent.width / 2;
+    std::uint32_t y = Window.pixel_extent.height / 2;
+
+    // World position with an identity view-projection and the camera at 0.
+    r4::Color position(float depth) const
+    {
+        return {(static_cast<float>(x) + .5f) / Window.pixel_extent.width * 2.f - 1.f,
+            (static_cast<float>(y) + .5f) / Window.pixel_extent.height * 2.f - 1.f, depth};
+    }
+};
+
+std::byte Unorm(float value)
+{
+    return static_cast<std::byte>(std::lround(value * 255.f));
+}
+
+// Renders frames of the production graph and compares one pixel of the
+// swapchain with the 8-bit value that R4 writes.
+struct ColorDevice : Device
+{
+    // Each row of a face gets one color.
+    TextureHandle create_texture(const std::vector<std::array<float, 4>>& rows, bool cube = false)
+    {
+        const auto size = static_cast<std::uint32_t>(rows.size());
+        const std::uint32_t layers = cube ? 6 : 1;
+        const TextureHandle texture = core.reserve_sampled_image({
+            .format = TextureFormat::Rgba8Unorm, .width = size, .height = size,
+            .mip_levels = 1, .array_layers = layers, .cube = cube});
+        R5PreparedSampledImage image;
+        image.width = size;
+        image.height = size;
+        image.mip_levels = 1;
+        image.array_layers = layers;
+        image.cube = cube;
+        for (std::uint32_t layer = 0; layer != layers; ++layer)
+        {
+            image.subresources.push_back({.array_layer = layer, .width = size, .height = size,
+                .data_offset = image.data.size(), .data_size = std::size_t{4} * size * size});
+            for (const auto& row : rows)
+            {
+                for (std::uint32_t column = 0; column != size; ++column)
+                {
+                    for (const float channel : row)
+                        image.data.push_back(Unorm(channel));
+                }
+            }
+        }
+        Require(core.enqueue_sampled_image(texture, std::move(image)),
+            "texture upload was not queued");
+        return texture;
+    }
+
+    TextureHandle create_solid(const r4::Color& color, bool cube = false, float alpha = 1.f)
+    {
+        return create_texture({{color[0], color[1], color[2], alpha}}, cube);
+    }
+
+    // Applies the conversions of R5RenderInterface to weather values.
+    void set_environment(const r4::Scene& source)
+    {
+        frame = {};
+        frame.view_projection = IdentityMatrix;
+        Require(store_r5_gameplay_inverse_matrix(
+                    IdentityMatrix.data(), frame.inverse_view_projection),
+            "identity matrix was not inverted");
+        frame.resolution_and_inverse = {320.f, 180.f, 1.f / 320.f, 1.f / 180.f};
+        frame.fog_parameters = {source.fog_near, source.fog_far, 0.f, 1000.f};
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            frame.fog_color[channel] = source.fog_color[channel];
+            frame.environment_ambient[channel] =
+                std::max(source.ambient[channel] * 2.f, .001f);
+            frame.environment_hemi[channel] = source.hemi_color[channel] * 4.f;
+            frame.sun_color[channel] = source.sun_color[channel];
+            frame.sun_direction[channel] = source.sun_direction[channel];
+            frame.sky_color_and_weight[channel] = source.sky_color[channel];
+        }
+        frame.environment_ambient[3] = PdaDisplayFactor;
+        lights.clear();
+        for (const r4::Light& light : source.lights)
+        {
+            R5GpuLightRecord record;
+            record.position_and_range = {light.position[0], light.position[1],
+                light.position[2], light.range};
+            record.color_and_intensity = {
+                light.color[0], light.color[1], light.color[2], 1.f};
+            record.type = static_cast<std::uint32_t>(FrameLightType::Point);
+            lights.push_back(record);
+        }
+        frame.renderer_settings0[0] = static_cast<std::uint32_t>(lights.size());
+        images.environment_textures.fill(create_solid(source.environment, true));
+        images.sky_textures.fill(create_solid(source.sky, true));
+    }
+
+    // Covers the frame with a triangle in front of the camera.
+    void add_draw(SampledOpaqueMaterialHandle material, float depth,
+        std::uint32_t normal_hemi, R5GameplayShaderFamily family, std::uint32_t flags = 0)
+    {
+        Require(valid_handle_value(material), "material was not created");
+        std::array<R5CanonicalVertex, 3>& vertices = triangles.emplace_back();
+        for (std::size_t corner = 0; corner != vertices.size(); ++corner)
+        {
+            vertices[corner].position = {
+                corner == 1 ? 3.f : -1.f, corner == 2 ? 3.f : -1.f, depth};
+            vertices[corner].normal_hemi = normal_hemi;
+        }
+        // Both windings, so that face culling does not matter. Ordered draws are
+        // not culled and would blend twice.
+        static constexpr std::array<std::uint32_t, 6> both = {0, 1, 2, 0, 2, 1};
+        const std::span indices = std::span(both).first(
+            (flags & R5GameplayDrawOrdered) != 0 ? 3 : both.size());
+        R5GameplayDrawInput draw;
+        draw.material_index = material.slot;
+        draw.world = IdentityMatrix;
+        draw.previous_world = IdentityMatrix;
+        draw.index_count = static_cast<std::uint32_t>(indices.size());
+        draw.family = family;
+        draw.dynamic_canonical_vertices = vertices;
+        draw.dynamic_indices = indices;
+        draw.flags = flags;
+        draws.push_back(draw);
+    }
+
+    // A surface that faces up, with its hemisphere in the vertices.
+    static std::uint32_t normal_hemi(float hemi)
+    {
+        return 0x0080ff80u | std::to_integer<std::uint32_t>(Unorm(hemi)) << 24;
+    }
+
+    void set_surface(const r4::Scene& source)
+    {
+        R4SurfaceLighting lighting;
+        lighting.thm_material = std::max(source.thm_material, 0.f);
+        // The device resolves the PDA factor from the frame.
+        lighting.emissive_light =
+            source.emissive == PdaDisplayFactor ? -1.f : source.emissive;
+        const SampledOpaqueMaterialHandle material = core.create_sampled_opaque_material(
+            create_solid(source.albedo), {}, source.thm_material < 0.f ?
+                R4MaterialRecipe::Lod : R4MaterialRecipe::Opaque, {}, lighting);
+        draws.clear();
+        add_draw(material, source.depth, normal_hemi(source.hemi),
+            R5GameplayShaderFamily::RigidOpaque);
+    }
+
+    // Textures stream in, so the pixel may need some frames to settle.
+    void expect(const std::string& name, const Pixel& pixel, const r4::Color& color)
+    {
+        std::array<int, 3> actual = {};
+        for (int attempt = 0; attempt != 200; ++attempt)
+        {
+            RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
+            Require(core.request_screenshot(), "screenshot was not queued");
+            if (world)
+            {
+                std::string diagnostics;
+                Require(rebuild_r5_gameplay_scene_snapshot(draws, scene, diagnostics),
+                    diagnostics);
+                scene.frame = frame;
+                scene.frame.rain_simulation = {1,
+                    static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
+                scene.lights = lights;
+                Require(core.publish_gameplay_scene(scene, images),
+                    "gameplay scene was rejected");
+            }
+            if (ui)
+                Require(core.record_ui_draw(*ui), "UI draw was rejected");
+            RequireStatus(core.end_frame(), Status::Success, "frame did not end");
+            ScreenshotImage image;
+            if (core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured)
+            {
+                const std::size_t offset =
+                    (std::size_t{pixel.y} * image.extent.width + pixel.x) * 4;
+                const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+                bool equal = true;
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    actual[channel] = image.pixels[offset + (bgra ? 2 - channel : channel)];
+                    // R4 rounds in its 8-bit light buffer and backbuffer.
+                    equal = equal && std::abs(static_cast<float>(actual[channel]) -
+                        color[channel] * 255.f) <= 1.6f;
+                }
+                if (equal)
+                {
+                    Log.write(name + ": matches R4 " + describe(color));
+                    return;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        Fail(name + ": R4 writes " + describe(color) + ", R5 wrote " +
+            std::to_string(actual[0]) + " " + std::to_string(actual[1]) + " " +
+            std::to_string(actual[2]));
+    }
+
+    static std::string describe(const r4::Color& color)
+    {
+        std::string text;
+        for (const float channel : color)
+            text += std::to_string(channel * 255.f) + " ";
+        return text;
+    }
+
+    static constexpr float PdaDisplayFactor = .7f;
+    R5GpuFrameData frame;
+    std::vector<R5GpuLightRecord> lights;
+    R5GameplayEnvironmentImages images;
+    // The draws refer to these, so they must not move.
+    std::list<std::array<R5CanonicalVertex, 3>> triangles;
+    std::vector<R5GameplayDrawInput> draws;
+    const UiDraw* ui = nullptr;
+    bool world = true;
+};
+
+r4::Scene DaylightScene()
+{
+    r4::Scene scene;
+    scene.albedo = {.6f, .4f, .2f};
+    scene.hemi = .6f;
+    scene.ambient = {.05f, .06f, .08f};
+    scene.hemi_color = {.2f, .25f, .3f};
+    scene.environment = {.8f, .7f, .6f};
+    scene.sun_color = {.9f, .8f, .6f};
+    scene.sun_direction = {0.f, -.6f, .8f};
+    return scene;
+}
+
+void LitSurfacesMatchR4()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    const auto check = [&](const std::string& name, const r4::Scene& scene) {
+        device.set_environment(scene);
+        device.set_surface(scene);
+        device.expect(name, pixel, r4::surface(scene, pixel.position(scene.depth)));
+    };
+    check("sun, hemisphere and ambient", DaylightScene());
+
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    scene.hemi = .15f;
+    check("dark interior", scene);
+    scene.hemi = 0.f;
+    scene.ambient = {};
+    scene.albedo = {1.f, 1.f, 1.f};
+    check("minimum ambient", scene);
+
+    for (const float material : {0.f, 2.f, 3.f, -1.f})
+    {
+        scene = DaylightScene();
+        scene.thm_material = material;
+        check("material " + std::to_string(material), scene);
+    }
+
+    scene = DaylightScene();
+    scene.sun_color = {};
+    scene.lights = {{{.1f, .6f, .9f}, 1.2f, {1.f, .7f, .3f}},
+        {{-.5f, .3f, .5f}, .8f, {.2f, .4f, 1.f}}};
+    check("local lights", scene);
+    // Inside the light's range but beyond the 95% where R4 stops attenuating.
+    scene.lights = {{{0.f, .97f, .5f}, 1.f, {9.f, 9.f, 9.f}}};
+    check("edge of a local light", scene);
+
+    scene = DaylightScene();
+    scene.albedo = {.3f, .2f, .1f};
+    scene.emissive = 16.f;
+    scene.emissive_specular = 16.f;
+    check("selflight", scene);
+    scene.emissive_specular = 0.f;
+    scene.emissive = 1.f;
+    check("selflightl", scene);
+    scene.emissive = ColorDevice::PdaDisplayFactor;
+    check("selflight_det", scene);
+
+    scene = DaylightScene();
+    scene.fog_color = {.5f, .55f, .6f};
+    scene.fog_near = .1f;
+    scene.fog_far = .8f;
+    scene.sky = {.9f, .5f, .3f};
+    scene.sky_color = {.8f, .8f, .9f};
+    check("fog over the sky", scene);
+}
+
+// The other sources of the baked hemisphere, and terrain color.
+void LightmapAndTerrainMatchR4()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    device.set_environment(scene);
+    const r4::Color base = {.5f, .4f, .3f};
+
+    // deffer_base_lmh_flat.ps: the lightmap alpha replaces the vertex value.
+    scene.hemi = .4f;
+    scene.albedo = base;
+    device.add_draw(device.core.create_sampled_opaque_material(device.create_solid(base),
+            device.create_solid({.9f, .1f, .9f}, false, scene.hemi)),
+        scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
+    device.expect("lightmap hemisphere", pixel,
+        r4::surface(scene, pixel.position(scene.depth)));
+
+    // deffer_impl_flat.ps: twice the base times the details, weighted by the
+    // normalized mask. The base alpha holds the hemisphere.
+    scene.hemi = .7f;
+    const std::array<r4::Color, 4> details = {
+        {{.8f, .2f, .4f}, {.4f, .6f, .2f}, {.2f, .4f, .8f}, {.6f, .6f, .6f}}};
+    const std::array<float, 4> mask = {.4f, .2f, .1f, .3f};
+    R4TerrainMaterialTextures textures;
+    textures.handles[0] = device.create_texture({{mask[0], mask[1], mask[2], mask[3]}});
+    scene.albedo = {};
+    for (std::size_t layer = 0; layer != details.size(); ++layer)
+    {
+        textures.handles[1 + layer] = device.create_solid(details[layer]);
+        textures.handles[5 + layer] = device.create_solid({.5f, .5f, .5f}, false, .5f);
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            scene.albedo[channel] += 2.f * base[channel] * details[layer][channel] * mask[layer];
+    }
+    device.draws.clear();
+    device.add_draw(device.core.create_sampled_opaque_material(
+            device.create_solid(base, false, scene.hemi), {}, R4MaterialRecipe::Terrain, textures),
+        scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Terrain);
+    device.expect("terrain", pixel, r4::surface(scene, pixel.position(scene.depth)));
+}
+
+// R4 blends each particle into an 8-bit target, so a bright stack stops at white
+// before the next sprite covers it.
+void ParticlesClampOverTheToneMappedScene()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    const r4::Scene scene = DaylightScene();
+    device.set_environment(scene);
+    device.set_surface(scene);
+    const SampledOpaqueMaterialHandle white =
+        device.create_material(device.create_solid({1.f, 1.f, 1.f}));
+    const auto add = [&](float depth, std::uint32_t argb, R5DrawBlend blend) {
+        device.add_draw(white, depth, argb, R5GameplayShaderFamily::Particle,
+            r5_ordered_draw_flags(blend));
+    };
+    r4::Color expected = r4::surface(scene, pixel.position(scene.depth));
+    const r4::Color fire = {1.f, 128.f / 255.f, 32.f / 255.f};
+    const r4::Color smoke = {51.f / 255.f, 64.f / 255.f, 77.f / 255.f};
+    for (const float depth : {.4f, .35f, .3f})
+    {
+        add(depth, 0xc0ff8020u, R5DrawBlend::AlphaAdd);
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            expected[channel] = r4::saturate(expected[channel] + fire[channel] * 192.f / 255.f);
+    }
+    device.expect("stacked fire", pixel, expected);
+    add(.25f, 0x8033404du, R5DrawBlend::Alpha);
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        expected[channel] = std::lerp(expected[channel], smoke[channel], 128.f / 255.f);
+    device.expect("smoke over stacked fire", pixel, expected);
+}
+
+void SkyAndCloudsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene;
+    scene.sky_color = {.9f, .7f, .5f};
+    device.set_environment(scene);
+
+    // Straight ahead at height h, R4's box samples the +Z face at 2h - 1.
+    const std::vector<std::array<float, 4>> rows = {
+        {.1f, .2f, .3f, 1.f}, {.3f, .5f, .2f, 1.f}, {.6f, .3f, .9f, 1.f}, {1.f, .8f, .4f, 1.f}};
+    device.images.sky_textures.fill(device.create_texture(rows, true));
+    const auto sky_at = [&](const Pixel& pixel) {
+        const float row = (1.f - (pixel.position(1.f)[1] * 2.f - 1.f)) * .5f * 4.f - .5f;
+        const auto first = static_cast<std::size_t>(row);
+        r4::Color texel;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            texel[channel] = std::lerp(rows[first][channel], rows[first + 1][channel],
+                row - static_cast<float>(first));
+        return r4::sky(texel, scene.sky_color);
+    };
+    const Pixel low{160, 112};
+    const Pixel high{160, 134};
+    device.expect("low sky", low, sky_at(low));
+    device.expect("high sky", high, sky_at(high));
+
+    // clouds.vs and clouds.ps: no tone mapping, blended over the mapped sky.
+    const r4::Color cloud = {.3f, .4f, .5f};
+    constexpr float cloud_alpha = .4f;
+    device.images.cloud_textures.fill(device.create_solid(cloud, false, cloud_alpha));
+    device.frame.clouds_color = {.6f, .5f, .4f, .8f};
+    r4::Color direction = high.position(1.f);
+    direction = {direction[0] / 10.f, direction[1] / .4f, direction[2] / 10.f};
+    const float height = direction[1] / std::sqrt(r4::dot(direction, direction));
+    const float alpha = std::min(1.f, .8f * std::pow(height, 25.f) * cloud_alpha * 2.f);
+    r4::Color expected = sky_at(high);
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        expected[channel] = std::lerp(expected[channel],
+            device.frame.clouds_color[channel] * cloud[channel] * 2.f, alpha);
+    device.expect("clouds", high, expected);
+}
+
+UiDraw FullscreenUi(ColorDevice& device, TextureHandle texture, std::uint32_t argb)
+{
+    static std::array<VertexTL, 3> vertices;
+    static constexpr std::array<std::uint32_t, 3> indices = {0, 1, 2};
+    for (std::size_t corner = 0; corner != vertices.size(); ++corner)
+        vertices[corner] = {{corner == 1 ? 640.f : 0.f, corner == 2 ? 360.f : 0.f, 0.f, 1.f},
+            argb, {}};
+    UiDraw draw;
+    draw.pipeline = device.core.bootstrap_ui_pipeline(UiTopology::TriangleList);
+    draw.texture = texture;
+    draw.scissor = {0, 0, Window.pixel_extent.width, Window.pixel_extent.height};
+    draw.vertices = vertices.data();
+    draw.vertex_count = vertices.size();
+    draw.indices = indices.data();
+    draw.index_count = indices.size();
+    return draw;
+}
+
+// R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
+void SwapchainFormatDoesNotChangeColors()
+{
+    const r4::Scene scene = DaylightScene();
+    const Pixel pixel;
+    const r4::Color surface = r4::surface(scene, pixel.position(scene.depth));
+    int encoding = 0;
+    int plain = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB,
+             VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        const std::string name = "swapchain format " + std::to_string(format);
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        {
+            ColorDevice device;
+            if (!SurfaceFormatFilter::matched)
+            {
+                Log.write(name + " is not offered by this surface");
+                continue;
+            }
+            (format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB ?
+                encoding : plain) += 1;
+            device.set_environment(scene);
+            device.set_surface(scene);
+            device.expect(name + ", world", pixel, surface);
+
+            // hud_default.ps: texture times vertex color, blended as stored.
+            const r4::Color texel = {.8f, .6f, .4f};
+            const TextureHandle texture = device.create_solid(texel);
+            UiDraw ui = FullscreenUi(device, texture, 0xff4080c0u);
+            device.ui = &ui;
+            const r4::Color vertex = {64.f / 255.f, 128.f / 255.f, 192.f / 255.f};
+            r4::Color color;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                color[channel] = texel[channel] * vertex[channel];
+            device.expect(name + ", opaque UI", pixel, color);
+
+            ui = FullscreenUi(device, texture, 0x804080c0u);
+            r4::Color blended;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                blended[channel] = std::lerp(surface[channel], color[channel], 128.f / 255.f);
+            device.expect(name + ", translucent UI", pixel, blended);
+
+            // The menu presents through its own graph.
+            device.graph_path = "r5/rendergraphs/bootstrap.json";
+            device.publish_graph();
+            device.world = false;
+            ui = FullscreenUi(device, texture, 0xff4080c0u);
+            device.expect(name + ", menu UI", pixel, color);
+        }
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(encoding != 0 && plain != 0, "the surface offers no sRGB and UNORM pair to compare");
 }
 
 void Run(const char* name, void (*test)())
@@ -1001,6 +1688,11 @@ int main()
     Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
+    Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
+    Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
+    Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
+    Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
+    Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Log.remove();
     return EXIT_SUCCESS;
 }

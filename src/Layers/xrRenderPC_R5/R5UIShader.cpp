@@ -329,7 +329,7 @@ bool R5UiResourceStore::acquire_texture(
         }
 
         const xray::render::r5::DdsParseResult parsed =
-            xray::render::r5::parse_dds(bytes.data(), bytes.size(), true);
+            xray::render::r5::parse_dds(bytes.data(), bytes.size());
         if (!parsed)
         {
             Msg("! R5 UI rejected DDS '%s' at byte %zu: %s", resolved_path, parsed.failure_offset,

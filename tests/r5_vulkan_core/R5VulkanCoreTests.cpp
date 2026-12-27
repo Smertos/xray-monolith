@@ -556,15 +556,19 @@ void SurfaceFormatAndPresentModeSelectionAreStable()
             undefined.colorSpace == VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
         "single undefined format did not select BGRA8 UNORM while preserving color space");
 
-    const VkSurfaceFormatKHR first = {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-    const VkSurfaceFormatKHR preferred = {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-    const VkSurfaceFormatKHR selected = choose_surface_format({first, preferred});
-    Require(selected.format == preferred.format && selected.colorSpace == preferred.colorSpace,
-        "preferred BGRA8 sRGB surface format was not selected");
+    const VkSurfaceFormatKHR encoding = {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    const VkSurfaceFormatKHR plain = {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    const VkSurfaceFormatKHR selected = choose_surface_format({encoding, plain});
+    Require(selected.format == plain.format && selected.colorSpace == plain.colorSpace,
+        "a UNORM surface format was not preferred over an sRGB one");
 
-    const VkSurfaceFormatKHR fallback = choose_surface_format({first,
-        {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT}});
-    Require(fallback.format == first.format && fallback.colorSpace == first.colorSpace,
+    const VkSurfaceFormatKHR wide = {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT};
+    const VkSurfaceFormatKHR standard = choose_surface_format({wide, encoding});
+    Require(standard.format == encoding.format && standard.colorSpace == encoding.colorSpace,
+        "a standard sRGB surface was not preferred over another color space");
+
+    const VkSurfaceFormatKHR fallback = choose_surface_format({wide});
+    Require(fallback.format == wide.format && fallback.colorSpace == wide.colorSpace,
         "format fallback did not preserve the first advertised pair");
 
     Require(choose_present_mode({VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_KHR}) ==
@@ -757,14 +761,16 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
     write_u32(80, 4u);
     write_u32(84, 0x31545844u); // "DXT1"
 
-    const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size(), true);
+    const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size());
     Require(parsed && parsed.info.mip_levels == 11u &&
             parsed.subresources.size() == 11u &&
             parsed.payload_size == complete_bc1_size - 128u,
         "legacy DDS full mip tail was not recovered from its partial header count");
+    Require(parsed.info.format == TextureFormat::Bc1Unorm && !parsed.info.srgb,
+        "R4 samples color textures as stored, without sRGB decoding");
 
     bytes.push_back(std::byte{});
-    Require(parse_dds(bytes.data(), bytes.size(), true).failure ==
+    Require(parse_dds(bytes.data(), bytes.size()).failure ==
             DdsFailure::TrailingLayoutMismatch,
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }

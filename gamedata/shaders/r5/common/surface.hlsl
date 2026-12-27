@@ -7,9 +7,9 @@ struct R5SurfaceData
     float3 worldNormal;
     float gloss;
     float hemi;
-    float ao;
-    float3 emissive;
-    uint materialClass;
+    float materialCoordinate;
+    // Constant that replaces the accumulated sun light; see emissiveLight.
+    float emissiveLight;
 };
 
 // The G-buffer albedo alpha carries the draw domain, because HUD pixels need a

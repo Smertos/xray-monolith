@@ -413,6 +413,8 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         worldNormal = r5_terrain_world_normal(worldNormal,
             input.worldPosition, input.uv0 * material.detailScale,
             detailNormal);
+        // R4 deffer_impl_flat keeps the terrain hemisphere in the base alpha.
+        hemi = base.a;
     }
 
     R5SurfaceData surface;
@@ -420,17 +422,16 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     surface.worldNormal = worldNormal;
     surface.gloss = gloss;
     surface.hemi = hemi;
-    surface.ao = 1.0;
-    surface.emissive = base.rgb * material.emissiveFactor;
-    surface.materialClass = material.flags & 0xffu;
+    surface.materialCoordinate = material.materialCoordinate;
+    surface.emissiveLight = material.emissiveLight;
 
     R5GBufferOutput output;
     output.albedo = float4(surface.albedo,
         r5_encode_draw_domain(input.drawDomain));
     output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
         surface.gloss, surface.hemi);
-    output.material = float4(surface.ao, surface.emissive.r,
-        surface.emissive.g, surface.emissive.b);
+    output.material = float4(
+        surface.materialCoordinate, surface.emissiveLight, 0.0, 0.0);
     return output;
 }
 #endif

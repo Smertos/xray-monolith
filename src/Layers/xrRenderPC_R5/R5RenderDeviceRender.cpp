@@ -428,6 +428,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.cloud1", "texture2d<environment>"},
                     {"builtin.environment.sky0", "texture_cube<environment>"},
                     {"builtin.environment.sky1", "texture_cube<environment>"},
+                    {"builtin.environment.environment0", "texture_cube<environment>"},
+                    {"builtin.environment.environment1", "texture_cube<environment>"},
                     {"builtin.environment.rain", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
@@ -941,11 +943,12 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(
     xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap,
     xray::render::r5::R4MaterialRecipe recipe,
-    const xray::render::r5::R4TerrainMaterialTextures& terrain_textures) noexcept
+    const xray::render::r5::R4TerrainMaterialTextures& terrain_textures,
+    const xray::render::r5::R4SurfaceLighting& lighting) noexcept
 {
     return m_impl->core ?
         m_impl->core->create_sampled_opaque_material(
-            texture, lightmap, recipe, terrain_textures) :
+            texture, lightmap, recipe, terrain_textures, lighting) :
         xray::render::r5::SampledOpaqueMaterialHandle{};
 }
 

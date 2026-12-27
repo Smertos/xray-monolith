@@ -1,5 +1,6 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
+#include "common/tonemap.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
@@ -55,26 +56,31 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
         float3 localPosition = normalize(direction / float3(10.0, 0.4, 10.0));
         if (localPosition.y > 0.0)
         {
-            const float2 direction0 = float2(-0.70710678, 0.70710678);
-            const float2 direction1 = float2(-0.92387953, 0.38268343);
+            // The wind directions reach R4's clouds.vs in an unswizzled
+            // D3DCOLOR, which exchanges the x of one with the y of the other.
+            const float2 direction0 = float2(0.38268343, 0.70710678);
+            const float2 direction1 = float2(-0.92387953, -0.70710678);
             float time = frame.timeAndFrame.x;
             float2 tc0 = localPosition.xz * 0.7 + direction0 * time * 0.01;
             float2 tc1 = localPosition.xz * 2.8 + direction1 * time * 0.005;
+            // Clouds are not tone mapped; their light only takes the scale.
             float4 clouds = frame.cloudsColor *
                 (cloud0.Sample(materialSamplers[0], tc0) +
                     cloud1.Sample(materialSamplers[0], tc1));
             clouds.a *= pow(saturate(localPosition.y), 25.0);
-            color.rgb = lerp(color.rgb, clouds.rgb, saturate(clouds.a));
+            color.rgb = lerp(color.rgb,
+                saturate(clouds.rgb * XRAY_R5_TONEMAP_SCALE), saturate(clouds.a));
         }
     }
 
     // R4 draws sky and clouds first, then blends combine_1 over them with the
     // squared fog factor, so distant geometry dissolves into the actual sky.
+    // Fog is mixed before tone mapping, the sky after it.
     if (!isSky)
     {
         float3 fogged = lerp(litScene.Load(int3(pixel, 0)).rgb,
             frame.fogColor.rgb, fog);
-        color.rgb = lerp(fogged, color.rgb, fog * fog);
+        color.rgb = lerp(r5_tonemap(fogged), color.rgb, fog * fog);
     }
 
     R5CloudOutput output;

@@ -269,7 +269,8 @@ public:
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,
-        const R4TerrainMaterialTextures& terrain_textures = {}) noexcept;
+        const R4TerrainMaterialTextures& terrain_textures = {},
+        const R4SurfaceLighting& lighting = {}) noexcept;
     bool destroy_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool retain_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
     bool release_sampled_opaque_material(SampledOpaqueMaterialHandle material) noexcept;
@@ -381,6 +382,7 @@ private:
         TextureHandle lightmap;
         R4TerrainMaterialTextures terrain_textures;
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
+        R4SurfaceLighting lighting;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
         VkDescriptorSet deferred_descriptor_set = VK_NULL_HANDLE;
         std::uint32_t retain_count = 0;
