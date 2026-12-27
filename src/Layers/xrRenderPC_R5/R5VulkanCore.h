@@ -312,6 +312,7 @@ public:
     bool fatal_failed() const noexcept;
     bool shutdown_failed() const noexcept;
     const FrameStatisticsSnapshot& frame_statistics() const noexcept;
+    R5CanonicalGeometryArenaRuntimeStatistics geometry_arena_statistics() const noexcept;
 
 private:
     struct FrameSync { VkSemaphore image_available = VK_NULL_HANDLE; VkFence in_flight = VK_NULL_HANDLE; };

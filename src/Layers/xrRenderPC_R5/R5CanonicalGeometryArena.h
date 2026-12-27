@@ -59,6 +59,9 @@ public:
 
     bool reserve(std::uint64_t vertex_bytes, std::uint64_t index_bytes,
         R5CanonicalGeometryArenaReservation& reservation) noexcept;
+    // Drops one range. Returns true when it was the last range of its chunk:
+    // the chunk is then empty (size 0) and its index is free for a new chunk.
+    bool release_range(std::uint32_t chunk) noexcept;
     std::span<const R5CanonicalGeometryArenaChunk> chunks() const noexcept;
     R5CanonicalGeometryArenaStatistics statistics() const noexcept;
 
@@ -71,6 +74,7 @@ private:
     std::uint64_t chunk_size_ = R5CanonicalGeometryArenaChunkSize;
     std::vector<R5CanonicalGeometryArenaChunk> chunks_;
     std::vector<std::uint64_t> used_;
+    std::vector<std::uint32_t> live_ranges_;
     std::optional<std::uint32_t> active_regular_chunk_;
 };
 
@@ -107,6 +111,10 @@ public:
         std::span<const std::byte> indices,
         R5CanonicalGeometryArenaAddresses& addresses,
         std::string& diagnostics) noexcept;
+    // Gives back the ranges of a mesh and frees every chunk left without a mesh.
+    // The GPU must have finished all work that can read these addresses.
+    // Returns the number of device bytes freed.
+    std::uint64_t release(const R5CanonicalGeometryArenaAddresses& addresses) noexcept;
     void begin_frame(std::uint32_t frame_index) noexcept;
     bool record_pending(VkCommandBuffer command, std::uint32_t frame_index,
         std::string& diagnostics) noexcept;
@@ -138,6 +146,7 @@ private:
     };
 
     bool ensure_device_chunks(std::string& diagnostics);
+    std::uint64_t release_range(std::uint32_t chunk) noexcept;
     bool stage_range(std::span<const std::byte> bytes,
         const R5CanonicalGeometryArenaRange& destination,
         std::string& diagnostics);

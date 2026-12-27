@@ -3705,6 +3705,17 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
     mesh.vertex_count = 0;
     mesh.index_count = 0;
     mesh.index_bytes.clear();
+    const std::uint64_t reclaimed =
+        canonical_geometry_arena_.release(mesh.canonical_addresses);
+    if (reclaimed != 0)
+    {
+        const auto arena = canonical_geometry_arena_.statistics();
+        emit(DiagnosticSeverity::Info, "XRAY_R5_GEOMETRY_ARENA", VK_SUCCESS,
+            "Reclaimed %.1f MiB of unused geometry memory; %u chunks, %.1f MiB remain",
+            static_cast<double>(reclaimed) / (1024.0 * 1024.0),
+            arena.device.chunk_count,
+            static_cast<double>(arena.device.allocated_bytes) / (1024.0 * 1024.0));
+    }
     mesh.canonical_addresses = {};
     mesh.occupied = false;
 }
@@ -14999,5 +15010,11 @@ bool VulkanCore::shutdown_failed() const noexcept
 const FrameStatisticsSnapshot& VulkanCore::frame_statistics() const noexcept
 {
     return frame_statistics_;
+}
+
+R5CanonicalGeometryArenaRuntimeStatistics
+VulkanCore::geometry_arena_statistics() const noexcept
+{
+    return canonical_geometry_arena_.statistics();
 }
 } // namespace xray::render::r5

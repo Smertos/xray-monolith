@@ -76,6 +76,42 @@ void an_oversize_range_gets_one_dedicated_chunk()
     require(layout.statistics().chunk_count == 2,
         "arena chunk statistics changed");
 }
+
+void repeated_levels_reuse_released_chunks()
+{
+    R5CanonicalGeometryArenaLayout layout(256);
+    R5CanonicalGeometryArenaReservation persistent;
+    require(layout.reserve(32, 16, persistent), "persistent reservation failed");
+    std::uint64_t baseline = 0;
+    for (int level = 0; level != 4; ++level)
+    {
+        R5CanonicalGeometryArenaReservation small;
+        R5CanonicalGeometryArenaReservation oversize;
+        require(layout.reserve(192, 32, small) && layout.reserve(600, 32, oversize),
+            "level reservation failed");
+        for (const R5CanonicalGeometryArenaRange& range :
+            {small.vertices, small.indices, oversize.vertices, oversize.indices})
+        {
+            require(range.chunk != persistent.vertices.chunk || level == 0,
+                "released space of a live chunk was reused");
+            layout.release_range(range.chunk);
+        }
+        const auto statistics = layout.statistics();
+        if (level == 0)
+            baseline = statistics.allocated_bytes;
+        require(statistics.allocated_bytes == baseline && statistics.chunk_count == 1,
+            "a level unload left geometry chunks behind");
+        require(layout.chunks().size() <= 4, "chunk indices were not reused");
+    }
+    require(layout.chunks()[persistent.vertices.chunk].size == 256,
+        "a chunk with a live mesh was released");
+    require(!layout.release_range(persistent.vertices.chunk) &&
+            layout.release_range(persistent.indices.chunk) &&
+            !layout.release_range(persistent.indices.chunk),
+        "only the last live range may free its chunk, and only once");
+    require(layout.statistics() == R5CanonicalGeometryArenaStatistics{},
+        "an empty arena still reports memory");
+}
 }
 
 int main()
@@ -83,5 +119,6 @@ int main()
     small_geometry_packs_into_one_regular_chunk();
     a_range_never_crosses_a_regular_chunk_boundary();
     an_oversize_range_gets_one_dedicated_chunk();
+    repeated_levels_reuse_released_chunks();
     return EXIT_SUCCESS;
 }

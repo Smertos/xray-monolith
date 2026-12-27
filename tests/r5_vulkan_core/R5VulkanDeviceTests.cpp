@@ -460,12 +460,47 @@ void DeviceLossDuringAnUploadIsFatal()
             device.core.fatal_failed(),
         "a device lost by the upload worker went unnoticed");
 }
+
+void RepeatedLevelLoadsReclaimGeometryMemory()
+{
+    Device device;
+    const std::uint32_t material =
+        device.create_material(device.reserve_texture()).slot;
+    const std::uint32_t persistent = device.create_mesh().slot;
+    device.render(std::array{Device::draw(persistent, material)});
+    const std::uint64_t baseline =
+        device.core.geometry_arena_statistics().device.allocated_bytes;
+    // Two of these exceed one 64 MiB chunk.
+    constexpr std::size_t LevelVertices = 800'000;
+    for (int level = 0; level != 3; ++level)
+    {
+        const std::array meshes = {
+            device.create_mesh(LevelVertices), device.create_mesh(LevelVertices)};
+        const std::array draws = {Device::draw(persistent, material),
+            Device::draw(meshes[0].slot, material), Device::draw(meshes[1].slot, material)};
+        // Leaves frames in flight, except for a level that is never drawn.
+        for (int frame = 0; frame != 3 && level != 1; ++frame)
+            device.render(draws);
+        Require(device.core.geometry_arena_statistics().device.allocated_bytes > baseline,
+            "the level did not allocate geometry memory");
+        for (const MeshHandle mesh : meshes)
+            Require(device.core.destroy_mesh(mesh), "level mesh was not destroyed");
+        Require(device.core.geometry_arena_statistics().device.allocated_bytes == baseline,
+            "the level unload kept geometry memory");
+        // A frame without a new world must not read the unloaded level.
+        Require(device.core.begin_frame(device.window) == Status::Success &&
+                device.core.end_frame() == Status::Success,
+            "the frame after a level unload was lost");
+        device.render(draws);
+    }
+}
 } // namespace
 
 int main()
 {
     FailedTextureUploadKeepsTheFallback();
     DeviceLossDuringAnUploadIsFatal();
+    RepeatedLevelLoadsReclaimGeometryMemory();
     GraphSwitchDuringTextureUploadKeepsRendering();
     UnusableDrawsAreOmittedAndReportedOnce();
     AbortedFrameIsPresentedAndRecoverable();
