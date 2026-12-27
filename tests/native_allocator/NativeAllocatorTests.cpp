@@ -109,8 +109,34 @@ void new_memory_is_zeroed()
                 "a grown block lost its data or was not zeroed");
         block = static_cast<u8*>(xr_realloc(block, 1));
         require(block && block[0] == 0xab, "a shrunk block lost its data");
+        block = static_cast<u8*>(xr_realloc(block, 0));
+        require(block, "an empty request freed the block");
         xr_free(block);
     }
+}
+
+// Sizes that share a block, so that its end is reused without a new allocation.
+void regrown_memory_is_zeroed()
+{
+    void* recycled[8];
+    for (size_t size = 24; size < 1200; size += 8)
+        for (size_t smaller = size > 40 ? size - 40 : 1; smaller < size; ++smaller)
+        {
+            for (void*& block : recycled)
+                std::memset(block = std::malloc(size + 24), 0xcd, size + 24);
+            for (void*& block : recycled)
+                std::free(block);
+
+            u8* block = static_cast<u8*>(xr_malloc(1));
+            block = static_cast<u8*>(xr_realloc(block, size));
+            std::memset(block, 0xab, size);
+            block = static_cast<u8*>(xr_realloc(block, smaller));
+            block = static_cast<u8*>(xr_realloc(block, size + 20));
+            for (size_t index = 0; index != size + 20; ++index)
+                require(block[index] == (index < smaller ? 0xab : 0),
+                    "a block that shrank and grew again was not zeroed");
+            xr_free(block);
+        }
 }
 } // namespace
 
@@ -123,6 +149,7 @@ int main()
         new_pairs_with_xr_delete();
         raw_blocks_pair_with_the_c_library();
         new_memory_is_zeroed();
+        regrown_memory_is_zeroed();
         if (round == 0)
             Core._initialize("native_allocator", nullptr, FALSE);
     }
