@@ -19,7 +19,11 @@ inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 inline constexpr std::uint32_t R5GameplayDrawStreamShift = 4U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
-inline constexpr std::uint32_t R5GameplayDrawWaterShift = 9U;
+// Four bits: R5WaterKind or R5TransparentKind, by stream.
+inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
+inline constexpr std::uint32_t R5GameplayDrawReflectionShift = 13U;
+// R4 "strict sorting". The shaders do not read it.
+inline constexpr std::uint32_t R5GameplayDrawSorted = 1U << 15U;
 // Within the range where R4 selects its HQ shaders, which add detail textures.
 inline constexpr std::uint32_t R5GameplayDrawNear = 1U << 16U;
 // The material sampler that clamps instead of repeating its texture.
@@ -94,6 +98,8 @@ struct R5GameplayEnvironmentImages
     TextureHandle water_normal = {};
     TextureHandle water_distortion = {};
     TextureHandle water_foam = {};
+    // By R5Reflection, without its first element.
+    std::array<TextureHandle, 3> reflections = {};
 };
 
 struct R5GpuFrameData
@@ -186,7 +192,8 @@ struct R5GpuMaterialRecord
     std::array<std::uint32_t, 8> texture_and_sampler = {};
     std::array<std::uint32_t, 9> terrain_textures = {};
     float material_coordinate = 0;
-    std::array<std::uint32_t, 2> padding = {};
+    std::uint32_t light_texture = R5GameplayInvalidIndex;
+    std::uint32_t padding = 0;
     std::uint32_t flags = 0;
     std::uint32_t alpha_mode = 0;
     float alpha_reference = 0;

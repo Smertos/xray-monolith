@@ -2,6 +2,7 @@
 
 #include "R5GameplayScene.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -19,6 +20,8 @@ enum class R5DrawBlend : std::uint32_t
     // R4 dest_color, src_color.
     Multiply2x,
     Replace,
+    // R4 src_color, inv_src_alpha.
+    SourceColor,
 };
 
 constexpr std::uint32_t r5_ordered_draw_flags(
@@ -97,15 +100,105 @@ constexpr std::optional<R5WaterKind> r5_water_kind(std::string_view shader) noex
     return std::nullopt;
 }
 
-// Draw flags of level geometry that an ordered stream owns, or 0.
-constexpr std::uint32_t r5_level_draw_flags(std::string_view shader) noexcept
+// How effects/transparent.hlsl shades a draw of the transparent stream. The
+// comments name the R4 pixel shaders.
+enum class R5TransparentKind : std::uint32_t
+{
+    Particle, // particle
+    Model, // model_def_lq
+    ModelReflection, // model_env_lq
+    // Level geometry stores its baked light in the vertices or in a lightmap.
+    Level, // vert
+    LevelReflection, // lmape
+    LightPlane, // base_lplanes
+    Web, // particle_hard with model_distort4ghost.vs
+    SightDot, // models_lfo_light_dot_weapons
+};
+
+// The cube that an R4 blender or script names as s_env.
+enum class R5Reflection : std::uint32_t
+{
+    Environment, // $user$env_s0
+    Weapon,
+    Window,
+    Cone,
+};
+
+inline constexpr std::array<std::string_view, 3> R5ReflectionTextures = {
+    "sky\\sky_cube_weapons", "sky\\sky_5_cube", "sky\\sky_cube_cone"};
+
+struct R5TransparentSurface
+{
+    R5TransparentKind kind = R5TransparentKind::Model;
+    R5DrawBlend blend = R5DrawBlend::Alpha;
+    R5Reflection reflection = R5Reflection::Environment;
+    // R4 "strict sorting".
+    bool sorted = true;
+};
+
+// The forward surfaces that R4 blends over the finished scene.
+constexpr std::optional<R5TransparentSurface> r5_transparent_surface(
+    std::string_view shader) noexcept
+{
+    using enum R5TransparentKind;
+    if (shader == "models\\window" || shader == "xwindow")
+        return R5TransparentSurface{ModelReflection, R5DrawBlend::Alpha, R5Reflection::Weapon};
+    if (shader == "models\\xwindows" || shader == "models\\xmonolith")
+        return R5TransparentSurface{ModelReflection, R5DrawBlend::Alpha, R5Reflection::Window};
+    if (shader == "models\\transparent" || shader == "models\\lfo_glass_lens_weapons" ||
+        shader == "models\\lfo_black_soft_lens_weapons")
+    {
+        return R5TransparentSurface{Model};
+    }
+    if (shader == "models\\lfo_light_dot_weapons")
+        return R5TransparentSurface{SightDot};
+    if (shader == "models\\pautina")
+        return R5TransparentSurface{Web, R5DrawBlend::SourceColor};
+    if (shader == "models\\lightplanes")
+        return R5TransparentSurface{LightPlane, R5DrawBlend::AlphaAdd};
+    if (shader == "effects\\lightplanes")
+        return R5TransparentSurface{LightPlane, R5DrawBlend::AlphaAdd, {}, false};
+    if (shader == "def_shaders\\def_trans_v")
+        return R5TransparentSurface{Level, R5DrawBlend::Alpha, {}, false};
+    if (shader == "def_shaders\\def_trans_v_tuchi")
+        return R5TransparentSurface{Level};
+    if (shader == "def_shaders\\def_trans")
+        return R5TransparentSurface{LevelReflection};
+    if (shader == "def_shaders\\def_refl_trans")
+        return R5TransparentSurface{LevelReflection, R5DrawBlend::Alpha, R5Reflection::Cone};
+    return std::nullopt;
+}
+
+constexpr R5Reflection r5_reflection(std::uint32_t draw_flags) noexcept
+{
+    return static_cast<R5Reflection>((draw_flags >> R5GameplayDrawReflectionShift) & 3U);
+}
+
+// Whether a draw needs the baked light that only level geometry has.
+constexpr bool r5_needs_baked_light(std::uint32_t draw_flags) noexcept
+{
+    const auto kind =
+        static_cast<R5TransparentKind>((draw_flags >> R5GameplayDrawKindShift) & 15U);
+    return r5_draw_stream(draw_flags) == R5OrderedStream::Transparent &&
+        (kind == R5TransparentKind::Level || kind == R5TransparentKind::LevelReflection);
+}
+
+// Draw flags of a shader that an ordered stream owns, or 0.
+constexpr std::uint32_t r5_ordered_shader_flags(std::string_view shader) noexcept
 {
     if (const auto blend = r5_level_decal_blend(shader))
         return r5_ordered_draw_flags(R5OrderedStream::Wallmarks, *blend);
     if (const auto kind = r5_water_kind(shader))
     {
         return r5_ordered_draw_flags(R5OrderedStream::Water, {}) |
-            (static_cast<std::uint32_t>(*kind) << R5GameplayDrawWaterShift);
+            (static_cast<std::uint32_t>(*kind) << R5GameplayDrawKindShift);
+    }
+    if (const auto surface = r5_transparent_surface(shader))
+    {
+        return r5_ordered_draw_flags(R5OrderedStream::Transparent, surface->blend) |
+            (static_cast<std::uint32_t>(surface->kind) << R5GameplayDrawKindShift) |
+            (static_cast<std::uint32_t>(surface->reflection) << R5GameplayDrawReflectionShift) |
+            (surface->sorted ? R5GameplayDrawSorted : 0U);
     }
     return 0;
 }
@@ -121,7 +214,7 @@ constexpr bool r5_is_water(std::uint32_t draw_flags) noexcept
 constexpr bool r5_forward_only_shader(
     std::string_view shader, std::int32_t priority) noexcept
 {
-    return priority >= 2 && r5_level_draw_flags(shader) == 0 &&
+    return priority >= 2 && r5_ordered_shader_flags(shader) == 0 &&
         shader != "hud\\p3d";
 }
 

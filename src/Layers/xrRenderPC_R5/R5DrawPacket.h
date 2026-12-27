@@ -668,6 +668,8 @@ enum class R4SurfaceTexture : std::size_t
     Detail,
     DetailBump,
     DetailBumpError,
+    // The baked light of a lightmapped forward surface, s_lmap.
+    Light,
 };
 
 // Textures beside the base and the lightmap. Terrain needs all of them; other
