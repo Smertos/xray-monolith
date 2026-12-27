@@ -4,6 +4,17 @@ This file documents the local smoke-test workflows used for this branch. Keep
 source game installations read-only and do runtime experiments only in disposable
 copies under `_build/runtime`.
 
+## Supported Windows Platforms
+
+Windows builds support Windows 10 x64 and Windows 11 x64, and nothing else.
+Windows on Arm and 32-bit Windows are not supported, and Windows Server is not a
+target.
+
+GitHub offers no Windows 10 or 11 x64 runner, so automatic tests may use its
+Windows Server 2022 and 2025 runners as stand-ins. A pass there does not verify
+a Windows build. A build counts as verified only after it has run on real
+Windows 10 x64 and Windows 11 x64.
+
 ## Anomaly Smoke Test
 
 Use this workflow when validating locally built Anomaly executables against a
@@ -100,6 +111,9 @@ cmake --preset mingw-r5-vulkan \
 If you cannot install the SDL3 package there, set `XRAY_SDL3_DLL` and
 `XRAY_SDL3_INCLUDE_DIR` for every MinGW preset. The build then makes the import
 library itself and needs `gendef` (mingw-w64-tools).
+
+If ccache is installed, GCC and MinGW builds use it. To turn that off, configure
+with `-DXRAY_ENABLE_CCACHE=OFF`.
 
 ### Build an Executable
 

@@ -29,6 +29,11 @@ CSpaceRestrictionHolder::~CSpaceRestrictionHolder()
 
 void CSpaceRestrictionHolder::clear()
 {
+	// A composition holds counted pointers to the bridges it is made of. Drop all
+	// implementations while every bridge is still alive: the release writes to it.
+	for (auto& restriction : m_restrictions)
+		restriction.second->change_implementation(nullptr);
+
 	delete_data(m_restrictions);
 	m_default_out_restrictions = "";
 	m_default_in_restrictions = "";

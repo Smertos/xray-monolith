@@ -89,6 +89,10 @@ endif()
 
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     set_source_files_properties(crc32.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
+    if(XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # Clang rejects a precompiled header made without -msse4.2.
+        set_source_files_properties(crc32.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endif()
     set_source_files_properties(
         rt_lzo1x_9x.cpp
         rt_lzo1x_d3.cpp

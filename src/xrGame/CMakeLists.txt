@@ -15,6 +15,8 @@ endif()
 add_library(xrGame STATIC ${xrGame_sources})
 
 xray_apply_target_defaults(xrGame)
+# xr_level_controller.h uses std::map::contains.
+target_compile_features(xrGame PRIVATE cxx_std_20)
 xray_target_windows_library_definitions(xrGame XRGAME_EXPORTS TRUE)
 xray_target_pch(xrGame "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.h" "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.cpp")
 
