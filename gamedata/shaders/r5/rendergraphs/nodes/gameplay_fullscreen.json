@@ -18,6 +18,15 @@
     "sceneColor": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "uiColor": {"source": "gameplay_pda.color", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
+  "pushConstants": {
+    "type": "R5OutputCorrection",
+    "visibility": ["fragment"],
+    "values": {
+      "gamma": {"source": "builtin.frame.gamma", "type": "float"},
+      "brightness": {"source": "builtin.frame.brightness", "type": "float"},
+      "contrast": {"source": "builtin.frame.contrast", "type": "float"}
+    }
+  },
   "outputs": {
     "frame": {"type": "image2d<present_color>", "extent": "swapchain", "lifetime": "external", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
   },

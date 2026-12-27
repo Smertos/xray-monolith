@@ -592,6 +592,29 @@ bool present_result_enqueued(VkResult result) noexcept
 }
 } // namespace detail
 
+void remove_output_correction(ScreenshotImage& image)
+{
+    if (image.correction == OutputCorrection{})
+        return;
+    // Inverts r5_output_correction() of common/present.hlsl.
+    const float contrast = image.correction.contrast * .5f;
+    const float brightness = image.correction.brightness * .5f;
+    const float offset = (brightness - .5f) * .5f - contrast * .5f + .25f;
+    std::array<std::uint8_t, 256> original = {};
+    for (std::size_t value = 0; value != original.size(); ++value)
+    {
+        const float base = std::clamp((value / 255.f - offset) / (contrast + .5f), 0.f, 1.f);
+        original[value] = static_cast<std::uint8_t>(
+            std::lround(std::pow(base, image.correction.gamma + .00001f) * 255.f));
+    }
+    for (std::size_t pixel = 0; pixel + 4 <= image.pixels.size(); pixel += 4)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            image.pixels[pixel + channel] = original[image.pixels[pixel + channel]];
+    }
+    image.correction = {};
+}
+
 const char* frame_profile_stage_name(FrameProfileStage stage) noexcept
 {
     static constexpr std::array<const char*,
@@ -13689,6 +13712,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
+            // Only the shaders that write the swapchain have some.
+            const auto layout = std::ranges::find(generation->resolved_plan.nodes,
+                node.node_id, &R5RenderGraphNodeLayout::node_id);
+            if (layout != generation->resolved_plan.nodes.end() && !layout->push_constants.empty())
+            {
+                vkCmdPushConstants(command, node.pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                    0, sizeof(output_correction_), &output_correction_);
+            }
             if (node.operation ==
                 R5RenderGraphGraphicsOperation::DrawIndirect)
             {
@@ -13973,9 +14004,13 @@ Status VulkanCore::end_frame_impl()
     {
         save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],
             swapchain_format_, swapchain_extent_);
+        save_picture_correction_ = output_correction_;
     }
-    if (std::exchange(save_picture_read_, false))
-        save_picture_.record_read(command, frame_index_);
+    if (std::exchange(save_picture_read_, false) &&
+        save_picture_.record_read(command, frame_index_))
+    {
+        read_picture_correction_ = save_picture_correction_;
+    }
 
     profile_begin = std::chrono::steady_clock::now();
     if (!check(vkEndCommandBuffer(command), "vkEndCommandBuffer"))
@@ -14114,6 +14149,7 @@ Status VulkanCore::end_frame_impl()
                     std::memcpy(screenshot_image_.pixels.data(), mapped, screenshot_byte_size);
                     screenshot_image_.extent = { swapchain_extent_.width, swapchain_extent_.height };
                     screenshot_image_.format = screenshot_pixel_format;
+                    screenshot_image_.correction = output_correction_;
                     screenshot_requested_ = false;
                     screenshot_result_ = ScreenshotReadbackResult::Captured;
                     emit(DiagnosticSeverity::Info, "screenshot", VK_SUCCESS,
@@ -14243,7 +14279,10 @@ bool VulkanCore::take_save_picture(ScreenshotImage& picture, bool wait) noexcept
     {
         save_picture_.frame_finished(save_picture_.frame());
     }
-    return save_picture_.take(memory_allocator_, picture);
+    if (!save_picture_.take(memory_allocator_, picture))
+        return false;
+    picture.correction = read_picture_correction_;
+    return true;
 }
 
 ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& image) noexcept
