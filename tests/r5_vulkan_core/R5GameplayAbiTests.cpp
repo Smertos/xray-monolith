@@ -350,7 +350,8 @@ struct StructMember
     bool operator==(const StructMember&) const = default;
 };
 
-// The members of a struct in a shader. The views refer to its words.
+// The members of a struct in a shader. The views refer to its words. The
+// compiler gives local variables a type of the same name without offsets.
 std::vector<StructMember> struct_members(
     std::span<const std::uint32_t> words, std::string_view name)
 {
@@ -360,13 +361,13 @@ std::vector<StructMember> struct_members(
         return std::string_view(reinterpret_cast<const char*>(&words[word]));
     };
     std::map<std::uint32_t, std::vector<StructMember>> structs;
-    std::uint32_t found = 0;
+    std::vector<std::uint32_t> found;
     for (std::size_t word = 5; word < words.size() && words[word] >> 16 != 0;
          word += words[word] >> 16)
     {
         const std::uint32_t opcode = words[word] & 0xffffU;
         if (opcode == OpName && text(word + 2) == name)
-            found = words[word + 1];
+            found.push_back(words[word + 1]);
         const bool offset = opcode == OpMemberDecorate && words[word + 3] == DecorationOffset;
         if (opcode != OpMemberName && !offset)
             continue;
@@ -377,7 +378,12 @@ std::vector<StructMember> struct_members(
         else
             members[words[word + 2]].name = text(word + 3);
     }
-    return structs[found];
+    for (const std::uint32_t id : found)
+    {
+        if (!structs[id].empty() && structs[id].back().offset != 0)
+            return structs[id];
+    }
+    return {};
 }
 
 // The size of R5GpuFrameData does not show members in a different order.
