@@ -632,8 +632,13 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
 
 		if (!found)
 		{
-			lua_pushfstring(L, "no overload of '%s:%s' matched the arguments", rep->crep->name(), rep->name);
-			return lua_error(L);
+#ifdef LUABIND_NO_EXCEPTIONS
+			// The error does not return, so the engine must save the game and
+			// show its dialog first (lua_busy_hands_debug).
+			if (auto cb = get_error_callback_not_crash())
+				cb(L);
+#endif
+			return luaL_error(L, "no overload of '%s:%s' matched the arguments", rep->crep->name(), rep->name);
 		}
 
 	}
