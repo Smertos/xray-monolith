@@ -567,6 +567,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.frame.sunCascade0ViewIndex", "uint"},
             {"builtin.frame.sunCascade1ViewIndex", "uint"},
             {"builtin.frame.sunCascade2ViewIndex", "uint"},
+            {"builtin.frame.gamma", "float"},
+            {"builtin.frame.brightness", "float"},
+            {"builtin.frame.contrast", "float"},
             {"builtin.frame.wetViewIndex", "uint"},
             {"builtin.environment.cloud0", "texture2d<environment>"},
             {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -3194,6 +3197,125 @@ void BumpAndDetailTexturesMatchR4()
 
 constexpr r4::Color TowardCamera = {0.f, 0.f, -1.f};
 
+// sload.h UpdateTC with steep parallax. The heights are rows of a texture, so
+// only v counts for them.
+std::array<float, 2> SteepParallax(const std::array<float, 2>& tcdh, const r4::Color& eye,
+    float depth, const std::function<float(float)>& height)
+{
+    if (depth >= 12.f)
+        return tcdh;
+    const float nNumSteps = std::lerp(25.f, 5.f, eye[2]);
+    const float fStepSize = 1.f / nNumSteps;
+    const std::array<float, 2> vDelta = {eye[0] * -.013f * 1.2f, eye[1] * -.013f * 1.2f};
+    float v = tcdh[1], fCurrHeight = 0.f, fCurrentBound = 1.f;
+    for (int i = 0; static_cast<float>(i) < nNumSteps; ++i)
+    {
+        if (fCurrHeight < fCurrentBound)
+        {
+            v += fStepSize * vDelta[1];
+            fCurrHeight = height(v);
+            fCurrentBound -= fStepSize;
+        }
+    }
+    v -= fStepSize * vDelta[1];
+    const float fDelta2 = fCurrentBound + fStepSize - height(v);
+    const float fDelta1 = fCurrentBound - fCurrHeight;
+    const float fParallaxAmount = (fCurrentBound * fDelta2 -
+        (fCurrentBound + fStepSize) * fDelta1) / (fDelta2 - fDelta1);
+    const float t = std::clamp((depth - 12.f) / (8.f - 12.f), 0.f, 1.f);
+    const float fParallaxFade = t * t * (3.f - 2.f * t);
+    return {tcdh[0] + vDelta[0] * ((1.f - fParallaxAmount) * fParallaxFade),
+        tcdh[1] + vDelta[1] * ((1.f - fParallaxAmount) * fParallaxFade)};
+}
+
+void SteepParallaxMatchesR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    using Rows = std::vector<std::array<float, 4>>;
+    // The error of the normal is constant; its alpha is the height.
+    const r4::Color error = {.6f, .45f, .5f};
+    Rows heights, colors, details;
+    for (const float height : {.9f, .2f, .6f, .1f, 1.f, .4f, .7f, 0.f})
+        heights.push_back({error[0], error[1], error[2], height});
+    // Fine enough that a shift by the relief, at most 1.6% of the texture, shows.
+    for (int row = 0; row != 128; ++row)
+    {
+        const float step = static_cast<float>(row % 4) / 4.f;
+        colors.push_back({.1f + step, .8f - step, row % 8 < 4 ? .2f : .6f, 1.f});
+        details.push_back({.5f, row % 16 < 8 ? .3f : .7f, .5f, .5f});
+    }
+    const auto sample = [](const Rows& rows, float v, std::size_t channel) {
+        const auto size = static_cast<int>(rows.size());
+        const float at = v * static_cast<float>(size) - .5f, first = std::floor(at);
+        const auto row = [&](int index) {
+            return r4::unorm(rows[static_cast<std::size_t>((index % size + size) % size)][channel]);
+        };
+        return std::lerp(row(static_cast<int>(first)), row(static_cast<int>(first) + 1), at - first);
+    };
+    const std::array<float, 4> bump = {.3f, .5f, .9f, .5f};
+    R4MaterialTextures textures;
+    const auto slot = [&textures](R4SurfaceTexture kind) -> TextureHandle&
+    { return textures.handles[static_cast<std::size_t>(kind)]; };
+    slot(R4SurfaceTexture::Bump) = device.create_texture({bump});
+    slot(R4SurfaceTexture::BumpError) = device.create_texture(heights);
+    slot(R4SurfaceTexture::Detail) = device.create_texture(details);
+    textures.detail_scale = 1.5f;
+    const TextureHandle base = device.create_texture(colors);
+
+    bool shifted = false;
+    const auto check = [&](const std::string& name, bool steep, std::uint32_t flags,
+                           float depth, bool moves) {
+        device.set_environment(scene);
+        // The same picture, seen from another distance.
+        for (float& element : device.frame.view_projection)
+            element *= depth;
+        textures.steep_parallax = steep;
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                base, {}, R4MaterialRecipe::Opaque, textures),
+            scene.depth, ColorDevice::normal_hemi(scene.hemi),
+            R5GameplayShaderFamily::RigidOpaque, flags);
+        auto& corners = device.triangles.back();
+        for (auto& corner : corners)
+            corner.uv0 = {corner.position[1] * .2f, corner.position[0] * .3f + .4f};
+        // The surface faces up, and world y grows downward on the screen.
+        for (const Pixel pixel : {Pixel{40, 20}, Pixel{100, 30}, Pixel{161, 10}, Pixel{230, 50},
+                 Pixel{300, 70}})
+        {
+            const r4::Color position = pixel.position(scene.depth);
+            const r4::Color view = r4::normalize({-position[0], -position[1], -position[2]});
+            const r4::Color eye = r4::normalize({r4::dot(r4::Axes[0], view),
+                r4::dot(r4::Axes[1], view), r4::dot(r4::Axes[2], view)});
+            const std::array<float, 2> plain = {position[1] * .2f, position[0] * .3f + .4f};
+            const auto uv = moves ? SteepParallax(plain, eye, depth,
+                [&](float v) { return sample(heights, v, 3); }) : plain;
+            r4::Scene expected = scene;
+            expected.normal = r4::bumped(r4::Axes, r4::bump_normal(bump, error));
+            expected.gloss = r4::unorm(bump[0]) * r4::unorm(bump[0]);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                expected.albedo[channel] = sample(colors, uv[1], channel);
+                if (flags & R5GameplayDrawNear)
+                    expected.albedo[channel] *= 2.f * sample(details, uv[1] * 1.5f, channel);
+            }
+            if (flags & R5GameplayDrawNear)
+                expected.gloss *= 2.f * r4::unorm(.5f);
+            shifted = shifted || std::abs(sample(colors, uv[1], 0) -
+                sample(colors, plain[1], 0)) > .1f;
+            device.expect(name + " at " + std::to_string(pixel.x), pixel,
+                r4::surface(expected, position));
+        }
+    };
+    check("steep parallax", true, R5GameplayDrawNear, 1.f, true);
+    Require(shifted, "the relief changes too little to be tested");
+    check("steep parallax fades", true, R5GameplayDrawNear, 10.f, true);
+    check("steep parallax has ended", true, R5GameplayDrawNear, 12.5f, false);
+    check("far surface", true, 0, 1.f, false);
+    check("parallax is off", false, R5GameplayDrawNear, 1.f, false);
+}
+
 // The bump texels of the four terrain layers, as x, y and z.
 using TerrainBumps = std::array<r4::Color, 4>;
 constexpr std::array<float, 4> TerrainMask = {.4f, .2f, .1f, .3f};
@@ -5603,6 +5725,81 @@ void PdaScreenMatchesR4()
     Require(!device.core.fatal_failed(), "the PDA was fatal");
 }
 
+// CGammaControl::GenLUT in R4's xr_effgamma.cpp.
+float r4_monitor_curve(float color, const OutputCorrection& settings)
+{
+    const float gamma = 1.f / (settings.gamma + .00001f);
+    const float brightness = settings.brightness / 2.f;
+    const float contrast = settings.contrast / 2.f;
+    return r4::saturate((contrast + .5f) * std::pow(r4::saturate(color), gamma) +
+        (brightness - .5f) * .5f - contrast * .5f + .25f);
+}
+
+void MonitorSettingsMatchR4()
+{
+    const r4::Scene scene = DaylightScene();
+    int checked = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        ColorDevice device;
+        if (!SurfaceFormatFilter::matched)
+            continue;
+        ++checked;
+        device.set_environment(scene);
+        device.set_surface(scene);
+        // A dark edge and saturated channels, over a part of the scene.
+        UiDraw ui = FullscreenUi(device, device.create_solid({1.f, 1.f, 1.f}), 0xff10c0ffu);
+        ui.scissor = {0, 0, Window.pixel_extent.width / 2, Window.pixel_extent.height};
+        device.ui = &ui;
+        for (const char* graph : {GameplayGraph, "r5/rendergraphs/bootstrap.json"})
+        {
+            device.graph_path = graph;
+            device.world = graph == GameplayGraph;
+            device.publish_graph();
+            for (int frame = 0; frame != 20; ++frame)
+                device.render_image();
+            const ScreenshotImage plain = device.render_image();
+            for (const OutputCorrection& settings : {OutputCorrection{1.5f, 1.f, 1.f},
+                     OutputCorrection{1.f, 1.5f, 1.f}, OutputCorrection{1.f, 1.f, .5f},
+                     OutputCorrection{.7f, .8f, 1.4f}})
+            {
+                device.core.set_output_correction(settings);
+                ScreenshotImage shown = device.render_image();
+                Require(shown.correction == settings, "the picture does not name its correction");
+                ScreenshotImage file = shown;
+                remove_output_correction(file);
+                int changed = 0;
+                for (std::size_t index = 0; index != plain.pixels.size(); ++index)
+                {
+                    if (index % 4 == 3)
+                        continue;
+                    // The shader reads the color before it is rounded to 8 bits.
+                    const float value = plain.pixels[index];
+                    const float low = r4_monitor_curve((value - .6f) / 255.f, settings) * 255.f;
+                    const float high = r4_monitor_curve((value + .6f) / 255.f, settings) * 255.f;
+                    changed += std::abs(shown.pixels[index] - plain.pixels[index]) > 8;
+                    Require(shown.pixels[index] >= low - .6f && shown.pixels[index] <= high + .6f,
+                        "R4 shows " + std::to_string(low) + " to " + std::to_string(high) +
+                        " for " + std::to_string(value) + ", R5 wrote " +
+                        std::to_string(shown.pixels[index]));
+                    // One step on the screen can be some steps in the file.
+                    Require(shown.pixels[index] == 0 || shown.pixels[index] == 255 ||
+                            std::abs(file.pixels[index] - plain.pixels[index]) <= 3,
+                        "a file kept the correction of the screen");
+                }
+                Require(changed > 1000, "the correction did not change the picture");
+            }
+            device.core.set_output_correction({});
+            Require(device.render_image().pixels == plain.pixels, "the default settings change the picture");
+        }
+        Require(!device.core.fatal_failed(), "the correction was fatal");
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(checked != 0, "the surface offers none of the formats");
+}
+
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
 // The player saves in the menu, so the picture comes from an earlier frame.
 void SavePictureShowsTheGameWithoutTheMenu()
@@ -5949,6 +6146,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("HighlightsMatchR4", HighlightsMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
+    Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
@@ -5967,6 +6165,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
+    Run("MonitorSettingsMatchR4", MonitorSettingsMatchR4);
     Run("BloomMatchesR4", BloomMatchesR4);
     Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);

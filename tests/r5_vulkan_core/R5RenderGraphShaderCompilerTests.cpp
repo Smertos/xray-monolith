@@ -619,7 +619,10 @@ bool production_bootstrap_assets_compile_and_lower()
         FilesystemShaderVfs::read, &root);
     R5RenderGraphRuntime runtime(
         FilesystemShaderVfs::read, &root,
-        {{"builtin.draw_stream.ui", "draw_stream<ui>"}},
+        {{"builtin.draw_stream.ui", "draw_stream<ui>"},
+            {"builtin.frame.gamma", "float"},
+            {"builtin.frame.brightness", "float"},
+            {"builtin.frame.contrast", "float"}},
         &compiler);
     std::string diagnostics;
     if (!expect(runtime.stage_reload(

@@ -562,6 +562,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.frame.sunCascade0ViewIndex", "uint"},
         {"builtin.frame.sunCascade1ViewIndex", "uint"},
         {"builtin.frame.sunCascade2ViewIndex", "uint"},
+        {"builtin.frame.gamma", "float"},
+        {"builtin.frame.brightness", "float"},
+        {"builtin.frame.contrast", "float"},
         {"builtin.frame.wetViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -948,7 +951,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
            expect(skinned_vertex && skinned_vertex->descriptors.size() == 5U,
                   "skinned pulling must add only the palette table") &&
-           expect(rigid_fragment && rigid_fragment->descriptors.size() == 3U &&
+           expect(rigid_fragment && rigid_fragment->descriptors.size() == 4U &&
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&
@@ -1109,6 +1112,9 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.frame.sunCascade0ViewIndex", "uint"},
         {"builtin.frame.sunCascade1ViewIndex", "uint"},
         {"builtin.frame.sunCascade2ViewIndex", "uint"},
+        {"builtin.frame.gamma", "float"},
+        {"builtin.frame.brightness", "float"},
+        {"builtin.frame.contrast", "float"},
         {"builtin.frame.wetViewIndex", "uint"},
         {"builtin.environment.cloud0", "texture2d<environment>"},
         {"builtin.environment.cloud1", "texture2d<environment>"},
