@@ -6,7 +6,6 @@
 #include "../../xrEngine/x_ray.h"
 #include "MainMenu.h"
 #include "UIGameCustom.h"
-#include <regex>
 
 STRING_TABLE_DATA* CStringTable::pData = NULL;
 BOOL CStringTable::m_bWriteErrorsToLog = FALSE;
@@ -217,8 +216,13 @@ STRING_VALUE CStringTable::ParseLine(LPCSTR str, LPCSTR skey, bool bFirst)
 
 	if (Core.april1)
 	{
-		res = std::regex_replace(res, std::regex("Anomal"), "Amomaw");
-		res = std::regex_replace(res, std::regex("anomal"), "amomaw");
+		// The first letter keeps its case.
+		for (size_t i = 0; (i = res.find("nomal", i)) != xr_string::npos;)
+		{
+			if (i > 0 && (res[i - 1] == 'A' || res[i - 1] == 'a'))
+				res.replace(i, 5, "momaw");
+			i += 5;
+		}
 	}
 	return STRING_VALUE(res.c_str());
 }
