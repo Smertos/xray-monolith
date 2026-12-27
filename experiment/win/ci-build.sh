@@ -17,6 +17,7 @@ mkdir -p imp t; cp ~/dl/sdl/SDL3.dll "$T/dxc/bin/windows-x64/dxcompiler.dll" ~/o
 for d in SDL3 dxcompiler; do proto/scripts/dll2def.sh ~/out/$d.dll imp/$d.def; llvm-dlltool-20 -m i386:x86-64 -d imp/$d.def -l imp/$d.lib; done
 (cd proto; llvm-rc-20 /fo $HOME/w/t/xw.res xw.rc)
 cxx() { xwcxx -std=c++20 -O1 -w -MD "$@"; }
+cxx -c proto/tests/9_exports.cpp -o t/9.o; xwlink ~/out/9.exe t/9.o
 if [ $kind = ladder ]; then
   xwcc -O1 -c proto/tests/1_hello.c -o t/1.o; xwlink ~/out/1.exe t/1.o
   cxx -c proto/tests/2_cxx.cpp -o t/2.o; xwlink ~/out/2.exe t/2.o
@@ -24,7 +25,7 @@ if [ $kind = ladder ]; then
   cxx -isystem "$T/dxc/include" -c proto/tests/4_dxc.cpp -o t/4.o; xwlink ~/out/4.exe t/4.o imp/dxcompiler.lib
   cxx -isystem "$T/luajit-2/src" -c proto/tests/5_lua.cpp -o t/5.o; xwlink ~/out/5.exe t/5.o lj/lua51.lib
   cxx -c proto/tests/8_paths.cpp -o t/8.o; xwlink ~/out/8.exe t/8.o; xwlink ~/out/8m.exe t/8.o t/xw.res
-  cxx -c proto/tests/9_exports.cpp -o t/9.o; xwlink ~/out/9.exe t/9.o
+  cxx -c proto/tests/10_crash.cpp -o t/10.o; xwlink ~/out/10.exe t/10.o
   for d in ucrtbase kernel32 ws2_32; do sed 1,2d proto/sysroot/def/$d.def | sort -u | sed "s/^/$d.dll /"; done > ~/out/def-names.txt
 else
   fetch oals https://github.com/kcat/openal-soft dc7d7054a5b4f3bec1dc23a42fd616a0847af948

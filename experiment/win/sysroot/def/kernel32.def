@@ -110,3 +110,5 @@ K32EnumProcessModules
 GetModuleFileNameW
 GetACP
 GetVersionExA
+SetThreadStackGuarantee
+CreateThread

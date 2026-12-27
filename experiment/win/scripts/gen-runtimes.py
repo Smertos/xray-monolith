@@ -39,9 +39,9 @@ def lib(name, items):
     for src, rule, f in items:
         o=f"{O}/obj/{name}/{os.path.basename(src)}.o"; objs.append(o); n.append(f"build {o}: {rule} {src}\n  f = {f}")
     n.append(f"build {O}/lib/{name}.lib: lib {' '.join(objs)}"); libs.append(f"{O}/lib/{name}.lib")
-lib("xwcrt", [(f"{P}/src/{x}","cc","-Wall -Wextra") for x in ("crt0.c","posix.c","seh.c","mathx.c","setjmp.S")])
+lib("xwcrt", [(f"{P}/src/{x}","cc","-Wall -Wextra") for x in ("crt0.c","posix.c","seh.c","mathx.c","setjmp.S","chkstk.S")])
 B=L+"/compiler-rt/lib/builtins/"
-lib("builtins", [(B+x,"cc","-w -I"+B) for x in ("x86_64/chkstk.S muldc3.c mulsc3.c divdc3.c divsc3.c divti3.c modti3.c udivti3.c umodti3.c udivmodti4.c multi3.c mulodi4.c muloti4.c popcountdi2.c clzdi2.c ctzdi2.c cpu_model/x86.c fixunsdfti.c fixdfti.c fixsfti.c fixunssfti.c floattidf.c floattisf.c floatuntidf.c floatuntisf.c truncdfhf2.c truncsfhf2.c extendhfsf2.c").split()])
+lib("builtins", [(B+x,"cc","-w -I"+B) for x in ("muldc3.c mulsc3.c divdc3.c divsc3.c divti3.c modti3.c udivti3.c umodti3.c udivmodti4.c multi3.c mulodi4.c muloti4.c popcountdi2.c clzdi2.c ctzdi2.c cpu_model/x86.c fixunsdfti.c fixdfti.c fixsfti.c fixunssfti.c floattidf.c floattisf.c floatuntidf.c floatuntisf.c truncdfhf2.c truncsfhf2.c extendhfsf2.c").split()])
 U=L+"/libunwind/"; uf=f"-I{U}include -D_LIBUNWIND_IS_NATIVE_ONLY '-D_malloca(n)=__builtin_alloca(n)' '-D_freea(p)=(void)(p)' -D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS -w"
 lib("unwind", [(U+"src/Unwind-seh.cpp","cxx",uf+" -fno-rtti -std=c++17"),(U+"src/libunwind.cpp","cxx",uf+" -fno-rtti -std=c++17"),(U+"src/UnwindLevel1.c","cc",uf),(U+"src/UnwindLevel1-gcc-ext.c","cc",uf)]+[(U+f"src/{x}.S","cc",uf) for x in ("UnwindRegistersRestore","UnwindRegistersSave")])
 A=L+"/libcxxabi/src/"; af=f"-I{L}/libcxx/src -I{U}include -D_LIBCXXABI_BUILDING_LIBRARY -D_LIBCPP_BUILDING_LIBRARY -DLIBCXX_BUILDING_LIBCXXABI -std=c++23 -w"

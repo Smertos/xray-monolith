@@ -51,6 +51,8 @@ if ($Kind -eq 'ladder') {
   $r = Run '8_paths_utf8_manifest' '8m.exe' 'strict'; Show $r '.'
   $d = Join-Path $res $uni; [IO.Directory]::CreateDirectory($d) | Out-Null
   $r = Run '8_paths_utf8_manifest_unicode_cwd' '8m.exe' 'strict' -dir $d; Show $r 'ACP|FAIL|failures'
+  foreach ($c in @(@('av', @(-1073741819), 'handler signal=11.*addr=0000000000000010'), @('stack', @(-1073741571), 'handler signal=11'), @('stackthread', @(-1073741571), 'handler signal=11'), @('throw', @(3, -1073740791), 'terminating.*boom'), @('throwthread', @(3, -1073740791), 'terminating.*boom'), @('noexcept', @(3, -1073740791), 'terminating'), @('rethrow', @(3, -1073740791), 'terminating.*boom'), @('abort', @(3, -1073740791), 'handler signal=22'), @('handler', @(7), 'set_terminate ran'))) {
+    $r = Run "10_crash_$($c[0])" '10.exe' $c[0] $c[1] -want $c[2]; Show $r 'handler|terminat' }
   # LuaJIT 2.0 needs 512 MB of contiguous memory below 2 GB; the layout changes with every start
   $n = 300; $bad = 0; $heaps = @{}; $w = [Diagnostics.Stopwatch]::StartNew()
   for ($i = 0; $i -lt $n; ++$i) { $q = Run '5_lua_low2gb' '5.exe' '99' -quiet; if ($q.Result -ne 'PASS' -or $q.Text -notmatch 'low=1 rc=0') { ++$bad; Write-Host "     | start $i exit=$($q.Exit) $($q.Text.Trim())" }; if ($q.Text -match 'heap=(\w+)') { $heaps[$Matches[1]] = 1 + $heaps[$Matches[1]] } }

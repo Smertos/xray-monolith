@@ -9,6 +9,9 @@ typedef void (*pfn)(void);
 extern const pfn __CTOR_LIST__[];
 SEC(".CRT$XIA") static const pfn xi_a = 0; SEC(".CRT$XIZ") static const pfn xi_z = 0;
 SEC(".CRT$XCA") static const pfn xc_a = 0; SEC(".CRT$XCZ") static const pfn xc_z = 0;
+/* keep stack for the exception filter on every thread, also those SDL creates */
+static void on_thread(PVOID m, DWORD why, PVOID r) { ULONG n = 0x8000; (void)m; (void)r; if (why == 1 || why == 2) SetThreadStackGuarantee(&n); }
+SEC(".CRT$XLB") static const PIMAGE_TLS_CALLBACK xl_b = on_thread;
 SEC(".CRT$XLA") static const PIMAGE_TLS_CALLBACK xl_a = 0; SEC(".CRT$XLZ") static const PIMAGE_TLS_CALLBACK xl_z = 0;
 SEC(".tls") static char tls_a = 0; SEC(".tls$ZZZ") static char tls_z = 0;
 unsigned long _tls_index;
@@ -33,8 +36,9 @@ void xw_log_modules(void) {
 }
 static void flush_all(void) { fflush(0); }
 static void run(const pfn* a, const pfn* z) { while (++a < z) if (*a) (*a)(); }
+void xw_install_filter(void);
 static int start(int app) {
-  _set_app_type(app); *__p__fmode() = 0x8000; /* binary stdio, as on Linux */
+  xw_install_filter(); _set_app_type(app); *__p__fmode() = 0x8000; /* binary stdio, as on Linux */
   /* ucrtbase flushes stdio only at DLL unload, after ExitProcess has killed the other threads */
   if (!getenv("XW_NOFLUSH")) _crt_atexit(flush_all);
   if (getenv("XW_MODLOG")) _crt_atexit(xw_log_modules);
