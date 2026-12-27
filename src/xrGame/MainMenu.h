@@ -132,40 +132,40 @@ protected:
 public:
 	u32 m_deactivated_frame;
 	bool m_activatedScreenRatio;
-	virtual void DestroyInternal(bool bForce);
+	virtual void DestroyInternal(bool bForce) override;
 	CMainMenu();
 	virtual ~CMainMenu();
 
-	virtual void Activate(bool bActive);
-	virtual bool IsActive();
-	virtual bool CanSkipSceneRendering();
+	virtual void Activate(bool bActive) override;
+	virtual bool IsActive() override;
+	virtual bool CanSkipSceneRendering() override;
 
-	virtual bool IgnorePause() { return true; }
+	virtual bool IgnorePause() override { return true; }
 
 
-	virtual void IR_OnMousePress(int btn);
-	virtual void IR_OnMouseRelease(int btn);
-	virtual void IR_OnMouseHold(int btn);
-	virtual void IR_OnMouseMove(int x, int y);
-	virtual void IR_OnMouseStop(int x, int y);
+	virtual void IR_OnMousePress(int btn) override;
+	virtual void IR_OnMouseRelease(int btn) override;
+	virtual void IR_OnMouseHold(int btn) override;
+	virtual void IR_OnMouseMove(int x, int y) override;
+	virtual void IR_OnMouseStop(int x, int y) override;
 
-	virtual void IR_OnKeyboardPress(int dik);
-	virtual void IR_OnKeyboardRelease(int dik);
-	virtual void IR_OnKeyboardHold(int dik);
+	virtual void IR_OnKeyboardPress(int dik) override;
+	virtual void IR_OnKeyboardRelease(int dik) override;
+	virtual void IR_OnKeyboardHold(int dik) override;
 	bool IR_WantsTextInput() const override;
 	void IR_OnTextInput(LPCSTR utf8) override;
 	void IR_OnTextComposition(LPCSTR text, int start, int length) override;
 
-	virtual void IR_OnMouseWheel(int direction);
+	virtual void IR_OnMouseWheel(int direction) override;
 
 	bool OnRenderPPUI_query();
 	void OnRenderPPUI_main();
 	void OnRenderPPUI_PP();
 
-	virtual void OnRender();
-	virtual void _BCL OnFrame(void);
+	virtual void OnRender() override;
+	virtual void _BCL OnFrame(void) override;
 
-	virtual bool UseIndicators() { return false; }
+	virtual bool UseIndicators() override { return false; }
 
 	void OnDeviceCreate();
 
@@ -195,7 +195,7 @@ public:
 	void Show_CTMS_Dialog();
 	void Hide_CTMS_Dialog();
 	void SetNeedVidRestart();
-	virtual void OnDeviceReset();
+	virtual void OnDeviceReset() override;
 	LPCSTR GetGSVer();
 
 	bool IsCDKeyIsValid();
