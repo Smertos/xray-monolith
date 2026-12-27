@@ -714,10 +714,9 @@ inline BOOL SetEvent(HANDLE handle)
     if (base->kind != xray_posix_detail::HandleKind::Event)
         return FALSE;
     auto* event = static_cast<xray_posix_detail::EventHandle*>(base);
-    {
-        std::scoped_lock lock(event->mutex);
-        event->signaled = true;
-    }
+    // Notify under the lock: a waiter may close the handle as soon as it returns.
+    std::scoped_lock lock(event->mutex);
+    event->signaled = true;
     if (event->manual_reset)
         event->condition.notify_all();
     else
