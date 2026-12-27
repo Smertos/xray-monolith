@@ -423,7 +423,7 @@ def build_engine():
     inputs = run("ninja", "-C", ENGINE_BUILD, "-t", "inputs", program, capture_output=True, text=True).stdout.splitlines()[1:]
     check_origins(compiled_files(ENGINE_BUILD) | {ENGINE_BUILD / name for name in inputs if (ENGINE_BUILD / name).is_file()}, program.name, [REPO])
     check_program(program)
-    run(sys.executable, REPO / "tools/collect_licenses.py", program.parent / "licenses")
+    run(sys.executable, REPO / "tools/collect_licenses.py", program.parent / "licenses", "windows")
     print(f"engine ready: {program}")
 
 

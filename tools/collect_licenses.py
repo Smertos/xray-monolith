@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Collect the licence texts of everything that the Windows R5 build ships.
+"""Collect the licence texts of all software in an R5 build.
 
-  collect_licenses.py OUTPUT_DIR
+  collect_licenses.py OUTPUT_DIR windows|linux
 
-It needs _build/windows, which toolchain/windows/build.py makes.
+windows needs _build/windows, which toolchain/windows/build.py makes. linux needs
+/usr/share/licenses of Arch Linux, for the libraries that are copied from the system.
 """
 
 from pathlib import Path
@@ -18,7 +19,7 @@ WINDOWS = REPO / "_build/windows"
 
 # Name, licence, files. A source file stands for its first comment, which holds the licence.
 COMPONENTS = [
-    ("X-Ray engine", "GSC Game World, non-commercial", [REPO / "License.txt"]),
+    ("Creative Labs OpenAL device list", "BSD-3-Clause", [REPO / "src/xrSound/OpenALDeviceList.cpp"]),
     ("CxImage", "Zlib-style", [VENDORED / "cximage/license.txt"]),
     ("Dear ImGui", "MIT", [TEXTS / "imgui.txt"]),
     ("DirectX Shader Compiler", "NCSA, MIT, Microsoft", [VENDORED / f"dxc/LICENSE-{part}.txt" for part in ("LLVM", "MIT", "MS")]),
@@ -35,16 +36,27 @@ COMPONENTS = [
     ("LuaPanda", "BSD-3-Clause", [TEXTS / "luapanda.txt"]),
     ("LuaSocket", "MIT", [TEXTS / "luasocket.txt"]),
     ("LZO and minilzo", "GPL-2.0-or-later", [REPO / "src/xrCore/third_party/minilzo/minilzo.h", TEXTS / "GPL-2.0.txt"]),
-    ("LLVM libc++, libc++abi, libunwind, compiler-rt", "Apache-2.0 WITH LLVM-exception", sorted(WINDOWS.glob("llvm-*/LICENSE.TXT"))),
     ("Open Dynamics Engine", "BSD-3-Clause", [TEXTS / "ode-bsd.txt"]),
     ("OpenAL Soft", "LGPL-2.0-or-later, BSD-3-Clause", [TEXTS / "LGPL-2.0.txt", TEXTS / "openal-soft-bsd.txt"]),
-    ("OpenSSL", "OpenSSL and SSLeay", [TEXTS / "openssl.txt"]),
     ("robin_hood", "MIT", [VENDORED / "robin_hood/robin_hood.h"]),
-    ("SDL3", "Zlib", [WINDOWS / "sdl3/LICENSE.txt"]),
     ("stb", "MIT or public domain", [VENDORED / "stb/LICENSE"]),
+    ("TinyXML", "Zlib", [REPO / "src/xrXMLParser/tinyxml.h"]),
     ("volk", "MIT", [VENDORED / "volk/LICENSE.md"]),
+    ("Vulkan headers", "Apache-2.0 or MIT", sorted((VENDORED / "vulkan-headers/LICENSES").iterdir())),
     ("Vulkan Memory Allocator", "MIT", [VENDORED / "vulkan-memory-allocator/LICENSE.txt"]),
+    ("X-Ray engine", "GSC Game World, non-commercial", [REPO / "License.txt"]),
 ]
+SYSTEMS = {
+    "windows": [
+        ("LLVM libc++, libc++abi, libunwind, compiler-rt", "Apache-2.0 WITH LLVM-exception", sorted(WINDOWS.glob("llvm-*/LICENSE.TXT"))),
+        ("OpenSSL", "OpenSSL and SSLeay", [TEXTS / "openssl.txt"]),
+        ("SDL3", "Zlib", [WINDOWS / "sdl3/LICENSE.txt"]),
+    ],
+    "linux": [
+        ("OpenSSL", "Apache-2.0", [Path("/usr/share/licenses/openssl/LICENSE.txt")]),
+        ("SDL3", "Zlib", [Path("/usr/share/licenses/sdl3/LICENSE")]),
+    ],
+}
 
 
 def text_of(path: Path) -> str:
@@ -54,7 +66,7 @@ def text_of(path: Path) -> str:
     except UnicodeDecodeError:
         text = data.decode("cp1252")
     text = text.replace("\r\n", "\n")
-    if path.suffix in (".c", ".h", ".hpp"):
+    if path.suffix in (".c", ".cpp", ".h", ".hpp"):
         comment = re.match(r"\s*(/\*.*?\*/|(?://[^\n]*\n|\s*\n)+)", text, re.S)
         if not comment or "opyright" not in comment[1] or not re.search("permission|redistribut", comment[1], re.I):
             sys.exit(f"collect_licenses: no licence in the first comment of {path}")
@@ -63,14 +75,15 @@ def text_of(path: Path) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3 or sys.argv[2] not in SYSTEMS:
         print(__doc__, file=sys.stderr)
         return 2
     output = Path(sys.argv[1])
+    components = COMPONENTS + SYSTEMS[sys.argv[2]]
     shutil.rmtree(output, ignore_errors=True)
     output.mkdir(parents=True)
     index = ["Licences of the software in this build", ""]
-    for name, licence, files in sorted(COMPONENTS, key=lambda item: item[0].lower()):
+    for name, licence, files in sorted(components, key=lambda item: item[0].lower()):
         if not files:
             sys.exit(f"collect_licenses: no licence text for {name}")
         file = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") + ".txt"
@@ -78,10 +91,12 @@ def main() -> int:
         index += [f"{name}: {licence}", f"    {file}"]
     index += ["", "This software is based in part on the work of the Independent JPEG Group.",
               "OPCODE - Optimized Collision Detection, Copyright (C) 2001 Pierre Terdiman.",
+              "PPMd, distributed to the public domain by Dmitry Shkarin.",
+              "FastDelegate by Don Clugston.",
               "The complete source code, also of the LGPL and GPL parts, is at",
               "https://github.com/Smertos/xray-monolith", ""]
     (output / "INDEX.txt").write_text("\n".join(index), encoding="utf-8")
-    print(f"{output}: licences of {len(COMPONENTS)} components")
+    print(f"{output}: licences of {len(components)} components")
     return 0
 
 
