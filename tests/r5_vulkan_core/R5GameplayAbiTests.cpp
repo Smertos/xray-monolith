@@ -951,7 +951,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
            expect(skinned_vertex && skinned_vertex->descriptors.size() == 5U,
                   "skinned pulling must add only the palette table") &&
-           expect(rigid_fragment && rigid_fragment->descriptors.size() == 3U &&
+           expect(rigid_fragment && rigid_fragment->descriptors.size() == 4U &&
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&

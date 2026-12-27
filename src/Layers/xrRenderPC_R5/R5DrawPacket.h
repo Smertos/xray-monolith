@@ -678,6 +678,8 @@ struct R4MaterialTextures
 {
     std::array<TextureHandle, R4MaterialTextureCount> handles = {};
     float detail_scale = 1.0f;
+    // The alpha of BumpError holds the height of the surface.
+    bool steep_parallax = false;
 };
 
 struct WorldPipelineHandle
