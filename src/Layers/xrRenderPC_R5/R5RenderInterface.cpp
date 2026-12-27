@@ -345,6 +345,8 @@ struct R4MaterialRecipeData
     std::array<std::string, 4> terrain_layers;
     // IBlender priority; 2 and 3 select the R4 forward pass.
     std::int32_t priority = 1;
+    // The shader can use steep parallax, IBlender::canUseSteepParallax.
+    bool steep_parallax = false;
 };
 
 bool read_r4_property(IReader& reader, u32 expected_type, void* data = nullptr,
@@ -467,6 +469,9 @@ bool load_r4_material_recipes(
                 recipe.priority = priority.value;
             }
             record->seek(sizeof(description));
+            recipe.steep_parallax = description.class_id == B_DEFAULT ||
+                description.class_id == B_DEFAULT_AREF || description.class_id == B_VERT ||
+                description.class_id == B_VERT_AREF;
             if (description.class_id == B_DEFAULT_AREF ||
                 description.class_id == B_VERT_AREF ||
                 description.class_id == B_DETAIL)
@@ -1598,6 +1603,7 @@ struct R4TextureDescription
     std::string detail;
     float detail_scale = 0.f;
     bool detail_bump = false;
+    bool steep_parallax = false;
 };
 
 R4TextureDescription read_r4_texture_description(const std::string& canonical_name) noexcept
@@ -1656,6 +1662,7 @@ R4TextureDescription read_r4_texture_description(const std::string& canonical_na
                     name.clear();
                     reader->r_stringZ(name);
                     result.bump = name.c_str();
+                    result.steep_parallax = mode == STextureParams::tbmUseParallax;
                 }
             }
         }
@@ -4838,6 +4845,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         name(R4SurfaceTexture::Bump) = description.bump;
         if (!description.bump.empty())
             name(R4SurfaceTexture::BumpError) = description.bump + "#";
+        surface_textures.steep_parallax = description.steep_parallax && recipe_data &&
+            recipe_data->steep_parallax && ps_r2_ls_flags.test(R2FLAG_STEEP_PARALLAX);
         name(R4SurfaceTexture::Detail) = description.detail;
         // Without a bump map R4 uses only the color of the detail texture.
         if (!description.bump.empty() && !description.detail.empty() && description.detail_bump &&

@@ -8880,6 +8880,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             // R4 lod.ps clips at 96/255, and everything else at def_aref.
             material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? 200.f / 255.f : 0.f;
             material.detail_scale = source.surface_textures.detail_scale;
+            // R4 sload.h.
+            material.parallax_height =
+                source.surface_textures.steep_parallax ? .013f * 1.2f : 0.f;
             // def_gloss of R4. Terrain and bump maps replace it with their own.
             material.gloss_factor = 2.f / 255.f;
             // R4 lod.ps leaves the material at coordinate 0.
