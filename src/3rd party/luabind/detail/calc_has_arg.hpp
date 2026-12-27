@@ -4,41 +4,19 @@
 
 namespace luabind { namespace detail {
 
-namespace private_detail {
-
-constexpr int toInt(const bool a) noexcept
+// First plus the number of parameters from Offset to Offset + Count - 1 that
+// take an argument on the Lua stack.
+template <int First, int Offset, int Count, typename... Policies>
+struct calc_has_arg : calc_has_arg<First + (find_conversion_policy<Offset, Policies...>::type::has_arg ? 1 : 0), Offset + 1, Count - 1, Policies...>
 {
-    return a ? 1 : 0;
-}
-
-template <int ResInit, int Offset, int Until, int Index = 0, int Result = ResInit>
-struct calc_has_args
-{
-    template <typename... Policies>
-    static constexpr int value() noexcept
-    {
-		typename find_conversion_policy<Index + Offset, Policies... >::type FindConversionsPolicyHack;
-		using converter_policy = decltype(FindConversionsPolicyHack);
-        return calc_has_args<ResInit, Offset, Until, Index + 1, Result + toInt(converter_policy::has_arg)>::template value<Policies...>();
-    }
 };
 
-template <int ResInit, int Offset, int Index, int Result>
-struct calc_has_args<ResInit, Offset, Index, Index, Result>
+template <int First, int Offset, typename... Policies>
+struct calc_has_arg<First, Offset, 0, Policies...> : std::integral_constant<int, First>
 {
-    template <typename...>
-    static constexpr int value() noexcept
-    {
-        return Result;
-    }
 };
 
-} // private_detail namespace
-
-template <int ResInit, int Offset, int Until, typename... Policies>
-constexpr int calcHasArg() noexcept
-{
-    return private_detail::calc_has_args<ResInit, Offset, Until>::template value<Policies...>();
-}
+template <int First, int Offset, int Count, typename... Policies>
+inline constexpr int calc_has_arg_v = calc_has_arg<First, Offset, Count, Policies...>::value;
 
 }}

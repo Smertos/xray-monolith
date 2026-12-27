@@ -32,6 +32,29 @@
 
 namespace luabind { namespace detail
 {
+    // Creates an object, or an object of its wrapper class W, from arguments
+    // without policies.
+    template<typename T, typename W, typename Indices, typename... Args>
+    struct direct_construct;
+
+    template<typename T, typename W, size_t... Indices, typename... Args>
+    struct direct_construct<T, W, std::index_sequence<Indices...>, Args...>
+    {
+        static void* apply(lua_State* L, weak_ref const& ref)
+        {
+            if constexpr (std::is_same_v<W, std::in_place_t>)
+            {
+                return luabind_new<T>(argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 2)...);
+            }
+            else
+            {
+                W* result = luabind_new<W>(argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 2)...);
+                static_cast<weak_ref&>(wrap_access::ref(*result)) = ref;
+                return static_cast<T*>(result);
+            }
+        }
+    };
+
     template<typename T, typename... Policies>
     struct construct_class
     {

@@ -147,7 +147,7 @@ namespace luabind { namespace detail { namespace free_functions {
         try
         {
 #endif
-            return ov_rep.call(L, ov_rep.fun);
+            return ov_rep.call(L);
 #ifndef LUABIND_NO_EXCEPTIONS
         }
         catch(const luabind::error&)
@@ -175,3 +175,72 @@ namespace luabind { namespace detail { namespace free_functions {
 
     
 }}} // namespace luabind::detail::free_functions
+
+namespace luabind { namespace detail {
+
+    void function_registration::register_(lua_State* L) const
+    {
+        lua_pushstring(L, m_name);
+        lua_gettable(L, -2);
+
+        free_functions::function_rep* rep = nullptr;
+        if (lua_iscfunction(L, -1))
+        {
+            if (lua_getupvalue(L, -1, 2) != nullptr)
+            {
+                // check the magic number that identifies luabind's functions
+                if (lua_touserdata(L, -1) == (void*)0x1337)
+                {
+                    if (lua_getupvalue(L, -2, 1) != 0)
+                    {
+                        rep = static_cast<free_functions::function_rep*>(lua_touserdata(L, -1));
+                        lua_pop(L, 1);
+                    }
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+
+        if (rep == nullptr)
+        {
+            lua_pushstring(L, m_name);
+            // create a new function_rep
+            rep = static_cast<free_functions::function_rep*>(lua_newuserdata(L, sizeof(free_functions::function_rep)));
+            new(rep) free_functions::function_rep(m_name);
+
+            // STORE IN REGISTRY
+            lua_pushvalue(L, -1);
+            ref(L);
+
+            class_registry* r = class_registry::get_registry(L);
+            assert(r && "you must call luabind::open() prior to any function registrations");
+            getref(L, r->lua_function());
+            const int ret = lua_setmetatable(L, -2);
+            (void)ret;
+            assert(ret != 0);
+
+            // this is just a magic number to identify functions that luabind created
+            lua_pushlightuserdata(L, (void*)0x1337);
+
+            lua_pushcclosure(L, &free_functions::function_dispatcher, 2);
+            lua_settable(L, -3);
+        }
+
+        rep->add_overload(m_overload);
+    }
+
+    scope make_function(
+        const char* name
+        , LUABIND_TYPE_INFO const* params
+        , int param_count
+        , overload_rep_base::match_fun_t match
+        , lua_callback::invoke_t invoke
+        , const void* fn
+        , std::size_t fn_size)
+    {
+        return scope(luabind_new<function_registration>(name,
+            free_functions::overload_rep(params, param_count, param_count, match, lua_callback(invoke, fn, fn_size))));
+    }
+
+}} // namespace luabind::detail

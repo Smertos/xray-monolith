@@ -249,7 +249,7 @@ namespace luabind { namespace detail
                 return *this;
             }
 
-            std::function<int(lua_State*, ptrdiff_t)> func;
+            property_callback func;
 
 #ifndef LUABIND_NO_ERROR_CHECKING
 			int (*match)(lua_State*, int);
