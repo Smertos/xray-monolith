@@ -1,6 +1,7 @@
 add_executable(xray_file_locator_thread_tests FileLocatorThreadTests.cpp)
 
 xray_apply_target_defaults(xray_file_locator_thread_tests)
+xray_target_core_pch(xray_file_locator_thread_tests)
 target_link_libraries(xray_file_locator_thread_tests PRIVATE xrCore)
 
 set_target_properties(xray_file_locator_thread_tests PROPERTIES

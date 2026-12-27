@@ -116,7 +116,7 @@ target_include_directories(xrCore
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
-xray_target_unity(xrCore 24 SKIP
+xray_target_unity(xrCore 0 SKIP
     LzHuf.cpp
     Model.cpp
     rt_compressor.cpp
@@ -126,3 +126,6 @@ xray_target_unity(xrCore 24 SKIP
     xrMemory_pso_Copy.cpp
     xrMemory_pso_Fill32.cpp
 )
+# CMake finds no precompiled header for the C source in xrCorePch.
+set_source_files_properties(third_party/minilzo/minilzo.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+xray_target_core_pch(xrCore)

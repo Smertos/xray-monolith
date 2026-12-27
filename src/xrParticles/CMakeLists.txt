@@ -23,3 +23,4 @@ target_link_libraries(xrParticles
 )
 
 xray_target_unity(xrParticles 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
+xray_target_core_pch(xrParticles)
