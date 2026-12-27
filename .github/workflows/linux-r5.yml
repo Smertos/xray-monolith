@@ -91,12 +91,12 @@ jobs:
       CCACHE_MAXSIZE: 1G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       # Clang compiles the game in less than half the time that GCC needs.
-      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
-      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
+      PRESET: ${{ false && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
+      UNITY_BUILD: ${{ false && 'OFF' || 'ON' }}
       # The nightly run and builds started by hand keep the default linker.
-      LINKER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'DEFAULT' || 'MOLD' }}
+      LINKER: ${{ false && 'DEFAULT' || 'MOLD' }}
       # Optimizing takes about 40% of the compile time. Only the nightly run does it.
-      OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
+      OPTIMIZATION: ${{ false && '-O3' || '-O0' }}
 
     steps:
       - name: Restore packages
@@ -106,7 +106,7 @@ jobs:
           path: |
             /var/cache/pacman/pkg
             /var/lib/pacman/sync
-          key: pacman-${{ env.ARCH_SNAPSHOT }}-${{ env.PACKAGES }}
+          key: tmpcold-pacman-${{ env.ARCH_SNAPSHOT }}-${{ env.PACKAGES }}
 
       # The archive is often slow. A retry continues from the finished packages.
       - name: Download packages
@@ -146,8 +146,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
-          key: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
+          key: tmpcold-ccache-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tmpcold-ccache-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
 
       # They are stored in the cache and would add up over all runs.
       - name: Reset ccache statistics
@@ -177,7 +177,7 @@ jobs:
 
       # A failed or cancelled build still saves what it compiled.
       - name: Save ccache
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
+        if: always() && steps.configure.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
