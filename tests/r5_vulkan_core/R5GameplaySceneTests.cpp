@@ -404,6 +404,26 @@ bool canonicalizes_r4_static_vertices()
             "the pulled gameplay vertex must retain the LOD blend payload");
 }
 
+bool finds_the_lightmap_in_r4_texture_lists()
+{
+    constexpr std::string_view level = "brick\\brick_kirpich,lmap#1_1,lmap#1_2";
+    constexpr std::string_view terrain = "terrain\\terrain_escape,terrain\\terrain_escape_lm";
+    return expect(r4_listed_texture(level, 0) == "brick\\brick_kirpich" &&
+                   r4_listed_texture(level, 1) == "lmap#1_1" &&
+                   r4_listed_texture(level, 2) == "lmap#1_2" &&
+                   r4_listed_texture(level, 3).empty(),
+               "a texture list must separate all of its names") &&
+        expect(r4_hemisphere_lightmap(level) == "lmap#1_2",
+            "the third name of a level list holds the baked hemisphere") &&
+        expect(r4_listed_texture(terrain, 0) == "terrain\\terrain_escape" &&
+                r4_hemisphere_lightmap(terrain).empty(),
+            "the sun shadow of terrain is not a hemisphere") &&
+        expect(r4_listed_texture("wood\\wood_a", 0) == "wood\\wood_a" &&
+                r4_hemisphere_lightmap("wood\\wood_a").empty() &&
+                r4_hemisphere_lightmap("a,b,c").empty() && r4_listed_texture("", 0).empty(),
+            "only a third texture named lmap is a hemisphere");
+}
+
 bool preserves_r4_tree_vertex_and_instance_semantics()
 {
     VertexTree source;
@@ -761,6 +781,7 @@ int main()
             reconstructs_far_plane_directions() &&
             rejects_singular_view_projections() &&
             canonicalizes_r4_static_vertices() &&
+            finds_the_lightmap_in_r4_texture_lists() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
