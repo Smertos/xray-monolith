@@ -147,7 +147,10 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         float3 radialNormal = worldPosition - float3(instance.worldRow0.w,
             instance.worldRow1.w, instance.worldRow2.w);
         radialNormal.y += 0.75;
-        output.worldNormal = normalize(radialNormal);
+        // R4 deffer_detail_*_flat.vs leans the normal toward the model-space
+        // vertex, without the rotation of the instance.
+        output.worldNormal =
+            lerp(normalize(radialNormal), localPosition, 0.25);
     }
     else
         output.worldNormal = r5_transform_direction(instance, localNormal);
@@ -354,13 +357,16 @@ float3 r5_terrain_world_normal(float3 geometricNormal, float3 worldPosition,
     float2 duvdx = ddx(detailUv);
     float2 duvdy = ddy(detailUv);
     float determinant = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
-    if (abs(determinant) < 0.000001 || dot(detailNormal, detailNormal) < 0.000001)
+    // The determinant is the area of a pixel in detail tiles. It is tiny close
+    // to the camera, so only a true zero means that there is no UV mapping.
+    if (determinant == 0.0 || dot(detailNormal, detailNormal) < 0.000001)
         return geometricNormal;
-    float inverseDeterminant = rcp(determinant);
+    // Both axes are normalized, so only the sign of the inverse matters.
+    float orientation = determinant < 0.0 ? -1.0 : 1.0;
     float3 tangent = normalize(
-        (dpdx * duvdy.y - dpdy * duvdx.y) * inverseDeterminant);
+        (dpdx * duvdy.y - dpdy * duvdx.y) * orientation);
     float3 bitangent = normalize(
-        (dpdy * duvdx.x - dpdx * duvdy.x) * inverseDeterminant);
+        (dpdy * duvdx.x - dpdx * duvdy.x) * orientation);
     return normalize(tangent * detailNormal.x +
         bitangent * detailNormal.y + geometricNormal * detailNormal.z);
 }
@@ -402,6 +408,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     }
     clip(base.a - material.alphaReference);
 
+    float3 receiverNormal = worldNormal;
     float gloss = material.glossFactor;
     if ((material.flags & 0xffu) == 2u)
     {
@@ -420,6 +427,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     R5SurfaceData surface;
     surface.albedo = base.rgb;
     surface.worldNormal = worldNormal;
+    surface.receiverNormal = receiverNormal;
     surface.gloss = gloss;
     surface.hemi = hemi;
     surface.materialCoordinate = material.materialCoordinate;
@@ -431,7 +439,8 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
         surface.gloss, surface.hemi);
     output.material = float4(
-        surface.materialCoordinate, surface.emissiveLight, 0.0, 0.0);
+        surface.materialCoordinate, surface.emissiveLight,
+        r5_encode_normal_octahedron(surface.receiverNormal));
     return output;
 }
 #endif

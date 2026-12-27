@@ -61,6 +61,7 @@ Fvector4 ps_ssfx_wind_trees = { 11.0f, 0.15f, 0.5f, 0.15f };
 Fvector4 ps_ssfx_grass_interactive = { 0.0f, 0.0f, 2000.0f, 1.0f };
 Fvector4 ps_ssfx_int_grass_params_1 = { 1.0f, 1.0f, 1.0f, 25.0f };
 Fvector4 ps_ssfx_int_grass_params_2 = { 1.0f, 5.0f, 1.0f, 1.0f };
+Fvector4 ps_ssfx_grass_shadows = { 0.0f, 0.35f, 30.0f, 0.0f };
 int ps_ssfx_terrain_grass_align = 0;
 float ps_ssfx_terrain_grass_slope = 1.0f;
 
@@ -129,6 +130,9 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r__detail_height", &ps_current_detail_height, 0.5f, 2.f);
     CMD4(CCC_Integer, "ssfx_terrain_grass_align", &ps_ssfx_terrain_grass_align, 0, 1);
     CMD4(CCC_Float, "ssfx_terrain_grass_slope", &ps_ssfx_terrain_grass_slope, 0.f, 1.f);
+    CMD3(CCC_Mask, "r__enable_grass_shadow", &psDeviceFlags2, rsGrassShadow);
+    CMD4(CCC_Vector4, "ssfx_grass_shadows", &ps_ssfx_grass_shadows,
+        Fvector4().set(0.f, 0.f, 0.f, 0.f), Fvector4().set(3.f, 1.f, 100.f, 100.f));
 
     CMD4(CCC_Vector3, "r2_dof", &ps_r2_dof, minimum, maximum);
     CMD4(CCC_Float, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);

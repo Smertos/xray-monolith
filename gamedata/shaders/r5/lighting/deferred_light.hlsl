@@ -185,7 +185,8 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     // R4's accumulator: rgb light and a specular strength.
     float4 light = frame.sunColor * r5_direct_light(normal,
         -normalize(frame.sunDirection.xyz), toViewer, materialCoordinate) *
-        r5_sun_shadow(worldPosition, normal);
+        r5_sun_shadow(worldPosition,
+            r5_decode_normal_octahedron(material.zw));
     // R4 draws selflight models over the accumulator after the sun and before
     // the local lights. Only accum_emissive.ps (16) fills the specular channel.
     if (material.y > 0.0)
