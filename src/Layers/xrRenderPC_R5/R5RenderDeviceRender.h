@@ -14,7 +14,7 @@ namespace render::r5
 {
 enum class R4MaterialRecipe : std::uint8_t;
 struct R4SurfaceLighting;
-struct R4TerrainMaterialTextures;
+struct R4MaterialTextures;
 struct DynamicIndexedDraw;
 struct FrameStatisticsSnapshot;
 struct DeferredStaticLmhDraw;
@@ -112,7 +112,7 @@ public:
         xray::render::r5::TextureHandle texture,
         xray::render::r5::TextureHandle lightmap,
         xray::render::r5::R4MaterialRecipe recipe,
-        const xray::render::r5::R4TerrainMaterialTextures& terrain_textures,
+        const xray::render::r5::R4MaterialTextures& surface_textures,
         const xray::render::r5::R4SurfaceLighting& lighting) noexcept;
     bool destroy_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle material) noexcept;

@@ -43,7 +43,9 @@ struct R5RigidVertexOutput
     float2 lodUv1 : TEXCOORD5;
     float3 lodParameters : TEXCOORD6;
     nointerpolation uint familyIndex : TEXCOORD7;
-    nointerpolation uint drawDomain : TEXCOORD8;
+    nointerpolation uint drawFlags : TEXCOORD8;
+    float3 worldTangent : TEXCOORD9;
+    float3 worldBinormal : TEXCOORD10;
 };
 
 float r5_tree_cyclic(float phase)
@@ -67,6 +69,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     uint vertexIndex;
     float3 localPosition;
     float3 localNormal;
+    uint2 localTangents;
     float2 uv0;
     float hemi;
     float rigidity = 0.0;
@@ -84,6 +87,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         localPosition = r5_pull_position(
             dynamicVertexData, geometry, vertexIndex);
         localNormal = r5_pull_normal(
+            dynamicVertexData, geometry, vertexIndex);
+        localTangents = r5_pull_tangents(
             dynamicVertexData, geometry, vertexIndex);
         uv0 = r5_pull_uv0(dynamicVertexData, geometry, vertexIndex);
         hemi = r5_pull_hemi(dynamicVertexData, geometry, vertexIndex);
@@ -104,6 +109,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
         localPosition = r5_pull_physical_position(geometry, vertexIndex);
         localNormal = r5_pull_physical_normal(geometry, vertexIndex);
+        localTangents = r5_pull_physical_tangents(geometry, vertexIndex);
         uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
         hemi = r5_pull_physical_hemi(geometry, vertexIndex);
         if (vegetation || detail)
@@ -116,6 +122,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
                 geometry, vertexIndex);
         }
     }
+    float3 localTangent = r5_unpack_direction(localTangents.x);
+    float3 localBinormal = r5_unpack_direction(localTangents.y);
     R5InstanceRecord instance = instances[draw.instanceIndex];
     float3 worldPosition = r5_transform_position(instance, localPosition);
     if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
@@ -126,7 +134,12 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         float2 displacement = frameData[0].windDirectionAndStrength.xz *
             (height * cyclic * rigidity);
         worldPosition.xz += displacement;
+        // R4 deffer_tree_bump.vs. Static trees keep the axes of the vertex.
         localNormal = normalize(localPosition);
+        localBinormal = abs(localNormal.z) > 0.99 ?
+            float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+        localTangent = normalize(cross(localNormal, localBinormal));
+        localBinormal = normalize(cross(localNormal, localTangent));
     }
     if (detail)
     {
@@ -151,6 +164,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     }
     else
         output.worldNormal = r5_transform_direction(instance, localNormal);
+    output.worldTangent = r5_transform_direction(instance, localTangent);
+    output.worldBinormal = r5_transform_direction(instance, localBinormal);
     output.uv0 = uv0;
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
@@ -158,7 +173,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.lodUv1 = lodUv1;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;
-    output.drawDomain = draw.flags & XRAY_R5_DRAW_DOMAIN_MASK;
+    output.drawFlags = draw.flags;
     if (lod)
     {
         output.lodParameters = lodParameters;
@@ -184,18 +199,25 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     uint vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
     float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
     float3 localNormal = r5_pull_physical_normal(geometry, vertexIndex);
+    uint2 localTangents = r5_pull_physical_tangents(geometry, vertexIndex);
     uint4 boneIndices = r5_pull_physical_bone_indices(geometry, vertexIndex);
     float4 boneWeights = r5_pull_physical_bone_weights(geometry, vertexIndex);
     boneWeights /= max(dot(boneWeights, 1.0), 0.0001);
 
     float3 skinnedPosition = 0.0;
     float3 skinnedNormal = 0.0;
+    float3 skinnedTangent = 0.0;
+    float3 skinnedBinormal = 0.0;
     [unroll]
     for (uint influence = 0u; influence != 4u; ++influence)
     {
         R5SkinMatrix skin = skins[instance.skinPaletteOffset + boneIndices[influence]];
         skinnedPosition += r5_skin_position(skin, localPosition) * boneWeights[influence];
         skinnedNormal += r5_skin_direction(skin, localNormal) * boneWeights[influence];
+        skinnedTangent += r5_skin_direction(skin,
+            r5_unpack_direction(localTangents.x)) * boneWeights[influence];
+        skinnedBinormal += r5_skin_direction(skin,
+            r5_unpack_direction(localTangents.y)) * boneWeights[influence];
     }
     float3 worldPosition = r5_transform_position(instance, skinnedPosition);
 
@@ -205,6 +227,8 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
             float4(worldPosition, 1.0)), draw.flags);
     output.worldPosition = worldPosition;
     output.worldNormal = r5_transform_direction(instance, normalize(skinnedNormal));
+    output.worldTangent = r5_transform_direction(instance, skinnedTangent);
+    output.worldBinormal = r5_transform_direction(instance, skinnedBinormal);
     output.uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
@@ -212,7 +236,7 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     output.lodUv1 = output.uv0;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;
-    output.drawDomain = draw.flags & XRAY_R5_DRAW_DOMAIN_MASK;
+    output.drawFlags = draw.flags;
     return output;
 }
 #endif
@@ -346,23 +370,18 @@ void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
     detailNormal.z *= 0.5;
 }
 
-float3 r5_terrain_world_normal(float3 geometricNormal, float3 worldPosition,
-    float2 detailUv, float3 detailNormal)
+// R4 sload.h: a bump map, its compression error, and optional details.
+float3 r5_bump_normal(uint normalTexture, uint errorTexture,
+    uint samplerIndex, float2 uv, out float packedGloss)
 {
-    float3 dpdx = ddx(worldPosition);
-    float3 dpdy = ddy(worldPosition);
-    float2 duvdx = ddx(detailUv);
-    float2 duvdy = ddy(detailUv);
-    float determinant = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
-    if (abs(determinant) < 0.000001 || dot(detailNormal, detailNormal) < 0.000001)
-        return geometricNormal;
-    float inverseDeterminant = rcp(determinant);
-    float3 tangent = normalize(
-        (dpdx * duvdy.y - dpdy * duvdx.y) * inverseDeterminant);
-    float3 bitangent = normalize(
-        (dpdy * duvdx.x - dpdx * duvdy.x) * inverseDeterminant);
-    return normalize(tangent * detailNormal.x +
-        bitangent * detailNormal.y + geometricNormal * detailNormal.z);
+    float4 bump = materialTextures[NonUniformResourceIndex(normalTexture)].Sample(
+        materialSamplers[samplerIndex], uv);
+    float3 error = 0.5;
+    if (errorTexture != XRAY_R5_INVALID_INDEX)
+        error = materialTextures[NonUniformResourceIndex(errorTexture)].Sample(
+            materialSamplers[samplerIndex], uv).xyz;
+    packedGloss = bump.x;
+    return bump.wzy + error - 1.0;
 }
 
 R5GBufferOutput ps_surface(R5RigidVertexOutput input)
@@ -403,31 +422,71 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     clip(base.a - material.alphaReference);
 
     float gloss = material.glossFactor;
+    float2 detailUv = input.uv0 * material.detailScale;
+    bool near = (input.drawFlags & XRAY_R5_DRAW_NEAR) != 0u;
+    // x, y, z along the tangent, the binormal and the normal.
+    float3 bump = float3(0.0, 0.0, 1.0);
+    bool bumped = false;
     if ((material.flags & 0xffu) == 2u)
     {
-        float3 detailColor;
-        float3 detailNormal;
-        r5_sample_terrain(material, input.uv0, samplerIndex,
-            detailColor, detailNormal, gloss);
-        base.rgb *= 2.0 * detailColor;
-        worldNormal = r5_terrain_world_normal(worldNormal,
-            input.worldPosition, input.uv0 * material.detailScale,
-            detailNormal);
         // R4 deffer_impl_flat keeps the terrain hemisphere in the base alpha.
         hemi = base.a;
+        gloss = 0.001;
+        if (near)
+        {
+            float3 detailColor;
+            r5_sample_terrain(material, input.uv0, samplerIndex,
+                detailColor, bump, gloss);
+            base.rgb *= 2.0 * detailColor;
+            bumped = true;
+        }
     }
+    else if (input.familyIndex != XRAY_R5_FAMILY_LOD &&
+        input.familyIndex != XRAY_R5_FAMILY_DETAIL)
+    {
+        // R4 uber_deffer picks one shader for each of these combinations.
+        bool detailed = near && material.detailTexture != XRAY_R5_INVALID_INDEX;
+        float4 detail = 0.5;
+        if (detailed)
+        {
+            detail = materialTextures[NonUniformResourceIndex(material.detailTexture)]
+                .Sample(materialSamplers[samplerIndex], detailUv);
+            base.rgb *= 2.0 * detail.rgb;
+        }
+        bumped = material.normalTexture != XRAY_R5_INVALID_INDEX;
+        if (bumped)
+        {
+            float packedGloss;
+            bump = r5_bump_normal(material.normalTexture,
+                material.normalErrorTexture, samplerIndex, input.uv0, packedGloss);
+            gloss = packedGloss * packedGloss;
+            if (detailed && material.detailNormalTexture != XRAY_R5_INVALID_INDEX)
+            {
+                bump += r5_bump_normal(material.detailNormalTexture,
+                    material.detailNormalErrorTexture, samplerIndex, detailUv,
+                    packedGloss);
+                gloss *= 2.0 * packedGloss;
+            }
+            else
+                gloss *= 2.0 * detail.a;
+        }
+    }
+    if (bumped)
+        worldNormal = normalize(input.worldTangent * bump.x +
+            input.worldBinormal * bump.y + input.worldNormal * bump.z);
 
     R5SurfaceData surface;
     surface.albedo = base.rgb;
     surface.worldNormal = worldNormal;
-    surface.gloss = gloss;
+    // R4 keeps the gloss in 8 bits. Details can double it.
+    surface.gloss = saturate(gloss);
     surface.hemi = hemi;
     surface.materialCoordinate = material.materialCoordinate;
     surface.emissiveLight = material.emissiveLight;
 
     R5GBufferOutput output;
     output.albedo = float4(surface.albedo,
-        r5_encode_draw_domain(input.drawDomain));
+        r5_encode_draw_domain(input.drawFlags & XRAY_R5_DRAW_DOMAIN_MASK));
     output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
         surface.gloss, surface.hemi);
     output.material = float4(

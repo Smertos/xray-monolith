@@ -136,6 +136,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
     CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
+    CMD3(CCC_Mask, "r2_detail_bump", &ps_r2_ls_flags, R2FLAG_DETAIL_BUMP);
     CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
     CMD4(CCC_Float, "r2_gi_clip", &ps_r2_GI_clip, EPS, 0.1f);
     CMD4(CCC_Integer, "r2_gi_depth", &ps_r2_GI_depth, 1, 5);

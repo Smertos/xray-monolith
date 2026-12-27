@@ -375,8 +375,8 @@ bool canonicalizes_r4_static_vertices()
     source.position[1] = 4.f;
     source.position[2] = 5.f;
     source.normal = 0xff80ff80u;
-    source.tangent = 0x80000000u;
-    source.binormal = 0x40000000u;
+    source.tangent = 0x80ff2010u;
+    source.binormal = 0x403040ffu;
     source.texcoord[0] = 1024;
     source.texcoord[1] = -2048;
     source.lightmap_hemi[0] = 8192;
@@ -398,10 +398,28 @@ bool canonicalizes_r4_static_vertices()
         expect(std::abs(vertex.uv0[0] - expected_u) < .00001f &&
                 std::abs(vertex.uv0[1] - expected_v) < .00001f,
             "packed base UVs must retain tangent/binormal fractional offsets") &&
+        expect(vertex.tangent_lod_factor == 0x001020ffu &&
+                vertex.binormal_lod_opacity == 0xffff4030u,
+            "tangents must keep their bytes in x, y, z order, and the LOD defaults") &&
         expect(vertex.lod_uv1 == std::array<float, 2>{.25f, .5f},
             "packed lightmap UVs must retain R4's 1/32768 quantization") &&
         expect(sizeof(R5CanonicalVertex) == 48,
             "the pulled gameplay vertex must retain the LOD blend payload");
+}
+
+bool canonicalizes_r4_model_tangents()
+{
+    VertexDeferredModel source = {};
+    source.normal[1] = 1.f;
+    source.tangent[2] = 1.f;
+    source.binormal[0] = -1.f;
+    R5CanonicalVertex vertex;
+    return expect(canonicalize_r5_gameplay_vertex(vertex_deferred_model_layout(),
+                      reinterpret_cast<const std::byte*>(&source), vertex),
+               "model vertices must be canonicalizable") &&
+        expect(vertex.tangent_lod_factor == 0x00ff8080u &&
+                vertex.binormal_lod_opacity == 0xff808000u,
+            "model tangents must be packed like normals");
 }
 
 bool preserves_r4_tree_vertex_and_instance_semantics()
@@ -589,8 +607,8 @@ bool preserves_canonical_lod_geometry_transactionally()
             static_cast<float>(index), 2.f, 3.f};
         vertices[index].uv0 = {.1f, .2f};
         vertices[index].lod_uv1 = {.7f, .8f};
-        vertices[index].lod_factor = .25f;
-        vertices[index].lod_opacity = .75f;
+        vertices[index].tangent_lod_factor = 0x40000000U;
+        vertices[index].binormal_lod_opacity = 0xc0000000U;
         vertices[index].lod_hemi = 1.5f;
     }
     const std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
@@ -802,6 +820,7 @@ int main()
             reconstructs_far_plane_directions() &&
             rejects_singular_view_projections() &&
             canonicalizes_r4_static_vertices() &&
+            canonicalizes_r4_model_tangents() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&

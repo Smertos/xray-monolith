@@ -1386,6 +1386,52 @@ std::array<float, 2> material_sample(float cosine, float half_cosine, float mate
     return result;
 }
 
+float dot(const Color& left, const Color& right)
+{
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+Color normalize(const Color& vector)
+{
+    const float length = std::sqrt(dot(vector, vector));
+    return {vector[0] / length, vector[1] / length, vector[2] / length};
+}
+
+// The normal of the test surfaces: up, as closely as 8 bits store it.
+const Color Up = normalize({1.f / 255.f, 1.f, 1.f / 255.f});
+
+// The normal of a bump map in the axes of a surface.
+Color bumped(const std::array<Color, 3>& axes, const Color& bump)
+{
+    Color normal = {};
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            normal[channel] += axes[axis][channel] * bump[axis];
+    }
+    return normalize(normal);
+}
+
+// The tangent, binormal and normal that vertices have by default.
+const std::array<Color, 3> Axes = {normalize({1.f, 1.f / 255.f, 1.f / 255.f}),
+    normalize({1.f / 255.f, 1.f / 255.f, 1.f}), Up};
+
+float unorm(float value)
+{
+    return std::round(value * 255.f) / 255.f;
+}
+
+// sload.h: the normal of a bump map and its error, in the axes of the surface.
+// Without an error texture nothing was lost, which is exactly one half.
+Color bump_normal(const std::array<float, 4>& bump, const Color& error)
+{
+    return {unorm(bump[3]) + unorm(error[0]) - 1.f, unorm(bump[2]) + unorm(error[1]) - 1.f,
+        unorm(bump[1]) + unorm(error[2]) - 1.f};
+}
+Color bump_normal(const std::array<float, 4>& bump)
+{
+    return {unorm(bump[3]) - .5f, unorm(bump[2]) - .5f, unorm(bump[1]) - .5f};
+}
+
 struct Light
 {
     Color position;
@@ -1396,6 +1442,7 @@ struct Light
 struct Scene
 {
     Color albedo = {.5f, .5f, .5f};
+    Color normal = Up;
     // r4.h apply_lmaterial; negative stands for lod.ps, which writes 0.
     float thm_material = 1.f;
     float hemi = 1.f;
@@ -1423,19 +1470,6 @@ struct Scene
     // s_tonemap. It is 1 once r2_tonemap off has settled.
     float exposure = 1.f;
 };
-
-float dot(const Color& left, const Color& right)
-{
-    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
-}
-Color normalize(const Color& vector)
-{
-    const float length = std::sqrt(dot(vector, vector));
-    return {vector[0] / length, vector[1] / length, vector[2] / length};
-}
-
-// The normal of every test surface: up, as closely as 8 bits store it.
-const Color Up = normalize({1.f / 255.f, 1.f, 1.f / 255.f});
 
 // u_diffuse2s with the default r2_gloss_min 0 and r2_gloss_factor 4.
 float specular_strength(const Color& color)
@@ -1468,8 +1502,8 @@ float unpacked_material(float thm_material)
     return static_cast<float>(packed & 31u) / 31.f * 1.333333333f;
 }
 
-// The accumulator passes, hmodel.h, and the light of combine_1.ps, for a surface
-// facing up and the camera at 0.
+// The accumulator passes, hmodel.h, and the light of combine_1.ps, for the camera
+// at 0.
 Color radiance(const Scene& scene, const Color& position)
 {
     const float material = unpacked_material(scene.thm_material);
@@ -1481,7 +1515,7 @@ Color radiance(const Scene& scene, const Color& position)
         const Color half = normalize({light[0] + to_viewer[0], light[1] + to_viewer[1],
             light[2] + to_viewer[2]});
         const auto [diffuse, specular] =
-            material_sample(dot(light, Up), dot(half, Up), material);
+            material_sample(dot(light, scene.normal), dot(half, scene.normal), material);
         for (std::size_t channel = 0; channel != 3; ++channel)
             accumulator[channel] += color[channel] * diffuse * attenuation;
         accumulator[3] += specular_strength(color) * specular * attenuation;
@@ -1500,7 +1534,7 @@ Color radiance(const Scene& scene, const Color& position)
     }
 
     // dot(reflect(-V, N), -V) is 1 - 2 (N.V)^2.
-    const float facing = dot(to_viewer, Up);
+    const float facing = dot(to_viewer, scene.normal);
     const auto [sky_diffuse, sky_specular] = material_sample(
         std::floor(scene.hemi * 255.9f) / 254.8f, 1.f - facing * facing, material);
     Color result;
@@ -1675,6 +1709,7 @@ struct ColorDevice : Device
         {
             vertices[corner].position = {corners[corner][0], corners[corner][1], depth};
             vertices[corner].normal_hemi = normal_hemi;
+            vertices[corner].uv0 = uv;
         }
         // Both windings, so that face culling does not matter. Ordered draws are
         // not culled and would blend twice.
@@ -1783,6 +1818,7 @@ struct ColorDevice : Device
     R5GpuFrameData frame;
     std::vector<R5GpuLightRecord> lights;
     R5GameplayEnvironmentImages images;
+    std::array<float, 2> uv = {};
     // The draws refer to these, so they must not move.
     std::list<std::array<R5CanonicalVertex, 3>> triangles;
     std::vector<R5GameplayDrawInput> draws;
@@ -1869,13 +1905,14 @@ void HighlightsMatchR4()
     Pixel pixel{160, 58};
     r4::Scene scene = DaylightScene();
     scene.sun_direction = {0.f, -.6f, -.8f};
-    // Only terrain has a gloss of its own so far.
     scene.gloss = .4f;
     scene.albedo = {.2f, .2f, .2f};
-    R4TerrainMaterialTextures textures;
+    R4MaterialTextures textures;
     textures.handles.fill(device.create_solid({1.f, 1.f, 1.f}));
     for (std::size_t layer = 5; layer != 9; ++layer)
-        textures.handles[layer] = device.create_solid({scene.gloss, .5f, .5f}, false, .5f);
+        textures.handles[layer] = device.create_solid({scene.gloss, 1.f, .5f}, false, .5f);
+    // deffer_impl_flat.ps halves the last axis.
+    scene.normal = r4::bumped(r4::Axes, {r4::unorm(.5f) - .5f, r4::unorm(.5f) - .5f, .25f});
     TextureHandle environment;
     const auto check = [&](const std::string& name) {
         device.set_environment(scene);
@@ -1888,7 +1925,8 @@ void HighlightsMatchR4()
                 device.create_solid({scene.albedo[0] / 2.f, scene.albedo[1] / 2.f,
                     scene.albedo[2] / 2.f}, false, scene.hemi), {},
                 R4MaterialRecipe::Terrain, textures, lighting),
-            scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Terrain);
+            scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque,
+            R5GameplayDrawNear);
         device.expect(name, pixel, r4::surface(scene, pixel.position(scene.depth)));
     };
     for (const float material : {0.f, 1.f, 2.f, 3.f})
@@ -1924,10 +1962,10 @@ void HighlightsMatchR4()
     // The surface looks at the middle of the +Y face, the reflection at +Z.
     scene.environment = row_at(.5f);
     const r4::Color view = pixel.position(scene.depth);
-    const float facing = r4::dot(view, r4::Up);
+    const float facing = r4::dot(view, scene.normal);
     r4::Color reflected;
     for (std::size_t axis = 0; axis != 3; ++axis)
-        reflected[axis] = view[axis] - 2.f * facing * r4::Up[axis];
+        reflected[axis] = view[axis] - 2.f * facing * scene.normal[axis];
     scene.reflection = row_at((1.f - (reflected[1] / reflected[2] * 2.f - 1.f)) / 2.f);
     environment = device.create_texture(rows, true);
     check("wet reflection");
@@ -1954,28 +1992,208 @@ void LightmapAndTerrainMatchR4()
     // deffer_impl_flat.ps: twice the base times the details, weighted by the
     // normalized mask. The base alpha holds the hemisphere.
     scene.hemi = .7f;
-    // The first channel of the detail normals, weighted by the same mask.
+    // The first channel of the detail normals, weighted by the same mask. The
+    // others hold the normal.
     scene.gloss = 0.f;
+    const std::array<r4::Color, 4> normals = {
+        {{.6f, .4f, .9f}, {.3f, .5f, 1.f}, {.5f, .7f, .8f}, {.9f, .5f, .7f}}};
+    r4::Color normal = {};
     const std::array<float, 4> gloss = {.2f, .6f, .4f, .8f};
     const std::array<r4::Color, 4> details = {
         {{.8f, .2f, .4f}, {.4f, .6f, .2f}, {.2f, .4f, .8f}, {.6f, .6f, .6f}}};
     const std::array<float, 4> mask = {.4f, .2f, .1f, .3f};
-    R4TerrainMaterialTextures textures;
+    R4MaterialTextures textures;
     textures.handles[0] = device.create_texture({{mask[0], mask[1], mask[2], mask[3]}});
     scene.albedo = {};
     for (std::size_t layer = 0; layer != details.size(); ++layer)
     {
         textures.handles[1 + layer] = device.create_solid(details[layer]);
-        textures.handles[5 + layer] = device.create_solid({gloss[layer], .5f, .5f}, false, .5f);
+        textures.handles[5 + layer] = device.create_solid(
+            {gloss[layer], normals[layer][2], normals[layer][1]}, false, normals[layer][0]);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            normal[axis] += (r4::unorm(normals[layer][axis]) - .5f) * mask[layer] *
+                (axis == 2 ? .5f : 1.f);
         scene.gloss += gloss[layer] * mask[layer];
         for (std::size_t channel = 0; channel != 3; ++channel)
             scene.albedo[channel] += 2.f * base[channel] * details[layer][channel] * mask[layer];
     }
+    scene.normal = r4::bumped(r4::Axes, normal);
+    const SampledOpaqueMaterialHandle terrain = device.core.create_sampled_opaque_material(
+        device.create_solid(base, false, scene.hemi), {}, R4MaterialRecipe::Terrain, textures);
     device.draws.clear();
-    device.add_draw(device.core.create_sampled_opaque_material(
-            device.create_solid(base, false, scene.hemi), {}, R4MaterialRecipe::Terrain, textures),
-        scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Terrain);
+    device.add_draw(terrain, scene.depth, ColorDevice::normal_hemi(1.f),
+        R5GameplayShaderFamily::Terrain, R5GameplayDrawNear);
     device.expect("terrain", pixel, r4::surface(scene, pixel.position(scene.depth)));
+
+    // Far away R4 compiles the same shader without the details.
+    scene.albedo = base;
+    scene.normal = r4::Up;
+    scene.gloss = .001f;
+    device.draws.clear();
+    device.add_draw(terrain, scene.depth, ColorDevice::normal_hemi(1.f),
+        R5GameplayShaderFamily::Terrain);
+    device.expect("far terrain", pixel, r4::surface(scene, pixel.position(scene.depth)));
+}
+
+// R4 uber_deffer picks a shader from the textures of a surface and its distance.
+// All of them read their textures in sload.h.
+void BumpAndDetailTexturesMatchR4()
+{
+    ColorDevice device;
+    const Pixel pixel{160, 58};
+    r4::Scene scene = DaylightScene();
+    // Low enough for a highlight on the tilted normals below.
+    scene.sun_direction = {.1f, -.5f, -.85f};
+    scene.sun_color = {.7f, .6f, .5f};
+    device.set_environment(scene);
+    const r4::Color base = {.3f, .25f, .2f};
+    const TextureHandle base_texture = device.create_solid(base);
+    const r4::Color position = pixel.position(scene.depth);
+
+    // Gloss, then the normal in reverse order.
+    const std::array<float, 4> bump = {.7f, .95f, .55f, .45f};
+    const r4::Color error = {.6f, .45f, .5f};
+    const std::array<float, 4> detail_bump = {.8f, .7f, .4f, .6f};
+    const r4::Color detail_error = {.45f, .8f, .55f};
+    const std::array<float, 4> detail = {.8f, .4f, .6f, .7f};
+    const auto texture = [&device](const std::array<float, 4>& color)
+    { return device.create_texture({color}); };
+
+    // Four rows, of which the scaled coordinate meets the second.
+    device.uv = {0.f, .3f};
+    R4MaterialTextures all;
+    all.detail_scale = 1.25f;
+    const auto slot = [](R4MaterialTextures& textures, R4SurfaceTexture kind) -> TextureHandle&
+    { return textures.handles[static_cast<std::size_t>(kind)]; };
+    slot(all, R4SurfaceTexture::Bump) = texture(bump);
+    slot(all, R4SurfaceTexture::BumpError) = device.create_solid(error);
+    slot(all, R4SurfaceTexture::Detail) =
+        device.create_texture({{1, 1, 1, 1}, detail, {0, 0, 0, 0}, {1, 0, 1, 0}});
+    slot(all, R4SurfaceTexture::DetailBump) = texture(detail_bump);
+    slot(all, R4SurfaceTexture::DetailBumpError) = device.create_solid(detail_error);
+
+    const auto add = [](r4::Color left, const r4::Color& right) {
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            left[axis] += right[axis];
+        return left;
+    };
+    const auto check = [&](const std::string& name, const R4MaterialTextures& textures,
+                           std::uint32_t flags = R5GameplayDrawNear) {
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                base_texture, {}, R4MaterialRecipe::Opaque, textures),
+            scene.depth, ColorDevice::normal_hemi(scene.hemi),
+            R5GameplayShaderFamily::RigidOpaque, flags);
+        device.expect(name, pixel, r4::surface(scene, position));
+    };
+    const auto without = [&](std::initializer_list<R4SurfaceTexture> kinds) {
+        R4MaterialTextures textures = all;
+        for (const R4SurfaceTexture kind : kinds)
+            slot(textures, kind) = {};
+        return textures;
+    };
+
+    // Details need a near surface.
+    scene.albedo = base;
+    scene.normal = r4::bumped(r4::Axes, r4::bump_normal(bump, error));
+    scene.gloss = bump[0] * bump[0];
+    check("far bump", all, 0);
+    check("bump without details", without({R4SurfaceTexture::Detail,
+        R4SurfaceTexture::DetailBump, R4SurfaceTexture::DetailBumpError}));
+
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        scene.albedo[channel] = base[channel] * detail[channel] * 2.f;
+    scene.gloss = bump[0] * bump[0] * detail[3] * 2.f;
+    check("bump and detail color",
+        without({R4SurfaceTexture::DetailBump, R4SurfaceTexture::DetailBumpError}));
+
+    scene.gloss = bump[0] * bump[0] * detail_bump[0] * 2.f;
+    scene.normal = r4::bumped(r4::Axes,
+        add(r4::bump_normal(bump, error), r4::bump_normal(detail_bump, detail_error)));
+    check("bump and detail bump", all);
+    const r4::Color all_normal = scene.normal;
+
+    // Details can double the gloss, which the 8-bit G-buffer of R4 cuts at 1.
+    R4MaterialTextures glossy = all;
+    slot(glossy, R4SurfaceTexture::Bump) = texture({.95f, bump[1], bump[2], bump[3]});
+    scene.gloss = 1.f;
+    check("clamped gloss", glossy);
+    scene.gloss = bump[0] * bump[0] * detail_bump[0] * 2.f;
+
+    // Mods may leave out an error texture.
+    scene.normal = r4::bumped(r4::Axes,
+        add(r4::bump_normal(bump), r4::bump_normal(detail_bump)));
+    check("bump without errors",
+        without({R4SurfaceTexture::BumpError, R4SurfaceTexture::DetailBumpError}));
+
+    // deffer_base_flat_d.ps takes only the color.
+    scene.normal = r4::Up;
+    scene.gloss = 2.f / 255.f;
+    check("flat and detail color", without({R4SurfaceTexture::Bump, R4SurfaceTexture::BumpError,
+        R4SurfaceTexture::DetailBump, R4SurfaceTexture::DetailBumpError}));
+
+    // A bump map that has not arrived leaves the surface flat, and then appears.
+    R4MaterialTextures late;
+    slot(late, R4SurfaceTexture::Bump) = device.core.reserve_sampled_image(
+        {.format = TextureFormat::Rgba8Unorm, .width = 1, .height = 1, .mip_levels = 1,
+            .array_layers = 1});
+    scene.albedo = base;
+    check("bump still loading", late);
+    R5PreparedSampledImage image;
+    image.width = image.height = image.mip_levels = image.array_layers = 1;
+    image.subresources.push_back({.width = 1, .height = 1, .data_size = 4});
+    for (const float channel : bump)
+        image.data.push_back(Unorm(channel));
+    Require(device.core.enqueue_sampled_image(
+                slot(late, R4SurfaceTexture::Bump), std::move(image)),
+        "texture upload was not queued");
+    scene.normal = r4::bumped(r4::Axes, r4::bump_normal(bump));
+    scene.gloss = bump[0] * bump[0];
+    device.expect("bump has loaded", pixel, r4::surface(scene, position));
+
+    // Trees that bend take their axes from the position, and static ones from the
+    // vertices.
+    const auto check_tree = [&](const std::string& name, std::uint32_t flags) {
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                base_texture, {}, R4MaterialRecipe::TreeWind, all),
+            scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Tree,
+            flags | R5GameplayDrawNear);
+        device.draws.back().vegetation_color_bias[3] = scene.hemi;
+        device.expect(name, pixel, r4::surface(scene, position));
+    };
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        scene.albedo[channel] = base[channel] * detail[channel] * 2.f;
+    scene.gloss = bump[0] * bump[0] * detail_bump[0] * 2.f;
+    scene.normal = all_normal;
+    check_tree("static tree", R5GameplayDrawTreeStatic);
+
+    // deffer_tree_bump.vs, blended over the triangle of add_draw.
+    const auto cross = [](const r4::Color& left, const r4::Color& right) -> r4::Color {
+        return {left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2],
+            left[0] * right[1] - left[1] * right[0]};
+    };
+    const std::array<float, 3> weights = {
+        1.f - (position[0] + 1.f) / 4.f - (position[1] + 1.f) / 4.f,
+        (position[0] + 1.f) / 4.f, (position[1] + 1.f) / 4.f};
+    const std::array<r4::Color, 3> corners = {
+        {{-1.f, -1.f, scene.depth}, {3.f, -1.f, scene.depth}, {-1.f, 3.f, scene.depth}}};
+    std::array<r4::Color, 3> axes = {};
+    for (std::size_t corner = 0; corner != corners.size(); ++corner)
+    {
+        const r4::Color normal = r4::normalize(corners[corner]);
+        const r4::Color tangent = r4::normalize(cross(normal, {0.f, 0.f, 1.f}));
+        const std::array<r4::Color, 3> vertex = {
+            tangent, r4::normalize(cross(normal, tangent)), normal};
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                axes[axis][channel] += vertex[axis][channel] * weights[corner];
+        }
+    }
+    scene.normal = r4::bumped(axes,
+        add(r4::bump_normal(bump, error), r4::bump_normal(detail_bump, detail_error)));
+    check_tree("wind tree", 0);
 }
 
 // R4 blends each particle into an 8-bit target, so a bright stack stops at white
@@ -2340,6 +2558,7 @@ int main()
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
     Run("HighlightsMatchR4", HighlightsMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
+    Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);

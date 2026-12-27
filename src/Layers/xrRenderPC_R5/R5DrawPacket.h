@@ -657,11 +657,24 @@ struct CombineDraw
     float tonemap_amount = 0.7f;
 };
 
-constexpr std::size_t R4TerrainTextureCount = 9;
+constexpr std::size_t R4MaterialTextureCount = 9;
 
-struct R4TerrainMaterialTextures
+// Places in R4MaterialTextures for every recipe but Terrain, which has its own.
+enum class R4SurfaceTexture : std::size_t
 {
-    std::array<TextureHandle, R4TerrainTextureCount> handles = {};
+    Bump,
+    // The "#" texture: what compression took from the normal.
+    BumpError,
+    Detail,
+    DetailBump,
+    DetailBumpError,
+};
+
+// Textures beside the base and the lightmap. Terrain needs all of them; other
+// recipes may leave any handle invalid.
+struct R4MaterialTextures
+{
+    std::array<TextureHandle, R4MaterialTextureCount> handles = {};
     float detail_scale = 1.0f;
 };
 

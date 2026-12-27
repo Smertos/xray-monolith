@@ -93,8 +93,8 @@ R5WaterVertexOutput vs_water(uint drawVertex : SV_VertexID,
     return output;
 }
 
-// The canonical vertex has no tangents, so the texture axes come from the
-// screen-space derivatives.
+// The texture axes come from the screen-space derivatives. R4 reads them from
+// the vertex.
 float3 r5_water_normal(R5WaterVertexOutput input)
 {
     float3 wave =

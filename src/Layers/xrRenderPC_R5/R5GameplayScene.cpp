@@ -216,6 +216,34 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
         (pack_snorm(unpacked_normal[2]) << 16U) |
         (packed_hemi << 24U);
 
+    const auto store_direction = [&](VertexSemantic semantic, std::uint32_t& packed) {
+        const auto attribute = find_attribute(semantic);
+        if (attribute == attributes.end())
+            return;
+        std::uint32_t direction = 0;
+        if (attribute->format == VertexFormat::Rgba8Unorm)
+        {
+            std::uint32_t color = 0;
+            std::memcpy(&color, source + attribute->offset, sizeof(color));
+            direction = ((color >> 16U) & 0xffU) | (color & 0xff00U) |
+                ((color & 0xffU) << 16U);
+        }
+        else if (attribute->format == VertexFormat::Float32x3)
+        {
+            std::array<float, 3> value = {};
+            std::memcpy(value.data(), source + attribute->offset, sizeof(value));
+            if (!std::ranges::all_of(value, [](float axis) { return std::isfinite(axis); }))
+                return;
+            direction = pack_snorm(value[0]) | (pack_snorm(value[1]) << 8U) |
+                (pack_snorm(value[2]) << 16U);
+        }
+        else
+            return;
+        packed = (packed & 0xff000000U) | direction;
+    };
+    store_direction(VertexSemantic::Tangent, vertex.tangent_lod_factor);
+    store_direction(VertexSemantic::Binormal, vertex.binormal_lod_opacity);
+
     const auto texcoord = find_attribute(VertexSemantic::TexCoord);
     if (texcoord != attributes.end())
     {
@@ -416,8 +444,6 @@ bool append_r5_gameplay_draws(
                         std::ranges::all_of(vertex.lod_uv1,
                             [](float value) { return std::isfinite(value); }) &&
                         std::isfinite(vertex.vegetation_rigidity) &&
-                        std::isfinite(vertex.lod_factor) &&
-                        std::isfinite(vertex.lod_opacity) &&
                         std::isfinite(vertex.lod_hemi);
                     if (!finite)
                     {

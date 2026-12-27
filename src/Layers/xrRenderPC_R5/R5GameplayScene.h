@@ -19,6 +19,8 @@ inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 inline constexpr std::uint32_t R5GameplayDrawStreamShift = 4U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 inline constexpr std::uint32_t R5GameplayDrawWaterShift = 9U;
+// Within the range where R4 selects its HQ shaders, which add detail textures.
+inline constexpr std::uint32_t R5GameplayDrawNear = 1U << 16U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 
@@ -214,8 +216,9 @@ struct R5CanonicalVertex
     std::array<float, 2> uv0 = {};
     float vegetation_rigidity = 0.f;
     std::array<float, 2> lod_uv1 = {};
-    float lod_factor = 0.f;
-    float lod_opacity = 1.f;
+    // The upper byte belongs to LODs: the blend of two facets, and the opacity.
+    std::uint32_t tangent_lod_factor = 0x008080ffU;
+    std::uint32_t binormal_lod_opacity = 0xffff8080U;
     float lod_hemi = 1.f;
 
     bool operator==(const R5CanonicalVertex&) const = default;
