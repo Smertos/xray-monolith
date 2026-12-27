@@ -593,6 +593,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
             {"builtin.environment.colorMap0", "texture2d<environment>"},
             {"builtin.environment.colorMap1", "texture2d<environment>"},
+            {"builtin.environment.visorCracks", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -4969,6 +4970,292 @@ void ScreenEffectsMatchR4()
     Require(!device.core.fatal_failed(), "screen effects were fatal");
 }
 
+// R4 gasmask_dudv.ps and gasmask_drops.ps, as two passes like there. The values
+// that gasmask_drops.ps computes but does not show are left out.
+namespace r4_visor
+{
+using Float2 = std::array<float, 2>;
+
+float fraction(float value) { return value - std::floor(value); }
+
+float smoothstep(float from, float to, float value)
+{
+    const float share = r4::saturate((value - from) / (to - from));
+    return share * share * (3.f - 2.f * share);
+}
+
+float mod289(float value) { return value - std::floor(value * (1.f / 289.f)) * 289.f; }
+float permute(float value) { return mod289((value * 34.f + 1.f) * value); }
+
+float snoise_2D(float vx, float vy)
+{
+    constexpr float Cx = .211324865405187f, Cy = .366025403784439f;
+    const float skew = (vx + vy) * Cy;
+    float ix = std::floor(vx + skew), iy = std::floor(vy + skew);
+    const float unskew = (ix + iy) * Cx;
+    const float x0 = vx - ix + unskew, y0 = vy - iy + unskew;
+    const float i1x = x0 > y0 ? 1.f : 0.f, i1y = 1.f - i1x;
+    const std::array<Float2, 3> corners = {{{x0, y0}, {x0 + Cx - i1x, y0 + Cx - i1y},
+        {x0 - .577350269189626f, y0 - .577350269189626f}}};
+    ix = mod289(ix);
+    iy = mod289(iy);
+    const std::array<Float2, 3> steps = {{{0.f, 0.f}, {i1x, i1y}, {1.f, 1.f}}};
+    float result = 0.f;
+    for (std::size_t corner = 0; corner != 3; ++corner)
+    {
+        const auto [x, y] = corners[corner];
+        const float p = permute(permute(iy + steps[corner][1]) + ix + steps[corner][0]);
+        const float m = std::max(.5f - (x * x + y * y), 0.f);
+        const float gradient = 2.f * fraction(p * .024390243902439f) - 1.f;
+        const float h = std::abs(gradient) - .5f;
+        const float a = gradient - std::floor(gradient + .5f);
+        result += m * m * m * m *
+            (1.79284291400159f - .85373472095314f * (a * a + h * h)) * (a * x + h * y);
+    }
+    return 130.f * result;
+}
+
+std::array<float, 3> N13(float p)
+{
+    std::array<float, 3> p3 = {fraction(p * .1031f), fraction(p * .11369f), fraction(p * .13787f)};
+    const float sum = p3[0] * (p3[1] + 19.19f) + p3[1] * (p3[2] + 19.19f) + p3[2] * (p3[0] + 19.19f);
+    for (float& value : p3)
+        value += sum;
+    return {fraction((p3[0] + p3[1]) * p3[2]), fraction((p3[0] + p3[2]) * p3[1]),
+        fraction((p3[1] + p3[2]) * p3[0])};
+}
+
+float Saw(float b, float t) { return smoothstep(0.f, b, t) * smoothstep(1.f, b, t); }
+
+float DropLayer2(Float2 uv, float t)
+{
+    const float upward = 1.f - uv[1];
+    const float column = std::floor(uv[0] * 18.f);
+    uv[1] = upward + t * .75f + fraction(std::sin(column * 12345.564f) * 7658.76f);
+    const float row = std::floor(uv[1] * 4.f);
+    const auto n = N13(column * 35.2f + row * 2376.1f);
+    const float cell_x = fraction(uv[0] * 18.f) - .5f, cell_y = fraction(uv[1] * 4.f);
+    float x = n[0] - .5f;
+    x += std::sin(upward + std::sin(upward)) * (.5f - std::abs(x)) * (n[2] - .5f);
+    x *= .7f;
+    const float y = (Saw(.85f, fraction(t + n[2])) - .5f) * .9f + .5f;
+    const float main_drop =
+        smoothstep(.5f, 0.f, std::hypot((cell_x - x) * 2.f, (cell_y - y) * 9.f));
+    const float r = std::sqrt(smoothstep(1.f, y, cell_y));
+    const float trail_front = smoothstep(-.02f, .02f, cell_y - y);
+    const float droplets = smoothstep(.3f, 0.f,
+        std::hypot(cell_x - x, cell_y - (fraction(upward) + (cell_y - .5f))));
+    return main_drop + droplets * r * trail_front;
+}
+
+float StaticDrops(Float2 uv, float t)
+{
+    const float column = std::floor(uv[0] * 40.f), row = std::floor(uv[1] * 40.f);
+    const auto n = N13(column * 107.45f + row * 3543.654f);
+    const float d = std::hypot(fraction(uv[0] * 40.f) - .5f - (n[0] - .5f) * .7f,
+        fraction(uv[1] * 40.f) - .5f - (n[1] - .5f) * .7f);
+    return smoothstep(.5f, 0.f, d) * fraction(n[2] * 10.f) * Saw(.025f, fraction(t + n[2]));
+}
+
+float Drops(Float2 uv, float t, float amount)
+{
+    // l_jh2 with its turbulence settings.
+    const float noise = snoise_2D(uv[0] * 15.f, uv[1] * 15.f) * .5f, l = std::sin(.1f / 3.f);
+    const Float2 r = {(noise + noise / 4.f - 1.5f) * l, (noise + noise / 2.f - 1.5f) * l};
+    const Float2 bent = {r4::saturate(uv[0] + .35f * r[0]), r4::saturate(uv[1] + 2.f * r[1])};
+    const Float2 mixed = {std::lerp(uv[0], bent[0], .33f), std::lerp(uv[1], bent[1], .33f)};
+    return smoothstep(.3f, 1.f, StaticDrops(mixed, t) * smoothstep(-.5f, 4.f, amount) * 8.f +
+        DropLayer2(mixed, t) * smoothstep(.25f, .75f, amount) +
+        DropLayer2({mixed[0] * 1.75f, mixed[1] * 1.75f}, t) * smoothstep(0.f, .5f, amount));
+}
+
+// smp_nofilter: the pixel that contains the coordinates.
+r4::Color nearest(const Image& image, float u, float v)
+{
+    const auto& pixel = image.at(static_cast<int>(std::floor(u * Image::Width)),
+        static_cast<int>(std::floor(v * Image::Height)));
+    return {pixel[0], pixel[1], pixel[2]};
+}
+
+r4::Color linear(const Image& image, float u, float v)
+{
+    const float x = std::clamp(u * Image::Width - .5f, 0.f, Image::Width - 1.f);
+    const float y = std::clamp(v * Image::Height - .5f, 0.f, Image::Height - 1.f);
+    const int left = static_cast<int>(x), top = static_cast<int>(y);
+    r4::Color color;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        color[channel] = std::lerp(std::lerp(image.at(left, top)[channel],
+            image.at(left + 1, top)[channel], x - left), std::lerp(image.at(left, top + 1)[channel],
+            image.at(left + 1, top + 1)[channel], x - left), y - top);
+    return color;
+}
+
+template<class Shade>
+Image pass(Shade shade)
+{
+    Image result;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+        {
+            const r4::Color color = shade((static_cast<float>(x) + .5f) / Image::Width,
+                (static_cast<float>(y) + .5f) / Image::Height);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                result.at(x, y)[channel] =
+                    std::round(r4::saturate(color[channel]) * 255.f) / 255.f;
+        }
+    }
+    return result;
+}
+
+Image dudv(const Image& scene, const std::vector<std::array<float, 4>>& cracks, bool reflects)
+{
+    constexpr float Aspect = static_cast<float>(Image::Width) / Image::Height;
+    return pass([&](float u, float v) {
+        const auto& crack = cracks[static_cast<std::size_t>(v * static_cast<float>(cracks.size()))];
+        // The texture has 8 bits.
+        const auto texel = [&crack](std::size_t channel) {
+            return std::round(crack[channel] * 255.f) / 255.f;
+        };
+        const float tx = u + (texel(0) * 2.f - 1.f) * .05f, ty = v + (texel(1) * 2.f - 1.f) * .05f;
+        r4::Color image = nearest(scene, tx, ty);
+        for (float& channel : image)
+            channel += texel(3) * channel * .25f;
+        const float share = smoothstep(.8f, 1.f, std::hypot((u - .5f) * Aspect, v - .5f));
+        const float x = std::hypot(tx - .5f, (ty - .5f) / Aspect);
+        if (!reflects || x < .45f)
+            return image;
+        const float p = r4::saturate((x / .45f - 1.f) * 2.f);
+        r4::Color sum = {};
+        for (int index = 0; index != 16; ++index)
+        {
+            const float N = 1.f - p / .6f + .4f * (static_cast<float>(index) / 15.f) * p;
+            const r4::Color color =
+                linear(scene, (.5f - tx) * -N + .5f, (.5f - ty) * -N + .5f);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                sum[channel] += color[channel] / 16.f;
+        }
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            image[channel] = std::lerp(
+                image[channel], (image[channel] + .5f * sum[channel]) / 1.5f, share);
+        return image;
+    });
+}
+
+Image drops(const Image& scene, float amount, float speed, float time)
+{
+    const float t = speed * (time + amount * 2.f) * .2f;
+    return pass([&](float u, float v) {
+        const float here = Drops({u, v}, t, amount);
+        return nearest(scene, u + Drops({u + .00005f, v}, t, amount) - here,
+            v + Drops({u, v + .00005f}, t, amount) - here);
+    });
+}
+} // namespace r4_visor
+
+// The glass of the gas mask: cracks, reflection, and rain drops.
+void VisorMatchesR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    // Undamaged glass moves the image very little.
+    std::vector<std::array<float, 4>> cracks = {{.5f, .49f, .5f, 0}, {.9f, .2f, .5f, 1},
+        {.5f, .5f, .5f, 0}, {.1f, .7f, .5f, .4f}, {0, 0, .5f, .2f}, {1, 1, .5f, .8f},
+        {.45f, .6f, .5f, 0}};
+    device.images.visor_cracks = device.create_texture(cracks);
+    std::vector<TextureHandle> pending = {device.images.visor_cracks};
+    std::vector<SampledOpaqueMaterialHandle> materials;
+    for (const r4::Color& color : {r4::Color{.4f, .5f, .7f}, {0, .9f, .6f}, {.5f, .4f, .1f},
+             {.9f, .1f, .5f}})
+    {
+        pending.push_back(device.create_solid(color));
+        materials.push_back(device.create_material(pending.back()));
+    }
+    const auto shape = [&](std::size_t material, float depth,
+                           const std::array<std::array<float, 2>, 3>& corners) {
+        device.add_draw(materials[material], depth, ColorDevice::normal_hemi(1.f),
+            R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape(0, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    // Rain drops move the image only a little, so they need many edges to show.
+    for (int index = 0; index != 80; ++index)
+    {
+        const float x = -1.1f + static_cast<float>(index) / 36.f;
+        shape(1 + index % 3, .8f - static_cast<float>(index) * .005f,
+            {{{x, -1.1f}, {x + .025f, -1.1f}, {x + (index % 2 ? .3f : -.3f), 1.1f}}});
+    }
+    const TextureHandle distortion = device.create_solid({1.f, 127.f / 255.f, 0.f}, false, .6f);
+    pending.push_back(distortion);
+    const auto ready = [&] {
+        return std::ranges::all_of(pending,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+    const Image plain = device.render_colors();
+
+    constexpr float Time = 7.3f;
+    device.frame.time_and_frame[0] = Time;
+    // The movement of a drop can round to the next pixel. "allowed" is the share of
+    // such pixels among those that the effect changes.
+    const auto compare = [&](const std::string& name, const Image& before, const Image& expected,
+                             float smallest_change, float allowed) {
+        const Image actual = device.render_colors();
+        int changed = 0, wrong = 0;
+        for (std::size_t index = 0; index != plain.pixels.size(); ++index)
+        {
+            const auto differs = [&](const Image& left, const Image& right, float steps) {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    if (std::abs(left.pixels[index][channel] - right.pixels[index][channel]) *
+                            255.f > steps)
+                        return true;
+                }
+                return false;
+            };
+            changed += differs(expected, before, 8.f);
+            wrong += differs(expected, actual, 2.1f);
+        }
+        const float share = static_cast<float>(changed) / static_cast<float>(plain.pixels.size());
+        const std::string text = name + ": changes " + std::to_string(changed) + " pixels, " +
+            std::to_string(wrong) + " are wrong";
+        Log.write(text);
+        Require(share >= smallest_change &&
+            static_cast<float>(wrong) <= allowed * static_cast<float>(changed), text);
+    };
+    device.frame.visor = {0, 1, 1, 1};
+    compare("no mask", plain, plain, 0.f, 0.f);
+    device.frame.visor = {1, 0, 0, 0};
+    compare("cracks", plain, r4_visor::dudv(plain, cracks, false), .1f, 0.f);
+    device.frame.visor = {1, 0, 0, 1};
+    const Image glass = r4_visor::dudv(plain, cracks, true);
+    compare("reflection", plain, glass, .1f, 0.f);
+    for (const auto& [amount, speed] : {std::pair{.3f, 1.f}, {.6f, .1f}, {1.f, 1.f}})
+    {
+        device.frame.visor = {1, amount, speed, 1};
+        compare("drops " + std::to_string(amount), glass,
+            r4_visor::drops(glass, amount, speed, Time), .01f, .05f);
+    }
+    // An anomaly distorts the image that the mask has changed already.
+    const Image wet = r4_visor::drops(glass, 1.f, 1.f, Time);
+    constexpr float Opacity = .6f * .99f;
+    const float shift = (std::round(std::lerp(127.f / 255.f, 1.f, Opacity) * 255.f) - 127.f) /
+        255.f * .05f * Image::Width;
+    Image moved = wet;
+    for (int y = 0; y != Image::Height; ++y)
+    {
+        for (int x = 0; x != Image::Width; ++x)
+            moved.at(x, y) = wet.at(static_cast<int>(static_cast<float>(x) + .5f + shift), y);
+    }
+    device.add_draw(device.create_material(distortion), .3f, 0xffffffff,
+        R5GameplayShaderFamily::RigidOpaque, r5_distortion_flags({}, R5TransparentKind::Particle));
+    compare("distortion", wet, moved, .1f, .01f);
+    Require(!device.core.fatal_failed(), "the visor was fatal");
+}
+
 void PictureSettingsMatchR4()
 {
     ColorDevice device;
@@ -6170,6 +6457,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
+    Run("VisorMatchesR4", VisorMatchesR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
     Run("MonitorSettingsMatchR4", MonitorSettingsMatchR4);
     Run("BloomMatchesR4", BloomMatchesR4);

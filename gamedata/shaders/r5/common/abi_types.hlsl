@@ -126,6 +126,9 @@ struct R5FrameData
     // R4 dynamic wet surfaces. x: rain density, 0 is off. z: blur in the map.
     // w: depth bias.
     float4 wetSurfaces;
+    // Glass of the gas mask. x: it is worn, y: amount of rain drops, z: their
+    // speed, w: strength of the reflection.
+    float4 visor;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

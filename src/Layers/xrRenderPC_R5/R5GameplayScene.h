@@ -127,6 +127,8 @@ struct R5GameplayEnvironmentImages
     TextureHandle water_splashes = {};
     TextureHandle water_flow = {};
     std::array<TextureHandle, 2> color_maps = {};
+    // Cracks in the glass of the gas mask.
+    TextureHandle visor_cracks = {};
 };
 
 // A texture that a graph node always reads from the same file.
@@ -221,6 +223,7 @@ struct R5GpuFrameData
     // See store_r4_wet_surfaces.
     std::array<float, 16> wet_view_projection = {};
     std::array<float, 4> wet_surfaces = {};
+    std::array<float, 4> visor = {};
 };
 
 struct R5GpuSunShadowData
@@ -650,7 +653,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1360);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1376);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

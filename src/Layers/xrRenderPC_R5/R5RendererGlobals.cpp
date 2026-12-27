@@ -61,6 +61,8 @@ float sil_glow_shot_temp = 0.004f;
 float sil_glow_cool_temp_rate = 0.01f;
 
 int ps_r2_heatvision = 0;
+Fvector4 ps_r2_mask_control = {};
+Fvector ps_r2_drops_control = {0.f, 1.15f, 0.f};
 int heat_vision_cooldown = 1;
 float heat_vision_cooldown_time = 20000.f;
 int heat_vision_zombie_cold = 0;
@@ -244,6 +246,10 @@ void xrRender_initconsole()
     Fvector color_grading_max = {1.f, 1.f, 1.f};
     CMD4(CCC_Vector3, "r__color_grading", &ps_r2_img_cg,
         color_grading_min, color_grading_max);
+    CMD4(CCC_Vector4, "r2_mask_control", &ps_r2_mask_control,
+        Fvector4().set(0.f, 0.f, 0.f, 0.f), Fvector4().set(10.f, 3.f, 1.f, 1.f));
+    CMD4(CCC_Vector3, "r2_drops_control", &ps_r2_drops_control,
+        Fvector3().set(0.f, 0.f, 0.f), Fvector3().set(1.f, 2.f, 1.f));
     CMD4(CCC_Float, "r2_ls_depth_scale",
         &ps_r2_ls_depth_scale, .5f, 1.5f);
     CMD4(CCC_Float, "r2_ls_depth_bias",

@@ -16,6 +16,8 @@
     "mask": {"source": "gameplay_distortion_scene.mask", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneCopy": {"source": "gameplay_distortion_scene.sceneCopy", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "depthTexture": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "visorCracks": {"source": "builtin.environment.visorCracks", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
     "sceneColor": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}}
   },
   "outputs": {},

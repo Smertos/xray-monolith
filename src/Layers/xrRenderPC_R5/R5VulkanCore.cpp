@@ -6246,6 +6246,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.color_maps[0], false),
         environment_external("builtin.environment.colorMap1",
             gameplay_environment_images_.color_maps[1], false),
+        environment_external("builtin.environment.visorCracks",
+            gameplay_environment_images_.visor_cracks, false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
@@ -6581,8 +6583,11 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             {
                 const R5DrawRange range = r5_stream_draws(
                     gameplay_scene_.draws, node.ordered_stream);
+                // The pass that moves the image also draws the visor.
+                const bool visor = node.ordered_stream == R5OrderedStream::Distortion &&
+                    gameplay_scene_.frame.visor[0] > 0.f;
                 if (node.ordered_stream == R5OrderedStream::None ||
-                    range.first != range.end)
+                    range.first != range.end || visor)
                 {
                     vkCmdDraw(command, node.vertex_count, 1, 0, 0);
                 }
