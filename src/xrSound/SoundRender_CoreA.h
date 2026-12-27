@@ -4,6 +4,7 @@
 #include "OpenALDeviceList.h"
 #include <AL/efx.h>
 #include <AL/alext.h>
+#include <future>
 
 
 #ifdef DEBUG
@@ -29,11 +30,32 @@ class CSoundRender_CoreA : public CSoundRender_Core
 	// usual, so that sounds end in time and the AI hears them, but nobody plays it.
 	bool bSilent = false;
 	LPALCRENDERSAMPLESSOFT alcRenderSamplesSOFT{};
+
 	float fNextDeviceCheck = 0.f;
+	float fNextDeviceRetry = 0.f;
+	bool bRetryDevice = false;
 	xr_string sTriedDevices;
+
+	// A device may need seconds to open or to fail, and the main thread waits for
+	// the sound thread in every frame. So the silent device searches elsewhere.
+	struct FoundDevice
+	{
+		xr_string listed;
+		bool tried = false;
+		xr_vector<ALDeviceDesc> devices;
+		const ALDeviceDesc* desc = nullptr;
+		ALCdevice* device = nullptr;
+		ALCcontext* context = nullptr;
+	};
+	std::future<FoundDevice> fFoundDevice;
+
+	static FoundDevice find_device(xr_string chosen, xr_string tried_devices, bool retry);
+	void check_found_device();
+	void discard_found_device();
 
 	bool open_silent_device(ALCdevice*& device, ALCcontext*& context);
 	void use_device(ALCdevice* device, ALCcontext* context);
+	void use_device(const ALDeviceDesc& desc, ALCdevice* device, ALCcontext* context);
 	void use_silent_device();
 	bool is_device_connected() const;
 	void check_device();
@@ -87,6 +109,9 @@ class CSoundRender_CoreA : public CSoundRender_Core
 	LPALGETAUXILIARYEFFECTSLOTFV alGetAuxiliaryEffectSlotfv{};
 
 public:
+	float fDeviceCheckInterval = 2.f;
+	float fDeviceRetryInterval = 10.f;
+
 	ALuint effect{};
 	ALuint effectfv{};
 	ALuint slot{};
