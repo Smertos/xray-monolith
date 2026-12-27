@@ -189,8 +189,8 @@ private:
         const shared_str& texture);
     // Loads what the engine announced through r5_request_effect_texture.
     void load_requested_effect_textures();
-    // Water and rain.
-    void load_weather_images();
+    // R5FixedEnvironmentImages, and the color maps that the game selects.
+    void load_effect_images();
     // Sun, lens flares, and lightning.
     void append_sky_effects();
     void append_wallmark_inputs(std::vector<xray::render::r5::R5GameplayDrawInput>& inputs);

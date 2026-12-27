@@ -8429,6 +8429,13 @@ void VulkanCore::omit_unusable_gameplay_resources()
                 mesh_usable(draw.geometry_index);
             return geometry_usable && material_usable(draw.material_index);
         });
+    const R5DrawRange distortion =
+        r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::Distortion);
+    // Without distortion the mask keeps the content of an earlier frame.
+    auto& settings = gameplay_scene_.frame.renderer_settings1;
+    settings[2] = distortion.first != distortion.end ? 1 : 0;
+    if (settings[1] == 1 && settings[2] == 0)
+        settings[1] = 0;
     auto& rain = gameplay_scene_.frame.rain_simulation;
     const bool rain_splash_omitted = rain[2] != R5GameplayInvalidIndex &&
         (!mesh_usable(rain[2]) || rain[3] == 0 ||
@@ -13179,6 +13186,16 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.reflections[1], true),
         environment_external("builtin.environment.reflectionCone",
             gameplay_environment_images_.reflections[2], true),
+        environment_external("builtin.environment.smaaArea",
+            gameplay_environment_images_.smaa_area, false),
+        environment_external("builtin.environment.smaaSearch",
+            gameplay_environment_images_.smaa_search, false),
+        environment_external("builtin.environment.noise",
+            gameplay_environment_images_.noise, false),
+        environment_external("builtin.environment.colorMap0",
+            gameplay_environment_images_.color_maps[0], false),
+        environment_external("builtin.environment.colorMap1",
+            gameplay_environment_images_.color_maps[1], false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

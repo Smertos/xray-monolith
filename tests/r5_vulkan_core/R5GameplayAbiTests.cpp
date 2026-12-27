@@ -9,12 +9,16 @@
 #include "R5GameplayScene.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -340,6 +344,114 @@ const R5SpirvMetadata* stage_for(const R5RenderGraphShaderArtifact& artifact, R5
     return found == artifact.stages.end() ? nullptr : &found->metadata;
 }
 
+struct StructMember
+{
+    std::string_view name;
+    std::size_t offset = 0;
+    bool operator==(const StructMember&) const = default;
+};
+
+// The members of a struct in a shader. The views refer to its words. The
+// compiler gives local variables a type of the same name without offsets.
+std::vector<StructMember> struct_members(
+    std::span<const std::uint32_t> words, std::string_view name)
+{
+    constexpr std::uint32_t OpName = 5, OpMemberName = 6, OpMemberDecorate = 72;
+    constexpr std::uint32_t DecorationOffset = 35;
+    const auto text = [&words](std::size_t word) {
+        return std::string_view(reinterpret_cast<const char*>(&words[word]));
+    };
+    std::map<std::uint32_t, std::vector<StructMember>> structs;
+    std::vector<std::uint32_t> found;
+    for (std::size_t word = 5; word < words.size() && words[word] >> 16 != 0;
+         word += words[word] >> 16)
+    {
+        const std::uint32_t opcode = words[word] & 0xffffU;
+        if (opcode == OpName && text(word + 2) == name)
+            found.push_back(words[word + 1]);
+        const bool offset = opcode == OpMemberDecorate && words[word + 3] == DecorationOffset;
+        if (opcode != OpMemberName && !offset)
+            continue;
+        auto& members = structs[words[word + 1]];
+        members.resize(std::max<std::size_t>(members.size(), words[word + 2] + 1));
+        if (offset)
+            members[words[word + 2]].offset = words[word + 4];
+        else
+            members[words[word + 2]].name = text(word + 3);
+    }
+    for (const std::uint32_t id : found)
+    {
+        if (!structs[id].empty() && structs[id].back().offset != 0)
+            return structs[id];
+    }
+    return {};
+}
+
+// The size of R5GpuFrameData does not show members in a different order.
+bool frame_data_has_the_layout_of_the_shaders(
+    const R5RenderGraphShaderStageArtifact& stage)
+{
+    static constexpr auto FrameDataMembers = std::to_array<StructMember>({
+        {"viewProjection", offsetof(R5GpuFrameData, view_projection)},
+        {"inverseViewProjection", offsetof(R5GpuFrameData, inverse_view_projection)},
+        {"previousViewProjection", offsetof(R5GpuFrameData, previous_view_projection)},
+        {"hudViewProjection", offsetof(R5GpuFrameData, hud_view_projection)},
+        {"cameraHudViewProjection", offsetof(R5GpuFrameData, camera_hud_view_projection)},
+        {"inverseHudViewProjection", offsetof(R5GpuFrameData, inverse_hud_view_projection)},
+        {"inverseCameraHudViewProjection", offsetof(R5GpuFrameData, inverse_camera_hud_view_projection)},
+        {"cameraPosition", offsetof(R5GpuFrameData, camera_position)},
+        {"resolutionAndInvResolution", offsetof(R5GpuFrameData, resolution_and_inverse)},
+        {"timeAndFrame", offsetof(R5GpuFrameData, time_and_frame)},
+        {"fogParameters", offsetof(R5GpuFrameData, fog_parameters)},
+        {"fogColor", offsetof(R5GpuFrameData, fog_color)},
+        {"windDirectionAndStrength", offsetof(R5GpuFrameData, wind_direction_and_strength)},
+        {"vegetationWave", offsetof(R5GpuFrameData, vegetation_wave)},
+        {"environmentAmbient", offsetof(R5GpuFrameData, environment_ambient)},
+        {"environmentHemi", offsetof(R5GpuFrameData, environment_hemi)},
+        {"sunColor", offsetof(R5GpuFrameData, sun_color)},
+        {"sunDirection", offsetof(R5GpuFrameData, sun_direction)},
+        {"skyColorAndWeight", offsetof(R5GpuFrameData, sky_color_and_weight)},
+        {"skyRotationAndPadding", offsetof(R5GpuFrameData, sky_rotation_and_padding)},
+        {"cloudsColor", offsetof(R5GpuFrameData, clouds_color)},
+        {"rainColorAndDensity", offsetof(R5GpuFrameData, rain_color_and_density)},
+        {"weatherWind", offsetof(R5GpuFrameData, weather_wind)},
+        {"rainViewProjection", offsetof(R5GpuFrameData, rain_view_projection)},
+        {"inverseRainViewProjection", offsetof(R5GpuFrameData, inverse_rain_view_projection)},
+        {"rainMapOriginAndExtent", offsetof(R5GpuFrameData, rain_map_origin_and_extent)},
+        {"rainDirectionAndBias", offsetof(R5GpuFrameData, rain_direction_and_bias)},
+        {"rainSimulation", offsetof(R5GpuFrameData, rain_simulation)},
+        {"displayParameters", offsetof(R5GpuFrameData, display_parameters)},
+        {"rendererSettings0", offsetof(R5GpuFrameData, renderer_settings0)},
+        {"rendererSettings1", offsetof(R5GpuFrameData, renderer_settings1)},
+        {"forwardAmbientAndWater", offsetof(R5GpuFrameData, forward_ambient_and_water)},
+        {"forwardHemi", offsetof(R5GpuFrameData, forward_hemi)},
+        {"forwardSun", offsetof(R5GpuFrameData, forward_sun)},
+        {"sunDisc", offsetof(R5GpuFrameData, sun_disc)},
+        {"sunDiscColor", offsetof(R5GpuFrameData, sun_disc_color)},
+        {"effectColor", offsetof(R5GpuFrameData, effect_color)},
+        {"effectGray", offsetof(R5GpuFrameData, effect_gray)},
+        {"effectAdd", offsetof(R5GpuFrameData, effect_add)},
+        {"effectShift", offsetof(R5GpuFrameData, effect_shift)},
+        {"effectNoise", offsetof(R5GpuFrameData, effect_noise)},
+        {"imageCorrections", offsetof(R5GpuFrameData, image_corrections)},
+        {"colorGrading", offsetof(R5GpuFrameData, color_grading)},
+        {"vignette", offsetof(R5GpuFrameData, vignette)},
+        {"filmCurve0", offsetof(R5GpuFrameData, film_curve)},
+        {"filmCurve1", offsetof(R5GpuFrameData, film_curve) + 16},
+        {"filmGammaAndBloom", offsetof(R5GpuFrameData, film_gamma_and_bloom)},
+        {"bloomWeights", offsetof(R5GpuFrameData, bloom_weights)},
+    });
+    std::vector<std::uint32_t> words(stage.spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), stage.spirv.data(), words.size() * sizeof(std::uint32_t));
+    const std::vector<StructMember> members = struct_members(words, "R5FrameData");
+    if (std::ranges::equal(members, FrameDataMembers))
+        return true;
+    const auto [shader, engine] = std::ranges::mismatch(members, FrameDataMembers);
+    std::cerr << "R5FrameData differs from R5GpuFrameData at "
+              << (shader == members.end() ? "the end" : shader->name) << '\n';
+    return false;
+}
+
 bool descriptor_matches(const R5SpirvMetadata& metadata, std::string_view name,
                         std::uint32_t descriptor_set, std::uint32_t array_count)
 {
@@ -347,6 +459,43 @@ bool descriptor_matches(const R5SpirvMetadata& metadata, std::string_view name,
         return descriptor.name == name && descriptor.descriptor_set == descriptor_set &&
                descriptor.array_count == array_count;
     });
+}
+
+// A missing effect texture turns its effect off without an error, so every
+// environment image of the graph must have a known origin.
+bool loads_every_environment_image(const R5RenderGraphDescription& description)
+{
+    // The weather, the sun, the level, or the game selects these files.
+    std::set<std::string_view> loaded = {
+        "builtin.environment.sky0", "builtin.environment.sky1",
+        "builtin.environment.cloud0", "builtin.environment.cloud1",
+        "builtin.environment.environment0", "builtin.environment.environment1",
+        "builtin.environment.materialCurves", "builtin.environment.sunDisc",
+        "builtin.environment.reflectionWeapon", "builtin.environment.reflectionWindow",
+        "builtin.environment.reflectionCone",
+        "builtin.environment.colorMap0", "builtin.environment.colorMap1"};
+    R5GameplayEnvironmentImages images;
+    for (const auto& image : R5FixedEnvironmentImages)
+    {
+        if (!expect(loaded.insert(image.source).second && !image.texture.empty() &&
+                    (images.*image.member).owner == 0U,
+                "each fixed environment image must have its own source, file and handle"))
+            return false;
+        (images.*image.member).owner = 1U;
+    }
+    std::set<std::string_view> read;
+    for (const R5RenderGraphNode& node : description.nodes)
+        for (const R5RenderGraphInput& input : node.inputs)
+            if (input.source.starts_with("builtin.environment."))
+                read.insert(input.source);
+    for (const std::string_view source : read)
+        if (!loaded.contains(source))
+            std::cerr << source << " is never loaded\n";
+    for (const std::string_view source : loaded)
+        if (!read.contains(source))
+            std::cerr << source << " is never read\n";
+    return expect(read == loaded,
+        "the renderer must load every environment image that the graph reads");
 }
 
 bool compiles_json_driven_gameplay_abi_matrix()
@@ -388,6 +537,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return false;
     }
 
+    if (!loads_every_environment_image(description))
+        return false;
+
     const std::vector<R5RenderGraphBuiltin> builtins = {
         {"builtin.draw_stream.ui", "draw_stream<ui>"},
         {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
@@ -420,6 +572,11 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
         {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
         {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+        {"builtin.environment.smaaArea", "texture2d<environment>"},
+        {"builtin.environment.smaaSearch", "texture2d<environment>"},
+        {"builtin.environment.noise", "texture2d<environment>"},
+        {"builtin.environment.colorMap0", "texture2d<environment>"},
+        {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -435,7 +592,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     R5CompiledRenderGraph compiled;
     if (!expect(compile_r5_render_graph(description, builtins, compiled, diagnostics),
                 "the typed gameplay ABI graph must dependency-compile") ||
-        !expect(compiled.nodes.size() == 36U,
+        !expect(compiled.nodes.size() == 40U,
                 "the validation outputs must keep every representative family live"))
     {
         std::cerr << diagnostics << '\n';
@@ -486,9 +643,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
             return false;
         }
         stage_count += artifacts.back().stages.size();
+        if (node.id == "gameplay_fullscreen" &&
+            !expect(frame_data_has_the_layout_of_the_shaders(artifacts.back().stages.back()),
+                "the engine and the shaders must agree on each member of the frame data"))
+        {
+            return false;
+        }
     }
-    if (!expect(stage_count == 56U,
-                "the JSON matrix must compile eleven compute and twenty-five graphics programs"))
+    if (!expect(stage_count == 62U,
+                "the JSON matrix must compile thirteen compute and twenty-seven graphics programs"))
     {
         return false;
     }
@@ -640,12 +803,12 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 38U &&
+    return expect(resources.images.size() == 45U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 44U,
+           expect(resources.buffers.size() == 47U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -671,16 +834,16 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 62U,
+           expect(resources.buffer_descriptors.size() == 68U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 11U &&
+           expect(rendering.compute_nodes.size() == 13U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
                       rain_prepare != rendering.compute_nodes.end() &&
                       rain_prepare->element_count == 1U &&
                       rain_streak_cull != rendering.compute_nodes.end() &&
                       rain_streak_cull->element_count == 2500U &&
-                      rendering.nodes.size() == 25U &&
+                      rendering.nodes.size() == 27U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
@@ -714,6 +877,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       node_order("gameplay_rain_composite") <
                           node_order("gameplay_transparent") &&
                       node_order("gameplay_transparent") <
+                          node_order("gameplay_distortion") &&
+                      node_order("gameplay_distortion") <
+                          node_order("gameplay_smaa_edges") &&
+                      // The flares belong over the finished edges.
+                      node_order("gameplay_smaa_edges") <
+                          node_order("gameplay_flares") &&
+                      node_order("gameplay_smaa_weights") <
+                          node_order("gameplay_fullscreen") &&
+                      node_order("gameplay_flares") <
                           node_order("gameplay_fullscreen") &&
                       opaque_sun_node != rendering.nodes.end() &&
                       opaque_sun_node->stages.size() == 1U &&
@@ -738,7 +910,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_node->depth_attachment->source ==
                           "gameplay_rigid.depth",
                   "rain must lower to blended indirect draws with read-only scene depth") &&
-           expect(synchronization.nodes.size() == 36U,
+           expect(synchronization.nodes.size() == 40U,
                   "the gameplay plan must synchronize host scene uploads, compute writes, and indirect reads") &&
            expect(cull_command_barrier &&
                       cull_command_barrier->source_stage_mask ==
@@ -798,7 +970,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_splash_fragment, "sceneDepth", 2U, 1U),
                   "rain shaders must use fixed-function read-only depth instead of sampled depth") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 2U &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 11U &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),
                   "fullscreen output must only composite scene color and UI") &&
@@ -935,6 +1107,11 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
         {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
         {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+        {"builtin.environment.smaaArea", "texture2d<environment>"},
+        {"builtin.environment.smaaSearch", "texture2d<environment>"},
+        {"builtin.environment.noise", "texture2d<environment>"},
+        {"builtin.environment.colorMap0", "texture2d<environment>"},
+        {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -998,15 +1175,15 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
             return image.source == "builtin.environment.rain" &&
                 image.format == R5RenderGraphImageFormat::ExternalSampled;
         });
-    return expect(pending && pending->compiled.nodes.size() == 35U &&
+    return expect(pending && pending->compiled.nodes.size() == 39U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky && has_sky0 && has_sky1 && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 11U &&
-                      pending->rendering_plan->nodes.size() == 24U,
+                      pending->rendering_plan->compute_nodes.size() == 13U &&
+                      pending->rendering_plan->nodes.size() == 26U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace

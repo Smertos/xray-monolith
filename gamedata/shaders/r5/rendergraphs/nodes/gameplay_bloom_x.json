@@ -1,0 +1,13 @@
+{
+  "id": "gameplay_bloom_x",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/bloom.hlsl", "entry": "cs_bloom_x"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 65536},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "bloom": {"source": "gameplay_luminance.bloom", "type": "storage_buffer<R5BloomTexel>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "outputs": {
+    "filtered": {"type": "storage_buffer<R5BloomTexel>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

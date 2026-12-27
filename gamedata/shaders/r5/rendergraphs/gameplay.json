@@ -24,6 +24,8 @@
     "r5/rendergraphs/nodes/gameplay_sky.json",
     "r5/rendergraphs/nodes/gameplay_clouds.json",
     "r5/rendergraphs/nodes/gameplay_luminance.json",
+    "r5/rendergraphs/nodes/gameplay_bloom_x.json",
+    "r5/rendergraphs/nodes/gameplay_bloom_y.json",
     "r5/rendergraphs/nodes/gameplay_water_scene.json",
     "r5/rendergraphs/nodes/gameplay_water.json",
     "r5/rendergraphs/nodes/gameplay_rain_streaks.json",
@@ -33,6 +35,8 @@
     "r5/rendergraphs/nodes/gameplay_distortion_scene.json",
     "r5/rendergraphs/nodes/gameplay_distortion_mask.json",
     "r5/rendergraphs/nodes/gameplay_distortion.json",
+    "r5/rendergraphs/nodes/gameplay_smaa_edges.json",
+    "r5/rendergraphs/nodes/gameplay_smaa_weights.json",
     "r5/rendergraphs/nodes/gameplay_flares.json",
     "r5/rendergraphs/nodes/gameplay_ui.json",
     "r5/rendergraphs/nodes/gameplay_fullscreen.json"
