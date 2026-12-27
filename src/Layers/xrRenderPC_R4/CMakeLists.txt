@@ -5,10 +5,6 @@ xray_collect_vcxproj_sources(xrRender_R4_sources
 
 add_library(xrRender_R4 STATIC ${xrRender_R4_sources})
 
-if(MINGW)
-    target_sources(xrRender_R4 PRIVATE "${XRAY_SOURCE_DIR}/Layers/xrRender/nvapi_mingw_stub.cpp")
-endif()
-
 xray_apply_target_defaults(xrRender_R4)
 xray_target_windows_library_definitions(xrRender_R4 XRRENDER_R4_EXPORTS TRUE)
 xray_target_pch(xrRender_R4 "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.cpp")

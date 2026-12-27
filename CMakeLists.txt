@@ -71,11 +71,6 @@ if(BUILD_TESTING)
         add_subdirectory(tests/quit_lifecycle)
         add_subdirectory(tests/image_codec)
         add_subdirectory(tests/screenshot_request)
-
-        if(WIN32 AND MINGW AND XRAY_BUILD_MINGW AND NOT XRAY_BUILD_NATIVE_LINUX AND
-            XRAY_BUILD_VARIANT STREQUAL "r5-vulkan" AND XRAY_PLATFORM_FAMILY STREQUAL "windows-vulkan")
-            add_subdirectory(tests/mingw_r5_contract)
-        endif()
     endif()
 endif()
 

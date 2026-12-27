@@ -86,7 +86,7 @@ if(XRAY_BUILD_WINDOWS_DX11)
     endif()
 endif()
 
-if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
+if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     set_source_files_properties(crc32.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2")
     if(XRAY_COMPILER_FAMILY STREQUAL "clang")
         # Clang rejects a precompiled header made without -msse4.2.
@@ -108,10 +108,6 @@ if(XRAY_BUILD_NATIVE_LINUX)
     )
 endif()
 
-if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
-    target_compile_definitions(xrCore PRIVATE NO_BUG_TRAP)
-endif()
-
 target_include_directories(xrCore
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -121,6 +117,6 @@ target_include_directories(xrCore
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
-if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
+if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     target_link_libraries(xrCore PUBLIC stdc++fs)
 endif()
