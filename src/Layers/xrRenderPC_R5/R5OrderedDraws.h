@@ -116,6 +116,7 @@ enum class R5TransparentKind : std::uint32_t
     SightDot, // models_lfo_light_dot_weapons
     Plain, // stub_default: the vertex color without fog
     PlainSky, // effects_sun: the same, only where nothing hides the sky
+    PdaScreen, // pda_overlay
 };
 
 // How a surface fades with the cosine between its normal and the view. The
@@ -167,6 +168,8 @@ constexpr std::optional<R5TransparentSurface> r5_transparent_surface(
     }
     if (shader == "models\\lfo_light_dot_weapons")
         return R5TransparentSurface{SightDot};
+    if (shader == "pda_overlay")
+        return R5TransparentSurface{PdaScreen};
     if (shader == "models\\pautina")
         return R5TransparentSurface{Faded, R5DrawBlend::SourceColor, {}, R5Fade::Ghost};
     if (shader == "models\\xanomaly")
@@ -283,8 +286,8 @@ constexpr bool r5_is_water(std::uint32_t draw_flags) noexcept
 }
 
 // R4 draws blenders of priority 2 and 3 after the G-buffer. As opaque geometry
-// they would hide what is behind them. hud\p3d is the screen of the 3D PDA,
-// which R5 draws as a flat surface.
+// they would hide what is behind them. hud\p3d, the display of the dosimeter,
+// stays opaque.
 constexpr bool r5_forward_only_shader(
     std::string_view shader, std::int32_t priority) noexcept
 {

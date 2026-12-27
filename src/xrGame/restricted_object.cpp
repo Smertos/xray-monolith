@@ -26,9 +26,8 @@ CRestrictedObject::~CRestrictedObject()
 {
 }
 
-IC void construct_string(LPSTR result, u32 const result_size, const xr_vector<ALife::_OBJECT_ID>& restrictions)
+IC void construct_string(xr_string& result, const xr_vector<ALife::_OBJECT_ID>& restrictions)
 {
-	u32 count = xr_strlen(result) ? _GetItemCount(result) : 0;
 	xr_vector<ALife::_OBJECT_ID>::const_iterator I = restrictions.begin();
 	xr_vector<ALife::_OBJECT_ID>::const_iterator E = restrictions.end();
 	for (; I != E; ++I)
@@ -40,10 +39,9 @@ IC void construct_string(LPSTR result, u32 const result_size, const xr_vector<AL
 		if (ai().game_graph().vertex(object->m_tGraphID)->level_id() != ai().level_graph().level_id())
 			continue;
 
-		if (count)
-			xr_strcat(result, result_size, ",");
-		xr_strcat(result, result_size, object->name_replace());
-		++count;
+		if (!result.empty())
+			result += ",";
+		result += object->name_replace();
 	}
 }
 
@@ -73,16 +71,13 @@ BOOL CRestrictedObject::net_Spawn(CSE_Abstract* data)
 	m_applied = false;
 	m_removed = true;
 
-	string4096 temp0;
-	string4096 temp1;
-
-	xr_strcpy(temp0, *monster->m_out_space_restrictors);
-	xr_strcpy(temp1, *monster->m_in_space_restrictors);
+	xr_string temp0 = monster->m_out_space_restrictors.size() ? *monster->m_out_space_restrictors : "";
+	xr_string temp1 = monster->m_in_space_restrictors.size() ? *monster->m_in_space_restrictors : "";
 
 	if (ai().get_alife())
 	{
-		construct_string(temp0, sizeof(temp0), monster->m_dynamic_out_restrictions);
-		construct_string(temp1, sizeof(temp1), monster->m_dynamic_in_restrictions);
+		construct_string(temp0, monster->m_dynamic_out_restrictions);
+		construct_string(temp1, monster->m_dynamic_in_restrictions);
 	}
 
 #if 0
@@ -101,7 +96,7 @@ BOOL CRestrictedObject::net_Spawn(CSE_Abstract* data)
 	Msg							("IN          : %s",temp1);
 #endif
 
-	Level().space_restriction_manager().restrict(monster->ID, temp0, temp1);
+	Level().space_restriction_manager().restrict(monster->ID, temp0.c_str(), temp1.c_str());
 
 	actual(true);
 
@@ -281,12 +276,10 @@ IC void CRestrictedObject::remove_object_restriction(ALife::_OBJECT_ID id,
 }
 
 template <typename P, bool value>
-IC void CRestrictedObject::construct_restriction_string(LPSTR temp_restrictions, u32 const temp_restrictions_size,
+IC void CRestrictedObject::construct_restriction_string(xr_string& temp_restrictions,
                                                         const xr_vector<ALife::_OBJECT_ID>& restrictions,
                                                         shared_str current_restrictions, const P& p)
 {
-	u32 count = 0;
-	*temp_restrictions = 0;
 	xr_vector<ALife::_OBJECT_ID>::const_iterator I = restrictions.begin();
 	xr_vector<ALife::_OBJECT_ID>::const_iterator E = restrictions.end();
 	for (; I != E; ++I)
@@ -297,12 +290,10 @@ IC void CRestrictedObject::construct_restriction_string(LPSTR temp_restrictions,
 
 		p(this, object->ID());
 
-		if (count)
-			xr_strcat(temp_restrictions, temp_restrictions_size, ",");
+		if (!temp_restrictions.empty())
+			temp_restrictions += ",";
 
-		xr_strcat(temp_restrictions, temp_restrictions_size, *object->cName());
-
-		count++;
+		temp_restrictions += *object->cName();
 	}
 }
 
@@ -334,18 +325,18 @@ void CRestrictedObject::add_restrictions(const xr_vector<ALife::_OBJECT_ID>& out
 	START_PROFILE("Restricted Object/Add Restrictions")
 		;
 
-		string4096 temp_out_restrictions;
-		string4096 temp_in_restrictions;
+		xr_string temp_out_restrictions;
+		xr_string temp_in_restrictions;
 
 		construct_restriction_string<CRestrictionPredicate<true>, true>(
-			temp_out_restrictions, sizeof(temp_out_restrictions), out_restrictions, this->out_restrictions(),
+			temp_out_restrictions, out_restrictions, this->out_restrictions(),
 			CRestrictionPredicate<true>(RestrictionSpace::eRestrictorTypeOut));
 		construct_restriction_string<CRestrictionPredicate<true>, true>(
-			temp_in_restrictions, sizeof(temp_in_restrictions), in_restrictions, this->in_restrictions(),
+			temp_in_restrictions, in_restrictions, this->in_restrictions(),
 			CRestrictionPredicate<true>(RestrictionSpace::eRestrictorTypeIn));
 
 		Level().space_restriction_manager().
-		        add_restrictions(object().ID(), temp_out_restrictions, temp_in_restrictions);
+		        add_restrictions(object().ID(), temp_out_restrictions.c_str(), temp_in_restrictions.c_str());
 
 		actual(false);
 
@@ -361,18 +352,18 @@ void CRestrictedObject::remove_restrictions(const xr_vector<ALife::_OBJECT_ID>& 
 	START_PROFILE("Restricted Object/Remove Restrictions")
 		;
 
-		string4096 temp_out_restrictions;
-		string4096 temp_in_restrictions;
+		xr_string temp_out_restrictions;
+		xr_string temp_in_restrictions;
 
 		construct_restriction_string<CRestrictionPredicate<false>, false>(
-			temp_out_restrictions, sizeof(temp_out_restrictions), out_restrictions, this->out_restrictions(),
+			temp_out_restrictions, out_restrictions, this->out_restrictions(),
 			CRestrictionPredicate<false>(RestrictionSpace::eRestrictorTypeOut));
 		construct_restriction_string<CRestrictionPredicate<false>, false>(
-			temp_in_restrictions, sizeof(temp_in_restrictions), in_restrictions, this->in_restrictions(),
+			temp_in_restrictions, in_restrictions, this->in_restrictions(),
 			CRestrictionPredicate<false>(RestrictionSpace::eRestrictorTypeIn));
 
-		Level().space_restriction_manager().remove_restrictions(object().ID(), temp_out_restrictions,
-		                                                        temp_in_restrictions);
+		Level().space_restriction_manager().remove_restrictions(object().ID(), temp_out_restrictions.c_str(),
+		                                                        temp_in_restrictions.c_str());
 
 		actual(false);
 

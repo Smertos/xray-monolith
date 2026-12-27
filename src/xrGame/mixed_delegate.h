@@ -49,6 +49,8 @@ public:
 	{
 	};
 
+	mixed_delegate& operator=(mixed_delegate const& copy) = default;
+
 	template <class ThisRef, class ClassType>
 	void bind(ThisRef* ptr_this,
 	          R (xr_stdcall ClassType::*func_ptr)(Param1, Param2))

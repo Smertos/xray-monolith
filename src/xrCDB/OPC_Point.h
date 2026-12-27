@@ -63,6 +63,8 @@ public:
 	{
 	}
 
+	Point& operator=(const Point& p) = default;
+
 	//! Destructor
 	inline_ ~Point()
 	{

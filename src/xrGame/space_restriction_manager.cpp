@@ -172,15 +172,16 @@ bool CSpaceRestrictionManager::accessible(ALife::_OBJECT_ID id, u32 level_vertex
 CSpaceRestrictionManager::CRestrictionPtr CSpaceRestrictionManager::restriction(
 	shared_str out_restrictors, shared_str in_restrictors)
 {
-	string4096 m_temp;
 	if (!xr_strlen(out_restrictors) && !xr_strlen(in_restrictors))
 		return (0);
 
 	out_restrictors = normalize_string(out_restrictors);
 	in_restrictors = normalize_string(in_restrictors);
 
-	strconcat(sizeof(m_temp), m_temp, *out_restrictors, "\x01", *in_restrictors);
-	shared_str space_restrictions = m_temp;
+	xr_string restrictors = *out_restrictors;
+	restrictors += "\x01";
+	restrictors += *in_restrictors;
+	shared_str space_restrictions = restrictors.c_str();
 
 	SPACE_RESTRICTIONS::const_iterator I = m_space_restrictions.find(space_restrictions);
 	if (I != m_space_restrictions.end())
@@ -210,33 +211,31 @@ bool CSpaceRestrictionManager::restriction_presented(shared_str restrictions, sh
 IC void CSpaceRestrictionManager::join_restrictions(shared_str& restrictions, shared_str update)
 {
 	string4096 m_temp1;
-	string4096 m_temp2;
-	xr_strcpy(m_temp2, *restrictions);
-	for (u32 i = 0, n = _GetItemCount(*update), count = xr_strlen(m_temp2); i < n; ++i)
-		if (!restriction_presented(m_temp2, _GetItem(*update, i, m_temp1)))
+	xr_string result = restrictions.size() ? *restrictions : "";
+	for (u32 i = 0, n = _GetItemCount(*update), count = result.size(); i < n; ++i)
+		if (!restriction_presented(result.c_str(), _GetItem(*update, i, m_temp1)))
 		{
 			if (count)
-				xr_strcat(m_temp2, ",");
-			xr_strcat(m_temp2, m_temp1);
+				result += ",";
+			result += m_temp1;
 			++count;
 		}
-	restrictions = shared_str(m_temp2);
+	restrictions = result.c_str();
 }
 
 IC void CSpaceRestrictionManager::difference_restrictions(shared_str& restrictions, shared_str update)
 {
 	string4096 m_temp1;
-	string4096 m_temp2;
-	xr_strcpy(m_temp2, "");
+	xr_string result;
 	for (u32 i = 0, n = _GetItemCount(*restrictions), count = 0; i < n; ++i)
 		if (!restriction_presented(update, _GetItem(*restrictions, i, m_temp1)))
 		{
 			if (count)
-				xr_strcat(m_temp2, ",");
-			xr_strcat(m_temp2, m_temp1);
+				result += ",";
+			result += m_temp1;
 			++count;
 		}
-	restrictions = shared_str(m_temp2);
+	restrictions = result.c_str();
 }
 
 void CSpaceRestrictionManager::add_restrictions(ALife::_OBJECT_ID id, shared_str add_out_restrictions,

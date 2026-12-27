@@ -255,7 +255,7 @@ void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 			::luabind::functor<bool> func;
 			if (ai().script_engine().functor("bind_stalker_ext.actor_on_item_before_pickup", func))
 			{
-				bool allow_pickup = func(pNearestItem->cast_game_object()->lua_game_object());
+				bool allow_pickup = func(lua_object_or_null(pNearestItem->cast_game_object()));
 				pickup_result = { allow_pickup, true };
 			}
 		}

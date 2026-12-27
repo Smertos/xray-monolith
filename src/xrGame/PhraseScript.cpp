@@ -107,7 +107,7 @@ LPCSTR CDialogScriptHelper::GetScriptText(LPCSTR str_to_translate, const CGameOb
 	}
 	bool functor_exists = ai().script_engine().functor(str, lua_function);
 	THROW3(functor_exists, "Cannot find phrase script text ", m_sScriptTextFunc.c_str());
-	return lua_function(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id, "", parameters_table);
+	return lua_function(lua_object_or_null(pSpeakerGO1), lua_object_or_null(pSpeakerGO2), dialog_id, phrase_id, "", parameters_table);
 #else
 	bool functor_exists = ai().script_engine().functor(m_sScriptTextFunc.c_str(), lua_function);
 	THROW3(functor_exists, "Cannot find phrase script text ", m_sScriptTextFunc.c_str());
@@ -140,7 +140,7 @@ bool CDialogScriptHelper::Precondition(const CGameObject* pSpeakerGO, LPCSTR dia
 		THROW(*Preconditions()[i]);
 		bool functor_exists = ai().script_engine().functor(*Preconditions()[i], lua_function);
 		THROW3(functor_exists, "Cannot find precondition", *Preconditions()[i]);
-		predicate_result = lua_function(pSpeakerGO->lua_game_object());
+		predicate_result = lua_function(lua_object_or_null(pSpeakerGO));
 		if (!predicate_result)
 		{
 #ifdef DEBUG
@@ -161,7 +161,7 @@ void CDialogScriptHelper::Action(const CGameObject* pSpeakerGO, LPCSTR dialog_id
 		THROW(*Actions()[i]);
 		bool functor_exists = ai().script_engine().functor(*Actions()[i], lua_function);
 		THROW3(functor_exists, "Cannot find phrase dialog script function", *Actions()[i]);
-		lua_function(pSpeakerGO->lua_game_object(), dialog_id);
+		lua_function(lua_object_or_null(pSpeakerGO), dialog_id);
 	}
 	TransferInfo(smart_cast<const CInventoryOwner*>(pSpeakerGO));
 }
@@ -211,7 +211,7 @@ bool CDialogScriptHelper::Precondition(const CGameObject* pSpeakerGO1,
 		GetLuaFunctionStringAndHeaderFlag(str, lua_function_str, sizeof(lua_function_str), is_positive);
 		bool functor_exists = ai().script_engine().functor(lua_function_str, lua_function);
 		THROW3(functor_exists, "Cannot find phrase precondition", Preconditions()[i].c_str());
-		predicate_result = lua_function(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id, next_phrase_id, parameters_table);
+		predicate_result = lua_function(lua_object_or_null(pSpeakerGO1), lua_object_or_null(pSpeakerGO2), dialog_id, phrase_id, next_phrase_id, parameters_table);
 		predicate_result = (is_positive == true) ? predicate_result : !predicate_result;
 #else
 		bool functor_exists = ai().script_engine().functor(*Preconditions()[i], lua_function);
@@ -267,7 +267,7 @@ void CDialogScriptHelper::Action(const CGameObject* pSpeakerGO1, const CGameObje
 		THROW3(functor_exists, "Cannot find phrase dialog script function", Actions()[i].c_str());
 		try
 		{
-			lua_function(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id, "", parameters_table);
+			lua_function(lua_object_or_null(pSpeakerGO1), lua_object_or_null(pSpeakerGO2), dialog_id, phrase_id, "", parameters_table);
 		}
 		catch (...)
 		{
@@ -277,7 +277,7 @@ void CDialogScriptHelper::Action(const CGameObject* pSpeakerGO1, const CGameObje
 		THROW3(functor_exists, "Cannot find phrase dialog script function", *Actions()[i]);
 		try
 		{
-			lua_function(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id);
+			lua_function(lua_object_or_null(pSpeakerGO1), lua_object_or_null(pSpeakerGO2), dialog_id, phrase_id);
 		}
 		catch (...)
 		{

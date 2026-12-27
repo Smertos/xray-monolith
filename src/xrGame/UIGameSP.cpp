@@ -173,7 +173,7 @@ void CUIGameSP::StartTrade(CInventoryOwner* pActorInv, CInventoryOwner* pOtherOw
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_OnMode_Trade", funct1))
 	{
 		CGameObject* GO = smart_cast<CGameObject*>(pOtherOwner);
-		if (funct1(GO->lua_game_object()))
+		if (funct1(lua_object_or_null(GO)))
 			return;
 	}
 	//---------------------------------------------------------
@@ -194,7 +194,7 @@ void CUIGameSP::StartUpgrade(CInventoryOwner* pActorInv, CInventoryOwner* pMech)
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_OnMode_Upgrade", funct1))
 	{
 		CGameObject* GO = smart_cast<CGameObject*>(pMech);
-		if (funct1(GO->lua_game_object()))
+		if (funct1(lua_object_or_null(GO)))
 			return;
 	}
 	//---------------------------------------------------------
@@ -225,7 +225,7 @@ void CUIGameSP::StartCarBody(CInventoryOwner* pActorInv, CInventoryOwner* pOther
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_OnMode_DeadBodySearch", funct1))
 	{
 		CGameObject* GO = smart_cast<CGameObject*>(pOtherOwner);
-		if (funct1(GO->lua_game_object()))
+		if (funct1(lua_object_or_null(GO)))
 			return;
 	}
 	//---------------------------------------------------------
@@ -246,7 +246,7 @@ void CUIGameSP::StartCarBody(CInventoryOwner* pActorInv, CInventoryBox* pBox) //
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_OnMode_DeadBodySearch", funct1))
 	{
 		CGameObject* GO = smart_cast<CGameObject*>(pBox);
-		if (funct1(GO->lua_game_object()))
+		if (funct1(lua_object_or_null(GO)))
 			return;
 	}
 	//---------------------------------------------------------

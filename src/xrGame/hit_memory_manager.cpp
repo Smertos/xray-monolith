@@ -116,7 +116,7 @@ void CHitMemoryManager::add(float amount, const Fvector& vLocalDir, const CObjec
 		m_object->lua_game_object(),
 		amount,
 		vLocalDir,
-		smart_cast<const CGameObject*>(who)->lua_game_object(),
+		lua_object_or_null(smart_cast<const CGameObject*>(who)),
 		element
 	);
 

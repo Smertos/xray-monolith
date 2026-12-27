@@ -50,7 +50,7 @@ TEMPLATE_SPECIALIZATION
 void CWrapper::setup(_object_type* object)
 {
 	VERIFY(object);
-	inherited::setup(object->lua_game_object());
+	inherited::setup(lua_object_or_null(object));
 	m_object = object;
 }
 
@@ -136,7 +136,7 @@ TEMPLATE_SPECIALIZATION
 void CWrapper2::setup(_object_type* object, CPropertyStorage* storage)
 {
 	VERIFY(object);
-	inherited::setup(object->lua_game_object(), storage);
+	inherited::setup(lua_object_or_null(object), storage);
 	m_object = object;
 }
 

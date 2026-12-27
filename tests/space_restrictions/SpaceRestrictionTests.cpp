@@ -75,6 +75,36 @@ void clearing_frees_compositions_before_their_parts()
             xr_free(block);
     }
 }
+
+// A level or a mod can define any number of them. The list used to end at 128
+// names on the stack and at 4096 characters.
+void long_lists_keep_every_name()
+{
+    CSpaceRestrictionManager manager;
+    xr_string sorted;
+    xr_string reversed;
+    for (int index = 0; index != 1000; ++index)
+    {
+        string64 name;
+        xr_sprintf(name, "a_restrictor_with_a_long_name_%04d", index);
+        sorted += (index ? "," : "") + xr_string(name);
+        xr_sprintf(name, "a_restrictor_with_a_long_name_%04d", 999 - index);
+        reversed += (index ? "," : "") + xr_string(name);
+    }
+    require(manager.restriction(reversed.c_str())->name() == shared_str(sorted.c_str()),
+        "a long list lost names or was not sorted");
+
+    const ALife::_OBJECT_ID object = 1;
+    manager.restrict(object, sorted.c_str(), "");
+    require(manager.out_restrictions(object) == shared_str(sorted.c_str()),
+        "an object lost restrictions");
+    manager.add_restrictions(object, "b_added", "");
+    require(manager.out_restrictions(object) == shared_str((sorted + ",b_added").c_str()),
+        "a restriction was not added to a long list");
+    manager.remove_restrictions(object, sorted.c_str(), "");
+    require(manager.out_restrictions(object) == shared_str("b_added"),
+        "a long list was not removed");
+}
 } // namespace
 
 // The linker sends the startup code here instead of to the engine's main().
@@ -82,6 +112,7 @@ extern "C" int __wrap_main()
 {
     Core._initialize("space_restrictions", nullptr, FALSE);
     clearing_frees_compositions_before_their_parts();
+    long_lists_keep_every_name();
     std::puts("space restrictions: ok");
     std::fflush(stdout);
     // The engine globals are not made to be destroyed without a full shutdown.

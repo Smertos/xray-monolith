@@ -6,14 +6,6 @@ function(xray_validate_resource_toolchain)
     endif()
 
     enable_language(RC)
-
-    if(XRAY_COMPILER_FAMILY STREQUAL "mingw" AND NOT CMAKE_RC_COMPILER)
-        message(FATAL_ERROR "MinGW Windows builds require CMAKE_RC_COMPILER, normally x86_64-w64-mingw32-windres.")
-    endif()
-
-    if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
-        message(STATUS "  resource compiler: ${CMAKE_RC_COMPILER}")
-    endif()
 endfunction()
 
 function(xray_target_resources target)

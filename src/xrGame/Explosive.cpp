@@ -591,7 +591,7 @@ void CExplosive::OnBeforeExplosion()
 		::luabind::functor<void> lua_function;
 		if (ai().script_engine().functor(m_on_explode_callback.c_str(), lua_function))
 		{
-			lua_function(cast_game_object()->lua_game_object());
+			lua_function(lua_object_or_null(cast_game_object()));
 		}
 	}
 #endif

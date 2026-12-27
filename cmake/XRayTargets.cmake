@@ -65,11 +65,6 @@ function(xray_set_output_name_for_variant target)
 endfunction()
 
 function(xray_stage_runtime_dlls target)
-    cmake_parse_arguments(_stage "NO_AGGREGATE" "" "" ${ARGN})
-    if(_stage_UNPARSED_ARGUMENTS)
-        message(FATAL_ERROR "xray_stage_runtime_dlls received unknown arguments: ${_stage_UNPARSED_ARGUMENTS}")
-    endif()
-
     if(NOT TARGET ${target})
         message(FATAL_ERROR "xray_stage_runtime_dlls target does not exist: ${target}")
     endif()
@@ -79,16 +74,6 @@ function(xray_stage_runtime_dlls target)
     endif()
 
     set(_runtime_dlls)
-
-    if(XRAY_BUILD_MINGW)
-        foreach(_dll IN LISTS XRAY_MINGW_RUNTIME_DLLS)
-            if(XRAY_MINGW_RUNTIME_DIR AND EXISTS "${XRAY_MINGW_RUNTIME_DIR}/${_dll}")
-                list(APPEND _runtime_dlls "${XRAY_MINGW_RUNTIME_DIR}/${_dll}")
-            else()
-                message(WARNING "MinGW runtime DLL will not be staged; configure XRAY_MINGW_RUNTIME_DIR if needed: ${_dll}")
-            endif()
-        endforeach()
-    endif()
 
     foreach(_dll IN LISTS XRAY_SDK_RUNTIME_DLLS)
         if(EXISTS "${XRAY_SDK_DIR}/binaries/${_dll}")
@@ -114,7 +99,7 @@ function(xray_stage_runtime_dlls target)
             VERBATIM
         )
 
-        if(NOT _stage_NO_AGGREGATE AND NOT TARGET xray_stage_runtime_dlls)
+        if(NOT TARGET xray_stage_runtime_dlls)
             add_custom_target(
                 xray_stage_runtime_dlls
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_runtime_dlls} "$<TARGET_FILE_DIR:${target}>"

@@ -1659,7 +1659,8 @@ CBlend* R5SkeletalVisual::LL_PlayCycle(u16 part, MotionID motion, BOOL mixing, f
             LL_CloseCycle(part, 1 << channel);
     }
     CBlend* blend = create_blend();
-    if (!blend)
+    // A blend that is not in the list would never end.
+    if (!blend || !blend_cycles_[part].has_room())
         return nullptr;
     blend->set_accrue_state();
     blend->blendAmount = mixing ? EPS_S : 1.f;

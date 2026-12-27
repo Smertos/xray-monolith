@@ -75,7 +75,7 @@ jobs:
       image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     env:
       ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache cmake git ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+      PACKAGES: ccache cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
@@ -136,7 +136,9 @@ jobs:
         id: configure
         run: |
           gcc --version
-          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          # Without libpng the test xray.image_codec would silently be left out.
+          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build
         run: cmake --build $BUILD_DIR -j4

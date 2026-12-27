@@ -156,12 +156,8 @@ void CSpaceRestriction::merge_in_out_restrictions()
 
 		if (m_in_space_restriction)
 		{
-			buffer_vector<u32> temp_border(
-				_alloca(m_in_space_restriction->border().size() * sizeof(u32)),
-				m_in_space_restriction->border().size(),
-				m_in_space_restriction->border().begin(),
-				m_in_space_restriction->border().end()
-			);
+			// On the heap, because the level decides how long the border is
+			xr_vector<u32> temp_border = m_in_space_restriction->border();
 			temp_border.erase(
 				std::remove_if(
 					temp_border.begin(),

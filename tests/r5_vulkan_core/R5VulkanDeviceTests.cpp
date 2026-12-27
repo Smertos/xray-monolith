@@ -225,7 +225,8 @@ public:
 };
 
 // The UI draws with R4's stub_notransform_t.vs and stub_default.ps. These say
-// the same, with the bindings that the R4 corpus reflects to.
+// the same, with the bindings that the R4 corpus reflects to. The renderer
+// compiles the first one with -fvk-invert-y, so y grows to the bottom here.
 constexpr std::string_view UiVertexSource = R"hlsl(
 struct Output { float4 position : SV_Position; float2 uv : TEXCOORD0; float4 color : COLOR0; };
 Output main([[vk::location(0)]] float4 position : POSITIONT,
@@ -233,7 +234,7 @@ Output main([[vk::location(0)]] float4 position : POSITIONT,
 {
     Output output;
     output.position = float4(position.x * 2.0 / 320.0 - 1.0,
-        -(position.y * 2.0 / 180.0 - 1.0), position.zw);
+        position.y * 2.0 / 180.0 - 1.0, position.zw);
     output.uv = uv;
     output.color = color.bgra;
     return output;
@@ -485,6 +486,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     static std::map<std::string, R5RenderGraphRuntime> runtimes;
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(path, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
+            {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
@@ -1832,6 +1834,13 @@ struct ColorDevice : Device
             scene.frame.renderer_settings1[3] = shadow_maps;
             Require(core.publish_gameplay_scene(scene, images), "gameplay scene was rejected");
         }
+        if (pda)
+        {
+            Require(core.record_ui_draw(*pda), "PDA draw was rejected");
+            core.capture_ui();
+        }
+        if (replays_pda)
+            core.replay_captured_ui();
         if (ui)
             Require(core.record_ui_draw(*ui), "UI draw was rejected");
         RequireStatus(core.end_frame(), Status::Success, "frame did not end");
@@ -1915,6 +1924,9 @@ struct ColorDevice : Device
     std::list<std::array<R5CanonicalVertex, 3>> triangles;
     std::vector<R5GameplayDrawInput> draws;
     const UiDraw* ui = nullptr;
+    // UI that the game draws into the 3D PDA.
+    const UiDraw* pda = nullptr;
+    bool replays_pda = false;
     bool world = true;
 };
 
@@ -4672,6 +4684,162 @@ UiDraw FullscreenUi(ColorDevice& device, TextureHandle texture, std::uint32_t ar
     return draw;
 }
 
+// The UI of the 3D PDA appears on its screen, as pda_overlay.ps shows it, and
+// nowhere else.
+void PdaScreenMatchesR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    device.set_environment(scene);
+    const std::array textures = {device.create_solid({.6f, .4f, .2f}),
+        device.create_solid({1.f, 1.f, 1.f})};
+    device.add_draw(device.create_material(textures[0]), .9f, ColorDevice::normal_hemi(1.f),
+        R5GameplayShaderFamily::RigidOpaque);
+    for (int frame = 0; frame != 500 && (frame < 4 ||
+             !std::ranges::all_of(textures, [&device](TextureHandle texture) {
+                 return device.core.sampled_image_ready(texture); })); ++frame)
+        device.render_colors();
+    const Image wall = device.render_colors();
+
+    // Each screen pixel shows the same pixel of the PDA image.
+    device.add_draw(device.create_material(textures[1]), .5f, ColorDevice::normal_hemi(1.f),
+        R5GameplayShaderFamily::RigidOpaque, r5_ordered_shader_flags("pda_overlay"),
+        {{{-1.f, -.8f}, {.9f, -.8f}, {-1.f, .9f}}});
+    for (R5CanonicalVertex& vertex : device.triangles.back())
+        vertex.uv0 = {(vertex.position[0] + 1.f) / 2.f, (vertex.position[1] + 1.f) / 2.f};
+    const auto covered = [](int x, int y) {
+        const float across = ((x + .5f) / 160.f - 1.f + 1.f) / 1.9f;
+        const float down = ((y + .5f) / 90.f - 1.f + .8f) / 1.7f;
+        return std::min({across, down, 1.f - across - down});
+    };
+    Require(difference(device.render_colors(), wall) == 0.f,
+        "the screen of the PDA must be invisible while it is off");
+
+    // A different gradient in each channel, over a part of black.
+    static constexpr std::array<std::array<int, 3>, 3> Corners = {
+        {{230, 102, 128}, {102, 179, 51}, {179, 178, 230}}};
+    constexpr int Alpha = 224;
+    std::array<VertexTL, 4> vertices;
+    for (std::size_t corner = 0; corner != vertices.size(); ++corner)
+    {
+        std::uint32_t argb = Alpha;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const int value = Corners[0][channel] +
+                (corner % 2 ? Corners[1][channel] - Corners[0][channel] : 0) +
+                (corner / 2 ? Corners[2][channel] - Corners[0][channel] : 0);
+            argb = argb << 8 | static_cast<std::uint32_t>(value);
+        }
+        vertices[corner] = {
+            {corner % 2 ? 320.f : 0.f, corner / 2 ? 180.f : 0.f, 0.f, 1.f}, argb, {}};
+    }
+    constexpr std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
+    UiDraw pda = FullscreenUi(device, textures[1], 0);
+    pda.vertices = vertices.data();
+    pda.vertex_count = vertices.size();
+    pda.indices = indices.data();
+    pda.index_count = indices.size();
+    device.pda = &pda;
+    const auto pda_image = [](int x, int y) {
+        x = (x + Image::Width) % Image::Width;
+        y = (y + Image::Height) % Image::Height;
+        r4::Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const float left = static_cast<float>(Corners[0][channel]);
+            const float value = left + (Corners[1][channel] - left) * (x + .5f) / Image::Width +
+                (Corners[2][channel] - left) * (y + .5f) / Image::Height;
+            color[channel] = value / 255.f * Alpha / 255.f;
+        }
+        return color;
+    };
+
+    // The regular UI still covers everything.
+    UiDraw ui = FullscreenUi(device, textures[1], 0xff4080c0u);
+    ui.scissor = {0, 0, 24, 180};
+    const auto check = [&](const std::string& name) {
+        const Image actual = device.render_colors();
+        const auto& [opacity, disturbance, brightness, unused] = device.frame.pda_screen;
+        const float time = device.frame.time_and_frame[0];
+        const auto random = [](float value) {
+            const float scaled = std::cos(value) * 343.42f;
+            return scaled - std::floor(scaled);
+        };
+        float error = 0.f, change = 0.f;
+        std::string worst;
+        for (int y = 0; y != Image::Height; ++y)
+        {
+            for (int x = 0; x != Image::Width; ++x)
+            {
+                const float inside = covered(x, y);
+                // Between these, only part of the pixels is disturbed.
+                if (std::abs(inside) < .01f ||
+                    (disturbance != 0.f && x >= Image::Width / 10 - 1 && x < 220))
+                    continue;
+                r4::Color expected = {wall.at(x, y)[0], wall.at(x, y)[1], wall.at(x, y)[2]};
+                if (inside > 0.f)
+                {
+                    r4::Color image = pda_image(x, y);
+                    if (disturbance != 0.f && x < Image::Width / 10)
+                    {
+                        const float flicker = .0255f * std::sin(time * 42.f);
+                        const r4::Color other = {
+                            pda_image(x - 32, y + 72)[2] * random(std::sin(time * .33f)),
+                            pda_image(x - 64, y + 54)[1] * random(std::sin(time * .66f)),
+                            pda_image(x - 96, y + 36)[0] * random(std::sin(time * .99f))};
+                        for (std::size_t channel = 0; channel != 3; ++channel)
+                            image[channel] = std::lerp(image[channel],
+                                image[channel] * other[channel] + flicker, disturbance);
+                    }
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                        expected[channel] = r4::saturate(std::lerp(expected[channel],
+                            image[channel] * brightness, opacity * brightness));
+                }
+                if (device.ui && x < 24)
+                    expected = {64.f / 255.f, 128.f / 255.f, 192.f / 255.f};
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    const float difference =
+                        std::abs(expected[channel] - actual.at(x, y)[channel]) * 255.f;
+                    if (difference > error)
+                    {
+                        error = difference;
+                        worst = " at " + std::to_string(x) + "," + std::to_string(y) +
+                            ": expected " + ColorDevice::describe(expected) + "actual " +
+                            ColorDevice::describe({actual.at(x, y)[0], actual.at(x, y)[1],
+                                actual.at(x, y)[2]});
+                    }
+                    change = std::max(change,
+                        std::abs(expected[channel] - wall.at(x, y)[channel]) * 255.f);
+                }
+            }
+        }
+        const std::string text = "PDA " + name + ": changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error) + worst;
+        Log.write(text);
+        Require(change > 20.f && error <= 1.6f, text);
+    };
+    device.frame.pda_screen = {1.f, 0.f, 1.f, 0.f};
+    check("screen");
+    device.frame.pda_screen = {.7f, 0.f, .6f, 0.f};
+    check("screen that fades and saves power");
+    device.ui = &ui;
+    check("screen under the UI");
+    device.ui = nullptr;
+    device.frame.pda_screen = {1.f, .8f, 1.f, 0.f};
+    // The flicker is strong in all channels now.
+    device.frame.time_and_frame[0] = 18.4f;
+    check("screen in a psi storm");
+
+    // Its UI closes before the screen fades.
+    device.pda = nullptr;
+    device.replays_pda = true;
+    device.frame.pda_screen = {.8f, 0.f, 1.f, 0.f};
+    for (int frame = 0; frame != 4; ++frame)
+        check("screen after its UI has closed");
+    Require(!device.core.fatal_failed(), "the PDA was fatal");
+}
+
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
 void SwapchainFormatDoesNotChangeColors()
 {
@@ -4946,6 +5114,7 @@ int main(int argument_count, char** arguments)
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);
     Run("ExposureAveragesTheWholeImage", ExposureAveragesTheWholeImage);
     Run("ExposureFollowsTheSkyLikeR4", ExposureFollowsTheSkyLikeR4);
+    Run("PdaScreenMatchesR4", PdaScreenMatchesR4);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Log.remove();
     return EXIT_SUCCESS;

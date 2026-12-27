@@ -37,7 +37,7 @@ bool CUsableScriptObject::use(CGameObject* who_use)
 	))
 		return false;
 
-	pThis->callback(GameObject::eUseObject)(pThis->lua_game_object(), who_use->lua_game_object());
+	pThis->callback(GameObject::eUseObject)(pThis->lua_game_object(), lua_object_or_null(who_use));
 
 	return true;
 }

@@ -400,10 +400,10 @@ bool animation_planner::hit_callback(SHit const* hit)
 		return (false);
 
 	object().callback(GameObject::eHit)(
-		m_object->lua_game_object(),
+		lua_object_or_null(m_object),
 		hit->damage(),
 		hit->direction(),
-		smart_cast<const CGameObject*>(hit->who)->lua_game_object(),
+		lua_object_or_null(smart_cast<const CGameObject*>(hit->who)),
 		hit->boneID
 	);
 

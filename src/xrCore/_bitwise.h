@@ -2,6 +2,9 @@
 #define _BITWISE_
 #pragma once
 
+#include <math.h>
+#include <string.h>
+
 // float values defines
 #define fdSGN 0x080000000 // mask for sign bit
 #define fdMABS 0x07FFFFFFF // mask for absolute value (~sgn)
@@ -15,18 +18,10 @@
 #define fdMAX 0x07F7FFFFF // FLT_MAX
 #define fdRLE10 0x03ede5bdb // 1/ln10
 
-// integer math on floats
-#ifdef _M_AMD64
 IC bool negative(const float f) { return f < 0; }
 IC bool positive(const float f) { return f >= 0; }
 IC void set_negative(float& f) { f = -fabsf(f); }
 IC void set_positive(float& f) { f = fabsf(f); }
-#else
-IC BOOL negative(const float& f) { return (*((unsigned*)(&f))&fdSGN); }
-IC BOOL positive(const float& f) { return (*((unsigned*)(&f))&fdSGN) == 0; }
-IC void set_negative(float& f) { (*(unsigned*)(&f)) |= fdSGN; }
-IC void set_positive(float& f) { (*(unsigned*)(&f)) &= ~fdSGN; }
-#endif
 
 /*
  * Here are a few nice tricks for 2's complement based machines
@@ -79,14 +74,25 @@ IC u64 btwCount1(u64 v)
 }
 
 
+// Reading a float through an integer pointer is undefined, and GCC and Clang
+// then may use an old value. The copy compiles to a single move.
+ICF u32 float_bits(float x)
+{
+	u32 bits;
+	memcpy(&bits, &x, sizeof(bits));
+	return bits;
+}
+
+// The processor uses only the lower five bits of a shift count, and the
+// functions below rely on that. Spelling it out costs no instruction.
 ICF int iFloor(float x)
 {
-	int a = *(const int*)(&x);
+	int a = int(float_bits(x));
 	int exponent = (127 + 31) - ((a >> 23) & 0xFF);
-	int r = (((u32)(a) << 8) | (1U << 31)) >> exponent;
+	int r = (((u32)(a) << 8) | (1U << 31)) >> (exponent & 31);
 	exponent += 31 - 127;
 	{
-		int imask = (!(((((1 << (exponent))) - 1) >> 8) & a));
+		int imask = (!((((1U << (exponent & 31)) - 1) >> 8) & u32(a)));
 		exponent -= (31 - 127) + 32;
 		exponent >>= 31;
 		a >>= 31;
@@ -102,41 +108,21 @@ ICF int iFloor(float x)
  */
 ICF int iCeil(float x)
 {
-	int a = (*(const int*)(&x));
+	int a = int(float_bits(x));
 	int exponent = (127 + 31) - ((a >> 23) & 0xFF);
-	int r = (((u32)(a) << 8) | (1U << 31)) >> exponent;
+	int r = (((u32)(a) << 8) | (1U << 31)) >> (exponent & 31);
 	exponent += 31 - 127;
 	{
-		int imask = (!(((((1 << (exponent))) - 1) >> 8) & a));
+		int imask = (!((((1U << (exponent & 31)) - 1) >> 8) & u32(a)));
 		exponent -= (31 - 127) + 32;
 		exponent >>= 31;
-		a = ~((a - 1) >> 31); /* change sign */
+		a = ~(int(u32(a) - 1) >> 31); /* change sign */
 		r -= (imask & a);
 		r &= exponent;
 		r ^= a;
-		r = -r; /* change sign */
+		r = int(0U - u32(r)); /* change sign */
 	}
 	return r; /* r = (int)(ceil(f)) */
-}
-
-// Validity checks
-IC bool fis_gremlin(const float& f)
-{
-	u8 value = u8(((*(int*)&f & 0x7f800000) >> 23) - 0x20);
-	return value > 0xc0;
-}
-
-IC bool fis_denormal(const float& f)
-{
-	return !(*(int*)&f & 0x7f800000);
-}
-
-// Approximated calculations
-IC float apx_InvSqrt(const float& n)
-{
-	long tmp = (long(0xBE800000) - *(long*)&n) >> 1;
-	float y = *(float*)&tmp;
-	return y * (1.47f - 0.47f * n * y * y);
 }
 
 // Only for [0..1] (positive) range

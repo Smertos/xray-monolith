@@ -30,7 +30,7 @@
 		_builder,\
 		_allocator,\
 		_builder_allocator_constructor\
-	>::template CDataStorage<_vertex,_index_vertex>
+	>::CDataStorage<_vertex,_index_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CConstructorManagerBuilderAllocator::CDataStorage(const u32 vertex_count) :
@@ -50,8 +50,8 @@ IC void CConstructorManagerBuilderAllocator::init()
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CConstructorManagerBuilderAllocator::CGraphVertex&CConstructorManagerBuilderAllocator::create_vertex(
-	const _index_type& vertex_id)
+IC auto CConstructorManagerBuilderAllocator::create_vertex(
+	const _index_type& vertex_id) -> CGraphVertex&
 {
 	return (inherited::create_vertex(inherited_allocator::create_vertex(), vertex_id));
 }
