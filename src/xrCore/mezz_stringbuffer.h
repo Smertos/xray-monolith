@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <sstream>
 #include <vector>
-#include <regex>
 
 class MezzStringBuffer
 {

@@ -14,7 +14,6 @@
 #include <unordered_map>
 #include <set>
 #include <sstream>
-#include <regex>
 
 #if !defined(DEBUG) && defined(USE_LUAJIT_ONE)
 #	include "opt.lua.h"
@@ -800,22 +799,44 @@ static std::string join_list(const std::vector<std::string>& items_vec, std::str
 	return ret;
 };
 
-static bool unlocalRegex(std::set<std::string>& unlocals, std::string& s, const std::regex& pattern, const int group, const std::string& replacement) {
-	if (std::regex_match(s, pattern)) {
-		//Msg("matching local function pattern");
-		std::smatch match;
-		std::regex_search(s, match, pattern);
-		std::string variable = match[group];
-		if (unlocals.find(variable) != unlocals.end()) {
-			Msg("[unlocalRegex] found variable %s to unlocal", variable.c_str());
-			s = std::regex_replace(s, pattern, replacement);
-			return true;
-		}
-	} else {
+// Returns the position after the spaces and tabs at pos, or npos without any.
+static size_t skip_blanks(const std::string& s, size_t pos) {
+	const size_t end = std::min(s.find_first_not_of("\t ", pos), s.size());
+	return end > pos ? end : std::string::npos;
+}
+
+// Returns the position after "local" and the blanks that follow it, or npos
+// when the line does not start with them.
+static size_t find_local_declaration(const std::string& s) {
+	if (s.compare(0, 5, "local") != 0 || s.find_first_of("\r\n") != std::string::npos)
+		return std::string::npos;
+	return skip_blanks(s, 5);
+}
+
+// Removes "local" from a line that declares a function of the set:
+// local function foo(a,b,c)
+static bool unlocal_function(const std::set<std::string>& unlocals, std::string& s) {
+	const size_t declaration = find_local_declaration(s);
+	if (declaration == std::string::npos || s.compare(declaration, 8, "function") != 0)
 		return false;
-	}
-	return false;
-};
+	const size_t name = skip_blanks(s, declaration + 8);
+	if (name == std::string::npos || name == s.size())
+		return false;
+	const char c = s[name];
+	if (c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z'))
+		return false;
+	// The name goes on to the last parenthesis of the line.
+	const size_t arguments = s.rfind('(');
+	if (arguments == std::string::npos || arguments <= name)
+		return false;
+
+	const std::string variable = s.substr(name, arguments - name);
+	if (unlocals.find(variable) == unlocals.end())
+		return false;
+	Msg("[unlocalRegex] found variable %s to unlocal", variable.c_str());
+	s.erase(0, declaration);
+	return true;
+}
 
 bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 {
@@ -926,11 +947,8 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 				continue;
 			}
 
-			std::regex pattern;
-
 			//local function x(a,b,c)
-			pattern = std::regex(R"((^local)([\t ]+)(function)([\t ]+)([_a-zA-Z].*)([\t ]*)(\(.*$))");
-			if (unlocalRegex(unlocals, s, pattern, 5, "$3$4$5$6$7")) {
+			if (unlocal_function(unlocals, s)) {
 				unlocalPerformed = true;
 				continue;
 			}
@@ -939,20 +957,11 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			//local a
 			//local a,b,c = ... (if one of a,b,c is in unlocalizers list - all of them will be unlocalized)
 			//local x; local y; - unsupported yet
-			pattern = std::regex(R"((^local)([\t ]+)(.*))");
-			if (std::regex_match(s, pattern)) {
-				std::smatch match;
-				std::regex_search(s, match, pattern);
-				std::string m = match[3];
-
+			const size_t declaration = find_local_declaration(s);
+			if (declaration != std::string::npos) {
 				// strip comments
-				std::regex r = std::regex(R"((.*)--.*)");
-				if (std::regex_match(m, r)) {
-					//Msg("found comments\n");
-					std::smatch noncomments;
-					std::regex_search(m, noncomments, r);
-					m = noncomments[1];
-				}
+				std::string m = s.substr(declaration);
+				m = m.substr(0, m.rfind("--"));
 
 				auto variablesAndValues = splitStringLimit(m, "=", 1);
 				bool hasValue = variablesAndValues.size() > 1;
@@ -963,16 +972,11 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 					if (unlocals.find(v) != unlocals.end()) {
 						unlocalPerformed = true;
 						Msg("found variable %s to unlocal", v.c_str());
-						s = std::regex_replace(s, pattern, "$3");
+						s.erase(0, declaration);
 						if (!hasValue) {
-
-							// strip comments
-							std::regex r = std::regex(R"((.*)(--.*))");
-							if (std::regex_match(s, r)) {
-								//Msg("found comments\n");
-								std::smatch noncomments;
-								std::regex_search(s, noncomments, r);
-								s = std::string(noncomments[1]) + "= nil " + std::string(noncomments[2]);
+							const size_t comment = s.rfind("--");
+							if (comment != std::string::npos) {
+								s.insert(comment, "= nil ");
 							} else {
 								s += " = nil";
 							}
