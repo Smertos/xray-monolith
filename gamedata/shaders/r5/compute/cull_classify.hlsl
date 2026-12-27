@@ -10,11 +10,6 @@ XRAY_R5_BINDING_sourceDraws StructuredBuffer<R5DrawRecord> sourceDraws;
 XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndirectDraw> indirectDraws;
 XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
-#ifdef XRAY_R5_BINDING_effectDraws
-XRAY_R5_BINDING_effectDraws RWStructuredBuffer<R5DrawRecord> effectDraws;
-XRAY_R5_BINDING_effectIndirectDraws RWStructuredBuffer<R5IndirectDraw> effectIndirectDraws;
-XRAY_R5_BINDING_effectDrawCount RWStructuredBuffer<uint> effectDrawCount;
-#endif
 #endif
 #ifdef XRAY_R5_BINDING_opaqueDraws
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
@@ -124,16 +119,6 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     }
 #else
     uint visibleIndex;
-#ifdef XRAY_R5_BINDING_effectDraws
-    if (draw.familyIndex == XRAY_R5_FAMILY_PARTICLE)
-    {
-        InterlockedAdd(effectDrawCount[0], 1u, visibleIndex);
-        effectDraws[visibleIndex] = draw;
-        command.firstInstance = visibleIndex;
-        effectIndirectDraws[visibleIndex] = command;
-        return;
-    }
-#endif
     InterlockedAdd(visibleDrawCount[0], 1u, visibleIndex);
     visibleDraws[visibleIndex] = draw;
     command.firstInstance = visibleIndex;

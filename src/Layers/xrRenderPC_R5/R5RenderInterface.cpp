@@ -10,6 +10,7 @@
 #include "R5LightAdapters.h"
 #include "R5LightWorld.h"
 #include "R5ObjectSpecific.h"
+#include "R5OrderedDraws.h"
 #include "R5ParticleDefinitions.h"
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
@@ -1960,7 +1961,8 @@ struct R5RenderInterface::Impl
         std::vector<xray::render::r5::R5CanonicalVertex> vertices;
         std::vector<std::uint32_t> indices;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
-        bool hud = false;
+        xray::render::r5::R5DrawBlend blend = {};
+        xray::render::r5::R5OrderedDrawKey order;
     };
 
     ParticleLibrary particle_library;
@@ -6257,26 +6259,6 @@ void R5RenderInterface::Render()
         input.family = xray::render::r5::R5GameplayShaderFamily::Detail;
         gameplay_inputs.push_back(input);
     }
-    for (const Impl::ParticleSubmission& source :
-         std::span(m_impl->particle_submissions).first(draws.particles))
-    {
-        if (!source.material || source.vertices.empty() || source.indices.empty())
-            continue;
-        xray::render::r5::R5GameplayDrawInput input;
-        input.material_index = source.material->handle().slot;
-        input.world = {1, 0, 0, 0, 0, 1, 0, 0,
-            0, 0, 1, 0, 0, 0, 0, 1};
-        input.previous_world = input.world;
-        input.bounding_sphere[3] = -1.f;
-        input.index_count = static_cast<std::uint32_t>(source.indices.size());
-        input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
-        input.flags = source.hud ?
-            static_cast<std::uint32_t>(RenderDomain::Hud) :
-            static_cast<std::uint32_t>(RenderDomain::World);
-        input.dynamic_canonical_vertices = source.vertices;
-        input.dynamic_indices = source.indices;
-        gameplay_inputs.push_back(input);
-    }
     static constexpr std::array<std::uint32_t, 6> lod_indices = {
         0, 1, 2, 2, 1, 3};
     for (const Impl::LodWorldSubmission& source :
@@ -6296,6 +6278,30 @@ void R5RenderInterface::Render()
         input.family = xray::render::r5::R5GameplayShaderFamily::Lod;
         input.dynamic_canonical_vertices = source.canonical_vertices;
         input.dynamic_indices = lod_indices;
+        gameplay_inputs.push_back(input);
+    }
+    std::ranges::stable_sort(m_impl->particle_submissions,
+        xray::render::r5::r5_draws_before, &Impl::ParticleSubmission::order);
+    // Ordered draws must stay the last inputs of the scene. When the scene is
+    // full, the effects at the back give way.
+    for (const Impl::ParticleSubmission& source :
+         std::span(m_impl->particle_submissions).last(draws.particles))
+    {
+        if (!source.material || source.vertices.empty() || source.indices.empty())
+            continue;
+        xray::render::r5::R5GameplayDrawInput input;
+        input.material_index = source.material->handle().slot;
+        input.world = {1, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, 1, 0, 0, 0, 0, 1};
+        input.previous_world = input.world;
+        input.bounding_sphere[3] = -1.f;
+        input.index_count = static_cast<std::uint32_t>(source.indices.size());
+        input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
+        input.flags = static_cast<std::uint32_t>(
+            source.order.hud ? RenderDomain::Hud : RenderDomain::World) |
+            xray::render::r5::r5_ordered_draw_flags(source.blend);
+        input.dynamic_canonical_vertices = source.vertices;
+        input.dynamic_indices = source.indices;
         gameplay_inputs.push_back(input);
     }
     xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
@@ -6383,6 +6389,8 @@ void R5RenderInterface::Render()
         }
         gameplay_scene.frame.renderer_settings0[0] =
             static_cast<std::uint32_t>(gameplay_scene.lights.size());
+        gameplay_scene.frame.renderer_settings0[1] =
+            ps_r2_ls_flags.test(R2FLAG_SOFT_PARTICLES) ? 1u : 0u;
         const float width = static_cast<float>(Device.dwWidth);
         const float height = static_cast<float>(Device.dwHeight);
         gameplay_scene.frame.resolution_and_inverse = {
@@ -8712,22 +8720,19 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             visual.particle_effect_handle_, particles, particle_count);
         if (particle_count == 0)
             return true;
-        const std::string_view particle_shader =
-            visual.particle_definition_->shader_name.c_str();
-        if (particle_shader == "particles\\xdistort")
+        const auto particle_blend = xray::render::r5::r5_particle_blend(
+            visual.particle_definition_->shader_name.c_str());
+        if (!particle_blend)
             return true;
-        if (particle_shader != "particles\\add" &&
-            particle_shader != "particles\\alpha_add")
-        {
-            return true;
-        }
         auto material = acquire_world_material("models\\selflight",
             visual.particle_definition_->texture_name.c_str());
         if (!material)
             return true;
         Impl::ParticleSubmission submission;
         submission.material = std::move(material);
-        submission.hud = visual.particle_hud_;
+        submission.blend = particle_blend->blend;
+        Fbox particle_bounds;
+        particle_bounds.invalidate();
         if (particle_count > std::numeric_limits<u32>::max() / 4u)
             return true;
         try
@@ -8855,33 +8860,15 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             upper_right.add(vertical, horizontal);
             const std::array<Fvector, 4> offsets = {
                 lower_left, upper_left, lower_right, upper_right};
-            float billboard_radius = 0.f;
-            bool valid_offsets = true;
-            for (const Fvector& offset : offsets)
-            {
-                if (!finite_vector(offset))
-                {
-                    valid_offsets = false;
-                    break;
-                }
-                billboard_radius = std::max(billboard_radius, offset.magnitude());
-            }
-            if (!valid_offsets || !std::isfinite(billboard_radius))
-                continue;
-            const float camera_distance = Device.vCameraPosition.distance_to(position);
-            if (!std::isfinite(camera_distance))
-                continue;
-            const float fade_width = std::max(billboard_radius, VIEWPORT_NEAR);
-            const float near_fade = std::clamp(
-                (camera_distance - billboard_radius) / fade_width, 0.f, 1.f);
-            if (near_fade <= 0.f)
+            bool valid_offsets = std::ranges::all_of(offsets, finite_vector);
+            if (!valid_offsets)
                 continue;
             const std::array<Fvector2, 4> uvs = {
                 Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
                 Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
             };
             const u32 color = color_rgba_f(particle.colorR, particle.colorG,
-                particle.colorB, particle.colorA * near_fade);
+                particle.colorB, particle.colorA);
             const std::size_t vertex_base = submission.vertices.size();
             for (std::size_t corner = 0; corner != 4; ++corner)
             {
@@ -8904,6 +8891,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
                 submission.vertices.resize(vertex_base);
                 continue;
             }
+            particle_bounds.modify(position);
             submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
             submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
             submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
@@ -8913,6 +8901,12 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         }
         if (submission.indices.empty())
             return true;
+        // R4 sorts whole effects by the center of their particles, and draws
+        // the particles of one effect in simulation order.
+        Fvector particle_center;
+        particle_bounds.getcenter(particle_center);
+        submission.order = {visual.particle_hud_ != FALSE, particle_blend->sorted,
+            Device.vCameraPosition.distance_to_sqr(particle_center)};
         try
         {
             m_impl->particle_submissions.push_back(std::move(submission));

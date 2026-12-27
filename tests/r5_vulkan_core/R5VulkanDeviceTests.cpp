@@ -4,6 +4,7 @@
 //
 // Every run writes its diagnostics to r5_vulkan_device_<pid>.log in the working
 // directory and removes the file only on success. A failure or crash leaves it.
+#include "R5OrderedDraws.h"
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -509,6 +511,8 @@ struct Device
         scene.frame.view_projection = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         scene.frame.rain_simulation = {1, static_cast<std::uint32_t>(scene.draws.size()),
             R5GameplayInvalidIndex, 0};
+        if (frame_setup)
+            frame_setup(scene.frame);
         return core.publish_gameplay_scene(scene, {});
     }
 
@@ -549,6 +553,7 @@ struct Device
         Fail("the frame was not captured");
     }
 
+    std::function<void(R5GpuFrameData&)> frame_setup;
     const char* graph_path;
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
@@ -830,6 +835,154 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
     Require(!device.core.fatal_failed(), "ordered blending was fatal");
 }
 
+// The production graph against a CPU copy of R4 particle.vs and particle.ps.
+void ParticlesBlendOverTheSceneLikeR4()
+{
+    constexpr double Near = 0.1, Far = 100.0, DepthScale = Far / (Far - Near);
+    struct
+    {
+        double fog_near = 1000.0, fog_far = 2000.0;
+        bool soft = true;
+    } settings;
+    Device device;
+    device.frame_setup = [&settings](R5GpuFrameData& frame) {
+        // A row-vector projection with a 90 degree field of view that looks
+        // along z, so x / z and y / z are the clip-space position.
+        constexpr float projection[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, static_cast<float>(DepthScale), 1,
+            0, 0, static_cast<float>(-DepthScale * Near), 0};
+        for (auto* matrix : {&frame.view_projection, &frame.hud_view_projection})
+            store_r5_gameplay_matrix(projection, *matrix);
+        for (auto* matrix : {&frame.inverse_view_projection, &frame.inverse_hud_view_projection})
+            store_r5_gameplay_inverse_matrix(projection, *matrix);
+        frame.resolution_and_inverse = {320, 180, 1.f / 320, 1.f / 180};
+        frame.fog_parameters = {static_cast<float>(settings.fog_near),
+            static_cast<float>(settings.fog_far), 0, 0};
+        frame.renderer_settings0[1] = settings.soft ? 1 : 0;
+    };
+    const TextureHandle texture = device.reserve_texture();
+    const std::uint32_t material = device.create_material(texture).slot;
+    device.enqueue_texture(texture);
+
+    const auto quad = [](double left, double top, double right, double bottom, double z,
+                          std::uint32_t argb, std::uint32_t flags) {
+        return Quad({static_cast<float>(left * z), static_cast<float>(top * z),
+            static_cast<float>(right * z), static_cast<float>(bottom * z)},
+            static_cast<float>(z), argb, flags);
+    };
+    // The opaque wall covers the left half at 10 m; the right half is sky.
+    constexpr double WallDistance = 10.0;
+    const Quad wall_quad = quad(-1, -1, 0, 1, WallDistance, 0xff80ff80, 0);
+    static constexpr std::array<std::uint32_t, 12> both_sides = {
+        0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2};
+    R5GameplayDrawInput wall = wall_quad.draw(material);
+    wall.flags = 0;
+    wall.dynamic_indices = both_sides;
+    wall.index_count = both_sides.size();
+    // Nearer than the fog, so that it stays opaque. Draw order is submission order.
+    const Quad base = quad(-1, -1, 1, 1, 1.5, 0xff406080, r5_ordered_draw_flags(R5DrawBlend::Alpha));
+    static constexpr Color Base = {64 / 255.0, 96 / 255.0, 128 / 255.0};
+    // The first frames sample the fallback until the texture has arrived.
+    for (int frame = 0; frame != 25; ++frame)
+    {
+        device.render(std::array{wall});
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+
+    struct Particle
+    {
+        R5DrawBlend blend;
+        double distance;
+        bool hud = false;
+    };
+    constexpr std::uint32_t Argb = 0x99cc6633;
+    const auto expected = [&settings](const Particle& particle, bool over_wall) {
+        std::array<double, 4> source = {204 / 255.0, 102 / 255.0, 51 / 255.0, 153 / 255.0};
+        if (over_wall && !particle.hud && particle.distance > WallDistance)
+            return Base;
+        const double separation =
+            WallDistance - DepthScale * (particle.distance - Near) - 0.1;
+        if (settings.soft && over_wall && separation >= -0.2)
+        {
+            const double x = std::clamp(separation * 1.3, 0.0, 1.0);
+            const double fade = x > 0.5 ? 1 - 2 * (1 - x) * (1 - x) : 2 * x * x;
+            for (double& channel : source)
+                channel *= fade;
+        }
+        const double plane_distance =
+            particle.distance - DepthScale * Near / (DepthScale + 1);
+        const double fog = std::clamp(1 - (plane_distance - settings.fog_near) /
+            (settings.fog_far - settings.fog_near), 0.0, 1.0);
+        source[3] *= fog * fog;
+        Color result;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const double color = source[channel];
+            const double below = Base[channel];
+            result[channel] =
+                particle.blend == R5DrawBlend::Alpha ? color * source[3] + below * (1 - source[3]) :
+                particle.blend == R5DrawBlend::Add ? color + below :
+                particle.blend == R5DrawBlend::AlphaAdd ? color * source[3] + below :
+                below * color;
+        }
+        return result;
+    };
+    const auto check = [&](const std::string& name, double distance, bool hud) {
+        constexpr std::array blends = {R5DrawBlend::Alpha, R5DrawBlend::Add,
+            R5DrawBlend::AlphaAdd, R5DrawBlend::Multiply};
+        std::vector<Quad> quads;
+        for (std::size_t band = 0; band != blends.size(); ++band)
+        {
+            const double top = -1.0 + 0.5 * static_cast<double>(band);
+            quads.push_back(quad(-1, top, 1, top + 0.5, distance, Argb,
+                r5_ordered_draw_flags(blends[band]) | (hud ? 1U : 0U)));
+        }
+        std::vector<R5GameplayDrawInput> draws = {wall, base.draw(material)};
+        for (const Quad& particle : quads)
+            draws.push_back(particle.draw(material));
+        const ScreenshotImage image = device.capture(draws);
+        for (std::size_t band = 0; band != blends.size(); ++band)
+        {
+            for (const bool over_wall : {true, false})
+            {
+                RequirePixel(device, image, over_wall ? 80 : 240,
+                    static_cast<std::uint32_t>(22 + 45 * band),
+                    expected({blends[band], distance, hud}, over_wall),
+                    name + ", blend " + std::to_string(band));
+            }
+        }
+    };
+    check("particles in clear air", 4.0, false);
+    check("soft particles at a wall", 9.5, false);
+    check("particles behind a wall", 12.0, false);
+    check("HUD particles beyond a wall", 12.0, true);
+    settings.soft = false;
+    check("hard particles at a wall", 9.5, false);
+    settings.fog_near = 2.0;
+    settings.fog_far = 12.0;
+    check("particles in fog", 7.0, false);
+
+    // The same smoke and fire, far to near and near to far.
+    settings.fog_near = 1000.0;
+    settings.fog_far = 2000.0;
+    const Quad smoke = quad(-1, -1, 1, 1, 4.0, Argb, r5_ordered_draw_flags(R5DrawBlend::Alpha));
+    const Quad fire = quad(-1, -1, 1, 1, 3.0, 0x40a04000, r5_ordered_draw_flags(R5DrawBlend::Add));
+    constexpr Color Smoke = {204 / 255.0, 102 / 255.0, 51 / 255.0};
+    constexpr Color Fire = {160 / 255.0, 64 / 255.0, 0};
+    const auto add = [&](Color color) {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            color[channel] += Fire[channel];
+        return color;
+    };
+    RequirePixel(device, device.capture(std::array{wall, base.draw(material),
+        smoke.draw(material), fire.draw(material)}), 80, 90,
+        add(Blend(Base, Smoke, 0.6)), "fire in front of smoke");
+    RequirePixel(device, device.capture(std::array{wall, base.draw(material),
+        fire.draw(material), smoke.draw(material)}), 80, 90,
+        Blend(add(Base), Smoke, 0.6), "fire behind smoke");
+    Require(!device.core.fatal_failed(), "blended particles were fatal");
+}
+
 void Run(const char* name, void (*test)())
 {
     Log.write(std::string("test ") + name);
@@ -846,6 +999,7 @@ int main()
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);
     Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
+    Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Log.remove();
     return EXIT_SUCCESS;

@@ -25,7 +25,6 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
 enum class R5RenderGraphBlendMode : std::uint8_t
 {
     Alpha,
-    Additive,
     // source0 + destination * source1, so that one ordered pass can mix draws
     // with different blend equations.
     DualSource,

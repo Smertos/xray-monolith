@@ -25,7 +25,8 @@ struct R5CompositeOutput
 R5CompositeOutput ps_composite(R5FullscreenOutput input)
 {
     int3 pixel = int3(int2(input.position.xy), 0);
-    float4 scene = sceneColor.Load(pixel);
+    // R4 blends rain and everything after it into a UNORM target.
+    float4 scene = saturate(sceneColor.Load(pixel));
     float4 rain = rainOverlay.Load(pixel);
     float4 splash = splashOverlay.Load(pixel);
     rain = float4(splash.rgb + rain.rgb * (1.0 - saturate(splash.a)),

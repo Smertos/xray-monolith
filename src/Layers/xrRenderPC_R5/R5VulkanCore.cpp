@@ -13964,7 +13964,9 @@ bool VulkanCore::stage_render_graph_layout(
                         write.binding = binding.binding;
                         write.array_element = index;
                         write.kind = R5SpirvDescriptorKind::Sampler;
-                        write.image.sampler = wrap_sampler_;
+                        write.image.sampler =
+                            index == R5GameplaySamplerClamp ?
+                            clamp_sampler_ : wrap_sampler_;
                         writes.push_back(write);
                     }
                 }
