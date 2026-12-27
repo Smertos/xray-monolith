@@ -18,14 +18,19 @@ in a pinned container and needs only Podman or Docker and Python. It builds the 
 pins Arch Linux by digest and its packages by archive date.
 
 The engine is in `_build/_game/bin_dbg`, with the two DLLs that it needs. The
-script uses the CMake preset `windows-r5-vulkan`. When the sysroot is there, you
-can use that preset directly:
+script uses the CMake preset `windows-r5-vulkan` as a unity build. When the
+sysroot is there, you can use that preset directly. Without the unity build, a
+cold build takes several times longer, but a small change compiles faster:
 
 ```sh
-cmake --preset windows-r5-vulkan
+cmake --preset windows-r5-vulkan -DXRAY_UNITY_BUILD=OFF
 cmake --build --preset windows-r5-vulkan --parallel 4
 ctest --preset windows-r5-vulkan    # under Wine
 ```
+
+`tools/package_windows_build.sh` packs the finished build with our gamedata
+archive, a README and the licence texts of all included software. If you link
+another library into the engine, add it to `tools/collect_licenses.py`.
 
 To compile another program with the sysroot:
 

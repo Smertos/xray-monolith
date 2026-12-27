@@ -626,7 +626,23 @@ bool turns_disk_failures_into_misses()
                std::distance(std::filesystem::directory_iterator(directory), {}) == 3,
         "a full disk must keep the old entry and leave no temporary file");
 #else
-    return true;
+    // Only a file in use is worth 50 more attempts of at least 1 ms.
+    if (!cache.replace("read-only", as_bytes("old")))
+        return expect(false, "the read-only fixture must save");
+    const std::filesystem::path entry = directory / "read-only.spv-cache";
+    std::filesystem::permissions(entry, std::filesystem::perms::owner_read);
+    auto fastest = std::chrono::steady_clock::duration::max();
+    bool stored = false;
+    for (int count = 0; count != 5; ++count)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        stored |= cache.replace("read-only", as_bytes("new"));
+        fastest = std::min(fastest, std::chrono::steady_clock::now() - start);
+    }
+    const bool kept = cache.read("read-only", restored) && restored == as_bytes("old");
+    std::filesystem::permissions(entry, std::filesystem::perms::owner_all);
+    return expect(!stored && kept && fastest < std::chrono::milliseconds(50),
+        "a read-only entry must stay, without waiting for it");
 #endif
 }
 

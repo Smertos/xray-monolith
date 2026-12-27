@@ -6,7 +6,8 @@ copies under `_build/runtime`.
 
 ## Supported Windows Platforms
 
-Windows builds support Windows 10 x64 and Windows 11 x64, and nothing else.
+Windows builds support Windows 10 x64, version 1903 or newer, and Windows 11 x64,
+and nothing else.
 Windows on Arm and 32-bit Windows are not supported, and Windows Server is not a
 target.
 
@@ -139,10 +140,13 @@ Build the Windows R5 executable `AnomalyR5.exe` on Linux with one command:
 tools/run-heavy -- toolchain/windows/build.py
 ```
 
-The command puts `AnomalyR5.exe`, `SDL3.dll` and `dxcompiler.dll` into
-`_build/_game/bin_dbg`. With `--container`, it runs in a pinned container. See
+The command puts `AnomalyR5.exe`, `SDL3.dll`, `dxcompiler.dll` and the folder
+`licenses` into `_build/_game/bin_dbg`. With `--container`, it runs in a pinned container. See
 [the toolchain's README](toolchain/windows/README.md) for downloads, offline
 builds and checks.
+
+The GitHub workflow "Windows R5" does the same and attaches a playable build. It
+never starts by itself: use "Run workflow" on the Actions page.
 
 Build the R4 executables on Windows from `src/engine-vs2022.sln`. For crash
 diagnosis, prefer the `ProfiledDX11` configuration because it keeps the smoke
