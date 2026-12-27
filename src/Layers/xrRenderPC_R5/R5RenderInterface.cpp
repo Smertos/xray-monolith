@@ -2775,6 +2775,7 @@ struct R5RenderInterface::Impl
     };
     std::vector<LocalLightView> local_light_views;
     xray::render::r5::R5ShadowMapCache shadow_map_cache;
+    std::vector<xray::render::r5::SpotShadowTile> shadow_tiles;
     std::vector<std::array<float, 4>> moving_casters_scratch;
     // Bounds of the rigid objects of this frame and the previous one, by a hash
     // of mesh and transform. An object that lies still is in both.
@@ -6312,13 +6313,15 @@ void R5RenderInterface::prepare_local_lights()
         const auto cached = m_impl->spot_shadow_cached_sizes.find(view.identity);
         requests.push_back({view.identity, r4_spot_shadow_size(view, camera,
             {ps_r2_ls_squality, static_cast<std::uint32_t>(ps_ssfx_shadows.x),
-                static_cast<std::uint32_t>(ps_ssfx_shadows.y)},
-            cached != m_impl->spot_shadow_cached_sizes.end() ?
-                cached->second : R5SpotShadowInitialSize)});
+                static_cast<std::uint32_t>(ps_ssfx_shadows.y), .25f},
+            cached != m_impl->spot_shadow_cached_sizes.end() ? cached->second : 0U)});
     };
+    m_impl->shadow_map_cache.begin_frame();
     for (Impl::LocalLight& local : local_lights)
     {
-        const FrameLight& light = local.light;
+        FrameLight light = local.light;
+        if (light.shadow)
+            light.range = m_impl->shadow_map_cache.stable_range(light.identity, light.range);
         local.first_view = static_cast<std::uint32_t>(views.size());
         if (light.type == FrameLightType::Spot)
         {
@@ -6365,7 +6368,7 @@ void R5RenderInterface::prepare_local_lights()
     m_impl->spot_shadow_cached_sizes.clear();
     for (const SpotShadowTileRequest& request : requests)
         m_impl->spot_shadow_cached_sizes.emplace(request.light_identity, request.size);
-    std::vector<SpotShadowTile> tiles;
+    std::vector<SpotShadowTile>& tiles = m_impl->shadow_tiles;
     if (!fit_r5_spot_shadow_tiles(requests, tiles))
         m_impl->report_omission_once("local shadows that do not fit their atlas");
     for (const SpotShadowTile& tile : tiles)
@@ -7357,7 +7360,6 @@ void R5RenderInterface::Render()
                     m_impl->moving_casters_scratch.push_back(sphere);
             }
         }
-        m_impl->shadow_map_cache.begin_frame();
         m_impl->shadow_maps = 0;
         m_impl->shadow_maps_drawn = 0;
         // Lights with a shadow map come first, so that culling can stop there.

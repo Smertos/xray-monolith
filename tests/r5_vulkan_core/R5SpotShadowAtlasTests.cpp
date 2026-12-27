@@ -3,6 +3,7 @@
 // Release defines NDEBUG, which would remove every check below.
 #undef NDEBUG
 #include <cassert>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -170,5 +171,60 @@ int main()
     while (!redraw(false))
         ++frames;
     assert(frames <= R5ShadowMapCache::MaximumAge);
+
+    // CZoneCampfire picks a new range within 0.25 m in each frame.
+    for (const float range : {2.f, 6.f, 20.f})
+    {
+        std::uint32_t changes = 0;
+        float last = 0.f;
+        for (std::uint32_t frame = 0; frame != 200; ++frame)
+        {
+            const float actual =
+                range + .25f * std::sin(static_cast<float>(frame) * 2.4f);
+            cache.begin_frame();
+            const float stable = cache.stable_range(9, actual);
+            assert(stable >= actual && stable <= actual * 1.5f);
+            changes += stable != last ? 1U : 0U;
+            last = stable;
+        }
+        assert(changes <= 3);
+    }
+
+    // Tiles stay in place when other maps leave, come, or change the order.
+    std::vector<SpotShadowTileRequest> maps;
+    for (std::uint32_t index = 0; index != 12; ++index)
+        maps.push_back({index + 1U, 256U + 64U * (index % 4U)});
+    tiles.clear();
+    assert(fit_r5_spot_shadow_tiles(maps, tiles));
+    const auto check_kept = [&] {
+        const std::vector<SpotShadowTile> before = tiles;
+        assert(fit_r5_spot_shadow_tiles(maps, tiles) && tiles.size() == maps.size());
+        for (const SpotShadowTile& current : tiles)
+        {
+            const auto old = std::ranges::find(
+                before, current.light_identity, &SpotShadowTile::light_identity);
+            assert(old == before.end() || current.size != old->size || current == *old);
+            for (const SpotShadowTile& other : tiles)
+            {
+                assert(&other == &current || other.page != current.page ||
+                    other.x + other.size <= current.x || current.x + current.size <= other.x ||
+                    other.y + other.size <= current.y || current.y + current.size <= other.y);
+            }
+        }
+    };
+    const SpotShadowTileRequest first = maps.front();
+    maps.erase(maps.begin());
+    check_kept();
+    std::ranges::reverse(maps);
+    maps.push_back(first);
+    maps.push_back({40, 512});
+    check_kept();
+    maps[3].size = 300;
+    check_kept();
+    // Without room, all maps are packed again.
+    maps.clear();
+    for (std::uint32_t index = 0; index != 8; ++index)
+        maps.push_back({index + 1U, 1024});
+    assert(fit_r5_spot_shadow_tiles(maps, tiles) && tiles.size() == 8);
     return 0;
 }

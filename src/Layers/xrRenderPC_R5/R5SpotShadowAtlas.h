@@ -20,6 +20,8 @@ struct SpotShadowSizeSettings
     float quality = 1.f;
     std::uint32_t minimum = 256;
     std::uint32_t maximum = 1536;
+    // Part of the size by which a map may miss its size and keep the old one.
+    float tolerance = .01f;
 };
 
 std::uint32_t r4_spot_shadow_size(const FrameLight& light,
@@ -50,7 +52,8 @@ bool pack_r4_spot_shadow_tiles(
 
 // R4 fills as many pages as the lights need, one after the other. R5 samples
 // all shadow maps in one pass, so its pages must exist together. Shrinks all
-// tiles by the same factor until they fit into the pages.
+// tiles by the same factor until they fit into the pages. On entry, tiles holds
+// those of the previous frame, which keep their place if the others then fit.
 inline constexpr std::uint32_t R5SpotShadowPageCount = 2;
 inline constexpr std::uint32_t R5SpotShadowSmallestSize = 128;
 bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
@@ -86,8 +89,11 @@ public:
     // errors that the cache cannot see, such as a texture that arrived late.
     static constexpr std::uint32_t MaximumAge = 64;
 
-    // Call begin_frame, then redraw once for each map of the frame.
+    // Call begin_frame, then the others once for each light or map of the frame.
     void begin_frame() noexcept;
+    // The range for the shadow maps of a light. Campfires change their range at
+    // random in each frame, which must not change the projection.
+    float stable_range(std::uint64_t light_identity, float range);
     // Moving means that something in the view moves.
     bool redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         bool moving);
@@ -105,6 +111,8 @@ private:
     // entries of the previous frame are valid.
     std::unordered_map<std::uint64_t, Entry> previous_;
     std::unordered_map<std::uint64_t, Entry> current_;
+    std::unordered_map<std::uint64_t, float> previous_ranges_;
+    std::unordered_map<std::uint64_t, float> current_ranges_;
 };
 
 // The GPU view of a spot light. A light without a shadow map has no tile.

@@ -72,6 +72,14 @@ public:
         return false;
     }
 
+    // Keeps a rectangle of an earlier packing.
+    void keep(const Rect& rectangle)
+    {
+        if (rectangles_.empty())
+            critical_points_.push_back({0, 0});
+        add(rectangle);
+    }
+
 private:
     void add(const Rect& rectangle)
     {
@@ -137,7 +145,7 @@ std::uint32_t r4_spot_shadow_size(const FrameLight& input,
     if (cached_size < minimum || cached_size > maximum)
         return size;
     const std::uint32_t epsilon = static_cast<std::uint32_t>(
-        std::ceil(static_cast<float>(size) * .01f));
+        std::ceil(static_cast<float>(size) * settings.tolerance));
     const std::uint32_t difference =
         size > cached_size ? size - cached_size : cached_size - size;
     return difference >= epsilon ? size : cached_size;
@@ -190,9 +198,50 @@ bool pack_r4_spot_shadow_tiles(
     return true;
 }
 
+namespace
+{
+// Adds the new maps to the tiles of the previous frame. False if one has no room.
+bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles)
+{
+    std::array<PageAllocator, R5SpotShadowPageCount> pages;
+    std::vector<SpotShadowTile> result;
+    std::vector<SpotShadowTileRequest> added;
+    for (const SpotShadowTileRequest& request : requests)
+    {
+        const auto kept = std::ranges::find(
+            tiles, request.light_identity, &SpotShadowTile::light_identity);
+        if (kept == tiles.end() || kept->size != request.size)
+        {
+            added.push_back(request);
+            continue;
+        }
+        pages[kept->page].keep({kept->x, kept->y, kept->size});
+        result.push_back(*kept);
+    }
+    if (result.empty())
+        return false;
+    std::ranges::stable_sort(added, std::ranges::greater{}, &SpotShadowTileRequest::size);
+    for (const SpotShadowTileRequest& request : added)
+    {
+        Rect rectangle;
+        std::uint32_t page = 0;
+        while (page != pages.size() && !pages[page].push(request.size, rectangle))
+            ++page;
+        if (page == pages.size())
+            return false;
+        result.push_back({request.light_identity, page, rectangle.x, rectangle.y, rectangle.size});
+    }
+    tiles = std::move(result);
+    return true;
+}
+} // namespace
+
 bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     std::vector<SpotShadowTile>& tiles) noexcept
 {
+    if (keep_spot_shadow_tiles(requests, tiles))
+        return true;
     std::vector<SpotShadowTileRequest> scaled(requests.begin(), requests.end());
     for (float scale = 1.f;; scale *= .85f)
     {
@@ -320,6 +369,17 @@ void R5ShadowMapCache::begin_frame() noexcept
 {
     previous_.swap(current_);
     current_.clear();
+    previous_ranges_.swap(current_ranges_);
+    current_ranges_.clear();
+}
+
+float R5ShadowMapCache::stable_range(std::uint64_t light_identity, float range)
+{
+    const auto found = previous_ranges_.find(light_identity);
+    const float kept = found != previous_ranges_.end() ? found->second : 0.f;
+    const float result = kept >= range && kept <= range * 1.5f ? kept : range * 1.1f;
+    current_ranges_.insert_or_assign(light_identity, result);
+    return result;
 }
 
 bool R5ShadowMapCache::redraw(const SpotShadowTile& tile,
@@ -346,6 +406,8 @@ void R5ShadowMapCache::clear() noexcept
 {
     previous_.clear();
     current_.clear();
+    previous_ranges_.clear();
+    current_ranges_.clear();
 }
 
 R5GpuLocalShadowRecord r5_local_shadow_record(
