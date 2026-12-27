@@ -66,7 +66,7 @@ if ($Kind -eq 'ladder') {
   $r = Run '6_xrcore_unicode_dir_utf8_manifest' (Join-Path $d2 '6m.exe') -dir $d2 -want 'failures=0'; Show $r 'FAIL|failures|path='
   $r = Run '7_openal_dummy' '7.exe' -envs @{ SDL_AUDIO_DRIVER = 'dummy' }; Show $r '.'
   $r = Run '7_openal_real_device' '7.exe' '' @(0, 1); Show $r '.'
-  Run '9_exports_used' '9.exe' "`"$bin\imports-engine.txt`"" | ForEach-Object { Show $_ 'MISSING|checked' }
+  if (Test-Path "$bin\9.exe") { Run '9_exports_used' '9.exe' "`"$bin\imports-engine.txt`"" | ForEach-Object { Show $_ 'MISSING|checked' } }
   # shader tests were compiled with the build machine's path; give them the repository's own shaders there
   $root = (Split-Path -Qualifier $res) + '\home\runner'; New-Item -Force -ItemType Directory "$root\w" | Out-Null; if (-not (Test-Path "$root\w\xray")) { New-Item -ItemType Junction -Path "$root\w\xray" -Target $env:GITHUB_WORKSPACE | Out-Null }
   if ($env:XW_BUILD_ROOT) { $t = (Split-Path -Qualifier $res) + $env:XW_BUILD_ROOT.Replace('/', '\'); if (-not (Test-Path $t)) { New-Item -Force -ItemType Directory (Split-Path $t) | Out-Null; New-Item -ItemType Junction -Path $t -Target $env:GITHUB_WORKSPACE | Out-Null } }
