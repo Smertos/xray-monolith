@@ -955,12 +955,12 @@ bool R5RenderDeviceRender::sampled_image_ready(
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(
     xray::render::r5::TextureHandle texture, xray::render::r5::TextureHandle lightmap,
     xray::render::r5::R4MaterialRecipe recipe,
-    const xray::render::r5::R4TerrainMaterialTextures& terrain_textures,
+    const xray::render::r5::R4MaterialTextures& surface_textures,
     const xray::render::r5::R4SurfaceLighting& lighting) noexcept
 {
     return m_impl->core ?
         m_impl->core->create_sampled_opaque_material(
-            texture, lightmap, recipe, terrain_textures, lighting) :
+            texture, lightmap, recipe, surface_textures, lighting) :
         xray::render::r5::SampledOpaqueMaterialHandle{};
 }
 

@@ -32,6 +32,20 @@ uint4 r5_physical_uint4(uint64_t address)
         r5_physical_uint(address + 12u));
 }
 
+// The upper byte holds something else.
+float3 r5_unpack_direction(uint packed)
+{
+    return float3(packed & 0xffu, (packed >> 8u) & 0xffu,
+        (packed >> 16u) & 0xffu) * (2.0 / 255.0) - 1.0;
+}
+
+// Facet blend, opacity, hemisphere.
+float3 r5_unpack_lod_parameters(uint3 packed)
+{
+    return float3(float(packed.x >> 24u) / 255.0,
+        float(packed.y >> 24u) / 255.0, asfloat(packed.z));
+}
+
 uint r5_pull_index(ByteAddressBuffer indexData, R5GeometryRecord geometry,
     R5DrawRecord draw, uint vertexInDraw)
 {
@@ -73,9 +87,7 @@ float3 r5_pull_physical_normal(R5GeometryRecord geometry, uint vertexIndex)
 {
     uint packed = r5_physical_uint(r5_physical_vertex_address(
         geometry, vertexIndex, geometry.normalOffsetBytes));
-    float3 normal = float3(packed & 0xffu, (packed >> 8u) & 0xffu,
-        (packed >> 16u) & 0xffu) * (2.0 / 255.0) - 1.0;
-    return normalize(normal);
+    return normalize(r5_unpack_direction(packed));
 }
 
 float r5_pull_physical_hemi(R5GeometryRecord geometry, uint vertexIndex)
@@ -107,8 +119,15 @@ float2 r5_pull_physical_lod_uv1(R5GeometryRecord geometry, uint vertexIndex)
 float3 r5_pull_physical_lod_parameters(
     R5GeometryRecord geometry, uint vertexIndex)
 {
-    return asfloat(r5_physical_uint3(r5_physical_vertex_address(
+    return r5_unpack_lod_parameters(r5_physical_uint3(r5_physical_vertex_address(
         geometry, vertexIndex, geometry.positionOffsetBytes + 36u)));
+}
+
+// Tangent and binormal.
+uint2 r5_pull_physical_tangents(R5GeometryRecord geometry, uint vertexIndex)
+{
+    return r5_physical_uint2(r5_physical_vertex_address(
+        geometry, vertexIndex, geometry.positionOffsetBytes + 36u));
 }
 
 uint4 r5_pull_physical_bone_indices(
@@ -137,9 +156,7 @@ float3 r5_pull_normal(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
 {
     uint packed = vertexData.Load(
         r5_vertex_address(geometry, vertexIndex, geometry.normalOffsetBytes));
-    float3 normal = float3(packed & 0xffu, (packed >> 8u) & 0xffu,
-        (packed >> 16u) & 0xffu) * (2.0 / 255.0) - 1.0;
-    return normalize(normal);
+    return normalize(r5_unpack_direction(packed));
 }
 
 float r5_pull_hemi(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
@@ -174,8 +191,15 @@ float2 r5_pull_lod_uv1(ByteAddressBuffer vertexData,
 float3 r5_pull_lod_parameters(ByteAddressBuffer vertexData,
     R5GeometryRecord geometry, uint vertexIndex)
 {
-    return asfloat(vertexData.Load3(r5_vertex_address(geometry, vertexIndex,
-        geometry.positionOffsetBytes + 36u)));
+    return r5_unpack_lod_parameters(vertexData.Load3(r5_vertex_address(
+        geometry, vertexIndex, geometry.positionOffsetBytes + 36u)));
+}
+
+uint2 r5_pull_tangents(ByteAddressBuffer vertexData,
+    R5GeometryRecord geometry, uint vertexIndex)
+{
+    return vertexData.Load2(r5_vertex_address(geometry, vertexIndex,
+        geometry.positionOffsetBytes + 36u));
 }
 
 uint4 r5_pull_bone_indices(ByteAddressBuffer vertexData, R5GeometryRecord geometry,

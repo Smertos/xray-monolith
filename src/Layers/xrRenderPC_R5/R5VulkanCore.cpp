@@ -66,11 +66,12 @@ alignas(4) constexpr std::uint32_t CanonicalDeferredStaticFlatFragmentSpirv[] = 
 };
 
 constexpr VkDeviceSize DynamicUploadChunkSize = 256u * 1024u;
-constexpr std::uint32_t DescriptorCapacity = 4096;
+// Limits the number of textures and of materials.
+constexpr std::uint32_t DescriptorCapacity = 8192;
 constexpr std::uint32_t DeferredTransformsPerFrame = 65536;
 constexpr std::uint32_t TreeConstantsPerFrame = 65536;
 constexpr std::uint32_t LightConstantsPerFrame = 65536;
-constexpr std::uint32_t SpotShadowLightsPerFrame = DescriptorCapacity;
+constexpr std::uint32_t SpotShadowLightsPerFrame = 4096;
 constexpr std::uint32_t LocalLightStencilMarker = 2;
 constexpr std::uint32_t LocalShadowMapExtent = 2048;
 constexpr VkDeviceSize R4StaticGlobalsSize = 496;
@@ -8412,9 +8413,12 @@ void VulkanCore::omit_unusable_gameplay_resources()
         return texture_usable(material.texture) &&
             (!valid_handle_value(material.lightmap) ||
                 texture_usable(material.lightmap)) &&
-            (material.recipe != R4MaterialRecipe::Terrain ||
-                std::ranges::all_of(
-                    material.terrain_textures.handles, texture_usable));
+            std::ranges::all_of(material.surface_textures.handles,
+                [&](TextureHandle handle) {
+                    return texture_usable(handle) ||
+                        (!valid_handle_value(handle) &&
+                            material.recipe != R4MaterialRecipe::Terrain);
+                });
     };
     const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
         [&](const R5GpuDrawRecord& draw)
@@ -8658,12 +8662,13 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                         rollback_texture_slots();
                         return false;
                     }
-                    if (material.recipe != R4MaterialRecipe::Terrain)
-                        continue;
-                    for (TextureHandle terrain_texture :
-                         material.terrain_textures.handles)
+                    for (TextureHandle surface_texture :
+                         material.surface_textures.handles)
                     {
-                        if (!stage_texture(terrain_texture, "terrain texture"))
+                        if (material.recipe != R4MaterialRecipe::Terrain &&
+                            !valid_handle_value(surface_texture))
+                            continue;
+                        if (!stage_texture(surface_texture, "surface texture"))
                         {
                             rollback_texture_slots();
                             return false;
@@ -8702,14 +8707,33 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                     textures_[source.lightmap.slot].gameplay_descriptor_index :
                     material.texture_and_sampler[0];
             material.texture_and_sampler[7] = 0;
-            if (source.recipe == R4MaterialRecipe::Terrain)
+            if (source.recipe != R4MaterialRecipe::Terrain)
+            {
+                // Until a texture arrives, its slot shows a neutral color that is
+                // no normal. The surface goes without it until then.
+                const auto surface_texture = [&](R4SurfaceTexture kind) {
+                    const TextureHandle handle = source.surface_textures
+                        .handles[static_cast<std::size_t>(kind)];
+                    return texture_binding && sampled_image_ready(handle) ?
+                        textures_[handle.slot].gameplay_descriptor_index :
+                        R5GameplayInvalidIndex;
+                };
+                if (!lod)
+                    material.texture_and_sampler[1] = surface_texture(R4SurfaceTexture::Bump);
+                material.texture_and_sampler[2] = surface_texture(R4SurfaceTexture::Detail);
+                material.texture_and_sampler[3] = surface_texture(R4SurfaceTexture::DetailBump);
+                material.texture_and_sampler[5] = surface_texture(R4SurfaceTexture::BumpError);
+                material.texture_and_sampler[6] =
+                    surface_texture(R4SurfaceTexture::DetailBumpError);
+            }
+            else
             {
                 for (std::size_t texture_index = 0;
-                     texture_index != source.terrain_textures.handles.size();
+                     texture_index != source.surface_textures.handles.size();
                      ++texture_index)
                 {
                     const TextureHandle terrain_handle =
-                        source.terrain_textures.handles[texture_index];
+                        source.surface_textures.handles[texture_index];
                     material.terrain_textures[texture_index] =
                         texture_binding ?
                             textures_[terrain_handle.slot].gameplay_descriptor_index :
@@ -8726,9 +8750,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             material.alpha_mode = alpha_test ? 1U : 0U;
             // R4 lod.ps clips at 96/255.
             material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
-            material.detail_scale =
-                source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
-            // def_gloss of R4. Terrain replaces it with its own.
+            material.detail_scale = source.surface_textures.detail_scale;
+            // def_gloss of R4. Terrain and bump maps replace it with their own.
             material.gloss_factor = 2.f / 255.f;
             // R4 lod.ps leaves the material at coordinate 0.
             material.material_coordinate =
@@ -9103,8 +9126,8 @@ bool VulkanCore::record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& dr
     DeferredStaticTransformBlock transforms = draw.transforms;
     if (material.recipe == R4MaterialRecipe::Terrain)
     {
-        transforms.detail_parameters[0] = material.terrain_textures.detail_scale;
-        transforms.detail_parameters[1] = material.terrain_textures.detail_scale;
+        transforms.detail_parameters[0] = material.surface_textures.detail_scale;
+        transforms.detail_parameters[1] = material.surface_textures.detail_scale;
     }
     std::memcpy(static_cast<std::byte*>(deferred_transform_mapped_) + transform_offset,
         &transforms, sizeof(transforms));
@@ -11764,8 +11787,8 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
                 continue;
             bool affected = material.texture == TextureHandle{resource_owner_, ticket.slot, ticket.generation} ||
                 material.lightmap == TextureHandle{resource_owner_, ticket.slot, ticket.generation};
-            for (const TextureHandle terrain : material.terrain_textures.handles)
-                affected = affected || terrain == TextureHandle{resource_owner_, ticket.slot, ticket.generation};
+            for (const TextureHandle handle : material.surface_textures.handles)
+                affected = affected || handle == TextureHandle{resource_owner_, ticket.slot, ticket.generation};
             if (!affected)
                 continue;
             if (material.texture == TextureHandle{resource_owner_, ticket.slot, ticket.generation})
@@ -12078,7 +12101,7 @@ bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     TextureHandle texture_handle, TextureHandle lightmap_handle,
     R4MaterialRecipe recipe,
-    const R4TerrainMaterialTextures& terrain_textures,
+    const R4MaterialTextures& surface_textures,
     const R4SurfaceLighting& lighting) noexcept
 {
     if (!initialized_ || fatal_ ||
@@ -12097,35 +12120,34 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
         texture.material_ref_count == std::numeric_limits<std::uint32_t>::max())
       return {};
 
-    if (recipe == R4MaterialRecipe::Terrain)
+    for (std::size_t index = 0; index < surface_textures.handles.size(); ++index)
     {
-        for (std::size_t index = 0; index < terrain_textures.handles.size(); ++index)
+        const TextureHandle handle = surface_textures.handles[index];
+        if (!valid_handle_value(handle) && recipe != R4MaterialRecipe::Terrain)
+            continue;
+        if (!valid_handle_value(handle) || handle.owner != resource_owner_ ||
+            handle.slot >= textures_.size())
+            return {};
+        const TextureResource& surface_texture = textures_[handle.slot];
+        if (!surface_texture.occupied ||
+            surface_texture.generation != handle.generation ||
+            surface_texture.image == VK_NULL_HANDLE ||
+            surface_texture.view == VK_NULL_HANDLE)
+            return {};
+        std::uint32_t reference_count = 1;
+        for (std::size_t previous = 0; previous < index; ++previous)
         {
-            const TextureHandle handle = terrain_textures.handles[index];
-            if (!valid_handle_value(handle) || handle.owner != resource_owner_ ||
-                handle.slot >= textures_.size())
-                return {};
-            const TextureResource& terrain_texture = textures_[handle.slot];
-            if (!terrain_texture.occupied ||
-                terrain_texture.generation != handle.generation ||
-                terrain_texture.image == VK_NULL_HANDLE ||
-                terrain_texture.view == VK_NULL_HANDLE)
-                return {};
-            std::uint32_t reference_count = 1;
-            for (std::size_t previous = 0; previous < index; ++previous)
-            {
-                if (terrain_textures.handles[previous] == handle)
-                    ++reference_count;
-            }
-            if (terrain_texture.material_ref_count >
-                std::numeric_limits<std::uint32_t>::max() - reference_count)
-                return {};
+            if (surface_textures.handles[previous] == handle)
+                ++reference_count;
         }
+        if (surface_texture.material_ref_count >
+            std::numeric_limits<std::uint32_t>::max() - reference_count)
+            return {};
     }
 
     SampledOpaqueMaterialResource resource;
     resource.texture = texture_handle;
-    resource.terrain_textures = terrain_textures;
+    resource.surface_textures = surface_textures;
     resource.recipe = recipe;
     resource.lighting = lighting;
     resource.descriptor_set = texture.descriptor_set;
@@ -12355,7 +12377,7 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
         tree_buffer_writes.data(), 0, nullptr);
     if (recipe == R4MaterialRecipe::Terrain)
     {
-        static constexpr std::array<std::uint32_t, R4TerrainTextureCount>
+        static constexpr std::array<std::uint32_t, R4MaterialTextureCount>
             terrain_bindings = {
                 DeferredStaticResourceBinding::TerrainMaskTexture,
                 DeferredStaticResourceBinding::TerrainDetailTextureFirst + 0,
@@ -12367,12 +12389,12 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
                 DeferredStaticResourceBinding::TerrainNormalTextureFirst + 2,
                 DeferredStaticResourceBinding::TerrainNormalTextureFirst + 3,
             };
-        std::array<VkDescriptorImageInfo, R4TerrainTextureCount> image_infos = {};
-        std::array<VkWriteDescriptorSet, R4TerrainTextureCount> writes = {};
-        for (std::size_t index = 0; index < terrain_textures.handles.size(); ++index)
+        std::array<VkDescriptorImageInfo, R4MaterialTextureCount> image_infos = {};
+        std::array<VkWriteDescriptorSet, R4MaterialTextureCount> writes = {};
+        for (std::size_t index = 0; index < surface_textures.handles.size(); ++index)
         {
             const TextureResource& terrain_texture =
-                textures_[terrain_textures.handles[index].slot];
+                textures_[surface_textures.handles[index].slot];
             image_infos[index] = {
                 .sampler = VK_NULL_HANDLE,
                 .imageView = terrain_texture.view,
@@ -12406,9 +12428,9 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
         ++texture.material_ref_count;
         if (valid_handle_value(resource.lightmap))
             ++textures_[resource.lightmap.slot].material_ref_count;
-        if (resource.recipe == R4MaterialRecipe::Terrain)
+        for (const TextureHandle handle : resource.surface_textures.handles)
         {
-            for (const TextureHandle handle : resource.terrain_textures.handles)
+            if (valid_handle_value(handle))
                 ++textures_[handle.slot].material_ref_count;
         }
         return { resource_owner_, slot, resource.generation };
@@ -12428,9 +12450,9 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     ++texture.material_ref_count;
     if (valid_handle_value(resource.lightmap))
         ++textures_[resource.lightmap.slot].material_ref_count;
-    if (resource.recipe == R4MaterialRecipe::Terrain)
+    for (const TextureHandle handle : resource.surface_textures.handles)
     {
-        for (const TextureHandle handle : resource.terrain_textures.handles)
+        if (valid_handle_value(handle))
             ++textures_[handle.slot].material_ref_count;
     }
     return { resource_owner_, static_cast<std::uint32_t>(sampled_opaque_materials_.size() - 1),
@@ -12451,19 +12473,17 @@ bool VulkanCore::destroy_sampled_opaque_material(SampledOpaqueMaterialHandle han
     if (!texture.occupied || texture.generation != material.texture.generation ||
         texture.descriptor_set != material.descriptor_set || texture.material_ref_count == 0)
         return false;
-    if (material.recipe == R4MaterialRecipe::Terrain)
+    for (const TextureHandle handle : material.surface_textures.handles)
     {
-        for (const TextureHandle handle : material.terrain_textures.handles)
-        {
-            if (!valid_handle_value(handle) || handle.owner != resource_owner_ ||
-                handle.slot >= textures_.size())
-                return false;
-            const TextureResource& terrain_texture = textures_[handle.slot];
-            if (!terrain_texture.occupied ||
-                terrain_texture.generation != handle.generation ||
-                terrain_texture.material_ref_count == 0)
-                return false;
-        }
+        if (!valid_handle_value(handle))
+            continue;
+        if (handle.owner != resource_owner_ || handle.slot >= textures_.size())
+            return false;
+        const TextureResource& surface_texture = textures_[handle.slot];
+        if (!surface_texture.occupied ||
+            surface_texture.generation != handle.generation ||
+            surface_texture.material_ref_count == 0)
+            return false;
     }
     if (valid_handle_value(material.lightmap))
     {
@@ -12476,9 +12496,9 @@ bool VulkanCore::destroy_sampled_opaque_material(SampledOpaqueMaterialHandle han
             return false;
         --lightmap.material_ref_count;
     }
-    if (material.recipe == R4MaterialRecipe::Terrain)
+    for (const TextureHandle handle : material.surface_textures.handles)
     {
-        for (const TextureHandle handle : material.terrain_textures.handles)
+        if (valid_handle_value(handle))
             --textures_[handle.slot].material_ref_count;
     }
     --texture.material_ref_count;
@@ -12486,7 +12506,7 @@ bool VulkanCore::destroy_sampled_opaque_material(SampledOpaqueMaterialHandle han
         vkFreeDescriptorSets(device_, descriptor_pool_, 1, &material.deferred_descriptor_set);
     material.texture = {};
     material.lightmap = {};
-    material.terrain_textures = {};
+    material.surface_textures = {};
     material.descriptor_set = VK_NULL_HANDLE;
     material.deferred_descriptor_set = VK_NULL_HANDLE;
     material.retain_count = 0;
@@ -14684,25 +14704,24 @@ void VulkanCore::shutdown() noexcept
                     lightmap.material_ref_count != 0)
                     --lightmap.material_ref_count;
             }
-            if (material.occupied &&
-                material.recipe == R4MaterialRecipe::Terrain)
+            if (material.occupied)
             {
-                for (const TextureHandle handle : material.terrain_textures.handles)
+                for (const TextureHandle handle : material.surface_textures.handles)
                 {
                     if (!valid_handle_value(handle) ||
                         handle.owner != resource_owner_ ||
                         handle.slot >= textures_.size())
                         continue;
-                    TextureResource& terrain_texture = textures_[handle.slot];
-                    if (terrain_texture.occupied &&
-                        terrain_texture.generation == handle.generation &&
-                        terrain_texture.material_ref_count != 0)
-                        --terrain_texture.material_ref_count;
+                    TextureResource& surface_texture = textures_[handle.slot];
+                    if (surface_texture.occupied &&
+                        surface_texture.generation == handle.generation &&
+                        surface_texture.material_ref_count != 0)
+                        --surface_texture.material_ref_count;
                 }
             }
             material.texture = {};
             material.lightmap = {};
-            material.terrain_textures = {};
+            material.surface_textures = {};
             material.descriptor_set = VK_NULL_HANDLE;
             material.deferred_descriptor_set = VK_NULL_HANDLE;
             material.retain_count = 0;

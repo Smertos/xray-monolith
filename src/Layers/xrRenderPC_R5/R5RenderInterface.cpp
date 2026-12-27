@@ -258,9 +258,10 @@ using xray::render::r5::PostCombineGlobalsBlock;
 using xray::render::r5::R4EmissiveRecipe;
 using xray::render::r5::R4MaterialRecipe;
 using xray::render::r5::R4SurfaceLighting;
+using xray::render::r5::R4SurfaceTexture;
 using xray::render::r5::R4StaticGlobalsBlock;
-using xray::render::r5::R4TerrainMaterialTextures;
-using xray::render::r5::R4TerrainTextureCount;
+using xray::render::r5::R4MaterialTextures;
+using xray::render::r5::R4MaterialTextureCount;
 using xray::render::r5::RenderDomain;
 using xray::render::r5::SampledImageInfo;
 using xray::render::r5::SampledOpaqueMaterialHandle;
@@ -310,7 +311,7 @@ constexpr std::size_t r4_terrain_normal_texture_first = 5;
 
 static_assert(r4_terrain_detail_texture_first == r4_terrain_mask_texture_index + 1);
 static_assert(r4_terrain_normal_texture_first == r4_terrain_detail_texture_first + 4);
-static_assert(r4_terrain_normal_texture_first + 4 == R4TerrainTextureCount);
+static_assert(r4_terrain_normal_texture_first + 4 == R4MaterialTextureCount);
 
 #pragma pack(push, 4)
 struct R4BlenderDescription
@@ -1574,81 +1575,85 @@ bool read_world_texture_bytes(LPCSTR resolved_path, std::vector<std::byte>& byte
     }
 }
 
-bool read_world_texture_detail_scale(const std::string& canonical_name,
-    float& detail_scale) noexcept
+// What R4 reads from the .thm file beside a texture. See CTextureDescrMngr.
+struct R4TextureDescription
 {
-    static constexpr LPCSTR aliases[] = {"$level$", "$game_textures$"};
-    static constexpr u32 r4_thm_detail_chunk = 0x0815;
-    string_path resolved_path;
-    resolved_path[0] = 0;
-    for (LPCSTR alias : aliases)
-    {
-        if (!FS.exist(resolved_path, alias, canonical_name.c_str(), ".thm"))
-            continue;
+    // Material id plus blend weight.
+    float material = 1.f;
+    // Empty without a bump map.
+    std::string bump;
+    // Empty unless the flags ask for a detail texture.
+    std::string detail;
+    float detail_scale = 0.f;
+    bool detail_bump = false;
+};
 
-        IReader* reader = FS.r_open(resolved_path);
-        if (!reader)
-            return false;
-        IReader* detail = reader->open_chunk(r4_thm_detail_chunk);
-        if (!detail)
-        {
-            FS.r_close(reader);
-            return false;
-        }
-        bool loaded = false;
-        try
-        {
-            xr_string detail_name;
-            detail->r_stringZ(detail_name);
-            if (detail->elapsed() >= static_cast<int>(sizeof(float)))
-            {
-                const float value = detail->r_float();
-                if (std::isfinite(value) && value > 0.0f)
-                {
-                    detail_scale = value;
-                    loaded = true;
-                }
-            }
-        }
-        catch (...)
-        {
-            loaded = false;
-        }
-        detail->close();
-        FS.r_close(reader);
-        return loaded;
-    }
-    return false;
-}
-
-// R4 CTextureDescrMngr: material id plus blend weight, or 1 without a .thm.
-float read_world_texture_material(const std::string& canonical_name) noexcept
+R4TextureDescription read_r4_texture_description(const std::string& canonical_name) noexcept
 {
-    constexpr float default_material = 1.f;
+    R4TextureDescription result;
     string_path resolved_path;
     resolved_path[0] = 0;
     if (!FS.exist(resolved_path, "$level$", canonical_name.c_str(), ".thm") &&
         !FS.exist(resolved_path, "$game_textures$", canonical_name.c_str(), ".thm"))
-        return default_material;
+        return result;
     IReader* reader = FS.r_open(resolved_path);
     if (!reader)
-        return default_material;
-    float result = default_material;
-    u32 type = STextureParams::ttImage;
-    if (reader->find_chunk(THM_CHUNK_TEXTURE_TYPE) >= sizeof(u32))
-        type = reader->r_u32();
-    if ((type == STextureParams::ttImage || type == STextureParams::ttTerrain ||
-            type == STextureParams::ttNormalMap) &&
-        reader->find_chunk(THM_CHUNK_MATERIAL) >= sizeof(u32) + sizeof(float))
+        return result;
+    try
     {
-        const u32 material = reader->r_u32();
-        const float weight = reader->r_float();
-        result = static_cast<float>(material) + (material < 4 ? weight : 0.f);
+        u32 type = STextureParams::ttImage;
+        if (reader->find_chunk(THM_CHUNK_TEXTURE_TYPE) >= sizeof(u32))
+            type = reader->r_u32();
+        if (type == STextureParams::ttImage || type == STextureParams::ttTerrain ||
+            type == STextureParams::ttNormalMap)
+        {
+            Flags32 flags = {};
+            if (reader->find_chunk(THM_CHUNK_TEXTUREPARAM) >= 2 * sizeof(u32))
+            {
+                reader->r_u32(); // format
+                flags.assign(reader->r_u32());
+            }
+            xr_string name;
+            if (reader->find_chunk(THM_CHUNK_DETAIL_EXT) > sizeof(float))
+            {
+                reader->r_stringZ(name);
+                const float scale = reader->r_float();
+                if (std::isfinite(scale) && scale > 0.f)
+                {
+                    result.detail_scale = scale;
+                    if (flags.is_any(STextureParams::flDiffuseDetail | STextureParams::flBumpDetail))
+                        result.detail = name.c_str();
+                    result.detail_bump = flags.is(STextureParams::flBumpDetail);
+                }
+            }
+            if (reader->find_chunk(THM_CHUNK_MATERIAL) >= sizeof(u32) + sizeof(float))
+            {
+                const u32 material = reader->r_u32();
+                const float weight = reader->r_float();
+                const float value = static_cast<float>(material) + (material < 4 ? weight : 0.f);
+                // Editors write materials 0 to 6; anything else is a damaged file.
+                if (std::isfinite(value) && value >= 0.f && value < 8.f)
+                    result.material = value;
+            }
+            if (reader->find_chunk(THM_CHUNK_BUMP) > sizeof(float) + sizeof(u32))
+            {
+                reader->r_float(); // virtual height
+                const u32 mode = reader->r_u32();
+                if (mode == STextureParams::tbmUse || mode == STextureParams::tbmUseParallax)
+                {
+                    name.clear();
+                    reader->r_stringZ(name);
+                    result.bump = name.c_str();
+                }
+            }
+        }
+    }
+    catch (...)
+    {
+        result = {};
     }
     FS.r_close(reader);
-    // Editors write materials 0 to 6; anything else is a damaged file.
-    return std::isfinite(result) && result >= 0.f && result < 8.f ?
-        result : default_material;
+    return result;
 }
 
 bool fvf_stride(u32 fvf, u32& stride, u32& texcoord_offset) noexcept
@@ -1925,7 +1930,7 @@ struct R5RenderInterface::Impl
         bool forward_only = false;
         std::size_t texture_index = world_queue_capacity;
         std::size_t lightmap_texture_index = world_queue_capacity;
-        std::array<std::size_t, R4TerrainTextureCount> auxiliary_texture_indices = {};
+        std::array<std::size_t, R4MaterialTextureCount> auxiliary_texture_indices = {};
         std::size_t auxiliary_texture_count = 0;
         std::size_t geometry_count = 0;
         bool release_requested = false;
@@ -2168,7 +2173,7 @@ struct R5RenderInterface::Impl
         try
         {
             std::lock_guard lock(dds_mutex);
-            if (dds_jobs.size() >= 4096)
+            if (dds_jobs.size() >= 8192)
             {
                 device.fail_sampled_image(handle);
                 return handle;
@@ -2642,6 +2647,8 @@ struct R5RenderInterface::Impl
     Fvector4 tree_wave = {};
     Fvector4 previous_tree_wind = {};
     Fvector4 previous_tree_wave = {};
+    // Distance at which R4 leaves out detail textures.
+    float near_range = 0.f;
     float tree_lod_start = 0.f;
     float tree_lod_end = 0.f;
     std::array<WorldSubmission, world_queue_capacity> world_queue = {};
@@ -4424,7 +4431,6 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe = recipe_data->recipe;
     }
     R4SurfaceLighting lighting;
-    lighting.thm_material = read_world_texture_material(canonical_texture);
     R4EmissiveRecipe emissive_recipe;
     if (r4_emissive_recipe(canonical_shader, emissive_recipe))
     {
@@ -4455,6 +4461,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         entry.release_requested = false;
         return entry.record;
     }
+
+    const R4TextureDescription description = read_r4_texture_description(canonical_texture);
+    lighting.thm_material = description.material;
 
     TextureHandle texture_handle;
     SampledImageInfo image;
@@ -4554,7 +4563,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             secondary_texture.c_str(), canonical_shader.c_str(), canonical_texture.c_str());
     }
 
-    struct PendingTerrainTexture
+    struct PendingSurfaceTexture
     {
         std::string canonical_name;
         TextureHandle handle;
@@ -4562,12 +4571,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         std::uint64_t source_generation = 0;
         bool owns_handle = false;
     };
-    std::array<PendingTerrainTexture, R4TerrainTextureCount> pending_terrain_textures = {};
-    R4TerrainMaterialTextures terrain_textures;
-    const auto rollback_terrain_textures = [&]() noexcept
+    std::array<PendingSurfaceTexture, R4MaterialTextureCount> pending_surface_textures = {};
+    R4MaterialTextures surface_textures;
+    const auto rollback_surface_textures = [&]() noexcept
     {
         bool destroyed = true;
-        for (const PendingTerrainTexture& pending : pending_terrain_textures)
+        for (const PendingSurfaceTexture& pending : pending_surface_textures)
         {
             if (pending.owns_handle && valid_handle_value(pending.handle))
                 destroyed = m_impl->device.destroy_sampled_image(pending.handle) && destroyed;
@@ -4576,13 +4585,14 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     };
     const auto rollback_unpublished_textures = [&]() noexcept
     {
-        bool destroyed = rollback_terrain_textures();
+        bool destroyed = rollback_surface_textures();
         if (new_lightmap)
             destroyed = m_impl->device.destroy_sampled_image(lightmap_handle) && destroyed;
         if (new_texture)
             destroyed = m_impl->device.destroy_sampled_image(texture_handle) && destroyed;
         return destroyed;
     };
+    std::array<std::string, R4MaterialTextureCount> names;
     if (recipe == R4MaterialRecipe::Terrain)
     {
         if (!recipe_data)
@@ -4590,12 +4600,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             rollback_unpublished_textures();
             return {};
         }
-        if (!read_world_texture_detail_scale(canonical_texture, terrain_textures.detail_scale))
+        if (description.detail_scale <= 0.f)
         {
             rollback_unpublished_textures();
             return {};
         }
-        std::array<std::string, R4TerrainTextureCount> names;
         names[r4_terrain_mask_texture_index] = canonical_texture + "_mask";
         for (std::size_t layer = 0; layer < recipe_data->terrain_layers.size(); ++layer)
         {
@@ -4603,73 +4612,104 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             names[r4_terrain_normal_texture_first + layer] =
                 recipe_data->terrain_layers[layer] + "_bump";
         }
-        for (std::size_t index = 0; index < names.size(); ++index)
+    }
+    else if (recipe != R4MaterialRecipe::Emissive && recipe != R4MaterialRecipe::Lod &&
+        xray::render::r5::r5_level_draw_flags(canonical_shader) == 0 &&
+        !(recipe_data && xray::render::r5::r5_forward_only_shader(
+              canonical_shader, recipe_data->priority)))
+    {
+        // R4 uber_deffer.
+        const auto name = [&names](R4SurfaceTexture kind) -> std::string&
+        { return names[static_cast<std::size_t>(kind)]; };
+        name(R4SurfaceTexture::Bump) = description.bump;
+        if (!description.bump.empty())
+            name(R4SurfaceTexture::BumpError) = description.bump + "#";
+        name(R4SurfaceTexture::Detail) = description.detail;
+        // Without a bump map R4 uses only the color of the detail texture.
+        if (!description.bump.empty() && !description.detail.empty() && description.detail_bump &&
+            ps_r2_ls_flags.test(R2FLAG_DETAIL_BUMP))
         {
-            PendingTerrainTexture& pending = pending_terrain_textures[index];
-            if (!canonical_world_name(names[index].c_str(), pending.canonical_name, true))
+            std::string canonical_detail;
+            if (canonical_world_name(description.detail.c_str(), canonical_detail, true))
             {
-                rollback_unpublished_textures();
-                return {};
+                const std::string bump = read_r4_texture_description(canonical_detail).bump;
+                name(R4SurfaceTexture::DetailBump) = bump;
+                if (!bump.empty())
+                    name(R4SurfaceTexture::DetailBumpError) = bump + "#";
             }
-            string_path path;
-            bool level_local_texture = false;
-            if (!resolve_world_texture_path(pending.canonical_name, path, level_local_texture))
+        }
+    }
+    if (description.detail_scale > 0.f)
+        surface_textures.detail_scale = description.detail_scale;
+    const bool required = recipe == R4MaterialRecipe::Terrain;
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        if (!required && names[index].empty())
+            continue;
+        PendingSurfaceTexture& pending = pending_surface_textures[index];
+        string_path path;
+        bool level_local_texture = false;
+        if (!canonical_world_name(names[index].c_str(), pending.canonical_name, true) ||
+            !resolve_world_texture_path(pending.canonical_name, path, level_local_texture))
+        {
+            if (!required)
+                continue;
+            rollback_unpublished_textures();
+            return {};
+        }
+        pending.source_generation = level_local_texture ? m_impl->level_generation : 0;
+        for (auto& world_texture : m_impl->world_textures)
+        {
+            if (world_texture.canonical_name == pending.canonical_name &&
+                world_texture.source_generation == pending.source_generation)
             {
-                rollback_unpublished_textures();
-                return {};
-            }
-            pending.source_generation = level_local_texture ? m_impl->level_generation : 0;
-            for (auto& world_texture : m_impl->world_textures)
-            {
-                if (world_texture.canonical_name == pending.canonical_name &&
-                    world_texture.source_generation == pending.source_generation)
+                pending.handle = world_texture.handle;
+                if (!m_impl->device.sampled_image_info(pending.handle, pending.image))
                 {
-                    pending.handle = world_texture.handle;
-                    if (!m_impl->device.sampled_image_info(pending.handle, pending.image))
-                    {
-                        rollback_unpublished_textures();
-                        return {};
-                    }
-                    world_texture.image = pending.image;
-                    break;
-                }
-            }
-            if (!valid_handle_value(pending.handle))
-            {
-                for (std::size_t previous = 0; previous < index; ++previous)
-                {
-                    const PendingTerrainTexture& candidate = pending_terrain_textures[previous];
-                    if (candidate.canonical_name == pending.canonical_name &&
-                        candidate.source_generation == pending.source_generation)
-                    {
-                        pending.handle = candidate.handle;
-                        pending.image = candidate.image;
-                        break;
-                    }
-                }
-            }
-            if (!valid_handle_value(pending.handle))
-            {
-                ++m_impl->texture_upload_count;
-                pending.handle = m_impl->request_dds_sampled_image(path, false);
-                if (!valid_handle_value(pending.handle) ||
-                    !m_impl->device.sampled_image_info(pending.handle, pending.image))
-                {
-                    if (valid_handle_value(pending.handle))
-                        m_impl->device.destroy_sampled_image(pending.handle);
-                    pending.handle = {};
                     rollback_unpublished_textures();
                     return {};
                 }
-                pending.owns_handle = true;
+                world_texture.image = pending.image;
+                break;
             }
-            terrain_textures.handles[index] = pending.handle;
         }
+        if (!valid_handle_value(pending.handle))
+        {
+            for (std::size_t previous = 0; previous < index; ++previous)
+            {
+                const PendingSurfaceTexture& candidate = pending_surface_textures[previous];
+                if (candidate.canonical_name == pending.canonical_name &&
+                    candidate.source_generation == pending.source_generation)
+                {
+                    pending.handle = candidate.handle;
+                    pending.image = candidate.image;
+                    break;
+                }
+            }
+        }
+        if (!valid_handle_value(pending.handle))
+        {
+            ++m_impl->texture_upload_count;
+            pending.handle = m_impl->request_dds_sampled_image(path, false);
+            if (!valid_handle_value(pending.handle) ||
+                !m_impl->device.sampled_image_info(pending.handle, pending.image))
+            {
+                if (valid_handle_value(pending.handle))
+                    m_impl->device.destroy_sampled_image(pending.handle);
+                pending.handle = {};
+                if (!required)
+                    continue;
+                rollback_unpublished_textures();
+                return {};
+            }
+            pending.owns_handle = true;
+        }
+        surface_textures.handles[index] = pending.handle;
     }
     try
     {
         std::size_t additional_textures = (new_texture ? 1u : 0u) + (new_lightmap ? 1u : 0u);
-        for (const PendingTerrainTexture& pending : pending_terrain_textures)
+        for (const PendingSurfaceTexture& pending : pending_surface_textures)
         {
             if (pending.owns_handle)
                 ++additional_textures;
@@ -4683,7 +4723,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
 
     const SampledOpaqueMaterialHandle handle = m_impl->device.create_sampled_opaque_material(
-        texture_handle, lightmap_handle, recipe, terrain_textures, lighting);
+        texture_handle, lightmap_handle, recipe, surface_textures, lighting);
     if (!valid_handle_value(handle))
     {
         rollback_unpublished_textures();
@@ -4724,12 +4764,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     if (!material_entry || material_entry->texture_index >= m_impl->world_textures.size())
     {
         release_sampled_opaque_material(material);
-        rollback_terrain_textures();
+        rollback_surface_textures();
         return {};
     }
     try
     {
-        for (PendingTerrainTexture& pending : pending_terrain_textures)
+        for (PendingSurfaceTexture& pending : pending_surface_textures)
         {
             if (!valid_handle_value(pending.handle))
                 continue;
@@ -4788,7 +4828,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     catch (...)
     {
         release_sampled_opaque_material(material);
-        rollback_terrain_textures();
+        rollback_surface_textures();
         return {};
     }
     return material;
@@ -6170,6 +6210,8 @@ void R5RenderInterface::Calculate()
                                     _sqr(90.f / visibility_fov) *
                                     (EPS_S + ps_r__LOD);
     r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / visibility_screen;
+    // r_dtex_range of R4. The console cannot change its 75.
+    m_impl->near_range = 75.f * visibility_screen / (1024.f * 768.f);
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     m_impl->previous_tree_wind = m_impl->tree_wind;
@@ -6546,6 +6588,14 @@ void R5RenderInterface::Render()
             input.geometry_index = geometry.slot;
         if (input.index_count == 0)
             continue;
+        // R4 rimp_select_sh_static and rimp_select_sh_dynamic.
+        Fvector center;
+        center.set(input.world[12], input.world[13], input.world[14]);
+        if (input.bounding_sphere[3] >= 0.f)
+            center.set(input.bounding_sphere[0], input.bounding_sphere[1], input.bounding_sphere[2]);
+        if (Device.vCameraPosition.distance_to(center) - std::max(input.bounding_sphere[3], 0.f) <
+            m_impl->near_range)
+            input.flags |= xray::render::r5::R5GameplayDrawNear;
         const auto& record = m_impl->world_queue_geometry[index];
         const std::uint32_t ordered_flags =
             record && record->material() && submission.domain == RenderDomain::World ?
@@ -8982,7 +9032,6 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             submission.sphere_center = visibility.sphere.P;
             submission.sphere_radius = visibility.sphere.R;
             const float facet_blend = static_cast<float>(facet_factor) / 255.f;
-            const float lod_opacity = static_cast<float>(opacity) / 255.f;
             for (std::size_t index = 0; index < submission.vertices.size(); ++index)
             {
                 const u32 source_index = vertex_order[index];
@@ -9017,8 +9066,8 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
                     facet0.vertices[source_index].texcoord.y};
                 canonical.lod_uv1 = {facet1.vertices[source_index].texcoord.x,
                     facet1.vertices[source_index].texcoord.y};
-                canonical.lod_factor = facet_blend;
-                canonical.lod_opacity = lod_opacity;
+                canonical.tangent_lod_factor = facet_factor << 24U;
+                canonical.binormal_lod_opacity = opacity << 24U;
                 const float hemi0 = static_cast<float>(
                     (facet0.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
                 const float hemi1 = static_cast<float>(

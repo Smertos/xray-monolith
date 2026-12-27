@@ -10,6 +10,8 @@ static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+// R4 draws detail textures only up to a distance.
+static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 // HUD domains render into the first 2% of the depth range so that they never
@@ -207,12 +209,14 @@ struct R5DrawRecord
 struct R5MaterialRecord
 {
     uint baseTexture;
+    // XRAY_R5_INVALID_INDEX without a texture, like the next two and the error
+    // textures. An error texture holds what compression took from a normal.
     uint normalTexture;
     uint detailTexture;
     uint detailNormalTexture;
     uint lightmapTexture;
-    uint emissiveTexture;
-    uint environmentTexture;
+    uint normalErrorTexture;
+    uint detailNormalErrorTexture;
     uint samplerIndex;
     uint terrainMaskTexture;
     uint terrainDetailTexture0;
