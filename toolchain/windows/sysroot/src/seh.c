@@ -3,7 +3,9 @@
 #include <windows.h>
 #include <signal.h>
 #include <errno.h>
+#include <execinfo.h>
 #include <string.h>
+#include <unistd.h>
 
 /* LuaJIT calls this when lua_pcall catches a C++ exception. The object is still
  * needed by frames unwound afterwards, so it is leaked, not freed. */
@@ -26,9 +28,20 @@ static void deliver(int s, PEXCEPTION_POINTERS p)
     a.sa_sigaction(s, &i, p->ContextRecord);
 }
 
+/* After a stack overflow, the handler runs on a thread of its own. */
+static volatile DWORD handler_thread;
+static CONTEXT* volatile overflow_context;
+static volatile int handled;
+
 static DWORD on_other_stack(void* p)
 {
+    handler_thread = GetCurrentThreadId();
+    overflow_context = ((PEXCEPTION_POINTERS)p)->ContextRecord;
     deliver(SIGSEGV, (PEXCEPTION_POINTERS)p);
+    handled = 1;
+    /* Under Wine, a program can stay alive after this. */
+    Sleep(5000);
+    TerminateProcess(GetCurrentProcess(), 0xC00000FDu);
     return 0;
 }
 
@@ -71,11 +84,8 @@ static LONG filter(PEXCEPTION_POINTERS p)
     if (r->ExceptionCode == 0xC00000FDu)
     { /* almost no stack left here: run the handler on a new thread */
         HANDLE t = CreateThread(0, 0, on_other_stack, p, 0, 0);
-        if (t)
-        {
-            WaitForSingleObject(t, 10000);
-            CloseHandle(t);
-        }
+        for (int wait = 0; t && !handled && wait != 1000; ++wait)
+            Sleep(10);
     }
     else
         deliver(s, p);
@@ -112,4 +122,66 @@ int sigaction(int s, const struct sigaction* n, struct sigaction* o)
     else
         signal(s, crt_signal);
     return 0;
+}
+
+/* In a sigaction() handler, this also finds the frames that the fault has
+ * interrupted. After a stack overflow, it starts where the stack ended. */
+int backtrace(void** frames, int size)
+{
+    CONTEXT c;
+    int n = 0, leaves = 0;
+    if (overflow_context && GetCurrentThreadId() == handler_thread)
+        c = *overflow_context;
+    else
+        RtlCaptureContext(&c);
+    while (n < size && c.Rip)
+    {
+        DWORD64 module, frame;
+        PVOID data;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &module, 0);
+        frames[n++] = (void*)c.Rip;
+        if (f)
+            RtlVirtualUnwind(0, module, c.Rip, f, &c, &data, &frame, 0);
+        else if (!leaves++)
+        { /* a function without a frame, or a call to a wrong address */
+            c.Rip = *(DWORD64*)c.Rsp;
+            c.Rsp += 8;
+        }
+        else
+            break;
+    }
+    return n;
+}
+
+static char* hex(char* to, DWORD64 value)
+{
+    for (int shift = 60; shift >= 0; shift -= 4)
+        *to++ = "0123456789abcdef"[value >> shift & 15];
+    return to;
+}
+
+static char* copy(char* to, const char* from)
+{
+    while (*from)
+        *to++ = *from++;
+    return to;
+}
+
+/* The offset is the one that the PDB and the map file use. */
+void backtrace_symbols_fd(void* const* frames, int size, int descriptor)
+{
+    for (int i = 0; i < size; ++i)
+    {
+        char line[96], *end = line;
+        DWORD64 address = (DWORD64)frames[i], module = 0;
+        if (!RtlLookupFunctionEntry(address, &module, 0))
+            module = 0;
+        end = copy(end, module == (DWORD64)GetModuleHandleW(0) ? "program" : "module at 0x");
+        if (module != (DWORD64)GetModuleHandleW(0))
+            end = hex(end, module);
+        end = hex(copy(end, "(+0x"), address - module);
+        end = hex(copy(end, ")[0x"), address);
+        end = copy(end, "]\n");
+        write(descriptor, line, (size_t)(end - line));
+    }
 }

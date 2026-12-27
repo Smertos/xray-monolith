@@ -5,11 +5,16 @@
 #include "resource.h"
 #include "log.h"
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#if defined(XR_PLATFORM_POSIX)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "profiler.h"
 
@@ -27,6 +32,56 @@ static xrCriticalSection flushCS;
 static xr_vector<xr_string> LogFile;
 static LogCallback LogCB = 0;
 
+#if defined(XR_PLATFORM_POSIX)
+// A copy of the last lines for CompleteLogAfterCrash(). The positions count all
+// bytes since the start.
+static char recent_lines[64 * 1024];
+static std::atomic<u64> recent_end = 0;
+static std::atomic<u64> recent_in_file = 0;
+static std::atomic<bool> writing_file = false;
+static std::atomic<bool> crashed = false;
+static std::atomic<int> crash_file = -1;
+
+static void remember_line(const char* line)
+{
+	u64 end = recent_end.load(std::memory_order_relaxed);
+	const auto add = [&end](char value) { recent_lines[end++ % sizeof(recent_lines)] = value; };
+	while (*line)
+		add(*line++);
+	add('\r');
+	add('\n');
+	recent_end.store(end, std::memory_order_release);
+}
+
+int CompleteLogAfterCrash()
+{
+	// Another thread must not replace the file from now on. If one does so right
+	// now, it gets half a second to finish.
+	crashed = true;
+	for (int wait = 0; wait != 50 && writing_file; ++wait)
+		usleep(10000);
+
+	const int file = crash_file;
+	const u64 end = recent_end.load(std::memory_order_acquire);
+	const u64 oldest = end > sizeof(recent_lines) ? end - sizeof(recent_lines) : 0;
+	u64 position = writing_file ? 0 : recent_in_file.load();
+	if (position < oldest)
+	{
+		const char gap[] = "\r\n! [some lines are missing here]\r\n";
+		(void)!write(file, gap, sizeof(gap) - 1);
+		position = oldest;
+	}
+	while (position < end)
+	{
+		const size_t offset = position % sizeof(recent_lines);
+		const size_t size = std::min<u64>(end - position, sizeof(recent_lines) - offset);
+		(void)!write(file, recent_lines + offset, size);
+		position += size;
+	}
+	return file;
+}
+#endif
+
 void FlushLog()
 {
 	PROF_EVENT();
@@ -35,6 +90,12 @@ void FlushLog()
 	{
 		PROF_EVENT("Flushing");
 		xrCriticalSectionGuard guard(flushCS);
+#if defined(XR_PLATFORM_POSIX)
+		if (crashed)
+			return;
+		writing_file = true;
+		u64 end = 0;
+#endif
 		IWriter* f = FS.w_open(logFName);
 		if (f)
 		{
@@ -45,9 +106,16 @@ void FlushLog()
 				LPCSTR s = i.c_str();
 				f->w_string(s ? s : "");
 			}
+#if defined(XR_PLATFORM_POSIX)
+			end = recent_end;
+#endif
 			logCS.Leave();
 			FS.w_close(f);
 		}
+#if defined(XR_PLATFORM_POSIX)
+		recent_in_file = end;
+		writing_file = false;
+#endif
 	}
 }
 
@@ -140,6 +208,10 @@ void AddOne(const char* split)
 			items_count = 0;
 		}
 	}
+
+#if defined(XR_PLATFORM_POSIX)
+	remember_line(split);
+#endif
 
 	//exec CallBack
 	if (LogExecCB && LogCB)LogCB(split);
@@ -299,6 +371,9 @@ void CreateLog(BOOL nl)
 			abort();
 		}
 		FS.w_close(f);
+#if defined(XR_PLATFORM_POSIX)
+		crash_file = open_file(native_path(logFName), O_WRONLY | O_APPEND | O_BINARY);
+#endif
 	}
 }
 
@@ -306,6 +381,11 @@ void CloseLog(void)
 {
 	FlushLog();
 	ClearLog();
+#if defined(XR_PLATFORM_POSIX)
+	const int file = crash_file.exchange(-1);
+	if (file >= 0)
+		close(file);
+#endif
 }
 
 u32 LogLineCount()

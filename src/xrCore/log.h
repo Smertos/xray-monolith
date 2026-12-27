@@ -22,6 +22,11 @@ void XRCORE_API CreateLog(BOOL no_log = FALSE);
 void InitLog();
 void CloseLog();
 void XRCORE_API FlushLog();
+#if defined(XR_PLATFORM_POSIX)
+// For a signal handler. Adds the lines that are not in the log file yet, without
+// heap, locks and stdio, and returns the open file, or -1 without a log.
+int CompleteLogAfterCrash();
+#endif
 
 // Any thread can write to the log, so its lines are only handed out as copies.
 u32 XRCORE_API LogLineCount();
