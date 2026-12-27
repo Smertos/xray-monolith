@@ -98,8 +98,17 @@ float r5_visor_drops(float2 uv, float t, float amount)
         (turbulence * float2(1.25, 1.5) - 1.5) * sin(0.1 / 3.0));
     uv = lerp(uv, bent, 0.33);
     float drops = r5_visor_resting_drops(uv, t) * r5_visor_step(-0.5, 4.0, amount) * 8.0 +
-        r5_visor_running_drops(uv, t) * r5_visor_step(0.25, 0.75, amount) +
         r5_visor_running_drops(uv * 1.75, t) * r5_visor_step(0.0, 0.5, amount);
+    float large = r5_visor_step(0.25, 0.75, amount);
+    [branch]
+    if (large > 0.0)
+        drops += r5_visor_running_drops(uv, t) * large;
+    return drops;
+}
+
+// Only drops above this threshold show.
+float r5_visor_lens(float drops)
+{
     return r5_visor_step(0.3, 1.0, drops);
 }
 
@@ -123,9 +132,15 @@ float3 r5_visor_color(R5FrameData frame, Texture2D<float4> cracks, Texture2D<flo
         const float2 Step = float2(0.00005, 0.0);
         float t = frame.visor.z * (frame.timeAndFrame.x + amount * 2.0) * 0.2;
         float here = r5_visor_drops(uv, t, amount);
-        float2 slope = float2(r5_visor_drops(uv + Step.xy, t, amount),
-            r5_visor_drops(uv + Step.yx, t, amount)) - here;
-        uv = (float2(r5_visor_pixel(frame, uv + slope)) + 0.5) * texel;
+        // Most of the glass is dry. There, a step this small cannot reach the
+        // threshold, and one look instead of three is enough.
+        [branch]
+        if (here > 0.2)
+        {
+            float2 slope = float2(r5_visor_lens(r5_visor_drops(uv + Step.xy, t, amount)),
+                r5_visor_lens(r5_visor_drops(uv + Step.yx, t, amount))) - r5_visor_lens(here);
+            uv = (float2(r5_visor_pixel(frame, uv + slope)) + 0.5) * texel;
+        }
     }
 
     float4 crack = cracks.SampleLevel(pointClamp, uv, 0.0);
