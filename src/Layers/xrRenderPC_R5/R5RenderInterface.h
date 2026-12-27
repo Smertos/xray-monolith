@@ -163,6 +163,9 @@ private:
         const xray::render::r5::GeometryBounds& bounds) noexcept;
     R5RenderVisual* create_tree_visual(u32 type,
         const xray::render::r5::GeometryBounds& bounds) noexcept;
+    // Leaves out a visual that cannot be drawn, so it does not cost the frame.
+    void collect_visual_or_omit(R5RenderVisual* visual, const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain, u32 depth) noexcept;
     bool collect_visual_tree(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;

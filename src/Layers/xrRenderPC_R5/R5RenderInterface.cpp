@@ -2633,6 +2633,36 @@ struct R5RenderInterface::Impl
     std::size_t world_queue_size = 0;
     WorldQueuePhase world_queue_phase = WorldQueuePhase::Idle;
     bool world_collection_failed = false;
+    bool snapshot_omission_reported = false;
+    bool snapshot_failure_reported = false;
+    std::vector<std::string> reported_omissions;
+
+    void report_omission_once(std::string_view reason, LPCSTR shader = "",
+        LPCSTR texture = "") noexcept
+    {
+        constexpr std::size_t report_limit = 64;
+        if (reported_omissions.size() >= report_limit)
+            return;
+        try
+        {
+            std::string message(reason);
+            if (shader && shader[0])
+                message.append(" '").append(shader).append("' / '")
+                    .append(texture ? texture : "").append("'");
+            if (std::find(reported_omissions.begin(), reported_omissions.end(), message) !=
+                reported_omissions.end())
+            {
+                return;
+            }
+            reported_omissions.push_back(message);
+            Msg("! R5 omitted a draw: %s", message.c_str());
+            if (reported_omissions.size() == report_limit)
+                Msg("! R5 omitted a draw: further omissions are not reported");
+        }
+        catch (...)
+        {
+        }
+    }
     bool calculate_active = false;
     bool hud_collection_active = false;
     bool dynamic_force_exact_bones = true;
@@ -4114,31 +4144,22 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
         return;
     if (m_impl->invisible)
         return;
-    if (!visual)
-    {
-        m_impl->world_collection_failed = true;
-        return;
-    }
-
     R5RenderVisual* owned_visual = dynamic_cast<R5RenderVisual*>(visual);
     if (!owned_visual || !owned_visual->belongs_to(*this, m_impl->owner_token))
     {
-        m_impl->world_collection_failed = true;
+        m_impl->report_omission_once("missing or foreign visual");
         return;
     }
 
     if (m_impl->camera_attached && !m_impl->hud)
     {
-        m_impl->world_collection_failed = true;
+        m_impl->report_omission_once("camera-attached visual outside the HUD");
         return;
     }
     const RenderDomain domain = m_impl->camera_attached
                                     ? RenderDomain::CameraAttachedHud
                                     : (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
-    const bool collected =
-        collect_visual_tree(*owned_visual, snapshot_matrix(m_impl->model), domain, 0);
-    m_impl->world_collection_failed = m_impl->world_collection_failed || !collected;
-    R_ASSERT2(collected, "R5 world submission admission failed");
+    collect_visual_or_omit(owned_visual, snapshot_matrix(m_impl->model), domain, 0);
 }
 
 void R5RenderInterface::add_Geometry(IRenderVisual* visual)
@@ -5891,6 +5912,11 @@ void R5RenderInterface::Calculate()
         collected_lights.push_back(light);
         append_frame_light(*light);
     }
+    if (std::erase_if(visible_lights, [](const xray::render::r5::FrameLight& light)
+            { return !xray::render::r5::valid_frame_light(light); }) != 0)
+    {
+        m_impl->report_omission_once("light with invalid parameters");
+    }
     if (!m_impl->frame_lights.replace_reusing(visible_lights))
     {
         m_impl->frame_lights.clear();
@@ -5941,17 +5967,13 @@ void R5RenderInterface::Calculate()
     {
         if (!visible.sector || !visible.sector->root)
         {
-            fail_world_collection();
-            break;
+            m_impl->report_omission_once("level sector without a root visual");
+            continue;
         }
         m_impl->static_collection_active = true;
         m_impl->static_frustum = &visible.frustum;
         m_impl->static_frustum_mask = visible.frustum.getMask();
-        if (!collect_visual_tree(*visible.sector->root, identity, RenderDomain::World, 0))
-        {
-            fail_world_collection();
-            break;
-        }
+        collect_visual_or_omit(visible.sector->root, identity, RenderDomain::World, 0);
     }
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
@@ -6279,6 +6301,12 @@ void R5RenderInterface::Render()
     std::string gameplay_diagnostics;
     const bool gameplay_built = xray::render::r5::rebuild_r5_gameplay_scene_snapshot(
         gameplay_inputs, gameplay_scene, gameplay_diagnostics);
+    if (gameplay_built && gameplay_scene.omitted_draws != 0 && !m_impl->snapshot_omission_reported)
+    {
+        m_impl->snapshot_omission_reported = true;
+        Msg("! R5 omitted %u gameplay draws; later omissions are not reported: %s",
+            gameplay_scene.omitted_draws, gameplay_diagnostics.c_str());
+    }
     const bool gameplay_published = gameplay_built && [&]()
     {
         Matrix4x4 identity = {};
@@ -6540,14 +6568,19 @@ void R5RenderInterface::Render()
     }();
     if (!gameplay_published)
     {
-        Msg("! R5 graph gameplay snapshot failed: %s",
-            gameplay_diagnostics.empty() ? "publication rejected" : gameplay_diagnostics.c_str());
+        if (!m_impl->snapshot_failure_reported)
+        {
+            m_impl->snapshot_failure_reported = true;
+            Msg("! R5 graph gameplay snapshot failed; presenting a cleared frame: %s",
+                gameplay_built ? "publication rejected" : gameplay_diagnostics.c_str());
+        }
         const bool frame_aborted = m_impl->device.abort_frame();
         const bool discarded = consume_world_queue();
         R_ASSERT2(frame_aborted, "R5 gameplay snapshot frame abort failed");
         R_ASSERT2(discarded, "R5 gameplay snapshot queue discard failed");
         return;
     }
+    m_impl->snapshot_failure_reported = false;
     R_ASSERT2(consume_world_queue(), "R5 graph-owned gameplay queue consume failed");
     return;
 
@@ -8447,6 +8480,20 @@ bool R5RenderInterface::reset_world_queue() noexcept
     return true;
 }
 
+void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Matrix4x4& model,
+    RenderDomain domain, u32 depth) noexcept
+{
+    if (visual && collect_visual_tree(*visual, model, domain, depth))
+        return;
+    if (m_impl->world_queue_size >= m_impl->world_queue.size())
+        m_impl->report_omission_once("the world queue is full");
+    else if (!visual)
+        m_impl->report_omission_once("missing child visual");
+    else
+        m_impl->report_omission_once("visual was not admitted", visual->shader_identity_.c_str(),
+            visual->texture_identity_.c_str());
+}
+
 bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix4x4& model,
     RenderDomain domain, u32 depth) noexcept
 {
@@ -8482,14 +8529,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         else
             m_impl->static_frustum_mask = child_frustum_mask;
         for (R5RenderVisual* child : visual.children_)
-        {
-            if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
-            {
-                m_impl->static_frustum = parent_frustum;
-                m_impl->static_frustum_mask = parent_frustum_mask;
-                return false;
-            }
-        }
+            collect_visual_or_omit(child, model, domain, depth + 1);
         m_impl->static_frustum = parent_frustum;
         m_impl->static_frustum_mask = parent_frustum_mask;
         return true;
@@ -8638,14 +8678,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             else
                 m_impl->static_frustum_mask = child_frustum_mask;
             for (R5RenderVisual* child : visual.children_)
-            {
-                if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
-                {
-                    m_impl->static_frustum = parent_frustum;
-                    m_impl->static_frustum_mask = parent_frustum_mask;
-                    return false;
-                }
-            }
+                collect_visual_or_omit(child, model, domain, depth + 1);
             m_impl->static_frustum = parent_frustum;
             m_impl->static_frustum_mask = parent_frustum_mask;
         }
@@ -8658,10 +8691,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         if (!visual.children_.empty())
         {
             for (R5RenderVisual* child : visual.children_)
-            {
-                if (!child || !collect_visual_tree(*child, model, domain, depth + 1))
-                    return false;
-            }
+                collect_visual_or_omit(child, model, domain, depth + 1);
             return true;
         }
         if (!visual.particle_playing_ || !visual.particle_definition_ ||
@@ -9047,13 +9077,20 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             indices.swap(scratch.indices);
             vertices.clear();
             indices.clear();
-            const bool skinned = skeleton->skin_surface_geometry(source, vertices, indices);
-            if (!skinned || vertices.empty() || indices.empty())
+            // Admission consumes the buffers only on success, so they always go back here.
+            const auto omit_surface = [&]() noexcept
             {
                 vertices.swap(scratch.deferred_vertices);
                 indices.swap(scratch.indices);
                 scratch.skeletal_scratch_in_use = false;
-                return false;
+                m_impl->report_omission_once("skeletal surface was not admitted",
+                    source.shader.c_str(), source.texture.c_str());
+            };
+            const bool skinned = skeleton->skin_surface_geometry(source, vertices, indices);
+            if (!skinned || vertices.empty() || indices.empty())
+            {
+                omit_surface();
+                continue;
             }
 
             LPCSTR effective_shader = source_visual.shader_override_
@@ -9085,7 +9122,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 if (!collect_deferred_dynamic_world_submission(
                         std::move(vertices), std::move(indices), std::move(material), model))
                 {
-                    return false;
+                    omit_surface();
+                    continue;
                 }
                 m_impl->world_queue_is_skeletal_dynamic[slot] = true;
                 m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
@@ -9107,14 +9145,18 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 }
                 catch (...)
                 {
-                    return false;
+                    sampled_vertices.swap(scratch.sampled_vertices);
+                    omit_surface();
+                    continue;
                 }
                 const std::size_t slot = m_impl->world_queue_size;
                 if (!collect_dynamic_world_submission(std::move(sampled_vertices),
                         std::move(indices), std::move(material),
                         model, domain))
                 {
-                    return false;
+                    sampled_vertices.swap(scratch.sampled_vertices);
+                    omit_surface();
+                    continue;
                 }
                 // Keep the skinned vertices: the graph draws them in preference
                 // to the sampled copy, which carries no normals.
@@ -9140,13 +9182,17 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             }
             catch (...)
             {
-                return false;
+                fallback_vertices.swap(scratch.color_vertices);
+                omit_surface();
+                continue;
             }
             const std::size_t slot = m_impl->world_queue_size;
             if (!collect_dynamic_world_submission(std::move(fallback_vertices), std::move(indices),
                     model, domain))
             {
-                return false;
+                fallback_vertices.swap(scratch.color_vertices);
+                omit_surface();
+                continue;
             }
             vertices.clear();
             m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
@@ -9163,7 +9209,12 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
     for (R5RenderVisual* child : visual.children_)
     {
         const R5SkeletalVisual* skeletal_child = dynamic_cast<const R5SkeletalVisual*>(child);
-        if (!skeletal_child || skeletal_child->has_skeleton() || !submit_geometry(*skeletal_child))
+        if (!skeletal_child || skeletal_child->has_skeleton())
+        {
+            m_impl->report_omission_once("skeleton has an unusable child visual");
+            continue;
+        }
+        if (!submit_geometry(*skeletal_child))
             return false;
     }
     return true;
@@ -9176,7 +9227,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
         m_impl->world_queue_size >= m_impl->world_queue.size())
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
     const WorldPipelineHandle pipeline = m_impl->device.bootstrap_world_pipeline();
@@ -9184,7 +9234,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         vertices.data(), vertices.size(), indices.data(), indices.size(), model, pipeline, domain);
     if (!m_impl->device.validate_dynamic_indexed_draw(validation))
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
 
@@ -9197,7 +9246,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     catch (...)
     {
         m_impl->world_queue_dynamic[slot] = {};
-        m_impl->world_collection_failed = true;
         return false;
     }
     m_impl->world_queue[slot].pipeline = pipeline;
@@ -9222,7 +9270,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
         m_impl->world_queue_size >= m_impl->world_queue.size() || !material)
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
     const std::size_t material_index = material->registry_index();
@@ -9231,7 +9278,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         m_impl->materials[material_index].release_requested ||
         material->owner() != m_impl->owner_token)
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
     const DynamicIndexedDraw validation = xray::render::r5::make_dynamic_indexed_draw(
@@ -9239,7 +9285,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         material->pipeline(), material->handle(), domain);
     if (!m_impl->device.validate_dynamic_indexed_draw(validation))
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
 
@@ -9252,7 +9297,6 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     catch (...)
     {
         m_impl->world_queue_dynamic[slot] = {};
-        m_impl->world_collection_failed = true;
         return false;
     }
     m_impl->world_queue[slot].pipeline = material->pipeline();
@@ -9279,7 +9323,6 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
         m_impl->world_queue_size >= m_impl->world_queue.size() || !material || vertices.empty() ||
         indices.empty())
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
     const std::size_t material_index = material->registry_index();
@@ -9288,7 +9331,6 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
         m_impl->materials[material_index].release_requested ||
         material->owner() != m_impl->owner_token)
     {
-        m_impl->world_collection_failed = true;
         return false;
     }
 
@@ -9301,7 +9343,6 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     catch (...)
     {
         m_impl->world_queue_dynamic[slot] = {};
-        m_impl->world_collection_failed = true;
         return false;
     }
     m_impl->world_queue[slot].model = model;
@@ -9325,15 +9366,10 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;
-    const auto fail_collection = [this]() noexcept
-    {
-        m_impl->world_collection_failed = true;
-        return false;
-    };
     if (m_impl->world_queue_size >= m_impl->world_queue.size() ||
         !visual.belongs_to(*this, m_impl->owner_token))
     {
-        return fail_collection();
+        return false;
     }
 
     const auto& geometry = visual.geometry();
@@ -9348,7 +9384,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
         m_impl->meshes[entry->mesh_index].handle != geometry->mesh() ||
         m_impl->meshes[entry->mesh_index].release_requested)
     {
-        return fail_collection();
+        return false;
     }
     if (geometry->draw_kind() == WorldDrawKind::SampledOpaque)
     {
@@ -9365,12 +9401,12 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
             !valid(validate_world_material_contract(geometry->draw_kind(), geometry->topology(),
                 geometry->material_handle())))
         {
-            return fail_collection();
+            return false;
         }
     }
     else if (geometry->material())
     {
-        return fail_collection();
+        return false;
     }
 
     const GeometrySlice& slice = geometry->slice();
@@ -9387,7 +9423,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     if (!valid(validate_world_submission(submission)) ||
         !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())))
     {
-        return fail_collection();
+        return false;
     }
 
     m_impl->world_queue[m_impl->world_queue_size] = submission;

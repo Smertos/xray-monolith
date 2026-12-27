@@ -1069,9 +1069,8 @@ bool R5RenderDeviceRender::abort_frame() noexcept
 {
     if (!m_impl->recording || !m_impl->core)
         return false;
-    const Status status = m_impl->core->abort_frame();
-    m_impl->recording = false;
-    return xray::render::r5::is_fatal(status);
+    // Recording stays active: End() still has to present the acquired image.
+    return !xray::render::r5::is_fatal(m_impl->core->abort_frame());
 }
 
 bool R5RenderDeviceRender::recording_active() const noexcept

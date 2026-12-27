@@ -264,23 +264,30 @@ bool canonicalize_r5_gameplay_vertex(VertexLayout layout,
 
 namespace
 {
-bool populate_r5_gameplay_scene_snapshot(
-    std::span<const R5GameplayDrawInput> inputs,
+bool reserve_r5_gameplay_scene_snapshot(std::size_t input_count,
     R5GameplaySceneSnapshot& candidate, std::string& diagnostics)
 {
     diagnostics.clear();
-    candidate.instances.reserve(inputs.size());
-    candidate.draws.reserve(inputs.size());
-    candidate.indirect_draws.reserve(inputs.size());
-    candidate.dynamic_geometries.reserve(inputs.size());
-
-    if (inputs.size() > std::numeric_limits<std::uint32_t>::max())
+    if (input_count > std::numeric_limits<std::uint32_t>::max())
     {
         diagnostics = "Gameplay scene contains more than 32-bit draw indices";
         return false;
     }
+    candidate.instances.reserve(input_count);
+    candidate.draws.reserve(input_count);
+    candidate.indirect_draws.reserve(input_count);
+    candidate.dynamic_geometries.reserve(input_count);
+    return true;
+}
 
-    for (std::size_t index = 0; index != inputs.size(); ++index)
+// Appends inputs[first, last). A rejected draw stops the append and may leave
+// its instance and dynamic streams partially written.
+bool append_r5_gameplay_draws(
+    std::span<const R5GameplayDrawInput> inputs, std::size_t first,
+    std::size_t last, R5GameplaySceneSnapshot& candidate,
+    std::string& diagnostics)
+{
+    for (std::size_t index = first; index != last; ++index)
     {
         const R5GameplayDrawInput& input = inputs[index];
         const bool source_vertices = !input.dynamic_vertex_bytes.empty();
@@ -425,7 +432,8 @@ bool populate_r5_gameplay_scene_snapshot(
             draw_flags |= R5GameplayDrawDynamicGeometry;
         }
 
-        const std::uint32_t draw_index = static_cast<std::uint32_t>(index);
+        const std::uint32_t draw_index =
+            static_cast<std::uint32_t>(candidate.draws.size());
         const std::uint32_t vertex_offset =
             std::bit_cast<std::uint32_t>(input.vertex_offset);
         candidate.draws.push_back({geometry_index, draw_index,
@@ -445,8 +453,13 @@ bool build_r5_gameplay_scene_snapshot(
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics)
 {
     R5GameplaySceneSnapshot candidate;
-    if (!populate_r5_gameplay_scene_snapshot(inputs, candidate, diagnostics))
+    if (!reserve_r5_gameplay_scene_snapshot(
+            inputs.size(), candidate, diagnostics) ||
+        !append_r5_gameplay_draws(
+            inputs, 0, inputs.size(), candidate, diagnostics))
+    {
         return false;
+    }
     snapshot = std::move(candidate);
     return true;
 }
@@ -463,6 +476,45 @@ bool rebuild_r5_gameplay_scene_snapshot(
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();
     snapshot.indirect_draws.clear();
-    return populate_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics);
+    snapshot.omitted_draws = 0;
+    if (!reserve_r5_gameplay_scene_snapshot(
+            inputs.size(), snapshot, diagnostics))
+    {
+        return false;
+    }
+    std::string rejection;
+    for (std::size_t index = 0; index != inputs.size(); ++index)
+    {
+        const std::size_t vertex_count = snapshot.dynamic_vertices.size();
+        const std::size_t index_count = snapshot.dynamic_indices.size();
+        if (append_r5_gameplay_draws(
+                inputs, index, index + 1, snapshot, rejection))
+        {
+            continue;
+        }
+        snapshot.instances.resize(snapshot.draws.size());
+        snapshot.dynamic_vertices.resize(vertex_count);
+        snapshot.dynamic_indices.resize(index_count);
+        if (snapshot.omitted_draws++ == 0)
+            diagnostics = rejection;
+    }
+    return true;
+}
+
+void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
+{
+    snapshot.lights.clear();
+    snapshot.instances.clear();
+    snapshot.draws.clear();
+    snapshot.dynamic_geometries.clear();
+    snapshot.dynamic_vertices.clear();
+    snapshot.dynamic_indices.clear();
+    snapshot.indirect_draws.clear();
+    snapshot.omitted_draws = 0;
+    snapshot.sun_shadow.settings[0] = 0;
+    snapshot.frame.renderer_settings0[0] = 0;
+    snapshot.frame.rain_simulation[1] = 0;
+    snapshot.frame.rain_simulation[2] = R5GameplayInvalidIndex;
+    snapshot.frame.rain_simulation[3] = 0;
 }
 } // namespace xray::render::r5

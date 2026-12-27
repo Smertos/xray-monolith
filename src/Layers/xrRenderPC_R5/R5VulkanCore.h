@@ -226,6 +226,9 @@ public:
     Status initialize(const FrameWindowState& state) noexcept;
     Status begin_frame(const FrameWindowState& state) noexcept;
     Status end_frame() noexcept;
+    // Drops the frame's recorded content. end_frame() then presents a cleared
+    // image, so a rejected frame does not cost the device. Returns Fatal only if
+    // the core already failed.
     Status abort_frame() noexcept;
     Status recreate_swapchain(const FrameWindowState& state) noexcept;
     MeshHandle create_static_mesh(const StaticMeshData& mesh) noexcept;
@@ -513,6 +516,9 @@ private:
     bool record_luminance_passes(VkCommandBuffer command);
     bool record_post_combine_pass(VkCommandBuffer command);
     bool record_render_graph(VkCommandBuffer command);
+    bool record_aborted_frame(VkCommandBuffer command);
+    void omit_unusable_gameplay_resources();
+    bool upload_empty_gameplay_scene();
     bool upload_gameplay_scene(std::string& diagnostics);
     bool ensure_gameplay_upload_capacity(
         GameplayUploadFrame& upload, VkDeviceSize capacity,
@@ -812,6 +818,8 @@ private:
     std::uint32_t image_index_ = 0;
     FrameWindowState frame_window_state_ = {};
     bool frame_acquired_ = false;
+    bool frame_aborted_ = false;
+    bool gameplay_published_ = false;
     bool lighting_subpass_active_ = false;
     bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
@@ -829,6 +837,7 @@ private:
     R5GameplayEnvironmentImages gameplay_environment_images_;
     bool gameplay_scene_reported_ = false;
     bool gameplay_static_cache_reported_ = false;
+    bool gameplay_omission_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
 };

@@ -7471,6 +7471,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     validation_failed_.store(false, std::memory_order_relaxed);
     render_graph_execution_reported_ = false;
     graph_only_execution_reported_ = false;
+    gameplay_omission_reported_ = false;
     frame_window_state_ = state;
 
     try
@@ -7718,6 +7719,8 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         return fail("begin_frame", VK_ERROR_VALIDATION_FAILED_EXT, "Vulkan validation reported an error");
 
     frame_acquired_ = true;
+    frame_aborted_ = false;
+    gameplay_published_ = false;
     lighting_subpass_active_ = false;
     forward_subpass_active_ = false;
     return Status::Success;
@@ -8319,10 +8322,78 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     return true;
 }
 
+void VulkanCore::omit_unusable_gameplay_resources()
+{
+    const auto mesh_usable = [this](std::uint32_t slot)
+    {
+        return slot < meshes_.size() && meshes_[slot].occupied &&
+            meshes_[slot].canonical_addresses.vertices != 0 &&
+            meshes_[slot].canonical_addresses.indices != 0;
+    };
+    const auto texture_usable = [this](TextureHandle handle)
+    {
+        return valid_handle_value(handle) && handle.owner == resource_owner_ &&
+            handle.slot < textures_.size() && textures_[handle.slot].occupied &&
+            textures_[handle.slot].generation == handle.generation &&
+            textures_[handle.slot].view != VK_NULL_HANDLE;
+    };
+    const auto material_usable = [&](std::uint32_t slot)
+    {
+        if (slot >= sampled_opaque_materials_.size() ||
+            !sampled_opaque_materials_[slot].occupied)
+        {
+            return false;
+        }
+        const SampledOpaqueMaterialResource& material =
+            sampled_opaque_materials_[slot];
+        // Cached materials passed this check, and hold references to their textures.
+        if (gameplay_static_cache_.valid &&
+            slot < gameplay_static_cache_.material_generations.size() &&
+            gameplay_static_cache_.material_generations[slot] ==
+                material.generation)
+        {
+            return true;
+        }
+        return texture_usable(material.texture) &&
+            (!valid_handle_value(material.lightmap) ||
+                texture_usable(material.lightmap)) &&
+            (material.recipe != R4MaterialRecipe::Terrain ||
+                std::ranges::all_of(
+                    material.terrain_textures.handles, texture_usable));
+    };
+    const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
+        [&](const R5GpuDrawRecord& draw)
+        {
+            const bool geometry_usable =
+                (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ?
+                draw.geometry_index < gameplay_scene_.dynamic_geometries.size() :
+                mesh_usable(draw.geometry_index);
+            return geometry_usable && material_usable(draw.material_index);
+        });
+    auto& rain = gameplay_scene_.frame.rain_simulation;
+    const bool rain_splash_omitted = rain[2] != R5GameplayInvalidIndex &&
+        (!mesh_usable(rain[2]) || rain[3] == 0 ||
+            rain[3] > meshes_[rain[2]].index_count);
+    if (rain_splash_omitted)
+    {
+        rain[2] = R5GameplayInvalidIndex;
+        rain[3] = 0;
+    }
+    if ((omitted != 0 || rain_splash_omitted) && !gameplay_omission_reported_)
+    {
+        emit(DiagnosticSeverity::Warning, "XRAY_R5_GAMEPLAY_OMISSION", VK_SUCCESS,
+            "Omitted %u draws%s with unavailable meshes or materials; "
+            "later omissions are not reported",
+            omitted, rain_splash_omitted ? " and the rain splashes" : "");
+        gameplay_omission_reported_ = true;
+    }
+}
+
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
     const auto upload_begin = std::chrono::steady_clock::now();
     auto profile_begin = upload_begin;
+    omit_unusable_gameplay_resources();
     std::vector<std::uint32_t> geometry_generations;
     if (gameplay_static_cache_.valid)
     {
@@ -8344,46 +8415,16 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
         if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0)
-        {
-            if (draw.geometry_index >=
-                gameplay_scene_.dynamic_geometries.size())
-            {
-                diagnostics = "Gameplay draw references an unavailable dynamic mesh slot";
-                return false;
-            }
             continue;
-        }
-        if (draw.geometry_index >= geometry_generations.size())
-        {
-            diagnostics = "Gameplay draw references an unavailable mesh slot";
-            return false;
-        }
-        const MeshResource& mesh = meshes_[draw.geometry_index];
-        if (!mesh.occupied)
-        {
-            diagnostics = "Gameplay draw references an unoccupied mesh slot";
-            return false;
-        }
-        geometry_generations[draw.geometry_index] = mesh.generation;
+        geometry_generations[draw.geometry_index] =
+            meshes_[draw.geometry_index].generation;
     }
     const std::uint32_t rain_splash_geometry =
         gameplay_scene_.frame.rain_simulation[2];
     if (rain_splash_geometry != R5GameplayInvalidIndex)
     {
-        if (rain_splash_geometry >= meshes_.size() ||
-            !meshes_[rain_splash_geometry].occupied)
-        {
-            diagnostics = "Rain splash geometry references an unavailable mesh slot";
-            return false;
-        }
-        const MeshResource& mesh = meshes_[rain_splash_geometry];
-        if (gameplay_scene_.frame.rain_simulation[3] == 0 ||
-            gameplay_scene_.frame.rain_simulation[3] > mesh.index_count)
-        {
-            diagnostics = "Rain splash geometry has an invalid index count";
-            return false;
-        }
-        geometry_generations[rain_splash_geometry] = mesh.generation;
+        geometry_generations[rain_splash_geometry] =
+            meshes_[rain_splash_geometry].generation;
     }
 
     std::vector<std::uint32_t> material_generations;
@@ -8406,12 +8447,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         material_generations.assign(sampled_opaque_materials_.size(), 0);
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
-        if (draw.material_index >= material_generations.size() ||
-            !sampled_opaque_materials_[draw.material_index].occupied)
-        {
-            diagnostics = "Gameplay draw references an unavailable material slot";
-            return false;
-        }
         material_generations[draw.material_index] = sampled_opaque_materials_[draw.material_index].generation;
     }
 
@@ -8847,7 +8882,19 @@ bool VulkanCore::publish_gameplay_scene(
             static_cast<unsigned>(gameplay_scene_.draws.size()));
         gameplay_scene_reported_ = true;
     }
+    gameplay_published_ = true;
     return true;
+}
+
+bool VulkanCore::upload_empty_gameplay_scene()
+{
+    clear_r5_gameplay_scene_content(gameplay_scene_);
+    std::string diagnostics;
+    if (upload_gameplay_scene(diagnostics))
+        return true;
+    emit(DiagnosticSeverity::Error, "XRAY_R5_GAMEPLAY_UPLOAD",
+        VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
+    return false;
 }
 
 bool VulkanCore::validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept
@@ -13245,6 +13292,61 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     return true;
 }
 
+bool VulkanCore::record_aborted_frame(VkCommandBuffer command)
+{
+    const auto& views = frame_resources_.views(R5FrameResource::FinalSdr);
+    if (image_index_ >= images_.size() || image_index_ >= views.size())
+        return false;
+    FrameProfileSample& profile = frame_profiles_[frame_index_];
+    profile.nodes.clear();
+    profile.query_count = 0;
+
+    VkImageMemoryBarrier2 barrier = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        .srcAccessMask = VK_ACCESS_2_NONE,
+        .dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = images_[image_index_],
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    const VkDependencyInfo dependency = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .imageMemoryBarrierCount = 1,
+        .pImageMemoryBarriers = &barrier,
+    };
+    vkCmdPipelineBarrier2(command, &dependency);
+    const VkRenderingAttachmentInfo color = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = views[image_index_],
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = {.color = {{0.f, 0.f, 0.f, 1.f}}},
+    };
+    const VkRenderingInfo rendering = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = {{0, 0}, swapchain_extent_},
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &color,
+    };
+    vkCmdBeginRendering(command, &rendering);
+    vkCmdEndRendering(command);
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    barrier.dstAccessMask = VK_ACCESS_2_NONE;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    vkCmdPipelineBarrier2(command, &dependency);
+    return true;
+}
+
 Status VulkanCore::end_frame_impl()
 {
     if (!initialized_)
@@ -13257,17 +13359,29 @@ Status VulkanCore::end_frame_impl()
         return Status::Skipped;
     FrameSync& frame = frames_[frame_index_];
     const VkCommandBuffer command = command_buffers_[image_index_];
-    if (!render_graph_layouts_ || !render_graph_layouts_->active())
+    if (!frame_aborted_ &&
+        (!render_graph_layouts_ || !render_graph_layouts_->active()))
         return fail("record_render_graph", VK_ERROR_INITIALIZATION_FAILED,
             "Graph-only frame has no active R5 render graph");
-    if (!graph_only_execution_reported_)
+    if (!frame_aborted_ && !graph_only_execution_reported_)
     {
         emit(DiagnosticSeverity::Info, "XRAY_R5_GRAPH_ONLY", VK_SUCCESS,
             "Legacy render-pass command recording is disabled; the active render graph owns the frame");
         graph_only_execution_reported_ = true;
     }
+    // Without a world this frame, the frame slot still holds an earlier scene
+    // whose meshes and materials may be gone, or nothing at all.
+    if (!frame_aborted_ && !gameplay_published_ &&
+        std::ranges::any_of(render_graph_layouts_->active()->resource_plan.buffers,
+            [](const auto& buffer) {
+                return buffer.lifetime == R5RenderGraphBufferLifetime::External;
+            }))
+    {
+        frame_aborted_ = !upload_empty_gameplay_scene();
+    }
     auto profile_begin = std::chrono::steady_clock::now();
-    if (!record_render_graph(command))
+    if (!(frame_aborted_ ? record_aborted_frame(command) :
+            record_render_graph(command)))
         return fail("record_render_graph", VK_ERROR_INITIALIZATION_FAILED,
             "Failed to record the active R5 render graph");
     set_frame_profile_cpu(FrameProfileStage::GraphRecord,
@@ -13628,8 +13742,8 @@ Status VulkanCore::abort_frame() noexcept
         return Status::Fatal;
     if (!frame_acquired_)
         return Status::Skipped;
-    return fail("abort_frame", VK_ERROR_UNKNOWN,
-        "R5 frame recording was aborted before submission");
+    frame_aborted_ = true;
+    return Status::Success;
 }
 
 bool VulkanCore::request_screenshot() noexcept
