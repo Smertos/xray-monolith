@@ -1,0 +1,6 @@
+#!/bin/bash
+# Runs a Bash script inside the mounted toolchain, as the user who called sudo.
+# usage: sudo --preserve-env run-in-toolchain SCRIPT
+exec chroot --userspec="$SUDO_UID:$SUDO_GID" /toolchain/root \
+    /usr/bin/env -C "$PWD" -u SUDO_UID -u SUDO_GID -u SUDO_USER -u SUDO_COMMAND \
+    PATH=/usr/local/bin:/usr/bin /usr/bin/bash --noprofile --norc -eo pipefail "$1"

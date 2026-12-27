@@ -1,0 +1,37 @@
+#!/bin/bash
+# Writes the Arch Linux system that CI builds in to IMAGE, as one compressed file
+# that can be mounted. Needs Docker and about a minute.
+# usage: ARCH_IMAGE=... ARCH_SNAPSHOT=... PACKAGES=... build-toolchain IMAGE
+set -euo pipefail
+
+# This runs inside the container.
+build() {
+    set -euo pipefail
+    echo "Server=https://archive.archlinux.org/repos/$ARCH_SNAPSHOT/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+
+    # The archive is often slow. A retry continues from the finished packages.
+    for attempt in 1 2 3 4 5; do
+        if timeout 300 pacman -Syuuw --noconfirm --needed --disable-download-timeout $PACKAGES squashfs-tools; then
+            break
+        fi
+        if [ "$attempt" = 5 ]; then
+            exit 1
+        fi
+        echo "::warning::Package download attempt $attempt failed"
+        rm -f /var/lib/pacman/db.lck
+        sleep $((attempt * 10))
+    done
+    pacman -Suu --noconfirm --needed $PACKAGES squashfs-tools
+
+    useradd --uid "${OWNER%:*}" --create-home runner
+    rm -f "/output/$NAME"
+    time mksquashfs / "/output/$NAME" -one-file-system -no-progress -comp zstd -Xcompression-level "${LEVEL:-15}" -b 256K \
+        -wildcards -e 'var/cache/pacman/*' 'var/lib/pacman/sync/*' 'usr/share/man/*' 'usr/share/doc/*' \
+        'usr/share/info/*' 'usr/share/locale/*' 'tmp/*' 'output/*'
+    chown "$OWNER" "/output/$NAME"
+}
+
+output=$(realpath "$1")
+docker run --rm -v "$(dirname "$output"):/output" -e ARCH_SNAPSHOT -e PACKAGES \
+    -e NAME="$(basename "$output")" -e OWNER="$(id -u):$(id -g)" "$ARCH_IMAGE" bash -c "$(declare -f build); build"
+ls -l "$output"
