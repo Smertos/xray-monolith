@@ -5227,15 +5227,80 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
     return visual;
 }
 
+// The game uses the result without a check, as R4 stops the game with an error
+// or draws whatever the file contains.
 IRenderVisual* R5RenderInterface::model_Create(LPCSTR name, IReader* data)
 {
     if (!name || !*name)
         return nullptr;
+    R5RenderVisual* visual = create_model(name, data);
+    return visual ? visual : create_replacement_model(name);
+}
 
+R5RenderVisual* R5RenderInterface::create_replacement_model(LPCSTR name)
+{
+    // Characters need the bones and the motions of a human.
+    static constexpr LPCSTR character = "actors\\stalker_neutral\\stalker_neutral_1";
+    if (_strnicmp(name, "actors", 6) == 0)
+    {
+        if (R5RenderVisual* visual = create_model(character, nullptr))
+        {
+            Msg("! R5 cannot load the model '%s' and shows '%s' instead", name, character);
+            return visual;
+        }
+    }
+
+    // One bone and no surfaces.
+    ogf_header header = {};
+    header.format_version = xrOGF_FormatVersion;
+    header.type = MT_SKELETON_RIGID;
+    header.bb.min.set(-.1f, -.1f, -.1f);
+    header.bb.max.set(.1f, .1f, .1f);
+    header.bs.r = .2f;
+    CMemoryWriter model;
+    model.open_chunk(OGF_HEADER);
+    model.w(&header, sizeof(header));
+    model.close_chunk();
+    model.open_chunk(OGF_S_BONE_NAMES);
+    model.w_u32(1);
+    model.w_stringZ("root");
+    model.w_stringZ("");
+    Fobb box;
+    box.invalidate();
+    box.m_rotate.identity();
+    box.m_translate.set(0.f, 0.f, 0.f);
+    box.m_halfsize.set(.05f, .05f, .05f);
+    model.w(&box, sizeof(box));
+    model.close_chunk();
+    model.open_chunk(OGF_S_IKDATA);
+    model.w_u32(1);
+    model.w_stringZ("default_object");
+    SBoneShape shape;
+    shape.type = SBoneShape::stBox;
+    shape.box = box;
+    model.w(&shape, sizeof(shape));
+    SJointIKData joint;
+    joint.friction = 0.f;
+    joint.Export(model);
+    const Fvector zero = {0.f, 0.f, 0.f};
+    model.w_fvector3(zero); // rotation
+    model.w_fvector3(zero); // translation
+    model.w_float(1.f); // mass
+    model.w_fvector3(zero); // center of mass
+    model.close_chunk();
+    IReader reader(model.pointer(), static_cast<int>(model.size()));
+    R5RenderVisual* visual = create_model("$r5_empty_model", &reader);
+    R_ASSERT2(visual, make_string("R5 cannot load the model '%s'", name));
+    Msg("! R5 cannot load the model '%s' and shows nothing instead", name);
+    return visual;
+}
+
+R5RenderVisual* R5RenderInterface::create_model(LPCSTR name, IReader* data)
+{
     ++m_impl->model_create_requests;
     std::string canonical_name;
     if (!canonical_model_name(name, canonical_name))
-        return nullptr;
+        canonical_name = lower_texture_path(name);
     if (R5RenderVisual* pooled = m_impl->model_pool.reuse(canonical_name))
     {
         pooled->restore_spawn_state();
@@ -5401,9 +5466,9 @@ bool R5RenderInterface::models_Exists(LPCSTR name)
         return true;
 
     // Match the legacy renderer's existence contract: an uncached model exists
-    // when it can be loaded successfully. model_Create retains its prototype in
+    // when it can be loaded successfully. create_model retains its prototype in
     // the cache; discard only the temporary instance returned to this probe.
-    IRenderVisual* visual = model_Create(name, nullptr);
+    IRenderVisual* visual = create_model(name, nullptr);
     if (!visual)
         return false;
     model_Delete(visual, FALSE);
