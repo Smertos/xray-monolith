@@ -110,6 +110,11 @@ Docker and Python. It needs no MinGW and no Microsoft SDK. On Arch Linux:
 sudo pacman -S --needed clang lld llvm cmake ninja python
 ```
 
+With CMake 3.29 or later, `-DCMAKE_LINKER_TYPE=MOLD` links with
+[mold](https://github.com/rui314/mold), which takes 0.3 seconds instead of 3 for
+the game and for each test that contains the engine. CI does that, except for
+the optimized builds.
+
 If ccache is installed, GCC and Clang builds use it. To turn that off, configure
 with `-DXRAY_ENABLE_CCACHE=OFF`.
 
