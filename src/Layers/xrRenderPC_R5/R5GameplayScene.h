@@ -172,7 +172,7 @@ struct R5GpuMaterialRecord
     float alpha_reference = 0;
     float detail_scale = 1;
     float parallax_height = 0;
-    float gloss_factor = 0.5f;
+    float gloss_factor = 0;
     float hemi_factor = 1;
     float emissive_light = 0;
 };
@@ -184,7 +184,7 @@ struct R5GpuLightRecord
 {
     std::array<float, 4> position_and_range = {};
     std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
-    std::array<float, 4> color_and_intensity = {};
+    std::array<float, 4> color_and_specular = {};
     std::uint32_t type = 0;
     std::uint32_t shadow_index = R5GameplayInvalidIndex;
     std::uint32_t flags = 0;

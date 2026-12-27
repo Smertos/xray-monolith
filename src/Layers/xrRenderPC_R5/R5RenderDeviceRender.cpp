@@ -430,6 +430,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.sky1", "texture_cube<environment>"},
                     {"builtin.environment.environment0", "texture_cube<environment>"},
                     {"builtin.environment.environment1", "texture_cube<environment>"},
+                    {"builtin.environment.materialCurves", "texture3d<environment>"},
                     {"builtin.environment.rain", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},

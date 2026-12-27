@@ -18,6 +18,7 @@
     "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "environment0": {"source": "builtin.environment.environment0", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "environment1": {"source": "builtin.environment.environment1", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "materialCurves": {"source": "builtin.environment.materialCurves", "type": "texture3d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
   },
   "outputs": {

@@ -407,6 +407,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.sky1", "texture_cube<environment>"},
         {"builtin.environment.environment0", "texture_cube<environment>"},
         {"builtin.environment.environment1", "texture_cube<environment>"},
+        {"builtin.environment.materialCurves", "texture3d<environment>"},
         {"builtin.environment.rain", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
@@ -628,7 +629,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 27U &&
+    return expect(resources.images.size() == 28U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -754,14 +755,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
            expect(sun_cull_compute &&
                       descriptor_matches(*sun_cull_compute, "materials", 0U, 1U),
                   "sun culling must classify casters by material alpha mode") &&
-           expect(lighting_fragment && lighting_fragment->descriptors.size() == 13U &&
+           expect(lighting_fragment && lighting_fragment->descriptors.size() == 14U &&
                       descriptor_matches(*lighting_fragment, "environment0", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "environment1", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "lights", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow0", 2U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow1", 2U, 1U) &&
                       descriptor_matches(*lighting_fragment, "sunShadow2", 2U, 1U),
-                  "environment and local lighting must retain G-buffer, lights, sky irradiance, and three sun cascades") &&
+                  "environment and local lighting must retain G-buffer, lights, material curves, sky irradiance, and three sun cascades") &&
            expect(sky_fragment && sky_fragment->descriptors.size() == 6U &&
                       descriptor_matches(*sky_fragment, "sky0", 0U, 1U) &&
                       descriptor_matches(*sky_fragment, "sky1", 0U, 1U) &&
@@ -906,6 +907,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.sky1", "texture_cube<environment>"},
         {"builtin.environment.environment0", "texture_cube<environment>"},
         {"builtin.environment.environment1", "texture_cube<environment>"},
+        {"builtin.environment.materialCurves", "texture3d<environment>"},
         {"builtin.environment.rain", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},

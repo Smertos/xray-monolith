@@ -486,6 +486,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.sky1", "texture_cube<environment>"},
             {"builtin.environment.environment0", "texture_cube<environment>"},
             {"builtin.environment.environment1", "texture_cube<environment>"},
+            {"builtin.environment.materialCurves", "texture3d<environment>"},
             {"builtin.environment.rain", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
@@ -1073,27 +1074,66 @@ using Color = std::array<float, 3>;
 
 float saturate(float value) { return std::clamp(value, 0.f, 1.f); }
 
-// r4_rendertarget.cpp: the diffuse byte of s_material, 128 texels by 4 slices.
-float material_texel(int x, int slice)
+// r4_rendertarget.cpp: s_material, 128 texels for N.L, 256 for N.H, 4 slices.
+// Returns the diffuse and the specular byte.
+std::array<float, 2> material_texel(int x, int y, int slice)
 {
-    const float cosine = static_cast<float>(x) / 127.f;
-    const float exponents[] = {.75f, .90f, 1.f, 1.f};
-    return std::floor(std::pow(cosine, exponents[slice]) * 255.5f) / 255.f;
+    const float ld = static_cast<float>(x) / 127.f;
+    const float ls = (static_cast<float>(y) / 255.f + 1e-6f) * std::pow(ld, 1.f / 32.f);
+    float diffuse = ld;
+    float specular = 0.f;
+    if (slice == 0)
+    {
+        diffuse = std::pow(ld, .75f);
+        specular = std::pow(ls, 16.f) * .5f;
+    }
+    else if (slice == 1)
+    {
+        diffuse = std::pow(ld, .9f);
+        specular = std::pow(ls, 24.f);
+    }
+    else if (slice == 2)
+        specular = std::pow(ls * 1.01f, 128.f);
+    else
+    {
+        const float s0 = std::abs(1.f - std::abs(.05f * std::sin(33.f * ld) + ld - ls));
+        const float s1 = std::abs(1.f - std::abs(.05f * std::cos(33.f * ld * ls) + ld - ls));
+        const float s2 = std::abs(1.f - std::abs(ld - ls));
+        specular = std::pow(std::max({s0, s1, s2}), 24.f) * std::pow(ld, 1.f / 7.f);
+    }
+    if (x == 127 && y == 255)
+        diffuse = specular = 1.f;
+    const auto byte = [](float value) {
+        return std::clamp(std::floor(value * 255.5f), 0.f, 255.f) / 255.f;
+    };
+    return {byte(diffuse), byte(specular)};
 }
 
-// smp_material: linear, clamped in x, wrapped in z.
-float material_sample(float cosine, float material)
+// smp_material: linear, clamped in x and y, wrapped in z.
+std::array<float, 2> material_sample(float cosine, float half_cosine, float material)
 {
     const float x = std::clamp(cosine * 128.f - .5f, 0.f, 127.f);
+    const float y = std::clamp(half_cosine * 256.f - .5f, 0.f, 255.f);
     const float z = material * 4.f - .5f;
     const int x0 = static_cast<int>(x);
-    const int x1 = std::min(x0 + 1, 127);
+    const int y0 = static_cast<int>(y);
     const int z0 = static_cast<int>(std::floor(z));
-    const auto row = [&](int slice) {
-        return std::lerp(material_texel(x0, (slice + 4) % 4),
-            material_texel(x1, (slice + 4) % 4), x - static_cast<float>(x0));
-    };
-    return std::lerp(row(z0), row(z0 + 1), z - static_cast<float>(z0));
+    std::array<float, 2> result;
+    for (std::size_t channel = 0; channel != 2; ++channel)
+    {
+        const auto row = [&](int row_y, int slice) {
+            const int wrapped = (slice + 4) % 4;
+            return std::lerp(material_texel(x0, row_y, wrapped)[channel],
+                material_texel(std::min(x0 + 1, 127), row_y, wrapped)[channel],
+                x - static_cast<float>(x0));
+        };
+        const auto plane = [&](int slice) {
+            return std::lerp(row(y0, slice), row(std::min(y0 + 1, 255), slice),
+                y - static_cast<float>(y0));
+        };
+        result[channel] = std::lerp(plane(z0), plane(z0 + 1), z - static_cast<float>(z0));
+    }
+    return result;
 }
 
 struct Light
@@ -1112,6 +1152,8 @@ struct Scene
     // Output of the accum_emissive shader family: rgb and specular.
     float emissive = 0.f;
     float emissive_specular = 0.f;
+    // def_gloss of the flat shaders.
+    float gloss = 2.f / 255.f;
     float depth = .5f;
     // Environment values as the weather files state them.
     Color ambient = {};
@@ -1122,6 +1164,9 @@ struct Scene
     float fog_near = 1000.f;
     float fog_far = 2000.f;
     Color environment = {};
+    // What the reflected view direction finds in the same cube.
+    Color reflection = {};
+    float rain = 0.f;
     Color sky = {};
     Color sky_color = {};
     std::vector<Light> lights;
@@ -1129,11 +1174,24 @@ struct Scene
     float exposure = 1.f;
 };
 
-constexpr Color Up = {0.f, 1.f, 0.f};
-
 float dot(const Color& left, const Color& right)
 {
     return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+Color normalize(const Color& vector)
+{
+    const float length = std::sqrt(dot(vector, vector));
+    return {vector[0] / length, vector[1] / length, vector[2] / length};
+}
+
+// The normal of every test surface: up, as closely as 8 bits store it.
+const Color Up = normalize({1.f / 255.f, 1.f, 1.f / 255.f});
+
+// u_diffuse2s with the default r2_gloss_min 0 and r2_gloss_factor 4.
+float specular_strength(const Color& color)
+{
+    const float value = (color[0] + color[1] + color[2]) / 3.f;
+    return 4.f * (value < 1.f ? std::pow(value, 2.f / 3.f) : value);
 }
 
 // common_functions.h tonemap(), after its multiplication by the scale.
@@ -1160,36 +1218,53 @@ float unpacked_material(float thm_material)
     return static_cast<float>(packed & 31u) / 31.f * 1.333333333f;
 }
 
-// The accumulator passes and the light of combine_1.ps, for a surface facing up.
+// The accumulator passes, hmodel.h, and the light of combine_1.ps, for a surface
+// facing up and the camera at 0.
 Color radiance(const Scene& scene, const Color& position)
 {
     const float material = unpacked_material(scene.thm_material);
-    const float hemi = std::floor(scene.hemi * 255.9f) / 254.8f;
+    const Color to_viewer = normalize({-position[0], -position[1], -position[2]});
+    // rgb and specular.
+    std::array<float, 4> accumulator = {};
+    const auto accumulate = [&](const Color& color, const Color& to_light, float attenuation) {
+        const Color light = normalize(to_light);
+        const Color half = normalize({light[0] + to_viewer[0], light[1] + to_viewer[1],
+            light[2] + to_viewer[2]});
+        const auto [diffuse, specular] =
+            material_sample(dot(light, Up), dot(half, Up), material);
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            accumulator[channel] += color[channel] * diffuse * attenuation;
+        accumulator[3] += specular_strength(color) * specular * attenuation;
+    };
+    accumulate(scene.sun_color, {-scene.sun_direction[0], -scene.sun_direction[1],
+        -scene.sun_direction[2]}, 1.f);
+    if (scene.emissive != 0.f)
+        accumulator = {scene.emissive, scene.emissive, scene.emissive, scene.emissive_specular};
+    for (const Light& light : scene.lights)
+    {
+        const Color to_light = {light.position[0] - position[0],
+            light.position[1] - position[1], light.position[2] - position[2]};
+        const float range = light.range * .95f;
+        accumulate(light.color, to_light,
+            saturate(1.f - dot(to_light, to_light) / (range * range)));
+    }
+
+    // dot(reflect(-V, N), -V) is 1 - 2 (N.V)^2.
+    const float facing = dot(to_viewer, Up);
+    const auto [sky_diffuse, sky_specular] = material_sample(
+        std::floor(scene.hemi * 255.9f) / 254.8f, 1.f - facing * facing, material);
     Color result;
     for (std::size_t channel = 0; channel != 3; ++channel)
     {
-        const float sun_length = std::sqrt(dot(scene.sun_direction, scene.sun_direction));
-        float accumulator = scene.sun_color[channel] * material_sample(
-            -dot(scene.sun_direction, Up) / sun_length, material);
-        if (scene.emissive != 0.f)
-            accumulator = scene.emissive;
-        for (const Light& light : scene.lights)
-        {
-            Color to_light;
-            for (std::size_t axis = 0; axis != 3; ++axis)
-                to_light[axis] = light.position[axis] - position[axis];
-            const float distance_squared = dot(to_light, to_light);
-            const float range = light.range * .95f;
-            accumulator += light.color[channel] *
-                saturate(1.f - distance_squared / (range * range)) *
-                material_sample(dot(to_light, Up) / std::sqrt(distance_squared), material);
-        }
-        const float environment =
-            scene.hemi_color[channel] * 4.f * scene.environment[channel];
-        const float light = accumulator + environment * environment *
-            material_sample(hemi, material) + std::max(scene.ambient[channel] * 2.f, .001f);
-        const float specular = 2.f / 255.f * scene.emissive_specular * accumulator;
-        result[channel] = scene.albedo[channel] * light + specular;
+        const float environment = scene.hemi_color[channel] * 4.f * scene.environment[channel];
+        const float reflection = scene.hemi_color[channel] * 4.f * scene.reflection[channel];
+        const float light = accumulator[channel] + environment * environment * sky_diffuse +
+            std::max(scene.ambient[channel] * 2.f, .001f);
+        const float wet = reflection * reflection * sky_specular *
+            (scene.gloss + scene.rain * .25f) * (1.f - sky_diffuse) * 15.f * (scene.rain * 2.f);
+        const float color = scene.albedo[channel] * light;
+        result[channel] = color + scene.gloss * accumulator[3] * accumulator[channel] +
+            wet * color;
     }
     return result;
 }
@@ -1321,14 +1396,16 @@ struct ColorDevice : Device
             frame.sky_color_and_weight[channel] = source.sky_color[channel];
         }
         frame.environment_ambient[3] = PdaDisplayFactor;
+        frame.sun_color[3] = r4::specular_strength(source.sun_color);
+        frame.rain_color_and_density[3] = source.rain;
         lights.clear();
         for (const r4::Light& light : source.lights)
         {
             R5GpuLightRecord record;
             record.position_and_range = {light.position[0], light.position[1],
                 light.position[2], light.range};
-            record.color_and_intensity = {
-                light.color[0], light.color[1], light.color[2], 1.f};
+            record.color_and_specular = {light.color[0], light.color[1], light.color[2],
+                r4::specular_strength(light.color)};
             record.type = static_cast<std::uint32_t>(FrameLightType::Point);
             lights.push_back(record);
         }
@@ -1471,6 +1548,7 @@ r4::Scene DaylightScene()
     scene.ambient = {.05f, .06f, .08f};
     scene.hemi_color = {.2f, .25f, .3f};
     scene.environment = {.8f, .7f, .6f};
+    scene.reflection = scene.environment;
     scene.sun_color = {.9f, .8f, .6f};
     scene.sun_direction = {0.f, -.6f, .8f};
     return scene;
@@ -1532,6 +1610,79 @@ void LitSurfacesMatchR4()
     check("fog over the sky", scene);
 }
 
+// Highlights, which depend on the viewer: the sun and a lamp mirrored towards the
+// camera, then the sky mirrored by a wet surface.
+void HighlightsMatchR4()
+{
+    ColorDevice device;
+    // Above the center, so that the camera looks down on the surface.
+    Pixel pixel{160, 58};
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {0.f, -.6f, -.8f};
+    // Only terrain has a gloss of its own so far.
+    scene.gloss = .4f;
+    scene.albedo = {.2f, .2f, .2f};
+    R4TerrainMaterialTextures textures;
+    textures.handles.fill(device.create_solid({1.f, 1.f, 1.f}));
+    for (std::size_t layer = 5; layer != 9; ++layer)
+        textures.handles[layer] = device.create_solid({scene.gloss, .5f, .5f}, false, .5f);
+    TextureHandle environment;
+    const auto check = [&](const std::string& name) {
+        device.set_environment(scene);
+        if (valid_handle_value(environment))
+            device.images.environment_textures.fill(environment);
+        R4SurfaceLighting lighting;
+        lighting.thm_material = scene.thm_material;
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                device.create_solid({scene.albedo[0] / 2.f, scene.albedo[1] / 2.f,
+                    scene.albedo[2] / 2.f}, false, scene.hemi), {},
+                R4MaterialRecipe::Terrain, textures, lighting),
+            scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Terrain);
+        device.expect(name, pixel, r4::surface(scene, pixel.position(scene.depth)));
+    };
+    for (const float material : {0.f, 1.f, 2.f, 3.f})
+    {
+        scene.thm_material = material;
+        check("sun highlight on material " + std::to_string(material));
+    }
+    scene.thm_material = 1.f;
+    // The accumulator adds color and specular strength separately, so each light
+    // also brightens the highlight of the other.
+    scene.sun_color = {.2f, .2f, .3f};
+    scene.lights = {{{.1f, .1f, 1.1f}, 1.5f, {.4f, .2f, .1f}}};
+    check("sun and lamp highlights");
+
+    // hmodel.h: the reflected direction, scaled onto the cube with y remapped.
+    // Near the horizon the sky highlight is strong, and off the center the
+    // scaling onto the cube matters.
+    pixel = {220, 80};
+    scene.lights.clear();
+    scene.rain = .8f;
+    scene.hemi = .3f;
+    const std::vector<std::array<float, 4>> rows = {{.2f, .4f, .6f, 1.f}, {.4f, .8f, .2f, 1.f},
+        {.8f, .6f, .4f, 1.f}, {1.f, .2f, .8f, 1.f}};
+    const auto row_at = [&](float t) {
+        const float row = t * 4.f - .5f;
+        const auto first = static_cast<std::size_t>(row);
+        r4::Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            color[channel] = std::lerp(rows[first][channel], rows[first + 1][channel],
+                row - static_cast<float>(first));
+        return color;
+    };
+    // The surface looks at the middle of the +Y face, the reflection at +Z.
+    scene.environment = row_at(.5f);
+    const r4::Color view = pixel.position(scene.depth);
+    const float facing = r4::dot(view, r4::Up);
+    r4::Color reflected;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+        reflected[axis] = view[axis] - 2.f * facing * r4::Up[axis];
+    scene.reflection = row_at((1.f - (reflected[1] / reflected[2] * 2.f - 1.f)) / 2.f);
+    environment = device.create_texture(rows, true);
+    check("wet reflection");
+}
+
 // The other sources of the baked hemisphere, and terrain color.
 void LightmapAndTerrainMatchR4()
 {
@@ -1553,6 +1704,9 @@ void LightmapAndTerrainMatchR4()
     // deffer_impl_flat.ps: twice the base times the details, weighted by the
     // normalized mask. The base alpha holds the hemisphere.
     scene.hemi = .7f;
+    // The first channel of the detail normals, weighted by the same mask.
+    scene.gloss = 0.f;
+    const std::array<float, 4> gloss = {.2f, .6f, .4f, .8f};
     const std::array<r4::Color, 4> details = {
         {{.8f, .2f, .4f}, {.4f, .6f, .2f}, {.2f, .4f, .8f}, {.6f, .6f, .6f}}};
     const std::array<float, 4> mask = {.4f, .2f, .1f, .3f};
@@ -1562,7 +1716,8 @@ void LightmapAndTerrainMatchR4()
     for (std::size_t layer = 0; layer != details.size(); ++layer)
     {
         textures.handles[1 + layer] = device.create_solid(details[layer]);
-        textures.handles[5 + layer] = device.create_solid({.5f, .5f, .5f}, false, .5f);
+        textures.handles[5 + layer] = device.create_solid({gloss[layer], .5f, .5f}, false, .5f);
+        scene.gloss += gloss[layer] * mask[layer];
         for (std::size_t channel = 0; channel != 3; ++channel)
             scene.albedo[channel] += 2.f * base[channel] * details[layer][channel] * mask[layer];
     }
@@ -1740,8 +1895,9 @@ void ExposureAdaptsLikeR4()
     r4::Scene dark = DaylightScene();
     dark.sun_color = {};
     dark.hemi = .15f;
-    r4::Scene bright = DaylightScene();
-    bright.sun_color = {3.f, 2.8f, 2.4f};
+    r4::Scene bright = dark;
+    // Ambient light, because the sun leaves view-dependent highlights.
+    bright.ambient = {1.5f, 1.4f, 1.2f};
 
     ColorDevice device;
     device.set_environment(dark);
@@ -1752,17 +1908,17 @@ void ExposureAdaptsLikeR4()
     run.run("dark room", 30);
     Require(run.exposure.applied > 1.5f, "a dark room must end up brighter than unadapted");
 
-    // Leaving the room: the same surfaces in full sun.
-    device.frame.sun_color = {3.f, 2.8f, 2.4f, 1.f};
+    // Leaving the room: the same surfaces in daylight.
+    device.frame.environment_ambient = {3.f, 2.8f, 2.4f, 0.f};
     device.set_surface(bright);
     run.right = bright;
     // The new material shows its fallback texture first, so do not adapt to it.
     device.frame.display_parameters[3] = 0.f;
     run.exposure.applied = run.exposure.latest;
-    device.expect("sun at the old exposure", run.pixel, run.color());
+    device.expect("daylight at the old exposure", run.pixel, run.color());
     device.frame.display_parameters = anomaly;
-    run.run("full sun", 30);
-    Require(run.exposure.applied < .9f, "full sun must end up darker than unadapted");
+    run.run("daylight", 30);
+    Require(run.exposure.applied < .9f, "daylight must end up darker than unadapted");
 
     // Pause: the easing weight fades to zero and nothing moves.
     device.frame.display_parameters[3] = 0.f;
@@ -1928,6 +2084,7 @@ int main()
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
+    Run("HighlightsMatchR4", HighlightsMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);

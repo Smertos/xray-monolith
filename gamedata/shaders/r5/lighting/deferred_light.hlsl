@@ -15,6 +15,7 @@ XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_environment0 TextureCube<float4> environment0;
 XRAY_R5_BINDING_environment1 TextureCube<float4> environment1;
+XRAY_R5_BINDING_materialCurves Texture3D<float4> materialCurves;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
@@ -114,18 +115,43 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
     return output;
 }
 
-// Diffuse part of R4 hmodel.h. The sky irradiance is squared, and the baked
-// hemisphere goes through the material curve instead of scaling it directly.
-float3 r5_hemisphere_light(R5FrameData frame, float3 normal, float hemi,
+// Light of both sky cubes from one direction. R4 squares it.
+float3 r5_environment_light(R5FrameData frame, float3 direction)
+{
+    float3 light = frame.environmentHemi.rgb * lerp(
+        environment0.SampleLevel(materialSamplers[0], direction, 0.0).rgb,
+        environment1.SampleLevel(materialSamplers[0], direction, 0.0).rgb,
+        frame.environmentHemi.w);
+    return light * light;
+}
+
+// R4 hmodel.h. The baked hemisphere goes through the material curves instead of
+// scaling the light directly. The reflection exists only in rain.
+void r5_hemisphere_light(R5FrameData frame, float3 viewDirection, float3 normal,
+    float hemi, float gloss, float materialCoordinate,
+    out float3 diffuse, out float3 specular)
+{
+    float3 reflected = reflect(viewDirection, normal);
+    float2 response = r5_material_response(materialCurves, materialSamplers[0],
+        hemi, 0.5 + 0.5 * dot(reflected, viewDirection), materialCoordinate);
+    diffuse = r5_environment_light(frame, normal) * response.x +
+        frame.environmentAmbient.rgb;
+
+    reflected /= max(max(abs(reflected.x), abs(reflected.y)), abs(reflected.z));
+    if (reflected.y < 0.999)
+        reflected.y = reflected.y * 2.0 - 1.0;
+    float rain = frame.rainColorAndDensity.a;
+    specular = r5_environment_light(frame, reflected) * response.y *
+        (gloss + rain * 0.25) * (1.0 - response.x) * 15.0 * (rain * 2.0);
+}
+
+// R4 lmodel.h: rgb diffuse and a specular strength of one light.
+float4 r5_direct_light(float3 normal, float3 toLight, float3 toViewer,
     float materialCoordinate)
 {
-    float3 environment = frame.environmentHemi.rgb * lerp(
-        environment0.SampleLevel(materialSamplers[0], normal, 0.0).rgb,
-        environment1.SampleLevel(materialSamplers[0], normal, 0.0).rgb,
-        frame.environmentHemi.w);
-    return environment * environment *
-        r5_material_diffuse(hemi, materialCoordinate) +
-        frame.environmentAmbient.rgb;
+    return r5_material_response(materialCurves, materialSamplers[0],
+        dot(toLight, normal), dot(normalize(toLight + toViewer), normal),
+        materialCoordinate).xxxy;
 }
 
 struct R5LightingOutput
@@ -140,62 +166,66 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     float4 normalGloss = gbufferNormalGloss.Load(int3(pixel, 0));
     float4 material = gbufferMaterial.Load(int3(pixel, 0));
     float3 normal = r5_decode_normal_octahedron(normalGloss.xy);
-    float3 sunDirection = normalize(frameData[0].sunDirection.xyz);
+    float gloss = normalGloss.z;
     float materialCoordinate = material.x;
-    float3 sun = frameData[0].sunColor.rgb *
-        r5_material_diffuse(dot(normal, -sunDirection), materialCoordinate);
-    float3 local = 0.0;
+    R5FrameData frame = frameData[0];
     float depth = sceneDepth.Load(int3(pixel, 0));
-    if (!r5_is_sky(depth))
+    if (r5_is_sky(depth))
     {
-        float2 uv = input.position.xy *
-            frameData[0].resolutionAndInvResolution.zw;
-        float3 worldPosition = r5_world_position(frameData[0],
-            r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
-        sun *= r5_sun_shadow(worldPosition, normal);
-        uint lightCount = min(frameData[0].rendererSettings0.x, 64u);
-        [loop]
-        for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
-        {
-            R5LightRecord light = lights[lightIndex];
-            float3 toLight = light.positionAndRange.xyz - worldPosition;
-            float distanceSquared = dot(toLight, toLight);
-            // R4 attenuates over 95% of the range, linear in the square.
-            float range = light.positionAndRange.w * 0.95;
-            float rangeSquared = range * range;
-            if (distanceSquared >= rangeSquared || rangeSquared <= 0.0001)
-                continue;
-            float inverseDistance = rsqrt(max(distanceSquared, 0.0001));
-            float3 lightDirection = toLight * inverseDistance;
-            float attenuation = saturate(1.0 - distanceSquared / rangeSquared);
-            if (light.type == 2u || light.type == 3u)
-            {
-                float coneCos = cos(light.directionAndCone.w * 0.5);
-                float cone = dot(-lightDirection,
-                    normalize(light.directionAndCone.xyz));
-                attenuation *= smoothstep(coneCos, min(1.0, coneCos + 0.1), cone);
-            }
-            local += light.colorAndIntensity.rgb *
-                (r5_material_diffuse(dot(normal, lightDirection),
-                    materialCoordinate) * attenuation);
-        }
+        // The sky covers this pixel.
+        R5LightingOutput sky;
+        sky.sceneColor = float4(0.0, 0.0, 0.0, 1.0);
+        return sky;
     }
+    float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
+    float3 worldPosition = r5_world_position(frame,
+        r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
+    float3 toViewer = normalize(frame.cameraPosition.xyz - worldPosition);
 
+    // R4's accumulator: rgb light and a specular strength.
+    float4 light = frame.sunColor * r5_direct_light(normal,
+        -normalize(frame.sunDirection.xyz), toViewer, materialCoordinate) *
+        r5_sun_shadow(worldPosition, normal);
     // R4 draws selflight models over the accumulator after the sun and before
-    // the local lights.
-    float3 selfSpecular = 0.0;
-    if (material.y != 0.0)
+    // the local lights. Only accum_emissive.ps (16) fills the specular channel.
+    if (material.y > 0.0)
+        light = float4(material.yyy, material.y > 1.0 ? material.y : 0.0);
+    else if (material.y < 0.0)
+        light = float4(frame.environmentAmbient.www, 0.0);
+
+    uint lightCount = min(frame.rendererSettings0.x, 64u);
+    [loop]
+    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
     {
-        sun = material.y > 0.0 ? material.y : frameData[0].environmentAmbient.w;
-        // accum_emissive.ps also fills the specular channel (16), which the
-        // flat gloss of 2/255 turns into white. The other two write 0 there.
-        if (material.y > 1.0)
-            selfSpecular = material.y * material.y * (2.0 / 255.0);
+        R5LightRecord source = lights[lightIndex];
+        float3 toLight = source.positionAndRange.xyz - worldPosition;
+        float distanceSquared = dot(toLight, toLight);
+        // R4 attenuates over 95% of the range, linear in the square.
+        float range = source.positionAndRange.w * 0.95;
+        float rangeSquared = range * range;
+        if (distanceSquared >= rangeSquared || rangeSquared <= 0.0001)
+            continue;
+        float3 lightDirection = toLight * rsqrt(max(distanceSquared, 0.0001));
+        float attenuation = saturate(1.0 - distanceSquared / rangeSquared);
+        if (source.type == 2u || source.type == 3u)
+        {
+            float coneCos = cos(source.directionAndCone.w * 0.5);
+            float cone = dot(-lightDirection,
+                normalize(source.directionAndCone.xyz));
+            attenuation *= smoothstep(coneCos, min(1.0, coneCos + 0.1), cone);
+        }
+        light += source.colorAndSpecular * r5_direct_light(normal,
+            lightDirection, toViewer, materialCoordinate) * attenuation;
     }
 
-    float3 diffuse = sun + local + r5_hemisphere_light(frameData[0], normal,
-        normalGloss.w, materialCoordinate);
+    // R4 combine_1.ps.
+    float3 skyDiffuse;
+    float3 skySpecular;
+    r5_hemisphere_light(frame, -toViewer, normal, normalGloss.w, gloss,
+        materialCoordinate, skyDiffuse, skySpecular);
+    float3 color = albedo.rgb * (light.rgb + skyDiffuse);
     R5LightingOutput output;
-    output.sceneColor = float4(albedo.rgb * diffuse + selfSpecular, 1.0);
+    output.sceneColor = float4(color + gloss * light.a * light.rgb +
+        skySpecular * color, 1.0);
     return output;
 }

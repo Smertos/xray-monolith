@@ -8727,6 +8727,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
             material.detail_scale =
                 source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
+            // def_gloss of R4. Terrain replaces it with its own.
+            material.gloss_factor = 2.f / 255.f;
             // R4 lod.ps leaves the material at coordinate 0.
             material.material_coordinate =
                 lod ? 0.f : r4_material_coordinate(source.lighting.thm_material);
@@ -13095,6 +13097,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.environment_textures[0], true),
         environment_external("builtin.environment.environment1",
             gameplay_environment_images_.environment_textures[1], true),
+        R5RenderGraphExternalImage{"builtin.environment.materialCurves",
+            material_lut_image_, material_lut_view_, VK_FORMAT_R8G8_UNORM},
         environment_external("builtin.environment.rain",
             gameplay_environment_images_.rain_texture, false),
     };

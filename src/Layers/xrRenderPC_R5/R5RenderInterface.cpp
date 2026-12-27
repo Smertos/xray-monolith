@@ -6421,8 +6421,8 @@ void R5RenderInterface::Render()
                 light.position[0], light.position[1], light.position[2], light.range};
             record.direction_and_cone = {
                 light.direction[0], light.direction[1], light.direction[2], light.cone};
-            record.color_and_intensity = {
-                light.color[0], light.color[1], light.color[2], 1.f};
+            record.color_and_specular = {light.color[0], light.color[1],
+                light.color[2], r4_diffuse_to_specular(light.color)};
             record.type = static_cast<std::uint32_t>(light.type);
             record.flags = light.shadow ? 1U : 0U;
             gameplay_scene.lights.push_back(record);
@@ -6463,7 +6463,9 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.environment_ambient[3] =
             g_pGamePersistent->pda_shader_data.pda_display_factor;
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
-        gameplay_scene.frame.sun_color[3] = 1.f;
+        const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
+            gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
+        gameplay_scene.frame.sun_color[3] = r4_diffuse_to_specular(sun_color);
         gameplay_scene.frame.sun_direction[3] = 0.f;
         xray::render::r5::R5SunCascadeInput sun_cascade_input;
         sun_cascade_input.camera_position = {Device.vCameraPosition.x,
