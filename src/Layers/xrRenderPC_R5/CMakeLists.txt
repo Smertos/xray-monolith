@@ -142,6 +142,8 @@ add_library(xrRenderPC_R5 STATIC
         R5MaterialRecipes.h
         R5ParticleDefinitions.cpp
         R5ParticleDefinitions.h
+        R5Particles.cpp
+        R5Particles.h
         R5FontRender.cpp
         R5FontRender.h
         R5RenderDeviceRender.cpp
