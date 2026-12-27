@@ -8,8 +8,7 @@ Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' Dont
 
 function Run($name, $exe, $argv = '', $expect = @(0), $dir = $null, $timeout = 60, $envs = @{}, $want = $null, [switch]$quiet, [switch]$copy) {
   if (-not $dir) { $dir = Join-Path $res $name }
-  New-Item -Force -ItemType Directory -LiteralPath $dir -ErrorAction SilentlyContinue | Out-Null
-  if (-not (Test-Path -LiteralPath $dir)) { [IO.Directory]::CreateDirectory($dir) | Out-Null }
+  [IO.Directory]::CreateDirectory($dir) | Out-Null
   $log = Join-Path $res "$name.txt"; $mod = Join-Path $res "$name.modules"
   $p = New-Object System.Diagnostics.Process; $s = $p.StartInfo
   $s.FileName = $(if ([IO.Path]::IsPathRooted($exe)) { $exe } else { Join-Path $bin $exe }); $s.Arguments = $argv; $s.WorkingDirectory = $dir; $s.UseShellExecute = $false
