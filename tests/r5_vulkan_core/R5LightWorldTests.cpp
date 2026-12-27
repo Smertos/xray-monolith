@@ -3,7 +3,9 @@
 
 // Release defines NDEBUG, which would remove every check below.
 #undef NDEBUG
+#include <array>
 #include <cassert>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -70,6 +72,25 @@ int main()
     invalid.range = -1.f;
     assert(!lights.replace({invalid}));
     assert(lights.lights().size() == 1);
+
+    // light::spatial_move and light::get_LOD.
+    FrameLight spot;
+    spot.type = FrameLightType::Spot;
+    spot.direction[1] = 0.f;
+    spot.direction[2] = 1.f;
+    spot.range = 10.f;
+    spot.cone = 1.0471975512f;
+    const std::array<float, 4> sphere = r4_light_sphere(spot);
+    assert(std::abs(sphere[2] - 20.f / 3.f) < 1e-3f && std::abs(sphere[3] - 20.f / 3.f) < 1e-3f);
+    const float near_camera[3] = {0.f, 0.f, 20.f / 3.f + 1.f};
+    const float far_camera[3] = {0.f, 0.f, 20.f / 3.f + 100.f};
+    const float between[3] = {0.f, 0.f, 20.f / 3.f + 10.f};
+    assert(r4_light_fade(spot, far_camera, .5f, .1f, .01f) == 1.f);
+    spot.shadow = true;
+    assert(r4_light_fade(spot, near_camera, .5f, .1f, .01f) == 1.f);
+    assert(r4_light_fade(spot, far_camera, .5f, .1f, .01f) == 0.f);
+    // ssa = .5 * 6.667 / 100 = .0333, a quarter of the way: sqrt(.259).
+    assert(std::abs(r4_light_fade(spot, between, .5f, .1f, .01f) - .509f) < 1e-3f);
 
     FrameEnvironment environment;
     environment.sun_color[0] = 1.f;

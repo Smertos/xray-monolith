@@ -444,6 +444,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
                     {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+                    {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
                     {"builtin.scene.materialTextures", "sampled_image_array"},
                     {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},

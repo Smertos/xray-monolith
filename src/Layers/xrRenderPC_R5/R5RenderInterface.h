@@ -149,6 +149,10 @@ private:
 
     bool abort_world_queue() noexcept;
     void fail_world_collection() noexcept;
+    // Material whose base texture a spot light projects, or the invalid index.
+    std::uint32_t light_texture_material(const std::string& name);
+    // Selects the lights of the frame and gives shadow maps to them.
+    void prepare_local_lights();
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
         LPCSTR shader, LPCSTR texture, bool lod = false) noexcept;
     void report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept;

@@ -55,6 +55,7 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -2735,11 +2736,25 @@ struct R5RenderInterface::Impl
     xr_vector<ref_light> level_static_lights;
     xr_vector<ISpatial*> visible_light_spatials;
     std::vector<xray::render::r5::FrameLight> visible_lights_scratch;
-    std::vector<const xray::render::r5::FrameLight*> gameplay_lights_scratch;
+    // A light of the deferred pass, in world space and with its fade applied.
+    struct LocalLight
+    {
+        xray::render::r5::FrameLight light;
+        xray::render::r5::R5SpotProjection projection;
+        std::uint32_t shadow_size = 0;
+        std::optional<xray::render::r5::SpotShadowTile> tile;
+        std::uint32_t projected_material = xray::render::r5::R5GameplayInvalidIndex;
+    };
+    std::vector<LocalLight> local_lights;
+    // Projected textures by name. A null record marks a texture that failed.
+    std::unordered_map<std::string,
+        std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
     std::vector<const R5Light*> collected_lights_scratch;
     std::vector<VisibleSector> visible_sectors_scratch;
     std::vector<IRender_Sector*> visible_sector_set_scratch;
     xr_vector<ISpatial*> spatial_results_scratch;
+    xr_vector<ISpatial*> caster_spatials_scratch;
+    std::vector<CFrustum> caster_frusta_scratch;
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
     std::array<std::string, 2> cloud_name_scratch;
@@ -2966,6 +2981,8 @@ void R5RenderInterface::destroy()
     }
     m_impl->indirect_light_cache.clear();
     m_impl->frame_lights.clear();
+    m_impl->local_lights.clear();
+    m_impl->light_textures.clear();
     m_impl->light_accumulation_reported = false;
     m_impl->controlled_scene_ready = false;
     m_impl->sampled_bootstrap_installed = false;
@@ -4044,6 +4061,8 @@ void R5RenderInterface::level_Unload()
     m_impl->level_static_lights.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
+    m_impl->local_lights.clear();
+    m_impl->light_textures.clear();
     m_impl->skeletal_geometry_scratch.clear();
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
@@ -6009,6 +6028,114 @@ BOOL R5RenderInterface::occ_visible(sPoly&)
     return TRUE;
 }
 
+std::uint32_t R5RenderInterface::light_texture_material(const std::string& name)
+{
+    // r4_rendertarget.cpp: spots without a texture of their own use this one.
+    static const std::string default_name = "lights\\lights_spot01";
+    const std::string& key = name.empty() ? default_name : name;
+    auto entry = m_impl->light_textures.find(key);
+    if (entry == m_impl->light_textures.end())
+    {
+        entry = m_impl->light_textures.emplace(
+            key, acquire_world_material("models\\selflight", key.c_str())).first;
+        if (!entry->second)
+            Msg("! R5 cannot load the light texture %s", key.c_str());
+    }
+    if (!entry->second)
+    {
+        return name.empty() || key == default_name ?
+            xray::render::r5::R5GameplayInvalidIndex : light_texture_material({});
+    }
+    // The fallback of a texture that still streams is white.
+    return m_impl->device.sampled_image_ready(entry->second->texture()) ?
+        entry->second->handle().slot : xray::render::r5::R5GameplayInvalidIndex;
+}
+
+void R5RenderInterface::prepare_local_lights()
+{
+    using namespace xray::render::r5;
+    const float camera[3] = {
+        Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
+    auto& local_lights = m_impl->local_lights;
+    local_lights.clear();
+    for (const FrameLight& source : m_impl->frame_lights.lights())
+    {
+        if (source.type == FrameLightType::Direct || source.type == FrameLightType::Reflected)
+            continue;
+        const float fade = r4_light_fade(source, camera, ps_r2_slight_fade,
+            m_impl->tree_lod_start, m_impl->tree_lod_end);
+        if (fade <= 0.f)
+            continue;
+        Impl::LocalLight& local = local_lights.emplace_back();
+        local.light = source;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            local.light.color[channel] *= fade;
+        if (source.hud)
+        {
+            // R4 hud_light_apply: from where the HUD projection shows the light
+            // to the place that looks the same in the world projection.
+            Fvector position = {source.position[0], source.position[1], source.position[2]};
+            Fvector direction = {source.direction[0], source.direction[1], source.direction[2]};
+            Device.hud_to_world(position);
+            Device.hud_to_world_dir(direction);
+            std::copy_n(&position.x, 3, local.light.position);
+            std::copy_n(&direction.x, 3, local.light.direction);
+        }
+        if (source.type != FrameLightType::Spot)
+            continue;
+        local.projection = r4_spot_projection(local.light);
+        local.projected_material = light_texture_material(source.texture);
+        if (!source.shadow)
+            continue;
+        SpotShadowSizeInput size;
+        std::copy_n(camera, 3, size.camera_position);
+        std::copy_n(local.light.position, 3, size.light_position);
+        std::copy_n(local.light.direction, 3, size.light_direction);
+        std::copy_n(source.color, 3, size.color);
+        size.range = source.range;
+        size.cone = source.cone;
+        const auto cached = m_impl->spot_shadow_cached_sizes.find(source.identity);
+        local.shadow_size = r4_spot_shadow_size(size,
+            {ps_r2_ls_squality, static_cast<std::uint32_t>(ps_ssfx_shadows.x),
+                static_cast<std::uint32_t>(ps_ssfx_shadows.y)},
+            cached != m_impl->spot_shadow_cached_sizes.end() ?
+                cached->second : R5SpotShadowInitialSize);
+    }
+    // Lights that reach the camera come first, then the nearest ones.
+    std::ranges::stable_sort(local_lights, {}, [&camera](const Impl::LocalLight& local) {
+        const float* position = local.light.position;
+        return std::pair(frame_light_influence_distance_squared(local.light, camera),
+            _sqr(position[0] - camera[0]) + _sqr(position[1] - camera[1]) +
+                _sqr(position[2] - camera[2]));
+    });
+    if (local_lights.size() > R5GameplayMaxLights)
+    {
+        m_impl->report_omission_once("light beyond the limit of the frame");
+        local_lights.resize(R5GameplayMaxLights);
+    }
+
+    m_impl->spot_shadow_cached_sizes.clear();
+    std::vector<SpotShadowTileRequest> requests;
+    for (const Impl::LocalLight& local : local_lights)
+    {
+        if (local.shadow_size == 0)
+            continue;
+        m_impl->spot_shadow_cached_sizes.emplace(local.light.identity, local.shadow_size);
+        if (requests.size() < R5GameplayMaxLocalShadows)
+            requests.push_back({local.light.identity, local.shadow_size});
+        else
+            m_impl->report_omission_once("local shadow beyond the limit of the frame");
+    }
+    std::vector<SpotShadowTile> tiles;
+    if (!fit_r5_spot_shadow_tiles(requests, tiles))
+        m_impl->report_omission_once("local shadows that do not fit their atlas");
+    for (const SpotShadowTile& tile : tiles)
+    {
+        std::ranges::find(local_lights, tile.light_identity,
+            [](const Impl::LocalLight& local) { return local.light.identity; })->tile = tile;
+    }
+}
+
 void R5RenderInterface::Calculate()
 {
     using CalculateClock = std::chrono::steady_clock;
@@ -6214,6 +6341,7 @@ void R5RenderInterface::Calculate()
     m_impl->near_range = 75.f * visibility_screen / (1024.f * 768.f);
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
+    prepare_local_lights();
     m_impl->previous_tree_wind = m_impl->tree_wind;
     m_impl->previous_tree_wave = m_impl->tree_wave;
     const float tree_rotation_period = std::max(ps_r__Tree_w_rot, EPS_S);
@@ -6256,6 +6384,32 @@ void R5RenderInterface::Calculate()
         m_impl->static_frustum_mask = visible.frustum.getMask();
         collect_visual_or_omit(visible.sector->root, identity, RenderDomain::World, 0);
     }
+    // Geometry outside the camera view still blocks lights that shine into it.
+    // The GPU discards these draws for the camera.
+    auto& caster_frusta = m_impl->caster_frusta_scratch;
+    caster_frusta.clear();
+    for (const Impl::LocalLight& local : m_impl->local_lights)
+    {
+        if (!local.tile)
+            continue;
+        Fmatrix transform;
+        for (std::size_t row = 0; row != 4; ++row)
+        {
+            for (std::size_t column = 0; column != 4; ++column)
+                transform.m[column][row] = local.projection.view_projection[row * 4 + column];
+        }
+        CFrustum& frustum = caster_frusta.emplace_back();
+        frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+        for (const auto& sector : m_impl->level_sectors)
+        {
+            if (!sector || !sector->root)
+                continue;
+            m_impl->static_collection_active = true;
+            m_impl->static_frustum = &frustum;
+            m_impl->static_frustum_mask = frustum.getMask();
+            collect_visual_or_omit(sector->root, identity, RenderDomain::World, 0);
+        }
+    }
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     static_submission_count = m_impl->world_queue_size;
@@ -6272,6 +6426,12 @@ void R5RenderInterface::Calculate()
         auto& spatial_results = m_impl->spatial_results_scratch;
         spatial_results.clear();
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
+        for (const CFrustum& frustum : m_impl->caster_frusta_scratch)
+        {
+            auto& casters = m_impl->caster_spatials_scratch;
+            g_SpatialSpace->q_frustum(casters, 0, STYPE_RENDERABLE, frustum);
+            spatial_results.insert(spatial_results.end(), casters.begin(), casters.end());
+        }
         dynamic_candidate_count = spatial_results.size();
         std::sort(spatial_results.begin(), spatial_results.end(),
             [](const ISpatial* left, const ISpatial* right)
@@ -6538,6 +6698,21 @@ void R5RenderInterface::Render()
             input.first_index = 0;
             input.index_count = static_cast<std::uint32_t>(dynamic.indices.size());
             input.vertex_offset = 0;
+            if (!m_impl->caster_frusta_scratch.empty() && !dynamic.deferred_vertices.empty())
+            {
+                // Without bounds, each shadow map would draw every character.
+                Fbox bounds;
+                bounds.invalidate();
+                for (const VertexDeferredModel& vertex : dynamic.deferred_vertices)
+                    bounds.modify(vertex.position[0], vertex.position[1], vertex.position[2]);
+                Fvector center;
+                bounds.getcenter(center);
+                const Fmatrix world = restore_matrix(submission.model);
+                const float radius = bounds.min.distance_to(bounds.max) * .5f *
+                    std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
+                world.transform_tiny(center);
+                input.bounding_sphere = {center.x, center.y, center.z, radius};
+            }
         }
         else if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
@@ -6729,44 +6904,40 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.camera_position = {Device.vCameraPosition.x, Device.vCameraPosition.y,
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();
-        const float camera_position[3] = {Device.vCameraPosition.x,
-            Device.vCameraPosition.y, Device.vCameraPosition.z};
-        const auto light_priority = [&camera_position](
-                                        const xray::render::r5::FrameLight& light) noexcept
+        gameplay_scene.local_shadows.clear();
+        // Projections with a shadow map come first, so that culling can stop there.
+        for (const bool shadowed : {true, false})
         {
-            return xray::render::r5::frame_light_influence_distance_squared(
-                light, camera_position);
-        };
-        auto& sorted_lights = m_impl->gameplay_lights_scratch;
-        sorted_lights.clear();
-        sorted_lights.reserve(m_impl->frame_lights.lights().size());
-        for (const auto& light : m_impl->frame_lights.lights())
-            sorted_lights.push_back(&light);
-        std::sort(sorted_lights.begin(), sorted_lights.end(),
-            [&light_priority](const auto* left, const auto* right)
-            { return light_priority(*left) < light_priority(*right); });
-        gameplay_scene.lights.reserve(std::min<std::size_t>(sorted_lights.size(),
-            xray::render::r5::R5GameplayMaxLights));
-        for (const xray::render::r5::FrameLight* source : sorted_lights)
-        {
-            if (gameplay_scene.lights.size() == xray::render::r5::R5GameplayMaxLights)
-                break;
-            const xray::render::r5::FrameLight& light = *source;
-            if (light.hud || light.type == xray::render::r5::FrameLightType::Direct ||
-                light.type == xray::render::r5::FrameLightType::Reflected)
+            for (const Impl::LocalLight& local : m_impl->local_lights)
             {
-                continue;
+                if (local.tile.has_value() != shadowed)
+                    continue;
+                const xray::render::r5::FrameLight& light = local.light;
+                xray::render::r5::R5GpuLightRecord record;
+                record.position_and_range = {
+                    light.position[0], light.position[1], light.position[2], light.range};
+                record.direction_and_cone = {
+                    light.direction[0], light.direction[1], light.direction[2], light.cone};
+                record.color_and_specular = {light.color[0], light.color[1],
+                    light.color[2], r4_diffuse_to_specular(light.color)};
+                record.type = static_cast<std::uint32_t>(light.type);
+                if (light.type == xray::render::r5::FrameLightType::Spot)
+                {
+                    record.projection_index =
+                        static_cast<std::uint32_t>(gameplay_scene.local_shadows.size());
+                    record.projected_material = local.projected_material;
+                    gameplay_scene.local_shadows.push_back(
+                        xray::render::r5::r5_local_shadow_record(
+                            local.projection, local.tile ? &*local.tile : nullptr));
+                }
+                record.shadowed = shadowed ? 1U : 0U;
+                gameplay_scene.lights.push_back(record);
             }
-            xray::render::r5::R5GpuLightRecord record;
-            record.position_and_range = {
-                light.position[0], light.position[1], light.position[2], light.range};
-            record.direction_and_cone = {
-                light.direction[0], light.direction[1], light.direction[2], light.cone};
-            record.color_and_specular = {light.color[0], light.color[1],
-                light.color[2], r4_diffuse_to_specular(light.color)};
-            record.type = static_cast<std::uint32_t>(light.type);
-            record.flags = light.shadow ? 1U : 0U;
-            gameplay_scene.lights.push_back(record);
+            if (shadowed)
+            {
+                gameplay_scene.frame.renderer_settings1[0] =
+                    static_cast<std::uint32_t>(gameplay_scene.local_shadows.size());
+            }
         }
         gameplay_scene.frame.renderer_settings0[0] =
             static_cast<std::uint32_t>(gameplay_scene.lights.size());

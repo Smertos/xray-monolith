@@ -13,7 +13,8 @@ namespace xray::render::r5
 {
 inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
-inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
+inline constexpr std::uint32_t R5GameplayMaxLights = 256U;
+inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
@@ -130,6 +131,7 @@ struct R5GpuFrameData
     // See R5ExposureFeedback. These values lead to an exposure of 1.
     std::array<float, 4> display_parameters = {1, 0, 1, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
+    // Number of local shadow maps.
     std::array<std::uint32_t, 4> renderer_settings1 = {};
     std::array<float, 4> forward_ambient_and_water = {};
     std::array<float, 4> forward_hemi = {};
@@ -206,9 +208,24 @@ struct R5GpuLightRecord
     std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
     std::array<float, 4> color_and_specular = {};
     std::uint32_t type = 0;
-    std::uint32_t shadow_index = R5GameplayInvalidIndex;
-    std::uint32_t flags = 0;
-    std::uint32_t padding = 0;
+    // Element of local_shadows. All spot lights have one.
+    std::uint32_t projection_index = R5GameplayInvalidIndex;
+    // Whether the projection has a tile in the shadow atlas.
+    std::uint32_t shadowed = 0;
+    // Material whose base texture a spot projects, or the invalid index.
+    std::uint32_t projected_material = R5GameplayInvalidIndex;
+};
+
+// The view of a spot light. Records with a shadow map come first.
+struct R5GpuLocalShadowRecord
+{
+    std::array<float, 16> view_projection = {};
+    // Scale and offset from the clip space of the light to that of the atlas.
+    std::array<float, 4> atlas_transform = {};
+    // First and last texel of the tile.
+    std::array<float, 4> tile_texels = {};
+    // Axis of the light, and the texel size at a distance of one metre.
+    std::array<float, 4> axis_and_texel = {};
 };
 
 struct R5CanonicalVertex
@@ -292,6 +309,7 @@ struct R5GameplaySceneSnapshot
     R5GpuFrameData frame;
     R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
+    std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
@@ -446,4 +464,5 @@ static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);
+static_assert(sizeof(xray::render::r5::R5GpuLocalShadowRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

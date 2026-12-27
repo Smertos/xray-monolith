@@ -90,6 +90,7 @@ float ps_r2_GI_refl = .9f;
 float ps_r2_ls_depth_scale = 1.00001f;
 float ps_r2_ls_depth_bias = -0.001f;
 float ps_r2_ls_squality = 1.0f;
+float ps_r2_slight_fade = 0.5f;
 Fvector3 ps_ssfx_shadows = { 256.f, 1536.f, 0.f };
 float ps_r2_tonemap_middlegray = 1.f;
 float ps_r2_tonemap_adaptation = 1.f;
@@ -147,6 +148,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
+    CMD4(CCC_Float, "r2_slight_fade", &ps_r2_slight_fade, .2f, 1.f);
     CMD3(CCC_Mask, "r2_soft_particles", &ps_r2_ls_flags, R2FLAG_SOFT_PARTICLES);
     CMD3(CCC_Mask, "r2_soft_water", &ps_r2_ls_flags, R2FLAG_SOFT_WATER);
     CMD3(CCC_Mask, "r2_tonemap", &ps_r2_ls_flags, R2FLAG_TONEMAP);

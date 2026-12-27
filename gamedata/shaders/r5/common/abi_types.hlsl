@@ -12,6 +12,11 @@ static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
+// Draws in the local shadow streams carry the index of their shadow map here.
+static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 20u;
+// The capacity of each GPU draw stream.
+static const uint XRAY_R5_MAX_DRAWS = 65536u;
+static const uint XRAY_R5_MAX_LIGHTS = 256u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 // HUD domains render into the first 2% of the depth range so that they never
@@ -66,6 +71,7 @@ struct R5FrameData
     float4 displayParameters;
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
+    // Number of local shadow maps.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
     // The last component of the first vector is the R4 water intensity.
@@ -257,9 +263,24 @@ struct R5LightRecord
     // a: R4 u_diffuse2s, the strength of the specular response.
     float4 colorAndSpecular;
     uint type;
-    uint shadowIndex;
-    uint flags;
-    uint pad0;
+    // Element of localShadows. All spot lights have one.
+    uint projectionIndex;
+    // Whether the projection has a tile in the shadow atlas.
+    uint shadowed;
+    // Material whose base texture a spot projects, or the invalid index.
+    uint projectedMaterial;
+};
+
+// The view of a spot light. Records with a shadow map come first.
+struct R5LocalShadowRecord
+{
+    row_major float4x4 viewProjection;
+    // Scale and offset from the clip space of the light to that of the atlas.
+    float4 atlasTransform;
+    // First and last texel of the tile.
+    float4 tileTexels;
+    // Axis of the light, and the texel size at a distance of one metre.
+    float4 axisAndTexel;
 };
 
 struct R5IndirectDraw

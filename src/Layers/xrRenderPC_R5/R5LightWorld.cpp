@@ -49,6 +49,51 @@ float frame_light_influence_distance_squared(
     return outside_distance * outside_distance;
 }
 
+std::array<float, 4> r4_light_sphere(const FrameLight& light) noexcept
+{
+    float offset = 0.f;
+    float radius = light.range;
+    if (light.type == FrameLightType::Spot)
+    {
+        const float half_cone = light.cone * .5f;
+        if (light.cone >= 1.5707963268f)
+        {
+            offset = light.range;
+            radius = light.range * std::tan(half_cone);
+        }
+        else
+        {
+            const float cosine = std::cos(half_cone);
+            radius = light.range / (2.f * cosine * cosine);
+            offset = radius;
+        }
+    }
+    else if (light.type == FrameLightType::OmniPart)
+    {
+        radius = light.range * .7071067812f;
+        offset = radius;
+    }
+    return {light.position[0] + light.direction[0] * offset,
+        light.position[1] + light.direction[1] * offset,
+        light.position[2] + light.direction[2] * offset, radius};
+}
+
+float r4_light_fade(const FrameLight& light, const float camera_position[3],
+    float slight_fade, float ssa_start, float ssa_end) noexcept
+{
+    if (!light.shadow)
+        return 1.f;
+    const std::array<float, 4> sphere = r4_light_sphere(light);
+    float distance_squared = 1e-5f;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        const float delta = camera_position[axis] - sphere[axis];
+        distance_squared += delta * delta;
+    }
+    const float ssa = slight_fade * sphere[3] / distance_squared;
+    return std::sqrt(std::clamp((ssa - ssa_end) / (ssa_start - ssa_end), 0.f, 1.f));
+}
+
 bool FrameLightSet::replace(std::vector<FrameLight> lights) noexcept
 {
     return replace_reusing(lights);

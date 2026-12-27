@@ -10,6 +10,7 @@
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5ShaderProgram.h"
+#include "R5SpotShadowAtlas.h"
 #include "R5SunCascades.h"
 #include "R5VulkanCore.h"
 #include "ShaderCompiler.h"
@@ -33,6 +34,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -501,6 +503,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+            {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
             {"builtin.scene.materialSamplers", "sampler_array<16>"},
             {"builtin.scene.materialTextures", "sampled_image_array"},
             {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
@@ -509,9 +512,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     if (!runtime.active())
     {
         std::string diagnostics;
-        Require(runtime.stage_reload(path, diagnostics) &&
-                runtime.publish_pending_at_frame_boundary(),
-            std::string(path) + " did not compile: " + diagnostics);
+        const bool compiled = runtime.stage_reload(path, diagnostics) &&
+            runtime.publish_pending_at_frame_boundary();
+        Require(compiled, std::string(path) + " did not compile: " + diagnostics);
     }
     return *runtime.active();
 }
@@ -1438,6 +1441,8 @@ struct Light
     Color position;
     float range = 0.f;
     Color color;
+    // s_lmap of a spot times its shadow: rgb and specular strength.
+    std::array<float, 4> beam = {1.f, 1.f, 1.f, 1.f};
 };
 
 struct Scene
@@ -1511,15 +1516,16 @@ Color radiance(const Scene& scene, const Color& position)
     const Color to_viewer = normalize({-position[0], -position[1], -position[2]});
     // rgb and specular.
     std::array<float, 4> accumulator = {};
-    const auto accumulate = [&](const Color& color, const Color& to_light, float attenuation) {
+    const auto accumulate = [&](const Color& color, const Color& to_light, float attenuation,
+                                const std::array<float, 4>& beam = {1.f, 1.f, 1.f, 1.f}) {
         const Color light = normalize(to_light);
         const Color half = normalize({light[0] + to_viewer[0], light[1] + to_viewer[1],
             light[2] + to_viewer[2]});
         const auto [diffuse, specular] =
             material_sample(dot(light, scene.normal), dot(half, scene.normal), material);
         for (std::size_t channel = 0; channel != 3; ++channel)
-            accumulator[channel] += color[channel] * diffuse * attenuation;
-        accumulator[3] += specular_strength(color) * specular * attenuation;
+            accumulator[channel] += color[channel] * diffuse * attenuation * beam[channel];
+        accumulator[3] += specular_strength(color) * specular * attenuation * beam[3];
     };
     accumulate(scene.sun_color, {-scene.sun_direction[0], -scene.sun_direction[1],
         -scene.sun_direction[2]}, 1.f);
@@ -1531,7 +1537,7 @@ Color radiance(const Scene& scene, const Color& position)
             light.position[1] - position[1], light.position[2] - position[2]};
         const float range = light.range * .95f;
         accumulate(light.color, to_light,
-            saturate(1.f - dot(to_light, to_light) / (range * range)));
+            saturate(1.f - dot(to_light, to_light) / (range * range)), light.beam);
     }
 
     // dot(reflect(-V, N), -V) is 1 - 2 (N.V)^2.
@@ -1764,6 +1770,8 @@ struct ColorDevice : Device
                 static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
             scene.lights = lights;
             scene.sun_shadow = sun_shadow;
+            scene.local_shadows = local_shadows;
+            scene.frame.renderer_settings1[0] = shadow_maps;
             Require(core.publish_gameplay_scene(scene, images), "gameplay scene was rejected");
         }
         if (ui)
@@ -1820,6 +1828,8 @@ struct ColorDevice : Device
     R5GpuFrameData frame;
     R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
+    std::vector<R5GpuLocalShadowRecord> local_shadows;
+    std::uint32_t shadow_maps = 0;
     R5GameplayEnvironmentImages images;
     std::array<float, 2> uv = {};
     // The draws refer to these, so they must not move.
@@ -2318,6 +2328,154 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene)
     return shadow;
 }
 
+// Lights the scene with one spot that casts into its own tile.
+void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile_index,
+    std::uint32_t projected_material)
+{
+    light.type = FrameLightType::Spot;
+    light.shadow = true;
+    constexpr std::uint32_t Size = 512;
+    const SpotShadowTile tile = {tile_index + 1, tile_index / 4, tile_index % 4 * Size, 0, Size};
+    R5GpuLightRecord record;
+    record.position_and_range = {
+        light.position[0], light.position[1], light.position[2], light.range};
+    record.direction_and_cone = {
+        light.direction[0], light.direction[1], light.direction[2], light.cone};
+    record.color_and_specular = {light.color[0], light.color[1], light.color[2],
+        r4::specular_strength({light.color[0], light.color[1], light.color[2]})};
+    record.type = static_cast<std::uint32_t>(light.type);
+    record.projection_index = static_cast<std::uint32_t>(device.local_shadows.size());
+    record.shadowed = 1;
+    record.projected_material = projected_material;
+    device.local_shadows.push_back(
+        r5_local_shadow_record(r4_spot_projection(light), &tile));
+    device.shadow_maps = static_cast<std::uint32_t>(device.local_shadows.size());
+    device.lights.push_back(record);
+    device.frame.renderer_settings0[0] = static_cast<std::uint32_t>(device.lights.size());
+}
+
+void SpotLightsMatchR4AndDoNotLeak()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    constexpr std::array<float, 4> Beam = {.8f, .4f, .6f, .2f};
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({Beam[0], Beam[1], Beam[2]}, false, Beam[3])).slot;
+    // Above and to the right of the camera; both look along +z.
+    FrameLight lamp;
+    lamp.position[0] = .6f;
+    lamp.position[1] = .3f;
+    lamp.position[2] = -1.f;
+    lamp.direction[1] = 0.f;
+    lamp.direction[2] = 1.f;
+    lamp.range = 4.f;
+    lamp.cone = 1.4f;
+    lamp.color[0] = 1.f;
+    lamp.color[1] = .9f;
+    lamp.color[2] = .7f;
+    const auto begin = [&] {
+        device.set_environment(scene);
+        device.local_shadows.clear();
+        device.shadow_maps = 0;
+        device.draws.clear();
+        device.add_draw(opaque, scene.depth, PackedTowardCamera,
+            R5GameplayShaderFamily::RigidOpaque);
+    };
+    // A wall across the light, at a depth and between two values of x.
+    const auto add_wall = [&](float depth, float left, float right) {
+        device.add_draw(opaque, depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        device.triangles.back()[0].position = {left, -9.f, depth};
+        device.triangles.back()[1].position = {right, -9.f, depth};
+        device.triangles.back()[2].position = {(left + right) / 2.f, 60.f, depth};
+    };
+    const auto expect = [&](const std::string& name, const Pixel& where,
+                            const std::vector<std::pair<FrameLight, std::array<float, 4>>>& lit) {
+        r4::Scene expected = scene;
+        for (const auto& [light, beam] : lit)
+        {
+            expected.lights.push_back({{light.position[0], light.position[1], light.position[2]},
+                light.range, {light.color[0], light.color[1], light.color[2]}, beam});
+        }
+        device.expect(name, where, r4::surface(expected, where.position(scene.depth)));
+    };
+
+    begin();
+    AddSpot(device, lamp, 0, projected);
+    expect("spot through its texture", pixel, {{lamp, Beam}});
+    expect("outside the cone of a spot", {4, 90}, {});
+
+    // The ray from the lamp to the pixel passes x = .12 at z = .2 and x = .4 at
+    // z = -.5, which is behind the camera.
+    begin();
+    add_wall(.2f, .06f, .4f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall between lamp and ground", pixel, {});
+    begin();
+    add_wall(-.5f, .2f, .59f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall behind the camera", pixel, {});
+    begin();
+    add_wall(.9f, -9.f, 9.f);
+    AddSpot(device, lamp, 0, projected);
+    expect("wall behind the ground", pixel, {{lamp, Beam}});
+
+    // Each light has its own tile.
+    FrameLight other = lamp;
+    other.position[0] = -.6f;
+    other.color[0] = .3f;
+    begin();
+    add_wall(.2f, .06f, .4f);
+    AddSpot(device, other, 0, projected);
+    AddSpot(device, lamp, 1, projected);
+    expect("wall in front of the second lamp", pixel, {{other, Beam}});
+    // This wall is beside the view of the first lamp, where its image would
+    // reach into the tile of the second one.
+    begin();
+    add_wall(.2f, 2.6f, 3.9f);
+    AddSpot(device, lamp, 0, projected);
+    AddSpot(device, other, 1, projected);
+    expect("wall beside both lamps", pixel, {{lamp, Beam}, {other, Beam}});
+
+    // The texture stands upright: its first row is at the top of the beam.
+    begin();
+    const std::vector<std::array<float, 4>> rows = {{.9f, .1f, .1f, .5f}, {.1f, .9f, .1f, .5f},
+        {.1f, .1f, .9f, .5f}, {.9f, .9f, .1f, .5f}};
+    const std::uint32_t upright = device.core.create_sampled_opaque_material(
+        device.create_texture(rows)).slot;
+    AddSpot(device, lamp, 0, upright);
+    const Pixel high = {160, 150};
+    const float top = high.position(scene.depth)[1] - lamp.position[1];
+    const float row = (.5f - top / (1.5f * r4_spot_projection([&] {
+        FrameLight spot = lamp;
+        spot.type = FrameLightType::Spot;
+        return spot;
+    }()).width_per_metre)) * 4.f - .5f;
+    const auto first = static_cast<std::size_t>(row);
+    std::array<float, 4> beam;
+    for (std::size_t channel = 0; channel != beam.size(); ++channel)
+        beam[channel] = std::lerp(rows[first][channel], rows[first + 1][channel],
+            row - static_cast<float>(first));
+    expect("texture of a spot stands upright", high, {{lamp, beam}});
+
+    // Light that grazes the ground must not shadow the ground itself.
+    FrameLight grazing = lamp;
+    grazing.position[0] = 1.6f;
+    grazing.position[1] = .05f;
+    grazing.position[2] = .1f;
+    grazing.direction[0] = -.97f;
+    grazing.direction[2] = .2425f;
+    begin();
+    AddSpot(device, grazing, 0, projected);
+    for (std::uint32_t x = 60; x <= 220; x += 16)
+        expect("ground in grazing light", {x, 88}, {{grazing, Beam}});
+}
+
 void TerrainBumpDoesNotShadowItself()
 {
     ColorDevice device;
@@ -2728,15 +2886,21 @@ void SwapchainFormatDoesNotChangeColors()
     Require(encoding != 0 && plain != 0, "the surface offers no sRGB and UNORM pair to compare");
 }
 
+// The names on the command line, or none to run every test.
+std::vector<std::string_view> selected;
+
 void Run(const char* name, void (*test)())
 {
+    if (!selected.empty() && std::ranges::find(selected, name) == selected.end())
+        return;
     Log.write(std::string("test ") + name);
     test();
 }
 } // namespace
 
-int main()
+int main(int argument_count, char** arguments)
 {
+    selected.assign(arguments + 1, arguments + argument_count);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
@@ -2755,6 +2919,7 @@ int main()
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("GrassMatchesR4", GrassMatchesR4);
+    Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);

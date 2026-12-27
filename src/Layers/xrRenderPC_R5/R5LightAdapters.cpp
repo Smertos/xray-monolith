@@ -197,34 +197,9 @@ Fvector R5Light::spatial_sector_point()
 
 void R5Light::update_spatial_bounds()
 {
-    const Fvector position = load_vector(light_.position);
-    const Fvector direction = load_vector(light_.direction);
-    switch (light_.type)
-    {
-    case xray::render::r5::FrameLightType::Spot:
-        if (light_.cone >= PI_DIV_2)
-        {
-            spatial.sphere.P.mad(position, direction, light_.range);
-            spatial.sphere.R =
-                light_.range * std::tan(light_.cone * 0.5f);
-        }
-        else
-        {
-            spatial.sphere.R = light_.range /
-                (2.f * _sqr(std::cos(light_.cone * 0.5f)));
-            spatial.sphere.P.mad(
-                position, direction, spatial.sphere.R);
-        }
-        break;
-    case xray::render::r5::FrameLightType::OmniPart:
-        spatial.sphere.R = light_.range * 0.7071067811865475f;
-        spatial.sphere.P.mad(
-            position, direction, spatial.sphere.R);
-        break;
-    default:
-        spatial.sphere.set(position, light_.range);
-        break;
-    }
+    const std::array<float, 4> sphere = xray::render::r5::r4_light_sphere(light_);
+    spatial.sphere.P.set(sphere[0], sphere[1], sphere[2]);
+    spatial.sphere.R = sphere[3];
     ISpatial::spatial_move();
 }
 

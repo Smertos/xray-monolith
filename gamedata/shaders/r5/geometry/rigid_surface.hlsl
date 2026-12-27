@@ -7,6 +7,9 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 #ifdef XRAY_R5_BINDING_sunShadowData
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
 #endif
+#ifdef XRAY_R5_BINDING_localShadows
+XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+#endif
 XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
@@ -311,8 +314,11 @@ R5RigidVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
     return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex, 2u);
 }
 
-#ifdef XRAY_R5_BINDING_materials
-void ps_sun_shadow(R5RigidVertexOutput input)
+#endif
+
+#if defined(XRAY_R5_BINDING_materials) && (defined(XRAY_R5_BINDING_sunShadowData) || \
+    defined(XRAY_R5_BINDING_localShadows))
+void ps_shadow_caster(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
@@ -329,6 +335,31 @@ void ps_sun_shadow(R5RigidVertexOutput input)
     clip(alpha - material.alphaReference);
 }
 #endif
+
+#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_localShadows)
+struct R5LocalShadowVertexOutput
+{
+    R5RigidVertexOutput surface;
+    // All tiles share one viewport, so each draw stops at the sides of its own.
+    float4 tileSides : SV_ClipDistance0;
+};
+
+R5LocalShadowVertexOutput vs_local_shadow(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    R5LocalShadowVertexOutput output;
+    output.surface = vs_rigid(indirectVertex, visibleDrawIndex);
+    R5LocalShadowRecord shadow = localShadows[
+        draws[visibleDrawIndex].flags >> XRAY_R5_DRAW_SHADOW_SHIFT];
+    float4 clip = mul(shadow.viewProjection,
+        float4(output.surface.worldPosition, 1.0));
+    output.tileSides = float4(clip.w - clip.x, clip.w + clip.x,
+        clip.w - clip.y, clip.w + clip.y);
+    clip.xy = clip.xy * shadow.atlasTransform.xy +
+        clip.w * shadow.atlasTransform.zw;
+    output.surface.position = clip;
+    return output;
+}
 #endif
 
 #ifdef XRAY_R5_COLOR_OUTPUT_albedo
