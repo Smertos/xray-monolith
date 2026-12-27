@@ -15,18 +15,8 @@ namespace render::r5
 enum class R4MaterialRecipe : std::uint8_t;
 struct R4SurfaceLighting;
 struct R4MaterialTextures;
-struct DynamicIndexedDraw;
 struct FrameStatisticsSnapshot;
-struct DeferredStaticLmhDraw;
-struct DeferredDynamicDraw;
-struct TreeDraw;
-struct LodDraw;
-struct PointLightDraw;
-struct SpotLightDraw;
-struct SpotShadowPass;
-struct SunLightDraw;
-struct EmissiveDraw;
-struct CombineDraw;
+struct DynamicIndexedDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct R5GameplaySceneSnapshot;
@@ -123,34 +113,13 @@ public:
     bool sampled_opaque_material_texture(xray::render::r5::SampledOpaqueMaterialHandle material,
         xray::render::r5::TextureHandle& texture) const noexcept;
     bool validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept;
+    bool validate_dynamic_indexed_draw(
+        const xray::render::r5::DynamicIndexedDraw& draw) const noexcept;
     bool publish_gameplay_scene(
         xray::render::r5::R5GameplaySceneSnapshot& snapshot,
         const xray::render::r5::R5GameplayEnvironmentImages& environment) noexcept;
-    bool record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept;
-    bool validate_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) const noexcept;
-    bool record_dynamic_indexed_draw(const xray::render::r5::DynamicIndexedDraw& draw) noexcept;
-    bool record_deferred_static_lmh_draw(
-        const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept;
-    bool record_deferred_dynamic_draw(
-        const xray::render::r5::DeferredDynamicDraw& draw) noexcept;
-    bool record_tree_draw(const xray::render::r5::TreeDraw& draw) noexcept;
-    bool record_lod_draw(const xray::render::r5::LodDraw& draw) noexcept;
-    bool render_spot_shadow(
-        const xray::render::r5::SpotShadowPass& pass) noexcept;
-    bool begin_lighting_subpass() noexcept;
-    bool record_point_light(
-        const xray::render::r5::PointLightDraw& draw) noexcept;
-    bool record_spot_light(
-        const xray::render::r5::SpotLightDraw& draw) noexcept;
-    bool record_sun_light(
-        const xray::render::r5::SunLightDraw& draw) noexcept;
-    bool record_emissive(
-        const xray::render::r5::EmissiveDraw& draw) noexcept;
     void capture_ui() noexcept;
     void replay_captured_ui() noexcept;
-    bool begin_forward_subpass(
-        const xray::render::r5::CombineDraw* combine = nullptr) noexcept;
-    bool restore_world_depth_range() noexcept;
     bool abort_frame() noexcept;
     bool recording_active() const noexcept;
     std::uint64_t gameplay_frames_drawn() const noexcept;

@@ -1114,6 +1114,12 @@ bool R5RenderDeviceRender::sampled_opaque_material_texture(
     return m_impl->core && m_impl->core->sampled_opaque_material_texture(material, texture);
 }
 
+bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
+    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
+{
+    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
+}
+
 bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept
 {
     return m_impl->core && m_impl->core->validate_indexed_draw(draw);
@@ -1127,92 +1133,6 @@ bool R5RenderDeviceRender::publish_gameplay_scene(
         m_impl->core->publish_gameplay_scene(snapshot, environment);
 }
 
-bool R5RenderDeviceRender::record_indexed_draw(const xray::render::r5::IndexedDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->record_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
-    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
-{
-    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_dynamic_indexed_draw(
-    const xray::render::r5::DynamicIndexedDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->record_dynamic_indexed_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_deferred_static_lmh_draw(
-    const xray::render::r5::DeferredStaticLmhDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_deferred_static_lmh_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_deferred_dynamic_draw(
-    const xray::render::r5::DeferredDynamicDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_deferred_dynamic_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_tree_draw(
-    const xray::render::r5::TreeDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_tree_draw(draw);
-}
-
-bool R5RenderDeviceRender::record_lod_draw(
-    const xray::render::r5::LodDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_lod_draw(draw);
-}
-
-bool R5RenderDeviceRender::begin_lighting_subpass() noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->begin_lighting_subpass();
-}
-
-bool R5RenderDeviceRender::render_spot_shadow(
-    const xray::render::r5::SpotShadowPass& pass) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->render_spot_shadow(pass);
-}
-
-bool R5RenderDeviceRender::record_point_light(
-    const xray::render::r5::PointLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_point_light(draw);
-}
-
-bool R5RenderDeviceRender::record_spot_light(
-    const xray::render::r5::SpotLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_spot_light(draw);
-}
-
-bool R5RenderDeviceRender::record_sun_light(
-    const xray::render::r5::SunLightDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_sun_light(draw);
-}
-
-bool R5RenderDeviceRender::record_emissive(
-    const xray::render::r5::EmissiveDraw& draw) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->record_emissive(draw);
-}
-
 void R5RenderDeviceRender::capture_ui() noexcept
 {
     if (m_impl->core)
@@ -1223,18 +1143,6 @@ void R5RenderDeviceRender::replay_captured_ui() noexcept
 {
     if (m_impl->core)
         m_impl->core->replay_captured_ui();
-}
-
-bool R5RenderDeviceRender::begin_forward_subpass(
-    const xray::render::r5::CombineDraw* combine) noexcept
-{
-    return m_impl->recording && m_impl->core &&
-        m_impl->core->begin_forward_subpass(combine);
-}
-
-bool R5RenderDeviceRender::restore_world_depth_range() noexcept
-{
-    return m_impl->recording && m_impl->core && m_impl->core->restore_world_depth_range();
 }
 
 bool R5RenderDeviceRender::abort_frame() noexcept

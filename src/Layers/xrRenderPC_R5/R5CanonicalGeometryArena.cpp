@@ -279,6 +279,22 @@ std::uint64_t R5CanonicalGeometryArena::release_range(std::uint32_t chunk) noexc
     return size;
 }
 
+void R5CanonicalGeometryArena::cancel_pending(
+    const R5CanonicalGeometryArenaAddresses& addresses) noexcept
+{
+    const std::size_t cancelled = std::erase_if(pending_copies_, [&](const PendingCopy& copy)
+    {
+        const VkDeviceAddress address =
+            device_chunks_[copy.device_chunk].address + copy.destination_offset;
+        return address == addresses.vertices || address == addresses.indices;
+    });
+    if (cancelled == 0 || !pending_copies_.empty())
+        return;
+    for (auto& chunk : pending_staging_)
+        destroy_staging_chunk(chunk);
+    pending_staging_.clear();
+}
+
 std::uint64_t R5CanonicalGeometryArena::release(
     const R5CanonicalGeometryArenaAddresses& addresses) noexcept
 {
