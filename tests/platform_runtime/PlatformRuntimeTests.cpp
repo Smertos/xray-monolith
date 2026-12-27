@@ -134,7 +134,6 @@ void request_does_not_forge_observed_window_state()
 
     WindowRequest const request = {
         WindowMode::Borderless,
-        { 10, 20 },
         { 1920, 1080 },
     };
     if (!runtime->request_window(request))
@@ -245,6 +244,43 @@ void drain_preserves_order_and_per_event_window_state()
         fail("event drain did not empty the backend queue");
 }
 
+void windows_are_centred_inside_the_usable_area()
+{
+    using detail::fit_window;
+    // A panel of 40 at the top, a title bar of 30 and side borders of 2.
+    detail::WindowRect const usable = { { 0, 40 }, { 1920, 1040 } };
+    detail::WindowBorders const borders = { 2, 30, 2, 2 };
+    detail::WindowRect const small = fit_window(usable, borders, { 1280, 720 });
+    if (small.size != WindowExtent{ 1280, 720 } || small.position != WindowPosition{ 320, 214 })
+        fail("a window that fits is not centred with its borders");
+    detail::WindowRect const large = fit_window(usable, borders, { 1920, 1080 });
+    if (large.size != WindowExtent{ 1916, 1008 } || large.position != WindowPosition{ 2, 70 })
+        fail("a window that is too large was not shrunk to the usable area");
+    detail::WindowRect const left_display = fit_window({ { -2560, -200 }, { 2560, 1440 } }, {}, { 1600, 900 });
+    if (left_display.position != WindowPosition{ -2080, 70 })
+        fail("a display left of the primary one is placed wrongly");
+    detail::WindowRect const tiny = fit_window({ {}, { 100, 20 } }, borders, { 1280, 720 });
+    if (tiny.size.width == 0 || tiny.size.height == 0)
+        fail("a tiny display gave an empty window");
+}
+
+void resolutions_and_display_modes_are_chosen()
+{
+    std::vector<WindowExtent> const unique = detail::unique_resolutions(
+        { { 1920, 1080 }, { 1280, 720 }, { 0, 0 }, { 1920, 1080 }, { 1280, 1024 }, { 800, 600 } });
+    if (unique != std::vector<WindowExtent>{ { 800, 600 }, { 1280, 720 }, { 1280, 1024 }, { 1920, 1080 } })
+        fail("resolutions are not unique and ascending");
+
+    std::vector<detail::DisplayMode> const modes = {
+        { { 1920, 1080 }, 60.0f }, { { 1920, 1080 }, 143.98f }, { { 1920, 1080 }, 119.88f }, { { 1280, 720 }, 59.94f } };
+    if (detail::choose_display_mode(modes, { 1920, 1080 }, 144.0f) != 1 ||
+        detail::choose_display_mode(modes, { 1920, 1080 }, 60.0f) != 0 ||
+        detail::choose_display_mode(modes, { 1280, 720 }, 144.0f) != 3)
+        fail("the closest refresh rate was not chosen");
+    if (detail::choose_display_mode(modes, { 1366, 768 }, 60.0f) != modes.size())
+        fail("a missing resolution gave a mode");
+}
+
 void failed_request_retains_intent_without_forging_observation()
 {
     auto backend = std::make_unique<DeterministicBackend>();
@@ -259,7 +295,6 @@ void failed_request_retains_intent_without_forging_observation()
     backend_view->request_result = false;
     WindowRequest const denied_request = {
         WindowMode::Borderless,
-        { 100, 200 },
         { 1920, 1080 },
     };
     if (runtime->request_window(denied_request))
@@ -286,7 +321,6 @@ void request_refreshes_observed_mode_without_emitting_an_event()
 
     WindowRequest const request = {
         WindowMode::Borderless,
-        { 0, 0 },
         { 1920, 1080 },
     };
     backend_view->current_observation.mode = WindowMode::Borderless;
@@ -339,7 +373,6 @@ void request_observation_does_not_overtake_queued_raw_events()
     backend_view->current_observation.mode = WindowMode::Borderless;
     WindowRequest const request = {
         WindowMode::Borderless,
-        { 10, 20 },
         { 1920, 1080 },
     };
     if (!runtime->request_window(request))
@@ -645,6 +678,8 @@ void null_backend_operations_fail_safely()
 
 int main()
 {
+    windows_are_centred_inside_the_usable_area();
+    resolutions_and_display_modes_are_chosen();
     request_does_not_forge_observed_window_state();
     drain_preserves_order_and_per_event_window_state();
     failed_request_retains_intent_without_forging_observation();

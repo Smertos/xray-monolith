@@ -963,7 +963,12 @@ void CRenderDevice::FrameMove()
 	PROF_EVENT();
 
 	if (monitor_dirty_exchange(0))
+	{
 		refresh_vid_monitor_list();
+#ifdef STATIC_RENDERER_R5
+		RefreshVideoModes();
+#endif
+	}
 
 	dwFrame++;
 	Core.dwFrame = dwFrame;

@@ -59,7 +59,7 @@ struct Diagnostic
 using DiagnosticCallback = void (*)(const Diagnostic& diagnostic, void* user) noexcept;
 
 struct PixelExtent { std::uint32_t width = 0; std::uint32_t height = 0; };
-struct FrameWindowState { PixelExtent pixel_extent; bool minimized = false; };
+struct FrameWindowState { PixelExtent pixel_extent; bool minimized = false; bool vsync = true; };
 enum class Status : std::uint8_t { Success, Skipped, SwapchainRecreated, Fatal };
 constexpr bool is_fatal(Status status) noexcept { return status == Status::Fatal; }
 enum class ScreenshotPixelFormat : std::uint8_t { Rgba8, Bgra8 };
@@ -190,7 +190,8 @@ float select_base_sampler_anisotropy(
 bool surface_suspended(const FrameWindowState& state) noexcept;
 VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR& capabilities, PixelExtent pixels) noexcept;
 VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& formats) noexcept;
-VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes) noexcept;
+VkPresentModeKHR choose_present_mode(
+    const std::vector<VkPresentModeKHR>& modes, bool vsync = true) noexcept;
 std::uint32_t choose_image_count(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
 VkCompositeAlphaFlagBitsKHR choose_composite_alpha(const VkSurfaceCapabilitiesKHR& capabilities) noexcept;
 enum class UiTopologyClass : std::uint8_t { Triangle, Line };
@@ -322,6 +323,8 @@ public:
 
     PixelExtent extent() const noexcept;
     bool validation_enabled() const noexcept;
+    // What the swapchain was created for.
+    bool vsync() const noexcept { return vsync_; }
     bool validation_failed() const noexcept;
     bool fatal_failed() const noexcept;
     bool shutdown_failed() const noexcept;
@@ -875,6 +878,7 @@ private:
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::size_t saved_pipeline_cache_size_ = 0;
     std::future<void> pipeline_cache_save_;
+    bool vsync_ = true;
     bool validation_requested_ = false;
     bool validation_enabled_ = false;
     std::atomic<bool> validation_failed_ = false;

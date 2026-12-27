@@ -526,8 +526,18 @@ VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& 
     return selected;
 }
 
-VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes) noexcept
+VkPresentModeKHR choose_present_mode(
+    const std::vector<VkPresentModeKHR>& modes, bool vsync) noexcept
 {
+    if (!vsync)
+    {
+        // Mailbox does not wait either, and does not tear.
+        for (const VkPresentModeKHR mode : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
+        {
+            if (std::find(modes.begin(), modes.end(), mode) != modes.end())
+                return mode;
+        }
+    }
     const auto fifo = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_FIFO_KHR);
     return fifo != modes.end() ? *fifo : (modes.empty() ? VK_PRESENT_MODE_FIFO_KHR : modes.front());
 }
@@ -4346,7 +4356,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             return Status::Fatal;
     }
     const VkSurfaceFormatKHR format = detail::choose_surface_format(formats);
-    const VkPresentModeKHR present_mode = detail::choose_present_mode(modes);
+    const VkPresentModeKHR present_mode = detail::choose_present_mode(modes, state.vsync);
     const std::uint32_t image_count = detail::choose_image_count(capabilities);
     const bool transfer_source_supported =
         (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
@@ -7576,6 +7586,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     framebuffers_ = std::move(new_framebuffers);
     command_buffers_ = std::move(new_commands);
     image_in_flight_ = std::move(new_image_in_flight);
+    vsync_ = state.vsync;
     render_finished_ = std::move(new_render_finished);
     present_fences_ = std::move(new_present_fences);
     present_fence_pending_ = std::move(new_present_fence_pending);

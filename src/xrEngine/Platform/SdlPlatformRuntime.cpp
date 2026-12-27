@@ -16,6 +16,7 @@
 #include <SDL3/SDL_vulkan.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstdio>
@@ -44,6 +45,83 @@ bool fits_sdl_dimension(std::uint32_t value)
 {
     return value <= static_cast<std::uint32_t>(std::numeric_limits<int>::max());
 }
+
+WindowExtent mode_pixel_size(SDL_DisplayMode const& mode)
+{
+    float const density = mode.pixel_density > 0.0f ? mode.pixel_density : 1.0f;
+    return {
+        static_cast<std::uint32_t>(SDL_lroundf(static_cast<float>(mode.w) * density)),
+        static_cast<std::uint32_t>(SDL_lroundf(static_cast<float>(mode.h) * density)),
+    };
+}
+
+class SdlDisplayModes final
+{
+public:
+    explicit SdlDisplayModes(SDL_DisplayID display)
+        : m_desktop(SDL_GetDesktopDisplayMode(display)), m_modes(SDL_GetFullscreenDisplayModes(display, &m_count))
+    {
+    }
+    ~SdlDisplayModes() { SDL_free(m_modes); }
+    SdlDisplayModes(SdlDisplayModes const&) = delete;
+    SdlDisplayModes& operator=(SdlDisplayModes const&) = delete;
+
+    std::vector<detail::DisplayMode> neutral() const
+    {
+        std::vector<detail::DisplayMode> result;
+        for (int index = 0; m_modes && index < m_count; ++index)
+            result.push_back({ mode_pixel_size(*m_modes[index]), m_modes[index]->refresh_rate });
+        return result;
+    }
+
+    // Without the rounded copy of the desktop mode, see desktop().
+    std::vector<detail::DisplayMode> selectable() const
+    {
+        std::vector<detail::DisplayMode> modes = neutral();
+        WindowExtent const real = desktop();
+        WindowExtent const rounded = m_desktop ? mode_pixel_size(*m_desktop) : real;
+        if (rounded != real)
+        {
+            modes.erase(std::remove_if(modes.begin(), modes.end(),
+                [&](detail::DisplayMode const& mode) { return mode.pixel_size == rounded; }), modes.end());
+        }
+        return modes;
+    }
+
+    WindowExtent desktop() const
+    {
+        if (!m_desktop)
+            return {};
+        WindowExtent const size = mode_pixel_size(*m_desktop);
+        // With a fractional scale the size is a rounded one times the scale, which
+        // can be a pixel off. The list has the real mode.
+        auto const close = [](std::uint32_t left, std::uint32_t right)
+        {
+            return left <= right + 2 && right <= left + 2;
+        };
+        for (detail::DisplayMode const& mode : neutral())
+        {
+            if (close(mode.pixel_size.width, size.width) && close(mode.pixel_size.height, size.height))
+                return mode.pixel_size;
+        }
+        return size;
+    }
+
+    // The result belongs to SDL and stays valid until the displays change.
+    SDL_DisplayMode const* find(WindowExtent pixel_size, float refresh_rate) const
+    {
+        if (refresh_rate <= 0.0f && m_desktop)
+            refresh_rate = m_desktop->refresh_rate;
+        std::vector<detail::DisplayMode> const modes = neutral();
+        std::size_t const index = detail::choose_display_mode(modes, pixel_size, refresh_rate);
+        return index < modes.size() ? m_modes[index] : nullptr;
+    }
+
+private:
+    int m_count = 0;
+    SDL_DisplayMode const* m_desktop = nullptr;
+    SDL_DisplayMode** m_modes = nullptr;
+};
 
 class SdlPlatformRuntimeBackend final : public detail::PlatformRuntimeBackend
 {
@@ -85,8 +163,9 @@ public:
 
         SDL_WindowFlags flags = kBaseWindowFlags;
 #ifdef STATIC_RENDERER_R5
+        flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
         if (desc.graphics == WindowGraphicsCapability::Vulkan)
-            flags |= SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+            flags |= SDL_WINDOW_VULKAN;
 #endif
 
         m_window = SDL_CreateWindow(
@@ -118,41 +197,67 @@ public:
         return true;
     }
 
+    std::vector<detail::DisplayMode> display_modes() const override
+    {
+        return m_window ? SdlDisplayModes(SDL_GetDisplayForWindow(m_window)).selectable() :
+            std::vector<detail::DisplayMode>{};
+    }
+
+    WindowExtent desktop_resolution() const override
+    {
+        return m_window ? SdlDisplayModes(SDL_GetDisplayForWindow(m_window)).desktop() : WindowExtent{};
+    }
+
     bool request_window(WindowRequest const& request) override
     {
-        if (!m_window || !fits_sdl_dimension(request.logical_size.width) ||
-            !fits_sdl_dimension(request.logical_size.height))
+        if (!m_window || !fits_sdl_dimension(request.pixel_size.width) ||
+            !fits_sdl_dimension(request.pixel_size.height))
         {
             return false;
         }
 
-        bool success = true;
-        if (request.mode == WindowMode::Borderless)
+        SDL_DisplayID const display = target_display(request);
+        bool const other_display = display != SDL_GetDisplayForWindow(m_window);
+        if (request.mode == WindowMode::Windowed)
         {
-            success = SDL_SetWindowFullscreenMode(m_window, nullptr);
-            success = SDL_SetWindowFullscreen(m_window, true) && success;
+            // The size and position of a fullscreen or maximized window are ignored.
+            if (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN)
+            {
+                check(SDL_SetWindowFullscreen(m_window, false), "leave fullscreen");
+                SDL_SyncWindow(m_window);
+            }
+            if (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MAXIMIZED)
+            {
+                check(SDL_RestoreWindow(m_window), "restore");
+                SDL_SyncWindow(m_window);
+            }
+            place_window(display, request.pixel_size);
         }
         else
         {
-            success = SDL_SetWindowFullscreen(m_window, false);
-            success = SDL_SetWindowBordered(m_window, true) && success;
-            if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
-                success = SDL_SetWindowPosition(m_window, request.position.x, request.position.y) && success;
-            success = SDL_SetWindowSize(
-                m_window,
-                static_cast<int>(request.logical_size.width),
-                static_cast<int>(request.logical_size.height)) && success;
+            if (other_display)
+            {
+                // Fullscreen covers the display that the window is on.
+                int const centre = static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(display));
+                SDL_SetWindowPosition(m_window, centre, centre);
+            }
+            SdlDisplayModes const modes(display);
+            SDL_DisplayMode const* const mode = request.mode == WindowMode::Fullscreen &&
+                can_switch_modes(display) ? modes.find(request.pixel_size, request.refresh_rate) : nullptr;
+            if (request.mode == WindowMode::Fullscreen && !mode && request.pixel_size != modes.desktop())
+                log_error("! The display cannot switch to %ux%u; using the desktop resolution",
+                    request.pixel_size.width, request.pixel_size.height);
+            check(SDL_SetWindowFullscreenMode(m_window, mode), "fullscreen mode");
+            check(SDL_SetWindowFullscreen(m_window, true), "enter fullscreen");
         }
 
-        // Fullscreen transitions are asynchronous on Wayland. Device creation
-        // queries the drawable size immediately after this request, so wait for
-        // the compositor-accepted state before creating or resizing a swapchain.
-        success = success && SDL_SyncWindow(m_window);
-
-        if (!success)
-            log_error("! SDL window-state request failed: %s", SDL_GetError());
-
-        return success;
+        // The window system can apply the request later, on Wayland only after the
+        // compositor answers. The caller sizes the swapchain from the state that is
+        // observed next. A later change arrives as an event.
+        if (!SDL_SyncWindow(m_window))
+            log_error("! The window system did not apply the window request in time");
+        apply_mouse_policy();
+        return true;
     }
 
     bool observe_window(WindowObservedState& observed) const override
@@ -234,6 +339,11 @@ public:
                 };
                 event.observed.mode = observed_mode();
                 return true;
+            case SDL_EVENT_DISPLAY_ADDED:
+            case SDL_EVENT_DISPLAY_REMOVED:
+            case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+                event.type = PlatformEventType::DisplayChanged;
+                return true;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::DisplayChanged;
@@ -248,7 +358,7 @@ public:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
                 event.type = PlatformEventType::WindowChanged;
                 event.changed_fields = detail::WindowObservationField::Mode;
-                event.observed.mode = WindowMode::Borderless;
+                event.observed.mode = observed_mode();
                 return true;
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
                 if (!is_main_window_event(sdl_event.window.windowID)) break;
@@ -450,6 +560,69 @@ public:
 #endif
 
 private:
+    static void check(bool success, char const* action)
+    {
+        // Not every window system supports every action.
+        if (!success)
+            log_error("! SDL window request, %s: %s", action, SDL_GetError());
+    }
+
+    SDL_DisplayID target_display(WindowRequest const& request) const
+    {
+        SDL_DisplayID display = 0;
+        if (request.display_point)
+        {
+            SDL_Point const point = { request.display_point->x, request.display_point->y };
+            display = SDL_GetDisplayForPoint(&point);
+        }
+        return display ? display : SDL_GetDisplayForWindow(m_window);
+    }
+
+    // On X11, SDL 3.4 resizes the whole X screen to the new mode. A display that is
+    // not at its origin is then outside, and the X error ends the program.
+    static bool can_switch_modes(SDL_DisplayID display)
+    {
+        SDL_Rect bounds = {};
+        return SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") != 0 ||
+            (SDL_GetDisplayBounds(display, &bounds) && bounds.x == 0 && bounds.y == 0);
+    }
+
+    void place_window(SDL_DisplayID display, WindowExtent pixel_size)
+    {
+        check(SDL_SetWindowBordered(m_window, true), "borders");
+
+        // Window sizes and display bounds share a unit, which is not a pixel on
+        // Wayland with a scaled display.
+        float const density = SDL_GetWindowPixelDensity(m_window);
+        float const units = density > 0.0f ? 1.0f / density : 1.0f;
+        WindowExtent const wanted = {
+            static_cast<std::uint32_t>(SDL_lroundf(static_cast<float>(pixel_size.width) * units)),
+            static_cast<std::uint32_t>(SDL_lroundf(static_cast<float>(pixel_size.height) * units)),
+        };
+        detail::WindowRect rect = { {}, wanted };
+        SDL_Rect usable = {};
+        bool const usable_known = SDL_GetDisplayUsableBounds(display, &usable) && usable.w > 0 && usable.h > 0;
+        if (usable_known)
+        {
+            int top = 0;
+            int left = 0;
+            int bottom = 0;
+            int right = 0;
+            if (!SDL_GetWindowBordersSize(m_window, &top, &left, &bottom, &right))
+                top = left = bottom = right = 0;
+            rect = detail::fit_window(
+                { { usable.x, usable.y },
+                    { static_cast<std::uint32_t>(usable.w), static_cast<std::uint32_t>(usable.h) } },
+                { static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(top),
+                    static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(bottom) }, wanted);
+        }
+        check(SDL_SetWindowSize(m_window, static_cast<int>(rect.size.width),
+            static_cast<int>(rect.size.height)), "size");
+        // Wayland places windows itself.
+        if (usable_known && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
+            check(SDL_SetWindowPosition(m_window, rect.position.x, rect.position.y), "position");
+    }
+
     bool apply_mouse_policy()
     {
         if (!m_window)
@@ -481,6 +654,8 @@ private:
     WindowMode observed_mode() const
     {
         SDL_WindowFlags const flags = SDL_GetWindowFlags(m_window);
+        if ((flags & SDL_WINDOW_FULLSCREEN) != 0 && SDL_GetWindowFullscreenMode(m_window))
+            return WindowMode::Fullscreen;
         return (flags & (SDL_WINDOW_BORDERLESS | SDL_WINDOW_FULLSCREEN)) != 0 ?
             WindowMode::Borderless : WindowMode::Windowed;
     }

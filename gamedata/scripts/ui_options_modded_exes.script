@@ -28,6 +28,12 @@ function on_xml_read()
 			v.content = {cont_sound_device}
 		end
 
+		-- R5 changes the resolution at once
+		local resolution = ui_options.get_opt_table("video/basic/resolution")
+		if resolution and get_console_cmd(0, "renderer") == "renderer_r5" then
+			resolution.restart = false
+		end
+
 		-- Extra options in vanilla options (not Modded Exes Options)
 		local need_init_opt_coder = false
 

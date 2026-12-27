@@ -60,6 +60,7 @@ if(BUILD_TESTING)
             add_subdirectory(tests/engine)
             if(XRAY_BUILD_NATIVE_LINUX)
                 add_subdirectory(tests/native_r5_contract)
+                add_subdirectory(tests/window_modes)
                 # The Windows toolchain has no AddressSanitizer.
                 add_subdirectory(tests/memory_regressions)
             endif()
