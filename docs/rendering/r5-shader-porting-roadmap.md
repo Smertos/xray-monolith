@@ -52,6 +52,7 @@ to the screen; no pass converts to or from linear light.
 | Sky blend | After the curve, by the squared fog factor | Same |
 | Rain, particles, UI | Drawn over the tone-mapped 8-bit image, which clamps every blend | Same. Rain and particles use an `image2d<display_color>` target, which is 8-bit UNORM. |
 | Output | 8-bit UNORM backbuffer | UNORM swapchain. On an sRGB swapchain, `common/present.hlsl` cancels the encoding. |
+| Brightness, contrast, and gamma | Gamma curve of the monitor, in exclusive fullscreen only | The same curve in `common/present.hlsl`, in every screen mode. Screenshots and save pictures do not contain it, as in R4. |
 
 New shaders must keep this contract. `xray.r5_vulkan_device` renders the
 production graph on software Vulkan and compares pixels with values computed

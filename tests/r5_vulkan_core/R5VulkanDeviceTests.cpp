@@ -507,6 +507,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.frame.sunCascade0ViewIndex", "uint"},
             {"builtin.frame.sunCascade1ViewIndex", "uint"},
             {"builtin.frame.sunCascade2ViewIndex", "uint"},
+            {"builtin.frame.gamma", "float"},
+            {"builtin.frame.brightness", "float"},
+            {"builtin.frame.contrast", "float"},
             {"builtin.frame.wetViewIndex", "uint"},
             {"builtin.environment.cloud0", "texture2d<environment>"},
             {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -5464,6 +5467,81 @@ void PdaScreenMatchesR4()
     Require(!device.core.fatal_failed(), "the PDA was fatal");
 }
 
+// CGammaControl::GenLUT in R4's xr_effgamma.cpp.
+float r4_monitor_curve(float color, const OutputCorrection& settings)
+{
+    const float gamma = 1.f / (settings.gamma + .00001f);
+    const float brightness = settings.brightness / 2.f;
+    const float contrast = settings.contrast / 2.f;
+    return r4::saturate((contrast + .5f) * std::pow(r4::saturate(color), gamma) +
+        (brightness - .5f) * .5f - contrast * .5f + .25f);
+}
+
+void MonitorSettingsMatchR4()
+{
+    const r4::Scene scene = DaylightScene();
+    int checked = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        ColorDevice device;
+        if (!SurfaceFormatFilter::matched)
+            continue;
+        ++checked;
+        device.set_environment(scene);
+        device.set_surface(scene);
+        // A dark edge and saturated channels, over a part of the scene.
+        UiDraw ui = FullscreenUi(device, device.create_solid({1.f, 1.f, 1.f}), 0xff10c0ffu);
+        ui.scissor = {0, 0, Window.pixel_extent.width / 2, Window.pixel_extent.height};
+        device.ui = &ui;
+        for (const char* graph : {GameplayGraph, "r5/rendergraphs/bootstrap.json"})
+        {
+            device.graph_path = graph;
+            device.world = graph == GameplayGraph;
+            device.publish_graph();
+            for (int frame = 0; frame != 20; ++frame)
+                device.render_image();
+            const ScreenshotImage plain = device.render_image();
+            for (const OutputCorrection& settings : {OutputCorrection{1.5f, 1.f, 1.f},
+                     OutputCorrection{1.f, 1.5f, 1.f}, OutputCorrection{1.f, 1.f, .5f},
+                     OutputCorrection{.7f, .8f, 1.4f}})
+            {
+                device.core.set_output_correction(settings);
+                ScreenshotImage shown = device.render_image();
+                Require(shown.correction == settings, "the picture does not name its correction");
+                ScreenshotImage file = shown;
+                remove_output_correction(file);
+                int changed = 0;
+                for (std::size_t index = 0; index != plain.pixels.size(); ++index)
+                {
+                    if (index % 4 == 3)
+                        continue;
+                    // The shader reads the color before it is rounded to 8 bits.
+                    const float value = plain.pixels[index];
+                    const float low = r4_monitor_curve((value - .6f) / 255.f, settings) * 255.f;
+                    const float high = r4_monitor_curve((value + .6f) / 255.f, settings) * 255.f;
+                    changed += std::abs(shown.pixels[index] - plain.pixels[index]) > 8;
+                    Require(shown.pixels[index] >= low - .6f && shown.pixels[index] <= high + .6f,
+                        "R4 shows " + std::to_string(low) + " to " + std::to_string(high) +
+                        " for " + std::to_string(value) + ", R5 wrote " +
+                        std::to_string(shown.pixels[index]));
+                    // One step on the screen can be some steps in the file.
+                    Require(shown.pixels[index] == 0 || shown.pixels[index] == 255 ||
+                            std::abs(file.pixels[index] - plain.pixels[index]) <= 3,
+                        "a file kept the correction of the screen");
+                }
+                Require(changed > 1000, "the correction did not change the picture");
+            }
+            device.core.set_output_correction({});
+            Require(device.render_image().pixels == plain.pixels, "the default settings change the picture");
+        }
+        Require(!device.core.fatal_failed(), "the correction was fatal");
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(checked != 0, "the surface offers none of the formats");
+}
+
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
 // The player saves in the menu, so the picture comes from an earlier frame.
 void SavePictureShowsTheGameWithoutTheMenu()
@@ -5825,6 +5903,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
+    Run("MonitorSettingsMatchR4", MonitorSettingsMatchR4);
     Run("BloomMatchesR4", BloomMatchesR4);
     Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);

@@ -65,12 +65,26 @@ enum class Status : std::uint8_t { Success, Skipped, SwapchainRecreated, Fatal }
 constexpr bool is_fatal(Status status) noexcept { return status == Status::Fatal; }
 enum class ScreenshotPixelFormat : std::uint8_t { Rgba8, Bgra8 };
 enum class ScreenshotReadbackResult : std::uint8_t { None, Captured, Failed };
+// The push constants of the shaders that write the swapchain, see
+// common/present.hlsl.
+struct OutputCorrection
+{
+    float gamma = 1.f;
+    float brightness = 1.f;
+    float contrast = 1.f;
+    bool operator==(const OutputCorrection&) const = default;
+};
 struct ScreenshotImage
 {
     PixelExtent extent;
     ScreenshotPixelFormat format = ScreenshotPixelFormat::Rgba8;
     std::vector<std::uint8_t> pixels;
+    // What the pixels contain.
+    OutputCorrection correction;
 };
+// R4 corrects the picture behind the frame buffer, so its files do not contain
+// the correction. Colors that it clipped stay clipped.
+void remove_output_correction(ScreenshotImage& image);
 
 enum class FrameProfileStage : std::uint8_t
 {
@@ -292,6 +306,7 @@ public:
     // Repeats the last capture if this frame has none: the screen of the PDA
     // fades after its UI has closed.
     void replay_captured_ui() noexcept;
+    void set_output_correction(const OutputCorrection& correction) noexcept { output_correction_ = correction; }
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
 
@@ -904,6 +919,10 @@ private:
     bool gameplay_omission_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
+    OutputCorrection output_correction_;
+    // Of the kept picture and of the one that is read.
+    OutputCorrection save_picture_correction_;
+    OutputCorrection read_picture_correction_;
     R5SavePicture save_picture_;
     bool save_picture_update_ = false;
     bool save_picture_read_ = false;

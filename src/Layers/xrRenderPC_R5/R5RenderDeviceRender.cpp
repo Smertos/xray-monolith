@@ -255,6 +255,7 @@ struct R5RenderDeviceRender::Impl
             return;
         }
 
+        xray::render::r5::remove_output_correction(screenshot);
         const std::size_t row_pitch = static_cast<std::size_t>(screenshot.extent.width) * 4;
         const xray::image::PixelFormat pixel_format =
             screenshot.format == xray::render::r5::ScreenshotPixelFormat::Bgra8 ?
@@ -312,6 +313,7 @@ struct R5RenderDeviceRender::Impl
         save_picture_paths.erase(save_picture_paths.begin());
         try
         {
+            xray::render::r5::remove_output_correction(picture);
             const std::vector<std::byte> file = xray::render::r5::make_save_picture_file(picture);
             IWriter* writer = file.empty() ? nullptr : FS.w_open(path.c_str());
             if (writer)
@@ -478,6 +480,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.sunCascade0ViewIndex", "uint"},
                     {"builtin.frame.sunCascade1ViewIndex", "uint"},
                     {"builtin.frame.sunCascade2ViewIndex", "uint"},
+                    {"builtin.frame.gamma", "float"},
+                    {"builtin.frame.brightness", "float"},
+                    {"builtin.frame.contrast", "float"},
                     {"builtin.frame.wetViewIndex", "uint"},
                     {"builtin.environment.cloud0", "texture2d<environment>"},
                     {"builtin.environment.cloud1", "texture2d<environment>"},
@@ -748,6 +753,7 @@ struct R5RenderDeviceRender::Impl
     std::unique_ptr<R5RenderInterface> renderer;
     std::string screenshot_filename;
     std::vector<std::string> save_picture_paths;
+    xray::render::r5::OutputCorrection correction;
     u32 frames_since_picture = 0;
     bool game_rendered = false;
     bool recording = false;
@@ -772,10 +778,14 @@ R5RenderDeviceRender::~R5RenderDeviceRender()
 }
 
 void R5RenderDeviceRender::Copy(IRenderDeviceRender&) {}
-void R5RenderDeviceRender::setGamma(float) {}
-void R5RenderDeviceRender::setBrightness(float) {}
-void R5RenderDeviceRender::setContrast(float) {}
-void R5RenderDeviceRender::updateGamma() {}
+void R5RenderDeviceRender::setGamma(float value) { m_impl->correction.gamma = value; }
+void R5RenderDeviceRender::setBrightness(float value) { m_impl->correction.brightness = value; }
+void R5RenderDeviceRender::setContrast(float value) { m_impl->correction.contrast = value; }
+void R5RenderDeviceRender::updateGamma()
+{
+    if (m_impl->core)
+        m_impl->core->set_output_correction(m_impl->correction);
+}
 void R5RenderDeviceRender::OnDeviceDestroy(BOOL) { m_impl->destroy_interface(); }
 void R5RenderDeviceRender::ValidateHW() {}
 void R5RenderDeviceRender::DestroyHW() { m_impl->shutdown(); }
