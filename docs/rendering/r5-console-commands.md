@@ -40,7 +40,6 @@ them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the m
 
 | Command | In stock | What a player notices | What should happen |
 |---|---|---|---|
-| `r3_dynamic_wet_surfaces_near` | Controls | Nothing at the stock value | Read it where wetness fades with the distance |
 | `r__supersample` | Presets, menu of R1 and R2 | Nothing. R4 ignores it too | Leave it |
 
 `r__detail_radius`, `r__detail_density`, and `r__detail_height` take effect with
@@ -60,6 +59,7 @@ them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the m
 
 | Command | In stock | Why |
 |---|---|---|
+| `r3_dynamic_wet_surfaces_near` | Controls | R4 hands it to the shaders, but `rain_patch_normal.ps` fades the wetness between fixed distances, 5 and 25 m |
 | `r2_sun_near`, `r2_sun_depth_near_*`, `r2_sun_depth_far_*`, `r2_sun_tsm`, `r2_sun_tsm_bias`, `r2_sun_tsm_proj`, `r2_sun_focus`, `r3_minmax_sm` | Presets | They tune the shadow maps of R4. R5 has cascades of its own |
 | `r2_sun_near_border`, `r1_detail_textures`, `r1_dlights_clip`, `r1_glows_per_frame` | Presets | R4 does not use them either |
 | `r2_sun_details` | Presets | Shadows of grass. R5 decides this with `r__enable_grass_shadow` alone |
