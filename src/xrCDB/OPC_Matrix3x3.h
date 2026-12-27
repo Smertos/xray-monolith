@@ -46,6 +46,8 @@ public:
 		CopyMemory(m, &mat.m, 9*sizeof(float));
 	}
 
+	Matrix3x3& operator=(const Matrix3x3& mat) = default;
+
 	//! Destructor
 	inline_ ~Matrix3x3()
 	{

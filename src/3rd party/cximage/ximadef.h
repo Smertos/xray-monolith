@@ -145,7 +145,7 @@ typedef void*          HRGN;
 
 #ifndef TCHAR
 #define TCHAR char
-#define _T
+#define _T(text) text
 #endif
 
 #ifndef CXIMAGE_XRAY_PLATFORM_TYPES

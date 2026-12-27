@@ -25,6 +25,7 @@ struct ENGINE_API SCamEffectorInfo
 	bool dont_apply;
 	bool affected_on_hud;
 	SCamEffectorInfo();
+	SCamEffectorInfo(const SCamEffectorInfo& other) = default;
 
 	SCamEffectorInfo& operator =(const SCamEffectorInfo& other)
 	{
