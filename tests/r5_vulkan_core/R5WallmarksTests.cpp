@@ -4,7 +4,7 @@
 #include <iostream>
 #include <string>
 
-namespace
+namespace r5_wallmarks_tests
 {
 using namespace xray::render::r5;
 using Store = R5WallmarkStore<std::string, R5WallmarkVertex>;
@@ -95,10 +95,12 @@ bool frames_batch_facing_marks_by_texture()
                 batches[0].vertices[1].uv0 == std::array<float, 2>{1, 0},
             "a vertex must carry the age and texture coordinates of its mark");
 }
-} // namespace
+} // namespace r5_wallmarks_tests
 
-int main()
+int R5WallmarksTests(int, char**)
 {
+    using namespace r5_wallmarks_tests;
+
     return marks_age_and_expire() && a_similar_mark_is_replaced() &&
             the_oldest_marks_give_way() && frames_batch_facing_marks_by_texture() ?
         EXIT_SUCCESS : EXIT_FAILURE;

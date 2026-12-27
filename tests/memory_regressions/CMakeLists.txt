@@ -1,5 +1,5 @@
 # Runs game code that needs the engine globals, so it links the objects of the
-# engine executable and replaces their main(). See tests/r5_model_lifetime.
+# engine executable and replaces their main(). See tests/engine.
 # The tested files are compiled here with AddressSanitizer, because most of
 # these errors only read wrong memory and change no result.
 set(_ode_source_dir "${XRAY_SOURCE_DIR}/3rd party/ode/ode/src")
@@ -18,6 +18,8 @@ target_include_directories(xray_memory_regression_test_objects PRIVATE
     $<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:ode,INTERFACE_INCLUDE_DIRECTORIES>
 )
+
+xray_target_unity(xray_memory_regression_test_objects 0)
 
 add_library(xray_memory_regression_ode_objects OBJECT "${_ode_source_dir}/step.cpp")
 xray_apply_target_defaults(xray_memory_regression_ode_objects)

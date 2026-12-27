@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace
+namespace r5_render_graph_tests
 {
 using namespace xray::render::r5;
 
@@ -593,10 +593,12 @@ bool orders_in_place_writers_after_earlier_readers()
                       diagnostics.find("cycle") != std::string::npos,
                   "a reader of replaced contents that depends on the writer must be rejected");
 }
-} // namespace
+} // namespace r5_render_graph_tests
 
-int main()
+int R5RenderGraphTests(int, char**)
 {
+    using namespace r5_render_graph_tests;
+
     const bool ok = parses_and_compiles_a_typed_modular_graph() &&
                     rejects_invalid_modular_documents_transactionally() &&
                     rejects_missing_and_mistyped_sources_transactionally() &&

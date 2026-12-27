@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace
+namespace space_restriction_tests
 {
 void require(bool condition, const char* message)
 {
@@ -105,11 +105,12 @@ void long_lists_keep_every_name()
     require(manager.out_restrictions(object) == shared_str("b_added"),
         "a long list was not removed");
 }
-} // namespace
+} // namespace space_restriction_tests
 
-// The linker sends the startup code here instead of to the engine's main().
-extern "C" int __wrap_main()
+int SpaceRestrictionTests(int, char**)
 {
+    using namespace space_restriction_tests;
+
     Core._initialize("space_restrictions", nullptr, FALSE);
     clearing_frees_compositions_before_their_parts();
     long_lists_keep_every_name();

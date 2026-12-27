@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace
+namespace r5_render_graph_vulkan_layout_tests
 {
 using namespace xray::render::r5;
 
@@ -1398,10 +1398,12 @@ void FailedStagePreservesPendingGeneration()
     Require(Fake.destroyed_pipelines.empty(),
         "failed pipeline creation produced a destroyable pipeline handle");
 }
-} // namespace
+} // namespace r5_render_graph_vulkan_layout_tests
 
-int main()
+int R5RenderGraphVulkanLayoutTests(int, char**)
 {
+    using namespace r5_render_graph_vulkan_layout_tests;
+
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();

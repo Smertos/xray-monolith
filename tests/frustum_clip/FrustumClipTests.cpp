@@ -8,18 +8,7 @@
 #include <iostream>
 #include <string>
 
-#include "../../src/xrGame/Actor_Flags.h"
-
-// xrCore refers to these symbols of the engine executable and of the game.
-enum Console_mark : int;
-Flags32 psActorFlags = {};
-XRCORE_API u32 build_id = 0;
-XRCORE_API LPCSTR build_date = "";
-bool is_console_mark(Console_mark) { return false; }
-xr_string get_modded_exes_version_string() { return "0"; }
-LPCSTR get_modded_exes_name() { return "xrCore tests"; }
-
-namespace
+namespace frustum_clip_tests
 {
 void require(bool condition, const std::string& message)
 {
@@ -103,10 +92,12 @@ void random_numbers_match_msvc()
     for (const int expected : {41, 18467, 6334, 26500, 19169, 15724, 11478, 29358})
         require(random.randI() == expected, "the random sequence differs from MSVC");
 }
-} // namespace
+} // namespace frustum_clip_tests
 
-int main()
+int FrustumClipTests(int, char**)
 {
+    using namespace frustum_clip_tests;
+
     Core._initialize("FrustumClipTests", nullptr, FALSE);
     for (int corners = 3; corners != 40; ++corners)
         a_polygon_inside_keeps_all_corners(corners);

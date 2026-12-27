@@ -5,10 +5,10 @@
 #include <iostream>
 #include <string>
 
+namespace r5_render_graph_synchronization_tests
+{
 using namespace xray::render::r5;
 
-namespace
-{
 [[noreturn]] void fail(const std::string& message)
 {
     std::cerr << message << '\n';
@@ -499,10 +499,12 @@ void persistent_compute_state_synchronizes_previous_frame_writes()
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
         "persistent rain state did not synchronize frame wrap to compute read-write");
 }
-} // namespace
+} // namespace r5_render_graph_synchronization_tests
 
-int main()
+int R5RenderGraphSynchronizationTests(int, char**)
 {
+    using namespace r5_render_graph_synchronization_tests;
+
     bootstrap_graph_lowers_complete_image_hazards();
     sampled_images_reject_write_access();
     initialized_external_sampled_images_need_no_first_read_barrier();

@@ -4,10 +4,10 @@
 #include <iostream>
 #include <string>
 
+namespace r5_render_graph_rendering_tests
+{
 using namespace xray::render::r5;
 
-namespace
-{
 [[noreturn]] void fail(const std::string& message)
 {
     std::cerr << message << '\n';
@@ -493,10 +493,12 @@ void unresolved_present_format_preserves_previous_vulkan_plan()
             resolved == retained,
         "unresolved present format replaced the previous Vulkan plan");
 }
-} // namespace
+} // namespace r5_render_graph_rendering_tests
 
-int main()
+int R5RenderGraphRenderingTests(int, char**)
 {
+    using namespace r5_render_graph_rendering_tests;
+
     graphics_nodes_lower_complete_dynamic_rendering_contracts();
     clockwise_front_faces_lower_to_vulkan_state();
     vulkan_resolution_uses_current_extent_and_present_format();

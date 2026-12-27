@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace
+namespace r5_frame_recipe_tests
 {
 using namespace xray::render::r5;
 
@@ -205,10 +205,12 @@ bool publishes_extent_resources_transactionally()
            expect(active.extent().width == 1920 && active.image_count() == 2,
                   "a rejected replacement must leave active resources untouched");
 }
-} // namespace
+} // namespace r5_frame_recipe_tests
 
-int main()
+int R5FrameRecipeTests(int, char**)
 {
+    using namespace r5_frame_recipe_tests;
+
     if (!accepts_the_current_unlit_recipe() || !rejects_undeclared_reads_and_missing_producers() ||
         !rejects_write_hazards_and_invalid_layouts() || !rejects_history_misuse() ||
         !publishes_extent_resources_transactionally())

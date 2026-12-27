@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace
+namespace r5_model_pool_tests
 {
 using xray::render::r5::R5ModelPool;
 
@@ -62,10 +62,12 @@ void destroyed_models_leave_the_pool()
     pool.forget(&live);
     require(!pool.park(&live), "a destroyed model stayed in the registry");
 }
-}
+} // namespace r5_model_pool_tests
 
-int main()
+int R5ModelPoolTests(int, char**)
 {
+    using namespace r5_model_pool_tests;
+
     only_enrolled_models_are_pooled();
     the_longest_deleted_model_is_reused_first();
     destroyed_models_leave_the_pool();

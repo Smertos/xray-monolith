@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace
+namespace r5_surface_contract_tests
 {
 using namespace xray::render::r5;
 
@@ -85,10 +85,12 @@ bool complete_surface_round_trips_channel_meaning()
                       decoded.material > 0.20f && decoded.material < 0.30f,
                   "hemi/material channels changed");
 }
-} // namespace
+} // namespace r5_surface_contract_tests
 
-int main()
+int R5SurfaceContractTests(int, char**)
 {
+    using namespace r5_surface_contract_tests;
+
     if (!formats_match_the_r4_sdr_surface() || !normal_encoding_matches_gbuffer_stage() ||
         !hemi_material_encoding_matches_gbuffer_stage() ||
         !complete_surface_round_trips_channel_meaning())
