@@ -136,7 +136,9 @@ jobs:
         id: configure
         run: |
           gcc --version
-          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          # Without libpng the test xray.image_codec would silently be left out.
+          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build
         run: cmake --build $BUILD_DIR -j4
