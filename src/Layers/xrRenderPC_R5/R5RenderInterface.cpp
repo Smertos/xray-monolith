@@ -4430,10 +4430,6 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe_data = &recipe_entry->second;
         recipe = recipe_data->recipe;
     }
-    // The second texture of terrain is a baked sun shadow, which R4 reads only
-    // with a static sun. The hemisphere is in the base alpha.
-    if (recipe == R4MaterialRecipe::Terrain)
-        canonical_lightmap.clear();
     R4SurfaceLighting lighting;
     R4EmissiveRecipe emissive_recipe;
     if (r4_emissive_recipe(canonical_shader, emissive_recipe))

@@ -2220,8 +2220,7 @@ constexpr std::uint32_t PackedTowardCamera = 0xff008080u;
 using TerrainBumps = std::array<r4::Color, 4>;
 constexpr std::array<float, 4> TerrainMask = {.4f, .2f, .1f, .3f};
 
-// Adds terrain that faces the camera, with v pointing up. Its details are neutral,
-// and it has no gloss.
+// Adds terrain that faces the camera, with v pointing up. Its details are neutral.
 void AddBumpedTerrain(ColorDevice& device, const r4::Scene& scene,
     const TerrainBumps& bumps, float u_per_metre, float v_per_metre)
 {
@@ -2234,7 +2233,7 @@ void AddBumpedTerrain(ColorDevice& device, const r4::Scene& scene,
         const r4::Color& bump = bumps[layer];
         textures.handles[1 + layer] = device.create_solid({.5f, .5f, .5f});
         textures.handles[5 + layer] =
-            device.create_solid({0.f, bump[2], bump[1]}, false, bump[0]);
+            device.create_solid({scene.gloss, bump[2], bump[1]}, false, bump[0]);
     }
     device.add_draw(device.core.create_sampled_opaque_material(
             device.create_solid(scene.albedo, false, scene.hemi), {},
@@ -2271,7 +2270,7 @@ void TerrainBumpMatchesR4AtEveryDistance()
     const Pixel pixel;
     r4::Scene scene = DaylightScene();
     scene.sun_direction = {.6f, 0.f, .8f};
-    scene.gloss = 0.f;
+    scene.gloss = .4f;
     const TerrainBumps bumps = {
         {{.2f, .4f, 1.f}, {.4f, .8f, .8f}, {.6f, .2f, .6f}, {0.f, .6f, 1.f}}};
     // One pixel is 1/160 m. Cordon maps 1624 m to one unit of UV; a pixel
@@ -2326,7 +2325,7 @@ void TerrainBumpDoesNotShadowItself()
     // The sun meets the ground at 30 degrees, and the bump faces the sun.
     r4::Scene scene = DaylightScene();
     scene.sun_direction = {.866f, 0.f, .5f};
-    scene.gloss = 0.f;
+    scene.gloss = .4f;
     TerrainBumps bumps;
     bumps.fill({17.f / 255.f, .5f, 1.f});
     scene.normal = TerrainNormal(bumps, false);
