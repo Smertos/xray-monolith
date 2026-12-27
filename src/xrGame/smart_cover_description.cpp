@@ -256,7 +256,7 @@ template <typename _data_type,
           typename _edge_weight_type,
           typename _vertex_id_type,
           typename _edge_data_type>
-IC void delete_data(const CGraphAbstract<_data_type, _edge_weight_type, _vertex_id_type, _edge_data_type>& graph_)
+IC void delete_graph_data(const CGraphAbstract<_data_type, _edge_weight_type, _vertex_id_type, _edge_data_type>& graph_)
 {
 	typedef CGraphAbstract<_data_type, _edge_weight_type, _vertex_id_type, _edge_data_type> Graph;
 
@@ -284,7 +284,7 @@ IC void delete_data(const CGraphAbstract<_data_type, _edge_weight_type, _vertex_
 description::~description()
 {
 	delete_data(m_loopholes);
-	delete_data(m_transitions);
+	delete_graph_data(m_transitions);
 }
 
 loophole const* description::loophole(shared_str const& loophole_id) const
