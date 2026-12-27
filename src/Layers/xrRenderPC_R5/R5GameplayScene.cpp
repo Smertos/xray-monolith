@@ -103,8 +103,11 @@ void store_r4_corrections(const R5PictureSettings& settings, float aspect,
         white = filtered(white);
         white_alpha = filtered(white_alpha);
     }
-    frame.renderer_settings1[1] =
-        !settings.fast_bloom && white * white_alpha >= .5f / 255.f ? 1U : 0U;
+    // Distorted areas show the color without its alpha.
+    if (settings.fast_bloom || white == 0.f)
+        frame.renderer_settings1[1] = 0;
+    else
+        frame.renderer_settings1[1] = white * white_alpha >= .5f / 255.f ? 2 : 1;
 }
 
 std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,

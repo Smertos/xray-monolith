@@ -68,7 +68,8 @@ struct R5FrameData
     float4 displayParameters;
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
-    // x: r2_smaa, 0 is off. y: bloom is on. z: something distorts the image.
+    // x: r2_smaa, 0 is off. y: bloom, 1 is visible only where the image is
+    // distorted. z: something distorts the image.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
     // The last components are the R4 water intensity, and x (aiming progress)

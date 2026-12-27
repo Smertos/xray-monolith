@@ -3526,8 +3526,8 @@ void PictureSettingsMatchR4()
         return settings;
     };
     check("stock settings", with([](R5PictureSettings&) {}), 0.f);
-    Require(device.frame.renderer_settings1[1] == 0,
-        "the bloom of stock Anomaly is invisible, but costs time");
+    Require(device.frame.renderer_settings1[1] == 1,
+        "the bloom of stock Anomaly is visible only where the image is distorted");
     // The sliders for brightness, gamma, and contrast.
     check("r__exposure", with([](R5PictureSettings& s) { s.exposure = 1.6f; }), 20.f);
     check("r__gamma", with([](R5PictureSettings& s) { s.gamma = 1.8f; }), 20.f);
@@ -3578,7 +3578,7 @@ void BloomMatchesR4()
     wall.depth = .9f;
     const std::array textures = {
         device.create_solid(wall.albedo), device.create_solid(lamp.albedo),
-        device.create_solid({127.f / 255.f, 127.f / 255.f, .8f}, false, .6f)};
+        device.create_solid({1.f, 127.f / 255.f, .8f}, false, .6f)};
     device.add_draw(device.create_material(textures[0]), wall.depth,
         ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
     device.add_draw(device.create_material(textures[1]), lamp.depth,
@@ -3606,10 +3606,12 @@ void BloomMatchesR4()
         return plain.at(x, y)[0] > .5f ? lamp_color : wall_color;
     };
 
-    for (const bool wide : {false, true})
+    // The alpha of the last one is 0, so only distorted areas show it.
+    for (const std::string name : {"narrow", "wide", "hidden"})
     {
+        const bool wide = name == "wide", hidden = name == "hidden";
         R5PictureSettings settings;
-        settings.bloom_threshold = wide ? .4f : 0.f;
+        settings.bloom_threshold = wide ? .4f : hidden ? 3.f : 0.f;
         settings.bloom_kernel = wide ? 6.f : 2.f;
         settings.bloom_scale = wide ? 1.4f : .9f;
         constexpr int size = 256;
@@ -3681,66 +3683,92 @@ void BloomMatchesR4()
             }
             texels = std::move(filtered);
         }
-        Image glow, blurred;
-        for (int y = 0; y != Image::Height; ++y)
-        {
-            for (int x = 0; x != Image::Width; ++x)
+        const auto bloom_at = [&](float x, float y) {
+            const float px = x / Image::Width * size - .5f;
+            const float py = y / Image::Height * size - .5f;
+            const int left = static_cast<int>(std::floor(px)),
+                top = static_cast<int>(std::floor(py));
+            std::array<float, 4> color = {};
+            for (int corner = 0; corner != 4; ++corner)
             {
-                const float px = (static_cast<float>(x) + .5f) / Image::Width * size - .5f;
-                const float py = (static_cast<float>(y) + .5f) / Image::Height * size - .5f;
-                const int left = static_cast<int>(std::floor(px)),
-                    top = static_cast<int>(std::floor(py));
-                std::array<float, 4> color = {};
-                for (int corner = 0; corner != 4; ++corner)
+                const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
+                    (corner / 2 ? py - top : 1.f - (py - top));
+                const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
+                    std::clamp(left + corner % 2, 0, size - 1)];
+                for (std::size_t channel = 0; channel != 4; ++channel)
+                    color[channel] += share * texel[channel];
+            }
+            return color;
+        };
+        // The distortion mask, in 8 bits as well: how far it moves the image
+        // to the right, and how much of the bloom it mixes in.
+        constexpr float Opacity = .6f * .99f;
+        const float shift = (rounded(std::lerp(127.f / 255.f, 1.f, Opacity)) - 127.f / 255.f) *
+            .05f * Image::Width;
+        const float mixed = rounded(.8f * Opacity);
+        const auto picture = [&](bool distorts) {
+            Image source = plain, glow, blurred;
+            for (int y = 0; y != Image::Height; ++y)
+            {
+                for (int x = 0; x != Image::Width; ++x)
                 {
-                    const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
-                        (corner / 2 ? py - top : 1.f - (py - top));
-                    const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
-                        std::clamp(left + corner % 2, 0, size - 1)];
-                    for (std::size_t channel = 0; channel != 4; ++channel)
-                        color[channel] += share * texel[channel];
-                }
-                for (std::size_t channel = 0; channel != 3; ++channel)
-                {
-                    glow.at(x, y)[channel] = color[channel] * color[3];
-                    blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    float position = static_cast<float>(x) + .5f;
+                    if (distorts)
+                    {
+                        // The view depth is the same everywhere with this
+                        // camera, so nothing blocks the distortion.
+                        position += shift;
+                        source.at(x, y) = plain.at(
+                            std::min(static_cast<int>(position), Image::Width - 1), y);
+                    }
+                    const auto color = bloom_at(position, static_cast<float>(y) + .5f);
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                    {
+                        glow.at(x, y)[channel] = color[channel] * color[3];
+                        blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    }
                 }
             }
-        }
+            Image result = r4_combine_2(source, settings, &glow);
+            for (std::size_t index = 0; distorts && index != result.pixels.size(); ++index)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    result.pixels[index][channel] = r4::saturate(std::lerp(
+                        result.pixels[index][channel], blurred.pixels[index][channel], mixed));
+            }
+            return result;
+        };
 
         store_r4_corrections(
             settings, static_cast<float>(Image::Width) / Image::Height, device.frame);
         // The brightness of a frame reaches the picture of the same frame.
         const Image actual = device.render_colors();
-        const Image expected = r4_combine_2(plain, settings, &glow);
+        const Image expected = picture(false);
         const float change = difference(expected, plain), error = difference(expected, actual);
-        const std::string text = std::string(wide ? "wide" : "narrow") +
-            " bloom: changes up to " + std::to_string(change) + ", largest error " +
-            std::to_string(error);
+        const std::string text = name + " bloom: changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
         Log.write(text);
         // Color and alpha each round three times and are then multiplied, so one
         // step more or less at the start becomes up to three.
-        Require(change >= 20.f && error <= 3.1f, text);
+        Require((hidden ? change == 0.f : change >= 20.f) && error <= 3.1f, text);
 
-        // The blue channel of the distortion mask, in 8 bits as well.
         device.add_draw(device.create_material(textures[2]), .3f, 0xffffffff,
             R5GameplayShaderFamily::RigidOpaque,
             r5_distortion_flags({}, R5TransparentKind::Particle));
-        const Image distorted = device.render_colors();
+        Image distorted = device.render_colors();
         device.draws.pop_back();
-        const float share = rounded(.8f * .6f * .99f);
-        Image mixed = expected;
-        for (std::size_t index = 0; index != mixed.pixels.size(); ++index)
+        Image expected_distorted = picture(true);
+        // R5 repeats the last column where R4 reads black.
+        for (int y = 0; y != Image::Height; ++y)
         {
-            for (std::size_t channel = 0; channel != 3; ++channel)
-                mixed.pixels[index][channel] = r4::saturate(std::lerp(
-                    mixed.pixels[index][channel], blurred.pixels[index][channel], share));
+            for (int x = Image::Width - 6; x != Image::Width; ++x)
+                distorted.at(x, y) = expected_distorted.at(x, y) = {};
         }
-        const float mixed_error = difference(mixed, distorted);
-        Log.write("largest error with distortion " + std::to_string(mixed_error));
+        const float distorted_error = difference(expected_distorted, distorted);
+        Log.write("largest error with distortion " + std::to_string(distorted_error));
         // The same three steps as above, which count nine times in the mask.
-        Require(mixed_error <= 3.1f * std::lerp(1.f, 9.f, share),
-            "bloom in the distortion mask is off by " + std::to_string(mixed_error));
+        Require(distorted_error <= 3.1f * std::lerp(1.f, 9.f, mixed),
+            name + " bloom in the distortion mask is off by " + std::to_string(distorted_error));
     }
 
     // R4 reads an unbound texture for r2_ls_bloom_fast.

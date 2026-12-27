@@ -8432,7 +8432,10 @@ void VulkanCore::omit_unusable_gameplay_resources()
     const R5DrawRange distortion =
         r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::Distortion);
     // Without distortion the mask keeps the content of an earlier frame.
-    gameplay_scene_.frame.renderer_settings1[2] = distortion.first != distortion.end ? 1 : 0;
+    auto& settings = gameplay_scene_.frame.renderer_settings1;
+    settings[2] = distortion.first != distortion.end ? 1 : 0;
+    if (settings[1] == 1 && settings[2] == 0)
+        settings[1] = 0;
     auto& rain = gameplay_scene_.frame.rain_simulation;
     const bool rain_splash_omitted = rain[2] != R5GameplayInvalidIndex &&
         (!mesh_usable(rain[2]) || rain[3] == 0 ||

@@ -805,7 +805,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_splash_fragment, "sceneDepth", 2U, 1U),
                   "rain shaders must use fixed-function read-only depth instead of sampled depth") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 10U &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 11U &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),
                   "fullscreen output must only composite scene color and UI") &&
