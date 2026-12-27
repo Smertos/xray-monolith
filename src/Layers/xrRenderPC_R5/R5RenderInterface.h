@@ -184,11 +184,14 @@ private:
         CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
         float rotation) noexcept;
     void load_hemi_lights();
-    // Queues what one light view needs, beyond what is already queued. Both return
-    // the number of objects in the view.
-    std::size_t collect_casters(
+    void render_objects(const xr_vector<ISpatial*>& objects, bool seen);
+    // Queues what the shadow maps need beyond the camera view. Returns the
+    // number of objects.
+    std::size_t collect_unseen_casters(const xray::render::r5::Matrix4x4& identity);
+    // Queues the level geometry of one light view, and notes its objects.
+    void collect_casters(
         const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);
-    std::size_t collect_sun_casters(const xray::render::r5::Matrix4x4& identity);
+    void collect_sun_casters(const xray::render::r5::Matrix4x4& identity);
     // Starts the frame for the light that reaches moving objects.
     void begin_object_lights(const xr_vector<ISpatial*>& visible);
     // An index into the object lights of the frame.

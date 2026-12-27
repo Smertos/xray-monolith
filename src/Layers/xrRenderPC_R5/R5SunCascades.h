@@ -13,7 +13,10 @@ struct R5SunCascadeSettings
     std::array<float, R5SunCascadeCount> split_distances{};
     std::array<std::uint32_t, R5SunCascadeCount> resolutions{};
     float transition_fraction = 0.1f;
-    float depth_extent = 256.f;
+    // Range of the maps on both sides of the middle of a cascade. R4 looks for
+    // casters from 1,200 m toward the sun, so that hills shade the low sun.
+    float distance_toward_sun = 1200.f;
+    float distance_from_sun = 256.f;
 };
 
 struct R5SunCascadeInput

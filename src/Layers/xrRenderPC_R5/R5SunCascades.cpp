@@ -68,8 +68,9 @@ bool valid_settings(const R5SunCascadeInput& input,
         input.tangent_half_vertical_fov <= 0.f || input.aspect_ratio <= 0.f ||
         input.near_distance <= 0.f || !finite(settings.transition_fraction) ||
         settings.transition_fraction < 0.f ||
-        settings.transition_fraction >= 1.f || !finite(settings.depth_extent) ||
-        settings.depth_extent <= 0.f)
+        settings.transition_fraction >= 1.f ||
+        !finite(settings.distance_toward_sun) || settings.distance_toward_sun <= 0.f ||
+        !finite(settings.distance_from_sun) || settings.distance_from_sun <= 0.f)
         return false;
 
     float previous = input.near_distance;
@@ -119,6 +120,8 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
         return false;
     const Vec3 light_up = cross(light_forward, light_right);
 
+    const float depth_range = settings.distance_toward_sun + settings.distance_from_sun;
+    const float inverse_depth = 1.f / depth_range;
     float cascade_near = input.near_distance;
     for (std::size_t cascade_index = 0;
          cascade_index != R5SunCascadeCount; ++cascade_index)
@@ -143,7 +146,7 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
             scale(camera_forward, center_distance));
         const float shadow_texel =
             (2.f * extent) / static_cast<float>(settings.resolutions[cascade_index]);
-        const float depth_texel = (2.f * settings.depth_extent) / 65536.f;
+        const float depth_texel = depth_range / 65536.f;
         const float snapped_right = snap(dot(center, light_right), shadow_texel);
         const float snapped_up = snap(dot(center, light_up), shadow_texel);
         const float snapped_forward =
@@ -161,12 +164,11 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
         cascade.normal_offset = 1.5f * std::sqrt(2.f) * shadow_texel;
         // Half a texel more absorbs shading normals that differ from the
         // geometry, such as detail normals and vegetation.
-        cascade.depth_bias = -.5f * shadow_texel / (2.f * settings.depth_extent);
+        cascade.depth_bias = -.5f * shadow_texel * inverse_depth;
         cascade.transition_width =
             (cascade_far - cascade_near) * settings.transition_fraction;
 
         const float inverse_extent = 1.f / extent;
-        const float inverse_depth = 1.f / (2.f * settings.depth_extent);
         cascade.view_projection = {
             light_right[0] * inverse_extent,
             light_right[1] * inverse_extent,
@@ -179,7 +181,7 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
             light_forward[0] * inverse_depth,
             light_forward[1] * inverse_depth,
             light_forward[2] * inverse_depth,
-            .5f - snapped_forward * inverse_depth,
+            (settings.distance_toward_sun - snapped_forward) * inverse_depth,
             0.f, 0.f, 0.f, 1.f};
 
         output.valid_mask |= 1u << cascade_index;
@@ -279,7 +281,7 @@ bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
     for (const Vec3& corner : corners)
         highest = std::max(highest, dot(corner, toward_sun));
     output.planes[output.plane_count++] = {toward_sun[0], toward_sun[1], toward_sun[2],
-        -highest - settings.depth_extent};
+        -highest - settings.distance_toward_sun};
     return true;
 }
 } // namespace xray::render::r5

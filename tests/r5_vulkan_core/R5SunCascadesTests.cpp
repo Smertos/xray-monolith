@@ -286,7 +286,7 @@ bool holds_exactly_the_casters_of_visible_receivers()
                                               input.camera_up,
                                               random(-half_height, half_height)),
                 input.camera_right, random(-half_height, half_height) * input.aspect_ratio);
-            if (!expect(inside(along(receiver, light, -random(0.f, 250.f))),
+            if (!expect(inside(along(receiver, light, -random(0.f, 1190.f))),
                     "what shadows a visible point must be in the caster volume"))
             {
                 return false;
@@ -297,7 +297,7 @@ bool holds_exactly_the_casters_of_visible_receivers()
             const Vector point = along(input.camera_position,
                 {random(-1, 1), random(-1, 1), random(-1, 1)}, 300.f);
             bool shadows = false;
-            for (float distance = 0.f; !shadows && distance < 800.f; distance += .5f)
+            for (float distance = 0.f; !shadows && distance < 1700.f; distance += .5f)
                 shadows = visible(along(point, light, distance), 12.f);
             casters += inside(point);
             others += !shadows;
@@ -309,6 +309,41 @@ bool holds_exactly_the_casters_of_visible_receivers()
         }
     }
     return expect(casters > 200 && others > 200, "the samples must cover both sides");
+}
+
+// A hill far toward a low sun must land inside the map of what it shades.
+bool holds_the_depth_of_distant_casters()
+{
+    R5SunCascadeInput input = reference_input();
+    input.sun_direction = {.9962f, -.0872f, 0.f};
+    R5SunCascadeSet cascades;
+    if (!expect(build_r5_sun_cascades(input, default_r5_sun_cascade_settings(), cascades),
+            "a low sun must have cascades"))
+    {
+        return false;
+    }
+    for (const R5SunCascade& cascade : cascades.cascades)
+    {
+        for (const float receiver : {cascade.near_distance, cascade.far_distance})
+        {
+            for (const float toward_sun : {0.f, 1000.f})
+            {
+                float depth = cascade.view_projection[11];
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                {
+                    depth += cascade.view_projection[8 + axis] *
+                        (input.camera_position[axis] + input.camera_forward[axis] * receiver -
+                            input.sun_direction[axis] * toward_sun);
+                }
+                if (!expect(depth > 0.f && depth < 1.f,
+                        "a caster 1,000 m away must be in the shadow map"))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 bool rejects_invalid_basis_or_settings()
@@ -334,6 +369,7 @@ int main()
             moves_after_crossing_a_shadow_texel() &&
             biases_every_slope_without_losing_contact() &&
             holds_exactly_the_casters_of_visible_receivers() &&
+            holds_the_depth_of_distant_casters() &&
             rejects_invalid_basis_or_settings() ?
         0 :
         1;

@@ -62,10 +62,12 @@ struct R5GameplayDrawCounts
     std::size_t lods = 0;
     std::size_t particles = 0;
     std::size_t details = 0;
+    // World draws that only the shadow maps see.
+    std::size_t casters = 0;
 
     constexpr std::size_t total() const noexcept
     {
-        return world + lods + particles + details;
+        return world + lods + particles + details + casters;
     }
 };
 
@@ -85,6 +87,7 @@ constexpr R5GameplayDrawCounts clamp_r5_gameplay_draws(
     granted.lods = take(requested.lods);
     granted.particles = take(requested.particles);
     granted.details = take(requested.details);
+    granted.casters = take(requested.casters);
     return granted;
 }
 

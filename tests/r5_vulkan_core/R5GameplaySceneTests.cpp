@@ -1,4 +1,5 @@
 #include "R5OrderedDraws.h"
+#include "R5StaticVisits.h"
 
 #include <algorithm>
 #include <bit>
@@ -7,6 +8,8 @@
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <string>
+#include <string_view>
 
 namespace
 {
@@ -641,6 +644,8 @@ bool clamps_draws_to_the_gpu_limit()
         clamp_r5_gameplay_draws({100, 20, 30, limit});
     const R5GameplayDrawCounts everything_overflows =
         clamp_r5_gameplay_draws({limit - 10, 4, 100, 100});
+    const R5GameplayDrawCounts casters_overflow =
+        clamp_r5_gameplay_draws({100, 20, 30, 40, limit});
     return expect(fits.total() == limit && fits.details == limit - 150,
                "a scene at the limit must keep every draw") &&
         expect(details_overflow.total() == limit &&
@@ -651,7 +656,43 @@ bool clamps_draws_to_the_gpu_limit()
                 everything_overflows.lods == 4 &&
                 everything_overflows.particles == 6 &&
                 everything_overflows.details == 0,
-            "a severe overflow must keep the world and never exceed the limit");
+            "a severe overflow must keep the world and never exceed the limit") &&
+        expect(casters_overflow.total() == limit && casters_overflow.world == 100 &&
+                casters_overflow.lods == 20 && casters_overflow.particles == 30 &&
+                casters_overflow.details == 40,
+            "unseen casters must be dropped before anything visible");
+}
+
+// The trunk of a tree is on the screen, and its crown is above it. The camera
+// leaves the crown out, so the pass of a light must still reach it.
+bool lights_reach_the_unseen_part_of_an_lod()
+{
+    R5StaticVisits visits;
+    constexpr std::array<char, 2> children = {'t', 'c'};
+    const char lod = 'l';
+    std::string queued;
+    const auto pass = [&](std::string_view view, bool billboard = true) {
+        return visits.visit_lod(&lod, billboard, true,
+            [&] { queued += lod; return true; },
+            [&] {
+                for (const char& child : children)
+                {
+                    bool first = false;
+                    if (view.find(child) != view.npos && visits.mark(&child, first) && first)
+                        queued += child;
+                }
+            });
+    };
+    if (!expect(pass("t") && queued == "lt", "the camera must queue what it sees") ||
+        !expect(pass("tc") && queued == "ltc", "a light must add the unseen part once") ||
+        !expect(pass("tc") && queued == "ltc", "nothing may enter a frame twice"))
+    {
+        return false;
+    }
+    visits.next_frame();
+    queued.clear();
+    return expect(pass("c", false) && queued == "c", "a near tree has no billboard") &&
+        expect(pass("t") && queued == "clt", "each frame must start anew");
 }
 
 bool preserves_canonical_lod_geometry_transactionally()
@@ -901,6 +942,7 @@ int main()
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
+            lights_reach_the_unseen_part_of_an_lod() &&
             packs_r4_lighting_inputs() &&
             eases_exposure_like_r4() &&
             preserves_canonical_lod_geometry_transactionally() &&
