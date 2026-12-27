@@ -59,10 +59,14 @@ target_link_libraries(xrGame
         xrXMLParser
 )
 
-# The inverse kinematics sources define one-letter macros. PHNetState.cpp is
-# also part of xrPhysics, and only an object of its own can stay out of the link.
+# Files with an object of their own: the inverse kinematics sources define
+# one-letter macros. PHNetState.cpp is also part of xrPhysics, and
+# tests/memory_regressions replaces the last two, so each must be able to stay
+# out of a link.
 file(GLOB _xrGame_ik_sources "${CMAKE_CURRENT_SOURCE_DIR}/ik/*.c*")
 xray_target_unity(xrGame 24 SKIP
-    "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
     ${_xrGame_ik_sources}
+    "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
+    alife_object.cpp
+    ui/UILines.cpp
 )
