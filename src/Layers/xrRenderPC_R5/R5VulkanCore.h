@@ -589,6 +589,7 @@ private:
     bool publish_completed_sampled_image_uploads(
         std::uint64_t completed_value) noexcept;
     void collect_retired_sampled_images(std::uint64_t completed_value) noexcept;
+    void destroy_sampled_image_staging() noexcept;
     void destroy_sampled_image_streaming_resources() noexcept;
     bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
         DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
@@ -658,6 +659,7 @@ private:
     R5SampledImageStreamingLedger sampled_image_ledger_;
     R5SampledImageStagingLayout sampled_image_staging_layout_;
     std::vector<SampledImageStagingChunk> sampled_image_staging_chunks_;
+    std::uint32_t sampled_image_staging_idle_frames_ = 0;
     std::vector<PendingTextureUpload> pending_texture_uploads_;
     std::vector<SampledImageUploadBatch> submitted_texture_uploads_;
     std::vector<RetiredTextureResource> retired_textures_;

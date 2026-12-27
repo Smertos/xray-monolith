@@ -3973,7 +3973,7 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     if (upload.buffer != VK_NULL_HANDLE && upload.capacity >= capacity)
         return true;
     constexpr VkDeviceSize initial_capacity = 4U * 1024U * 1024U;
-    constexpr VkDeviceSize minimum_growth = 16U * 1024U * 1024U;
+    constexpr VkDeviceSize minimum_growth = 4U * 1024U * 1024U;
     const VkDeviceSize growth = upload.capacity == 0 ? initial_capacity :
         std::max(upload.capacity / 4U, minimum_growth);
     const VkDeviceSize grown = std::max(capacity,
@@ -4466,38 +4466,30 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     const auto append = [&](std::vector<Segment>& segments,
                             VkDeviceSize& required_capacity,
                             std::string source, const void* data,
-                            std::size_t data_size, VkDeviceSize reservation,
+                            std::size_t data_size,
                             bool static_data) {
         const VkDeviceSize offset = align_up_saturated(required_capacity, alignment);
         const VkDeviceSize stored_size = std::max<VkDeviceSize>(data_size, 16);
-        reservation = std::max(reservation, stored_size);
-        required_capacity = offset + reservation;
+        required_capacity = offset + stored_size;
         segments.push_back({std::move(source), data, offset, stored_size, data_size, static_data});
     };
     append(frame_segments, frame_capacity, "builtin.frame.data",
-           &gameplay_scene_.frame, sizeof(gameplay_scene_.frame),
-           sizeof(gameplay_scene_.frame), false);
+           &gameplay_scene_.frame, sizeof(gameplay_scene_.frame), false);
     append(frame_segments, frame_capacity, "builtin.frame.sunShadowData",
-           &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow),
-           sizeof(gameplay_scene_.sun_shadow), false);
+           &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow), false);
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
-           gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord),
-           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuInstanceRecord), false);
-    append(frame_segments, frame_capacity, "builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord),
-           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuDrawRecord), false);
+           gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord), false);
+    append(frame_segments, frame_capacity, "builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicGeometries", dynamic_geometries.data(),
-           dynamic_geometries.size() * sizeof(R5GpuGeometryRecord),
-           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * sizeof(R5GpuGeometryRecord), false);
+           dynamic_geometries.size() * sizeof(R5GpuGeometryRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicIndexData", dynamic_indices.data(),
-           dynamic_indices.size() * sizeof(std::uint32_t),
-           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * 3U * sizeof(std::uint32_t), false);
+           dynamic_indices.size() * sizeof(std::uint32_t), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicVertexData", dynamic_vertices.data(),
-           dynamic_vertices.size() * sizeof(R5CanonicalVertex),
-           static_cast<VkDeviceSize>(R5GameplayMaxDraws) * 3U * sizeof(R5CanonicalVertex), false);
+           dynamic_vertices.size() * sizeof(R5CanonicalVertex), false);
     append(frame_segments, frame_capacity, "builtin.scene.geometries",
-           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), 0, false);
+           geometries.data(), geometries.size() * sizeof(R5GpuGeometryRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.materials",
-           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), 0, false);
+           materials.data(), materials.size() * sizeof(R5GpuMaterialRecord), false);
     const void* light_data = gameplay_scene_.lights.empty() ?
         static_cast<const void*>(neutral_light.data()) :
         static_cast<const void*>(gameplay_scene_.lights.data());
@@ -4505,18 +4497,15 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         neutral_light.size() :
         gameplay_scene_.lights.size() * sizeof(R5GpuLightRecord);
     append(frame_segments, frame_capacity, "builtin.scene.lights",
-           light_data, light_bytes,
-           static_cast<VkDeviceSize>(R5GameplayMaxLights) * sizeof(R5GpuLightRecord), false);
+           light_data, light_bytes, false);
     static constexpr R5GpuLocalShadowRecord neutral_shadow;
     const bool no_projection = gameplay_scene_.local_shadows.empty();
     append(frame_segments, frame_capacity, "builtin.scene.localShadows",
            no_projection ? &neutral_shadow : gameplay_scene_.local_shadows.data(),
            (no_projection ? 1 : gameplay_scene_.local_shadows.size()) *
-               sizeof(R5GpuLocalShadowRecord),
-           static_cast<VkDeviceSize>(R5GameplayMaxLightViews) *
                sizeof(R5GpuLocalShadowRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.skins",
-           neutral_skin.data(), neutral_skin.size(), 0, false);
+           neutral_skin.data(), neutral_skin.size(), false);
 
     profile_begin = std::chrono::steady_clock::now();
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
@@ -5366,6 +5355,19 @@ void VulkanCore::collect_retired_sampled_images(
     std::uint64_t completed_value) noexcept
 {
     sampled_image_staging_layout_.collect(completed_value);
+    // Textures arrive in bursts. Keep the staging memory between them, and give
+    // it back about two seconds after the last one.
+    constexpr std::uint32_t StagingIdleFrames = 120;
+    if (!pending_texture_uploads_.empty() || !submitted_texture_uploads_.empty())
+        sampled_image_staging_idle_frames_ = 0;
+    else if (!sampled_image_staging_chunks_.empty() &&
+        ++sampled_image_staging_idle_frames_ >= StagingIdleFrames)
+    {
+        emit(DiagnosticSeverity::Info, "XRAY_R5_TEXTURE_STAGING", VK_SUCCESS,
+            "Released %zu idle staging buffers", sampled_image_staging_chunks_.size());
+        destroy_sampled_image_staging();
+        sampled_image_staging_idle_frames_ = 0;
+    }
     for (auto entry = retired_texture_descriptor_sets_.begin();
          entry != retired_texture_descriptor_sets_.end();)
     {
@@ -5390,6 +5392,21 @@ void VulkanCore::collect_retired_sampled_images(
         entry = retired_textures_.erase(entry);
     }
     sampled_image_ledger_.collect_retired(completed_value);
+}
+
+void VulkanCore::destroy_sampled_image_staging() noexcept
+{
+    for (auto& chunk : sampled_image_staging_chunks_)
+    {
+        if (chunk.mapped)
+            memory_allocator_.unmap(chunk.memory);
+        if (chunk.buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(device_, chunk.buffer, nullptr);
+        if (chunk.memory != VK_NULL_HANDLE)
+            memory_allocator_.free(chunk.memory);
+    }
+    sampled_image_staging_chunks_.clear();
+    sampled_image_staging_layout_.truncate(0);
 }
 
 void VulkanCore::destroy_sampled_image_streaming_resources() noexcept
@@ -5420,17 +5437,7 @@ void VulkanCore::destroy_sampled_image_streaming_resources() noexcept
                 static_cast<std::uint32_t>(retired.sets.size()), retired.sets.data());
     }
     retired_texture_descriptor_sets_.clear();
-    for (auto& chunk : sampled_image_staging_chunks_)
-    {
-        if (chunk.mapped)
-            memory_allocator_.unmap(chunk.memory);
-        if (chunk.buffer != VK_NULL_HANDLE)
-            vkDestroyBuffer(device_, chunk.buffer, nullptr);
-        if (chunk.memory != VK_NULL_HANDLE)
-            memory_allocator_.free(chunk.memory);
-    }
-    sampled_image_staging_chunks_.clear();
-    sampled_image_staging_layout_ = R5SampledImageStagingLayout{};
+    destroy_sampled_image_staging();
     sampled_image_ledger_ = R5SampledImageStreamingLedger{};
     if (graphics_timeline_ != VK_NULL_HANDLE)
         vkDestroySemaphore(device_, graphics_timeline_, nullptr);

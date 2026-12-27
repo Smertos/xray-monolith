@@ -96,6 +96,9 @@ VkResult R5VulkanMemoryAllocator::initialize(VkInstance instance,
                 VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0U)),
         .physicalDevice = physical_device,
         .device = device,
+        // The default of 256 MiB leaves hundreds of MiB unused, which integrated
+        // GPUs take from system memory. Larger resources get their own block.
+        .preferredLargeHeapBlockSize = 64U * 1024U * 1024U,
         .instance = instance,
         .vulkanApiVersion = vulkan_api_version,
     };
