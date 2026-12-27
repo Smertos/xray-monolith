@@ -8866,8 +8866,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 source.recipe == R4MaterialRecipe::TreeWindBlend ||
                 source.recipe == R4MaterialRecipe::TreeStaticBlend;
             material.alpha_mode = alpha_test ? 1U : 0U;
-            // R4 lod.ps clips at 96/255.
-            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
+            // R4 lod.ps clips at 96/255, and everything else at def_aref.
+            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? 200.f / 255.f : 0.f;
             material.detail_scale = source.surface_textures.detail_scale;
             // def_gloss of R4. Terrain and bump maps replace it with their own.
             material.gloss_factor = 2.f / 255.f;
