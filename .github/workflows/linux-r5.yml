@@ -135,6 +135,11 @@ jobs:
         shell: bash
         run: sudo tools/ci/mount-toolchain /home/runner/toolchain/arch.squashfs
 
+      - name: Debug sizes
+        run: |
+          cd /usr; find . -xdev -type f -size +4M -printf '%s %p\n' | sort -rn | head -70 | awk '{printf "BIG %d %s\n",$1/1048576,$2}'
+          du -xm --max-depth=3 . | sort -rn | head -50 | sed 's/^/DU /'
+          pacman -Qi | awk '/^Name/{n=$3}/^Installed Size/{print "PKG",$4,$5,n}' | grep MiB | sort -k2 -rn | head -45
       - name: Save toolchain
         if: steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
