@@ -30,12 +30,12 @@ OUR_DLLS = {"sdl3.dll", "dxcompiler.dll"}
 
 ENGINE_BUILD = REPO / "_build/cmake/windows-r5-vulkan"
 
-LLVM_VERSION = "23.1.7"
+LLVM_VERSION = "23.1.8"
 SDL_VERSION = "3.4.22"
 # name: (official URL, SHA-256)
 DOWNLOADS = {
     "llvm": (f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM_VERSION}/llvm-project-{LLVM_VERSION}.src.tar.xz",
-             "dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c"),
+             "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433"),
     "sdl-headers": (f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}.tar.gz",
                     "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"),
     "sdl-dll": (f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}-win32-x64.zip",

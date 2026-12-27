@@ -95,7 +95,7 @@ and Windows Server 2025. No test ran on Windows 10 or Windows 11 x64.
 | `sysroot/src/chkstk.S` | LLVM's compiler-rt, with unwind directives added | Apache-2.0 with LLVM exceptions |
 | `sysroot/src/thread_exit.c` | Follows `cxa_thread_atexit.cpp` in LLVM's libc++abi | Apache-2.0 with LLVM exceptions |
 | Other files in `sysroot`, `tests`, `build.py` | Written for this project | The same as this repository |
-| libc++, libc++abi, libunwind, compiler-rt builtins | LLVM 23.1.7 source, not stored here | Apache-2.0 with LLVM exceptions |
+| libc++, libc++abi, libunwind, compiler-rt builtins | LLVM 23.1.8 source, not stored here | Apache-2.0 with LLVM exceptions |
 | SDL3 | Official release, not stored here | Zlib |
 | `reference/layouts.tsv` | Sizes and offsets that `rustc` computed from the `windows-sys` 0.101.0 crate | Facts only. The crate is MIT or Apache-2.0 |
 | `reference/constants.tsv` | Values from the same crate and from Microsoft Learn | Facts only |
