@@ -188,6 +188,8 @@ public:
 
 	void OnSessionTerminate(LPCSTR reason);
 	void OnLoadError(LPCSTR module);
+	// Tells the player that a game was not saved or cannot be loaded.
+	void OnSavedGameError(LPCSTR text, LPCSTR saved_game);
 	void OnDownloadPatchError();
 	void OnDownloadPatchSuccess();
 	void OnDownloadPatchProgress(u64 bytesReceived, u64 totalSize);
