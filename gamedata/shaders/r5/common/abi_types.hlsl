@@ -12,7 +12,8 @@ static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
-// Draws in the local shadow streams carry the index of their shadow map here.
+// Bits 17 to 19 hold the ordered stream. Draws in the local shadow streams,
+// which are never ordered, carry the index of their shadow map above them.
 static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 20u;
 // The capacity of each GPU draw stream.
 static const uint XRAY_R5_MAX_DRAWS = 65536u;
