@@ -27,3 +27,5 @@ if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
     target_compile_definitions(xrSdlPlatformRuntime PRIVATE STATIC_RENDERER_R5)
     target_link_libraries(xrSdlPlatformRuntime PRIVATE xrRenderPC_R5Core)
 endif()
+
+xray_target_unity(xrSdlPlatformRuntime 0)
