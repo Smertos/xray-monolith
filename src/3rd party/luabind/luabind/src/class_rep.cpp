@@ -630,6 +630,12 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
 
 #ifdef LUABIND_NO_ERROR_CHECKING
 
+		if (!found)
+		{
+			lua_pushfstring(L, "no overload of '%s:%s' matched the arguments", rep->crep->name(), rep->name);
+			return lua_error(L);
+		}
+
 	}
 
 #else
