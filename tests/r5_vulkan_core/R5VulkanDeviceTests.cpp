@@ -2820,14 +2820,11 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene)
     return shadow;
 }
 
-// Lights the scene with one spot that casts into its own tile.
-void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile_index,
-    std::uint32_t projected_material)
+// Adds a light and the views that cast its shadows, from the given tile on.
+void AddShadowedLight(ColorDevice& device, const FrameLight& light,
+    std::span<const FrameLight> views, std::uint32_t first_tile,
+    std::uint32_t projected_material = R5GameplayInvalidIndex)
 {
-    light.type = FrameLightType::Spot;
-    light.shadow = true;
-    constexpr std::uint32_t Size = 512;
-    const SpotShadowTile tile = {tile_index + 1, tile_index / 4, tile_index % 4 * Size, 0, Size};
     R5GpuLightRecord record;
     record.position_and_range = {
         light.position[0], light.position[1], light.position[2], light.range};
@@ -2838,11 +2835,25 @@ void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile_index,
     record.type = static_cast<std::uint32_t>(light.type);
     record.projection_index = static_cast<std::uint32_t>(device.local_shadows.size());
     record.projected_material = projected_material;
-    device.local_shadows.push_back(
-        r5_local_shadow_record(r4_spot_projection(light), &tile));
+    for (const FrameLight& view : views)
+    {
+        constexpr std::uint32_t Size = 512;
+        const SpotShadowTile tile = {
+            first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
+        device.local_shadows.push_back(
+            r5_local_shadow_record(r4_spot_projection(view), &tile));
+        ++first_tile;
+    }
     device.shadow_maps = static_cast<std::uint32_t>(device.local_shadows.size());
     device.lights.push_back(record);
     device.frame.renderer_settings0[0] = static_cast<std::uint32_t>(device.lights.size());
+}
+
+void AddSpot(ColorDevice& device, FrameLight light, std::uint32_t tile,
+    std::uint32_t projected_material)
+{
+    light.type = FrameLightType::Spot;
+    AddShadowedLight(device, light, std::span(&light, 1), tile, projected_material);
 }
 
 void SpotLightsMatchR4AndDoNotLeak()
@@ -2965,6 +2976,140 @@ void SpotLightsMatchR4AndDoNotLeak()
     AddSpot(device, grazing, 0, projected);
     for (std::uint32_t x = 60; x <= 220; x += 16)
         expect("ground in grazing light", {x, 88}, {{grazing, Beam}});
+}
+
+// The features that share the settings of the frame and the bits of the draw
+// flags with the shadow maps: SMAA and the light on moving objects.
+void ShadowsWorkBesideSmaaAndLitObjects()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.images.smaa_area = device.create_solid({}, false, 0.f);
+    device.images.smaa_search = device.create_solid({}, false, 0.f);
+    device.frame.renderer_settings1[0] = 1;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    // A character that keeps the first and the last lamp from the pixel.
+    device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::SkinnedOpaque,
+        R5GameplayDrawObjectLight);
+    device.triangles.back()[0].position = {.06f, -9.f, .2f};
+    device.triangles.back()[1].position = {.4f, -9.f, .2f};
+    device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    // Bits that must not reach the camera or the shadow maps.
+    device.add_draw(opaque, .1f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawShadowOnly);
+    device.triangles.back()[0].position = {-.02f, -.5f, .1f};
+    device.triangles.back()[1].position = {.02f, -.5f, .1f};
+    device.triangles.back()[2].position = {0.f, .5f, .1f};
+    device.add_draw(opaque, .3f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawCameraOnly);
+    device.triangles.back()[0].position = {-.5f, -9.f, .3f};
+    device.triangles.back()[1].position = {-.03f, -9.f, .3f};
+    device.triangles.back()[2].position = {-.26f, 60.f, .3f};
+    r4::Scene expected = scene;
+    for (std::uint32_t index = 0; index != 5; ++index)
+    {
+        const bool blocked = index == 0 || index == 4;
+        FrameLight lamp;
+        lamp.position[0] = blocked ? .6f : -.6f;
+        lamp.position[1] = .1f * static_cast<float>(index);
+        lamp.position[2] = -1.f;
+        lamp.direction[1] = 0.f;
+        lamp.direction[2] = 1.f;
+        lamp.range = 4.f;
+        lamp.cone = 1.4f;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            lamp.color[channel] = .1f + .05f * static_cast<float>(index + channel);
+        AddSpot(device, lamp, index, projected);
+        if (!blocked)
+        {
+            expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+                lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+        }
+    }
+    device.expect("five lamps, SMAA, and a lit character", pixel,
+        r4::surface(expected, pixel.position(scene.depth)));
+}
+
+void PointLightsCastShadowsToAllSides()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    // Close to the ground, so that the row of pixels crosses three faces.
+    FrameLight lamp;
+    lamp.type = FrameLightType::Point;
+    lamp.position[1] = .1f;
+    lamp.position[2] = .1f;
+    lamp.range = 3.f;
+    lamp.color[1] = .7f;
+    lamp.color[2] = .4f;
+    const auto check = [&](const std::string& name, bool wall) {
+        device.set_environment(scene);
+        device.local_shadows.clear();
+        device.draws.clear();
+        device.add_draw(opaque, scene.depth, PackedTowardCamera,
+            R5GameplayShaderFamily::RigidOpaque);
+        if (wall)
+        {
+            // Halfway to the ground: covers the rays to x = .7 ... 1.1.
+            device.add_draw(opaque, .3f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+            device.triangles.back()[0].position = {.35f, -9.f, .3f};
+            device.triangles.back()[1].position = {.55f, -9.f, .3f};
+            device.triangles.back()[2].position = {.45f, 60.f, .3f};
+        }
+        AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0);
+        for (const std::uint32_t x : {8u, 60u, 94u, 98u, 130u, 160u, 190u, 222u, 226u, 300u})
+        {
+            const Pixel pixel = {x, 60};
+            r4::Scene expected = scene;
+            if (!wall || x != 300)
+            {
+                expected.lights = {{{lamp.position[0], lamp.position[1], lamp.position[2]},
+                    lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}}};
+            }
+            // The wall hides the ground behind it from the camera.
+            if (!wall || x < 190 || x == 300)
+            {
+                device.expect(name + " at " + std::to_string(x), pixel,
+                    r4::surface(expected, pixel.position(scene.depth)));
+            }
+        }
+    };
+    check("point light", false);
+    check("point light behind a wall", true);
+
+    // A face without a map lights as if nothing were in the way.
+    device.set_environment(scene);
+    device.local_shadows[0].axis_and_texel[3] = 0.f;
+    device.lights.clear();
+    r4::Scene open = scene;
+    const Pixel pixel = {300, 60};
+    open.lights = {{{lamp.position[0], lamp.position[1], lamp.position[2]},
+        lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}}};
+    R5GpuLightRecord record;
+    record.position_and_range = {
+        lamp.position[0], lamp.position[1], lamp.position[2], lamp.range};
+    record.color_and_specular = {lamp.color[0], lamp.color[1], lamp.color[2],
+        r4::specular_strength(open.lights[0].color)};
+    record.type = static_cast<std::uint32_t>(FrameLightType::Point);
+    record.projection_index = 0;
+    device.lights.push_back(record);
+    device.frame.renderer_settings0[0] = 1;
+    device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
 }
 
 void TerrainBumpDoesNotShadowItself()
@@ -4281,6 +4426,8 @@ int main(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
+    Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
+    Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);

@@ -10,6 +10,9 @@ static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+// The camera, or the shadow maps, skip the draw.
+static const uint XRAY_R5_DRAW_SHADOW_ONLY = 1u << 4u;
+static const uint XRAY_R5_DRAW_CAMERA_ONLY = 1u << 5u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // The instance holds the light that reaches an object.
@@ -20,6 +23,8 @@ static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 21u;
 // The capacity of each GPU draw stream.
 static const uint XRAY_R5_MAX_DRAWS = 65536u;
 static const uint XRAY_R5_MAX_LIGHTS = 256u;
+// FrameLightType::Spot. The other local lights shine to all sides.
+static const uint XRAY_R5_LIGHT_SPOT = 2u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 // HUD domains render into the first 2% of the depth range so that they never
@@ -75,7 +80,7 @@ struct R5FrameData
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
     // x: r2_smaa, 0 is off. y: bloom is on. z: something distorts the image.
-    // w: number of local shadow maps.
+    // w: number of localShadows to search for shadow maps.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
     // The last components are the R4 water intensity, and x (aiming progress)
@@ -302,14 +307,15 @@ struct R5LightRecord
     // a: R4 u_diffuse2s, the strength of the specular response.
     float4 colorAndSpecular;
     uint type;
-    // Element of localShadows. All spot lights have one.
+    // First element of localShadows. All spot lights have one, and point
+    // lights with a shadow have six: +X, -X, +Y, -Y, +Z, -Z.
     uint projectionIndex;
     // Material whose base texture a spot projects, or the invalid index.
     uint projectedMaterial;
     uint pad0;
 };
 
-// The view of a spot light. Records with a shadow map come first.
+// A view of a local light. The lights with a shadow map come first.
 struct R5LocalShadowRecord
 {
     row_major float4x4 viewProjection;

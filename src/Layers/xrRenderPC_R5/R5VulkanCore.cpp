@@ -8859,7 +8859,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            no_projection ? &neutral_shadow : gameplay_scene_.local_shadows.data(),
            (no_projection ? 1 : gameplay_scene_.local_shadows.size()) *
                sizeof(R5GpuLocalShadowRecord),
-           static_cast<VkDeviceSize>(R5GameplayMaxLights) *
+           static_cast<VkDeviceSize>(R5GameplayMaxLightViews) *
                sizeof(R5GpuLocalShadowRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.skins",
            neutral_skin.data(), neutral_skin.size(), 0, false);

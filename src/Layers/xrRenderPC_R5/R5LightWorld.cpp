@@ -90,7 +90,10 @@ float r4_light_fade(const FrameLight& light, const float camera_position[3],
         const float delta = camera_position[axis] - sphere[axis];
         distance_squared += delta * delta;
     }
-    const float ssa = slight_fade * sphere[3] / distance_squared;
+    // R4 fades each face of a point light on its own; the faces have this radius.
+    const float radius = light.type == FrameLightType::Point ?
+        sphere[3] * .7071067812f : sphere[3];
+    const float ssa = slight_fade * radius / distance_squared;
     return std::sqrt(std::clamp((ssa - ssa_end) / (ssa_start - ssa_end), 0.f, 1.f));
 }
 

@@ -102,34 +102,14 @@ float length(float x, float y, float z) noexcept
 }
 } // namespace
 
-std::uint32_t r4_spot_shadow_size(const SpotShadowSizeInput& input,
-    const SpotShadowSizeSettings& settings,
+std::uint32_t r4_spot_shadow_size(const FrameLight& input,
+    const float camera_position[3], const SpotShadowSizeSettings& settings,
     std::uint32_t cached_size) noexcept
 {
-    const float direction_length = length(input.light_direction[0],
-        input.light_direction[1], input.light_direction[2]);
-    const float direction_scale =
-        direction_length > std::numeric_limits<float>::epsilon() ?
-        1.f / direction_length : 0.f;
-    const float half_cone = input.cone * .5f;
-    const float cosine = std::cos(half_cone);
-    const float sphere_radius = input.cone >= 1.5707963267948966f ?
-        input.range * std::tan(half_cone) :
-        input.range / (2.f * cosine * cosine);
-    const float center_distance = input.cone >= 1.5707963267948966f ?
-        input.range : sphere_radius;
-    const float center[3] = {
-        input.light_position[0] +
-            input.light_direction[0] * direction_scale * center_distance,
-        input.light_position[1] +
-            input.light_direction[1] * direction_scale * center_distance,
-        input.light_position[2] +
-            input.light_direction[2] * direction_scale * center_distance,
-    };
+    const std::array<float, 4> sphere = r4_light_sphere(input);
     const float distance = std::max(0.f,
-        length(input.camera_position[0] - center[0],
-            input.camera_position[1] - center[1],
-            input.camera_position[2] - center[2]) - sphere_radius);
+        length(camera_position[0] - sphere[0], camera_position[1] - sphere[1],
+            camera_position[2] - sphere[2]) - sphere[3]);
     const float screen_area = std::clamp(
         input.range * input.range / (1.f + distance * distance),
         0.f, 1.f);
@@ -236,6 +216,26 @@ bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     return false;
 }
 
+std::array<FrameLight, 6> r4_point_shadow_faces(const FrameLight& light) noexcept
+{
+    static constexpr std::array<std::array<float, 3>, 6> directions = {
+        {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+    static constexpr std::array<std::array<float, 3>, 6> rights = {
+        {{0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {-1, 0, 0}}};
+    std::array<FrameLight, 6> faces;
+    for (std::size_t index = 0; index != faces.size(); ++index)
+    {
+        FrameLight& face = faces[index];
+        face = light;
+        face.identity = light.identity * 8U + index + 1U;
+        face.type = FrameLightType::OmniPart;
+        face.cone = 1.5707963268f;
+        std::ranges::copy(directions[index], face.direction);
+        std::ranges::copy(rights[index], face.right);
+    }
+    return faces;
+}
+
 R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
 {
     using Vector = std::array<float, 3>;
@@ -268,8 +268,9 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
     }
     right = cross(up, axis);
 
-    // R4 widens the frustum of spots by 3.5 degrees for its shadow filter.
-    const float tangent = std::tan((light.cone + .0610865f) * .5f);
+    // R4 widens the view for its shadow filter: 3.5 degrees for a spot.
+    const float margin = light.type == FrameLightType::OmniPart ? .3f : .0610865f;
+    const float tangent = std::tan((light.cone + margin) * .5f);
     const float near_plane = std::max(light.virtual_size, .01f);
     const float far_plane = std::max(light.range, near_plane) + .001f;
     const float depth_scale = far_plane / (far_plane - near_plane);

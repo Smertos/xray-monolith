@@ -48,6 +48,9 @@ public:
         return light_;
     }
     std::uint64_t revision() const noexcept { return revision_; }
+    // Lights of the level file. The lightmaps already hold their light.
+    void set_level_light() noexcept { level_light_ = true; }
+    bool is_level_light() const noexcept { return level_light_; }
 
 private:
     void mark_changed() noexcept { ++revision_; }
@@ -56,6 +59,7 @@ private:
     xray::render::r5::FrameLight light_;
     std::uint64_t revision_ = 1;
     bool active_ = false;
+    bool level_light_ = false;
 };
 
 class R5Glow final : public IRender_Glow

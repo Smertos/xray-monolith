@@ -2758,12 +2758,18 @@ struct R5RenderInterface::Impl
     struct LocalLight
     {
         xray::render::r5::FrameLight light;
-        xray::render::r5::R5SpotProjection projection;
-        std::uint32_t shadow_size = 0;
-        std::optional<xray::render::r5::SpotShadowTile> tile;
+        std::uint32_t first_view = 0;
+        std::uint32_t view_count = 0;
         std::uint32_t projected_material = xray::render::r5::R5GameplayInvalidIndex;
     };
     std::vector<LocalLight> local_lights;
+    struct LocalLightView
+    {
+        xray::render::r5::R5SpotProjection projection;
+        std::uint64_t identity = 0;
+        std::optional<xray::render::r5::SpotShadowTile> tile;
+    };
+    std::vector<LocalLightView> local_light_views;
     // Projected textures by name. A null record marks a texture that failed.
     std::unordered_map<std::string,
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
@@ -2773,6 +2779,22 @@ struct R5RenderInterface::Impl
     xr_vector<ISpatial*> spatial_results_scratch;
     xr_vector<ISpatial*> caster_spatials_scratch;
     std::vector<CFrustum> caster_frusta_scratch;
+    // Objects in the views of the shadow maps, with duplicates.
+    xr_vector<ISpatial*> light_view_spatials;
+    // Level draws that the running traversal reaches, also those of an earlier one.
+    std::size_t level_draw_visits = 0;
+    // R4 renders the actor once for the camera and once for shadow maps, and
+    // the actor decides what each of them sees.
+    bool shadow_phase = false;
+    struct DrawRange
+    {
+        std::size_t first = 0;
+        std::size_t end = 0;
+        bool contains(std::size_t index) const { return index >= first && index < end; }
+    };
+    DrawRange camera_only_draws;
+    DrawRange shadow_only_draws;
+    bool object_may_trace = true;
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
     std::array<std::string, 2> cloud_name_scratch;
@@ -3013,6 +3035,7 @@ void R5RenderInterface::destroy()
     m_impl->indirect_light_cache.clear();
     m_impl->frame_lights.clear();
     m_impl->local_lights.clear();
+    m_impl->local_light_views.clear();
     m_impl->light_textures.clear();
     m_impl->light_accumulation_reported = false;
     m_impl->controlled_scene_ready = false;
@@ -4047,6 +4070,7 @@ void R5RenderInterface::level_Load(IReader* level)
                     light->set_rotation(direction, right);
                     light->set_range(source.range);
                     light->set_color(source.diffuse);
+                    static_cast<R5Light*>(light._get())->set_level_light();
                     light->set_active(true);
                     m_impl->level_static_lights.push_back(light);
                     ++static_light_count;
@@ -4127,6 +4151,7 @@ void R5RenderInterface::level_Unload()
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
     m_impl->local_lights.clear();
+    m_impl->local_light_views.clear();
     m_impl->light_textures.clear();
     m_impl->skeletal_geometry_scratch.clear();
     m_impl->static_collection_active = false;
@@ -4367,7 +4392,8 @@ std::uint32_t R5RenderInterface::current_object_light()
         const auto begin = std::chrono::steady_clock::now();
         bool traced = false;
         const std::optional<R5ObjectLight> light = r5_object_light(
-            *m_impl->object, m_impl->object_traces < max_traces, traced);
+            *m_impl->object,
+            m_impl->object_may_trace && m_impl->object_traces < max_traces, traced);
         m_impl->object_traces += traced;
         m_impl->object_light = 0;
         if (light)
@@ -6251,25 +6277,6 @@ void R5RenderInterface::prepare_local_lights()
             std::copy_n(&position.x, 3, local.light.position);
             std::copy_n(&direction.x, 3, local.light.direction);
         }
-        if (source.type != FrameLightType::Spot)
-            continue;
-        local.projection = r4_spot_projection(local.light);
-        local.projected_material = light_texture_material(source.texture);
-        if (!source.shadow)
-            continue;
-        SpotShadowSizeInput size;
-        std::copy_n(camera, 3, size.camera_position);
-        std::copy_n(local.light.position, 3, size.light_position);
-        std::copy_n(local.light.direction, 3, size.light_direction);
-        std::copy_n(source.color, 3, size.color);
-        size.range = source.range;
-        size.cone = source.cone;
-        const auto cached = m_impl->spot_shadow_cached_sizes.find(source.identity);
-        local.shadow_size = r4_spot_shadow_size(size,
-            {ps_r2_ls_squality, static_cast<std::uint32_t>(ps_ssfx_shadows.x),
-                static_cast<std::uint32_t>(ps_ssfx_shadows.y)},
-            cached != m_impl->spot_shadow_cached_sizes.end() ?
-                cached->second : R5SpotShadowInitialSize);
     }
     // Lights that reach the camera come first, then the nearest ones.
     std::ranges::stable_sort(local_lights, {}, [&camera](const Impl::LocalLight& local) {
@@ -6284,25 +6291,68 @@ void R5RenderInterface::prepare_local_lights()
         local_lights.resize(R5GameplayMaxLights);
     }
 
-    m_impl->spot_shadow_cached_sizes.clear();
+    auto& views = m_impl->local_light_views;
+    views.clear();
     std::vector<SpotShadowTileRequest> requests;
-    for (const Impl::LocalLight& local : local_lights)
+    const auto request_map = [&](const FrameLight& view) {
+        const auto cached = m_impl->spot_shadow_cached_sizes.find(view.identity);
+        requests.push_back({view.identity, r4_spot_shadow_size(view, camera,
+            {ps_r2_ls_squality, static_cast<std::uint32_t>(ps_ssfx_shadows.x),
+                static_cast<std::uint32_t>(ps_ssfx_shadows.y)},
+            cached != m_impl->spot_shadow_cached_sizes.end() ?
+                cached->second : R5SpotShadowInitialSize)});
+    };
+    for (Impl::LocalLight& local : local_lights)
     {
-        if (local.shadow_size == 0)
-            continue;
-        m_impl->spot_shadow_cached_sizes.emplace(local.light.identity, local.shadow_size);
-        if (requests.size() < R5GameplayMaxLocalShadows)
-            requests.push_back({local.light.identity, local.shadow_size});
-        else
-            m_impl->report_omission_once("local shadow beyond the limit of the frame");
+        const FrameLight& light = local.light;
+        local.first_view = static_cast<std::uint32_t>(views.size());
+        if (light.type == FrameLightType::Spot)
+        {
+            local.projected_material = light_texture_material(light.texture);
+            FrameLight view = light;
+            view.identity *= 8U;
+            views.push_back({r4_spot_projection(view), view.identity, {}});
+            if (light.shadow && requests.size() < R5GameplayMaxLocalShadows)
+                request_map(view);
+            else if (light.shadow)
+                m_impl->report_omission_once("local shadow beyond the limit of the frame");
+        }
+        else if (light.shadow)
+        {
+            // Only faces that light something in view need a map.
+            const std::array<FrameLight, 6> faces = r4_point_shadow_faces(light);
+            std::array<bool, 6> visible;
+            std::ranges::transform(faces, visible.begin(), [this](const FrameLight& face) {
+                const std::array<float, 4> sphere = r4_light_sphere(face);
+                Fvector center = {sphere[0], sphere[1], sphere[2]};
+                return ViewBase.testSphere_dirty(center, sphere[3]) != FALSE;
+            });
+            const auto needed = static_cast<std::size_t>(std::ranges::count(visible, true));
+            if (requests.size() + needed > R5GameplayMaxLocalShadows)
+            {
+                m_impl->report_omission_once("local shadow beyond the limit of the frame");
+                continue;
+            }
+            for (std::size_t index = 0; index != faces.size(); ++index)
+            {
+                views.push_back(
+                    {r4_spot_projection(faces[index]), faces[index].identity, {}});
+                if (visible[index])
+                    request_map(faces[index]);
+            }
+        }
+        local.view_count = static_cast<std::uint32_t>(views.size()) - local.first_view;
     }
+    m_impl->spot_shadow_cached_sizes.clear();
+    for (const SpotShadowTileRequest& request : requests)
+        m_impl->spot_shadow_cached_sizes.emplace(request.light_identity, request.size);
     std::vector<SpotShadowTile> tiles;
     if (!fit_r5_spot_shadow_tiles(requests, tiles))
         m_impl->report_omission_once("local shadows that do not fit their atlas");
     for (const SpotShadowTile& tile : tiles)
     {
-        std::ranges::find(local_lights, tile.light_identity,
-            [](const Impl::LocalLight& local) { return local.light.identity; })->tile = tile;
+        std::ranges::find(views, tile.light_identity, &Impl::LocalLightView::identity)->tile =
+            tile;
     }
 }
 
@@ -6487,6 +6537,10 @@ void R5RenderInterface::Calculate()
         {
             continue;
         }
+        // R4 CLight_DB::add_light. They stay in the spatial database, where the
+        // light on moving objects finds them.
+        if (light->is_level_light() && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS))
+            continue;
         collected_lights.push_back(light);
         append_frame_light(*light);
     }
@@ -6567,19 +6621,31 @@ void R5RenderInterface::Calculate()
         m_impl->static_frustum_mask = visible.frustum.getMask();
         collect_visual_or_omit(visible.sector->root, identity, RenderDomain::World, 0);
     }
+    m_impl->light_view_spatials.clear();
     // Geometry outside the camera view still blocks lights that shine into it.
     // The GPU discards these draws for the camera.
     auto& caster_frusta = m_impl->caster_frusta_scratch;
     caster_frusta.clear();
-    for (const Impl::LocalLight& local : m_impl->local_lights)
+    // A stream of the GPU holds 65,536 draws. Its bounds are looser than these
+    // frusta, so that the maps of the last lights give way at half of that.
+    constexpr std::size_t maximum_caster_draws = xray::render::r5::R5GameplayMaxDraws / 2;
+    m_impl->level_draw_visits = 0;
+    for (Impl::LocalLightView& view : m_impl->local_light_views)
     {
-        if (!local.tile)
+        if (!view.tile)
             continue;
+        if (m_impl->level_draw_visits + m_impl->light_view_spatials.size() >=
+            maximum_caster_draws)
+        {
+            view.tile.reset();
+            m_impl->report_omission_once("local shadow beyond the draw limit of the frame");
+            continue;
+        }
         Fmatrix transform;
         for (std::size_t row = 0; row != 4; ++row)
         {
             for (std::size_t column = 0; column != 4; ++column)
-                transform.m[column][row] = local.projection.view_projection[row * 4 + column];
+                transform.m[column][row] = view.projection.view_projection[row * 4 + column];
         }
         CFrustum& frustum = caster_frusta.emplace_back();
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
@@ -6591,6 +6657,13 @@ void R5RenderInterface::Calculate()
             m_impl->static_frustum = &frustum;
             m_impl->static_frustum_mask = frustum.getMask();
             collect_visual_or_omit(sector->root, identity, RenderDomain::World, 0);
+        }
+        if (g_SpatialSpace)
+        {
+            auto& casters = m_impl->caster_spatials_scratch;
+            g_SpatialSpace->q_frustum(casters, 0, STYPE_RENDERABLE, frustum);
+            m_impl->light_view_spatials.insert(
+                m_impl->light_view_spatials.end(), casters.begin(), casters.end());
         }
     }
     m_impl->static_collection_active = false;
@@ -6610,23 +6683,26 @@ void R5RenderInterface::Calculate()
         auto& spatial_results = m_impl->spatial_results_scratch;
         spatial_results.clear();
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
-        for (const CFrustum& frustum : m_impl->caster_frusta_scratch)
-        {
-            auto& casters = m_impl->caster_spatials_scratch;
-            g_SpatialSpace->q_frustum(casters, 0, STYPE_RENDERABLE, frustum);
-            spatial_results.insert(spatial_results.end(), casters.begin(), casters.end());
-        }
-        dynamic_candidate_count = spatial_results.size();
-        std::sort(spatial_results.begin(), spatial_results.end(),
-            [](const ISpatial* left, const ISpatial* right)
-            { return std::less<const ISpatial*>{}(left, right); });
+        std::ranges::sort(spatial_results, std::less<const ISpatial*>{});
         begin_object_lights(spatial_results);
-        ISpatial* previous = nullptr;
-        for (ISpatial* spatial : spatial_results)
+        // Only the camera sees the light on an object, so that objects which
+        // merely cast a shadow must not use up its rays.
+        const std::size_t seen_count = spatial_results.size();
+        auto& casters = m_impl->light_view_spatials;
+        std::ranges::sort(casters, std::less<const ISpatial*>{});
+        casters.erase(std::unique(casters.begin(), casters.end()), casters.end());
+        std::erase_if(casters, [&spatial_results](const ISpatial* caster) {
+            return std::ranges::binary_search(
+                spatial_results, caster, std::less<const ISpatial*>{});
+        });
+        spatial_results.insert(spatial_results.end(), casters.begin(), casters.end());
+        dynamic_candidate_count = spatial_results.size();
+        CObject* const viewer = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+        for (std::size_t index = 0; index != spatial_results.size(); ++index)
         {
-            if (!spatial || spatial == previous)
+            ISpatial* const spatial = spatial_results[index];
+            if (!spatial)
                 continue;
-            previous = spatial;
             spatial->spatial_updatesector();
             if (!spatial->spatial.sector ||
                 std::find(visible_sector_set.begin(), visible_sector_set.end(),
@@ -6642,9 +6718,23 @@ void R5RenderInterface::Calculate()
                 !spatial->canOptimizeCalculateBones() ||
                 Device.CalcSSADynamic(spatial->spatial.sphere.P, spatial->spatial.sphere.R) >=
                     r4_default_bone_calculation_ssa;
+            m_impl->object_may_trace = index < seen_count;
             set_Object(renderable);
+            const std::size_t first_draw = m_impl->world_queue_size;
             renderable->renderable_Render();
+            if (viewer && renderable == viewer->dcast_Renderable())
+            {
+                m_impl->camera_only_draws = {first_draw, m_impl->world_queue_size};
+                const std::size_t particles = m_impl->particle_submissions.size();
+                m_impl->shadow_phase = true;
+                renderable->renderable_Render();
+                m_impl->shadow_phase = false;
+                m_impl->shadow_only_draws = {
+                    m_impl->camera_only_draws.end, m_impl->world_queue_size};
+                m_impl->particle_submissions.resize(particles);
+            }
             set_Object(nullptr);
+            m_impl->object_may_trace = true;
             m_impl->dynamic_force_exact_bones = previous_force_exact_bones;
             if (m_impl->world_collection_failed || !m_impl->device.recording_active())
                 break;
@@ -7057,6 +7147,14 @@ void R5RenderInterface::Render()
         if (!record || submission.domain != RenderDomain::World)
             ordered_flags = 0;
         input.flags |= ordered_flags;
+        if (m_impl->camera_only_draws.contains(index))
+            input.flags |= xray::render::r5::R5GameplayDrawCameraOnly;
+        if (m_impl->shadow_only_draws.contains(index))
+        {
+            if (ordered_flags != 0)
+                continue;
+            input.flags |= xray::render::r5::R5GameplayDrawShadowOnly;
+        }
         if (ordered_flags == 0)
             gameplay_inputs.push_back(input);
         else if (!xray::render::r5::r5_is_water(ordered_flags))
@@ -7207,12 +7305,15 @@ void R5RenderInterface::Render()
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();
         gameplay_scene.local_shadows.clear();
-        // Projections with a shadow map come first, so that culling can stop there.
+        // Lights with a shadow map come first, so that culling can stop there.
         for (const bool shadowed : {true, false})
         {
             for (const Impl::LocalLight& local : m_impl->local_lights)
             {
-                if (local.tile.has_value() != shadowed)
+                const auto views = std::span(m_impl->local_light_views)
+                    .subspan(local.first_view, local.view_count);
+                if (shadowed != std::ranges::any_of(views,
+                        [](const Impl::LocalLightView& view) { return view.tile.has_value(); }))
                     continue;
                 const xray::render::r5::FrameLight& light = local.light;
                 xray::render::r5::R5GpuLightRecord record;
@@ -7223,14 +7324,17 @@ void R5RenderInterface::Render()
                 record.color_and_specular = {light.color[0], light.color[1],
                     light.color[2], r4_diffuse_to_specular(light.color)};
                 record.type = static_cast<std::uint32_t>(light.type);
-                if (light.type == xray::render::r5::FrameLightType::Spot)
+                record.projected_material = local.projected_material;
+                if (!views.empty())
                 {
                     record.projection_index =
                         static_cast<std::uint32_t>(gameplay_scene.local_shadows.size());
-                    record.projected_material = local.projected_material;
+                }
+                for (const Impl::LocalLightView& view : views)
+                {
                     gameplay_scene.local_shadows.push_back(
                         xray::render::r5::r5_local_shadow_record(
-                            local.projection, local.tile ? &*local.tile : nullptr));
+                            view.projection, view.tile ? &*view.tile : nullptr));
                 }
                 gameplay_scene.lights.push_back(record);
             }
@@ -7693,13 +7797,6 @@ void R5RenderInterface::Render()
             {
                 continue;
             }
-            xray::render::r5::SpotShadowSizeInput size_input;
-            std::copy_n(&Device.vCameraPosition.x, 3, size_input.camera_position);
-            std::copy_n(light.position, 3, size_input.light_position);
-            std::copy_n(light.direction, 3, size_input.light_direction);
-            std::copy_n(light.color, 3, size_input.color);
-            size_input.range = light.range;
-            size_input.cone = light.cone;
             const auto cached = m_impl->spot_shadow_cached_sizes.try_emplace(
                 light.identity, xray::render::r5::R5SpotShadowInitialSize);
             const xray::render::r5::SpotShadowSizeSettings settings = {
@@ -7710,7 +7807,8 @@ void R5RenderInterface::Render()
                         static_cast<float>(xray::render::r5::R5SpotShadowAtlasExtent))),
             };
             cached.first->second =
-                xray::render::r5::r4_spot_shadow_size(size_input, settings, cached.first->second);
+                xray::render::r5::r4_spot_shadow_size(
+                    light, &Device.vCameraPosition.x, settings, cached.first->second);
             shadow_requests.push_back({light.identity, cached.first->second});
             shadow_candidates.emplace(light.identity, &light);
         }
@@ -8278,7 +8376,8 @@ u32 R5RenderInterface::memory_usage()
 }
 u32 R5RenderInterface::active_phase()
 {
-    return 0;
+    // PHASE_SMAP and PHASE_NORMAL of R4.
+    return m_impl->shadow_phase ? 1 : 0;
 }
 bool R5RenderInterface::FrameStatistics(CGameFont* font)
 {
@@ -9411,6 +9510,8 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->dynamic_force_exact_bones = true;
+    m_impl->camera_only_draws = {};
+    m_impl->shadow_only_draws = {};
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     if (++m_impl->static_collection_generation == 0)
@@ -9855,6 +9956,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         return false;
     }
     bool first_static_visit = true;
+    ++m_impl->level_draw_visits;
     if (domain == RenderDomain::World && m_impl->static_collection_active &&
         !m_impl->mark_static_collected(&visual, first_static_visit))
     {

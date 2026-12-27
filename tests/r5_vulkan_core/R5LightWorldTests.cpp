@@ -91,6 +91,12 @@ int main()
     assert(r4_light_fade(spot, far_camera, .5f, .1f, .01f) == 0.f);
     // ssa = .5 * 6.667 / 100 = .0333, a quarter of the way: sqrt(.259).
     assert(std::abs(r4_light_fade(spot, between, .5f, .1f, .01f) - .509f) < 1e-3f);
+    // A point light fades like its faces, whose sphere is smaller.
+    FrameLight lamp = spot;
+    lamp.type = FrameLightType::Point;
+    const float beside[3] = {10.f, 0.f, 0.f};
+    // ssa = .5 * 7.071 / 100 = .0354: sqrt(.282).
+    assert(std::abs(r4_light_fade(lamp, beside, .5f, .1f, .01f) - .531f) < 1e-3f);
 
     FrameEnvironment environment;
     environment.sun_color[0] = 1.f;

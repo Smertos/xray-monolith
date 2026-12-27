@@ -16,9 +16,15 @@ inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
 inline constexpr std::uint32_t R5GameplayMaxLights = 256U;
 inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
+// A light has one view, or six if it is a point light with a shadow map.
+inline constexpr std::uint32_t R5GameplayMaxLightViews =
+    R5GameplayMaxLights + 5U * R5GameplayMaxLocalShadows;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
+// The camera, or the shadow maps, skip the draw.
+inline constexpr std::uint32_t R5GameplayDrawShadowOnly = 1U << 4U;
+inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
@@ -148,7 +154,8 @@ struct R5GpuFrameData
     // See R5ExposureFeedback. These values lead to an exposure of 1.
     std::array<float, 4> display_parameters = {1, 0, 1, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
-    // r2_smaa, bloom, distortion, and the number of local shadow maps.
+    // r2_smaa, bloom, distortion, and the number of
+    // local_shadows to search for shadow maps.
     std::array<std::uint32_t, 4> renderer_settings1 = {};
     std::array<float, 4> forward_ambient_and_water = {};
     std::array<float, 4> forward_hemi = {};
@@ -239,14 +246,15 @@ struct R5GpuLightRecord
     std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
     std::array<float, 4> color_and_specular = {};
     std::uint32_t type = 0;
-    // Element of local_shadows. All spot lights have one.
+    // First element of local_shadows. All spot lights have one, and point
+    // lights with a shadow have six: +X, -X, +Y, -Y, +Z, -Z.
     std::uint32_t projection_index = R5GameplayInvalidIndex;
     // Material whose base texture a spot projects, or the invalid index.
     std::uint32_t projected_material = R5GameplayInvalidIndex;
     std::uint32_t padding = 0;
 };
 
-// The view of a spot light. Records with a shadow map come first.
+// A view of a local light. The lights with a shadow map come first.
 struct R5GpuLocalShadowRecord
 {
     std::array<float, 16> view_projection = {};

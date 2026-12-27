@@ -220,6 +220,20 @@ float4 r5_spot_light(R5LightRecord light, float3 worldPosition, float3 normal,
     return beam;
 }
 
+float r5_point_shadow(R5LightRecord light, float3 worldPosition, float3 normal,
+    float3 toLight)
+{
+    float3 size = abs(toLight);
+    uint face = size.x >= size.y && size.x >= size.z ? (toLight.x < 0.0 ? 0u : 1u) :
+        (size.y >= size.z ? (toLight.y < 0.0 ? 2u : 3u) : (toLight.z < 0.0 ? 4u : 5u));
+    R5LocalShadowRecord shadow = localShadows[light.projectionIndex + face];
+    if (shadow.axisAndTexel.w <= 0.0)
+        return 1.0;
+    float axialDistance =
+        mul(shadow.viewProjection, float4(worldPosition, 1.0)).w;
+    return r5_local_shadow(shadow, worldPosition, axialDistance, normal, toLight);
+}
+
 struct R5LightingOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
@@ -276,8 +290,14 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
         float attenuation = saturate(1.0 - distanceSquared / rangeSquared);
         float4 beam = attenuation;
         if (source.projectionIndex != XRAY_R5_INVALID_INDEX)
-            beam *= r5_spot_light(
-                source, worldPosition, receiverNormal, lightDirection);
+        {
+            if (source.type == XRAY_R5_LIGHT_SPOT)
+                beam *= r5_spot_light(
+                    source, worldPosition, receiverNormal, lightDirection);
+            else
+                beam *= r5_point_shadow(
+                    source, worldPosition, receiverNormal, lightDirection);
+        }
         light += source.colorAndSpecular * r5_direct_light(normal,
             lightDirection, toViewer, materialCoordinate) * beam;
     }
