@@ -36,6 +36,7 @@ std::filesystem::path fsRoot;
 
 static void canonicalize_locator_key(char* path)
 {
+	char* name = path;
 #if defined(_WIN32)
 	xr_strlwr(path);
 #else
@@ -44,10 +45,19 @@ static void canonicalize_locator_key(char* path)
 	if (root_length && _strnicmp(path, root.c_str(), root_length) == 0)
 	{
 		std::memcpy(path, root.c_str(), root_length);
-		xr_strlwr(path + root_length);
+		name = path + root_length;
+		xr_strlwr(name);
 	}
 	else if (path[0] != '/')
 		xr_strlwr(path);
+	else
+		++name;
+#endif
+#if defined(XR_PLATFORM_POSIX)
+	// update_path gives scripts '/', but the names in the index have '\\'.
+	for (; *name; ++name)
+		if (*name == '/')
+			*name = '\\';
 #endif
 }
 
@@ -299,6 +309,9 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 	{
 		_splitpath(temp, path, folder, 0, 0);
 		xr_strcat(path, folder);
+#if defined(XR_PLATFORM_POSIX)
+		canonicalize_locator_key(path);
+#endif
 		if (!exist(path))
 		{
 			desc.name = xr_strdup(path);
@@ -1001,6 +1014,9 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags)
 		update_path(N, _path, "");
 	else
 		xr_strcpy(N, sizeof(N), _path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(N);
+#endif
 
 	file desc;
 	desc.name = N;
@@ -1063,6 +1079,9 @@ int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask
 		update_path(N, path, "");
 	else
 		xr_strcpy(N, sizeof(N), path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(N);
+#endif
 
 	file desc;
 	desc.name = N;
@@ -1542,7 +1561,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 	string_path fpath;
 	if (path && path[0]) update_path(fpath, path, nm);
 	else xr_strcpy(fpath, sizeof(fpath), nm);
-#if !defined(_WIN32)
+#if defined(XR_PLATFORM_POSIX)
 	canonicalize_locator_key(fpath);
 #endif
 
@@ -1828,19 +1847,24 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 {
 	xrCriticalSectionGuard guard(m_index_lock);
+	string_path key;
+	xr_strcpy(key, sizeof(key), full_path);
+#if defined(XR_PLATFORM_POSIX)
+	canonicalize_locator_key(key);
+#endif
 	file desc;
-	desc.name = full_path;
+	desc.name = key;
 	files_it I = m_files.lower_bound(desc);
 	if (I == m_files.end()) return;
 
-	size_t base_len = xr_strlen(full_path);
+	size_t base_len = xr_strlen(key);
 	for (; I != m_files.end();)
 	{
 		files_it cur_item = I;
 		const file& entry = *cur_item;
 		I = cur_item;
 		I++;
-		if (0 != strncmp(entry.name, full_path, base_len)) break; // end of list
+		if (0 != strncmp(entry.name, key, base_len)) break; // end of list
 		if (entry.vfs != 0xFFFFFFFF) continue;
 		const char* entry_begin = entry.name + base_len;
 		if (!bRecurse && strstr(entry_begin, "\\")) continue;

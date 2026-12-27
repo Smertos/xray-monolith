@@ -110,15 +110,45 @@ BOOL CInifile::Sect::line_exist(LPCSTR L, LPCSTR* val)
 BOOL dltx_use_cache = TRUE;
 xr_unordered_flat_map<xr_string, CInifile::Root> CInifile::CachedData;
 xrCriticalSection CInifile::CacheCS;
+
+// Scripts and the engine spell the same file in different ways: update_path
+// gives scripts '/', but the engine uses '\\'. The key is equal for all of them.
+static xr_string CacheKey(LPCSTR path)
+{
+	xr_string key;
+	bool after_separator = false;
+	for (; *path; ++path)
+	{
+		const char symbol = *path == '\\' ? '/' : *path;
+		if (symbol == '/')
+		{
+			if (after_separator)
+				continue;
+			after_separator = true;
+			// "./" names the same directory.
+			const size_t size = key.size();
+			if (size && key[size - 1] == '.' && (size == 1 || key[size - 2] == '/'))
+			{
+				key.pop_back();
+				continue;
+			}
+		}
+		else
+			after_separator = false;
+		key.push_back(symbol);
+	}
+	toLowerCase(key);
+	return key;
+}
+
 void CInifile::InvalidateCache(LPCSTR path) {
 	if (path)
 	{
 		if (path[0])
 		{
-			xr_string FileName(path);
-			toLowerCase(FileName);
+			const xr_string key = CacheKey(path);
 			xrCriticalSectionGuard g(CacheCS);
-			CachedData.erase(FileName);
+			CachedData.erase(key);
 		}
 	}
 	else
@@ -185,11 +215,9 @@ CInifile::CInifile(LPCSTR szFileName,
 		// Find in cache and use it, skip initiating IReader
 		if (dltx_use_cache && IsValidFileNameForCache())
 		{
-			xr_string FileName(m_file_name);
-			toLowerCase(FileName);
-
+			const xr_string key = CacheKey(m_file_name);
 			xrCriticalSectionGuard g(CacheCS);
-			auto CachedDataIt = CachedData.find(FileName);
+			auto CachedDataIt = CachedData.find(key);
 			if (CachedDataIt != CachedData.end())
 			{
 				if (print_dltx_warnings)
@@ -1361,10 +1389,9 @@ void CInifile::Load(IReader* F, LPCSTR path
 
     if (dltx_use_cache && IsValidFileNameForCache())
     {
-        xr_string FileName(m_file_name);
-        toLowerCase(FileName);
+        xr_string key = CacheKey(m_file_name);
         xrCriticalSectionGuard g(CacheCS);
-        CachedData.emplace(std::move(FileName), DATA);
+        CachedData.emplace(std::move(key), DATA);
     }
 
 	// Handle override warnings
@@ -1542,9 +1569,7 @@ bool CInifile::save_as(LPCSTR new_fname)
 	if (!F)
 		return (false);
 
-	xr_string FileName(m_file_name);
-	toLowerCase(FileName);
-	InvalidateCache(FileName.c_str());
+	InvalidateCache(m_file_name);
 	save_as(*F);
 	FS.w_close(F);
 	return (true);
