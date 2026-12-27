@@ -184,7 +184,8 @@ constexpr std::optional<R5TransparentSurface> r5_transparent_surface(
         return R5TransparentSurface{Faded, R5DrawBlend::Alpha, {}, R5Fade::Rim};
     if (shader == "models\\xdistortcolorlinv")
         return R5TransparentSurface{Faded};
-    if (shader == "models\\lightplanes")
+    // The second one is the dot of the ACOG and SUSAT scopes.
+    if (shader == "models\\lightplanes" || shader == "models\\lfo_light_dot_weapons_old")
         return R5TransparentSurface{LightPlane, R5DrawBlend::AlphaAdd};
     if (shader == "effects\\lightplanes")
         return R5TransparentSurface{LightPlane, R5DrawBlend::AlphaAdd, {}, {}, false};
@@ -293,6 +294,14 @@ constexpr bool r5_forward_only_shader(
 {
     return priority >= 2 && r5_ordered_shader_flags(shader) == 0 &&
         shader != "hud\\p3d";
+}
+
+// Whether CBlender_deffer_model of R4 cuts the texture of a model at def_aref.
+// With strict sorting or a low reference it blends the model instead.
+constexpr bool r4_cuts_model(
+    bool uses_alpha, std::int32_t reference, bool strict_sorting) noexcept
+{
+    return uses_alpha && reference >= 16 && !strict_sorting;
 }
 
 struct R5ParticleBlend

@@ -280,6 +280,57 @@ void ParticlesStartOtherEffects()
     }
 }
 
+void BoundsHoldOnlyParticles()
+{
+    // A child that is born in a frame shorter than its step has no particle yet.
+    auto child = Effect("child", {.flags = ParticleEffectDefinition::TimeLimit});
+    child.time_limit = 1.f;
+    const ParticleLibrary library({Effect("parent", {.particles = 9}), child},
+        Group({Entry("parent", 0.f, 9.f, OnBirthChild, "child")}));
+    for (const char* name : {"group", "parent"})
+    {
+        const auto system = Create(library, name);
+        Fbox bounds = system->bounds();
+        Require(!bounds.is_valid(), "a system must start without bounds");
+        Fmatrix place;
+        place.translate(100.f, 20.f, 300.f);
+        system->update_parent(place, {}, false);
+        system->play();
+        for (int frame = 0; frame != 40; ++frame)
+        {
+            system->on_frame(StepMs / 2 + 1, nullptr);
+            bounds = system->bounds();
+            Require(bounds.is_valid() == (system->particle_count() != 0),
+                "the bounds must appear with the first particle");
+            if (!bounds.is_valid())
+                continue;
+            Fvector center;
+            Fvector size;
+            bounds.get_CD(center, size);
+            Require(center.distance_to(place.c) < 1.f && size.magnitude() < 1.f,
+                "the bounds hold more than the particles");
+        }
+    }
+}
+
+void ChildrenWithoutAnEndAreSkipped()
+{
+    for (const u32 when : {static_cast<u32>(OnBirthChild), static_cast<u32>(OnDeadChild)})
+    {
+        const ParticleLibrary library(
+            {Effect("parent", {.particles = 9, .lifetime = .25f}), Effect("endless", {})},
+            Group({Entry("parent", 0.f, 99.f, when, "endless")}));
+        const auto system = Create(library);
+        system->play();
+        for (int step = 0; step != 40; ++step)
+            system->on_frame(StepMs, nullptr);
+        std::size_t effects = 0;
+        system->for_each_effect([&](const ParticleEffect&) { ++effects; });
+        Require(effects == 1U && !Particles(*system, "parent").empty(),
+            "children without a time limit must not pile up");
+    }
+}
+
 // A floor at the height 0, and a request for objects.
 bool asked_for_objects = false;
 bool Floor(const Fvector& origin, const Fvector& direction, float distance, bool objects,
@@ -370,6 +421,8 @@ int R5ParticleTests(int, char**)
     Core._initialize("r5_particle_tests", nullptr, FALSE);
     GroupsFollowTheirTimeTable();
     ParticlesStartOtherEffects();
+    BoundsHoldOnlyParticles();
+    ChildrenWithoutAnEndAreSkipped();
     ParticlesCollideWithTheLevel();
     ParticlesStartWithRandomFrames();
     return EXIT_SUCCESS;

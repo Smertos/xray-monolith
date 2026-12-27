@@ -433,11 +433,61 @@ float3 r5_bump_normal(uint normalTexture, uint errorTexture,
     return bump.wzy + error - 1.0;
 }
 
+// R4 sload.h UpdateTC with steep parallax: follows the view into the relief
+// whose height is in the alpha of the error texture.
+float2 r5_parallax_uv(R5MaterialRecord material, uint samplerIndex,
+    R5RigidVertexOutput input, float2 uvDx, float2 uvDy)
+{
+    const float fadeStart = 8.0;
+    const float fadeStop = 12.0;
+    float viewDepth = mul(frameData[0].viewProjection,
+        float4(input.worldPosition, 1.0)).w;
+    if (viewDepth >= fadeStop)
+        return input.uv0;
+
+    float3 toCamera = frameData[0].cameraPosition.xyz - input.worldPosition;
+    float3 eye = normalize(float3(dot(input.worldTangent, toCamera),
+        dot(input.worldBinormal, toCamera), dot(input.worldNormal, toCamera)));
+    uint heightIndex = NonUniformResourceIndex(material.normalErrorTexture);
+    float steps = lerp(25.0, 5.0, eye.z);
+    float stepSize = 1.0 / steps;
+    float2 reach = -material.parallaxHeight * eye.xy;
+    float2 uv = input.uv0;
+    float height = 0.0;
+    float bound = 1.0;
+    [loop]
+    for (int index = 0; index < steps && height < bound; ++index)
+    {
+        uv += stepSize * reach;
+        height = materialTextures[heightIndex].SampleLevel(
+            materialSamplers[samplerIndex], uv, 0.0).a;
+        bound -= stepSize;
+    }
+
+    // Between the last two steps.
+    uv -= stepSize * reach;
+    float previousHeight = materialTextures[heightIndex].SampleGrad(
+        materialSamplers[samplerIndex], uv, uvDx, uvDy).a;
+    float previousGap = bound + stepSize - previousHeight;
+    float gap = bound - height;
+    float amount = (bound * previousGap - (bound + stepSize) * gap) /
+        (previousGap - gap);
+    return input.uv0 + reach *
+        ((1.0 - amount) * (1.0 - smoothstep(fadeStart, fadeStop, viewDepth)));
+}
+
 R5GBufferOutput ps_surface(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
     uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
+    bool near = (input.drawFlags & XRAY_R5_DRAW_NEAR) != 0u;
+    float2 uvDx = ddx(input.uv0);
+    float2 uvDy = ddy(input.uv0);
+    [branch]
+    if (near && material.parallaxHeight != 0.0 &&
+        material.normalErrorTexture != XRAY_R5_INVALID_INDEX)
+        input.uv0 = r5_parallax_uv(material, samplerIndex, input, uvDx, uvDy);
     float4 base = materialTextures[textureIndex].Sample(
         materialSamplers[samplerIndex], input.uv0);
     float3 worldNormal = normalize(input.worldNormal);
@@ -473,7 +523,6 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     float3 receiverNormal = worldNormal;
     float gloss = material.glossFactor;
     float2 detailUv = input.uv0 * material.detailScale;
-    bool near = (input.drawFlags & XRAY_R5_DRAW_NEAR) != 0u;
     // x, y, z along the tangent, the binormal and the normal.
     float3 bump = float3(0.0, 0.0, 1.0);
     bool bumped = false;

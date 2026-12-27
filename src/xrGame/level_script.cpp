@@ -1567,22 +1567,28 @@ LPCSTR vid_modes_string()
 	static xr_string resolutions;
 	resolutions.clear();
 
-	xr_token* tok = vid_mode_token;
-	if (!tok)
-	{
-		string32 current_mode;
-		xr_sprintf(current_mode, sizeof(current_mode), "%ux%u", psCurrentVidMode[0], psCurrentVidMode[1]);
-		resolutions = current_mode;
-		return resolutions.c_str();
-	}
+	string32 current_mode;
+	xr_sprintf(current_mode, sizeof(current_mode), "%ux%u", psCurrentVidMode[0], psCurrentVidMode[1]);
+	bool current_listed = false;
 
-	while (tok->name)
+	xr_token* tok = vid_mode_token;
+	while (tok && tok->name)
 	{
+		current_listed = current_listed || xr_strcmp(tok->name, current_mode) == 0;
 		if (!resolutions.empty())
 			resolutions.append(",");
 
 		resolutions.append(tok->name);
 		tok++;
+	}
+
+	// A size from the console or from another display. The menu needs it to show
+	// the current value.
+	if (!current_listed)
+	{
+		if (!resolutions.empty())
+			resolutions.append(",");
+		resolutions.append(current_mode);
 	}
 
 	return resolutions.c_str();

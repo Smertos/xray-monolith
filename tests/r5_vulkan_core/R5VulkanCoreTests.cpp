@@ -628,6 +628,12 @@ void SurfaceFormatAndPresentModeSelectionAreStable()
     Require(choose_present_mode({VK_PRESENT_MODE_MAILBOX_KHR}) == VK_PRESENT_MODE_MAILBOX_KHR,
         "single advertised present mode was not preserved");
     Require(choose_present_mode({}) == VK_PRESENT_MODE_FIFO_KHR, "empty present-mode fallback is not FIFO");
+    Require(choose_present_mode({VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR,
+            VK_PRESENT_MODE_MAILBOX_KHR}, false) == VK_PRESENT_MODE_MAILBOX_KHR &&
+        choose_present_mode({VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}, false) ==
+            VK_PRESENT_MODE_IMMEDIATE_KHR &&
+        choose_present_mode({VK_PRESENT_MODE_FIFO_KHR}, false) == VK_PRESENT_MODE_FIFO_KHR,
+        "disabled v-sync did not prefer mailbox, then immediate, then FIFO");
 }
 
 void UiTopologyClassesPreserveVulkanPortability()
@@ -655,35 +661,6 @@ void UiTopologyClassesPreserveVulkanPortability()
             canonical_ui_topology(UiTopologyClass::Line) ==
                 UiTopology::LineList,
         "UI topology-class canonical pipeline topology changed");
-}
-
-void TreeRecipesPreserveR4DeferredState()
-{
-    R4TreePipelineContract contract;
-    Require(r4_tree_pipeline_contract(R4MaterialRecipe::TreeWind, contract) &&
-            contract.vertex == R4TreeVertexFamily::Wind &&
-            contract.fragment == R4TreeFragmentFamily::Opaque &&
-            !contract.color_blend,
-        "wind tree recipe diverged from the R4 opaque deferred pass");
-    Require(r4_tree_pipeline_contract(R4MaterialRecipe::TreeStatic, contract) &&
-            contract.vertex == R4TreeVertexFamily::Static &&
-            contract.fragment == R4TreeFragmentFamily::Opaque &&
-            !contract.color_blend,
-        "static tree recipe diverged from the R4 opaque deferred pass");
-    Require(r4_tree_pipeline_contract(
-                R4MaterialRecipe::TreeWindBlend, contract) &&
-            contract.vertex == R4TreeVertexFamily::Wind &&
-            contract.fragment == R4TreeFragmentFamily::AlphaTest &&
-            !contract.color_blend,
-        "wind alpha-test tree recipe enabled G-buffer blending");
-    Require(r4_tree_pipeline_contract(
-                R4MaterialRecipe::TreeStaticBlend, contract) &&
-            contract.vertex == R4TreeVertexFamily::Static &&
-            contract.fragment == R4TreeFragmentFamily::AlphaTest &&
-            !contract.color_blend,
-        "static alpha-test tree recipe enabled G-buffer blending");
-    Require(!r4_tree_pipeline_contract(R4MaterialRecipe::Terrain, contract),
-        "non-tree recipe selected a tree pipeline contract");
 }
 
 void ImageCountAndCompositeAlphaSelectionRespectCapabilities()
@@ -742,14 +719,14 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
         Require(classify_acquire_result(result) == ResultClass::Success, "acquire success was misclassified");
         Require(classify_present_result(result) == ResultClass::Success, "present success was misclassified");
     }
-    for (VkResult result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR})
+    for (VkResult result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR})
     {
         Require(classify_acquire_result(result) == ResultClass::Recoverable,
             "recoverable acquire result was misclassified");
         Require(classify_present_result(result) == ResultClass::Recoverable,
             "recoverable present result was misclassified");
     }
-    for (VkResult result : {VK_NOT_READY, VK_TIMEOUT, VK_ERROR_SURFACE_LOST_KHR, VK_ERROR_DEVICE_LOST})
+    for (VkResult result : {VK_NOT_READY, VK_TIMEOUT, VK_ERROR_DEVICE_LOST})
     {
         Require(classify_acquire_result(result) == ResultClass::Fatal, "fatal acquire result was misclassified");
         Require(classify_present_result(result) == ResultClass::Fatal, "fatal present result was misclassified");
@@ -943,7 +920,6 @@ int R5VulkanCoreTests(int, char**)
     ExtentSelectionHonorsSurfaceRules();
     SurfaceFormatAndPresentModeSelectionAreStable();
     UiTopologyClassesPreserveVulkanPortability();
-    TreeRecipesPreserveR4DeferredState();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();

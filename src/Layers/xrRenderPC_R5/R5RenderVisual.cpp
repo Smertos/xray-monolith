@@ -137,7 +137,10 @@ void R5RenderVisual::OnFrame(u32 elapsed_ms)
     if (!particles_)
         return;
     particles_->on_frame(elapsed_ms, find_particle_hit);
-    visibility_.box = particles_->bounds();
+    Fbox bounds = particles_->bounds();
+    if (!bounds.is_valid())
+        return;
+    visibility_.box = bounds;
     visibility_.box.getsphere(visibility_.sphere.P, visibility_.sphere.R);
 }
 void R5RenderVisual::Play()

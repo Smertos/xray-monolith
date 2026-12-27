@@ -6,6 +6,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "profiler.h"
 #include "MainMenu.h"
+#include "saved_game_wrapper.h"
 #include "script_wallmarks_manager.h"
 #include "UICursor.h"
 #include "game_base_space.h"
@@ -177,6 +178,20 @@ void CGamePersistent::OnAppEnd()
 	clean_game_globals();
 
 	GMLib.Unload();
+}
+
+bool CGamePersistent::CanStart(LPCSTR op)
+{
+	params game;
+	game.parse_cmd_line(op);
+	if (xr_strcmp(game.m_alife, "alife") || xr_strcmp(game.m_new_or_load, "load") ||
+		CSavedGameWrapper::valid_saved_game(game.m_game_or_spawn))
+	{
+		return true;
+	}
+	Msg("! Cannot load saved game %s, it is missing, corrupted or too old", game.m_game_or_spawn);
+	MainMenu()->OnSavedGameError("st_saved_game_damaged", game.m_game_or_spawn);
+	return false;
 }
 
 void CGamePersistent::Start(LPCSTR op)

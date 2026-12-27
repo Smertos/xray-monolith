@@ -97,6 +97,14 @@ void CRenderDevice::Reset(bool precache)
 	m_imgui.OnDeviceResetBegin();
 #endif
 
+#ifdef STATIC_RENDERER_R5
+	// Without a drawable area there is nothing to size. Begin() asks for a reset
+	// when the window is back in another size.
+	if (m_platform->window_state().observed.minimized || !UpdateWindowClientBounds())
+		return;
+	refresh_rate = 0;
+#endif
+
 	u32 dwWidth_before = dwWidth;
 	u32 dwHeight_before = dwHeight;
 
@@ -122,6 +130,7 @@ void CRenderDevice::Reset(bool precache)
 	if (dwWidth_before != dwWidth || dwHeight_before != dwHeight)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 
+#ifndef STATIC_RENDERER_R5
 	if (g_screenmode == 1)
 	{
 		u32 w, h;
@@ -130,10 +139,12 @@ void CRenderDevice::Reset(bool precache)
 		GetMonitorPosition(monX, monY);
 		m_platform->request_window({
 			xray::platform::WindowMode::Borderless,
-			{ monX, monY },
 			{ w, h },
+			0.0f,
+			xray::platform::WindowPosition{ monX, monY },
 		});
 	}
+#endif
 
 #ifndef DEDICATED_SERVER
 	ShowPlatformCursor(false);

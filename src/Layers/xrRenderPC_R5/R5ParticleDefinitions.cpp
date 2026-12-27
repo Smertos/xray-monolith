@@ -216,6 +216,28 @@ ParticleLibrary::ParticleLibrary(std::vector<ParticleEffectDefinition> effects,
 {
     std::sort(effects_.begin(), effects_.end(), definition_name_less<ParticleEffectDefinition>);
     std::sort(groups_.begin(), groups_.end(), definition_name_less<ParticleGroupDefinition>);
+    // Such children would pile up in a group that never ends. R4 ends the game.
+    const auto remove_looped = [this](const ParticleGroupDefinition& group,
+                                   ParticleGroupEffect& source, ParticleGroupEffect::Flag flag,
+                                   const shared_str& child) {
+        const ParticleEffectDefinition* effect =
+            source.flags.is(flag) ? find_effect(child.c_str()) : nullptr;
+        if (!effect || effect->flags.is(ParticleEffectDefinition::TimeLimit))
+            return;
+        Msg("! R5 particles: group '%s' does not start '%s', which has no time limit",
+            group.name.c_str(), child.c_str());
+        source.flags.set(flag, FALSE);
+    };
+    for (ParticleGroupDefinition& group : groups_)
+    {
+        for (ParticleGroupEffect& source : group.effects)
+        {
+            remove_looped(group, source, ParticleGroupEffect::OnBirthChild,
+                source.on_birth_child_name);
+            remove_looped(group, source, ParticleGroupEffect::OnDeadChild,
+                source.on_death_child_name);
+        }
+    }
 }
 
 bool ParticleLibrary::load() noexcept

@@ -324,78 +324,6 @@ struct TreeConstantsBlock
     float sun[4] = {};
 };
 
-// Reflected set=0, binding=41 ABI for the R4 point/reflected light programs.
-struct DynamicLightBlock
-{
-    float color[4] = {};
-    float position[4] = {};
-    float direction[4] = {};
-};
-
-// Reflected set=0, binding=42 ABI for accum_volume's $Globals block.
-struct LightVolumeGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float texgen[16] = {};
-};
-
-// Reflected set=0, binding=43 ABI for accum_spot's $Globals block.
-struct SpotLightGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float sunmask[12] = {};
-    float shadow[16] = {};
-    float lightmap[2][4] = {};
-};
-
-// Reflected set=0, binding=43 ABI for accum_sun_near's $Globals block.
-struct SunLightGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float sunmask[12] = {};
-    float shadow[16] = {};
-};
-
-// Reflected $Globals ABI for accum_emissive_det. The R4 PDA parameters follow
-// the shared HDR constant prefix even when the SDR path leaves that prefix at
-// its neutral zero value.
-struct EmissiveGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float pda_params[4] = {};
-};
-
-// Reflected set=0, binding=42 ABI for combine_1_nomsaa's $Globals block.
-struct CombineGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float environment_color[4] = {};
-    float hemisphere_parameters[4] = {};
-    float ssao_noise_tile_factor = 0.f;
-    float ssao_kernel_size = 0.f;
-    float padding[2] = {};
-};
-
-// Reflected set=0, binding=42 ABI for combine_2_NAA's $Globals block.
-struct PostCombineGlobalsBlock
-{
-    float hdr10_parameters[10][4] = {};
-    float edge_barrier[4] = {};
-    float edge_weights[4] = {};
-    float edge_kernel[4] = {};
-    float vignette_control[4] = {};
-    float tonemap_a = 0.f;
-    float tonemap_b = 0.f;
-    float tonemap_c = 0.f;
-    float tonemap_d = 0.f;
-    float tonemap_e = 0.f;
-    float tonemap_f = 0.f;
-    float tonemap_w = 0.f;
-    float tonemap_exposure = 0.f;
-    float tonemap_gamma = 0.f;
-    float tonemap_enabled = 0.f;
-};
-
 struct DeferredStaticResourceBinding
 {
     static constexpr std::uint32_t DescriptorSet = 0;
@@ -454,18 +382,6 @@ static_assert(sizeof(R4StaticGlobalsBlock) == 496,
     "R5 static globals must match the reflected R4 constant-buffer ABI");
 static_assert(sizeof(TreeConstantsBlock) == 352,
     "R5 tree constants must match the reflected R4 $Globals ABI");
-static_assert(sizeof(DynamicLightBlock) == 48,
-    "R5 dynamic-light constants must match the reflected R4 ABI");
-static_assert(sizeof(LightVolumeGlobalsBlock) == 224,
-    "R5 light-volume globals must match accum_volume's reflected ABI");
-static_assert(sizeof(SpotLightGlobalsBlock) == 304,
-    "R5 spot-light globals must match accum_spot's reflected ABI");
-static_assert(sizeof(SunLightGlobalsBlock) == 272,
-    "R5 sun-light globals must match accum_sun_near's reflected ABI");
-static_assert(sizeof(CombineGlobalsBlock) == 208,
-    "R5 combine globals must match combine_1_nomsaa's reflected ABI");
-static_assert(sizeof(PostCombineGlobalsBlock) == 264,
-    "R5 post-combine globals must match combine_2_NAA's reflected ABI");
 
 inline VertexLayout vertex_position_color_layout() noexcept
 {
@@ -644,19 +560,6 @@ struct TextureHandle
     std::uint32_t generation = 0;
 };
 
-struct CombineDraw
-{
-    R4StaticGlobalsBlock static_globals;
-    CombineGlobalsBlock globals;
-    PostCombineGlobalsBlock post_globals;
-    TextureHandle environment[2];
-    float frame_delta = 0.f;
-    float tonemap_middle_gray = 1.f;
-    float tonemap_adaptation = 1.f;
-    float tonemap_low_luminance = 0.4f;
-    float tonemap_amount = 0.7f;
-};
-
 constexpr std::size_t R4MaterialTextureCount = 9;
 
 // Places in R4MaterialTextures for every recipe but Terrain, which has its own.
@@ -678,6 +581,8 @@ struct R4MaterialTextures
 {
     std::array<TextureHandle, R4MaterialTextureCount> handles = {};
     float detail_scale = 1.0f;
+    // The alpha of BumpError holds the height of the surface.
+    bool steep_parallax = false;
 };
 
 struct WorldPipelineHandle
@@ -707,129 +612,6 @@ struct SampledOpaqueMaterialHandle
     std::uint64_t owner = 0;
     std::uint32_t slot = InvalidSlot;
     std::uint32_t generation = 0;
-};
-
-struct DeferredStaticLmhDraw
-{
-    MeshHandle mesh;
-    SampledOpaqueMaterialHandle material;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-};
-
-struct DeferredDynamicDraw
-{
-    const VertexDeferredModel* vertices = nullptr;
-    std::size_t vertex_count = 0;
-    const std::uint32_t* indices = nullptr;
-    std::size_t index_count = 0;
-    SampledOpaqueMaterialHandle material;
-    DeferredStaticTransformBlock transforms;
-};
-
-struct TreeDraw
-{
-    MeshHandle mesh;
-    SampledOpaqueMaterialHandle material;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-    R4StaticGlobalsBlock static_globals;
-    TreeConstantsBlock constants;
-};
-
-struct LodDraw
-{
-    std::array<VertexLod, 4> vertices;
-    SampledOpaqueMaterialHandle material;
-    R4StaticGlobalsBlock static_globals;
-};
-
-struct PointLightDraw
-{
-    MeshHandle sphere;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-    R4StaticGlobalsBlock static_globals;
-    LightVolumeGlobalsBlock volume_globals;
-    DynamicLightBlock light;
-    bool reflected = false;
-};
-
-struct SpotLightDraw
-{
-    MeshHandle cone;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-    R4StaticGlobalsBlock static_globals;
-    LightVolumeGlobalsBlock volume_globals;
-    SpotLightGlobalsBlock spot_globals;
-    DynamicLightBlock light;
-    std::uint32_t shadow_page =
-        std::numeric_limits<std::uint32_t>::max();
-};
-
-struct ShadowModelDraw
-{
-    const VertexDeferredModel* vertices = nullptr;
-    std::size_t vertex_count = 0;
-    const std::uint32_t* indices = nullptr;
-    std::size_t index_count = 0;
-    SampledOpaqueMaterialHandle material;
-    DeferredStaticTransformBlock transforms;
-};
-
-struct ShadowStaticDraw
-{
-    MeshHandle mesh;
-    SampledOpaqueMaterialHandle material;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-};
-
-struct ShadowTreeDraw
-{
-    MeshHandle mesh;
-    SampledOpaqueMaterialHandle material;
-    GeometrySlice slice;
-    DeferredStaticTransformBlock transforms;
-    TreeConstantsBlock constants;
-};
-
-struct SpotShadowLightDraw
-{
-    std::uint32_t page = 0;
-    std::uint32_t tile_x = 0;
-    std::uint32_t tile_y = 0;
-    std::uint32_t tile_size = 0;
-    R4StaticGlobalsBlock static_globals;
-    std::size_t model_caster_first = 0;
-    std::size_t model_caster_count = 0;
-    std::size_t static_caster_first = 0;
-    std::size_t static_caster_count = 0;
-    std::size_t tree_caster_first = 0;
-    std::size_t tree_caster_count = 0;
-};
-
-struct SpotShadowPass
-{
-    const ShadowModelDraw* model_casters = nullptr;
-    std::size_t model_caster_count = 0;
-    const ShadowStaticDraw* static_casters = nullptr;
-    std::size_t static_caster_count = 0;
-    const ShadowTreeDraw* tree_casters = nullptr;
-    std::size_t tree_caster_count = 0;
-    const SpotShadowLightDraw* lights = nullptr;
-    std::size_t light_count = 0;
-    std::uint32_t page_count = 0;
-};
-
-struct SunLightDraw
-{
-    DeferredStaticTransformBlock transforms;
-    R4StaticGlobalsBlock static_globals;
-    LightVolumeGlobalsBlock vertex_globals;
-    SunLightGlobalsBlock sun_globals;
-    DynamicLightBlock light;
 };
 
 struct UiPipelineHandle
@@ -917,18 +699,6 @@ enum class R4EmissiveRecipe : std::uint8_t
     Constant,
     Pda,
     Luma,
-};
-
-struct EmissiveDraw
-{
-    const VertexDeferredModel* vertices = nullptr;
-    std::size_t vertex_count = 0;
-    const std::uint32_t* indices = nullptr;
-    std::size_t index_count = 0;
-    DeferredStaticTransformBlock transforms;
-    float pda_params[4] = {};
-    R4EmissiveRecipe recipe = R4EmissiveRecipe::Constant;
-    RenderDomain domain = RenderDomain::World;
 };
 
 struct IndexedDraw
@@ -1321,23 +1091,6 @@ inline DrawPacketValidation validate_world_pipeline_compatibility(
     if (!valid(layout))
         return layout;
     return validate_main_pass_compatibility(pipeline.main_pass);
-}
-
-inline DrawPacketValidation validate_pipeline_for_mesh(const WorldPipelineCompatibility& pipeline,
-    const VertexLayout& mesh_layout, MainPassCompatibility main_pass) noexcept
-{
-    const DrawPacketValidation declaration = validate_world_pipeline_compatibility(pipeline);
-    if (!valid(declaration))
-        return declaration;
-    const VertexLayout exact_layout = pipeline.draw_kind == WorldDrawKind::PositionColor ?
-        vertex_position_color_layout() : vertex_position_texcoord_layout();
-    if (!complete_layout_equal(pipeline.vertex_layout, exact_layout))
-        return DrawPacketValidation::IncompatibleVertexLayout;
-    if (!complete_layout_equal(pipeline.vertex_layout, mesh_layout))
-        return DrawPacketValidation::IncompatibleVertexLayout;
-    if (pipeline.main_pass != main_pass)
-        return DrawPacketValidation::IncompatibleMainPass;
-    return DrawPacketValidation::Valid;
 }
 
 inline std::uint32_t index_value(const StaticMeshData& mesh, std::size_t index) noexcept

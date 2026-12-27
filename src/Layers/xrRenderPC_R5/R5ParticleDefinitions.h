@@ -101,6 +101,7 @@ class ParticleLibrary final
 {
 public:
     ParticleLibrary() = default;
+    // Drops the children that start with or after a particle but never end.
     ParticleLibrary(std::vector<ParticleEffectDefinition> effects,
         std::vector<ParticleGroupDefinition> groups);
 

@@ -36,6 +36,7 @@ public:
     const ParticleEffectDefinition& definition() const noexcept { return definition_; }
     std::span<PAPI::Particle> particles() const;
     bool playing() const noexcept { return playing_; }
+    // Invalid until the first particle, like the next one.
     const Fbox& bounds() const noexcept { return bounds_; }
     // Particles that do not move with their parent are in world space.
     bool moves_particles() const noexcept { return moves_particles_; }

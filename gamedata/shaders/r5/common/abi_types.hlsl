@@ -315,6 +315,7 @@ struct R5MaterialRecord
     uint alphaMode;
     float alphaReference;
     float detailScale;
+    // Depth of the steep parallax relief in UV, 0 is off.
     float parallaxHeight;
     float glossFactor;
     float hemiFactor;

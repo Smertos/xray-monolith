@@ -35,7 +35,6 @@ R5RenderFactory::R5RenderFactory(xray::render::r5::VulkanCore& core,
         unsupported_product(#Class); \
     }
 
-#ifndef _EDITOR
 R5_UNSUPPORTED_FACTORY_PRODUCT(ConsoleRender)
 R5_UNSUPPORTED_FACTORY_PRODUCT(RenderDeviceRender)
 R5_UNSUPPORTED_FACTORY_PRODUCT(ImGuiRender)
@@ -77,7 +76,6 @@ void R5RenderFactory::DestroyStatsRender(IStatsRender* object)
         FATAL("R5 render factory received a foreign IStatsRender");
     xr_delete(stats);
 }
-#endif
 
 IFontRender* R5RenderFactory::CreateFontRender()
 {

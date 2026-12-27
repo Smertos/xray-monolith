@@ -26,7 +26,7 @@ ParticleEffect::ParticleEffect(
     PAPI::ParticleManager()->LoadActions(actions_, reader);
     PAPI::ParticleManager()->SetMaxParticles(particles_, definition.max_particles);
     PAPI::ParticleManager()->SetCallback(particles_, born, died, this, 0);
-    set_empty_bounds(bounds_, position_);
+    bounds_.invalidate();
 }
 
 ParticleEffect::~ParticleEffect()
@@ -276,7 +276,9 @@ void ParticleGroupItem::on_frame(u32 elapsed_ms, ParticleRay ray, Fbox& bounds, 
         if (!advanced.playing())
             return false;
         playing = true;
-        bounds.merge(advanced.bounds());
+        // An effect can play for some frames before its first particle.
+        if (Fbox box = advanced.bounds(); box.is_valid())
+            bounds.merge(box);
         return true;
     };
     if (advance(*effect) && on_play_)
@@ -325,7 +327,7 @@ std::unique_ptr<ParticleSystem> ParticleSystem::create(
             return nullptr;
         system->items_.push_back(std::move(item));
     }
-    set_empty_bounds(system->bounds_, system->position_);
+    system->bounds_.invalidate();
     return system;
 }
 
