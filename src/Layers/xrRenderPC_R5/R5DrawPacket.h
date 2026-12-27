@@ -179,6 +179,8 @@ struct StaticMeshData
     IndexFormat index_format = IndexFormat::Uint32;
     ByteView index_bytes;
     std::size_t index_count = 0;
+    // Keeps what slice checks need, but uploads nothing. A draw of it is omitted.
+    bool validation_only = false;
 };
 
 struct GeometrySlice

@@ -2987,9 +2987,11 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    m_impl->level_sampled_mesh = create_static_mesh(
-        xray::render::r5::make_static_mesh_data(shared_vertices.data(), shared_vertices.size(),
-            shared_indices.data(), shared_indices.size()));
+    StaticMeshData sampled_mesh = xray::render::r5::make_static_mesh_data(shared_vertices.data(),
+        shared_vertices.size(), shared_indices.data(), shared_indices.size());
+    // Visuals draw from the deferred mesh when it has their vertices.
+    sampled_mesh.validation_only = shared_deferred_vertices.size() == shared_vertices.size();
+    m_impl->level_sampled_mesh = create_static_mesh(sampled_mesh);
     if (!valid_handle_value(m_impl->level_sampled_mesh))
     {
         Msg("! R5 level load: shared level geometry upload failed");

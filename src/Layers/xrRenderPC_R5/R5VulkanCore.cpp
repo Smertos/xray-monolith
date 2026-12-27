@@ -3643,59 +3643,62 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
         resource.index_bytes.assign(mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
-        std::vector<std::byte> canonical_vertices;
-        canonical_vertices.resize(
-            resource.vertex_count * sizeof(R5CanonicalVertex));
-        bool canonical_vertices_valid = true;
-        for (std::uint32_t vertex = 0; vertex != resource.vertex_count;
-             ++vertex)
+        if (!mesh.validation_only)
         {
-            R5CanonicalVertex canonical;
-            const std::byte* source = mesh.vertex_bytes.data +
-                static_cast<std::size_t>(vertex) * resource.vertex_stride;
-            if (!canonicalize_r5_gameplay_vertex(
-                    mesh.vertex_layout, source, canonical))
+            std::vector<std::byte> canonical_vertices;
+            canonical_vertices.resize(
+                resource.vertex_count * sizeof(R5CanonicalVertex));
+            bool canonical_vertices_valid = true;
+            for (std::uint32_t vertex = 0; vertex != resource.vertex_count;
+                 ++vertex)
             {
-                canonical_vertices_valid = false;
-                break;
+                R5CanonicalVertex canonical;
+                const std::byte* source = mesh.vertex_bytes.data +
+                    static_cast<std::size_t>(vertex) * resource.vertex_stride;
+                if (!canonicalize_r5_gameplay_vertex(
+                        mesh.vertex_layout, source, canonical))
+                {
+                    canonical_vertices_valid = false;
+                    break;
+                }
+                std::memcpy(canonical_vertices.data() +
+                        static_cast<std::size_t>(vertex) * sizeof(canonical),
+                    &canonical, sizeof(canonical));
             }
-            std::memcpy(canonical_vertices.data() +
-                    static_cast<std::size_t>(vertex) * sizeof(canonical),
-                &canonical, sizeof(canonical));
-        }
-        if (!canonical_vertices_valid)
-            canonical_vertices.clear();
-        std::vector<std::uint32_t> canonical_indices;
-        canonical_indices.reserve(resource.index_count);
-        const std::uint32_t source_index_size =
-            index_format_size(resource.index_format);
-        for (std::uint32_t index = 0; index != resource.index_count; ++index)
-        {
-            const std::byte* source = resource.index_bytes.data() +
-                static_cast<std::size_t>(index) * source_index_size;
-            std::uint32_t value = 0;
-            if (resource.index_format == IndexFormat::Uint16)
+            if (!canonical_vertices_valid)
+                canonical_vertices.clear();
+            std::vector<std::uint32_t> canonical_indices;
+            canonical_indices.reserve(resource.index_count);
+            const std::uint32_t source_index_size =
+                index_format_size(resource.index_format);
+            for (std::uint32_t index = 0; index != resource.index_count; ++index)
             {
-                std::uint16_t narrow = 0;
-                std::memcpy(&narrow, source, sizeof(narrow));
-                value = narrow;
+                const std::byte* source = resource.index_bytes.data() +
+                    static_cast<std::size_t>(index) * source_index_size;
+                std::uint32_t value = 0;
+                if (resource.index_format == IndexFormat::Uint16)
+                {
+                    std::uint16_t narrow = 0;
+                    std::memcpy(&narrow, source, sizeof(narrow));
+                    value = narrow;
+                }
+                else
+                    std::memcpy(&value, source, sizeof(value));
+                canonical_indices.push_back(value);
             }
-            else
-                std::memcpy(&value, source, sizeof(value));
-            canonical_indices.push_back(value);
-        }
-        if (!canonical_vertices.empty())
-        {
-            std::string arena_diagnostics;
-            if (!canonical_geometry_arena_.stage(canonical_vertices,
-                    std::as_bytes(std::span(canonical_indices)),
-                    resource.canonical_addresses, arena_diagnostics))
+            if (!canonical_vertices.empty())
             {
-                cleanup();
-                emit(DiagnosticSeverity::Error, "canonical geometry arena",
-                    VK_ERROR_OUT_OF_DEVICE_MEMORY, "%s",
-                    arena_diagnostics.c_str());
-                return {};
+                std::string arena_diagnostics;
+                if (!canonical_geometry_arena_.stage(canonical_vertices,
+                        std::as_bytes(std::span(canonical_indices)),
+                        resource.canonical_addresses, arena_diagnostics))
+                {
+                    cleanup();
+                    emit(DiagnosticSeverity::Error, "canonical geometry arena",
+                        VK_ERROR_OUT_OF_DEVICE_MEMORY, "%s",
+                        arena_diagnostics.c_str());
+                    return {};
+                }
             }
         }
 
