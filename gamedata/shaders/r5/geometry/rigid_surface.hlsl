@@ -248,8 +248,8 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_skins)
-R5RigidVertexOutput vs_rain_occlusion(uint indirectVertex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+R5RigidVertexOutput r5_occlusion_vertex(uint indirectVertex,
+    uint visibleDrawIndex, float4x4 viewProjection)
 {
     R5DrawRecord draw = draws[visibleDrawIndex];
     bool skinned = draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
@@ -263,9 +263,24 @@ R5RigidVertexOutput vs_rain_occlusion(uint indirectVertex : SV_VertexID,
     if ((draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
         output.position = float4(2.0, 2.0, 2.0, 1.0);
     else
-        output.position = mul(frameData[0].rainViewProjection,
-            float4(output.worldPosition, 1.0));
+        output.position = mul(viewProjection, float4(output.worldPosition, 1.0));
     return output;
+}
+
+// Seen along the falling drops.
+R5RigidVertexOutput vs_rain_occlusion(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_occlusion_vertex(indirectVertex, visibleDrawIndex,
+        frameData[0].rainViewProjection);
+}
+
+// Seen from straight above.
+R5RigidVertexOutput vs_wet_occlusion(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_occlusion_vertex(indirectVertex, visibleDrawIndex,
+        frameData[0].wetViewProjection);
 }
 
 void ps_rain_occlusion(R5RigidVertexOutput input)

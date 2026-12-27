@@ -123,6 +123,9 @@ struct R5GameplayEnvironmentImages
     TextureHandle smaa_area = {};
     TextureHandle smaa_search = {};
     TextureHandle noise = {};
+    // Drops on wet surfaces: slices of a volume, and drops that slide down.
+    TextureHandle water_splashes = {};
+    TextureHandle water_flow = {};
     std::array<TextureHandle, 2> color_maps = {};
 };
 
@@ -132,11 +135,13 @@ struct R5FixedEnvironmentImage
     std::string_view source;
     std::string_view texture;
     TextureHandle R5GameplayEnvironmentImages::*member;
+    // The depth of a volume texture, whose slices R5 loads as layers.
+    std::uint32_t layers = 1;
 };
 
 // The renderer requests these with the level. Without one of them its effect
 // stays off and nothing else fails, so a test compares the list with the graph.
-inline constexpr std::array<R5FixedEnvironmentImage, 7> R5FixedEnvironmentImages = {{
+inline constexpr std::array<R5FixedEnvironmentImage, 9> R5FixedEnvironmentImages = {{
     {"builtin.environment.rain", "fx\\fx_rain", &R5GameplayEnvironmentImages::rain_texture},
     {"builtin.environment.waterNormal", "water\\water_normal",
         &R5GameplayEnvironmentImages::water_normal},
@@ -149,6 +154,10 @@ inline constexpr std::array<R5FixedEnvironmentImage, 7> R5FixedEnvironmentImages
     {"builtin.environment.smaaSearch", "shaders\\smaa\\search_tex",
         &R5GameplayEnvironmentImages::smaa_search},
     {"builtin.environment.noise", "fx\\fx_noise2", &R5GameplayEnvironmentImages::noise},
+    {"builtin.environment.waterSplashes", "water\\water_sbumpvolume",
+        &R5GameplayEnvironmentImages::water_splashes, 16},
+    {"builtin.environment.waterFlow", "water\\water_flowing_nmap",
+        &R5GameplayEnvironmentImages::water_flow},
 }};
 
 struct R5GpuFrameData
@@ -209,6 +218,9 @@ struct R5GpuFrameData
     std::array<std::array<float, 4>, 4> bloom_weights = {};
     std::array<float, 4> pda_screen = {0, 0, 1, 0};
     std::array<float, 4> sun_shafts = {};
+    // See store_r4_wet_surfaces.
+    std::array<float, 16> wet_view_projection = {};
+    std::array<float, 4> wet_surfaces = {};
 };
 
 struct R5GpuSunShadowData
@@ -538,6 +550,23 @@ void store_r4_screen_effects(const R5ScreenEffects& effects,
     const std::array<std::uint32_t, 2>& noise_tile,
     const std::array<std::uint32_t, 2>& noise_shift, R5GpuFrameData& frame) noexcept;
 
+struct R5WetSurfaces
+{
+    float rain_density = 0.f;
+    std::array<float, 3> camera_position = {};
+    std::array<float, 3> camera_direction = {};
+    // Vertical, in radians.
+    float field_of_view = 0.f;
+    // Width divided by height.
+    float aspect = 1.f;
+    // r3_dynamic_wet_surfaces_far and _sm_res.
+    float far_distance = 30.f;
+    std::uint32_t map_size = 256;
+};
+
+// Places the map of R4 render_rain, which looks straight down around the view.
+void store_r4_wet_surfaces(const R5WetSurfaces& settings, R5GpuFrameData& frame) noexcept;
+
 // The r2_tonemap settings of R4's console.
 struct R5ExposureSettings
 {
@@ -621,7 +650,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1280);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1360);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

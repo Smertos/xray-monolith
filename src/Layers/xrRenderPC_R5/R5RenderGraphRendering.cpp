@@ -456,6 +456,11 @@ bool build_r5_render_graph_rendering_plan(
                 {
                     view_index = 4U;
                 }
+                else if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.wetViewIndex")
+                {
+                    view_index = 5U;
+                }
             }
             candidate.compute_nodes.push_back({node.id,
                 {R5ShaderStage::Compute,
