@@ -153,6 +153,11 @@ jobs:
       - name: Reset ccache statistics
         run: ccache --zero-stats
 
+      # The other runs do not save the cache, so storing results wastes time.
+      - name: Use ccache read-only
+        if: github.ref != 'refs/heads/feat/overhaul'
+        run: echo CCACHE_READONLY=1 >> "$GITHUB_ENV"
+
       - name: Configure
         id: configure
         run: |
