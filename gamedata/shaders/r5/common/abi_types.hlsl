@@ -79,7 +79,8 @@ struct R5FrameData
     float4 displayParameters;
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
-    // x: r2_smaa, 0 is off. y: bloom is on. z: something distorts the image.
+    // x: r2_smaa, 0 is off. y: bloom, 1 is visible only where the image is
+    // distorted. z: something distorts the image.
     // w: number of localShadows to search for shadow maps.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
@@ -88,6 +89,9 @@ struct R5FrameData
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
+    // The sprite of the sun on the screen; see r5_screen_sprite.
+    float4 sunDisc;
+    float4 sunDiscColor;
     // Full-screen effects of the game, R4 phase_pp. a: share without noise.
     float4 effectColor;
     // a: share that keeps its color.

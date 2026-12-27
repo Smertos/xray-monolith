@@ -35,6 +35,8 @@ static const uint R5_TRANSPARENT_LIGHT_PLANE = 5u;
 static const uint R5_TRANSPARENT_FADED = 6u;
 static const uint R5_TRANSPARENT_FADED_ALPHA = 7u;
 static const uint R5_TRANSPARENT_SIGHT_DOT = 8u;
+static const uint R5_TRANSPARENT_PLAIN = 9u;
+static const uint R5_TRANSPARENT_PLAIN_SKY = 10u;
 
 struct R5TransparentVertexOutput
 {
@@ -56,6 +58,13 @@ struct R5TransparentVertexOutput
 uint r5_transparent_kind(uint drawFlags)
 {
     return (drawFlags >> XRAY_R5_DRAW_KIND_SHIFT) & XRAY_R5_DRAW_KIND_MASK;
+}
+
+// Sprites carry their color in the vertices, and have no back.
+bool r5_is_sprite(uint kind)
+{
+    return kind == R5_TRANSPARENT_PARTICLE || kind == R5_TRANSPARENT_PLAIN ||
+        kind == R5_TRANSPARENT_PLAIN_SKY;
 }
 
 // R5Fade in R5OrderedDraws.h.
@@ -119,7 +128,10 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
     output.drawFlags = draw.flags;
-    if (kind == R5_TRANSPARENT_PARTICLE)
+    // effects_sun.vs.
+    if (kind == R5_TRANSPARENT_PLAIN_SKY)
+        output.position.z = output.position.w;
+    if (r5_is_sprite(kind))
     {
         output.color = float4(
             float((packedColor >> 16u) & 0xffu),
@@ -155,7 +167,7 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     return output;
 }
 
-#ifdef XRAY_R5_COLOR_OUTPUT_sceneColor
+#ifdef XRAY_R5_BINDING_depthTexture
 // particle.ps.
 float4 r5_shade_particle(R5FrameData frame, R5TransparentVertexOutput input,
     Texture2D<float4> baseTexture)
@@ -270,8 +282,11 @@ R5TransparentOutput ps_transparent(R5TransparentVertexOutput input,
     Texture2D<float4> baseTexture =
         materialTextures[NonUniformResourceIndex(material.baseTexture)];
     float4 source;
-    if (r5_transparent_kind(input.drawFlags) == R5_TRANSPARENT_PARTICLE)
+    uint kind = r5_transparent_kind(input.drawFlags);
+    if (kind == R5_TRANSPARENT_PARTICLE)
         source = r5_shade_particle(frame, input, baseTexture);
+    else if (r5_is_sprite(kind))
+        source = baseTexture.Sample(materialSamplers[0], input.uv) * input.color;
     else
     {
         // R4 culls the back of a surface, but not of a particle. The derivatives
@@ -312,6 +327,27 @@ R5DistortionOutput ps_distortion(R5TransparentVertexOutput input,
     R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
     R5DistortionOutput output;
     output.mask = float4(blended.color, 0.0);
+    output.destinationFactor = float4(blended.destinationFactor, 1.0);
+    return output;
+}
+#endif
+
+// The lens flares, which R4 draws over the finished image without a depth test.
+#if defined(XRAY_R5_COLOR_OUTPUT_sceneColor) && !defined(XRAY_R5_BINDING_depthTexture)
+struct R5FlareOutput
+{
+    XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
+    XRAY_R5_DESTINATION_FACTOR_sceneColor float4 destinationFactor : SV_Target1;
+};
+
+R5FlareOutput ps_flare(R5TransparentVertexOutput input)
+{
+    float4 source = materialTextures[NonUniformResourceIndex(
+        materials[input.materialIndex].baseTexture)].Sample(
+            materialSamplers[0], input.uv) * input.color;
+    R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
+    R5FlareOutput output;
+    output.sceneColor = float4(blended.color, 0.0);
     output.destinationFactor = float4(blended.destinationFactor, 1.0);
     return output;
 }

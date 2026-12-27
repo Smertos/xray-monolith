@@ -34,11 +34,16 @@ using namespace luabind;
 
 extern CScriptActionPlanner* script_action_planner(CScriptGameObject* obj);
 
-// GetObjectByName is const, but the self argument stays non-const: luabind
+// These methods are const, but the self argument stays non-const: luabind
 // scores a const self differently, which could change the "object" overload.
 static CScriptGameObject* get_object_by_name(CScriptGameObject* instance, LPCSTR name)
 {
 	return SafeWrapBase::execute(instance, &CScriptGameObject::GetObjectByName, name);
+}
+
+static CScriptGameObject* get_object_by_index(CScriptGameObject* instance, int index)
+{
+	return SafeWrapBase::execute(instance, &CScriptGameObject::GetObjectByIndex, index);
 }
 
 class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject> &&instance)
@@ -158,7 +163,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("action", SAFE_WRAP(&CScriptGameObject::GetCurrentAction), adopt<result>())
 		.def("object_count", SAFE_WRAP(&CScriptGameObject::GetInventoryObjectCount))
 		.def("object", &get_object_by_name)
-		.def("object", SAFE_WRAP((CScriptGameObject *(CScriptGameObject::*)(int))(&CScriptGameObject::GetObjectByIndex)))
+		.def("object", &get_object_by_index)
 		.def("object_id", SAFE_WRAP(&CScriptGameObject::GetObjectById))
 		.def("active_item", SAFE_WRAP(&CScriptGameObject::GetActiveItem))
 

@@ -1,5 +1,6 @@
 #include "common/abi_types.hlsl"
 #include "common/bloom.hlsl"
+#include "common/distortion.hlsl"
 #include "common/present.hlsl"
 
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
@@ -7,6 +8,7 @@ XRAY_R5_BINDING_uiColor Texture2D<float4> uiColor;
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_smaaWeights Texture2D<float4> smaaWeights;
 XRAY_R5_BINDING_distortionMask Texture2D<float4> distortionMask;
+XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
 XRAY_R5_BINDING_bloom StructuredBuffer<R5BloomTexel> bloom;
 XRAY_R5_BINDING_noise Texture2D<float4> noise;
 XRAY_R5_BINDING_colorMap0 Texture2D<float4> colorMap0;
@@ -94,7 +96,10 @@ float3 r5_corrected_scene(int2 pixel)
     [branch]
     if (frame.rendererSettings1.y != 0u)
     {
-        glow = r5_bloom(uv);
+        float2 position = float2(pixel) + 0.5;
+        if (frame.rendererSettings1.z != 0u)
+            position = r5_distorted_position(frame, distortionMask, depthTexture, position);
+        glow = r5_bloom(position * frame.resolutionAndInvResolution.zw);
         image = 1.0 - (1.0 - image) * (1.0 - glow.rgb * glow.a);
     }
     if (frame.imageCorrections.w == 1.0)
@@ -127,7 +132,7 @@ float3 r5_corrected_scene(int2 pixel)
             saturate(reach));
     }
     // The blue channel of the distortion mask shows only the bloom, which is
-    // black at stock settings. Teleports are darker for that reason.
+    // almost black at stock settings. Teleports are darker for that reason.
     [branch]
     if (frame.rendererSettings1.z != 0u)
         image = lerp(image, glow.rgb * 9.0, distortionMask.Load(int3(pixel, 0)).b);

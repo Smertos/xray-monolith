@@ -58,6 +58,22 @@ std::array<float, 4> R5ExposureFeedback::advance(
     return previous;
 }
 
+std::array<float, 4> r5_screen_sprite(const std::array<float, 16>& view_projection,
+    const std::array<float, 3>& center, const std::array<float, 3>& right,
+    const std::array<float, 3>& up) noexcept
+{
+    // The shader matrix multiplies a column vector.
+    const auto row = [&](std::size_t index, const std::array<float, 3>& vector) {
+        const float* values = view_projection.data() + index * 4;
+        return values[0] * vector[0] + values[1] * vector[1] + values[2] * vector[2];
+    };
+    const float w = row(3, center) + view_projection[15];
+    if (!(w > 0.f))
+        return {};
+    return {(row(0, center) + view_projection[3]) / w,
+        (row(1, center) + view_projection[7]) / w, row(0, right) / w, row(1, up) / w};
+}
+
 void store_r4_corrections(const R5PictureSettings& settings, float aspect,
     R5GpuFrameData& frame) noexcept
 {
@@ -103,8 +119,11 @@ void store_r4_corrections(const R5PictureSettings& settings, float aspect,
         white = filtered(white);
         white_alpha = filtered(white_alpha);
     }
-    frame.renderer_settings1[1] =
-        !settings.fast_bloom && white * white_alpha >= .5f / 255.f ? 1U : 0U;
+    // Distorted areas show the color without its alpha.
+    if (settings.fast_bloom || white == 0.f)
+        frame.renderer_settings1[1] = 0;
+    else
+        frame.renderer_settings1[1] = white * white_alpha >= .5f / 255.f ? 2 : 1;
 }
 
 std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,

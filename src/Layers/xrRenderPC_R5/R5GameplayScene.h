@@ -51,6 +51,7 @@ enum class R5OrderedStream : std::uint32_t
     Water,
     Transparent,
     Distortion,
+    Flares,
 };
 
 // Per-frame draw sources, in the order they keep their slots when a frame
@@ -111,6 +112,7 @@ struct R5GameplayEnvironmentImages
     TextureHandle water_normal = {};
     TextureHandle water_distortion = {};
     TextureHandle water_foam = {};
+    TextureHandle sun_disc = {};
     // By R5Reflection, without its first element.
     std::array<TextureHandle, 3> reflections = {};
     // Lookup tables of the antialiasing.
@@ -119,6 +121,31 @@ struct R5GameplayEnvironmentImages
     TextureHandle noise = {};
     std::array<TextureHandle, 2> color_maps = {};
 };
+
+// A texture that a graph node always reads from the same file.
+struct R5FixedEnvironmentImage
+{
+    std::string_view source;
+    std::string_view texture;
+    TextureHandle R5GameplayEnvironmentImages::*member;
+};
+
+// The renderer requests these with the level. Without one of them its effect
+// stays off and nothing else fails, so a test compares the list with the graph.
+inline constexpr std::array<R5FixedEnvironmentImage, 7> R5FixedEnvironmentImages = {{
+    {"builtin.environment.rain", "fx\\fx_rain", &R5GameplayEnvironmentImages::rain_texture},
+    {"builtin.environment.waterNormal", "water\\water_normal",
+        &R5GameplayEnvironmentImages::water_normal},
+    {"builtin.environment.waterDistortion", "water\\water_dudv",
+        &R5GameplayEnvironmentImages::water_distortion},
+    {"builtin.environment.waterFoam", "water\\water_foam",
+        &R5GameplayEnvironmentImages::water_foam},
+    {"builtin.environment.smaaArea", "shaders\\smaa\\area_tex_dx11",
+        &R5GameplayEnvironmentImages::smaa_area},
+    {"builtin.environment.smaaSearch", "shaders\\smaa\\search_tex",
+        &R5GameplayEnvironmentImages::smaa_search},
+    {"builtin.environment.noise", "fx\\fx_noise2", &R5GameplayEnvironmentImages::noise},
+}};
 
 struct R5GpuFrameData
 {
@@ -160,6 +187,8 @@ struct R5GpuFrameData
     std::array<float, 4> forward_ambient_and_water = {};
     std::array<float, 4> forward_hemi = {};
     std::array<float, 4> forward_sun = {};
+    std::array<float, 4> sun_disc = {};
+    std::array<float, 4> sun_disc_color = {};
     // Neutral values; see store_r4_screen_effects.
     std::array<float, 4> effect_color = {1, 1, 1, 1};
     std::array<float, 4> effect_gray = {0, 0, 0, 1};
@@ -526,6 +555,12 @@ private:
     std::array<float, 4> parameters_ = {1, 0, 1, .5f};
 };
 
+// Places a sprite that faces the camera on the screen: the clip-space center,
+// and the horizontal and vertical extent. A sprite behind the camera has none.
+std::array<float, 4> r5_screen_sprite(const std::array<float, 16>& view_projection,
+    const std::array<float, 3>& center, const std::array<float, 3>& right,
+    const std::array<float, 3>& up) noexcept;
+
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;
 
@@ -579,7 +614,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1216);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1248);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
