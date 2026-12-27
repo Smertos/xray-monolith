@@ -1,5 +1,6 @@
 // Loads levels through level_Load on a real Vulkan driver. A software driver such as
-// lavapipe is sufficient. Exits with 77 (skipped) when there is none.
+// lavapipe is sufficient. Exits with 77 (skipped) when there is none, and under
+// Wine, which has no headless surfaces.
 //
 // Without arguments the test writes a small level with many defects. To check the
 // levels of a game, name its fsgame.ltx and the levels, and start the program in
@@ -73,6 +74,18 @@ bool has_vulkan_device()
     vkDestroyInstance(instance, nullptr);
     return result == VK_SUCCESS && count != 0;
 }
+
+#if defined(_WIN32)
+bool has_headless_surface()
+{
+    u32 count = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> extensions(count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data());
+    return std::ranges::any_of(extensions, [](const VkExtensionProperties& extension)
+        { return std::string_view(extension.extensionName) == VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME; });
+}
+#endif
 
 struct Renderer
 {
@@ -577,6 +590,14 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         std::puts("r5 level loading: skipped, no Vulkan device");
         return 77;
     }
+#if defined(_WIN32)
+    // Only here: on Linux, a missing extension is an error of the driver.
+    if (!has_headless_surface())
+    {
+        std::puts("r5 level loading: skipped, no VK_EXT_headless_surface");
+        return 77;
+    }
+#endif
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     const bool stock = argument_count > 2;
     if (!stock)
