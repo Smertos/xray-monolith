@@ -5,6 +5,11 @@ on:
     branches: [feat/overhaul]
   pull_request:
     branches: [feat/overhaul]
+  # Compiles each source on its own, which finds missing includes that a unity
+  # build hides.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
       CCACHE_MAXSIZE: 2G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       BUILD_DIR: _build/cmake/linux-r5-vulkan
+      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
 
     steps:
       - name: Restore packages
@@ -84,7 +90,8 @@ jobs:
         id: configure
         run: |
           gcc --version
-          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --preset linux-r5-vulkan -DXRAY_UNITY_BUILD=$UNITY_BUILD \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
         run: cmake --build $BUILD_DIR -j4

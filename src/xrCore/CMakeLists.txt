@@ -25,6 +25,7 @@ add_library(xrCore STATIC
     os_clipboard.cpp
     ppmd_compressor.cpp
     rt_compressor.cpp
+    rt_compressor.cpp
     rt_compressor9.cpp
     rt_lzo1x_9x.cpp
     rt_lzo1x_d3.cpp
@@ -125,3 +126,15 @@ target_include_directories(xrCore
 if(XRAY_COMPILER_FAMILY STREQUAL "mingw" OR XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     target_link_libraries(xrCore PUBLIC stdc++fs)
 endif()
+
+xray_target_unity(xrCore 24 SKIP
+    LzHuf.cpp
+    Model.cpp
+    crc32.cpp
+    rt_compressor.cpp
+    rt_compressor9.cpp
+    rt_lzo1x_9x.cpp
+    rt_lzo1x_d3.cpp
+    xrMemory_pso_Copy.cpp
+    xrMemory_pso_Fill32.cpp
+)

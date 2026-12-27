@@ -146,3 +146,5 @@ if(XRAY_ENABLE_PROFILER)
 endif()
 
 xray_stage_runtime_dlls(xrEngine)
+
+xray_target_unity(xrEngine 24 SKIP perlin.cpp xrImage_Resampler.cpp XR_IOConsole.cpp)

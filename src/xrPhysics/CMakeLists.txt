@@ -29,3 +29,12 @@ target_link_libraries(xrPhysics
         xrCDB
         xrSound
 )
+
+file(GLOB _xrPhysics_collider_sources "${CMAKE_CURRENT_SOURCE_DIR}/tri-colliderknoopc/*.cpp")
+xray_target_unity(xrPhysics 30 SKIP
+    "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
+    PHAICharacter.cpp
+    PHCharacter.cpp
+    PHSimpleCharacter.cpp
+    ${_xrPhysics_collider_sources}
+)

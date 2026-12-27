@@ -39,3 +39,5 @@ target_link_libraries(xrSound
         libvorbis_static
         libvorbisfile_static
 )
+
+xray_target_unity(xrSound 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
