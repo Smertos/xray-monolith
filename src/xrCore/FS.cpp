@@ -182,7 +182,7 @@ void FileCompress(const char* fn, const char* sign, void* data, u32 size)
 	MARK M;
 	mk_mark(M, sign);
 
-	int H = open(native_path(fn), O_BINARY | O_CREAT | O_WRONLY | O_TRUNC, S_IREAD | S_IWRITE);
+	int H = _sopen(native_path(fn), O_BINARY | O_CREAT | O_WRONLY | O_TRUNC, _SH_DENYNO, S_IREAD | S_IWRITE);
 	R_ASSERT2(H > 0, fn);
 	_write(H, &M, 8);
 	_writeLZ(H, data, size);
