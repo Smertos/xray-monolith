@@ -106,108 +106,26 @@ jobs:
           path: /home/runner/toolchain
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
 
-      # They are stored in the cache and would add up over all runs.
-      - name: Reset ccache statistics
-        run: ccache --zero-stats
-
-      # The other runs do not save the cache, so storing results wastes time.
-      - name: Use ccache read-only
-        if: github.ref != 'refs/heads/feat/overhaul'
-        run: echo CCACHE_READONLY=1 >> "$GITHUB_ENV"
-
-      - name: Configure
-        id: configure
+      - name: Compare
+        shell: bash
         run: |
-          gcc --version
-          clang --version
-          # Without libpng the test xray.image_codec would silently be left out.
-          cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
-            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=$LINKER
-
-      - name: Build
-        id: build
-        # The compilers spend less time in this allocator than in the default one.
-        run: LD_PRELOAD=/usr/lib/libmimalloc.so cmake --build _build/cmake/$PRESET -j4
-
-      - name: Show ccache statistics
-        if: always() && steps.configure.outcome == 'success'
-        run: ccache --show-stats
-
-      # A finished build has used every result that the next one can need. Without
-      # this, the cache keeps growing and takes longer to restore in every run.
-      - name: Remove old ccache results
-        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
-        run: ccache --evict-older-than 1h
-
-      # A failed or cancelled build still saves what it compiled.
-      - name: Save ccache
-        # The tests need not wait for this. The job does so at its end.
-        background: true
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-
-      - name: Test
-        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device'
-
-      - name: Test on software Vulkan
-        run: |
-          ctest --test-dir _build/cmake/$PRESET -j3 --timeout 600 -V -R '^xray\.r5_vulkan_device' 2>&1 | tee device-test.log
-          # Without a driver the test skips itself, and ctest still succeeds.
-          ! grep -q '\*\*\*Skipped' device-test.log
-
-      - name: Upload the device test log
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: r5-vulkan-device-test-log
-          path: device-test.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # Also after a failed test, but then the name says so. A run that was
-      # started by hand builds the chosen branch with optimization.
-      - name: Package the build
-        id: package
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          # A pull request is built merged into its base, but is known by its head.
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          SOURCE: ${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || github.ref_name }}
-          UNOPTIMIZED: ${{ env.OPTIMIZATION == '-O0' && '-unoptimized' || '' }}
-          FAILED: ${{ job.status == 'failure' && '-TESTS-FAILED' || '' }}
-        run: |
-          commit="$HEAD_SHA ($SOURCE)"
-          if [ "$HEAD_SHA" != "$GITHUB_SHA" ]; then
-            commit+=", merged into $GITHUB_BASE_REF as $GITHUB_SHA"
-          fi
-          if [ -n "$FAILED" ]; then
-            commit+=" - TESTS FAILED"
-          fi
-          tools/package_linux_build.sh _build/cmake/$PRESET /home/runner/package "$commit"
-          echo "name=AnomalyR5-linux-${SOURCE//\//-}-${HEAD_SHA:0:8}$UNOPTIMIZED$FAILED" | tee -a "$GITHUB_OUTPUT"
-
-      - parallel:
-          - name: Upload the build
-            if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-            uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-            with:
-              name: ${{ steps.package.outputs.name }}
-              path: /home/runner/package/game
-              compression-level: 0
-              retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
-
-          - name: Upload the debug symbols
-            if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-            uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-            with:
-              name: ${{ steps.package.outputs.name }}-symbols
-              path: /home/runner/package/symbols
-              retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
+          grep -m1 "model name" /proc/cpuinfo
+          # The same system as plain files on the disk
+          sudo mkdir /plain; time sudo cp -a /toolchain/image/. /plain/
+          for d in dev proc sys home/runner; do sudo mkdir -p /plain/$d; sudo mount --rbind /$d /plain/$d; done
+          sudo cp /etc/hosts /etc/resolv.conf /plain/etc/
+          cat > /home/runner/b.sh <<'EOF'
+          P=linux-r5-vulkan; export CCACHE_DISABLE=1
+          rm -rf _build
+          cmake --preset $P -DXRAY_UNITY_BUILD=OFF -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG" -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON >/dev/null 2>&1
+          TIMEFORMAT="$1 %R wall %U user %S sys"
+          objs=$(ninja -C _build/cmake/$P -t targets all | grep -oE "^[^ ]*xrGame[^ ]*/ai/stalker/[^ ]*\.o" | head -44)
+          echo "n=$(wc -w <<< "$objs")"
+          export LD_PRELOAD=/usr/lib/libmimalloc.so
+          time ninja -C _build/cmake/$P -j4 $objs > /home/runner/b.log 2>&1 || tail -5 /home/runner/b.log
+          EOF
+          run() { sudo -E chroot --userspec=$(id -u):$(id -g) $1 /usr/bin/env -C "$PWD" PATH=/usr/local/bin:/usr/bin /usr/bin/bash /home/runner/b.sh $2; }
+          for i in 1 2 3; do run /toolchain/root squash; run /plain plain; done
 
   # Nobody watches a nightly run, and it is the only one that builds with GCC
   # and optimization. A separate job, so that no build code gets the token.
