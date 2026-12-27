@@ -246,7 +246,7 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
         if (image.views[0] != VK_NULL_HANDLE)
             api_.destroy_image_view(device_, image.views[0], nullptr);
         api_.destroy_image_resource(
-            api_.memory_context, &image.images[0], &image.memories[0]);
+            api_.memory_context, &image.images[0], &image.memory);
     }
     for (auto& buffer : persistent_buffers_)
     {
@@ -981,6 +981,91 @@ bool R5RenderGraphVulkanLayoutOwner::materialize(
         materialize_compute_pipelines(generation, diagnostics);
 }
 
+VkMemoryRequirements r5_place_render_graph_transients(
+    std::span<R5RenderGraphTransientRange* const> ranges)
+{
+    VkMemoryRequirements total = {.size = 0, .alignment = 1, .memoryTypeBits = ~0U};
+    std::vector<R5RenderGraphTransientRange*> order(ranges.begin(), ranges.end());
+    // The largest first, and equal ones in the order of their first use, which
+    // needs the fewest places. Each goes to the lowest offset it can have.
+    std::ranges::stable_sort(order, [](const auto* left, const auto* right) {
+        return left->requirements.size != right->requirements.size ?
+            left->requirements.size > right->requirements.size :
+            left->first_node < right->first_node;
+    });
+    for (std::size_t index = 0; index != order.size(); ++index)
+    {
+        R5RenderGraphTransientRange& range = *order[index];
+        const VkDeviceSize alignment = range.requirements.alignment;
+        range.offset = 0;
+        for (bool moved = true; moved;)
+        {
+            moved = false;
+            for (std::size_t placed = 0; placed != index; ++placed)
+            {
+                const R5RenderGraphTransientRange& other = *order[placed];
+                const VkDeviceSize end = other.offset + other.requirements.size;
+                const bool separate = range.offset >= end ||
+                    other.offset >= range.offset + range.requirements.size;
+                const bool shareable = (range.last_node < other.first_node ||
+                        other.last_node < range.first_node) &&
+                    range.image_class == other.image_class &&
+                    (range.image_class == 0 || range.offset == other.offset);
+                if (separate || shareable)
+                    continue;
+                range.offset = (end + alignment - 1) / alignment * alignment;
+                moved = true;
+            }
+        }
+        total.size = std::max(
+            total.size, range.offset + range.requirements.size);
+        total.alignment = std::max(total.alignment, alignment);
+        total.memoryTypeBits &= range.requirements.memoryTypeBits;
+    }
+    return total;
+}
+
+template <typename Bind>
+bool R5RenderGraphVulkanLayoutOwner::bind_transients(
+    R5RenderGraphVulkanLayoutGeneration& generation,
+    std::vector<R5RenderGraphTransientRange>& ranges, const char* label,
+    const Bind& bind, std::string& diagnostics)
+{
+    // Resources that accept different memory types cannot share.
+    std::vector<std::uint32_t> types;
+    for (const R5RenderGraphTransientRange& range : ranges)
+    {
+        if (!std::ranges::contains(types, range.requirements.memoryTypeBits))
+            types.push_back(range.requirements.memoryTypeBits);
+    }
+    for (const std::uint32_t type : types)
+    {
+        std::vector<R5RenderGraphTransientRange*> group;
+        for (R5RenderGraphTransientRange& range : ranges)
+        {
+            if (range.requirements.memoryTypeBits == type)
+                group.push_back(&range);
+        }
+        const VkMemoryRequirements requirements =
+            r5_place_render_graph_transients(group);
+        generation.transient_memories.emplace_back();
+        VkResult result = api_.allocate_memory(api_.memory_context,
+            &requirements, label, &generation.transient_memories.back());
+        for (std::size_t index = 0; result == VK_SUCCESS && index != group.size(); ++index)
+        {
+            result = bind(static_cast<std::size_t>(group[index] - ranges.data()),
+                generation.transient_memories.back(), group[index]->offset);
+        }
+        if (result != VK_SUCCESS)
+        {
+            diagnostics = std::string("Allocation of the ") + label +
+                " failed with VkResult " + std::to_string(static_cast<int>(result));
+            return false;
+        }
+    }
+    return true;
+}
+
 bool R5RenderGraphVulkanLayoutOwner::materialize_images(
     R5RenderGraphVulkanLayoutGeneration& generation, VkExtent2D extent,
     std::string& diagnostics)
@@ -998,6 +1083,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         });
     if ((needs_frame_extent && (extent.width == 0 || extent.height == 0)) ||
         !api_.create_image_resource || !api_.destroy_image_resource ||
+        !api_.allocate_memory || !api_.free_memory || !api_.create_image ||
+        !api_.get_image_memory_requirements || !api_.bind_image_memory ||
         !api_.create_image_view ||
         !api_.destroy_image_view)
     {
@@ -1006,6 +1093,42 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         return false;
     }
 
+    const auto create_view = [&](R5RenderGraphVulkanImageResource& image) {
+        const std::string name = graph_debug_prefix(generation.generation) +
+            ".image." + image.source;
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE, image.images[0], name);
+        const VkImageViewCreateInfo view_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = image.images[0],
+            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = image.format,
+            .components = {
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY,
+                VK_COMPONENT_SWIZZLE_IDENTITY},
+            .subresourceRange = {
+                image.format == VK_FORMAT_D32_SFLOAT ?
+                    VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
+                0, 1, 0, 1},
+        };
+        const VkResult result = api_.create_image_view(
+            device_, &view_info, nullptr, &image.views[0]);
+        if (result != VK_SUCCESS)
+        {
+            diagnostics = "vkCreateImageView failed for graph image '" +
+                image.source + "' with VkResult " +
+                std::to_string(static_cast<int>(result));
+            return false;
+        }
+        set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE_VIEW,
+            image.views[0], name + ".view");
+        image.images.resize(frames_in_flight_, image.images[0]);
+        image.views.resize(frames_in_flight_, image.views[0]);
+        return true;
+    };
+    std::vector<R5RenderGraphTransientRange> transients;
+    std::vector<std::size_t> transient_images;
     for (const R5RenderGraphImageResourcePlan& planned :
         generation.resource_plan.images)
     {
@@ -1038,7 +1161,6 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
         }
         resource.persistent =
             planned.lifetime == R5RenderGraphImageLifetime::Persistent;
-        std::uint32_t image_count = frames_in_flight_;
         if (resource.persistent)
         {
             resource.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -1055,93 +1177,84 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 generation.images.push_back(*kept);
                 continue;
             }
-            image_count = 1;
         }
-        resource.images.resize(image_count, VK_NULL_HANDLE);
-        resource.memories.resize(image_count);
-        resource.views.resize(image_count, VK_NULL_HANDLE);
+        resource.images.resize(1, VK_NULL_HANDLE);
+        resource.views.resize(1, VK_NULL_HANDLE);
         std::vector<R5RenderGraphVulkanImageResource>& owner =
             resource.persistent ? persistent_images_ : generation.images;
         owner.push_back(std::move(resource));
         R5RenderGraphVulkanImageResource& created = owner.back();
+        const VkImageCreateInfo image_info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = created.format,
+            .extent = {created.extent.width, created.extent.height, 1},
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = created.usage,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        const VkResult result = created.persistent ?
+            api_.create_image_resource(api_.memory_context, &image_info,
+                planned.source.c_str(), &created.images[0], &created.memory) :
+            api_.create_image(device_, &image_info, nullptr, &created.images[0]);
+        if (result != VK_SUCCESS)
+        {
+            diagnostics = "Graph image resource creation failed for '" +
+                planned.source + "' with VkResult " +
+                std::to_string(static_cast<int>(result));
+        }
+        if (!created.persistent)
+        {
+            if (result != VK_SUCCESS)
+                return false;
+            // The view needs an image with memory.
+            transient_images.push_back(generation.images.size() - 1);
+            const auto alike = std::ranges::find_if(transient_images,
+                [&](std::size_t index) {
+                    const R5RenderGraphVulkanImageResource& other = generation.images[index];
+                    return other.format == created.format && other.usage == created.usage &&
+                        other.extent.width == created.extent.width &&
+                        other.extent.height == created.extent.height;
+                });
+            transients.push_back({
+                .image_class = static_cast<std::uint32_t>(
+                    alike - transient_images.begin() + 1),
+                .first_node = planned.first_node, .last_node = planned.last_node});
+            api_.get_image_memory_requirements(
+                device_, created.images[0], &transients.back().requirements);
+            continue;
+        }
         // The generation rolls its own images back, but a retry must not find
         // an unfinished persistent one.
-        const auto discard_persistent = [&] {
-            if (!created.persistent)
-                return;
+        if (result != VK_SUCCESS || !create_view(created))
+        {
             if (created.images[0] != VK_NULL_HANDLE)
             {
                 api_.destroy_image_resource(
-                    api_.memory_context, &created.images[0], &created.memories[0]);
+                    api_.memory_context, &created.images[0], &created.memory);
             }
             persistent_images_.pop_back();
-        };
-        for (std::uint32_t frame = 0; frame < image_count; ++frame)
-        {
-            const VkImageCreateInfo image_info = {
-                .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-                .imageType = VK_IMAGE_TYPE_2D,
-                .format = created.format,
-                .extent = {created.extent.width, created.extent.height, 1},
-                .mipLevels = 1,
-                .arrayLayers = 1,
-                .samples = VK_SAMPLE_COUNT_1_BIT,
-                .tiling = VK_IMAGE_TILING_OPTIMAL,
-                .usage = created.usage,
-                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-                .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-            };
-            VkResult result = api_.create_image_resource(api_.memory_context,
-                &image_info, planned.source.c_str(), &created.images[frame],
-                &created.memories[frame]);
-            if (result != VK_SUCCESS)
-            {
-                diagnostics = "Graph image resource creation failed for '" +
-                    planned.source + "' with VkResult " +
-                    std::to_string(static_cast<int>(result));
-                discard_persistent();
-                return false;
-            }
-            const std::string resource_prefix =
-                graph_debug_prefix(generation.generation) + ".image." +
-                planned.source + "[" + std::to_string(frame) + "]";
-            set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE,
-                created.images[frame], resource_prefix);
-            const VkImageViewCreateInfo view_info = {
-                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                .image = created.images[frame],
-                .viewType = VK_IMAGE_VIEW_TYPE_2D,
-                .format = created.format,
-                .components = {
-                    VK_COMPONENT_SWIZZLE_IDENTITY,
-                    VK_COMPONENT_SWIZZLE_IDENTITY,
-                    VK_COMPONENT_SWIZZLE_IDENTITY,
-                    VK_COMPONENT_SWIZZLE_IDENTITY},
-                .subresourceRange = {
-                    created.format == VK_FORMAT_D32_SFLOAT ?
-                        VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
-                    0, 1, 0, 1},
-            };
-            result = api_.create_image_view(
-                device_, &view_info, nullptr, &created.views[frame]);
-            if (result != VK_SUCCESS)
-            {
-                diagnostics = "vkCreateImageView failed for graph image '" +
-                    planned.source + "' with VkResult " +
-                    std::to_string(static_cast<int>(result));
-                discard_persistent();
-                return false;
-            }
-            set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE_VIEW,
-                created.views[frame], resource_prefix + ".view");
+            return false;
         }
-        if (created.persistent)
-        {
-            uncleared_images_.push_back(created.images[0]);
-            created.images.resize(frames_in_flight_, created.images[0]);
-            created.views.resize(frames_in_flight_, created.views[0]);
-            generation.images.push_back(created);
-        }
+        uncleared_images_.push_back(created.images[0]);
+        generation.images.push_back(created);
+    }
+    if (!bind_transients(generation, transients, "transient graph images",
+            [&](std::size_t index, const R5VulkanAllocation& memory, VkDeviceSize offset) {
+                return api_.bind_image_memory(api_.memory_context, &memory, offset,
+                    generation.images[transient_images[index]].images[0]);
+            }, diagnostics))
+    {
+        return false;
+    }
+    for (const std::size_t index : transient_images)
+    {
+        if (!create_view(generation.images[index]))
+            return false;
     }
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
@@ -1236,12 +1349,16 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
         });
     if (!owns_buffers)
         return true;
-    if (!api_.create_buffer_resource || !api_.destroy_buffer_resource)
+    if (!api_.create_buffer_resource || !api_.destroy_buffer_resource ||
+        !api_.allocate_memory || !api_.free_memory || !api_.create_buffer ||
+        !api_.get_buffer_memory_requirements || !api_.bind_buffer_memory)
     {
         diagnostics = "Graph buffer materialization is missing its Vulkan call table";
         return false;
     }
 
+    std::vector<R5RenderGraphTransientRange> transients;
+    std::vector<std::size_t> transient_buffers;
     for (const R5RenderGraphBufferResourcePlan& planned :
         generation.resource_plan.buffers)
     {
@@ -1276,6 +1393,36 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
         if (planned.lifetime != R5RenderGraphBufferLifetime::Persistent)
         {
             generation.buffers.push_back(std::move(resource));
+            // The transfer that clears a counter does not wait for earlier
+            // frames, so each frame has its own.
+            if ((planned.usage & R5RenderGraphBufferTransferDestination) == 0)
+            {
+                R5RenderGraphVulkanBufferResource& created = generation.buffers.back();
+                created.buffers.resize(1, VK_NULL_HANDLE);
+                const VkBufferCreateInfo buffer_info = {
+                    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                    .size = created.size,
+                    .usage = created.usage,
+                    .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+                };
+                const VkResult result = api_.create_buffer(
+                    device_, &buffer_info, nullptr, &created.buffers[0]);
+                if (result != VK_SUCCESS)
+                {
+                    diagnostics = "Graph buffer resource creation failed for '" +
+                        planned.source + "' with VkResult " +
+                        std::to_string(static_cast<int>(result));
+                    return false;
+                }
+                set_debug_name(api_, device_, VK_OBJECT_TYPE_BUFFER,
+                    created.buffers[0], prefix + ".buffer." + planned.source);
+                transient_buffers.push_back(generation.buffers.size() - 1);
+                transients.push_back({.first_node = planned.first_node,
+                    .last_node = planned.last_node});
+                api_.get_buffer_memory_requirements(
+                    device_, created.buffers[0], &transients.back().requirements);
+                continue;
+            }
             if (!create_buffers(generation.buffers.back(), frames_in_flight_,
                     prefix, diagnostics))
             {
@@ -1304,6 +1451,14 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
         uncleared_buffers_.push_back(persistent_buffers_.back().buffers[0]);
         generation.buffers.push_back(persistent_buffers_.back());
     }
+    if (!bind_transients(generation, transients, "transient graph buffers",
+            [&](std::size_t index, const R5VulkanAllocation& memory, VkDeviceSize offset) {
+                return api_.bind_buffer_memory(api_.memory_context, &memory, offset,
+                    generation.buffers[transient_buffers[index]].buffers[0]);
+            }, diagnostics))
+    {
+        return false;
+    }
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
     for (const R5RenderGraphBufferDescriptorPlan& descriptor :
@@ -1321,11 +1476,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
             write.node_id = descriptor.node_id;
             write.binding = descriptor.binding;
             write.kind = descriptor.kind;
-            const std::uint32_t resource_frame =
-                resource->lifetime == R5RenderGraphBufferLifetime::Persistent ?
-                0U : frame;
-            write.buffer = {resource->buffers[resource_frame], 0,
-                resource->size};
+            write.buffer = {resource->for_frame(frame), 0, resource->size};
             writes.push_back(std::move(write));
         }
     }
@@ -1832,16 +1983,10 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
     {
         if (image.persistent)
             continue;
-        for (VkImageView view : image.views)
-        {
-            if (view != VK_NULL_HANDLE)
-                api_.destroy_image_view(device_, view, nullptr);
-        }
-        for (std::size_t index = 0; index < image.images.size(); ++index)
-        {
-            api_.destroy_image_resource(api_.memory_context,
-                &image.images[index], &image.memories[index]);
-        }
+        if (image.views[0] != VK_NULL_HANDLE)
+            api_.destroy_image_view(device_, image.views[0], nullptr);
+        api_.destroy_image_resource(
+            api_.memory_context, &image.images[0], &image.memory);
     }
     for (auto& buffer : generation.buffers)
     {
@@ -1849,9 +1994,15 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
             continue;
         for (std::size_t index = 0; index < buffer.buffers.size(); ++index)
         {
-            api_.destroy_buffer_resource(api_.memory_context,
-                &buffer.buffers[index], &buffer.memories[index]);
+            R5VulkanAllocation shared;
+            api_.destroy_buffer_resource(api_.memory_context, &buffer.buffers[index],
+                buffer.memories.empty() ? &shared : &buffer.memories[index]);
         }
+    }
+    for (R5VulkanAllocation& memory : generation.transient_memories)
+    {
+        if (memory)
+            api_.free_memory(api_.memory_context, &memory);
     }
     for (auto& node : generation.nodes)
     {

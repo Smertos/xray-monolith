@@ -86,6 +86,14 @@ public:
     VkResult allocate_for_image(VkImage image,
         R5VulkanMemoryUsage usage, const char* label,
         R5VulkanAllocation& allocation) noexcept;
+    // Memory for resources that share it. The caller places and binds them.
+    VkResult allocate(const VkMemoryRequirements& requirements,
+        R5VulkanMemoryUsage usage, const char* label,
+        R5VulkanAllocation& allocation) noexcept;
+    VkResult bind_buffer(const R5VulkanAllocation& allocation,
+        VkDeviceSize offset, VkBuffer buffer) noexcept;
+    VkResult bind_image(const R5VulkanAllocation& allocation,
+        VkDeviceSize offset, VkImage image) noexcept;
     void free(R5VulkanAllocation& allocation) noexcept;
     void destroy_buffer(VkBuffer& buffer,
         R5VulkanAllocation& allocation) noexcept;

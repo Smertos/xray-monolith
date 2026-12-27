@@ -1425,6 +1425,28 @@ bool VulkanCore::create_device()
         .allocate_descriptor_sets = vkAllocateDescriptorSets,
         .update_descriptor_sets = vkUpdateDescriptorSets,
         .memory_context = &memory_allocator_,
+        .allocate_memory = [](void* context, const VkMemoryRequirements* requirements,
+            const char* label, R5VulkanAllocation* allocation) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->allocate(
+                *requirements, R5VulkanMemoryUsage::Device, label, *allocation);
+        },
+        .free_memory = [](void* context, R5VulkanAllocation* allocation) {
+            static_cast<R5VulkanMemoryAllocator*>(context)->free(*allocation);
+        },
+        .create_image = vkCreateImage,
+        .get_image_memory_requirements = vkGetImageMemoryRequirements,
+        .bind_image_memory = [](void* context, const R5VulkanAllocation* allocation,
+            VkDeviceSize offset, VkImage image) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->bind_image(
+                *allocation, offset, image);
+        },
+        .create_buffer = vkCreateBuffer,
+        .get_buffer_memory_requirements = vkGetBufferMemoryRequirements,
+        .bind_buffer_memory = [](void* context, const R5VulkanAllocation* allocation,
+            VkDeviceSize offset, VkBuffer buffer) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->bind_buffer(
+                *allocation, offset, buffer);
+        },
         .create_image_resource = [](void* context,
             const VkImageCreateInfo* create_info, const char* label,
             VkImage* image, R5VulkanAllocation* allocation) {

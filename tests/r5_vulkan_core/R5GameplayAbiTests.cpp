@@ -789,6 +789,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return std::ranges::find(compiled.nodes, node_id,
                    &R5CompiledRenderGraphNode::id) - compiled.nodes.begin();
     };
+    // Memory is shared outside these ranges, so a use they miss corrupts the frame.
+    if (!expect(depth->first_node == node_order("gameplay_rigid") &&
+                    depth->last_node == node_order("gameplay_fullscreen") &&
+                    indirect->first_node == node_order("gameplay_cull") &&
+                    indirect->last_node == node_order("gameplay_skinned"),
+            "resource lifetimes must reach from the producer to the last consumer"))
+    {
+        return false;
+    }
     const auto opaque_sun_node = std::ranges::find(rendering.nodes,
         std::string_view("gameplay_sun_shadow_opaque0"),
         &R5RenderGraphGraphicsNodePlan::node_id);
