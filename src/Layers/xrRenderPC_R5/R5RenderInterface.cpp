@@ -985,6 +985,41 @@ u32 declaration_type_size(u8 type) noexcept
     }
 }
 
+u32 declaration_stride(const std::vector<D3DVERTEXELEMENT9>& declaration) noexcept
+{
+    u32 stride = 0;
+    for (const D3DVERTEXELEMENT9& element : declaration)
+    {
+        if (element.Stream == 0)
+            stride = std::max(stride, element.Offset + declaration_type_size(element.Type));
+    }
+    return stride;
+}
+
+// One such vertex would make the shared mesh of the whole level invalid.
+std::size_t clear_non_finite_vertices(std::vector<std::byte>& bytes, u32 stride,
+    u32 position_offset, u32 texcoord_offset, u8 texcoord_type) noexcept
+{
+    std::size_t cleared = 0;
+    const auto clear = [](std::byte* values, std::size_t count)
+    {
+        std::array<float, 3> source = {};
+        std::memcpy(source.data(), values, count * sizeof(float));
+        if (std::ranges::all_of(source, [](float value) { return std::isfinite(value); }))
+            return false;
+        std::memset(values, 0, count * sizeof(float));
+        return true;
+    };
+    for (std::size_t vertex = 0; vertex + stride <= bytes.size(); vertex += stride)
+    {
+        const bool position = clear(bytes.data() + vertex + position_offset, 3);
+        const bool texcoord = texcoord_type == D3DDECLTYPE_FLOAT2 &&
+            clear(bytes.data() + vertex + texcoord_offset, 2);
+        cleared += position || texcoord ? 1 : 0;
+    }
+    return cleared;
+}
+
 bool declaration_position_texcoord(const std::vector<D3DVERTEXELEMENT9>& declaration, u32& stride,
     u32& position_offset, u32& texcoord_offset,
     u8& texcoord_type) noexcept
@@ -2008,7 +2043,6 @@ struct R5RenderInterface::Impl
     std::uint32_t rain_splash_index_count = 0;
     std::vector<std::pair<shared_str, shared_str>> level_materials;
     std::vector<R5RenderVisual*> level_visuals;
-    std::vector<R5RenderVisual*> level_roots;
     std::vector<std::unique_ptr<R5LevelSector>> level_sectors;
     std::vector<R5LevelPortal> level_portals;
     std::unique_ptr<CDB::MODEL> level_portal_model;
@@ -2374,9 +2408,8 @@ bool R5RenderInterface::load_detail_resources() noexcept
         m_impl->detail_resources.reserve(m_impl->details->objects.size());
         for (CDetail* object : m_impl->details->objects)
         {
-            if (!object || object->number_vertices == 0 || object->number_indices == 0)
-                return false;
-
+            // The slots of the level name a model by its number.
+            Impl::DetailResource& resource = m_impl->detail_resources.emplace_back();
             std::vector<VertexTree> vertices(object->number_vertices);
             const float height = object->bv_bb.max.y - object->bv_bb.min.y;
             const auto quantize = [](float value)
@@ -2430,25 +2463,19 @@ bool R5RenderInterface::load_detail_resources() noexcept
             const StaticMeshData mesh_data = xray::render::r5::make_typed_static_mesh_data(
                 vertices.data(), vertices.size(), indices.data(), indices.size(),
                 xray::render::r5::vertex_tree_layout());
-            MeshHandle mesh = create_static_mesh(mesh_data);
-            if (!valid_handle_value(mesh))
-                return false;
-            auto material = acquire_world_material(
+            resource.material = acquire_world_material(
                 object->shader_name.c_str(), object->texture_name.c_str());
-            if (!material)
+            if (resource.material)
+                resource.mesh = create_static_mesh(mesh_data);
+            if (!valid_handle_value(resource.mesh))
             {
-                const bool destroyed = destroy_static_mesh(mesh);
-                R_ASSERT2(destroyed, "R5 detail mesh rollback failed");
-                return false;
+                Msg("! R5 details: skips the model %zu with the texture '%s'",
+                    m_impl->detail_resources.size() - 1, object->texture_name.c_str());
+                continue;
             }
-
-            Impl::DetailResource resource;
-            resource.mesh = mesh;
-            resource.material = std::move(material);
             resource.index_count = static_cast<std::uint32_t>(indices.size());
             resource.sphere_center = object->bv_sphere.P;
             resource.sphere_radius = object->bv_sphere.R;
-            m_impl->detail_resources.push_back(std::move(resource));
         }
         Msg("* R5 details: models=%u graph_meshes=%zu",
             m_impl->details->objects.size(), m_impl->detail_resources.size());
@@ -2656,11 +2683,7 @@ void R5RenderInterface::level_Load(IReader* level)
     if (m_impl->r4_material_recipes.empty())
     {
         if (!xray::render::r5::load_r4_material_recipes(m_impl->r4_material_recipes))
-        {
             Msg("! R5 level load: R4 shaders.xr blender recipes unavailable");
-            FlushLog();
-            return;
-        }
         Msg("* R5 level load: R4 blender recipes=%zu", m_impl->r4_material_recipes.size());
         FlushLog();
     }
@@ -2758,9 +2781,9 @@ void R5RenderInterface::level_Load(IReader* level)
                             destination.texcoord_offset, destination.texcoord_type));
                 destination.vertex_color = destination.deferred_static_compatible &&
                     declaration_vertex_color(declaration);
-                geometry_valid = geometry_valid && declaration_supported &&
+                geometry_valid = geometry_valid && declaration_terminated &&
                                  vertex_chunk->elapsed() >= sizeof(u32);
-                if (!geometry_valid)
+                if (!geometry_valid || !declaration_supported)
                 {
                     Msg("! R5 level load: invalid vertex declaration buffer=%u "
                         "elements=%zu terminated=%u remaining=%d",
@@ -2776,12 +2799,15 @@ void R5RenderInterface::level_Load(IReader* level)
                             element.Method, element.Usage, element.UsageIndex);
                     }
                     FlushLog();
-                    break;
                 }
+                if (!geometry_valid)
+                    break;
                 destination.vertex_count = vertex_chunk->r_u32();
+                if (!declaration_supported)
+                    destination.stride = declaration_stride(declaration);
                 const std::uint64_t byte_count =
                     static_cast<std::uint64_t>(destination.vertex_count) * destination.stride;
-                geometry_valid = destination.vertex_count != 0 &&
+                geometry_valid = destination.stride != 0 &&
                                  byte_count <= static_cast<std::uint64_t>(vertex_chunk->elapsed());
                 if (!geometry_valid)
                 {
@@ -2790,12 +2816,28 @@ void R5RenderInterface::level_Load(IReader* level)
                         buffer, destination.vertex_count, destination.stride,
                         static_cast<unsigned long long>(byte_count), vertex_chunk->elapsed());
                     FlushLog();
+                    destination.vertex_count = 0;
                     break;
+                }
+                if (!declaration_supported)
+                {
+                    vertex_chunk->advance(static_cast<int>(byte_count));
+                    destination.vertex_count = 0;
+                    continue;
                 }
                 destination.bytes.resize(static_cast<std::size_t>(byte_count));
                 vertex_chunk->r(destination.bytes.data(),
                     static_cast<int>(destination.bytes.size()));
+                if (const std::size_t repaired = clear_non_finite_vertices(destination.bytes,
+                        destination.stride, destination.position_offset,
+                        destination.texcoord_offset, destination.texcoord_type))
+                {
+                    Msg("! R5 level load: vertex buffer %u has %zu vertices without a valid position",
+                        buffer, repaired);
+                }
             }
+
+            geometry_valid = true;
 
             const u32 index_buffer_count = index_chunk->r_u32();
             m_impl->level_index_buffers.resize(index_buffer_count);
@@ -2810,7 +2852,7 @@ void R5RenderInterface::level_Load(IReader* level)
                 const std::uint64_t byte_count =
                     static_cast<std::uint64_t>(count) * sizeof(std::uint16_t);
                 geometry_valid =
-                    count != 0 && byte_count <= static_cast<std::uint64_t>(index_chunk->elapsed());
+                    byte_count <= static_cast<std::uint64_t>(index_chunk->elapsed());
                 if (!geometry_valid)
                 {
                     Msg("! R5 level load: invalid index payload buffer=%u count=%u "
@@ -2825,7 +2867,8 @@ void R5RenderInterface::level_Load(IReader* level)
                 index_chunk->r(destination.data(), static_cast<int>(byte_count));
             }
 
-            if (geometry_valid && slide_window_chunk)
+            geometry_valid = true;
+            if (slide_window_chunk)
             {
                 if (slide_window_chunk->elapsed() < sizeof(u32))
                     throw std::runtime_error("truncated R5 slide-window header");
@@ -2840,8 +2883,7 @@ void R5RenderInterface::level_Load(IReader* level)
                     const u32 window_count = slide_window_chunk->r_u32();
                     const std::uint64_t window_bytes =
                         static_cast<std::uint64_t>(window_count) * sizeof(FSlideWindow);
-                    if (window_count == 0 ||
-                        window_bytes > static_cast<std::uint64_t>(slide_window_chunk->elapsed()))
+                    if (window_bytes > static_cast<std::uint64_t>(slide_window_chunk->elapsed()))
                     {
                         throw std::runtime_error("invalid R5 slide-window payload");
                     }
@@ -2852,9 +2894,10 @@ void R5RenderInterface::level_Load(IReader* level)
             }
         }
     }
-    catch (...)
+    catch (const std::exception& error)
     {
-        geometry_valid = false;
+        // The visuals that need the missing part are skipped below.
+        Msg("! R5 level load: level.geom is damaged: %s", error.what());
     }
     if (vertex_chunk)
         vertex_chunk->close();
@@ -2970,10 +3013,11 @@ void R5RenderInterface::level_Load(IReader* level)
     }
     if (!shared_deferred_vertices.empty())
     {
-        m_impl->level_deferred_static_lmh_mesh =
-            create_static_mesh(xray::render::r5::make_static_mesh_data(
-                shared_deferred_vertices.data(), shared_deferred_vertices.size(),
-                shared_indices.data(), shared_indices.size()));
+        StaticMeshData deferred_mesh = xray::render::r5::make_static_mesh_data(
+            shared_deferred_vertices.data(), shared_deferred_vertices.size(),
+            shared_indices.data(), shared_indices.size());
+        deferred_mesh.has_foreign_indices = true;
+        m_impl->level_deferred_static_lmh_mesh = create_static_mesh(deferred_mesh);
         if (!valid_handle_value(m_impl->level_deferred_static_lmh_mesh))
         {
             Msg("! R5 level load: deferred-static shared geometry upload failed");
@@ -2989,6 +3033,7 @@ void R5RenderInterface::level_Load(IReader* level)
     // Visuals draw from the deferred mesh when it has their vertices.
     sampled_mesh.validation_only = shared_deferred_vertices.size() == shared_vertices.size();
     sampled_mesh.index_owner = m_impl->level_deferred_static_lmh_mesh;
+    sampled_mesh.has_foreign_indices = true;
     m_impl->level_sampled_mesh = create_static_mesh(sampled_mesh);
     if (!valid_handle_value(m_impl->level_sampled_mesh))
     {
@@ -3008,6 +3053,7 @@ void R5RenderInterface::level_Load(IReader* level)
         return;
     }
     bool visual_valid = true;
+    std::size_t skipped_visuals = 0;
     for (u32 index = 0;; ++index)
     {
         IReader* visual_reader = visuals->open_chunk(index);
@@ -3017,6 +3063,12 @@ void R5RenderInterface::level_Load(IReader* level)
         xr_sprintf(name, "$level$:%u", index);
         R5RenderVisual* visual = load_visual(name, *visual_reader, true);
         visual_reader->close();
+        if (!visual)
+        {
+            // Other visuals and the sectors name a visual by its number.
+            ++skipped_visuals;
+            visual = create_hierarchy_visual(MT_HIERRARHY, {});
+        }
         if (!visual)
         {
             visual_valid = false;
@@ -3043,93 +3095,51 @@ void R5RenderInterface::level_Load(IReader* level)
         return;
     }
 
-    std::vector<bool> referenced(m_impl->level_visuals.size(), false);
     std::vector<std::vector<u32>> linked_children(m_impl->level_visuals.size());
     for (std::size_t visual_index = 0; visual_index < m_impl->level_visuals.size(); ++visual_index)
     {
         R5RenderVisual* visual = m_impl->level_visuals[visual_index];
-        if (!visual || visual->linked_child_ids_.empty())
-            continue;
-        if (visual->getType() != MT_HIERRARHY && visual->getType() != MT_LOD &&
-            !is_skeletal_visual_type(visual->getType()))
-        {
-            visual_valid = false;
-            break;
-        }
-        linked_children[visual_index] = visual->linked_child_ids_;
-        for (u32 child_id : visual->linked_child_ids_)
-        {
-            if (child_id >= m_impl->level_visuals.size())
-            {
-                visual_valid = false;
-                break;
-            }
-            try
-            {
-                visual->children_.push_back(m_impl->level_visuals[child_id]);
-            }
-            catch (...)
-            {
-                visual_valid = false;
-                break;
-            }
-            referenced[child_id] = true;
-        }
+        linked_children[visual_index] = std::move(visual->linked_child_ids_);
         visual->linked_child_ids_.clear();
-        if (visual->children_.empty())
-            visual_valid = false;
-        if (!visual_valid)
-            break;
-    }
-    if (visual_valid)
-    {
-        std::vector<u8> visit_state(m_impl->level_visuals.size(), 0);
-        std::function<bool(std::size_t, u32)> acyclic = [&](std::size_t visual_index, u32 depth)
+        if (std::erase_if(linked_children[visual_index], [&](u32 child_id)
+                { return child_id >= m_impl->level_visuals.size(); }) != 0)
         {
-            if (depth > 64 || visit_state[visual_index] == 1)
-                return false;
-            if (visit_state[visual_index] == 2)
-                return true;
-            visit_state[visual_index] = 1;
-            for (u32 child_id : linked_children[visual_index])
-            {
-                if (!acyclic(child_id, depth + 1))
-                    return false;
-            }
-            visit_state[visual_index] = 2;
+            Msg("! R5 level load: visual %zu names children that do not exist", visual_index);
+        }
+    }
+    // Leaves out a child that contains its parent.
+    std::vector<u8> visit_state(m_impl->level_visuals.size(), 0);
+    std::function<bool(std::size_t, u32)> link = [&](std::size_t visual_index, u32 depth)
+    {
+        if (depth > 64 || visit_state[visual_index] == 1)
+        {
+            Msg("! R5 level load: visual %zu is a part of itself", visual_index);
+            return false;
+        }
+        if (visit_state[visual_index] == 2)
             return true;
-        };
-        for (std::size_t visual_index = 0;
-            visual_index < m_impl->level_visuals.size() && visual_valid; ++visual_index)
+        visit_state[visual_index] = 1;
+        for (u32 child_id : linked_children[visual_index])
         {
-            visual_valid = acyclic(visual_index, 0);
+            if (link(child_id, depth + 1))
+            {
+                m_impl->level_visuals[visual_index]->children_.push_back(
+                    m_impl->level_visuals[child_id]);
+            }
         }
-    }
-    if (!visual_valid)
-    {
-        level_Unload();
-        return;
-    }
-    try
-    {
-        for (std::size_t index = 0; index < m_impl->level_visuals.size(); ++index)
-        {
-            if (!referenced[index])
-                m_impl->level_roots.push_back(m_impl->level_visuals[index]);
-        }
-    }
-    catch (...)
-    {
-        level_Unload();
-        return;
-    }
+        visit_state[visual_index] = 2;
+        return true;
+    };
+    for (std::size_t visual_index = 0; visual_index < m_impl->level_visuals.size(); ++visual_index)
+        link(visual_index, 0);
 
     bool sectors_valid = true;
     try
     {
         const u32 portal_bytes = level->find_chunk(fsL_PORTALS);
-        sectors_valid = portal_bytes % sizeof(R5LevelPortalDisk) == 0;
-        if (sectors_valid)
+        if (portal_bytes % sizeof(R5LevelPortalDisk) != 0)
+            Msg("! R5 level load: the portal table is damaged");
+        else
         {
             const std::size_t portal_count = portal_bytes / sizeof(R5LevelPortalDisk);
             m_impl->level_portals.resize(portal_count);
@@ -3141,9 +3151,12 @@ void R5RenderInterface::level_Load(IReader* level)
                 portal.sector_front = source.sector_front;
                 portal.sector_back = source.sector_back;
                 portal.vertices = source.vertices;
-                sectors_valid = source.vertices.size() >= 3 && source.vertices.size() <= 6;
-                if (!sectors_valid)
-                    break;
+                if (source.vertices.size() < 3 || source.vertices.size() > 6)
+                {
+                    Msg("! R5 level load: portal %zu has no area", index);
+                    portal.vertices.clear();
+                    continue;
+                }
 
                 Fbox bounds;
                 bounds.invalidate();
@@ -3165,15 +3178,13 @@ void R5RenderInterface::level_Load(IReader* level)
                     normal.add(triangle_normal.div(magnitude));
                     ++normal_count;
                 }
-                sectors_valid = normal_count != 0;
-                if (!sectors_valid)
-                    break;
-                normal.div(static_cast<float>(normal_count));
+                if (normal_count != 0)
+                    normal.div(static_cast<float>(normal_count));
                 portal.plane.build(portal.vertices[0], normal);
             }
         }
 
-        IReader* sectors = sectors_valid ? level->open_chunk(fsL_SECTORS) : nullptr;
+        IReader* sectors = level->open_chunk(fsL_SECTORS);
         sectors_valid = sectors != nullptr;
         if (sectors)
         {
@@ -3184,48 +3195,25 @@ void R5RenderInterface::level_Load(IReader* level)
                     break;
                 auto sector = std::make_unique<R5LevelSector>();
                 sector->id = index;
-                const u32 root_bytes = sector_reader->find_chunk(fsP_Root);
-                sectors_valid = root_bytes == sizeof(u32);
-                if (sectors_valid)
+                if (sector_reader->find_chunk(fsP_Root) >= sizeof(u32))
                 {
                     const u32 root_id = sector_reader->r_u32();
-                    sectors_valid = root_id < m_impl->level_visuals.size();
-                    if (sectors_valid)
+                    if (root_id < m_impl->level_visuals.size())
                         sector->root = m_impl->level_visuals[root_id];
                 }
-                const u32 portal_id_bytes =
-                    sectors_valid ? sector_reader->find_chunk(fsP_Portals) : 0;
-                sectors_valid = sectors_valid && (portal_id_bytes & 1u) == 0;
-                if (sectors_valid)
-                {
-                    sector->portals.resize(portal_id_bytes / sizeof(u16));
-                    for (u16& portal_id : sector->portals)
-                    {
-                        portal_id = sector_reader->r_u16();
-                        if (portal_id >= m_impl->level_portals.size())
-                        {
-                            sectors_valid = false;
-                            break;
-                        }
-                    }
-                }
+                if (!sector->root)
+                    Msg("! R5 level load: sector %u has no visual", index);
+                sector->portals.resize(sector_reader->find_chunk(fsP_Portals) / sizeof(u16));
+                for (u16& portal_id : sector->portals)
+                    portal_id = sector_reader->r_u16();
+                std::erase_if(sector->portals, [&](u16 portal_id)
+                    { return portal_id >= m_impl->level_portals.size(); });
                 sector_reader->close();
-                if (!sectors_valid)
-                    break;
                 m_impl->level_sectors.push_back(std::move(sector));
             }
             sectors->close();
         }
         sectors_valid = sectors_valid && !m_impl->level_sectors.empty();
-        for (const R5LevelPortal& portal : m_impl->level_portals)
-        {
-            if (portal.sector_front >= m_impl->level_sectors.size() ||
-                portal.sector_back >= m_impl->level_sectors.size())
-            {
-                sectors_valid = false;
-                break;
-            }
-        }
         if (sectors_valid && !m_impl->level_portals.empty())
         {
             CDB::Collector collector;
@@ -3259,7 +3247,7 @@ void R5RenderInterface::level_Load(IReader* level)
         sectors_valid = false;
     }
 
-    if (m_impl->level_roots.empty() || !sectors_valid)
+    if (!sectors_valid)
     {
         Msg("! R5 level load: sector/portal parse failed sectors=%zu portals=%zu",
             m_impl->level_sectors.size(), m_impl->level_portals.size());
@@ -3322,21 +3310,15 @@ void R5RenderInterface::level_Load(IReader* level)
         load_requested_effect_textures();
         if (!load_rain_splash_resource())
         {
-            Msg("! R5 level load: rain splash resource upload failed");
-            FlushLog();
-            level_Unload();
-            return;
+            Msg("! R5 level load: the rain has no splashes");
         }
         if (!load_detail_resources())
         {
-            Msg("! R5 level load: detail resource upload failed");
-            FlushLog();
-            level_Unload();
-            return;
+            Msg("! R5 level load: the level has no grass");
         }
-        Msg("* R5 level load: success visuals=%zu roots=%zu sectors=%zu "
+        Msg("* R5 level load: success visuals=%zu skipped=%zu sectors=%zu "
             "portals=%zu meshes=%zu static_lights=%zu detail_models=%zu",
-            m_impl->level_visuals.size(), m_impl->level_roots.size(), m_impl->level_sectors.size(),
+            m_impl->level_visuals.size(), skipped_visuals, m_impl->level_sectors.size(),
             m_impl->level_portals.size(), m_impl->level_mesh_cache.size(), static_light_count,
             m_impl->detail_resources.size());
         FlushLog();
@@ -3400,7 +3382,6 @@ void R5RenderInterface::level_Unload()
     m_impl->level_sectors.clear();
     m_impl->level_portals.clear();
     m_impl->level_portal_model.reset();
-    m_impl->level_roots.clear();
     const auto visuals = m_impl->level_visuals;
     m_impl->level_visuals.clear();
     for (R5RenderVisual* visual : visuals)
@@ -4370,20 +4351,24 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
     bool level_visual) noexcept
 {
     ogf_header header = {};
+    const auto refuse = [&](LPCSTR reason) -> R5RenderVisual*
+    {
+        Msg("! R5 skips the visual '%s' of type %u: %s", name ? name : "", header.type, reason);
+        return nullptr;
+    };
     IReader* header_chunk = reader.open_chunk(OGF_HEADER);
     if (!header_chunk || header_chunk->length() != sizeof(header))
     {
         if (header_chunk)
             header_chunk->close();
-        return nullptr;
+        return refuse("no valid header");
     }
     header_chunk->r(&header, sizeof(header));
     header_chunk->close();
-    if (header.format_version != xrOGF_FormatVersion ||
-        !valid(validate_geometry_bounds(ogf_bounds(header))))
-    {
-        return nullptr;
-    }
+    if (header.format_version != xrOGF_FormatVersion)
+        return refuse("unknown version");
+    if (!valid(validate_geometry_bounds(ogf_bounds(header))))
+        return refuse("invalid bounds");
 
     Fmatrix tree_transform;
     tree_transform.identity();
@@ -4400,7 +4385,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         {
             if (tree)
                 tree->close();
-            return nullptr;
+            return refuse("no tree definition");
         }
         tree->r(&tree_transform, sizeof(tree_transform));
         tree->r(tree_color_scale.data(), static_cast<int>(tree_color_scale.size() * sizeof(float)));
@@ -4534,7 +4519,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         {
             if (lod)
                 lod->close();
-            return nullptr;
+            return refuse("no LOD definition");
         }
         R5RenderVisual* visual = create_hierarchy_visual(header.type, ogf_bounds(header));
         if (!visual)
@@ -4542,7 +4527,6 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             lod->close();
             return nullptr;
         }
-        bool valid_lod = true;
         for (R5LodFacet& facet : visual->lod_facets_)
         {
             lod->r(facet.vertices.data(), static_cast<int>(sizeof(facet.vertices)));
@@ -4562,12 +4546,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                 facet.vertices[1].position);
             normal.add(triangle);
             normal.div(4.f);
-            valid_lod = valid_lod && normal.square_magnitude() > EPS_S;
-            if (valid_lod)
-            {
-                facet.normal.normalize(normal);
-                facet.normal.invert();
-            }
+            facet.normal.normalize_safe(normal);
+            facet.normal.invert();
         }
         lod->close();
 
@@ -4585,7 +4565,6 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                                                middle_radius * std::sqrt(radicand));
         const float sphere_area = PI * sphere_radius * sphere_radius;
         visual->lod_factor_ = sphere_area > EPS_S ? projected_area / sphere_area : 0.f;
-        valid_lod = valid_lod && std::isfinite(visual->lod_factor_) && visual->lod_factor_ > 0.f;
 
         std::string lod_textures = texture_identity.c_str();
         lod_textures += ",";
@@ -4593,12 +4572,10 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         lod_textures += "_nm";
         visual->lod_material_ =
             acquire_world_material(shader_identity.c_str(), lod_textures.c_str(), true);
-        valid_lod = valid_lod && static_cast<bool>(visual->lod_material_);
-        if (!valid_lod)
+        if (!visual->lod_material_)
         {
-            R5RenderVisual* rollback = visual;
-            destroy_visual(rollback);
-            return nullptr;
+            Msg("! R5 has no picture for the distant view of '%s': texture '%s'",
+                name ? name : "", *texture_identity);
         }
         visual->shader_identity_ = shader_identity;
         visual->texture_identity_ = texture_identity;
@@ -4777,7 +4754,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
     if (header.type != MT_NORMAL && header.type != MT_PROGRESSIVE && header.type != MT_TREE_ST &&
         header.type != MT_TREE_PM)
     {
-        return nullptr;
+        return refuse("unknown type");
     }
 
     auto material = acquire_world_material(*shader_identity, *texture_identity);
@@ -4809,10 +4786,10 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
 
     if (IReader* container = reader.open_chunk(OGF_GCONTAINER))
     {
-        if (container->length() != static_cast<int>(6 * sizeof(u32)))
+        if (container->length() < static_cast<int>(6 * sizeof(u32)))
         {
             container->close();
-            return nullptr;
+            return refuse("no geometry reference");
         }
         const u32 vertex_buffer = container->r_u32();
         slice.first_vertex = container->r_u32();
@@ -4824,7 +4801,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         if (vertex_buffer >= m_impl->level_vertex_buffers.size() ||
             index_buffer >= m_impl->level_index_buffers.size())
         {
-            return nullptr;
+            return refuse("its buffer does not exist");
         }
 
         const Impl::LevelVertexBuffer& source = m_impl->level_vertex_buffers[vertex_buffer];
@@ -4838,7 +4815,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             upload_first_index > indices.indices.size() ||
             upload_index_count > indices.indices.size() - upload_first_index)
         {
-            return nullptr;
+            return refuse("its geometry is outside the buffer");
         }
         if (tree_visual)
         {
@@ -4849,13 +4826,13 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     recipe_entry->second.recipe == R4MaterialRecipe::TreeStatic ||
                     recipe_entry->second.recipe == R4MaterialRecipe::TreeWindBlend ||
                     recipe_entry->second.recipe == R4MaterialRecipe::TreeStaticBlend);
-            if (!level_visual || !material || !tree_recipe || !declaration_tree(source.declaration))
+            if (!material)
+                return refuse("the texture of the tree is missing");
+            if (!level_visual || !tree_recipe || !declaration_tree(source.declaration))
             {
-                Msg("! R5 tree load rejected: name='%s' level=%u material=%u recipe=%u "
-                    "declaration=%u",
-                    name ? name : "<tree>", level_visual ? 1u : 0u, material ? 1u : 0u,
-                    tree_recipe ? 1u : 0u, declaration_tree(source.declaration) ? 1u : 0u);
-                return nullptr;
+                Msg("! R5 cannot draw a tree with the shader '%s' and the texture '%s'",
+                    *shader_identity, *texture_identity);
+                return refuse("not a normal tree");
             }
 
             MeshHandle tree_mesh;
@@ -4867,7 +4844,6 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     break;
                 }
             }
-            bool new_tree_mesh = false;
             if (!valid_handle_value(tree_mesh))
             {
                 StaticMeshData tree_data = {
@@ -4884,10 +4860,11 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     valid_handle_value(m_impl->level_deferred_static_lmh_mesh) ?
                     m_impl->level_deferred_static_lmh_mesh : m_impl->level_sampled_mesh;
                 tree_data.index_owner_first = indices.shared_first_index;
+                // Other visuals use this index buffer with larger vertex buffers.
+                tree_data.has_foreign_indices = true;
                 tree_mesh = create_static_mesh(tree_data);
                 if (!valid_handle_value(tree_mesh))
-                    return nullptr;
-                new_tree_mesh = true;
+                    return refuse("the upload of its geometry failed");
                 try
                 {
                     m_impl->level_tree_meshes.push_back({vertex_buffer, index_buffer, tree_mesh});
@@ -4901,14 +4878,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
 
             R5RenderVisual* visual = create_tree_visual(header.type, ogf_bounds(header));
             if (!visual)
-            {
-                if (new_tree_mesh)
-                {
-                    m_impl->level_tree_meshes.pop_back();
-                    destroy_static_mesh(tree_mesh);
-                }
-                return nullptr;
-            }
+                return refuse("too many visuals");
             visual->tree_mesh_ = tree_mesh;
             visual->tree_slice_ = slice;
             visual->tree_material_ = material;
@@ -4960,7 +4930,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     {
                         valid_tree = false;
                     }
-                    valid_tree = valid_tree && !visual->tree_lods_.empty();
+                    if (windows.empty())
+                        visual->tree_lods_.push_back(slice);
                 }
             }
             valid_tree = valid_tree && m_impl->device.validate_geometry_slice(tree_mesh, slice);
@@ -4975,12 +4946,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             {
                 R5RenderVisual* rollback = visual;
                 destroy_visual(rollback);
-                if (new_tree_mesh)
-                {
-                    m_impl->level_tree_meshes.pop_back();
-                    destroy_static_mesh(tree_mesh);
-                }
-                return nullptr;
+                return refuse("its triangles are invalid");
             }
             return visual;
         }
@@ -5047,7 +5013,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     upload_index_count);
                 mesh = create_static_mesh(mesh_data);
                 if (!valid_handle_value(mesh))
-                    return nullptr;
+                    return refuse("the upload of its geometry failed");
                 new_mesh = true;
                 try
                 {
@@ -5195,7 +5161,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
     if (!geometry)
     {
         rollback_new_mesh();
-        return nullptr;
+        return refuse("its triangles are invalid");
     }
     R5RenderVisual* visual = create_visual(geometry);
     if (!visual)
@@ -8647,8 +8613,6 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
     }
     if (visual.visual_type() == MT_HIERRARHY)
     {
-        if (visual.children_.empty())
-            return false;
         const CFrustum* parent_frustum = m_impl->static_frustum;
         const u32 parent_frustum_mask = m_impl->static_frustum_mask;
         if (frustum_visibility == fcvFully)
@@ -8663,11 +8627,8 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
     }
     if (visual.visual_type() == MT_LOD)
     {
-        if (domain != RenderDomain::World || !visual.lod_material_ || visual.children_.empty() ||
-            visual.lod_factor_ <= 0.f)
-        {
+        if (domain != RenderDomain::World)
             return false;
-        }
         const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
         const float screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
                              static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
@@ -8681,12 +8642,12 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
         const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
         if (!std::isfinite(ssa))
             return false;
-        const std::size_t lod_material_index =
-            visual.lod_material_->registry_index();
-        const bool lod_forward_only =
-            lod_material_index < m_impl->materials.size() &&
-            (m_impl->materials[lod_material_index].forward_only ||
-                m_impl->materials[lod_material_index].ordered_flags != 0);
+        const std::size_t lod_material_index = visual.lod_material_ ?
+            visual.lod_material_->registry_index() : m_impl->materials.size();
+        const bool lod_forward_only = !visual.lod_material_ ||
+            (lod_material_index < m_impl->materials.size() &&
+                (m_impl->materials[lod_material_index].forward_only ||
+                    m_impl->materials[lod_material_index].ordered_flags != 0));
         const bool shows_billboard =
             !lod_forward_only && ssa < ssa_lod_a && ssa >= ssa_discard;
         const auto add_billboard = [&]

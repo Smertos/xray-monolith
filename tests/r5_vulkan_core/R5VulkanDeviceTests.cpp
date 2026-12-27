@@ -1321,6 +1321,21 @@ void MeshesShareTheIndicesOfAnother()
     const auto rejected = [&](MeshHandle candidate) { return !valid_handle_value(candidate); };
     Require(rejected(create(0, plain)) && rejected(create(3, sharer)),
         "a mesh accepted an owner without its indices");
+
+    // The index buffers of a level also serve meshes with more vertices.
+    constexpr std::array<std::uint16_t, 6> foreign = {7, 8, 9, 0, 1, 2};
+    StaticMeshData data = make_static_mesh_data(
+        vertices.data(), vertices.size(), foreign.data(), foreign.size());
+    Require(rejected(device.core.create_static_mesh(data)), "a mesh accepted unknown vertices");
+    data.has_foreign_indices = true;
+    const MeshHandle partly = device.core.create_static_mesh(data);
+    Require(device.core.validate_geometry_slice(partly, {0, 3, 3, 3}) &&
+            !device.core.validate_geometry_slice(partly, {0, 3, 0, 3}),
+        "the own indices were not told from the foreign ones");
+    auto draw = Device::draw(partly.slot, material);
+    draw.first_index = 3;
+    Require(device.capture(std::array{draw}).pixels == expected.pixels,
+        "foreign indices changed the picture");
 }
 
 void ValidationOnlyMeshesUploadNothing()

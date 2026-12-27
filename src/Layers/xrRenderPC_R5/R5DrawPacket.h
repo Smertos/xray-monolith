@@ -194,6 +194,9 @@ struct StaticMeshData
     // then stored once.
     MeshHandle index_owner;
     std::uint32_t index_owner_first = 0;
+    // Some indices belong to other meshes and do not fit these vertices. Only the
+    // slices are checked then.
+    bool has_foreign_indices = false;
 };
 
 struct GeometrySlice
@@ -1197,7 +1200,7 @@ inline DrawPacketValidation validate_static_mesh(const StaticMeshData& mesh) noe
                 return DrawPacketValidation::NonFiniteVertex;
         }
     }
-    for (std::size_t index = 0; index < mesh.index_count; ++index)
+    for (std::size_t index = 0; !mesh.has_foreign_indices && index < mesh.index_count; ++index)
     {
         if (index_value(mesh, index) >= mesh.vertex_count)
             return DrawPacketValidation::IndexOutOfRange;
