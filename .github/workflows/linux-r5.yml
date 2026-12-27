@@ -180,6 +180,12 @@ jobs:
         if: always() && steps.configure.outcome == 'success'
         run: ccache --show-stats
 
+      # A finished build has used every result that the next one can need. Without
+      # this, the cache keeps growing and takes longer to restore in every run.
+      - name: Remove old ccache results
+        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
+        run: ccache --evict-older-than 1h
+
       # A failed or cancelled build still saves what it compiled.
       - name: Save ccache
         if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
