@@ -1353,11 +1353,18 @@ void CLevel::OnRender()
 		}
 	}
 
+#ifdef STATIC_RENDERER_R5
+	// R5 needs the tracers before it draws the scene that hides them.
+	if (game)
+		BulletManager().Render();
+#endif
 	inherited::OnRender();
 	if (!game)
 		return;
 	Game().OnRender();
+#ifndef STATIC_RENDERER_R5
 	BulletManager().Render();
+#endif
 
 	if (Device.m_SecondViewport.IsSVPFrame())
 		Render->RenderToTarget(Render->rtSVP);

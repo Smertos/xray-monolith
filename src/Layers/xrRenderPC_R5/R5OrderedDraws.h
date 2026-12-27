@@ -114,6 +114,8 @@ enum class R5TransparentKind : std::uint32_t
     Faded, // particle_hard
     FadedAlpha, // particle_alphaonly
     SightDot, // models_lfo_light_dot_weapons
+    Plain, // stub_default: the vertex color without fog
+    PlainSky, // effects_sun: the same, only where nothing hides the sky
 };
 
 // How a surface fades with the cosine between its normal and the view. The
