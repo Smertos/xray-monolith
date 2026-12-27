@@ -22,6 +22,7 @@
 #include "R5StaticVisits.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
+#include "R5TextureRetention.h"
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
 #include "R5WallmarkProjector.h"
@@ -1211,6 +1212,7 @@ struct R5RenderInterface::Impl
         SampledImageInfo image;
         std::uint64_t source_generation = 0;
         std::size_t material_count = 0;
+        xray::render::r5::R5TextureRetention::Use use;
     };
 
     struct EnvironmentTextureEntry
@@ -1828,47 +1830,45 @@ struct R5RenderInterface::Impl
 
     bool destroy_released_textures() noexcept
     {
-        for (auto entry = world_textures.begin(); entry != world_textures.end();)
+        const auto now = xray::render::r5::R5TextureRetention::Clock::now();
+        const std::size_t before = world_textures.size();
+        bool succeeded = true;
+        xray::render::r5::r5_remove_entries(world_textures, texture_index_scratch,
+            [&](WorldTextureEntry& entry)
         {
-            const bool lifetime_ended =
-                destroying || (unloading_level && entry->source_generation == level_generation);
-            if (entry->material_count != 0 || !lifetime_ended)
-            {
-                ++entry;
-                continue;
-            }
-            ++texture_destroy_count;
-            if (texture_destroy_count <= 16 || (texture_destroy_count & 31u) == 0)
-            {
-                Msg("* R5 texture destroys: count=%zu name='%s' generation=%llu "
-                    "renderer=%u level=%u",
-                    texture_destroy_count, entry->canonical_name.c_str(),
-                    static_cast<unsigned long long>(entry->source_generation), destroying ? 1u : 0u,
-                    unloading_level ? 1u : 0u);
-                FlushLog();
-            }
-            if (!device.destroy_sampled_image(entry->handle))
+            const bool used = entry.material_count != 0;
+            const bool expired = scanning_textures &&
+                texture_retention.expired(entry.use, used, false, now);
+            const bool lifetime_ended = !used &&
+                (destroying || (unloading_level && entry.source_generation == level_generation));
+            if (!succeeded || (!expired && !lifetime_ended))
                 return false;
-            const std::size_t removed = static_cast<std::size_t>(entry - world_textures.begin());
-            entry = world_textures.erase(entry);
-            for (auto& material : materials)
-            {
-                if (material.record && material.texture_index > removed)
-                    --material.texture_index;
-                if (material.record && material.lightmap_texture_index > removed &&
-                    material.lightmap_texture_index < world_queue_capacity)
-                    --material.lightmap_texture_index;
-                if (material.record)
-                {
-                    for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
-                    {
-                        if (material.auxiliary_texture_indices[index] > removed)
-                            --material.auxiliary_texture_indices[index];
-                    }
-                }
-            }
+            succeeded = device.destroy_sampled_image(entry.handle);
+            return succeeded;
+        });
+        const std::size_t removed = before - world_textures.size();
+        if (removed == 0)
+            return succeeded;
+        texture_destroy_count += removed;
+        const auto move_index = [this](std::size_t& index)
+        {
+            if (index < texture_index_scratch.size())
+                index = texture_index_scratch[index];
+        };
+        for (auto& material : materials)
+        {
+            if (!material.record)
+                continue;
+            move_index(material.texture_index);
+            // Without a lightmap this index is past the end, and stays there.
+            if (valid_handle_value(material.record->lightmap()))
+                move_index(material.lightmap_texture_index);
+            for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
+                move_index(material.auxiliary_texture_indices[index]);
         }
-        return true;
+        Msg("* R5 textures released: %zu, kept %zu, released in total %zu",
+            removed, world_textures.size(), texture_destroy_count);
+        return succeeded;
     }
 
     bool destroy_released_meshes() noexcept
@@ -2030,6 +2030,11 @@ struct R5RenderInterface::Impl
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
     std::vector<WorldTextureEntry> world_textures;
+    std::vector<std::size_t> texture_index_scratch;
+    xray::render::r5::R5TextureRetention texture_retention;
+    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_scan = {};
+    // Only outside of a material request, which may just have found an unused one.
+    bool scanning_textures = false;
     std::vector<EnvironmentTextureEntry> environment_textures;
     std::array<TextureHandle, 2> frame_environment_textures = {};
     xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
@@ -3367,6 +3372,8 @@ void R5RenderInterface::level_Load(IReader* level)
         // a second full CPU copy alive for the entire level.
         std::vector<Impl::LevelVertexBuffer>().swap(m_impl->level_vertex_buffers);
         std::vector<Impl::LevelIndexBuffer>().swap(m_impl->level_index_buffers);
+        m_impl->texture_retention.level_loaded(
+            xray::render::r5::R5TextureRetention::Clock::now());
     }
 }
 
@@ -3400,6 +3407,7 @@ void R5RenderInterface::load_hemi_lights()
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->texture_retention.level_unloaded();
     m_impl->device.forget_save_picture();
     clear_static_wallmarks();
     // The objects of the level are gone, so nothing can still use their models.
@@ -7471,10 +7479,27 @@ bool R5RenderInterface::ready() const noexcept
     return m_impl->created;
 }
 
+void R5RenderInterface::set_texture_retention(std::chrono::milliseconds delay) noexcept
+{
+    m_impl->texture_retention.set_delay(delay);
+    m_impl->next_texture_scan = {};
+}
+
 bool R5RenderInterface::drain_released_resources() noexcept
 {
     retire_queued_models();
-    return !m_impl->device.recording_active() && m_impl->collect_released_resources();
+    if (m_impl->device.recording_active())
+        return false;
+    const auto now = xray::render::r5::R5TextureRetention::Clock::now();
+    if (now >= m_impl->next_texture_scan)
+    {
+        m_impl->next_texture_scan = now + m_impl->texture_retention.scan_interval();
+        m_impl->scanning_textures = true;
+        m_impl->release_scan_pending = true;
+    }
+    const bool collected = m_impl->collect_released_resources();
+    m_impl->scanning_textures = false;
+    return collected;
 }
 
 bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,
