@@ -155,8 +155,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
 
     R5RigidVertexOutput output;
     output.position = r5_apply_draw_depth_range(
-        mul(r5_draw_view_projection(frameData[0], draw.flags),
-            float4(worldPosition, 1.0)), draw.flags);
+        r5_draw_clip_position(frameData[0], draw.flags, worldPosition), draw.flags);
     output.worldPosition = worldPosition;
     if (detail)
     {
@@ -231,8 +230,7 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
 
     R5RigidVertexOutput output;
     output.position = r5_apply_draw_depth_range(
-        mul(r5_draw_view_projection(frameData[0], draw.flags),
-            float4(worldPosition, 1.0)), draw.flags);
+        r5_draw_clip_position(frameData[0], draw.flags, worldPosition), draw.flags);
     output.worldPosition = worldPosition;
     output.worldNormal = r5_transform_direction(instance, normalize(skinnedNormal));
     output.worldTangent = r5_transform_direction(instance, skinnedTangent);

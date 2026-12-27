@@ -7582,12 +7582,14 @@ void R5RenderInterface::Render()
         xray::render::r5::store_r5_gameplay_matrix(view_projection.elements,
             gameplay_scene.frame.view_projection);
         gameplay_scene.frame.previous_view_projection = gameplay_scene.frame.view_projection;
+        Fmatrix view_from_camera = m_impl->queued_view;
+        view_from_camera.c.set(0.f, 0.f, 0.f);
         const Matrix4x4 hud_view_projection =
-            to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_hud_projection);
+            to_vulkan_glsl_mvp(identity, view_from_camera, m_impl->queued_hud_projection);
         xray::render::r5::store_r5_gameplay_matrix(hud_view_projection.elements,
             gameplay_scene.frame.hud_view_projection);
         const Matrix4x4 camera_hud_view_projection =
-            to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_camera_projection);
+            to_vulkan_glsl_mvp(identity, view_from_camera, m_impl->queued_camera_projection);
         xray::render::r5::store_r5_gameplay_matrix(camera_hud_view_projection.elements,
             gameplay_scene.frame.camera_hud_view_projection);
         // Fmatrix::invert is affine-only and cannot invert these. A singular

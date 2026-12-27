@@ -157,6 +157,7 @@ struct R5GpuFrameData
     // Clip-to-world matrices; see store_r5_gameplay_inverse_matrix.
     std::array<float, 16> inverse_view_projection = {};
     std::array<float, 16> previous_view_projection = {};
+    // These four measure positions from camera_position.
     std::array<float, 16> hud_view_projection = {};
     std::array<float, 16> camera_hud_view_projection = {};
     std::array<float, 16> inverse_hud_view_projection = {};
