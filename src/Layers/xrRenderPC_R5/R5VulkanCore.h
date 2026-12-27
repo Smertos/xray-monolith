@@ -253,19 +253,6 @@ public:
     std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
-    bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
-    bool record_deferred_static_lmh_draw(const DeferredStaticLmhDraw& draw) noexcept;
-    bool record_deferred_dynamic_draw(const DeferredDynamicDraw& draw) noexcept;
-    bool record_tree_draw(const TreeDraw& draw) noexcept;
-    bool record_lod_draw(const LodDraw& draw) noexcept;
-    bool begin_lighting_subpass() noexcept;
-    bool render_spot_shadow(const SpotShadowPass& pass) noexcept;
-    bool record_point_light(const PointLightDraw& draw) noexcept;
-    bool record_spot_light(const SpotLightDraw& draw) noexcept;
-    bool record_sun_light(const SunLightDraw& draw) noexcept;
-    bool record_emissive(const EmissiveDraw& draw) noexcept;
-    bool begin_forward_subpass(const CombineDraw* combine = nullptr) noexcept;
-    bool restore_world_depth_range() noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
     bool enqueue_sampled_image(TextureHandle texture,
@@ -552,8 +539,6 @@ private:
     bool create_neutral_light_texture();
     bool create_neutral_environment_texture();
     bool create_luminance_resources();
-    bool record_luminance_passes(VkCommandBuffer command);
-    bool record_post_combine_pass(VkCommandBuffer command);
     bool record_render_graph(VkCommandBuffer command);
     bool record_aborted_frame(VkCommandBuffer command);
     void omit_unusable_gameplay_resources();
@@ -606,7 +591,6 @@ private:
     bool allocate_dynamic_upload(VkDeviceSize vertex_size, VkDeviceSize index_size,
         DynamicUploadChunk*& chunk, VkDeviceSize& vertex_offset, VkDeviceSize& index_offset) noexcept;
     bool flush_dynamic_upload(const DynamicUploadChunk& chunk, VkDeviceSize offset, VkDeviceSize size) noexcept;
-    bool set_render_domain(RenderDomain domain) noexcept;
     void reset_dynamic_upload(std::uint32_t frame) noexcept;
     void destroy_dynamic_upload() noexcept;
     void destroy_mesh_resource(MeshResource& mesh) noexcept;
@@ -879,8 +863,6 @@ private:
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
     std::uint64_t gameplay_frames_drawn_ = 0;
-    bool lighting_subpass_active_ = false;
-    bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::size_t saved_pipeline_cache_size_ = 0;

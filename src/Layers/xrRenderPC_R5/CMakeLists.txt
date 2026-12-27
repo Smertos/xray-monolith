@@ -142,7 +142,6 @@ add_library(xrRenderPC_R5 STATIC
         R5EnvironmentAdapters.cpp
         R5LightAdapters.cpp
         R5LightAdapters.h
-        R5LightVolumeGeometry.cpp
         R5ModelPool.h
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h
@@ -183,7 +182,6 @@ add_library(xrRenderPC_R5 STATIC
         ../xrRender/DetailManager_Decompress.cpp
         ../xrRender/DetailModel.cpp
         ../xrRender/DetailModel.h
-        ../xrRender/du_sphere.h
 )
 
 xray_apply_target_defaults(xrRenderPC_R5)
