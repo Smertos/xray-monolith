@@ -26,3 +26,5 @@ target_link_libraries(libtheora_static
     PUBLIC
         libogg_static
 )
+
+xray_target_unity(libtheora_static 0 SKIP lib/huffdec.c)
