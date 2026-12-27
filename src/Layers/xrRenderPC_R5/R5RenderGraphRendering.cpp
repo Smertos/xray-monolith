@@ -24,6 +24,17 @@ const R5RenderGraphShaderArtifact* shader_artifact(
     return found == artifacts.end() ? nullptr : &*found;
 }
 
+R5OrderedStream ordered_stream(std::string_view source)
+{
+    if (source == "builtin.draw_stream.wallmarks")
+        return R5OrderedStream::Wallmarks;
+    if (source == "builtin.draw_stream.water")
+        return R5OrderedStream::Water;
+    if (source == "builtin.draw_stream.transparent")
+        return R5OrderedStream::Transparent;
+    return R5OrderedStream::None;
+}
+
 bool lower_stages(const R5RenderGraphNode& node,
     std::span<const R5RenderGraphShaderArtifact> artifacts,
     R5RenderGraphGraphicsNodePlan& plan, std::string& diagnostics)
@@ -464,23 +475,30 @@ bool build_r5_render_graph_rendering_plan(
         else if (node.work)
         {
             if (node.work->operation == "draw_procedural" &&
-                node.work->source == "builtin.draw.procedural" &&
-                node.work->type == "draw<procedural>" &&
+                ((node.work->source == "builtin.draw.procedural" &&
+                     node.work->type == "draw<procedural>") ||
+                    (ordered_stream(node.work->source) !=
+                            R5OrderedStream::None &&
+                        node.work->type == "draw_stream<ordered>")) &&
                 node.work->count_source.empty() &&
                 node.work->vertex_count)
             {
+                // A stream as source: the draw prepares an input of the pass
+                // that draws the stream, and is skipped when it is empty.
+                node_plan.ordered_stream = ordered_stream(node.work->source);
                 node_plan.operation =
                     R5RenderGraphGraphicsOperation::DrawProcedural;
                 node_plan.vertex_count = *node.work->vertex_count;
             }
             else if (node.work->operation == "draw_ordered" &&
-                node.work->source == "builtin.draw_stream.ordered" &&
+                ordered_stream(node.work->source) != R5OrderedStream::None &&
                 node.work->type == "draw_stream<ordered>" &&
                 node.work->count_source.empty() &&
                 !node.work->vertex_count)
             {
                 node_plan.operation =
                     R5RenderGraphGraphicsOperation::DrawOrdered;
+                node_plan.ordered_stream = ordered_stream(node.work->source);
             }
             else if (!node.work->type.starts_with("draw_stream<") ||
                 node.work->operation != "draw_indirect" ||
@@ -546,6 +564,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
         lowered.operation = node.operation;
         lowered.work_source = node.work_source;
         lowered.work_count_source = node.work_count_source;
+        lowered.ordered_stream = node.ordered_stream;
         lowered.vertex_count = node.vertex_count;
         lowered.render_area.extent = node.extent.width != 0 &&
                 node.extent.height != 0 ?

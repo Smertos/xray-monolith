@@ -266,6 +266,8 @@ public:
     bool fail_sampled_image(TextureHandle texture) noexcept;
     bool destroy_sampled_image(TextureHandle texture) noexcept;
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
+    // False while the texture still shows its white fallback.
+    bool sampled_image_ready(TextureHandle texture) const noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,

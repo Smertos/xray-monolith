@@ -41,5 +41,5 @@ void cs_luminance(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
         average += groupLuminance[index];
     // A frame without a world has nothing to adapt to.
     tiles[group.x].luminance =
-        frame.rendererSettings0.z != 0u ? average / 64.0 : -1.0;
+        frame.rendererSettings0.w != 0u ? average / 64.0 : -1.0;
 }

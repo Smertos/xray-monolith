@@ -61,9 +61,14 @@ struct R5FrameData
     uint4 rainSimulation;
     // R4 MiddleGray: numerator, luminance factor, offset, easing weight.
     float4 displayParameters;
-    // x: light count, y: soft particles, z: the frame shows a world.
+    // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
     uint4 rendererSettings1;
+    // Weather light without the deferred scales, for forward shading as in R4.
+    // The last component of the first vector is the R4 water intensity.
+    float4 forwardAmbientAndWater;
+    float4 forwardHemi;
+    float4 forwardSun;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

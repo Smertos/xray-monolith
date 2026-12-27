@@ -633,17 +633,28 @@ bool keeps_ordered_draws_at_the_tail_of_the_scene()
         input.flags = flags;
         return input;
     };
+    constexpr std::uint32_t wallmarks =
+        r5_ordered_draw_flags(R5OrderedStream::Wallmarks, R5DrawBlend::Multiply2x);
+    constexpr std::uint32_t transparent =
+        r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Replace);
     const std::array inputs = {draw(5, 0), draw(6, 0),
-        draw(9, R5GameplayDrawOrdered), draw(7, R5GameplayDrawOrdered),
-        draw(3, 0), draw(8, R5GameplayDrawOrdered)};
+        draw(9, wallmarks), draw(7, transparent),
+        draw(3, wallmarks), draw(8, transparent)};
+    const auto range_is = [](const R5GameplaySceneSnapshot& scene,
+                              R5OrderedStream stream, std::uint32_t first, std::uint32_t end) {
+        const R5DrawRange range = r5_stream_draws(scene.draws, stream);
+        return range.first == first && range.end == end;
+    };
     R5GameplaySceneSnapshot snapshot;
     std::string diagnostics;
     if (!expect(rebuild_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics),
             "ordered draws must build") ||
         !expect(snapshot.omitted_draws == 1 &&
-                diagnostics.find("follows the ordered draws") != std::string::npos,
-            "a draw behind the ordered tail must be omitted and reported") ||
-        !expect(first_r5_ordered_draw(snapshot.draws) == 2 &&
+                diagnostics.find("follows the draws of a later stream") != std::string::npos,
+            "a draw behind a later stream must be omitted and reported") ||
+        !expect(range_is(snapshot, R5OrderedStream::None, 0, 2) &&
+                range_is(snapshot, R5OrderedStream::Wallmarks, 2, 3) &&
+                range_is(snapshot, R5OrderedStream::Transparent, 3, 5) &&
                 snapshot.draws.size() == 5 &&
                 snapshot.draws[2].geometry_index == 9 &&
                 snapshot.draws[3].geometry_index == 7 &&
@@ -656,11 +667,14 @@ bool keeps_ordered_draws_at_the_tail_of_the_scene()
         [](const R5GpuDrawRecord& record) {
             return record.geometry_index != 5 && record.geometry_index != 7;
         });
-    return expect(omitted == 2 && first_r5_ordered_draw(snapshot.draws) == 1 &&
+    return expect(omitted == 2 && range_is(snapshot, R5OrderedStream::None, 0, 1) &&
+                range_is(snapshot, R5OrderedStream::Wallmarks, 1, 2) &&
+                range_is(snapshot, R5OrderedStream::Transparent, 2, 3) &&
                 snapshot.draws[1].geometry_index == 9 &&
                 snapshot.draws[2].geometry_index == 8,
                "omitting draws must preserve the ordered tail") &&
-        expect(first_r5_ordered_draw({}) == 0, "an empty scene has no ordered draws");
+        expect(range_is({}, R5OrderedStream::Wallmarks, 0, 0),
+            "an empty scene has no ordered draws");
 }
 
 bool orders_and_blends_particles_like_r4()
@@ -670,6 +684,7 @@ bool orders_and_blends_particles_like_r4()
         return found && found->blend == blend && found->sorted == sorted;
     };
     if (!expect(is("particles\\blend", R5DrawBlend::Alpha, true) &&
+                is("ufp_shaders\\ufp_blend", R5DrawBlend::Alpha, true) &&
                 is("particles\\add", R5DrawBlend::Add, false) &&
                 is("particles\\xadd", R5DrawBlend::Add, false) &&
                 is("particles\\alpha_add", R5DrawBlend::AlphaAdd, false) &&
@@ -679,6 +694,25 @@ bool orders_and_blends_particles_like_r4()
                 !r5_particle_blend("particles\\xdistort") &&
                 !r5_particle_blend(""),
             "particles that are not blended into the scene must not be drawn"))
+    {
+        return false;
+    }
+    if (!expect(r5_level_draw_flags("effects\\water") ==
+                    r5_ordered_draw_flags(R5OrderedStream::Water, {}) &&
+                r5_is_water(r5_level_draw_flags("effects\\waterstuden")) &&
+                r5_draw_stream(r5_level_draw_flags("effects\\wallmarkblend")) ==
+                    R5OrderedStream::Wallmarks &&
+                r5_level_draw_flags("effects\\wallmark") == 0 &&
+                r5_level_draw_flags("default") == 0,
+            "level shaders must reach the stream that draws them") ||
+        !expect(r5_forward_only_shader("glass", 2) &&
+                r5_forward_only_shader("models\\window", 2) &&
+                r5_forward_only_shader("models\\xdistort", 3) &&
+                !r5_forward_only_shader("models\\model", 1) &&
+                !r5_forward_only_shader("effects\\water", 2) &&
+                !r5_forward_only_shader("effects\\wallmarkmult", 2) &&
+                !r5_forward_only_shader("hud\\p3d", 2),
+            "a forward shader must not become opaque unless R5 draws it elsewhere"))
     {
         return false;
     }

@@ -107,6 +107,7 @@ public:
     bool destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
     bool sampled_image_info(xray::render::r5::TextureHandle texture,
         xray::render::r5::SampledImageInfo& info) const noexcept;
+    bool sampled_image_ready(xray::render::r5::TextureHandle texture) const noexcept;
     xray::render::r5::SampledOpaqueMaterialHandle create_sampled_opaque_material(
         xray::render::r5::TextureHandle texture,
         xray::render::r5::TextureHandle lightmap,

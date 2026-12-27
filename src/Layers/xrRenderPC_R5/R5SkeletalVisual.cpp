@@ -8,6 +8,7 @@
 #include "../xrRender/Animation.h"
 #include "../xrRender/AnimationKeyCalculate.h"
 #include "R5RenderInterface.h"
+#include "R5WallmarkProjector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -2017,4 +2018,134 @@ bool R5SkeletalVisual::skin_surface_geometry(
         indices.resize(first_index);
     }
     return skinned;
+}
+
+void R5SkeletalVisual::add_wallmark(const Fmatrix& transform, const Fvector& world_start,
+    const Fvector& world_direction, const shared_str& texture, float size, float lifetime)
+{
+    using namespace xray::render::r5;
+    CalculateBones(TRUE);
+    Fmatrix inverse;
+    Fvector start;
+    Fvector direction;
+    inverse.invert(transform);
+    inverse.transform_tiny(start, world_start);
+    inverse.transform_dir(direction, world_direction);
+
+    const auto for_pickable_bones = [this](auto&& visit)
+    {
+        for (u16 bone = 0; bone != LL_BoneCount(); ++bone)
+        {
+            const CBoneData& data = LL_GetData(bone);
+            if (!LL_GetBoneVisible(bone) || data.shape.flags.is(SBoneShape::sfNoPickable))
+                continue;
+            Fobb box;
+            box.transform(data.obb, LL_GetBoneInstance(bone).mTransform);
+            visit(bone, box);
+        }
+    };
+    pick_result hit;
+    hit.dist = flt_max;
+    bool picked = false;
+    for_pickable_bones(
+        [&](u16 bone, Fobb& box)
+        {
+            picked = (CDB::TestRayOBB(start, direction, box) &&
+                PickBone(Fidentity, hit, hit.dist, start, direction, bone)) || picked;
+        });
+    if (!picked)
+        return;
+
+    Fvector contact;
+    contact.mad(start, direction, hit.dist);
+    Fsphere sphere;
+    sphere.set(contact, size);
+    std::vector<u16> bones;
+    for_pickable_bones(
+        [&](u16 bone, Fobb& box)
+        {
+            if (CDB::TestSphereOBB(sphere, box))
+                bones.push_back(bone);
+        });
+    Fvector normal;
+    normal.sub(hit.normal, direction).normalize();
+    const Fmatrix projection = r5_wallmark_projection(
+        contact, normal, .9f * size, ::Random.randF(deg2rad(-20.f), deg2rad(20.f)));
+
+    decltype(wallmarks_)::Mark mark;
+    mark.texture = texture;
+    mark.center = {contact.x, contact.y, contact.z};
+    mark.start_time = Device.fTimeGlobal;
+    mark.lifetime = lifetime;
+    for (std::size_t surface = 0; surface != source_geometry_->size(); ++surface)
+    {
+        std::visit(
+            [&](const auto& geometry)
+            {
+                const auto& vertices = geometry.vertices;
+                const auto& indices = geometry.indices;
+                for (std::size_t first = 0; first + 2 < indices.size(); first += 3)
+                {
+                    Fvector triangle[3];
+                    bool near_mark = false;
+                    bool valid = true;
+                    for (std::size_t corner = 0; corner != 3; ++corner)
+                    {
+                        const u16 index = indices[first + corner];
+                        valid = valid && index < vertices.size();
+                        near_mark = near_mark || (valid &&
+                            std::ranges::any_of(bones, [&](u16 bone)
+                                { return geometry_has_bone(vertices[index], bone); }));
+                    }
+                    if (!valid || !near_mark)
+                        continue;
+                    for (std::size_t corner = 0; corner != 3; ++corner)
+                        valid = valid && skin_vertex(vertices[indices[first + corner]],
+                            bone_instances_, triangle[corner]);
+                    Fvector triangle_normal;
+                    triangle_normal.mknormal(triangle[0], triangle[1], triangle[2]);
+                    if (!valid || triangle_normal.dotproduct(normal) < EPS ||
+                        !CDB::TestSphereTri(contact, size, triangle))
+                    {
+                        continue;
+                    }
+                    for (std::size_t corner = 0; corner != 3; ++corner)
+                    {
+                        mark.vertices.push_back({surface, indices[first + corner],
+                            r5_wallmark_uv(projection, triangle[corner])});
+                    }
+                }
+            },
+            (*source_geometry_)[surface].geometry);
+    }
+    wallmarks_.add(std::move(mark));
+}
+
+void R5SkeletalVisual::collect_wallmarks(const Fmatrix& transform,
+    std::vector<xray::render::r5::R5WallmarkBatch<shared_str>>& batches)
+{
+    using namespace xray::render::r5;
+    wallmarks_.remove_expired(Device.fTimeGlobal);
+    for (const auto& mark : wallmarks_.marks())
+    {
+        const float age = r5_wallmark_age(mark, Device.fTimeGlobal);
+        std::vector<R5CanonicalVertex>& vertices = r5_wallmark_batch(batches, mark.texture);
+        const std::size_t first = vertices.size();
+        for (const SkeletalWallmarkVertex& source : mark.vertices)
+        {
+            Fvector position;
+            const bool skinned = std::visit(
+                [&](const auto& geometry)
+                { return skin_vertex(geometry.vertices[source.vertex], bone_instances_, position); },
+                (*source_geometry_)[source.surface].geometry);
+            if (!skinned)
+            {
+                vertices.resize(first);
+                break;
+            }
+            transform.transform_tiny(position);
+            vertices.push_back(r5_wallmark_vertex(
+                {position.x, position.y, position.z}, source.uv, age));
+        }
+    }
 }

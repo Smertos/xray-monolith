@@ -399,7 +399,7 @@ void ordered_in_place_blending_lowers_to_vulkan_state()
     blend.inputs.push_back(target);
     blend.pipeline->blend = true;
     blend.pipeline->blend_mode = "dual_source";
-    blend.work = R5RenderGraphWork{"builtin.draw_stream.ordered",
+    blend.work = R5RenderGraphWork{"builtin.draw_stream.transparent",
         "draw_stream<ordered>", "draw_ordered"};
     R5CompiledRenderGraph compiled;
     compiled.nodes.push_back({"blend", {}, 0, {}});
