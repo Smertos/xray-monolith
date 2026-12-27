@@ -149,7 +149,7 @@ private:
     bool abort_world_queue() noexcept;
     void fail_world_collection() noexcept;
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
-        LPCSTR shader, LPCSTR texture) noexcept;
+        LPCSTR shader, LPCSTR texture, bool lod = false) noexcept;
     void report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept;
     bool replace_visual_material(R5RenderVisual& visual,
         LPCSTR shader, LPCSTR texture) noexcept;

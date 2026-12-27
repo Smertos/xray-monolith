@@ -1,4 +1,5 @@
 #include "common/abi_types.hlsl"
+#include "common/fog.hlsl"
 #include "common/surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -42,7 +43,7 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
     return visibility / 9.0;
 }
 
-float r5_sun_shadow(float3 worldPosition)
+float r5_sun_shadow(float3 worldPosition, float3 normal)
 {
     R5FrameData frame = frameData[0];
     R5SunShadowData shadow = sunShadowData[0];
@@ -55,16 +56,24 @@ float r5_sun_shadow(float3 worldPosition)
         (shadow.settings.x & (1u << cascade)) == 0u)
         return 1.0;
 
+    float sunCosine = dot(normal, -normalize(frame.sunDirection.xyz));
+    float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));
     float visibility;
     if (cascade == 0u)
         visibility = r5_sample_sun_shadow_map(sunShadow0,
-            shadow.viewProjection0, worldPosition, shadow.depthBias.x);
+            shadow.viewProjection0,
+            worldPosition + slopeOffset * shadow.normalOffsets.x,
+            shadow.depthBias.x);
     else if (cascade == 1u)
         visibility = r5_sample_sun_shadow_map(sunShadow1,
-            shadow.viewProjection1, worldPosition, shadow.depthBias.y);
+            shadow.viewProjection1,
+            worldPosition + slopeOffset * shadow.normalOffsets.y,
+            shadow.depthBias.y);
     else
         visibility = r5_sample_sun_shadow_map(sunShadow2,
-            shadow.viewProjection2, worldPosition, shadow.depthBias.z);
+            shadow.viewProjection2,
+            worldPosition + slopeOffset * shadow.normalOffsets.z,
+            shadow.depthBias.z);
 
     if (cascade >= 2u)
         return visibility;
@@ -78,9 +87,13 @@ float r5_sun_shadow(float3 worldPosition)
         return visibility;
     float nextVisibility = cascade == 0u ?
         r5_sample_sun_shadow_map(sunShadow1,
-            shadow.viewProjection1, worldPosition, shadow.depthBias.y) :
+            shadow.viewProjection1,
+            worldPosition + slopeOffset * shadow.normalOffsets.y,
+            shadow.depthBias.y) :
         r5_sample_sun_shadow_map(sunShadow2,
-            shadow.viewProjection2, worldPosition, shadow.depthBias.z);
+            shadow.viewProjection2,
+            worldPosition + slopeOffset * shadow.normalOffsets.z,
+            shadow.depthBias.z);
     return lerp(visibility, nextVisibility, blend);
 }
 
@@ -117,13 +130,13 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     float3 sun = frameData[0].sunColor.rgb * diffuse;
     float3 local = 0.0;
     float depth = sceneDepth.Load(int3(pixel, 0));
-    if (depth < 0.999999)
+    if (!r5_is_sky(depth))
     {
         float2 uv = input.position.xy *
             frameData[0].resolutionAndInvResolution.zw;
         float3 worldPosition = r5_world_position(frameData[0],
             r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
-        sun *= r5_sun_shadow(worldPosition);
+        sun *= r5_sun_shadow(worldPosition, normal);
         uint lightCount = min(frameData[0].rendererSettings0.x, 64u);
         [loop]
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)

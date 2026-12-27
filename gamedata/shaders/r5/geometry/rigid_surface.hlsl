@@ -288,12 +288,17 @@ R5RigidVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
 void ps_sun_shadow(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
-    if (material.alphaMode == 0u)
-        return;
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
     uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
     float alpha = materialTextures[textureIndex].Sample(
         materialSamplers[samplerIndex], input.uv0).a;
+    if (input.familyIndex == XRAY_R5_FAMILY_LOD)
+    {
+        float alpha1 = materialTextures[textureIndex].Sample(
+            materialSamplers[samplerIndex], input.lodUv1).a;
+        alpha = lerp(alpha, alpha1, input.lodParameters.x) *
+            input.lodParameters.y;
+    }
     clip(alpha - material.alphaReference);
 }
 #endif
@@ -382,19 +387,20 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
             materialSamplers[samplerIndex], input.lodUv1);
         base = lerp(base, base1, input.lodParameters.x);
         base.a *= input.lodParameters.y;
-        uint normalIndex = NonUniformResourceIndex(material.normalTexture);
-        float4 packedNormal0 = materialTextures[normalIndex].Sample(
-            materialSamplers[samplerIndex], input.uv0);
-        float4 packedNormal1 = materialTextures[normalIndex].Sample(
-            materialSamplers[samplerIndex], input.lodUv1);
-        float4 packedNormal = lerp(
-            packedNormal0, packedNormal1, input.lodParameters.x);
-        worldNormal = normalize(packedNormal.xyz * 2.0 - 1.0);
-        hemi = saturate(packedNormal.w * input.lodParameters.z);
-        clip(base.a - (96.0 / 255.0));
+        if (material.normalTexture != XRAY_R5_INVALID_INDEX)
+        {
+            uint normalIndex = NonUniformResourceIndex(material.normalTexture);
+            float4 packedNormal0 = materialTextures[normalIndex].Sample(
+                materialSamplers[samplerIndex], input.uv0);
+            float4 packedNormal1 = materialTextures[normalIndex].Sample(
+                materialSamplers[samplerIndex], input.lodUv1);
+            float4 packedNormal = lerp(
+                packedNormal0, packedNormal1, input.lodParameters.x);
+            worldNormal = normalize(packedNormal.xyz * 2.0 - 1.0);
+            hemi = saturate(packedNormal.w * input.lodParameters.z);
+        }
     }
-    else
-        clip(base.a - material.alphaReference);
+    clip(base.a - material.alphaReference);
 
     float gloss = material.glossFactor;
     if ((material.flags & 0xffu) == 2u)

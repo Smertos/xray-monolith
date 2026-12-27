@@ -35,7 +35,11 @@ struct R5SunCascade
     float near_distance = 0.f;
     float far_distance = 0.f;
     float inverse_extent = 0.f;
+    // Added to the receiver's light-space depth; negative is toward the sun.
     float depth_bias = 0.f;
+    // World distance to push a receiver along its normal, before scaling by the
+    // sine of the angle between that normal and the sun.
+    float normal_offset = 0.f;
     float transition_width = 0.f;
 };
 

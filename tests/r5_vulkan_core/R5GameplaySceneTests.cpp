@@ -400,10 +400,14 @@ bool preserves_detail_wind_bucket_parameters()
 
 bool builds_transient_hud_geometry_transactionally()
 {
-    const VertexPositionTexcoord vertices[] = {
-        {{-1.f, -2.f, -3.f}, {.1f, .2f}},
-        {{4.f, 5.f, 6.f}, {.3f, .4f}},
-        {{7.f, 8.f, 9.f}, {.5f, .6f}},
+    // Weapons and hands arrive CPU-skinned, in the same layout as world actors.
+    const VertexDeferredModel vertices[] = {
+        {.position = {-1.f, -2.f, -3.f, 1.f}, .normal = {1.f, 0.f, 0.f},
+            .texcoord = {.1f, .2f}},
+        {.position = {4.f, 5.f, 6.f, 1.f}, .normal = {0.f, 0.f, -1.f},
+            .texcoord = {.3f, .4f}},
+        {.position = {7.f, 8.f, 9.f, 1.f}, .normal = {0.f, -1.f, 0.f},
+            .texcoord = {.5f, .6f}},
     };
     const std::uint32_t indices[] = {0, 2, 1};
     R5GameplayDrawInput input;
@@ -413,7 +417,7 @@ bool builds_transient_hud_geometry_transactionally()
     input.index_count = std::size(indices);
     input.family = R5GameplayShaderFamily::Hud;
     input.flags = 1;
-    input.dynamic_vertex_layout = vertex_position_texcoord_layout();
+    input.dynamic_vertex_layout = vertex_deferred_model_layout();
     input.dynamic_vertex_bytes = std::as_bytes(std::span(vertices));
     input.dynamic_indices = indices;
 
@@ -447,8 +451,10 @@ bool builds_transient_hud_geometry_transactionally()
                     std::array<float, 3>{-1, -2, -3} &&
                 snapshot.dynamic_vertices[0].uv0 ==
                     std::array<float, 2>{.1f, .2f} &&
-                snapshot.dynamic_vertices[0].normal_hemi == 0xff80ff80u,
-            "sampled HUD vertices must retain position and UV with a neutral lit normal"))
+                snapshot.dynamic_vertices[0].normal_hemi == 0xff8080ffu &&
+                snapshot.dynamic_vertices[1].normal_hemi == 0xff008080u &&
+                snapshot.dynamic_vertices[2].normal_hemi == 0xff800080u,
+            "HUD vertices must retain position, UV, and their skinned normals"))
     {
         return false;
     }
@@ -464,6 +470,28 @@ bool builds_transient_hud_geometry_transactionally()
                 snapshot.dynamic_vertices.size() ==
                     published.dynamic_vertices.size(),
             "failed transient publication must retain the prior snapshot");
+}
+
+bool clamps_draws_to_the_gpu_limit()
+{
+    constexpr std::size_t limit = R5GameplayMaxDraws;
+    const R5GameplayDrawCounts fits =
+        clamp_r5_gameplay_draws({100, 20, 30, limit - 150});
+    const R5GameplayDrawCounts details_overflow =
+        clamp_r5_gameplay_draws({100, 20, 30, limit});
+    const R5GameplayDrawCounts everything_overflows =
+        clamp_r5_gameplay_draws({limit - 10, 4, 100, 100});
+    return expect(fits.total() == limit && fits.details == limit - 150,
+               "a scene at the limit must keep every draw") &&
+        expect(details_overflow.total() == limit &&
+                details_overflow.world == 100 && details_overflow.lods == 20 &&
+                details_overflow.particles == 30,
+            "grass must be dropped before world, HUD, LOD, and particle draws") &&
+        expect(everything_overflows.world == limit - 10 &&
+                everything_overflows.lods == 4 &&
+                everything_overflows.particles == 6 &&
+                everything_overflows.details == 0,
+            "a severe overflow must keep the world and never exceed the limit");
 }
 
 bool preserves_canonical_lod_geometry_transactionally()
@@ -520,6 +548,7 @@ int main()
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
+            clamps_draws_to_the_gpu_limit() &&
             preserves_canonical_lod_geometry_transactionally() ?
         EXIT_SUCCESS : EXIT_FAILURE;
 }

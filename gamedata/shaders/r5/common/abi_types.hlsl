@@ -70,6 +70,7 @@ struct R5SunShadowData
     float4 inverseExtents;
     float4 depthBias;
     float4 transitionWidths;
+    float4 normalOffsets;
     uint4 settings;
 };
 
