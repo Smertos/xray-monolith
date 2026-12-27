@@ -25,6 +25,13 @@ float r_ssaDISCARD = 0.f;
 float ps_r2_ssaLOD_A = 64.f;
 float ps_r2_ssaLOD_B = 48.f;
 
+// The light that reaches moving objects; LightTrack.cpp reads them.
+float ps_r2_dhemi_sky_scale = 0.08f;
+float ps_r2_dhemi_light_scale = 0.2f;
+float ps_r2_dhemi_light_flow = 0.1f;
+int ps_r2_dhemi_count = 5;
+float ps_r2_lt_smooth = 1.f;
+
 float ps_r__Detail_l_ambient = 0.9f;
 float ps_r__Detail_l_aniso = 0.25f;
 float ps_r__Detail_density = 0.3f;
@@ -142,6 +149,11 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
     CMD3(CCC_Mask, "r2_detail_bump", &ps_r2_ls_flags, R2FLAG_DETAIL_BUMP);
     CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
+    CMD4(CCC_Integer, "r2_dhemi_count", &ps_r2_dhemi_count, 4, 25);
+    CMD4(CCC_Float, "r2_dhemi_sky_scale", &ps_r2_dhemi_sky_scale, 0.f, 100.f);
+    CMD4(CCC_Float, "r2_dhemi_light_scale", &ps_r2_dhemi_light_scale, 0.f, 100.f);
+    CMD4(CCC_Float, "r2_dhemi_light_flow", &ps_r2_dhemi_light_flow, 0.f, 1.f);
+    CMD4(CCC_Float, "r2_dhemi_smooth", &ps_r2_lt_smooth, 0.f, 10.f);
     CMD4(CCC_Float, "r2_gi_clip", &ps_r2_GI_clip, EPS, 0.1f);
     CMD4(CCC_Integer, "r2_gi_depth", &ps_r2_GI_depth, 1, 5);
     CMD4(CCC_Integer, "r2_gi_photons", &ps_r2_GI_photons, 8, 256);
