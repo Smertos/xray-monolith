@@ -68,7 +68,8 @@ struct R5FrameData
     uint4 rendererSettings0;
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
-    // The last component of the first vector is the R4 water intensity.
+    // The last components are the R4 water intensity, and x (aiming progress)
+    // and z (HUD FOV) of R4 m_hud_params.
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
@@ -229,8 +230,10 @@ struct R5MaterialRecord
     uint terrainNormalTexture3;
     // Depth coordinate of R4's s_material volume, after G-buffer packing.
     float materialCoordinate;
-    uint terrainPad0;
-    uint terrainPad1;
+    // The baked light of a lightmapped forward surface, or
+    // XRAY_R5_INVALID_INDEX.
+    uint lightTexture;
+    uint pad0;
     uint flags;
     uint alphaMode;
     float alphaReference;

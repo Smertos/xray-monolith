@@ -7,13 +7,17 @@
 
 static const uint XRAY_R5_DRAW_BLEND_SHIFT = 6u;
 static const uint XRAY_R5_DRAW_BLEND_MASK = 7u;
-static const uint XRAY_R5_DRAW_WATER_SHIFT = 9u;
+// R5WaterKind or R5TransparentKind, by stream.
+static const uint XRAY_R5_DRAW_KIND_SHIFT = 9u;
+static const uint XRAY_R5_DRAW_KIND_MASK = 15u;
+static const uint XRAY_R5_DRAW_REFLECTION_SHIFT = 13u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA = 0u;
 static const uint XRAY_R5_DRAW_BLEND_ADD = 1u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA_ADD = 2u;
 static const uint XRAY_R5_DRAW_BLEND_MULTIPLY = 3u;
 static const uint XRAY_R5_DRAW_BLEND_MULTIPLY_2X = 4u;
 static const uint XRAY_R5_DRAW_BLEND_REPLACE = 5u;
+static const uint XRAY_R5_DRAW_BLEND_SOURCE_COLOR = 6u;
 
 // Dual-source blending: result = color + destination * destinationFactor.
 struct R5BlendOutput
@@ -49,6 +53,11 @@ R5BlendOutput r5_blend_output(uint drawFlags, float4 source)
     }
     else if (blend == XRAY_R5_DRAW_BLEND_REPLACE)
         output.destinationFactor = 0.0;
+    else if (blend == XRAY_R5_DRAW_BLEND_SOURCE_COLOR)
+    {
+        output.color = source.rgb * source.rgb;
+        output.destinationFactor = 1.0 - source.a;
+    }
     return output;
 }
 
@@ -62,6 +71,46 @@ float r5_forward_fog(R5FrameData frame, float3 worldPosition)
     float4 plane = frame.viewProjection[2] + frame.viewProjection[3];
     float viewDistance = dot(plane, float4(worldPosition, 1.0)) / length(plane.xyz);
     return saturate(1.0 - (viewDistance - frame.fogParameters.x) / fogRange);
+}
+
+// Level vertices without a lightmap store their baked light and sun occlusion
+// here; see pack_level_vertex_color in R5RenderInterface.cpp.
+float4 r5_unpack_vertex_color(float2 packed)
+{
+    uint2 bits = uint2(int2(round(packed * 32768.0))) & 0xffffu;
+    return float4(bits.y & 0xffu, bits.x >> 8u, bits.x & 0xffu, bits.y >> 8u) *
+        (1.0 / 255.0);
+}
+
+// R4 v_hemi and v_sun: the light of forward level geometry.
+float3 r5_forward_hemi_light(R5FrameData frame, float3 normal)
+{
+    return frame.forwardHemi.rgb * (0.5 + 0.5 * normal.y);
+}
+
+float3 r5_forward_sun_light(R5FrameData frame, float3 normal)
+{
+    return frame.forwardSun.rgb * dot(normal, -frame.sunDirection.xyz);
+}
+
+float3 r5_forward_level_light(
+    R5FrameData frame, float3 normal, float hemi, float4 vertexColor)
+{
+    return vertexColor.rgb + r5_forward_hemi_light(frame, normal) * hemi +
+        r5_forward_sun_light(frame, normal) * vertexColor.a +
+        frame.forwardAmbientAndWater.rgb;
+}
+
+// R4 calc_model_lq_lighting. L_material scales the sky and the sun by 0.75 of
+// the light that CROS_impl traces for the object. R5 does not trace it yet, so
+// every object receives full light.
+float3 r5_forward_model_light(R5FrameData frame, float3 normal)
+{
+    const float occlusion = 0.75;
+    return frame.forwardAmbientAndWater.rgb +
+        occlusion * max(normal.y, 0.0) * frame.forwardHemi.rgb +
+        occlusion * saturate(dot(normal, -frame.sunDirection.xyz)) *
+            frame.forwardSun.rgb;
 }
 
 // R4 Contrast(x, 2).

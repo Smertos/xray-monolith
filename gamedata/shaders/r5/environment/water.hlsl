@@ -38,15 +38,6 @@ struct R5WaterVertexOutput
     nointerpolation uint variant : TEXCOORD6;
 };
 
-// Level vertices without a lightmap store their baked light and sun occlusion
-// here; see pack_level_vertex_color in R5RenderInterface.cpp.
-float4 r5_unpack_vertex_color(float2 packed)
-{
-    uint2 bits = uint2(int2(round(packed * 32768.0))) & 0xffffu;
-    return float4(bits.y & 0xffu, bits.x >> 8u, bits.x & 0xffu, bits.y >> 8u) *
-        (1.0 / 255.0);
-}
-
 float2 r5_water_wave_uv(R5FrameData frame, float2 uv, float2 position,
     float amplitude)
 {
@@ -67,9 +58,6 @@ R5WaterVertexOutput vs_water(uint drawVertex : SV_VertexID,
         r5_pull_physical_position(geometry, vertexIndex));
     float3 normal = r5_transform_direction(instance,
         r5_pull_physical_normal(geometry, vertexIndex));
-    float4 vertexColor = r5_unpack_vertex_color(
-        r5_pull_physical_lod_uv1(geometry, vertexIndex));
-    float hemi = r5_pull_physical_hemi(geometry, vertexIndex);
 
     R5WaterVertexOutput output;
     output.fog = r5_forward_fog(frame, position);
@@ -83,13 +71,12 @@ R5WaterVertexOutput vs_water(uint drawVertex : SV_VertexID,
         r5_water_wave_uv(frame, output.baseUv, position.xz, 0.15);
     output.waveUv.zw =
         r5_water_wave_uv(frame, output.baseUv * 1.1, position.xz, 0.55);
-    output.light = vertexColor.rgb +
-        frame.forwardHemi.rgb * (0.5 + 0.5 * normal.y) * hemi +
-        frame.forwardSun.rgb * dot(normal, -frame.sunDirection.xyz) * vertexColor.a +
-        frame.forwardAmbientAndWater.rgb;
+    output.light = r5_forward_level_light(frame, normal,
+        r5_pull_physical_hemi(geometry, vertexIndex), r5_unpack_vertex_color(
+            r5_pull_physical_lod_uv1(geometry, vertexIndex)));
     output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
-    output.variant = (draw.flags >> XRAY_R5_DRAW_WATER_SHIFT) & 3u;
+    output.variant = (draw.flags >> XRAY_R5_DRAW_KIND_SHIFT) & 3u;
     return output;
 }
 
