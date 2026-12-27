@@ -59,6 +59,7 @@
     <ClInclude Include="detail\operator_id.hpp" />
     <ClInclude Include="detail\other.hpp" />
     <ClInclude Include="detail\overload_rep.hpp" />
+    <ClInclude Include="detail\lua_callback.hpp" />
     <ClInclude Include="detail\overload_rep_base.hpp" />
     <ClInclude Include="detail\overload_rep_impl.hpp" />
     <ClInclude Include="detail\pcall.hpp" />

@@ -72,13 +72,9 @@ namespace luabind::detail
 			return true;
 		}
 
-        template <typename T>
-		void set_fun(T&& fun) 
-		{ call_fun = std::forward<T>(fun); }
+		void set_fun(const lua_callback& fun) { call_fun = fun; }
 
-        template <typename T>
-		void set_fun_static(T&& fun) 
-		{ call_fun_static = std::forward<T>(fun); }
+		void set_fun_static(const lua_callback& fun) { call_fun_static = fun; }
 
 		inline int call(lua_State* L, bool force_static_call) const;
 
@@ -98,18 +94,12 @@ namespace luabind::detail
         }
 
 		// this is the normal function pointer that may be a virtual
-#pragma warning(push)
-#pragma warning(disable:4251)
-		std::function<int(lua_State*)> call_fun;
-#pragma warning(pop)
+		lua_callback call_fun;
 
 		// this is the optional function pointer that is only set if
 		// the first function pointer is virtual. This must always point
 		// to a static function.
-#pragma warning(push)
-#pragma warning(disable:4251)
-		std::function<int(lua_State*)> call_fun_static;
-#pragma warning(pop)
+		lua_callback call_fun_static;
 
 		// the types of the parameter it takes
 #pragma warning(push)
