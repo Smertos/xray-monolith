@@ -3,10 +3,6 @@
 
 #include "cpuid.h"
 
-#if defined(__GNUC__) && !defined(_MSC_VER)
-#include <x86intrin.h>
-#endif
-
 namespace FPU
 {
 	XRCORE_API void m24(void);
@@ -55,7 +51,7 @@ IC u64 GetCLK(void)
 #if defined(__GNUC__) && !defined(_MSC_VER)
 IC u64 GetCLK(void)
 {
-	return __rdtsc();
+	return __builtin_ia32_rdtsc(); // <x86intrin.h> is slow to compile
 }
 #endif
 

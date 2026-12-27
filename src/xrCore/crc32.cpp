@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include <array>
+#include <nmmintrin.h>
 
 namespace
 {
