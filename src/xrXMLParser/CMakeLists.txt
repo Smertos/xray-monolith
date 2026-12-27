@@ -24,3 +24,4 @@ target_link_libraries(xrXMLParser
 )
 
 xray_target_unity(xrXMLParser 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
+xray_target_core_pch(xrXMLParser)
