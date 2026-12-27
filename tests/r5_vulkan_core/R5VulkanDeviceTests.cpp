@@ -24,6 +24,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -5299,12 +5300,19 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
     Require(abi_stages != 0, "no shader depends on the ABI version");
 }
 
-// The names on the command line, or none to run every test.
+// The names on the command line, or none to run every test of this part.
 std::vector<std::string_view> selected;
+
+// CTest runs the tests in several processes at once. R5_TEST_PART=2/3 selects
+// every third test, starting with the second.
+unsigned part = 1;
+unsigned part_count = 1;
 
 void Run(const char* name, void (*test)())
 {
-    if (!selected.empty() && std::ranges::find(selected, name) == selected.end())
+    static unsigned index = 0;
+    const bool in_part = index++ % part_count == part - 1;
+    if (selected.empty() ? !in_part : std::ranges::find(selected, name) == selected.end())
         return;
     Log.write(std::string("test ") + name);
     test();
@@ -5317,6 +5325,11 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
 
     Log.open();
     selected.assign(arguments + 1, arguments + argument_count);
+    if (const char* value = std::getenv("R5_TEST_PART"))
+    {
+        Require(std::sscanf(value, "%u/%u", &part, &part_count) == 2 && part != 0 && part <= part_count,
+            "R5_TEST_PART is not a part such as 2/3");
+    }
     Run("GameplayShadersCompileOnlyOnceForAnAbiVersion", GameplayShadersCompileOnlyOnceForAnAbiVersion);
     Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
     Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);

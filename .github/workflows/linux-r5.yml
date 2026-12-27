@@ -184,12 +184,12 @@ jobs:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Test
-        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device$'
+        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device'
 
       - name: Test on software Vulkan
         shell: bash
         run: |
-          ctest --test-dir _build/cmake/$PRESET --timeout 600 -V -R '^xray\.r5_vulkan_device$' 2>&1 | tee device-test.log
+          ctest --test-dir _build/cmake/$PRESET -j3 --timeout 600 -V -R '^xray\.r5_vulkan_device' 2>&1 | tee device-test.log
           # Without a driver the test skips itself, and ctest still succeeds.
           ! grep -q '\*\*\*Skipped' device-test.log
 
