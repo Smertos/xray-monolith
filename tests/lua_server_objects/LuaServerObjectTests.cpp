@@ -67,6 +67,13 @@ void collect_garbage()
     lua_gc(L, LUA_GCCOLLECT, 0);
 }
 
+// The game deletes on the main thread, once per frame.
+void next_frame()
+{
+    collect_garbage();
+    update_released_server_objects();
+}
+
 void open_lua()
 {
     L = luaL_newstate();
@@ -123,7 +130,7 @@ void a_released_squad_stays_harmless_for_scripts()
         std::memset(xr_malloc(1024 + index * 8), 0xab, 1024 + index * 8);
         F_entity_Destroy(other);
     }
-    collect_garbage();
+    next_frame();
 
     run("for update = 1, 100 do\n"
         "  assert(binder.squad:commander_id() == 65535)\n"
@@ -145,7 +152,7 @@ void a_released_squad_stays_harmless_for_scripts()
     require(section.living_objects() == 1, "the squad was deleted while a script held it");
 
     run("binder = nil");
-    collect_garbage();
+    next_frame();
     require(section.living_objects() == 0, "the squad outlived its last reference");
 }
 
@@ -157,7 +164,7 @@ void objects_without_references_are_collected()
         CSE_Abstract* squad = create("test_squad", "test_squad");
         F_entity_Destroy(squad);
     }
-    collect_garbage();
+    next_frame();
     require(section.living_objects() == 0, "released objects pile up");
 }
 
@@ -275,7 +282,7 @@ void a_released_squad_returns_its_members()
     require(members[0]->m_group_id == 0xffff && simulator->in_game(31), "a released squad took a member");
 
     run("squad = nil");
-    collect_garbage();
+    next_frame();
     require(section.living_objects() == 0, "the squad outlived its last reference");
     require(simulator->in_game(31) && simulator->in_game(32), "the end of a squad changed its former members");
     for (CSE_ALifeMonsterZombie* member : members)
@@ -317,7 +324,7 @@ void a_released_object_does_not_return_to_the_game()
     require(squads.living_objects() == 1 && monsters.living_objects() == 1, "a released object was deleted");
 
     run("monster = nil  squad = nil  game = nil");
-    collect_garbage();
+    next_frame();
     delete_released_server_objects();
     require(squads.living_objects() == 0 && monsters.living_objects() == 0, "a released object was not deleted once");
 }
@@ -331,8 +338,22 @@ void an_object_that_lua_owns_is_not_deleted()
     F_entity_Destroy(object);
     require(section.living_objects() == 1, "the engine deleted an object of Lua");
     run("assert(own.script_field == 'kept')  own = nil");
-    collect_garbage();
+    next_frame();
     require(section.living_objects() == 0, "Lua did not delete its object");
+}
+
+// A script may release a squad in the middle of its update, and Lua may collect
+// garbage right after that. The update still uses the squad.
+void nothing_is_deleted_during_an_update()
+{
+    const Section section("test_squad");
+    CSE_Abstract* object = create("test_squad", "test_squad");
+    CSE_Abstract* updated = object;
+    F_entity_Destroy(object);
+    collect_garbage();
+    require(section.living_objects() == 1 && updated->m_released, "a squad was deleted during its update");
+    next_frame();
+    require(section.living_objects() == 0, "the squad was not deleted in the next frame");
 }
 
 // While the main thread renders, the second thread of the game updates squads and
@@ -372,15 +393,34 @@ void lua_restarts_after_a_release_on_another_thread()
     std::thread([&] { F_entity_Destroy(squad); }).join();
     delete_released_server_objects();
     require(section.living_objects() == 1, "the squad was deleted while a script held it");
-    lua_close(L);
+    close_lua(L);
     require(section.living_objects() == 0, "a squad outlived its script engine");
 
     open_lua();
     CSE_Abstract* other = create("test_squad", "test_squad");
     F_entity_Destroy(other);
-    collect_garbage();
-    update_released_server_objects();
+    next_frame();
     require(section.living_objects() == 0, "released objects pile up");
+}
+
+struct CollectingRestrictor : CSE_ALifeSpaceRestrictor
+{
+    using CSE_ALifeSpaceRestrictor::CSE_ALifeSpaceRestrictor;
+    ~CollectingRestrictor() override { collect_garbage(); }
+};
+
+// Destructors use Lua, so Lua may collect a squad while the lists are emptied.
+void closing_lua_deletes_what_it_collects_meanwhile()
+{
+    const Section section("test_squad");
+    lua_gc(L, LUA_GCSTOP, 0);
+    CSE_Abstract* squad = create("test_squad", "test_squad");
+    CSE_Abstract* restrictor = xr_new<CollectingRestrictor>("test_restrictor");
+    F_entity_Destroy(squad);
+    F_entity_Destroy(restrictor);
+    close_lua(L);
+    require(section.living_objects() == 0, "a squad outlived its script engine");
+    open_lua();
 }
 
 void closing_lua_deletes_the_rest()
@@ -389,7 +429,7 @@ void closing_lua_deletes_the_rest()
     CSE_Abstract* squad = create("test_squad", "test_squad");
     ::luabind::get_globals(L)["kept"] = squad;
     F_entity_Destroy(squad);
-    lua_close(L);
+    close_lua(L);
     require(section.living_objects() == 0, "a squad outlived the script engine");
 }
 } // namespace
@@ -429,10 +469,12 @@ extern "C" int __wrap_main()
     a_released_squad_returns_its_members();
     a_released_object_does_not_return_to_the_game();
     an_object_that_lua_owns_is_not_deleted();
+    nothing_is_deleted_during_an_update();
     only_the_main_thread_deletes();
     lua_restarts_after_a_release_on_another_thread();
     objects_without_references_are_collected();
     plain_objects_are_kept_for_a_while();
+    closing_lua_deletes_what_it_collects_meanwhile();
     closing_lua_deletes_the_rest();
     std::puts("lua server objects: ok");
     std::fflush(stdout);

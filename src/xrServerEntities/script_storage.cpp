@@ -311,19 +311,12 @@ CScriptStorage::CScriptStorage()
 #endif //-USE_LUA_STUDIO
 }
 
-extern void delete_released_server_objects();
-
-static void close_lua(lua_State* L)
-{
-	if (!L) return;
-	// They refer to Lua.
-	delete_released_server_objects();
-	lua_close(L);
-}
+extern void close_lua(lua_State* L);
 
 CScriptStorage::~CScriptStorage()
 {
-	close_lua(m_virtual_machine);
+	if (m_virtual_machine)
+		close_lua(m_virtual_machine);
 }
 
 extern int luaopen_lua_extensions(lua_State* L, bool IsDebug = false);
@@ -399,7 +392,8 @@ bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 BOOL lua_debug = FALSE;
 void CScriptStorage::reinit()
 {
-	close_lua(m_virtual_machine);
+	if (m_virtual_machine)
+		close_lua(m_virtual_machine);
 
 #ifdef USE_GSC_MEM_ALLOC
     m_virtual_machine = lua_newstate(lua_alloc, NULL);
