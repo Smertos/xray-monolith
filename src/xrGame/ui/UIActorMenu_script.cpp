@@ -288,7 +288,7 @@ void CUIActorMenu::HighlightForEachInSlot(const ::luabind::functor<bool>& functo
 		if (!item)
 			continue;
 
-		if (functor(item->object().cast_game_object()->lua_game_object()) == false)
+		if (functor(lua_object_or_null(item->object().cast_game_object())) == false)
 			continue;
 
 		ci->m_select_armament = true;

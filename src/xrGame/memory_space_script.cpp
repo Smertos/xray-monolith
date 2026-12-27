@@ -17,7 +17,7 @@ using namespace luabind;
 
 CScriptGameObject* not_yet_visible_object(const MemorySpace::CNotYetVisibleObject& object)
 {
-	return (object.m_object->lua_game_object());
+	return (lua_object_or_null(object.m_object));
 }
 
 int get_sound_type(const CSoundObject& sound_object)
@@ -28,7 +28,7 @@ int get_sound_type(const CSoundObject& sound_object)
 template <typename T>
 CScriptGameObject* get_memory_object(const MemorySpace::CMemoryObject<T>& memory_object)
 {
-	return (memory_object.m_object->lua_game_object());
+	return (lua_object_or_null(memory_object.m_object));
 }
 
 CScriptGameObject* CDangerObject_object(const CDangerObject* self)

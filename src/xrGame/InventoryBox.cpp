@@ -72,7 +72,7 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 			if (m_in_use)
 			{
 				CGameObject* GO = smart_cast<CGameObject*>(itm);
-				Actor()->callback(GameObject::eInvBoxItemTake)(this->lua_game_object(), GO->lua_game_object());
+				Actor()->callback(GameObject::eInvBoxItemTake)(this->lua_game_object(), lua_object_or_null(GO));
 			}
 		}
 		break;

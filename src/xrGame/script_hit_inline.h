@@ -31,7 +31,7 @@ IC CScriptHit::CScriptHit(const SHit* tpHit)
 {
 	m_fPower = tpHit->power;
 	m_tDirection = tpHit->direction();
-	m_tpDraftsman = smart_cast<const CGameObject*>(tpHit->who)->lua_game_object();
+	m_tpDraftsman = lua_object_or_null(smart_cast<const CGameObject*>(tpHit->who));
 	m_fImpulse = tpHit->impulse;
 	m_tpWeaponID = tpHit->weaponID;
 	m_tHitType = tpHit->hit_type;

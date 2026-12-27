@@ -1044,7 +1044,6 @@ void VisualCallback(IKinematics* tpKinematics)
 
 CScriptGameObject* CGameObject::lua_game_object() const
 {
-	if (!this) return NULL;
 	if (!m_spawned)
 	{
 		Msg("! you are trying to use a destroyed object [%i]", ID());

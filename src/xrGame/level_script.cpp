@@ -107,7 +107,7 @@ CScriptGameObject *tpfGetActor()
 	
 	CActor *l_tpActor = smart_cast<CActor*>(Level().CurrentEntity());
 	if (l_tpActor)
-		return	(smart_cast<CGameObject*>(l_tpActor)->lua_game_object());
+		return	(lua_object_or_null(smart_cast<CGameObject*>(l_tpActor)));
 	else
 		return	(0);
 }

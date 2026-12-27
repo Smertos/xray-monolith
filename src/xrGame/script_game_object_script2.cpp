@@ -46,6 +46,17 @@ static CScriptGameObject* get_object_by_index(CScriptGameObject* instance, int i
 	return SafeWrapBase::execute(instance, &CScriptGameObject::GetObjectByIndex, index);
 }
 
+// game_object.clsid(nil) gives -1.
+static int get_clsid(const CScriptGameObject* instance)
+{
+	if (instance)
+		return SafeWrapBase::execute(instance, &CScriptGameObject::clsid);
+
+	if (lua_busy_hands_debug)
+		SafeWrapBase::log_and_callback("Accessing destroyed object");
+	return -1;
+}
+
 class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject> &&instance)
 {
 	return std::move(instance)
@@ -108,7 +119,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("center", SAFE_WRAP(&CScriptGameObject::Center))
 		.def("position", &CScriptGameObject::Position)
 		.def("direction", &CScriptGameObject::Direction)
-		.def("clsid", SAFE_WRAP(&CScriptGameObject::clsid))
+		.def("clsid", &get_clsid)
 		.def("id", &CScriptGameObject::ID)
 		.def("story_id", &CScriptGameObject::story_id)
 		.def("section", SAFE_WRAP(&CScriptGameObject::Section))

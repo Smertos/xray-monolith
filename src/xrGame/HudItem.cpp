@@ -206,7 +206,7 @@ void CHudItem::OnStateSwitch(u32 S, u32 oldState)
 	::luabind::functor<void> funct;
 	if (ai().script_engine().functor("_G.CHudItem__OnStateSwitch", funct))
 	{
-		funct(smart_cast<CGameObject*>(this)->lua_game_object(), S, oldState);
+		funct(lua_object_or_null(smart_cast<CGameObject*>(this)), S, oldState);
 	}
 }
 
@@ -214,7 +214,7 @@ void CHudItem::OnAnimationEnd(u32 state)
 {
 	CActor* A = smart_cast<CActor*>(object().H_Parent());
 	if (A)
-		A->callback(GameObject::eActorHudAnimationEnd)(smart_cast<CGameObject*>(this)->lua_game_object(),
+		A->callback(GameObject::eActorHudAnimationEnd)(lua_object_or_null(smart_cast<CGameObject*>(this)),
 		                                               this->hud_sect.c_str(), this->m_hud_motion_state.m_current_motion.c_str(), state,
 		                                               this->animation_slot());
 

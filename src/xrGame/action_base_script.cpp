@@ -16,6 +16,32 @@ using namespace luabind;
 template <>
 void CActionBase<CScriptGameObject>::script_register(lua_State* L)
 {
+	// planner:action(id) returns a null action for an unknown id. The scripts can
+	// still add conditions and effects to it, which must do nothing.
+	using CAction = CScriptActionBase;
+	using CCondition = CAction::COperatorCondition;
+	using ConditionId = CCondition::_condition_type;
+	const auto add_precondition = +[](CAction* action, const CCondition& condition)
+	{
+		if (action)
+			action->add_condition(condition);
+	};
+	const auto add_action_effect = +[](CAction* action, const CCondition& effect)
+	{
+		if (action)
+			action->add_effect(effect);
+	};
+	const auto remove_precondition = +[](CAction* action, const ConditionId& condition)
+	{
+		if (action)
+			action->remove_condition(condition);
+	};
+	const auto remove_action_effect = +[](CAction* action, const ConditionId& effect)
+	{
+		if (action)
+			action->remove_effect(effect);
+	};
+
 	module(L)
 	[
 		class_<CScriptActionBase, CScriptActionWrapper>("action_base")
@@ -24,18 +50,10 @@ void CActionBase<CScriptGameObject>::script_register(lua_State* L)
 		.def(constructor<>())
 		.def(constructor<CScriptGameObject*>())
 		.def(constructor<CScriptGameObject*, LPCSTR>())
-		.def("add_precondition",
-		     (void (CScriptActionBase::*)(const CScriptActionBase::COperatorCondition&))(&CScriptActionBase::
-			     add_condition))
-		.def("add_effect",
-		     (void (CScriptActionBase::*)(const CScriptActionBase::COperatorCondition&))(&CScriptActionBase::add_effect
-		     ))
-		.def("remove_precondition",
-		     (void (CScriptActionBase::*)(const CScriptActionBase::COperatorCondition::_condition_type&))(&
-			     CScriptActionBase::remove_condition))
-		.def("remove_effect",
-		     (void (CScriptActionBase::*)(const CScriptActionBase::COperatorCondition::_condition_type&))(&
-			     CScriptActionBase::remove_effect))
+		.def("add_precondition", add_precondition)
+		.def("add_effect", add_action_effect)
+		.def("remove_precondition", remove_precondition)
+		.def("remove_effect", remove_action_effect)
 		.def("setup", &CScriptActionBase::setup, &CScriptActionWrapper::setup_static)
 		.def("initialize", &CScriptActionBase::initialize, &CScriptActionWrapper::initialize_static)
 		.def("execute", &CScriptActionBase::execute, &CScriptActionWrapper::execute_static)
