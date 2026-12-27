@@ -6027,6 +6027,7 @@ static xray::render::r5::R5SunCascadeSettings sun_cascade_settings(
     const xray::render::r5::FrameEnvironment& environment)
 {
     auto settings = xray::render::r5::default_r5_sun_cascade_settings();
+    settings.resolutions = r5_selected_sun_quality().resolutions;
     settings.last_covers_camera = sun_shafts_intensity(environment) > 0.f;
     return settings;
 }
@@ -7071,6 +7072,8 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
         gameplay_scene.frame.sun_color[3] = r4_diffuse_to_specular(sun_color);
         gameplay_scene.frame.sun_direction[3] = 0.f;
+        // Lamps use it as well.
+        gameplay_scene.sun_shadow.settings[2] = r5_selected_sun_quality().filter;
         const xray::render::r5::R5SunCascadeInput sun_cascade_input =
             sun_cascade_view(m_impl->frame_environment.sun_direction);
         xray::render::r5::R5SunCascadeSet sun_cascades;
@@ -7079,6 +7082,8 @@ void R5RenderInterface::Render()
                 sun_cascade_settings(m_impl->frame_environment), sun_cascades))
         {
             gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
+            gameplay_scene.sun_shadow.settings[3] =
+                xray::render::r5::r5_shadow_map_size(Core.Params);
             // r2_R_sun.cpp draws grass while cascade <= ssfx_grass_shadows.x.
             const std::uint32_t grass_cascades = std::min<std::uint32_t>(
                 static_cast<std::uint32_t>(ps_ssfx_grass_shadows.x) + 1U,

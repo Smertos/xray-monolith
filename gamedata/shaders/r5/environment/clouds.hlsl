@@ -1,5 +1,6 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
+#include "common/shadow_filter.hlsl"
 #include "common/forward_blend.hlsl"
 #include "common/tonemap.hlsl"
 
@@ -52,18 +53,13 @@ float3 r5_sun_disc(R5FrameData frame, float2 ndc)
     return source.rgb * source.a;
 }
 
-// sample_hw_pcf: the far shadow map, filtered between four texels. Beyond its
-// edge the last texel counts. A gather reads the same texels with any filter,
-// but a device need not be able to filter this format.
+// sample_hw_pcf in the far shadow map. Beyond its edge the last texel counts.
 float r5_far_sun_visibility(R5SunShadowData shadow, float3 clip)
 {
     float2 size;
     sunShadow2.GetDimensions(size.x, size.y);
-    float2 uv = clip.xy * 0.5 + 0.5;
-    float4 lit = step(saturate(clip.z + shadow.depthBias.z), sunShadow2.GatherRed(
-        materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], uv));
-    float2 share = frac(uv * size - 0.5);
-    return lerp(lerp(lit.w, lit.z, share.x), lerp(lit.x, lit.y, share.x), share.y);
+    return r5_shadow_gather(sunShadow2, materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP],
+        size, clip.xy * 0.5 + 0.5, saturate(clip.z + shadow.depthBias.z));
 }
 
 // accum_volumetric_sun.ps: how much of the sun the air on a view ray scatters.

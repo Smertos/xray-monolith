@@ -29,6 +29,27 @@ R5SunCascadeInput reference_input()
     return input;
 }
 
+bool quality_sets_the_map_sizes()
+{
+    using Sizes = std::array<std::uint32_t, 3>;
+    const auto pixels = [](R5SunQuality quality) {
+        std::uint64_t sum = 0;
+        for (const std::uint32_t size : r5_sun_quality(quality, 2048).resolutions)
+            sum += std::uint64_t{size} * size;
+        return sum;
+    };
+    return expect(r5_sun_quality(R5SunQuality::Low, 2048).resolutions == Sizes{1024, 768, 512} &&
+                r5_sun_quality(R5SunQuality::Medium, 1536).resolutions == Sizes{1536, 1152, 768} &&
+                r5_sun_quality(R5SunQuality::Extreme, 4096).resolutions == Sizes{4096, 4096, 4096},
+               "each quality must have its map sizes") &&
+        expect(pixels(R5SunQuality::Low) * 4 == pixels(R5SunQuality::Medium),
+            "the lowest quality must draw a quarter of the pixels") &&
+        expect(r5_shadow_map_size("-dbg -smap4096 -nointro") == 4096 &&
+                r5_shadow_map_size("-smap1536") == 1536 &&
+                r5_shadow_map_size("-smap2048") == 2048 && r5_shadow_map_size("") == 2048,
+            "the launcher must set the size of the maps");
+}
+
 bool uses_r4_default_ranges()
 {
     R5SunCascadeSet cascades;
@@ -438,7 +459,7 @@ int R5SunCascadesTests(int, char**)
 {
     using namespace r5_sun_cascades_tests;
 
-    return uses_r4_default_ranges() &&
+    return quality_sets_the_map_sizes() && uses_r4_default_ranges() &&
             remains_stable_below_one_shadow_texel() &&
             moves_after_crossing_a_shadow_texel() &&
             biases_every_slope_without_losing_contact() &&

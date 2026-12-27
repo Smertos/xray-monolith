@@ -561,6 +561,21 @@ bool build_r5_render_graph_rendering_plan(
     return true;
 }
 
+void resize_r5_render_graph_depth_image(std::string_view source, R5RenderGraphExtent2D extent,
+    R5RenderGraphResourcePlan& resources, R5RenderGraphRenderingPlan& plan)
+{
+    for (R5RenderGraphImageResourcePlan& image : resources.images)
+    {
+        if (image.source == source)
+            image.extent = extent;
+    }
+    for (R5RenderGraphGraphicsNodePlan& node : plan.nodes)
+    {
+        if (node.depth_attachment && node.depth_attachment->source == source)
+            node.extent = extent;
+    }
+}
+
 bool resolve_r5_render_graph_vulkan_rendering_plan(
     const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
     VkFormat external_present_format,
