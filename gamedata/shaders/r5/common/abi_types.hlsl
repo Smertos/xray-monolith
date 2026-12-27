@@ -74,6 +74,16 @@ struct R5FrameData
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
+    // Full-screen effects of the game, R4 phase_pp. a: share without noise.
+    float4 effectColor;
+    // a: share that keeps its color.
+    float4 effectGray;
+    // a: share of the color maps.
+    float4 effectAdd;
+    // xy: distance of double vision, z: blur in pixels, w: second color map.
+    float4 effectShift;
+    // Offset and repetitions of the noise texture.
+    float4 effectNoise;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

@@ -13181,6 +13181,12 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.smaa_area, false),
         environment_external("builtin.environment.smaaSearch",
             gameplay_environment_images_.smaa_search, false),
+        environment_external("builtin.environment.noise",
+            gameplay_environment_images_.noise, false),
+        environment_external("builtin.environment.colorMap0",
+            gameplay_environment_images_.color_maps[0], false),
+        environment_external("builtin.environment.colorMap1",
+            gameplay_environment_images_.color_maps[1], false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

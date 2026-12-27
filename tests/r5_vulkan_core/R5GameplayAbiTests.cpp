@@ -420,6 +420,9 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.reflectionCone", "texture_cube<environment>"},
         {"builtin.environment.smaaArea", "texture2d<environment>"},
         {"builtin.environment.smaaSearch", "texture2d<environment>"},
+        {"builtin.environment.noise", "texture2d<environment>"},
+        {"builtin.environment.colorMap0", "texture2d<environment>"},
+        {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -640,7 +643,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 41U &&
+    return expect(resources.images.size() == 44U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -802,7 +805,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       rain_splash_fragment->descriptors.size() == 3U &&
                       !descriptor_matches(*rain_splash_fragment, "sceneDepth", 2U, 1U),
                   "rain shaders must use fixed-function read-only depth instead of sampled depth") &&
-           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 5U &&
+           expect(fullscreen_fragment && fullscreen_fragment->descriptors.size() == 8U &&
                       descriptor_matches(*fullscreen_fragment, "sceneColor", 2U, 1U) &&
                       descriptor_matches(*fullscreen_fragment, "uiColor", 2U, 1U),
                   "fullscreen output must only composite scene color and UI") &&
@@ -939,6 +942,9 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.reflectionCone", "texture_cube<environment>"},
         {"builtin.environment.smaaArea", "texture2d<environment>"},
         {"builtin.environment.smaaSearch", "texture2d<environment>"},
+        {"builtin.environment.noise", "texture2d<environment>"},
+        {"builtin.environment.colorMap0", "texture2d<environment>"},
+        {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},

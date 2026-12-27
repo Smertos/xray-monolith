@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../xrEngine/Render.h"
+#include "R5GameplayScene.h"
 
 class R5RenderDeviceRender;
 
@@ -25,20 +26,11 @@ public:
     void set_cm_interpolate(float) override;
     void set_cm_textures(const shared_str&, const shared_str&) override;
 
+    const xray::render::r5::R5ScreenEffects& effects() const noexcept { return m_effects; }
+    const shared_str& color_map(std::size_t index) const noexcept { return m_color_maps[index]; }
+
 private:
     R5RenderDeviceRender& m_device;
-    float m_blur = 0.f;
-    float m_gray = 0.f;
-    float m_duality_h = 0.f;
-    float m_duality_v = 0.f;
-    float m_noise = 0.f;
-    float m_noise_scale = 1.f;
-    float m_noise_fps = 25.f;
-    u32 m_color_base = 0;
-    u32 m_color_gray = 0;
-    Fvector m_color_add;
-    float m_color_map_influence = 0.f;
-    float m_color_map_interpolate = 0.f;
-    shared_str m_color_map_texture0;
-    shared_str m_color_map_texture1;
+    xray::render::r5::R5ScreenEffects m_effects;
+    shared_str m_color_maps[2];
 };

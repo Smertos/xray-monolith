@@ -58,6 +58,46 @@ std::array<float, 4> R5ExposureFeedback::advance(
     return previous;
 }
 
+std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,
+    std::uint32_t texture_width, std::uint32_t texture_height) noexcept
+{
+    const auto size = [&effects](std::uint32_t texels) {
+        const float pixels = static_cast<float>(texels) * effects.noise_scale + 1e-7f;
+        return static_cast<std::uint32_t>(std::clamp(std::ceil(pixels), 1.f, 65536.f));
+    };
+    return {size(texture_width), size(texture_height)};
+}
+
+void store_r4_screen_effects(const R5ScreenEffects& effects,
+    const std::array<std::uint32_t, 2>& resolution,
+    const std::array<std::uint32_t, 2>& noise_tile,
+    const std::array<std::uint32_t, 2>& noise_shift, R5GpuFrameData& frame) noexcept
+{
+    // The amounts travel in the alpha of vertex colors.
+    const auto kept = [](float amount) {
+        return std::clamp(std::floor((1.f - amount) * 255.f), 0.f, 255.f) / 255.f;
+    };
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        frame.effect_color[channel] = 2.f * effects.color_base[channel];
+        frame.effect_gray[channel] = effects.color_gray[channel];
+        frame.effect_add[channel] = 2.f * effects.color_add[channel];
+    }
+    frame.effect_color[3] = kept(effects.noise);
+    frame.effect_gray[3] = kept(effects.gray);
+    frame.effect_add[3] =
+        effects.color_map_influence > .001f ? effects.color_map_influence : 0.f;
+    frame.effect_shift = {.5f * effects.duality[0], .5f * effects.duality[1],
+        .5f * effects.blur, effects.color_map_interpolate};
+    for (std::size_t axis = 0; axis != 2; ++axis)
+    {
+        frame.effect_noise[axis] = (static_cast<float>(noise_shift[axis]) + .5f) /
+            static_cast<float>(noise_tile[axis]);
+        frame.effect_noise[2 + axis] =
+            static_cast<float>(resolution[axis] / noise_tile[axis] + 1U);
+    }
+}
+
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept
 {
