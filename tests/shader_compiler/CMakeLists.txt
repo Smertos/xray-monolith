@@ -7,9 +7,6 @@ target_link_libraries(xray_shader_compiler_tests PRIVATE xrShaderCompiler)
 xray_stage_dxc_runtime(xray_shader_compiler_tests)
 
 set_target_properties(xray_shader_compiler_tests PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED YES
-    CXX_EXTENSIONS YES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
 

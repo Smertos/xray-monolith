@@ -10,11 +10,15 @@
 #include <vorbis/vorbisenc.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 extern int psSoundTargets;
@@ -23,9 +27,13 @@ extern int psSoundCacheSizeMB;
 namespace sound_device_tests
 {
 bool simulated = false;
-bool busy = false; // Another program uses the devices.
+std::atomic<bool> busy = false; // Another program uses the devices.
+std::atomic<int> opening_time = 0; // ms
 std::vector<std::string> plugged;
+std::map<std::string, int> openings_left; // for devices that fail after some tries
 std::map<ALCdevice*, std::string> opened;
+// The game searches for devices on another thread.
+std::recursive_mutex devices_lock;
 
 template <typename Function>
 Function original(const char* name)
@@ -33,8 +41,15 @@ Function original(const char* name)
     return reinterpret_cast<Function>(dlsym(RTLD_NEXT, name));
 }
 
+void plug(std::vector<std::string> devices)
+{
+    std::scoped_lock lock(devices_lock);
+    plugged = std::move(devices);
+}
+
 bool is_plugged(const std::string& name)
 {
+    std::scoped_lock lock(devices_lock);
     return std::find(plugged.begin(), plugged.end(), name) != plugged.end();
 }
 } // namespace sound_device_tests
@@ -46,7 +61,12 @@ extern "C" ALCdevice* alcOpenDevice(const ALCchar* name)
     static const auto open = original<LPALCOPENDEVICE>("alcOpenDevice");
     if (!simulated)
         return open(name);
+    std::this_thread::sleep_for(std::chrono::milliseconds(opening_time));
     if (busy || !name || !is_plugged(name))
+        return nullptr;
+    std::scoped_lock lock(devices_lock);
+    const auto left = openings_left.find(name);
+    if (left != openings_left.end() && left->second-- <= 0)
         return nullptr;
     ALCdevice* device = open(nullptr);
     opened[device] = name;
@@ -56,6 +76,7 @@ extern "C" ALCdevice* alcOpenDevice(const ALCchar* name)
 extern "C" ALCboolean alcCloseDevice(ALCdevice* device)
 {
     static const auto close = sound_device_tests::original<LPALCCLOSEDEVICE>("alcCloseDevice");
+    std::scoped_lock lock(sound_device_tests::devices_lock);
     sound_device_tests::opened.erase(device);
     return close(device);
 }
@@ -67,6 +88,7 @@ extern "C" const ALCchar* alcGetString(ALCdevice* device, ALCenum parameter)
     static std::string names;
     if (!simulated || device)
         return get(device, parameter);
+    std::scoped_lock lock(devices_lock);
     if (parameter == ALC_DEFAULT_DEVICE_SPECIFIER)
         return plugged.empty() ? nullptr : plugged[0].c_str();
     if (parameter != ALC_ALL_DEVICES_SPECIFIER)
@@ -82,6 +104,7 @@ extern "C" void alcGetIntegerv(ALCdevice* device, ALCenum parameter, ALCsizei si
     using namespace sound_device_tests;
     static const auto get = original<LPALCGETINTEGERV>("alcGetIntegerv");
     get(device, parameter, size, values);
+    std::scoped_lock lock(devices_lock);
     const auto entry = opened.find(device);
     if (parameter == ALC_CONNECTED && entry != opened.end())
         *values = is_plugged(entry->second);
@@ -163,10 +186,24 @@ void __stdcall on_sound(ref_sound_data_ptr, float)
     ++heard;
 }
 
+float longest_frame = 0.f;
+
 void frame()
 {
+    CTimer timer;
+    timer.Start();
     ::Sound->update(Fvector().set(0, 0, 0), Fvector().set(0, 0, 1), Fvector().set(0, 1, 0));
+    longest_frame = std::max(longest_frame, timer.GetElapsed_sec());
     Sleep(10);
+}
+
+void start_sound()
+{
+    CSound_manager_interface::_create(0);
+    CSound_manager_interface::_create(1);
+    SoundRenderA->fDeviceCheckInterval = 0.2f;
+    SoundRenderA->fDeviceRetryInterval = 1.f;
+    ::Sound->set_handler(on_sound);
 }
 
 template <typename Condition>
@@ -182,6 +219,7 @@ bool wait_for(Condition condition, float seconds)
 // Empty for the silent device
 std::string current_device()
 {
+    std::scoped_lock lock(devices_lock);
     const auto entry = opened.find(alcGetContextsDevice(alcGetCurrentContext()));
     return entry == opened.end() ? std::string() : entry->second;
 }
@@ -237,9 +275,7 @@ int SoundDeviceTests(int argument_count, char** arguments)
     psSoundTargets = 8;
     psSoundCacheSizeMB = 16;
 
-    CSound_manager_interface::_create(0);
-    CSound_manager_interface::_create(1);
-    ::Sound->set_handler(on_sound);
+    start_sound();
     require(SoundRenderA->is_silent() && ::Sound->is_ready(), "the game did not start without a device");
     ref_sound tone;
     tone.create(name.c_str(), st_Effect, 1);
@@ -248,20 +284,20 @@ int SoundDeviceTests(int argument_count, char** arguments)
 
     if (simulated)
     {
-        plugged = {"First"};
+        plug({"First"});
         require(wait_for([] { return uses("First"); }, 4.f), "a new device was not used");
         play_a_sound(tone);
 
         tone.play(nullptr, sm_Looped);
         require(wait_for([] { return rendered_sounds() == 1; }, 1.f), "a looped sound did not start");
-        plugged = {"First", "Second"};
+        plug({"First", "Second"});
         wait_for([] { return false; }, 0.1f);
-        plugged = {"Second"};
+        plug({"Second"});
         require(wait_for([] { return uses("Second"); }, 4.f), "the remaining device was not used");
         frame();
         require(tone._feedback() && rendered_sounds() == 1, "a sound did not continue on the remaining device");
 
-        plugged.clear();
+        plug({});
         // A sound that starts again while the device changes
         tone.play(nullptr, sm_Looped);
         SoundRenderA->bPendingDeviceListRefresh = TRUE;
@@ -270,20 +306,66 @@ int SoundDeviceTests(int argument_count, char** arguments)
         frame();
         require(tone._feedback() && rendered_sounds() == 1, "a sound did not continue without a device");
 
+        // The list does not change when the device is ready.
         busy = true;
-        plugged = {"Second"};
-        wait_for([] { return !SoundRenderA->is_silent(); }, 2.5f);
+        plug({"Second"});
+        wait_for([] { return !SoundRenderA->is_silent(); }, 0.6f);
         require(SoundRenderA->is_silent(), "a busy device is in use");
         busy = false;
+        require(wait_for([] { return uses("Second"); }, 2.f), "a device that was busy was not tried again");
+
+        plug({});
+        require(wait_for([] { return SoundRenderA->is_silent(); }, 2.f), "a removed device is in use");
+        busy = true;
+        plug({"Second"});
+        SoundRenderA->fDeviceRetryInterval = 60.f;
+        wait_for([] { return false; }, 0.6f);
+        busy = false;
         ::Sound->_restart(); // snd_restart
-        frame();
-        require(uses("Second"), "snd_restart did not use the device");
+        require(wait_for([] { return uses("Second"); }, 1.f), "snd_restart did not use the device");
+
+        // Bluetooth, for example
+        plug({});
+        require(wait_for([] { return SoundRenderA->is_silent(); }, 2.f), "a removed device is in use");
+        opening_time = 300;
+        plug({"First"});
+        longest_frame = 0.f;
+        require(wait_for([] { return uses("First"); }, 4.f), "a slow device was not used");
+        opening_time = 0;
+        require(longest_frame < 0.2f, "a slow device stopped the frames");
+
+        // Each search opens a device once to see if it works.
+        snd_device_name = "First";
+        plug({"Second", "First"});
+        {
+            std::scoped_lock lock(devices_lock);
+            openings_left = {{"First", 1}};
+            for (auto& entry : opened)
+                entry.second = "Removed";
+        }
+        require(wait_for([] { return uses("Second"); }, 2.f), "the default device did not replace the chosen one");
         tone.stop();
         play_a_sound(tone);
+
+        tone.destroy();
+        CSound_manager_interface::_destroy();
+        snd_device_name = "First";
+        openings_left = {{"First", 1}};
+        start_sound();
+        require(uses("Second"), "the game did not start with the default device");
+
+        // Quitting while a device is being opened
+        openings_left.clear();
+        plug({});
+        require(wait_for([] { return SoundRenderA->is_silent(); }, 2.f), "a removed device is in use");
+        opening_time = 300;
+        plug({"First"});
+        wait_for([] { return false; }, 0.4f);
     }
 
     tone.destroy();
     CSound_manager_interface::_destroy();
+    require(opened.empty(), "a device was not closed");
     std::puts("sound device: ok");
     std::fflush(stdout);
     std::_Exit(EXIT_SUCCESS);

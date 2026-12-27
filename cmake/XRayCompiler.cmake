@@ -1,5 +1,48 @@
 include_guard(GLOBAL)
 
+# Strict ISO C++ for every C++ target. A macro, because the CMAKE_CXX_*
+# variables must reach the scope of the caller.
+macro(xray_configure_cxx_standard)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(_xray_cxx_standard 26) # 23 avoids PR c++/127218 completely.
+    else()
+        set(_xray_cxx_standard 26)
+    endif()
+    set(XRAY_CXX_STANDARD ${_xray_cxx_standard} CACHE INTERNAL "ISO C++ standard of all C++ code.")
+    set(CMAKE_CXX_STANDARD ${XRAY_CXX_STANDARD})
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    xray_check_gcc_pr127218()
+endmacro()
+
+# GCC PR c++/127218: when GCC evaluates memchr, strchr, strrchr or strstr at
+# compile time, it adds the offset of the pointer to the result twice. Since
+# C++26, std::string_view::find() on constant text reaches this bug.
+function(xray_check_gcc_pr127218)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        return()
+    endif()
+
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles([[
+        constexpr char text[] = "--x";
+        static_assert(__builtin_memchr(text + 1, 'x', 2) == text + 2);
+        int main() {}
+    ]] XRAY_GCC_FOLDS_MEMCHR_CORRECTLY)
+    if(XRAY_GCC_FOLDS_MEMCHR_CORRECTLY)
+        return()
+    endif()
+
+    message(WARNING
+        "This GCC has bug PR c++/127218: it can compute a wrong result for a text search in constant data. "
+        "The build keeps the memchr calls of the standard library out of compile-time evaluation. "
+        "Do not call strchr, strrchr, strstr or memchr on constant text in a constexpr function.")
+    # The compiler does not evaluate __builtin_assume_aligned() here. An
+    # alignment of 1 is always true, and calls at run time do not change.
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:-D__builtin_memchr(s,c,n)=__builtin_memchr(__builtin_assume_aligned(s,1),c,n)>")
+endfunction()
+
 function(xray_configure_ccache)
     option(XRAY_ENABLE_CCACHE "Compile through ccache when it is installed." ON)
     if(NOT XRAY_ENABLE_CCACHE OR XRAY_COMPILER_FAMILY STREQUAL "msvc")
@@ -42,7 +85,7 @@ function(xray_configure_code_generation)
 endfunction()
 
 function(xray_target_compiler_defaults target)
-    target_compile_features(${target} INTERFACE cxx_std_17)
+    target_compile_features(${target} INTERFACE cxx_std_${XRAY_CXX_STANDARD})
 
     if(XRAY_COMPILER_FAMILY STREQUAL "msvc")
         target_compile_options(${target} INTERFACE

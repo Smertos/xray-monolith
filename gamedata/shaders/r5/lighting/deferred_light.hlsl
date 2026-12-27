@@ -2,6 +2,7 @@
 #include "common/fog.hlsl"
 #include "common/material.hlsl"
 #include "common/surface.hlsl"
+#include "lighting/wet_surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
@@ -20,6 +21,9 @@ XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_environment0 TextureCube<float4> environment0;
 XRAY_R5_BINDING_environment1 TextureCube<float4> environment1;
 XRAY_R5_BINDING_materialCurves Texture3D<float4> materialCurves;
+XRAY_R5_BINDING_wetDepth Texture2D<float> wetDepth;
+XRAY_R5_BINDING_waterSplashes Texture2DArray<float4> waterSplashes;
+XRAY_R5_BINDING_waterFlow Texture2D<float4> waterFlow;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 // The share of 3x3 texels around a receiver that nothing covers. The taps stay
@@ -250,6 +254,12 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     float materialCoordinate = material.x;
     R5FrameData frame = frameData[0];
     float depth = sceneDepth.Load(int3(pixel, 0));
+    float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
+    float3 worldPosition = r5_world_position(frame,
+        r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
+    // Pixels of the sky leave now, and neighbors need them for this.
+    float3 worldDx = ddx(worldPosition);
+    float3 worldDy = ddy(worldPosition);
     if (r5_is_sky(depth))
     {
         // The sky covers this pixel.
@@ -257,9 +267,12 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
         sky.sceneColor = float4(0.0, 0.0, 0.0, 1.0);
         return sky;
     }
-    float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
-    float3 worldPosition = r5_world_position(frame,
-        r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
+    [branch]
+    if (frame.wetSurfaces.x > 0.0)
+    {
+        r5_apply_wetness(frame, wetDepth, waterSplashes, waterFlow, materialSamplers[0],
+            worldPosition, worldDx, worldDy, albedo.rgb, normal, gloss);
+    }
     float3 toViewer = normalize(frame.cameraPosition.xyz - worldPosition);
     float3 receiverNormal = r5_decode_normal_octahedron(material.zw);
 

@@ -9,12 +9,14 @@
 #include "R5RenderGraphVfs.h"
 #include "R5ShaderRuntime.h"
 #include "R5RenderTarget.h"
+#include "R5SavePicture.h"
 #include "R5UIRender.h"
 #include "R5UIState.h"
 #include "R5VulkanCore.h"
 #include "../../Include/xrAPI/xrAPI.h"
 #include "../../Include/xrRender/DebugRender.h"
 #include "../../xrEngine/Platform/SdlVulkanBridge.h"
+#include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/x_ray.h"
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
@@ -283,6 +285,48 @@ struct R5RenderDeviceRender::Impl
             static_cast<unsigned>(encoded.bytes.size()));
     }
 
+    void prepare_save_picture()
+    {
+        // The console of the player must not be in the picture either.
+        const bool game = std::exchange(game_rendered, false) && gameplay_graph_active &&
+            Device.dwPrecacheFrame == 0 && !(Console && Console->bVisible);
+        const bool wanted = !save_picture_paths.empty() && !core->save_picture_reading();
+        // The menu may open in any frame, so there is always a recent picture.
+        constexpr u32 frames_between_pictures = 15;
+        if (game && (wanted || ++frames_since_picture >= frames_between_pictures))
+        {
+            core->update_save_picture();
+            frames_since_picture = 0;
+        }
+        if (wanted)
+            core->read_save_picture();
+    }
+
+    void write_save_picture(bool wait) noexcept
+    {
+        xray::render::r5::ScreenshotImage picture;
+        if (save_picture_paths.empty() || !core->take_save_picture(picture, wait))
+            return;
+
+        const std::string path = std::move(save_picture_paths.front());
+        save_picture_paths.erase(save_picture_paths.begin());
+        try
+        {
+            const std::vector<std::byte> file = xray::render::r5::make_save_picture_file(picture);
+            IWriter* writer = file.empty() ? nullptr : FS.w_open(path.c_str());
+            if (writer)
+            {
+                writer->w(file.data(), static_cast<u32>(file.size()));
+                FS.w_close(writer);
+                return;
+            }
+        }
+        catch (...)
+        {
+        }
+        Msg("! R5 could not write the picture of the saved game: %s", path.c_str());
+    }
+
     bool available() const noexcept { return core != nullptr; }
 
     void publish_factory() noexcept
@@ -359,6 +403,8 @@ struct R5RenderDeviceRender::Impl
 
     void shutdown() noexcept
     {
+        if (core)
+            write_save_picture(true);
         destroy_interface();
         destroy_ui_renderer();
         ui_state.set_extent({});
@@ -432,6 +478,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.frame.sunCascade0ViewIndex", "uint"},
                     {"builtin.frame.sunCascade1ViewIndex", "uint"},
                     {"builtin.frame.sunCascade2ViewIndex", "uint"},
+                    {"builtin.frame.wetViewIndex", "uint"},
                     {"builtin.environment.cloud0", "texture2d<environment>"},
                     {"builtin.environment.cloud1", "texture2d<environment>"},
                     {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -450,6 +497,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.smaaArea", "texture2d<environment>"},
                     {"builtin.environment.smaaSearch", "texture2d<environment>"},
                     {"builtin.environment.noise", "texture2d<environment>"},
+                    {"builtin.environment.waterFlow", "texture2d<environment>"},
+                    {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
                     {"builtin.environment.colorMap0", "texture2d<environment>"},
                     {"builtin.environment.colorMap1", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
@@ -698,6 +747,9 @@ struct R5RenderDeviceRender::Impl
     IUIRender* ui_renderer = nullptr;
     std::unique_ptr<R5RenderInterface> renderer;
     std::string screenshot_filename;
+    std::vector<std::string> save_picture_paths;
+    u32 frames_since_picture = 0;
+    bool game_rendered = false;
     bool recording = false;
     bool shader_census_ran = false;
     bool gameplay_graph_requested = false;
@@ -857,7 +909,11 @@ void R5RenderDeviceRender::End()
 
     Status status = Status::Skipped;
     if (m_impl->recording)
+    {
+        m_impl->prepare_save_picture();
         status = m_impl->core->end_frame();
+        m_impl->write_save_picture(false);
+    }
     m_impl->recording = false;
     if (m_impl->gameplay_graph_requested != m_impl->gameplay_graph_active)
     {
@@ -875,6 +931,7 @@ void R5RenderDeviceRender::End()
 void R5RenderDeviceRender::request_gameplay_graph(bool gameplay) noexcept
 {
     m_impl->gameplay_graph_requested = gameplay;
+    m_impl->game_rendered = gameplay;
 }
 void R5RenderDeviceRender::ClearTarget() {}
 void R5RenderDeviceRender::SetCacheXform(Fmatrix& view, Fmatrix& projection)
@@ -1174,6 +1231,18 @@ u32 R5RenderDeviceRender::render_target_width() const noexcept
 u32 R5RenderDeviceRender::render_target_height() const noexcept
 {
     return m_impl->core ? m_impl->core->extent().height : 0;
+}
+
+void R5RenderDeviceRender::queue_save_picture(LPCSTR path)
+{
+    if (path && path[0])
+        m_impl->save_picture_paths.emplace_back(path);
+}
+
+void R5RenderDeviceRender::forget_save_picture() noexcept
+{
+    if (m_impl->core)
+        m_impl->core->forget_save_picture();
 }
 
 bool R5RenderDeviceRender::queue_screenshot(LPCSTR filename) noexcept

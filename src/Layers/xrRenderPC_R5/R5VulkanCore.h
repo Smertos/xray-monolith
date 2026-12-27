@@ -6,6 +6,7 @@
 #include "R5GameplayScene.h"
 #include "R5RenderGraphExecution.h"
 #include "R5SampledImageStreaming.h"
+#include "R5SavePicture.h"
 #include "R5ShaderProgramProvider.h"
 #include "R5VulkanMemory.h"
 
@@ -293,6 +294,14 @@ public:
     void replay_captured_ui() noexcept;
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
+
+    // The picture of a saved game, see R5SavePicture. Before end_frame():
+    void update_save_picture() noexcept { save_picture_update_ = true; }
+    void read_save_picture() noexcept { save_picture_read_ = true; }
+    bool save_picture_reading() const noexcept { return save_picture_.reading(); }
+    void forget_save_picture() noexcept { save_picture_.forget(); }
+    // Some frames later, unless it waits for the GPU. An empty picture is an error.
+    bool take_save_picture(ScreenshotImage& picture, bool wait = false) noexcept;
     bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& plan,
         std::string& diagnostics) noexcept;
     bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& layout,
@@ -715,6 +724,7 @@ private:
     R5VulkanAllocation neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
     VkImageView neutral_black_view_ = VK_NULL_HANDLE;
+    VkImageView neutral_black_array_view_ = VK_NULL_HANDLE;
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
     R5VulkanAllocation neutral_environment_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
@@ -894,5 +904,8 @@ private:
     bool gameplay_omission_reported_ = false;
     ScreenshotReadbackResult screenshot_result_ = ScreenshotReadbackResult::None;
     ScreenshotImage screenshot_image_;
+    R5SavePicture save_picture_;
+    bool save_picture_update_ = false;
+    bool save_picture_read_ = false;
 };
 } // namespace xray::render::r5

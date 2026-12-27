@@ -24,6 +24,8 @@
     "r5/rendergraphs/nodes/gameplay_local_shadow_clear.json",
     "r5/rendergraphs/nodes/gameplay_local_shadow.json",
     "r5/rendergraphs/nodes/gameplay_local_shadow_opaque.json",
+    "r5/rendergraphs/nodes/gameplay_wet_cull.json",
+    "r5/rendergraphs/nodes/gameplay_wet_occlusion.json",
     "r5/rendergraphs/nodes/gameplay_lighting.json",
     "r5/rendergraphs/nodes/gameplay_exposure.json",
     "r5/rendergraphs/nodes/gameplay_sky.json",

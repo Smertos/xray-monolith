@@ -2574,6 +2574,13 @@ bool VulkanCore::create_neutral_light_texture()
     {
         return false;
     }
+    black_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    if (!check(vkCreateImageView(device_, &black_view_info, nullptr,
+            &neutral_black_array_view_),
+            "vkCreateImageView(R4 neutral black array)"))
+    {
+        return false;
+    }
 
     VkImage shadow = VK_NULL_HANDLE;
     R5VulkanAllocation shadow_memory = VK_NULL_HANDLE;
@@ -7382,6 +7389,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     destroy_swapchain();
     swapchain_ = new_swapchain;
     new_swapchain = VK_NULL_HANDLE;
+    // The device is idle here.
+    if (swapchain_format_ != format.format)
+        save_picture_.destroy(memory_allocator_);
     swapchain_format_ = format.format;
     swapchain_extent_ = extent;
     swapchain_transfer_source_ = transfer_source_supported;
@@ -7779,6 +7789,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         return Status::Fatal;
     const double frame_fence_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - profile_begin).count();
+    save_picture_.frame_finished(frame_index_);
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
     canonical_geometry_arena_.begin_frame(frame_index_);
@@ -8866,8 +8877,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 source.recipe == R4MaterialRecipe::TreeWindBlend ||
                 source.recipe == R4MaterialRecipe::TreeStaticBlend;
             material.alpha_mode = alpha_test ? 1U : 0U;
-            // R4 lod.ps clips at 96/255.
-            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
+            // R4 lod.ps clips at 96/255, and everything else at def_aref.
+            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? 200.f / 255.f : 0.f;
             material.detail_scale = source.surface_textures.detail_scale;
             // def_gloss of R4. Terrain and bump maps replace it with their own.
             material.gloss_factor = 2.f / 255.f;
@@ -11289,7 +11300,8 @@ TextureHandle VulkanCore::reserve_sampled_image(
         resource.info = anticipated;
         resource.residency = R5SampledImageResidency::Preparing;
         resource.image = anticipated.cube ? neutral_environment_image_ : neutral_light_image_;
-        resource.view = anticipated.cube ? neutral_environment_view_ : neutral_light_view_;
+        resource.view = anticipated.cube ? neutral_environment_view_ :
+            anticipated.array_layers > 1 ? neutral_black_array_view_ : neutral_light_view_;
         resource.occupied = true;
         if (!create_sampled_image_descriptors(resource, resource.view))
             return {};
@@ -13296,11 +13308,12 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     if (present_plan == generation->resource_plan.images.end())
         return false;
     const auto environment_external =
-        [this](std::string source, TextureHandle handle, bool cube)
+        [this](std::string source, TextureHandle handle, bool cube, bool array = false)
     {
         R5RenderGraphExternalImage image{std::move(source),
             cube ? neutral_environment_image_ : neutral_light_image_,
-            cube ? neutral_environment_view_ : neutral_black_view_,
+            cube ? neutral_environment_view_ :
+                array ? neutral_black_array_view_ : neutral_black_view_,
             VK_FORMAT_R8G8B8A8_UNORM};
         if (!valid_handle_value(handle) || handle.owner != resource_owner_ ||
             handle.slot >= textures_.size())
@@ -13310,7 +13323,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const TextureResource& texture = textures_[handle.slot];
         if (!texture.occupied || texture.generation != handle.generation ||
             texture.info.cube != cube ||
-            texture.info.array_layers != (cube ? 6U : 1U) ||
+            (cube ? texture.info.array_layers != 6U : (texture.info.array_layers > 1U) != array) ||
             texture.image == VK_NULL_HANDLE || texture.view == VK_NULL_HANDLE)
         {
             return image;
@@ -13360,6 +13373,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.smaa_search, false),
         environment_external("builtin.environment.noise",
             gameplay_environment_images_.noise, false),
+        environment_external("builtin.environment.waterSplashes",
+            gameplay_environment_images_.water_splashes, false, true),
+        environment_external("builtin.environment.waterFlow",
+            gameplay_environment_images_.water_flow, false),
         environment_external("builtin.environment.colorMap0",
             gameplay_environment_images_.color_maps[0], false),
         environment_external("builtin.environment.colorMap1",
@@ -13941,6 +13958,14 @@ Status VulkanCore::end_frame_impl()
         }
     }
 
+    if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)
+    {
+        save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],
+            swapchain_format_, swapchain_extent_);
+    }
+    if (std::exchange(save_picture_read_, false))
+        save_picture_.record_read(command, frame_index_);
+
     profile_begin = std::chrono::steady_clock::now();
     if (!check(vkEndCommandBuffer(command), "vkEndCommandBuffer"))
     {
@@ -14197,6 +14222,17 @@ bool VulkanCore::request_screenshot() noexcept
     emit(DiagnosticSeverity::Info, "screenshot", VK_SUCCESS,
         "Queued synchronous swapchain screenshot");
     return true;
+}
+
+bool VulkanCore::take_save_picture(ScreenshotImage& picture, bool wait) noexcept
+{
+    if (wait && save_picture_.reading() && device_ != VK_NULL_HANDLE &&
+        vkWaitForFences(device_, 1, &frames_[save_picture_.frame()].in_flight, VK_TRUE,
+            std::numeric_limits<std::uint64_t>::max()) == VK_SUCCESS)
+    {
+        save_picture_.frame_finished(save_picture_.frame());
+    }
+    return save_picture_.take(memory_allocator_, picture);
 }
 
 ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& image) noexcept
@@ -15129,6 +15165,9 @@ void VulkanCore::shutdown() noexcept
         if (neutral_black_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, neutral_black_view_, nullptr);
         neutral_black_view_ = VK_NULL_HANDLE;
+        if (neutral_black_array_view_ != VK_NULL_HANDLE)
+            vkDestroyImageView(device_, neutral_black_array_view_, nullptr);
+        neutral_black_array_view_ = VK_NULL_HANDLE;
         if (neutral_light_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, neutral_light_view_, nullptr);
         neutral_light_view_ = VK_NULL_HANDLE;
@@ -15285,6 +15324,7 @@ void VulkanCore::shutdown() noexcept
             vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
         pipeline_cache_ = VK_NULL_HANDLE;
         canonical_geometry_arena_.shutdown();
+        save_picture_.destroy(memory_allocator_);
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;

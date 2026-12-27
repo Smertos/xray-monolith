@@ -47,6 +47,33 @@ R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
         static_cast<std::uint32_t>(range.end() - draws.begin())};
 }
 
+void store_r4_wet_surfaces(const R5WetSurfaces& settings, R5GpuFrameData& frame) noexcept
+{
+    frame.wet_surfaces = {};
+    if (settings.rain_density <= 0.f)
+        return;
+    const float up = std::tan(settings.field_of_view * .5f);
+    const float side = std::tan(settings.field_of_view / settings.aspect * .5f);
+    const float radius = settings.far_distance * (1.f + up * up + side * side) * .5f;
+    // Whole texels of gameplay_wet_occlusion, so that edges do not flicker.
+    const float texel = 2.f * radius / 256.f;
+    const auto center = [&](std::size_t axis) {
+        return std::floor((settings.camera_position[axis] +
+            radius * settings.camera_direction[axis]) / texel) * texel;
+    };
+    // R4 looks 1,000 m up. Its bias is 0.0001 of a range of 3,000 m.
+    constexpr float height = 1000.f;
+    constexpr float range = height + 200.f;
+    const float top = settings.camera_position[1] + height;
+    frame.wet_view_projection = {
+        1.f / radius, 0.f, 0.f, -center(0) / radius,
+        0.f, 0.f, 1.f / radius, -center(2) / radius,
+        0.f, -1.f / range, 0.f, top / range,
+        0.f, 0.f, 0.f, 1.f};
+    frame.wet_surfaces = {settings.rain_density, 0.f,
+        4.f / static_cast<float>(settings.map_size), .3f / range};
+}
+
 std::array<float, 4> R5ExposureFeedback::advance(
     const R5ExposureSettings& settings, float time_delta) noexcept
 {

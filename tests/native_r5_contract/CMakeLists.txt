@@ -90,6 +90,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5RenderGraphSynchronization.h
     R5SampledImageStreaming.cpp
     R5SampledImageStreaming.h
+    R5SavePicture.cpp
+    R5SavePicture.h
     R5RenderGraphShaderCompiler.cpp
     R5RenderGraphShaderCompiler.h
     R5RenderGraphShaderContract.cpp
