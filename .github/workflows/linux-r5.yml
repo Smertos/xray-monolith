@@ -69,11 +69,12 @@ jobs:
   linux-r5-vulkan:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    # On the job, so that a skipped run does not cancel a build. For a push,
-    # only the newest commit that needs a build matters.
+    # On the job, so that a skipped run does not cancel a build. A running push
+    # build finishes, because it fills the cache of all pull requests. After it,
+    # only the newest push is built.
     concurrency:
       group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -87,7 +88,7 @@ jobs:
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
       CCACHE_DEPEND: 1
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 1G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       # Clang compiles the game in less than half the time that GCC needs.
       PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
@@ -135,13 +136,20 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Only runs of feat/overhaul save the cache. A pull request with a cache of
+      # its own would prefer it, even if that of the base is newer. The nightly run
+      # shares no compiler, flags or sources with the others, so it has its own.
       - name: Restore ccache
         id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
-          key: ccache-depend-linux-r5-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ccache-depend-linux-r5-${{ env.ARCH_SNAPSHOT }}-
+          key: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
+
+      # They are stored in the cache and would add up over all runs.
+      - name: Reset ccache statistics
+        run: ccache --zero-stats
 
       - name: Configure
         id: configure
@@ -164,7 +172,7 @@ jobs:
 
       # A failed or cancelled build still saves what it compiled.
       - name: Save ccache
-        if: always() && steps.configure.outcome == 'success'
+        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
@@ -228,3 +236,27 @@ jobs:
           name: ${{ steps.package.outputs.name }}-symbols
           path: /tmp/package/symbols
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
+
+  # Nobody watches a nightly run, and it is the only one that builds with GCC
+  # and optimization. A separate job, so that no build code gets the token.
+  report-nightly-failure:
+    needs: [changes, linux-r5-vulkan]
+    if: ${{ always() && github.event_name == 'schedule' && needs.linux-r5-vulkan.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Nightly Linux R5 build failed
+          BODY: "Result: ${{ needs.linux-r5-vulkan.result }}, commit ${{ github.sha }}. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          issue=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi

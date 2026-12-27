@@ -65,6 +65,14 @@ function(xray_target_compiler_defaults target)
             # portable code where _WIN32 alone would select windows.h.
             target_compile_definitions(${target} INTERFACE XRAY_PORTABLE_WINDOWS)
         endif()
+
+        if(XRAY_COMPILER_FAMILY STREQUAL "gcc")
+            # A large precompiled header alone exceeds the default limit, so
+            # GCC collects garbage all the time. This does not change its output.
+            target_compile_options(${target} INTERFACE
+                $<$<COMPILE_LANGUAGE:CXX>:--param=ggc-min-heapsize=524288>
+            )
+        endif()
     endif()
 
     if(XRAY_ENABLE_AVX)
