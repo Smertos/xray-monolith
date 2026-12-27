@@ -196,6 +196,9 @@ mkdir -p \
 
 ### Launch
 
+Agents must not launch the game on the owner's machine unless the owner asks for
+that specific run. This also applies to the debugger runs below.
+
 Run from the smoke root so `fsgame.ltx` resolves paths against the copied game
 directory. Keep sound enabled; sound is part of the smoke test.
 

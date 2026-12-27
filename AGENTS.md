@@ -37,10 +37,10 @@ work changes.
   detection, or repository scheduler machinery for the heavy-operation policy.
 * Default to the smallest standard-library script or existing tool, and require explicit user approval before adding dependencies, vendoring libraries, or building reusable infrastructure. For scripting use Bun or Python. Do not use C++ for scripting.
 * Every completed artifact needs validation proportional to its type and risk:
-  tests, builds, or static checks for code; logs, screenshots, or runtime smoke
-  for runtime behavior; and source-backed consistency checks for documentation
-  or research. If validation cannot be performed, report the limitation
-  explicitly.
+  tests, builds, or static checks for code; logs, screenshots, or an
+  owner-requested runtime smoke for runtime behavior; and source-backed
+  consistency checks for documentation or research. If validation cannot be
+  performed, report the limitation explicitly.
 * Testing a native build for the host platform is preferred.
 * For crash or bug diagnosis, use debugger evidence when practical. If Wine or
     debugger limitations make that insufficient, add temporary instrumentation
@@ -99,6 +99,9 @@ acceptance condition is answered.
 
 ## Anomaly Test Environment
 
+* Agents must not launch the game on the owner's machine, not even hidden,
+  muted, or under a debugger, unless the owner asks for that specific run.
+  Otherwise, report runtime checks as not run.
 * `~/.local/share/xray-shared/Anomaly/` is the canonical Anomaly source and is
   strictly read-only.
 * Unpacked R4 shaders are in
@@ -106,8 +109,8 @@ acceptance condition is answered.
   `~/.local/share/xray-shared/captures/`.
 * Create at most one disposable repository-local copy at
   `_build/runtime/anomaly-smoke/`. The `_build/` tree is Git-ignored. All
-  launches and experiments must use this copy; never launch modified binaries
-  from or write outputs into the canonical source.
+  experiments and owner-requested launches must use this copy; never launch
+  modified binaries from or write outputs into the canonical source.
 * For engine-only iteration, copy newly built `.exe` files only into
   `_build/runtime/anomaly-smoke/bin/`.
 * When repository `gamedata/` changes must be tested, rebuild
