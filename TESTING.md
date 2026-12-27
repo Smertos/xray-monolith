@@ -72,11 +72,22 @@ runtime used by the original R4 pipeline.
 
 ### Build Prerequisites
 
-The native Linux build (`linux-r5-vulkan`) needs CMake 3.24 or newer, Ninja and
+The CMake builds compile all C++ code as strict ISO C++26, with `-std=c++26` for
+every target. `xray_configure_cxx_standard()` in `cmake/XRayCompiler.cmake` sets
+the standard. The Visual Studio projects of the R4 executables set their own.
+
+GCC 16.2 and older have a bug (PR c++/127218): a text search in constant data
+can give a wrong result at compile time. CMake tests the compiler, prints a
+warning, and keeps `std::string_view::find()` and similar functions safe. Do not
+call `strchr`, `strrchr`, `strstr` or `memchr` on constant text in a `constexpr`
+function. When CMake no longer prints the warning, remove this paragraph and
+`xray_check_gcc_pr127218()`.
+
+The native Linux build (`linux-r5-vulkan`) needs CMake 3.25 or newer, Ninja and
 the items below. All other libraries, including libogg, Vulkan headers and DXC,
 are in the repository.
 
-- GCC or Clang with C++20 support. CI uses the Clang of the Arch snapshot in
+- GCC 16 or Clang 23. Older versions are not tested. CI uses the Clang of the Arch snapshot in
   `.github/workflows/linux-r5.yml`, and GCC 16 once a night.
 - The development packages of SDL3, OpenAL and OpenSSL.
 - libpng 1.6 for the test `xray.image_codec`. Without it that test is not built.

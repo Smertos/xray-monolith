@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 
 project(xray_monolith LANGUAGES C CXX)
 
@@ -13,6 +13,7 @@ include(XRayTargets)
 include(XRayVcxproj)
 
 xray_configure_options()
+xray_configure_cxx_standard()
 xray_configure_ccache()
 xray_configure_code_generation()
 xray_configure_output_directories()

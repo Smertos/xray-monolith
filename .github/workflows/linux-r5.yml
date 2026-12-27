@@ -126,6 +126,14 @@ jobs:
             -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
             -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=$LINKER
 
+      # Each of these flags lets the compiler accept more than ISO C++.
+      - name: Check the C++ standard
+        run: |
+          standard=$(sed -n 's/^XRAY_CXX_STANDARD:INTERNAL=//p' _build/cmake/$PRESET/CMakeCache.txt)
+          grep -E '^ *"command": .*\+\+ ' _build/cmake/$PRESET/compile_commands.json > /tmp/cxx-commands.txt
+          if grep -v -- " -std=c++$standard " /tmp/cxx-commands.txt; then exit 1; fi
+          if grep -E -- ' (-fpermissive|-fms-extensions|-fno-operator-names) ' /tmp/cxx-commands.txt; then exit 1; fi
+
       - name: Build
         id: build
         # The compilers spend less time in this allocator than in the default one.

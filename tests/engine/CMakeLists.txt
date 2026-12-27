@@ -18,7 +18,6 @@ xray_add_test_group(xray_engine_tests
 )
 
 xray_apply_target_defaults(xray_engine_test_objects)
-target_compile_features(xray_engine_test_objects PRIVATE cxx_std_20)
 target_compile_definitions(xray_engine_test_objects PRIVATE
     $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
 )

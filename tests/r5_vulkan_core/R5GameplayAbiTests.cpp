@@ -734,21 +734,21 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return false;
     }
     const auto indirect = std::ranges::find(resources.buffers,
-        "gameplay_cull.indirectDraws",
+        std::string_view("gameplay_cull.indirectDraws"),
         &R5RenderGraphBufferResourcePlan::source);
     const auto indirect_count = std::ranges::find(resources.buffers,
-        "gameplay_cull.visibleDrawCount",
+        std::string_view("gameplay_cull.visibleDrawCount"),
         &R5RenderGraphBufferResourcePlan::source);
     const auto depth = std::ranges::find(resources.images,
-        "gameplay_rigid.depth", &R5RenderGraphImageResourcePlan::source);
+        std::string_view("gameplay_rigid.depth"), &R5RenderGraphImageResourcePlan::source);
     const auto rain_depth = std::ranges::find(resources.images,
-        "gameplay_rain_occlusion.depth",
+        std::string_view("gameplay_rain_occlusion.depth"),
         &R5RenderGraphImageResourcePlan::source);
     const auto rain_drops = std::ranges::find(resources.buffers,
-        "gameplay_rain_simulate.drops",
+        std::string_view("gameplay_rain_simulate.drops"),
         &R5RenderGraphBufferResourcePlan::source);
     const auto visible_rain_drops = std::ranges::find(resources.buffers,
-        "gameplay_rain_streak_cull.visibleDropIndices",
+        std::string_view("gameplay_rain_streak_cull.visibleDropIndices"),
         &R5RenderGraphBufferResourcePlan::source);
     R5RenderGraphRenderingPlan rendering;
     if (!expect(build_r5_render_graph_rendering_plan(description, compiled,
@@ -767,26 +767,26 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return false;
     }
     const auto rain_node = std::ranges::find(rendering.nodes,
-        "gameplay_rain_streaks", &R5RenderGraphGraphicsNodePlan::node_id);
+        std::string_view("gameplay_rain_streaks"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rain_splash_node = std::ranges::find(rendering.nodes,
-        "gameplay_rain_splashes", &R5RenderGraphGraphicsNodePlan::node_id);
+        std::string_view("gameplay_rain_splashes"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rigid_node = std::ranges::find(rendering.nodes,
-        "gameplay_rigid", &R5RenderGraphGraphicsNodePlan::node_id);
+        std::string_view("gameplay_rigid"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto transparent_node = std::ranges::find(rendering.nodes,
-        "gameplay_transparent", &R5RenderGraphGraphicsNodePlan::node_id);
+        std::string_view("gameplay_transparent"), &R5RenderGraphGraphicsNodePlan::node_id);
     const auto node_order = [&compiled](const char* node_id) {
         return std::ranges::find(compiled.nodes, node_id,
                    &R5CompiledRenderGraphNode::id) - compiled.nodes.begin();
     };
     const auto opaque_sun_node = std::ranges::find(rendering.nodes,
-        "gameplay_sun_shadow_opaque0",
+        std::string_view("gameplay_sun_shadow_opaque0"),
         &R5RenderGraphGraphicsNodePlan::node_id);
     const auto rain_compute = std::ranges::find(rendering.compute_nodes,
-        "gameplay_rain_simulate", &R5RenderGraphComputeNodePlan::node_id);
+        std::string_view("gameplay_rain_simulate"), &R5RenderGraphComputeNodePlan::node_id);
     const auto rain_prepare = std::ranges::find(rendering.compute_nodes,
-        "gameplay_rain_streak_prepare", &R5RenderGraphComputeNodePlan::node_id);
+        std::string_view("gameplay_rain_streak_prepare"), &R5RenderGraphComputeNodePlan::node_id);
     const auto rain_streak_cull = std::ranges::find(rendering.compute_nodes,
-        "gameplay_rain_streak_cull", &R5RenderGraphComputeNodePlan::node_id);
+        std::string_view("gameplay_rain_streak_cull"), &R5RenderGraphComputeNodePlan::node_id);
     const auto find_buffer_barrier = [&synchronization](
                                          const char* node_id, const char* source)
         -> const R5RenderGraphBufferBarrierPlan* {
@@ -1066,7 +1066,7 @@ FragmentOutput ps_main()
                     return path.ends_with(".json");
                 }),
                 "shader-only include reload must not reread graph JSON") ||
-        !expect(std::ranges::find(vfs.requests, "r5/common/include_reload_color.hlsl") !=
+        !expect(std::ranges::find(vfs.requests, std::string_view("r5/common/include_reload_color.hlsl")) !=
                     vfs.requests.end(),
                 "the active shader compile must reread its shared include") ||
         !expect(runtime.pending()->shader_artifacts[0].stages[1].spirv != previous_spirv,

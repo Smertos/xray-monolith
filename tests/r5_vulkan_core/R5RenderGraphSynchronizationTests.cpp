@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 namespace r5_render_graph_synchronization_tests
 {
@@ -212,7 +213,7 @@ void depth_producers_synchronize_with_read_only_depth_consumers()
     require(build_r5_render_graph_synchronization_plan(graph.description,
                 graph.compiled, graph.resources, plan, diagnostics), diagnostics);
     const auto found = std::ranges::find(plan.nodes[1].image_barriers,
-        "scene.depth", &R5RenderGraphImageBarrierPlan::source);
+        std::string_view("scene.depth"), &R5RenderGraphImageBarrierPlan::source);
     require(found != plan.nodes[1].image_barriers.end() &&
             found->source_stage_mask ==
                 (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
@@ -270,7 +271,7 @@ void depth_write_history_survives_sampled_reads_before_layout_transition()
     require(build_r5_render_graph_synchronization_plan(graph.description,
                 graph.compiled, graph.resources, plan, diagnostics), diagnostics);
     const auto found = std::ranges::find(plan.nodes[2].image_barriers,
-        "scene.depth", &R5RenderGraphImageBarrierPlan::source);
+        std::string_view("scene.depth"), &R5RenderGraphImageBarrierPlan::source);
     require(found != plan.nodes[2].image_barriers.end() &&
             (found->source_stage_mask &
                 VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT) != 0 &&
@@ -341,7 +342,7 @@ void in_place_color_and_shared_depth_lower_to_one_barrier_each()
             shared.new_layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
         "depth that is tested and sampled by one node needs one shared layout");
     const auto sampled = std::ranges::find(plan.nodes[2].image_barriers,
-        "scene.color", &R5RenderGraphImageBarrierPlan::source);
+        std::string_view("scene.color"), &R5RenderGraphImageBarrierPlan::source);
     require(sampled != plan.nodes[2].image_barriers.end() &&
             (sampled->source_access_mask &
                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) != 0 &&
@@ -431,9 +432,9 @@ void counted_indirect_work_synchronizes_clear_compute_and_draw()
             plan.nodes[1].buffer_barriers.size() == 2,
         "counted indirect work did not retain both stream hazards");
     const auto count_write = std::ranges::find(plan.nodes[0].buffer_barriers,
-        "cull.visibleCount", &R5RenderGraphBufferBarrierPlan::source);
+        std::string_view("cull.visibleCount"), &R5RenderGraphBufferBarrierPlan::source);
     const auto count_read = std::ranges::find(plan.nodes[1].buffer_barriers,
-        "cull.visibleCount", &R5RenderGraphBufferBarrierPlan::source);
+        std::string_view("cull.visibleCount"), &R5RenderGraphBufferBarrierPlan::source);
     require(count_write != plan.nodes[0].buffer_barriers.end() &&
             count_write->source_stage_mask == VK_PIPELINE_STAGE_2_TRANSFER_BIT &&
             count_write->source_access_mask == VK_ACCESS_2_TRANSFER_WRITE_BIT &&

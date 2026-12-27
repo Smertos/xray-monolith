@@ -40,7 +40,6 @@ target_link_libraries(xray_image_codec_tests PRIVATE
     PNG::PNG
     Threads::Threads
 )
-target_compile_features(xray_image_codec_tests PRIVATE cxx_std_17)
 
 set_target_properties(xray_image_codec_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
