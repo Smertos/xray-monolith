@@ -2317,17 +2317,22 @@ bool VulkanCore::create_uploaded_buffer(const void* data, VkDeviceSize size, VkB
     return true;
 }
 
-void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
+bool VulkanCore::collect_retired_geometry() noexcept
 {
-    mesh.attributes = {};
-    mesh.vertex_stride = 0;
-    mesh.attribute_count = 0;
-    mesh.index_format = IndexFormat::Uint32;
-    mesh.vertex_count = 0;
-    mesh.index_count = 0;
-    mesh.index_bytes.clear();
-    const std::uint64_t reclaimed =
-        canonical_geometry_arena_.release(mesh.canonical_addresses);
+    if (retired_geometry_.empty())
+        return true;
+    std::uint64_t completed_value = 0;
+    if (!check(vkGetSemaphoreCounterValue(device_, graphics_timeline_, &completed_value),
+            "vkGetSemaphoreCounterValue(retired geometry)"))
+        return false;
+    std::uint64_t reclaimed = 0;
+    std::erase_if(retired_geometry_, [&](const RetiredGeometry& retired)
+    {
+        if (retired.timeline_value > completed_value)
+            return false;
+        reclaimed += canonical_geometry_arena_.release(retired.addresses);
+        return true;
+    });
     if (reclaimed != 0)
     {
         const auto arena = canonical_geometry_arena_.statistics();
@@ -2337,8 +2342,7 @@ void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
             arena.device.chunk_count,
             static_cast<double>(arena.device.allocated_bytes) / (1024.0 * 1024.0));
     }
-    mesh.canonical_addresses = {};
-    mesh.occupied = false;
+    return true;
 }
 
 Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreation)
@@ -3391,6 +3395,8 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
     canonical_geometry_arena_.begin_frame(frame_index_);
+    if (!collect_retired_geometry())
+        return Status::Fatal;
     if (render_graph_layouts_)
     {
         std::string diagnostics;
@@ -3509,9 +3515,14 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             "R5 static mesh data or Vulkan core state is invalid");
         return {};
     }
+    // Makes room for a new level before its first frame.
+    if (!collect_retired_geometry())
+        return {};
 
     MeshResource resource;
-    const auto cleanup = [&]() noexcept { destroy_mesh_resource(resource); };
+    // No frame has seen the addresses yet, so they need no retirement.
+    const auto cleanup = [&]() noexcept
+    { canonical_geometry_arena_.release(resource.canonical_addresses); };
 
     try
     {
@@ -3640,16 +3651,20 @@ bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
     }
     if (device_ == VK_NULL_HANDLE)
         return false;
-    const VkResult idle_result = wait_device_idle();
-    if (idle_result != VK_SUCCESS)
+    try
     {
-        fail("vkDeviceWaitIdle(destroy_mesh)", idle_result,
-            "Vulkan device wait failed during mesh destruction");
+        std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
+        retired_geometry_.push_back({mesh.canonical_addresses, last_graphics_timeline_value_});
+    }
+    catch (...)
+    {
+        emit(DiagnosticSeverity::Error, "destroy_mesh", VK_ERROR_OUT_OF_HOST_MEMORY,
+            "Could not reserve deferred mesh retirement state");
         return false;
     }
-    destroy_mesh_resource(mesh);
-    if (++mesh.generation == 0)
-        mesh.generation = 1;
+    canonical_geometry_arena_.cancel_pending(mesh.canonical_addresses);
+    mesh = {};
+    mesh.generation = handle.generation + 1 == 0 ? 1 : handle.generation + 1;
     return true;
 }
 
@@ -7379,14 +7394,13 @@ void VulkanCore::shutdown() noexcept
         retired_mesh_generations_.resize(std::max(retired_mesh_generations_.size(), meshes_.size()), 1);
         for (std::size_t slot = 0; slot < meshes_.size(); ++slot)
         {
-            MeshResource& mesh = meshes_[slot];
-            destroy_mesh_resource(mesh);
-            std::uint32_t generation = mesh.generation + 1;
+            std::uint32_t generation = meshes_[slot].generation + 1;
             if (generation == 0)
                 generation = 1;
             retired_mesh_generations_[slot] = generation;
         }
         meshes_.clear();
+        retired_geometry_.clear();
         for (SampledOpaqueMaterialResource& material : sampled_opaque_materials_)
         {
             if (material.occupied && valid_handle_value(material.texture) &&

@@ -358,6 +358,11 @@ private:
         std::uint32_t generation = 1;
         bool occupied = false;
     };
+    struct RetiredGeometry
+    {
+        R5CanonicalGeometryArenaAddresses addresses;
+        std::uint64_t timeline_value = 0;
+    };
     struct WorldPipelineResource
     {
         VkPipeline pipeline = VK_NULL_HANDLE;
@@ -563,7 +568,7 @@ private:
     bool flush_dynamic_upload(const DynamicUploadChunk& chunk, VkDeviceSize offset, VkDeviceSize size) noexcept;
     void reset_dynamic_upload(std::uint32_t frame) noexcept;
     void destroy_dynamic_upload() noexcept;
-    void destroy_mesh_resource(MeshResource& mesh) noexcept;
+    bool collect_retired_geometry() noexcept;
     void destroy_texture_resource(TextureResource& texture) noexcept;
     void invalidate_world_pipelines() noexcept;
     void destroy_ui_pipelines() noexcept;
@@ -621,6 +626,7 @@ private:
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
     std::vector<std::uint32_t> retired_mesh_generations_;
+    std::vector<RetiredGeometry> retired_geometry_;
     std::vector<TextureResource> textures_;
     R5SampledImageStreamingLedger sampled_image_ledger_;
     R5SampledImageStagingLayout sampled_image_staging_layout_;

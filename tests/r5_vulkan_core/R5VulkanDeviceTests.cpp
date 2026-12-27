@@ -889,14 +889,19 @@ void RepeatedLevelLoadsReclaimGeometryMemory()
             "the level did not allocate geometry memory");
         for (const MeshHandle mesh : meshes)
             Require(device.core.destroy_mesh(mesh), "level mesh was not destroyed");
-        Require(device.core.geometry_arena_statistics().device.allocated_bytes == baseline,
-            "the level unload kept geometry memory");
+        Require(device.core.geometry_arena_statistics().pending_bytes == 0,
+            "an upload of the unloaded level is still pending");
         // A frame without a new world must not read the unloaded level.
         RequireStatus(device.core.begin_frame(device.window), Status::Success,
             "the frame after a level unload did not begin");
         RequireStatus(device.core.end_frame(), Status::Success,
             "the frame after a level unload did not end");
         device.render(draws);
+        // The memory goes back when the frames that could read it have finished.
+        for (int frame = 0; frame != 3; ++frame)
+            device.render(draws);
+        Require(device.core.geometry_arena_statistics().device.allocated_bytes == baseline,
+            "the level unload kept geometry memory");
     }
 }
 
