@@ -27,7 +27,9 @@ build() {
     rm -f "/output/$NAME"
     mksquashfs / "/output/$NAME" -one-file-system -no-progress -comp zstd -Xcompression-level 15 -b 256K \
         -wildcards -e 'var/cache/pacman/*' 'var/lib/pacman/sync/*' 'usr/share/man/*' 'usr/share/doc/*' \
-        'usr/share/info/*' 'usr/share/locale/*' 'tmp/*' 'output/*'
+        'usr/share/info/*' 'usr/share/locale/*' 'tmp/*' 'output/*' \
+        'usr/lib/lib*LLVM*.a' 'usr/lib/libclang*.a' 'usr/lib/libboost*' 'usr/include/llvm*' 'usr/include/clang*' 'usr/include/boost' \
+        'usr/bin/gdb' 'usr/bin/clangd' 'usr/bin/c-index-test' 'usr/lib/guile' 'usr/share/guile' 'usr/share/gir-1.0'
     chown "$OWNER" "/output/$NAME"
 }
 
