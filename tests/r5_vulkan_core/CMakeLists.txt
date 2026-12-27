@@ -298,3 +298,16 @@ add_test(NAME xray.r5_vulkan_device COMMAND xray_r5_vulkan_device_tests)
 # The settings file adds synchronization validation to the validation layer.
 set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "VK_LAYER_SETTINGS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/vk_layer_settings.txt")
+
+add_executable(xray_r5_model_pool_tests
+    R5ModelPoolTests.cpp
+)
+
+xray_apply_target_defaults(xray_r5_model_pool_tests)
+target_link_libraries(xray_r5_model_pool_tests PRIVATE xrRenderPC_R5Core)
+
+set_target_properties(xray_r5_model_pool_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+add_test(NAME xray.r5_model_pool COMMAND xray_r5_model_pool_tests)

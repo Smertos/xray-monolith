@@ -414,6 +414,23 @@ bool R5RenderVisual::release_geometry(const R5RenderInterface& owner,
     return true;
 }
 
+void R5RenderVisual::remember_spawn_state() noexcept
+{
+    spawn_visibility_ = visibility_;
+    spawn_flags_ = flags;
+    for (R5RenderVisual* child : children_)
+        child->remember_spawn_state();
+}
+
+void R5RenderVisual::restore_spawn_state()
+{
+    ResetShaderTexture();
+    visibility_ = spawn_visibility_;
+    flags = spawn_flags_;
+    for (R5RenderVisual* child : children_)
+        child->restore_spawn_state();
+}
+
 void R5RenderVisual::detach_owner() noexcept
 {
     owner_ = nullptr;
