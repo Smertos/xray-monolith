@@ -55,7 +55,7 @@
  #define CXIMAGE_SUPPORT_WINDOWS 0
 #endif
 
-#if defined(__cplusplus)
+#if defined(__cplusplus) && !defined(_MSC_VER)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif

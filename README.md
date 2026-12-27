@@ -219,9 +219,13 @@ The original engine is used in S.T.A.L.K.E.R. Call of Pripyat game released by G
 How to compile exes:
 1. Fork this xray-monolith repo, the main branch is `all-in-one-vs2022-wpo`
 2. Download the fork onto your pc
-3. Compile the engine-vs2022.sln solution with VS2022
-4. For batch builds of all configurations use `batch_build.bat`
-5. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
+3. Unpack `SDL3-devel-<version>-VC.zip` from the [SDL releases](https://github.com/libsdl-org/SDL/releases) and set the environment variable `SDL3_DIR` to the folder that contains `include` and `lib`
+4. Compile the engine-vs2022.sln solution with VS2022
+5. For batch builds of all configurations use `batch_build.bat`
+6. Put `SDL3.dll` from the folder `lib\x64` beside the exe
+7. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
+
+You can also let GitHub build the R4 exes: open the Actions tab, select "MSBuild R4", then "Run workflow", and choose the branch.
 
 To build the native Linux R5 renderer with CMake, see [Build Prerequisites](TESTING.md#build-prerequisites).
 To get an optimized Linux build of a branch without compiling it yourself, open the Actions tab, select "Linux R5", then "Run workflow", and choose the branch. Download the artifact `AnomalyR5-linux-...` from the finished run; its README.txt explains the installation. "Windows R5" does the same for Windows 10 (version 1903 or newer) and Windows 11; its artifact is `AnomalyR5-windows-...`.
