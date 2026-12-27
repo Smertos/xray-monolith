@@ -212,8 +212,12 @@ int FileLocatorThreadTests(int, char**)
     report_open_cost();
 
     fs::current_path("/");
+#if defined(_WIN32)
     std::error_code still_open; // Windows keeps the archive and the log until the process ends.
     fs::remove_all(root, still_open);
+#else
+    fs::remove_all(root);
+#endif
     std::cout << "file locator thread tests passed" << std::endl;
     // Engine teardown is not part of this test.
     std::_Exit(EXIT_SUCCESS);

@@ -14,6 +14,24 @@ namespace
 {
 constexpr std::string_view EntrySuffix = ".spv-cache";
 constexpr std::string_view TemporarySuffix = ".cache-tmp";
+
+#if defined(_WIN32)
+// Windows does not replace a file while another thread or instance has it open.
+bool is_in_use(const std::error_code& error, const std::filesystem::path& file)
+{
+    constexpr int AccessDenied = 5;
+    constexpr int SharingViolation = 32;
+    if (error == std::error_code(SharingViolation, std::system_category()))
+        return true;
+    if (error != std::error_code(AccessDenied, std::system_category()))
+        return false;
+    // The same error stands for a read-only file, a directory and missing rights.
+    std::error_code ignored;
+    const std::filesystem::file_status status = std::filesystem::status(file, ignored);
+    return std::filesystem::is_regular_file(status) &&
+        (status.permissions() & std::filesystem::perms::owner_write) != std::filesystem::perms::none;
+}
+#endif
 }
 
 R5ShaderCacheDirectory::R5ShaderCacheDirectory(
@@ -138,8 +156,7 @@ bool R5ShaderCacheDirectory::replace(
         if (written)
             std::filesystem::rename(temporary, destination, error);
 #if defined(_WIN32)
-        // Windows does not replace a file while another thread or instance has it open.
-        for (int attempt = 0; written && error && attempt != 50; ++attempt)
+        for (int attempt = 0; written && attempt != 50 && is_in_use(error, destination); ++attempt)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             std::filesystem::rename(temporary, destination, error);
