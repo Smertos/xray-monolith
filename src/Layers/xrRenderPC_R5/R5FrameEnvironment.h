@@ -16,6 +16,7 @@ struct FrameEnvironment
     float rain_color[3] = {};
     float rain_density = 0.f;
     float water_intensity = 1.f;
+    float sun_shafts_intensity = 0.f;
     float fog_density = 0.f;
     float fog_near = 0.f;
     float fog_far = 0.f;

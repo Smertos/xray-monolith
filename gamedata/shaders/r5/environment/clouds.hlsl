@@ -1,5 +1,6 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
+#include "common/forward_blend.hlsl"
 #include "common/tonemap.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -10,6 +11,8 @@ XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_cloud0 Texture2D<float4> cloud0;
 XRAY_R5_BINDING_cloud1 Texture2D<float4> cloud1;
 XRAY_R5_BINDING_sunDisc Texture2D<float4> sunDisc;
+XRAY_R5_BINDING_sunShadowData StructuredBuffer<R5SunShadowData> sunShadowData;
+XRAY_R5_BINDING_sunShadow2 Texture2D<float> sunShadow2;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 struct R5FullscreenOutput
@@ -27,6 +30,7 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
 
 struct R5CloudOutput
 {
+    // a: the sun shafts, which sun_shafts.hlsl adds after the forward surfaces.
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
     // R4's rt_Generic_1. Only cs_luminance reads it so far.
     XRAY_R5_COLOR_OUTPUT_brightColor float4 brightColor : SV_Target1;
@@ -46,6 +50,58 @@ float3 r5_sun_disc(R5FrameData frame, float2 ndc)
     float4 source = saturate(sunDisc.SampleGrad(materialSamplers[0], uv,
         float2(gradient.x, 0.0), float2(0.0, gradient.y)) * frame.sunDiscColor);
     return source.rgb * source.a;
+}
+
+// sample_hw_pcf: the far shadow map, filtered between four texels. Beyond its
+// edge the last texel counts.
+float r5_far_sun_visibility(R5SunShadowData shadow, float3 clip)
+{
+    float2 size;
+    sunShadow2.GetDimensions(size.x, size.y);
+    float2 uv = clip.xy * 0.5 + 0.5;
+    float4 lit = step(saturate(clip.z + shadow.depthBias.z), sunShadow2.GatherRed(
+        materialSamplers[XRAY_R5_SAMPLER_CLAMP], uv));
+    float2 share = frac(uv * size - 0.5);
+    return lerp(lerp(lit.w, lit.z, share.x), lerp(lit.x, lit.y, share.x), share.y);
+}
+
+// accum_volumetric_sun.ps: how much of the sun the air on a view ray scatters.
+float r5_sun_shafts(R5FrameData frame, float2 position, float2 ndc, float depth)
+{
+    float density = frame.sunShafts.x;
+    [branch]
+    if (density <= 0.0)
+        return 0.0;
+    // More toward the sun.
+    density *= 0.6 - 0.4 * dot(normalize(frame.sunDirection.xyz),
+        normalize(frame.viewProjection[3].xyz));
+    R5SunShadowData shadow = sunShadowData[0];
+    if (r5_is_sky(depth) || (shadow.settings.x & 4u) == 0u)
+        return density;
+
+    uint domain = depth < XRAY_R5_HUD_DEPTH_SCALE ?
+        XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
+    float3 surface = r5_world_position(frame, domain, ndc, depth);
+    float viewDepth = dot(frame.viewProjection[3], float4(surface, 1.0));
+    float4 end = mul(shadow.viewProjection2, float4(surface, 1.0));
+    float4 start = mul(shadow.viewProjection2, float4(frame.cameraPosition.xyz, 1.0));
+    float count = frame.sunShafts.y;
+    // R4 reads a random texture here, also between -1 and 1.
+    float jitter = 2.0 * frac(52.9829189 *
+        frac(dot(position, float2(0.06711056, 0.00583715)))) - 1.0;
+    float stride = (count - jitter) / (count * count);
+    float visible = 0.0;
+    [loop]
+    for (float index = 0.0; index < count; index += 1.0)
+    {
+        float part = 1.0 - index * stride;
+        if (viewDepth * part > 0.3)
+        {
+            float4 clip = lerp(start, end, part);
+            visible += r5_far_sun_visibility(shadow, clip.xyz / clip.w);
+        }
+    }
+    return density * visible / count;
 }
 
 R5CloudOutput ps_clouds(R5FullscreenOutput input)
@@ -111,8 +167,12 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
             bright, fog * fog);
     }
 
+    float shafts = r5_sun_shafts(frame, input.position.xy, ndc, depth);
+    bright = saturate(bright + saturate(shafts * frame.sunColor.rgb * scale /
+        XRAY_R5_BRIGHT_RANGE));
+
     R5CloudOutput output;
-    output.sceneColor = float4(color.rgb, 1.0);
+    output.sceneColor = float4(color.rgb, shafts);
     output.brightColor = float4(bright, 1.0);
     return output;
 }

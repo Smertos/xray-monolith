@@ -1125,12 +1125,15 @@ void WaterShadesAndRefractsLikeR4()
         Ambient = {0.05, 0.06, 0.07}, Light = {40 / 255.0, 50 / 255.0, 60 / 255.0};
     constexpr double SunOcclusion = 128 / 255.0, Intensity = 0.8;
     bool soft = true;
+    float sun_color = 0.f, shafts = 0.f;
     // The sun shines along z, against the normal of the water.
     device.frame_setup = [&](R5GpuFrameData& frame) {
         look_along_z(frame);
         frame.environment_ambient = {0.4f, 0.4f, 0.4f, 1};
         frame.sun_direction = {0, 0, 1, 0};
         frame.renderer_settings0[2] = soft ? 1 : 0;
+        frame.sun_color = {sun_color, sun_color, sun_color, 0};
+        frame.sun_shafts = {shafts, 15, 0, 0};
         for (std::size_t channel = 0; channel != 3; ++channel)
         {
             frame.forward_ambient_and_water[channel] = static_cast<float>(Ambient[channel]);
@@ -1236,6 +1239,19 @@ void WaterShadesAndRefractsLikeR4()
         RequirePixel(hard, 100, y, expected("effects\\waterunderground", 100, y, 0.3),
             "water without soft edges");
     soft = true;
+
+    // R4 adds the sun shafts after the water, by the depth of the bottom.
+    sun_color = 1.f;
+    const ScreenshotImage clear = device.capture(draws_with_water("effects\\water"));
+    shafts = 1.f;
+    const ScreenshotImage hazy = device.capture(draws_with_water("effects\\water"));
+    // The camera looks away from the sun.
+    constexpr double Shafts = 0.2;
+    Color bright = PixelColor(clear, 100, 120);
+    for (double& channel : bright)
+        channel += Shafts * (1 + Shafts / (1.7 * 1.7)) / (1 + Shafts);
+    RequirePixel(hazy, 100, 120, bright, "sun shafts over water");
+    sun_color = shafts = 0.f;
 
     // A distortion texture moves the bottom by one pixel.
     device.images.water_distortion = textures[5];
@@ -3409,6 +3425,108 @@ void PointLightsCastShadowsToAllSides()
     device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
 }
 
+// accum_volumetric_sun.ps and combine_volumetric.ps.
+void SunShaftsMatchR4()
+{
+    Device device;
+    r4::Scene sun;
+    sun.sun_direction = {.6f, 0.f, .8f};
+    constexpr std::array<double, 3> SunColor = {1.8, 1.2, .6};
+    constexpr double Density = .9;
+    constexpr int Samples = 15;
+    constexpr double Wall = 20, Blocker = 4;
+    double density = 0;
+    bool adapts = false;
+    device.frame_setup = [&](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            frame.sun_direction[axis] = sun.sun_direction[axis];
+            frame.sun_color[axis] = static_cast<float>(SunColor[axis]);
+        }
+        frame.environment_ambient = {.2f, .2f, .2f, 1};
+        frame.sun_shafts = {static_cast<float>(density), Samples, 0, 0};
+        if (adapts)
+            frame.display_parameters = {1.5f, 1.f, .5f, 1.f / 6.f};
+        device.scene.sun_shadow = SunShadow(sun);
+    };
+    const std::vector<std::uint32_t> materials =
+        device.create_color_materials({{{120, 90, 60, 255}}});
+    // A wall with sky below it, something right before the camera, and a screen
+    // beside the view that shades the middle of it.
+    const std::array<Quad, 2> scene = {
+        quad(-1, -1, 1, .5, Wall, 0xff80ff80, 0), quad(-1, -1, -.8, -.8, .2, 0xff80ff80, 0)};
+    const Quad screen({-14.f, -100.f, -5.f, 100.f}, static_cast<float>(Blocker), 0xff80ff80, 0);
+    const std::array<R5GameplayDrawInput, 3> draws = {opaque(scene[0], materials[0]),
+        opaque(scene[1], materials[0]), opaque(screen, materials[0])};
+    for (int frame = 0; frame != 8; ++frame)
+        device.render(draws);
+    const ScreenshotImage dry = device.capture(draws);
+    density = Density;
+    const ScreenshotImage image = device.capture(draws);
+
+    // More light toward the sun. The camera looks along z.
+    const double towards = .6 - .4 * sun.sun_direction[2];
+    const auto expect_light = [&](std::uint32_t x, std::uint32_t y, double visible,
+                                  const std::string& name) {
+        Color expected = PixelColor(dry, x, y);
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const double light = Density * towards * visible * SunColor[channel];
+            expected[channel] += light * (1 + light / (1.7 * 1.7)) / (1 + light);
+        }
+        RequirePixel(image, x, y, expected, name);
+    };
+    for (const std::uint32_t x : {40U, 160U, 300U})
+        expect_light(x, 170, 1, "sun shafts in front of the sky");
+    RequirePixel(image, 8, 8, PixelColor(dry, 8, 8), "sun shafts right before the camera");
+
+    int shaded_pixels = 0;
+    for (std::uint32_t x = 40; x < 320; x += 7)
+    {
+        constexpr std::uint32_t Y = 60;
+        const double jitter_source = (x + .5) * .06711056 + (Y + .5) * .00583715;
+        const double fraction = 52.9829189 * (jitter_source - std::floor(jitter_source));
+        const double jitter = 2 * (fraction - std::floor(fraction)) - 1;
+        const double stride = (Samples - jitter) / (Samples * Samples);
+        int visible = 0;
+        bool certain = true;
+        for (int index = 0; index != Samples; ++index)
+        {
+            const double part = 1 - index * stride;
+            const double z = Wall * part, across = ((x + .5) / 160 - 1) * z;
+            // Where the light of this point crosses the plane of the screen.
+            const double crossing = across - .75 * (z - Blocker);
+            const bool shaded = z > Blocker && crossing > -14 && crossing < -5;
+            visible += z > .3 && !shaded;
+            // A texel of the far shadow map is about 0.2 m wide.
+            certain = certain && (z < Blocker - .5 ||
+                (std::abs(crossing + 14) > .5 && std::abs(crossing + 5) > .5));
+        }
+        if (!certain)
+            continue;
+        shaded_pixels += visible < Samples;
+        expect_light(x, Y, static_cast<double>(visible) / Samples,
+            "sun shafts behind a screen, " + std::to_string(visible) + " lit samples");
+    }
+    Require(shaded_pixels >= 5, "too few pixels test the shadow in the sun shafts");
+
+    // The shafts brighten the picture that the exposure follows. The surface
+    // right before the camera shows only the exposure.
+    adapts = true;
+    density = 0;
+    for (int frame = 0; frame != 60; ++frame)
+        device.render(draws);
+    const double without = PixelColor(device.capture(draws), 8, 8)[0];
+    density = Density;
+    for (int frame = 0; frame != 60; ++frame)
+        device.render(draws);
+    const double with = PixelColor(device.capture(draws), 8, 8)[0];
+    Require(with < without * .95, "sun shafts must lower the exposure, " +
+        std::to_string(without) + " to " + std::to_string(with));
+    Require(!device.core.fatal_failed(), "sun shafts were fatal");
+}
+
 void TerrainBumpDoesNotShadowItself()
 {
     ColorDevice device;
@@ -5147,6 +5265,7 @@ int main(int argument_count, char** arguments)
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
+    Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);

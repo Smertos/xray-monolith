@@ -117,6 +117,8 @@ struct R5FrameData
     float4 bloomWeights[4];
     // Screen of the 3D PDA, R4 pda_params: opacity, disturbance, brightness.
     float4 pdaScreen;
+    // x: light that the air scatters along a whole view ray, y: samples.
+    float4 sunShafts;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

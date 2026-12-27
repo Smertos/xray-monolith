@@ -93,6 +93,14 @@ Flags32 ps_r2_ls_flags = {
     R2FLAG_TONEMAP |
     R2FLAG_VOLUMETRIC_LIGHTS
 };
+u32 ps_r_sun_shafts = 2;
+xr_token qsun_shafts_token[] = {
+    {"st_opt_low", 1}, {"st_opt_medium", 2}, {"st_opt_high", 3}, {nullptr, 0}};
+u32 ps_sunshafts_mode = 2;
+// R5 has no screen-space shafts: that mode draws none, and combined draws the
+// volumetric part.
+xr_token sunshafts_mode_token[] = {
+    {"off", 0}, {"volumetric", 1}, {"screen_space", 2}, {"combined", 3}, {nullptr, 0}};
 u32 ps_smaa_quality = 3;
 xr_token smaa_quality_token[] = {
     { "off", 0 },
@@ -165,6 +173,8 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
     CMD3(CCC_Token, "r2_smaa", &ps_smaa_quality, smaa_quality_token);
+    CMD3(CCC_Token, "r2_sunshafts_mode", &ps_sunshafts_mode, sunshafts_mode_token);
+    CMD3(CCC_Token, "r2_sunshafts_quality", &ps_r_sun_shafts, qsun_shafts_token);
     CMD3(CCC_Mask, "r2_detail_bump", &ps_r2_ls_flags, R2FLAG_DETAIL_BUMP);
     CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
     CMD3(CCC_Mask, "r__lens_flares", &ps_r2_anomaly_flags, R2_AN_FLAG_FLARES);

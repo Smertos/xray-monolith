@@ -876,6 +876,7 @@ void update_frame_environment(
     std::copy_n(&source->rain_color.x, 3, result.rain_color);
     result.rain_density = std::clamp(source->rain_density, 0.f, 1.f);
     result.water_intensity = source->m_fWaterIntensity;
+    result.sun_shafts_intensity = source->m_fSunShaftsIntensity;
     result.fog_density = source->fog_density;
     result.fog_near = source->fog_near;
     result.fog_far = source->fog_far;
@@ -7754,6 +7755,11 @@ void R5RenderInterface::Render()
             g_pGamePersistent->pda_shader_data.pda_display_factor,
             g_pGamePersistent->pda_shader_data.pda_psy_influence,
             g_pGamePersistent->pda_shader_data.pda_displaybrightness, 0.f};
+        const bool sun_shafts = ps_sunshafts_mode == R2SS_VOLUMETRIC ||
+            ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS;
+        gameplay_scene.frame.sun_shafts = {
+            sun_shafts ? m_impl->frame_environment.sun_shafts_intensity : 0.f,
+            ps_r_sun_shafts == 1 ? 15.f : ps_r_sun_shafts == 2 ? 25.f : 30.f, 0.f, 0.f};
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
