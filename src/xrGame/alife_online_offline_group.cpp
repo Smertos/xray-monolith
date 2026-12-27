@@ -99,8 +99,15 @@ void CSE_ALifeOnlineOfflineGroup::on_location_change() const
 }
 
 
+void CSE_ALifeOnlineOfflineGroup::unregister_members()
+{
+	while (!m_members.empty())
+		unregister_member((*m_members.begin()).first);
+}
+
 void CSE_ALifeOnlineOfflineGroup::register_member(ALife::_OBJECT_ID member_id)
 {
+	if (m_released) return;
 	VERIFY(m_members.find(member_id) == m_members.end());
 	CSE_ALifeDynamicObject* object = ai().alife().objects().object(member_id);
 	CSE_ALifeMonsterAbstract* monster = smart_cast<CSE_ALifeMonsterAbstract*>(object);
@@ -149,6 +156,7 @@ void CSE_ALifeOnlineOfflineGroup::register_member(ALife::_OBJECT_ID member_id)
 
 void CSE_ALifeOnlineOfflineGroup::unregister_member(ALife::_OBJECT_ID member_id)
 {
+	if (m_released) return;
 	CALifeGraphRegistry& graph = alife().graph();
 	//	CALifeLevelRegistry			&level = graph.level();
 
@@ -269,6 +277,7 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 
 void CSE_ALifeOnlineOfflineGroup::switch_online()
 {
+	if (m_released) return;
 	R_ASSERT(!m_bOnline);
 	m_bOnline = true;
 
@@ -286,6 +295,7 @@ void CSE_ALifeOnlineOfflineGroup::switch_online()
 
 void CSE_ALifeOnlineOfflineGroup::switch_offline()
 {
+	if (m_released) return;
 	R_ASSERT(m_bOnline);
 	m_bOnline = false;
 
@@ -398,6 +408,7 @@ void CSE_ALifeOnlineOfflineGroup::add_location_type(LPCSTR mask)
 
 void CSE_ALifeOnlineOfflineGroup::force_change_position(Fvector position)
 {
+	if (m_released) return;
 	u32 new_level_vertex = ai().level_graph().vertex_id(position);
 	GameGraph::_GRAPH_ID new_graph_vertex = ai().cross_table().vertex(new_level_vertex).game_vertex_id();
 	o_Position = position;

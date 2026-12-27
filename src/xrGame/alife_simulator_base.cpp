@@ -73,6 +73,7 @@ void CALifeSimulatorBase::unload()
 	xr_delete(m_groups);
 	xr_delete(m_registry_container);
 	xr_delete(m_upgrade_manager);
+	delete_released_server_objects();
 	m_initialized = false;
 
 	if (g_pGameLevel)

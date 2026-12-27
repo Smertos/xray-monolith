@@ -68,10 +68,17 @@ DEFINE_VECTOR(Fvector, FVECTOR_VECTOR, FVECTOR_IT);
 #endif
 
 #ifdef DECLARE_ENTITY_DESTROY
+class CSE_Abstract;
+void release_server_object(CSE_Abstract* object);
+// Deletes the released objects that only the engine still holds.
+void delete_released_server_objects();
+
 template <class T>
 void F_entity_Destroy(T*& P)
 {
-	xr_delete(P);
+	if (P)
+		release_server_object(P);
+	P = 0;
 };
 #endif
 
