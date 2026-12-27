@@ -170,6 +170,10 @@ private:
     void unload_rain_splash_resource() noexcept;
     bool collect_detail_submissions(std::size_t maximum_count) noexcept;
     R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
+    // Returns null if the model cannot be loaded.
+    R5RenderVisual* create_model(LPCSTR name, IReader* data);
+    // A model that the game can use instead of one that cannot be loaded.
+    R5RenderVisual* create_replacement_model(LPCSTR name);
     R5RenderVisual* create_hierarchy_visual(u32 type,
         const xray::render::r5::GeometryBounds& bounds) noexcept;
     R5RenderVisual* create_tree_visual(u32 type,
