@@ -26,6 +26,7 @@
 #include <luabind/detail/policy.hpp>
 #include <luabind/yield_policy.hpp>
 #include <luabind/detail/calc_has_arg.hpp>
+#include <luabind/detail/lua_callback.hpp>
 
 namespace luabind { namespace detail
 {
@@ -84,13 +85,13 @@ namespace luabind { namespace detail
         template <int ResInitWithOffset, typename U, size_t Index, typename Conv, typename... Policies>
         static decltype(auto) apply(lua_State* L, Conv& conv, const policy_cons<Policies...>)
         {
-            return conv.apply(L, decorated_type<U>::get(), calcHasArg<ResInitWithOffset, ResInitWithOffset, Index, Policies...>());
+            return conv.apply(L, decorated_type<U>::get(), calc_has_arg_v<ResInitWithOffset, ResInitWithOffset, Index, Policies...>);
         }
 
         template <int ResInitWithOffset, typename U, size_t Index, typename Conv, typename... Policies>
         static void postcall(lua_State* L, Conv& conv, const policy_cons<Policies...>)
         {
-            conv.converter_postcall(L, decorated_type<U>::get(), calcHasArg<ResInitWithOffset, ResInitWithOffset, Index, Policies...>());
+            conv.converter_postcall(L, decorated_type<U>::get(), calc_has_arg_v<ResInitWithOffset, ResInitWithOffset, Index, Policies...>);
         }
 
         template <typename WrappedClass, typename C, typename... Args, typename... Ts>
@@ -148,7 +149,7 @@ namespace luabind { namespace detail
             {
                 /*nargs + nret*/first,
                 1,
-                calcHasArg<ResInitWithOffset, ResInitWithOffset, Indices, Policies...>()...
+                calc_has_arg_v<ResInitWithOffset, ResInitWithOffset, Indices, Policies...>...
             };
 
             policy_list_postcall<Policies...>::apply(L, indices);
@@ -203,6 +204,66 @@ namespace luabind { namespace detail
             return call<WrappedClass, 1>(f, L, imdexlib::typelist<Args...>(), policies);
         }
 	};
+
+	// Calls a bound function without policies. The converters are temporaries,
+	// so they live until the result is converted.
+	template<typename Indices, typename R, typename... Args>
+	struct direct_call;
+
+	template<size_t... Indices, typename R, typename... Args>
+	struct direct_call<std::index_sequence<Indices...>, R, Args...>
+	{
+		static int function(const void* fn, lua_State* L)
+		{
+			const auto f = *static_cast<R (*const*)(Args...)>(fn);
+			const int nargs = lua_gettop(L);
+			if constexpr (std::is_void_v<R>)
+				f(argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 1)...);
+			else
+				result_converter<R>().apply(L, f(argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 1)...));
+			return lua_gettop(L) - nargs;
+		}
+
+		// Self is the class of the object, const for a const method.
+		template<typename Fn, typename Self>
+		static int method(const void* fn, lua_State* L)
+		{
+			using self_converter = std::conditional_t<
+				std::is_const_v<Self>,
+				const_pointer_converter<Direction::lua_to_cpp>,
+				pointer_converter<Direction::lua_to_cpp>
+			>;
+			const Fn f = *static_cast<const Fn*>(fn);
+			const int nargs = lua_gettop(L);
+			if constexpr (std::is_void_v<R>)
+				(self_converter().apply(L, typename decorated_type<Self*>::type(), 1)->*f)(
+					argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 2)...);
+			else
+				result_converter<R>().apply(L, (self_converter().apply(L, typename decorated_type<Self*>::type(), 1)->*f)(
+					argument_converter<Args>().apply(L, typename decorated_type<Args>::type(), int(Indices) + 2)...));
+			return lua_gettop(L) - nargs;
+		}
+	};
+
+	// Return the function that calls a function of this type, or a method of
+	// this type on an object of the class.
+	template<typename Class, typename R, typename... Args>
+	lua_callback::invoke_t get_direct_call(R(*)(Args...))
+	{
+		return &direct_call<std::index_sequence_for<Args...>, R, Args...>::function;
+	}
+
+	template<typename Class, typename R, typename C, typename... Args>
+	lua_callback::invoke_t get_direct_call(R(C::*)(Args...))
+	{
+		return &direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...), most_derived_t<C, Class>>;
+	}
+
+	template<typename Class, typename R, typename C, typename... Args>
+	lua_callback::invoke_t get_direct_call(R(C::*)(Args...) const)
+	{
+		return &direct_call<std::index_sequence_for<Args...>, R, Args...>::template method<R(C::*)(Args...) const, const most_derived_t<C, Class>>;
+	}
 
     template<typename WrappedClass, typename R, typename... Args, typename... Policies>
     int call(R(*f)(Args...), WrappedClass*, lua_State* L, const policy_cons<Policies...> policies)

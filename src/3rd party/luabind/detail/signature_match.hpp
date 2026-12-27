@@ -44,6 +44,32 @@ namespace luabind
 
 namespace luabind { namespace detail
 {
+    // Adds the number of cast steps of one argument to the result, or returns
+    // false when it does not match.
+    template <typename T>
+    bool match_argument(lua_State* L, int& index, int& result)
+    {
+        const int r = argument_converter<T>::match(L, typename decorated_type<T>::type(), index++);
+        result += r;
+        return r >= 0;
+    }
+
+    // Does the same as match_params() below, for arguments without policies.
+    template <int StartIndex, typename... Args>
+    int match_arguments(lua_State* L)
+    {
+        int index = StartIndex;
+        int result = 0;
+        return (match_argument<Args>(L, index, result) && ...) ? result : -1;
+    }
+
+    template <typename... Args>
+    int match_constructor_arguments(lua_State* L)
+    {
+        if (lua_gettop(L) - 1 != sizeof...(Args)) return -1;
+        return match_arguments<2, Args...>(L);
+    }
+
     template <size_t Counter, typename T, typename ...Policies>
     int calcResult(lua_State* L, const int startIndex, const int currentIndex)
     {

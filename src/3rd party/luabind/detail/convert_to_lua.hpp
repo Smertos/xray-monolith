@@ -59,4 +59,24 @@ namespace luabind { namespace detail
 			converter.apply(L, v);
 		}
 	}
+
+	// An argument of a call from C++. It does not depend on the type, so calls
+	// with different arguments share their code.
+	struct lua_argument
+	{
+		const void* value;
+		void (*push)(lua_State* L, const void* value);
+	};
+
+	template<class T>
+	void push_lua_argument(lua_State* L, const void* value)
+	{
+		convert_to_lua(L, *static_cast<const T*>(value));
+	}
+
+	template<class T>
+	lua_argument make_lua_argument(const T* value)
+	{
+		return { value, &push_lua_argument<T> };
+	}
 }}
