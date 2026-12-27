@@ -347,10 +347,6 @@ private:
     };
     struct MeshResource
     {
-        VkBuffer vertex_buffer = VK_NULL_HANDLE;
-        R5VulkanAllocation vertex_memory = VK_NULL_HANDLE;
-        VkBuffer index_buffer = VK_NULL_HANDLE;
-        R5VulkanAllocation index_memory = VK_NULL_HANDLE;
         std::array<VertexAttribute, VertexLayout::MaxAttributes> attributes = {};
         std::uint32_t vertex_stride = 0;
         std::uint32_t attribute_count = 0;

@@ -2319,18 +2319,6 @@ bool VulkanCore::create_uploaded_buffer(const void* data, VkDeviceSize size, VkB
 
 void VulkanCore::destroy_mesh_resource(MeshResource& mesh) noexcept
 {
-    if (device_ != VK_NULL_HANDLE && mesh.index_buffer != VK_NULL_HANDLE)
-        vkDestroyBuffer(device_, mesh.index_buffer, nullptr);
-    if (device_ != VK_NULL_HANDLE && mesh.index_memory != VK_NULL_HANDLE)
-        memory_allocator_.free(mesh.index_memory);
-    if (device_ != VK_NULL_HANDLE && mesh.vertex_buffer != VK_NULL_HANDLE)
-        vkDestroyBuffer(device_, mesh.vertex_buffer, nullptr);
-    if (device_ != VK_NULL_HANDLE && mesh.vertex_memory != VK_NULL_HANDLE)
-        memory_allocator_.free(mesh.vertex_memory);
-    mesh.vertex_buffer = VK_NULL_HANDLE;
-    mesh.vertex_memory = VK_NULL_HANDLE;
-    mesh.index_buffer = VK_NULL_HANDLE;
-    mesh.index_memory = VK_NULL_HANDLE;
     mesh.attributes = {};
     mesh.vertex_stride = 0;
     mesh.attribute_count = 0;
@@ -3523,22 +3511,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
     }
 
     MeshResource resource;
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
-    void* staging_mapped = nullptr;
-    VkCommandBuffer command = VK_NULL_HANDLE;
-    const auto cleanup = [&]() noexcept
-    {
-        if (command != VK_NULL_HANDLE)
-            vkFreeCommandBuffers(device_, command_pool_, 1, &command);
-        if (staging_mapped)
-            memory_allocator_.unmap(staging_memory);
-        if (staging_buffer != VK_NULL_HANDLE)
-            vkDestroyBuffer(device_, staging_buffer, nullptr);
-        if (staging_memory != VK_NULL_HANDLE)
-            memory_allocator_.free(staging_memory);
-        destroy_mesh_resource(resource);
-    };
+    const auto cleanup = [&]() noexcept { destroy_mesh_resource(resource); };
 
     try
     {
@@ -3612,158 +3585,6 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
                 return {};
             }
         }
-
-        const VkDeviceSize vertex_bytes = static_cast<VkDeviceSize>(mesh.vertex_bytes.size);
-        const VkDeviceSize index_bytes = static_cast<VkDeviceSize>(mesh.index_bytes.size);
-        const VkDeviceSize vertex_copy_size = align_up_saturated(vertex_bytes, 4);
-        const VkDeviceSize index_offset = align_up_saturated(vertex_copy_size, 4);
-        const VkDeviceSize index_copy_size = align_up_saturated(index_bytes, 4);
-        if (vertex_copy_size == std::numeric_limits<VkDeviceSize>::max() ||
-            index_offset == std::numeric_limits<VkDeviceSize>::max() ||
-            index_copy_size == std::numeric_limits<VkDeviceSize>::max() ||
-            index_offset > std::numeric_limits<VkDeviceSize>::max() - index_copy_size)
-        {
-            cleanup();
-            emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                "R5 static mesh staging layout overflows Vulkan device-size limits");
-            return {};
-        }
-        const VkDeviceSize staging_size = index_offset + index_copy_size;
-        if (staging_size > std::numeric_limits<std::size_t>::max())
-        {
-            cleanup();
-            emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_OUT_OF_HOST_MEMORY,
-                "R5 static mesh staging payload exceeds host address-size limits");
-            return {};
-        }
-
-        const auto create_device_buffer =
-            [&](VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer &buffer,
-                R5VulkanAllocation &memory, const char *label) noexcept -> bool {
-          VkBufferCreateInfo buffer_info = {
-              .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-              .size = size,
-              .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | usage,
-              .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-          };
-          if (!check(vkCreateBuffer(device_, &buffer_info, nullptr, &buffer),
-                     label))
-            return false;
-          return check(memory_allocator_.allocate_for_buffer(buffer,
-                           R5VulkanMemoryUsage::Device, label, memory),
-              label);
-        };
-
-        if (!create_device_buffer(vertex_copy_size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                resource.vertex_buffer, resource.vertex_memory, "create static vertex buffer") ||
-            !create_device_buffer(index_copy_size, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                resource.index_buffer, resource.index_memory, "create static index buffer"))
-        {
-            cleanup();
-            return {};
-        }
-
-        VkBufferCreateInfo staging_info = {
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .size = staging_size,
-            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        };
-        if (!check(vkCreateBuffer(device_, &staging_info, nullptr, &staging_buffer),
-                "vkCreateBuffer(static mesh staging)"))
-        {
-            cleanup();
-            return {};
-        }
-        VkMemoryPropertyFlags staging_flags = 0;
-        if (!check(memory_allocator_.allocate_for_buffer(staging_buffer,
-                R5VulkanMemoryUsage::Upload, "static mesh staging",
-                staging_memory), "VMA allocate(static mesh staging)") ||
-            !check(memory_allocator_.map(staging_memory, &staging_mapped),
-                "vmaMapMemory(static mesh staging)"))
-        {
-            cleanup();
-            return {};
-        }
-        staging_flags = staging_memory.properties;
-        std::memset(staging_mapped, 0, static_cast<std::size_t>(staging_size));
-        std::memcpy(staging_mapped, mesh.vertex_bytes.data, mesh.vertex_bytes.size);
-        std::memcpy(static_cast<std::byte*>(staging_mapped) + index_offset,
-            mesh.index_bytes.data, mesh.index_bytes.size);
-        if (!(staging_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
-        {
-          if (!check(memory_allocator_.flush(staging_memory),
-                     "vmaFlushAllocation(static mesh staging)")) {
-            cleanup();
-            return {};
-          }
-        }
-        memory_allocator_.unmap(staging_memory);
-        staging_mapped = nullptr;
-
-        VkCommandBufferAllocateInfo command_info = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = command_pool_,
-            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        if (!check(vkAllocateCommandBuffers(device_, &command_info, &command),
-                "vkAllocateCommandBuffers(static mesh upload)"))
-        {
-            cleanup();
-            return {};
-        }
-        VkCommandBufferBeginInfo begin_info = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-        };
-        if (!check(vkBeginCommandBuffer(command, &begin_info), "vkBeginCommandBuffer(static mesh upload)"))
-        {
-            cleanup();
-            return {};
-        }
-        const VkBufferCopy vertex_copy = {
-            .srcOffset = 0,
-                .dstOffset = 0,
-                .size = vertex_copy_size};
-        const VkBufferCopy index_copy = {
-            .srcOffset = index_offset,
-                .dstOffset = 0,
-                .size = index_copy_size};
-        vkCmdCopyBuffer(command, staging_buffer, resource.vertex_buffer, 1, &vertex_copy);
-        vkCmdCopyBuffer(command, staging_buffer, resource.index_buffer, 1, &index_copy);
-
-        std::array<VkBufferMemoryBarrier, 2> upload_barriers = {};
-        upload_barriers[0].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-        upload_barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        upload_barriers[0].dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-        upload_barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        upload_barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        upload_barriers[0].buffer = resource.vertex_buffer;
-        upload_barriers[0].offset = 0;
-        upload_barriers[0].size = vertex_copy_size;
-        upload_barriers[1].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-        upload_barriers[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        upload_barriers[1].dstAccessMask = VK_ACCESS_INDEX_READ_BIT;
-        upload_barriers[1].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        upload_barriers[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        upload_barriers[1].buffer = resource.index_buffer;
-        upload_barriers[1].offset = 0;
-        upload_barriers[1].size = index_copy_size;
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0,
-            0, nullptr, static_cast<std::uint32_t>(upload_barriers.size()), upload_barriers.data(), 0, nullptr);
-
-        if (!immediate_submit(command))
-        {
-            cleanup();
-            return {};
-        }
-        vkFreeCommandBuffers(device_, command_pool_, 1, &command);
-        command = VK_NULL_HANDLE;
-        vkDestroyBuffer(device_, staging_buffer, nullptr);
-        staging_buffer = VK_NULL_HANDLE;
-        memory_allocator_.free(staging_memory);
-        staging_memory = VK_NULL_HANDLE;
 
         resource.occupied = true;
         for (std::uint32_t slot = 0; slot < meshes_.size(); ++slot)
@@ -3839,8 +3660,6 @@ bool VulkanCore::validate_geometry_slice(MeshHandle handle, const GeometrySlice&
         return false;
     const MeshResource& mesh = meshes_[handle.slot];
     return mesh.occupied && mesh.generation == handle.generation &&
-        mesh.vertex_buffer != VK_NULL_HANDLE && mesh.vertex_memory != VK_NULL_HANDLE &&
-        mesh.index_buffer != VK_NULL_HANDLE && mesh.index_memory != VK_NULL_HANDLE &&
         valid(xray::render::r5::validate_geometry_slice(slice, mesh.vertex_count, mesh.index_count,
             mesh.index_format, mesh.index_bytes.data()));
 }
@@ -3908,10 +3727,6 @@ bool VulkanCore::validate_indexed_draw(const IndexedDraw& draw) const noexcept
     const WorldPipelineResource& pipeline = draw.pipeline.slot == 0 ?
         bootstrap_world_pipeline_ : bootstrap_sampled_opaque_pipeline_;
     if (!mesh.occupied || mesh.generation != draw.mesh.generation ||
-        mesh.vertex_buffer == VK_NULL_HANDLE ||
-        mesh.vertex_memory == VK_NULL_HANDLE ||
-        mesh.index_buffer == VK_NULL_HANDLE ||
-        mesh.index_memory == VK_NULL_HANDLE ||
         pipeline.generation != draw.pipeline.generation || !pipeline.occupied ||
         pipeline.pipeline == VK_NULL_HANDLE ||
         pipeline.render_pass == VK_NULL_HANDLE ||
