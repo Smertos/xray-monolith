@@ -1,3 +1,45 @@
+# Line endings: text is stored with LF in the repository.
+* text=auto
+
+# Source is LF on every platform
+*.c text eol=lf
+*.cc text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.hpp text eol=lf
+*.inl text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+tools/run-heavy text eol=lf
+
+# Windows tooling expects CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sln text eol=crlf
+*.vcxproj text eol=crlf
+*.vcxproj.filters text eol=crlf
+*.props text eol=crlf
+
+# Binary files
+*.3ds binary
+*.aps binary
+*.bin binary
+*.bmp binary
+*.dds binary
+*.dll binary
+*.exe binary
+*.fxo binary
+*.ico binary
+*.lib binary
+*.mhr binary
+*.png binary
+*.[rR][eE][sS] binary
+*.snd_env binary
+*.so binary
+*.spv binary
+
 # STALKER .script, .s files as Lua files
 **/*.script linguist-language=Lua
 **/*.s linguist-language=Lua
