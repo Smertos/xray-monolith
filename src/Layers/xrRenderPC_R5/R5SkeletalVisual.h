@@ -1,6 +1,7 @@
 #pragma once
 
 #include "R5RenderVisual.h"
+#include "R5Wallmarks.h"
 
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../Include/xrRender/KinematicsAnimated.h"
@@ -41,6 +42,14 @@ struct SkeletalGeometry4W
 {
     std::vector<vertBoned4W> vertices;
     std::vector<u16> indices;
+};
+
+// A vertex of the source geometry, so that the mark follows the animation.
+struct SkeletalWallmarkVertex
+{
+    std::size_t surface = 0;
+    u16 vertex = 0;
+    std::array<float, 2> uv = {};
 };
 
 using SkeletalSourceGeometry =
@@ -182,6 +191,13 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
         std::vector<xray::render::r5::VertexDeferredModel>& vertices,
         std::vector<std::uint32_t>& indices) const noexcept;
 
+    // Projects a wallmark onto the surface that a world-space ray hits.
+    void add_wallmark(const Fmatrix& transform, const Fvector& start, const Fvector& direction,
+        const shared_str& texture, float size, float lifetime);
+    // Appends the current pose of all living wallmarks in world space.
+    void collect_wallmarks(const Fmatrix& transform,
+        std::vector<xray::render::r5::R5WallmarkBatch<shared_str>>& batches);
+
   private:
     struct MotionsSlot
     {
@@ -239,6 +255,8 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     bool calculating_ = false;
     bool has_skeleton_ = false;
     shared_str model_name_;
+    xray::render::r5::R5WallmarkStore<shared_str, xray::render::r5::SkeletalWallmarkVertex>
+        wallmarks_{64, 6144};
 };
 
 class R5AnimatedSkeletalVisual final : public R5SkeletalVisual, public IKinematicsAnimated

@@ -6,7 +6,7 @@
     "fragment": {"source": "r5/effects/particle_sprite.hlsl", "entry": "ps_particle"}
   },
   "work": {
-    "source": "builtin.draw_stream.ordered",
+    "source": "builtin.draw_stream.transparent",
     "type": "draw_stream<ordered>",
     "operation": "draw_ordered"
   },

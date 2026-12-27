@@ -119,6 +119,7 @@ struct R5RenderGraphFrameGraphicsNode
     VkDeviceSize indirect_count_offset = 0;
     std::uint32_t indirect_max_draw_count = 0;
     std::uint32_t vertex_count = 3;
+    R5OrderedStream ordered_stream = R5OrderedStream::None;
 
     bool operator==(const R5RenderGraphFrameGraphicsNode& other) const;
 };
