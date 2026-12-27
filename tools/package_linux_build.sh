@@ -13,7 +13,7 @@ built=$root/_build/_game/bin_dbg
 db0=db/mods/00_modded_exes_gamedata.db0
 
 rm -rf "$output"
-mkdir -p "$output"/{game,symbols,stage/bin/licenses,stage/db/mods}
+mkdir -p "$output"/{game,symbols,stage/bin,stage/db/mods}
 stage=$output/stage
 
 # gdb finds the symbols through the link if AnomalyR5.debug is beside AnomalyR5.
@@ -34,16 +34,9 @@ for library in libdxcompiler libSDL3 libopenal libcrypto; do
     install -m 755 "$path" "$stage/bin/$(ldd "$built/AnomalyR5" | awk -v name="$library.so" 'index($1, name) == 1 { print $1 }')"
 done
 
-# The licences of the engine and of these libraries. The system packages are those
-# of Arch Linux.
+# The system packages are those of Arch Linux.
 licenses=$stage/bin/licenses
-cp "$root/License.txt" "$licenses/X-Ray-Engine.txt"
-cp "$root/src/3rd party/dxc/LICENSE-LLVM.txt" "$licenses/DXC-LLVM.txt"
-cp "$root/src/3rd party/dxc/LICENSE-MIT.txt" "$licenses/DXC-MIT.txt"
-cp "$root/src/3rd party/dxc/LICENSE-MS.txt" "$licenses/DXC-MS.txt"
-cp /usr/share/licenses/sdl3/LICENSE "$licenses/SDL3.txt"
-cp /usr/share/licenses/openssl/LICENSE.txt "$licenses/OpenSSL.txt"
-cp /usr/share/licenses/spdx/LGPL-2.0-or-later.txt "$licenses/OpenAL-Soft.txt"
+"$root/tools/collect_licenses.py" "$licenses" linux
 {
     echo "Unmodified libraries from Arch Linux packages. Their source code:"
     LC_ALL=C pacman -Qi sdl3 openal openssl | grep -E '^(Name|Version|URL|Licenses) ' | sed 's/^Name/\n&/'

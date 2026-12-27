@@ -417,7 +417,8 @@ def wine(program, *arguments, timeout=60):
 
 def build_engine():
     unpack_sdl()
-    run("cmake", "--preset", "windows-r5-vulkan", cwd=REPO)
+    # A cold build is several times faster this way.
+    run("cmake", "--preset", "windows-r5-vulkan", "-DXRAY_UNITY_BUILD=ON", cwd=REPO)
     run("cmake", "--build", ENGINE_BUILD, "--parallel", JOBS)
     program = REPO / "_build/_game/bin_dbg/AnomalyR5.exe"
     inputs = run("ninja", "-C", ENGINE_BUILD, "-t", "inputs", program, capture_output=True, text=True).stdout.splitlines()[1:]

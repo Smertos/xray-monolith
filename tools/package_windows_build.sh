@@ -23,7 +23,7 @@ cp "$built/AnomalyR5.map" "$output/symbols/"
 # The variables that tools/package_readme.txt needs.
 export TITLE="AnomalyR5 for Windows" SOURCE_COMMIT=$source_commit EXECUTABLE=AnomalyR5.exe
 SHADER_ABI=$(awk '/#define XRAY_R5_GAMEPLAY_ABI_VERSION/ { print $3 }' "$root/gamedata/shaders/r5/common/abi_version.hlsl")
-BUILD_INFO="Release, made on Linux with Clang $(sed -n 's/^LLVM_VERSION = "\(.*\)"/\1/p' "$root/toolchain/windows/build.py").
+BUILD_INFO="Release, made on Linux with Clang $(sed -n 's/^LLVM_VERSION = "\(.*\)"/\1/p' "$root/toolchain/windows/build.py"), unity build, -O3.
              Automatic tests ran only under Wine, not on Windows."
 INCLUDED="SDL3.dll dxcompiler.dll"
 REQUIREMENTS="- 64-bit Windows 10 version 1903 or newer, or Windows 11.
