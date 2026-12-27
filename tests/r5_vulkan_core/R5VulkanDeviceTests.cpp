@@ -15,6 +15,7 @@
 #include "R5ShaderProgram.h"
 #include "R5SpotShadowAtlas.h"
 #include "R5SunCascades.h"
+#include "R5TextureRetention.h"
 #include "R5VulkanCore.h"
 #include "ShaderCompiler.h"
 
@@ -1269,6 +1270,207 @@ void TextureStagingIsReleasedWhenIdle()
         device.render(draws);
     Require(released() == 1, "idle staging memory was not released once");
     upload(device.reserve_texture());
+}
+
+R5PreparedSampledImage MippedImage(std::uint32_t extent, bool cutout = false)
+{
+    R5PreparedSampledImage image;
+    image.width = image.height = extent;
+    image.array_layers = 1;
+    image.cutout = cutout;
+    for (std::uint32_t size = extent; size != 0; size /= 2)
+    {
+        const std::size_t bytes = std::size_t{size} * size * 4;
+        image.subresources.push_back({.mip_level = image.mip_levels++, .width = size,
+            .height = size, .data_offset = image.data.size(), .data_size = bytes});
+        image.data.resize(image.data.size() + bytes, std::byte{0xff});
+    }
+    return image;
+}
+
+// What R5RenderInterface does with the textures of a level, without the game.
+struct FakeLevels
+{
+    struct Entry
+    {
+        std::string name;
+        TextureHandle texture;
+        SampledOpaqueMaterialHandle material;
+        R5TextureRetention::Use use;
+    };
+    Device device;
+    std::uint32_t mesh = device.create_mesh().slot;
+    std::vector<Entry> textures;
+    std::vector<std::size_t> new_index;
+    R5TextureRetention retention;
+    R5TextureRetention::Clock::time_point now{std::chrono::hours(1)};
+    int uploads = 0;
+
+    void draw(int frames)
+    {
+        std::vector<R5GameplayDrawInput> draws;
+        for (const Entry& entry : textures)
+        {
+            if (valid_handle_value(entry.material))
+                draws.push_back(Device::draw(mesh, entry.material.slot));
+        }
+        for (int frame = 0; frame != frames; ++frame)
+            device.render(draws);
+    }
+    void unload()
+    {
+        for (Entry& entry : textures)
+        {
+            if (valid_handle_value(entry.material))
+                Require(device.core.destroy_sampled_opaque_material(entry.material),
+                    "a material was not destroyed");
+            entry.material = {};
+        }
+        retention.level_unloaded();
+    }
+    void load(const std::vector<std::string>& names)
+    {
+        for (const std::string& name : names)
+        {
+            auto entry = std::ranges::find(textures, name, &Entry::name);
+            if (entry == textures.end())
+            {
+                const TextureHandle texture = device.reserve_texture();
+                Require(device.core.enqueue_sampled_image(texture, MippedImage(512)),
+                    "a level texture was not queued");
+                ++uploads;
+                entry = textures.insert(textures.end(), Entry{.name = name, .texture = texture});
+            }
+            entry->material = device.create_material(entry->texture);
+        }
+        for (int frame = 0; frame != 500 && !std::ranges::all_of(textures, [&](const Entry& entry) {
+                 return device.core.sampled_image_ready(entry.texture); }); ++frame)
+            draw(1);
+        retention.level_loaded(now);
+    }
+    void scan(bool memory_short = false)
+    {
+        r5_remove_entries(textures, new_index, [&](Entry& entry) {
+            if (!retention.expired(entry.use, valid_handle_value(entry.material), memory_short, now))
+                return false;
+            Require(device.core.destroy_sampled_image(entry.texture), "a texture was not destroyed");
+            return true;
+        });
+    }
+};
+
+void TextureMemoryStaysFlatOverManyLevels()
+{
+    FakeLevels levels;
+    std::uint64_t first_level = 0;
+    std::vector<TextureHandle> shared;
+    for (int level = 0; level != 6; ++level)
+    {
+        levels.unload();
+        std::vector<std::string> names = {"shared a", "shared b", "shared c"};
+        for (int own = 0; own != 5; ++own)
+            names.push_back("level " + std::to_string(level) + " " + std::to_string(own));
+        levels.load(names);
+        levels.scan();
+        levels.draw(2);
+        levels.now += R5TextureRetention::Delay;
+        levels.scan();
+        // The last frame that could read a texture has to finish.
+        levels.draw(4);
+        const std::uint64_t bytes = levels.device.core.texture_bytes();
+        if (level == 0)
+        {
+            first_level = bytes;
+            for (int index = 0; index != 3; ++index)
+                shared.push_back(levels.textures[index].texture);
+        }
+        Require(first_level > 8 * 512 * 512 * 4 && bytes == first_level,
+            "the texture memory of level " + std::to_string(level) + " is " +
+                std::to_string(bytes) + ", of the first one " + std::to_string(first_level));
+        Require(levels.textures.size() == names.size() &&
+                levels.uploads == 8 + 5 * level,
+            "a level loaded a shared texture again or kept a foreign one");
+        for (int index = 0; index != 3; ++index)
+            Require(levels.textures[index].texture == shared[index],
+                "a shared texture did not survive the level change");
+    }
+    // Short memory does not wait for the next level.
+    levels.unload();
+    levels.scan(true);
+    levels.draw(4);
+    Require(levels.textures.empty() && levels.device.core.texture_bytes() == 0,
+        "short memory kept unused textures");
+}
+
+std::uint64_t SystemMemoryLeft = 0;
+
+void TextureResolutionRecoversWithTheMemory()
+{
+    Device device;
+    device.core.set_system_memory_probe([]() noexcept { return SystemMemoryLeft; });
+    SystemMemoryLeft = R5SystemMemoryReserve;
+    Require(device.core.texture_memory_short(1), "the system lost its reserve");
+    SystemMemoryLeft += R5TextureShrinkRoom / 2;
+    Require(device.core.texture_memory_short(1),
+        "unused textures did not go before others shrink");
+    SystemMemoryLeft = R5SystemMemoryReserve;
+    const TextureHandle wall = device.reserve_texture();
+    const TextureHandle grass = device.reserve_texture();
+    const std::uint32_t mesh = device.create_mesh().slot;
+    const std::array draws = {Device::draw(mesh, device.create_material(wall).slot),
+        Device::draw(mesh, device.create_material(grass).slot)};
+    const auto width = [&](TextureHandle texture) {
+        SampledImageInfo info;
+        Require(device.core.sampled_image_info(texture, info), "a texture is gone");
+        return info.width;
+    };
+    const auto wait = [&] {
+        for (int frame = 0; frame != 60; ++frame)
+        {
+            device.render(draws);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        Require(device.core.sampled_image_ready(wall) && device.core.sampled_image_ready(grass),
+            "a texture is not ready");
+    };
+    Require(device.core.enqueue_sampled_image(wall, MippedImage(1024)) &&
+            device.core.enqueue_sampled_image(grass, MippedImage(1024, true)),
+        "a texture was not queued");
+    wait();
+    Require(width(wall) == 256 && width(grass) == 512, "short memory did not shrink the textures");
+    Require(device.log.count("texture memory: Textures now load at a lower resolution") == 1,
+        "the lower resolution was not reported once");
+    const std::uint64_t reduced = device.core.texture_bytes();
+    Require(device.core.reload_reduced_textures().empty(), "short memory loaded textures again");
+
+    SystemMemoryLeft = 4 * R5SystemMemoryReserve;
+    std::vector<TextureHandle> again = device.core.reload_reduced_textures();
+    Require(again.size() == 2 && device.core.reload_reduced_textures().empty(),
+        "free memory did not load each texture again once");
+    // The small versions stay in use until the full ones arrive.
+    wait();
+    Require(device.core.texture_bytes() == reduced, "a texture vanished before its reload");
+    for (const TextureHandle texture : again)
+        Require(device.core.enqueue_sampled_image(texture, MippedImage(1024, texture == grass)),
+            "a reload was not queued");
+    wait();
+    Require(width(wall) == 1024 && width(grass) == 1024, "the resolution did not recover");
+    const std::uint64_t full = device.core.texture_bytes();
+    Require(full >= 2 * 1024 * 1024 * 4 && full < 3 * 1024 * 1024 * 4,
+        "the small versions were not released: " + std::to_string(full));
+    Require(device.core.reload_reduced_textures().empty(), "a full texture was loaded again");
+
+    // A failed reload keeps what is there.
+    SystemMemoryLeft = R5SystemMemoryReserve;
+    const TextureHandle late = device.reserve_texture();
+    Require(device.core.enqueue_sampled_image(late, MippedImage(1024)), "a texture was not queued");
+    wait();
+    SystemMemoryLeft = 4 * R5SystemMemoryReserve;
+    again = device.core.reload_reduced_textures();
+    Require(again == std::vector{late} && device.core.fail_sampled_image(late) &&
+            device.core.sampled_image_ready(late) && width(late) == 256,
+        "a failed reload lost the texture");
+    wait();
 }
 
 void DeviceLossDuringAnUploadIsFatal()
@@ -7441,6 +7643,8 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("TextureStagingIsReleasedWhenIdle", TextureStagingIsReleasedWhenIdle);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
+    Run("TextureMemoryStaysFlatOverManyLevels", TextureMemoryStaysFlatOverManyLevels);
+    Run("TextureResolutionRecoversWithTheMemory", TextureResolutionRecoversWithTheMemory);
     Run("MeshesShareTheIndicesOfAnother", MeshesShareTheIndicesOfAnother);
     Run("ValidationOnlyMeshesUploadNothing", ValidationOnlyMeshesUploadNothing);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);

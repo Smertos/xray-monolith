@@ -63,6 +63,7 @@ GetTempPathW
 GetThreadId
 GetTickCount
 GetTickCount64
+GlobalMemoryStatusEx
 InitOnceExecuteOnce
 InitializeCriticalSection
 IsDebuggerPresent

@@ -98,6 +98,9 @@ public:
     bool enqueue_sampled_image(xray::render::r5::TextureHandle texture,
         xray::render::r5::R5PreparedSampledImage&& image) noexcept;
     bool fail_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
+    bool texture_memory_short(std::uint64_t bytes) const;
+    std::uint64_t texture_bytes() const;
+    std::vector<xray::render::r5::TextureHandle> reload_reduced_textures();
     bool destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept;
     bool sampled_image_info(xray::render::r5::TextureHandle texture,
         xray::render::r5::SampledImageInfo& info) const noexcept;

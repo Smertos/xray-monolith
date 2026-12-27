@@ -57,6 +57,7 @@ add_library(xrRenderPC_R5Core STATIC
     R5RenderGraphSynchronization.cpp
     R5RenderGraphSynchronization.h
     R5SampledImageStreaming.cpp
+    R5SystemMemory.cpp
     R5SavePicture.cpp
     R5SavePicture.h
     R5SampledImageStreaming.h
@@ -109,6 +110,7 @@ add_library(xrRenderPC_R5Core STATIC
     Shaders/bootstrap_ui.vert.spv
     Shaders/bootstrap_ui.vert.spv.inc
 )
+set_source_files_properties(R5SystemMemory.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 xray_apply_target_defaults(xrRenderPC_R5Core)
 

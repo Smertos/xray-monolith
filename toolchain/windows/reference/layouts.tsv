@@ -35,6 +35,9 @@ SYSTEM_INFO	lpMinimumApplicationAddress	8
 SYSTEM_INFO	dwActiveProcessorMask	24
 SYSTEM_INFO	dwNumberOfProcessors	32
 SYSTEM_INFO	dwAllocationGranularity	40
+MEMORYSTATUSEX	sizeof	64
+MEMORYSTATUSEX	ullTotalPhys	8
+MEMORYSTATUSEX	ullAvailPhys	16
 FILETIME	sizeof	8
 FILETIME	dwLowDateTime	0
 FILETIME	dwHighDateTime	4

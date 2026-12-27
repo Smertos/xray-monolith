@@ -3274,7 +3274,7 @@ Status VulkanCore::initialize(const FrameWindowState& state) noexcept
     failure_ = VK_SUCCESS;
     surface_recovery_ = {};
     sampled_image_allocation_exhausted_ = false;
-    texture_budget_reported_ = false;
+    texture_memory_reported_ = false;
     shutdown_failed_ = false;
     validation_failed_.store(false, std::memory_order_relaxed);
     render_graph_execution_reported_ = false;
@@ -4830,8 +4830,7 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
         return false;
     try
     {
-        if (!image.cube)
-            fit_texture_budget(image);
+        texture.reduced_mips = image.cube ? 0 : fit_texture_memory(image);
         texture.info = {
             .format = image.format, .width = image.width, .height = image.height,
             .mip_levels = image.mip_levels, .array_layers = image.array_layers,
@@ -4847,7 +4846,7 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
     }
 }
 
-void VulkanCore::fit_texture_budget(R5PreparedSampledImage& image)
+R5TextureMemory VulkanCore::texture_memory() const
 {
     const auto budgets = memory_allocator_.heap_budgets();
     VkPhysicalDeviceMemoryProperties memory = {};
@@ -4859,24 +4858,104 @@ void VulkanCore::fit_texture_budget(R5PreparedSampledImage& image)
             budgets[heap].budget > device_heap.budget)
             device_heap = budgets[heap];
     }
-    if (device_heap.budget == 0)
-        return;
-    std::uint64_t used = device_heap.usage;
+    // Memory that comes back once the frames in flight have finished.
+    std::uint64_t retired = 0;
+    for (const RetiredTextureResource& texture : retired_textures_)
+        retired += texture.resource.owns_image ? texture.resource.memory.size : 0;
+
+    const VkPhysicalDeviceType type = physical_device_properties_.deviceType;
+    R5TextureMemory result;
+    result.shared = type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+        type == VK_PHYSICAL_DEVICE_TYPE_CPU;
+    // Mesa's software driver reports only the free memory as the budget.
+    result.budget = type == VK_PHYSICAL_DEVICE_TYPE_CPU ? 0 : device_heap.budget;
+    result.used = device_heap.usage - std::min<std::uint64_t>(device_heap.usage, retired);
     for (const PendingTextureUpload& pending : pending_texture_uploads_)
-        used += pending.image.data.size();
-    const std::uint32_t mips = r5_mips_over_budget(image, used, device_heap.budget);
-    if (mips == 0)
-        return;
-    r5_drop_mips(image, mips);
-    if (!texture_budget_reported_)
+        result.used += pending.image.data.size();
+    if (result.shared)
     {
-        texture_budget_reported_ = true;
-        emit(DiagnosticSeverity::Warning, "texture memory", VK_SUCCESS,
-            "Textures now load at a lower resolution: %llu of %llu MB of video memory are used. "
-            "A higher texture_lod avoids this; later cases are not reported",
-            static_cast<unsigned long long>(used >> 20),
-            static_cast<unsigned long long>(device_heap.budget >> 20));
+        result.system_available = available_system_memory_();
+        if (result.system_available != 0)
+            result.system_available += retired;
     }
+    return result;
+}
+
+std::uint64_t VulkanCore::texture_bytes() const
+{
+    std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
+    std::uint64_t bytes = 0;
+    for (const TextureResource& texture : textures_)
+        bytes += texture.owns_image ? texture.memory.size : 0;
+    for (const RetiredTextureResource& texture : retired_textures_)
+        bytes += texture.resource.owns_image ? texture.resource.memory.size : 0;
+    return bytes;
+}
+
+bool VulkanCore::texture_memory_short(std::uint64_t bytes) const
+{
+    std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
+    const R5TextureMemory memory = texture_memory();
+    return memory.used + bytes + R5TextureShrinkRoom > r5_texture_memory_limit(memory);
+}
+
+std::uint32_t VulkanCore::fit_texture_memory(R5PreparedSampledImage& image)
+{
+    const R5TextureMemory memory = texture_memory();
+    const std::uint64_t limit = r5_texture_memory_limit(memory);
+    const std::uint32_t mips = r5_mips_over_limit(image, memory.used, limit);
+    if (mips == 0)
+        return 0;
+    r5_drop_mips(image, mips);
+    if (!texture_memory_reported_)
+    {
+        texture_memory_reported_ = true;
+        emit(DiagnosticSeverity::Warning, "texture memory", VK_SUCCESS,
+            "Textures now load at a lower resolution until memory is free again: "
+            "%llu MB are used, the limit is %llu MB, the system has %llu MB left",
+            static_cast<unsigned long long>(memory.used >> 20),
+            static_cast<unsigned long long>(limit >> 20),
+            static_cast<unsigned long long>(memory.system_available >> 20));
+    }
+    return mips;
+}
+
+std::vector<TextureHandle> VulkanCore::reload_reduced_textures()
+{
+    // More than one frame can upload would only wait in system memory.
+    constexpr std::uint64_t MaximumBytes = 64ULL << 20U;
+    std::vector<TextureHandle> handles;
+    std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
+    if (!pending_texture_uploads_.empty() || !submitted_texture_uploads_.empty() ||
+        std::ranges::none_of(textures_, [](const TextureResource& texture) {
+            return texture.occupied && texture.reduced_mips != 0; }))
+    {
+        return handles;
+    }
+    const R5TextureMemory memory = texture_memory();
+    const std::uint64_t limit = r5_texture_memory_limit(memory);
+    std::uint64_t bytes = 0;
+    for (std::uint32_t slot = 0; slot != textures_.size() && bytes < MaximumBytes; ++slot)
+    {
+        TextureResource& texture = textures_[slot];
+        if (!texture.occupied || !texture.resident || texture.reduced_mips == 0)
+            continue;
+        // The old image stays until the new one has arrived.
+        const std::uint64_t full = texture.memory.size << (2U * texture.reduced_mips);
+        // Within the shrink room, they would only lose their mips again.
+        if (memory.used + bytes + full + R5TextureShrinkRoom > limit ||
+            !sampled_image_ledger_.mark_reloading({slot, texture.generation}))
+            continue;
+        bytes += full;
+        handles.push_back({resource_owner_, slot, texture.generation});
+    }
+    return handles;
+}
+
+void VulkanCore::set_system_memory_probe(std::uint64_t (*probe)() noexcept) noexcept
+{
+    std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
+    available_system_memory_ = probe;
 }
 
 bool VulkanCore::fail_sampled_image(TextureHandle handle) noexcept
@@ -5412,6 +5491,17 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
             retired_texture_descriptor_sets_.push_back(std::move(retired));
         texture.descriptor_set = replacement.descriptor_set;
         texture.ui_descriptor_set = replacement.ui_descriptor_set;
+        if (texture.owns_image)
+        {
+            // The smaller version of a texture that was loaded again.
+            RetiredTextureResource old;
+            old.timeline_value = last_graphics_timeline_value_;
+            old.resource.image = texture.image;
+            old.resource.memory = texture.memory;
+            old.resource.view = texture.view;
+            old.resource.owns_image = true;
+            retired_textures_.push_back(std::move(old));
+        }
         texture.image = uploaded->image;
         texture.memory = uploaded->memory;
         texture.view = uploaded->view;
@@ -5646,6 +5736,7 @@ void VulkanCore::destroy_texture_resource(TextureResource& texture) noexcept
     texture.gameplay_descriptor_index =
         std::numeric_limits<std::uint32_t>::max();
     texture.material_ref_count = 0;
+    texture.reduced_mips = 0;
     texture.resident = false;
     texture.owns_image = false;
     texture.occupied = false;

@@ -266,6 +266,17 @@ public:
     bool enqueue_sampled_image(TextureHandle texture,
         R5PreparedSampledImage&& image) noexcept;
     bool fail_sampled_image(TextureHandle texture) noexcept;
+    // Whether so many more bytes would make textures shrink. The caller can then
+    // release textures that nothing uses.
+    bool texture_memory_short(std::uint64_t bytes) const;
+    // GPU memory of all sampled images, with the ones that the frames in flight
+    // still hold.
+    std::uint64_t texture_bytes() const;
+    // Textures that lost mips and fit at full size now. The caller must prepare
+    // each again and pass it to enqueue_sampled_image or fail_sampled_image. The
+    // smaller version stays in use until then.
+    std::vector<TextureHandle> reload_reduced_textures();
+    void set_system_memory_probe(std::uint64_t (*probe)() noexcept) noexcept;
     bool destroy_sampled_image(TextureHandle texture) noexcept;
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     // False while the texture still shows its white fallback.
@@ -443,6 +454,8 @@ private:
             std::numeric_limits<std::uint32_t>::max();
         std::uint32_t material_ref_count = 0;
         std::uint32_t generation = 1;
+        // Mips that it lost for lack of memory.
+        std::uint32_t reduced_mips = 0;
         // Only for the main thread. The ledger knows more, behind its lock.
         bool resident = false;
         bool owns_image = false;
@@ -587,7 +600,10 @@ private:
         const char* label, VkBuffer& buffer, R5VulkanAllocation& memory) noexcept;
     bool immediate_submit(VkCommandBuffer command) noexcept;
     // Lowers the resolution of an image that would exceed the memory budget.
-    void fit_texture_budget(R5PreparedSampledImage& image);
+    // These need the lock of the streaming state.
+    R5TextureMemory texture_memory() const;
+    // Returns the number of mips that the image lost.
+    std::uint32_t fit_texture_memory(R5PreparedSampledImage& image);
     bool create_sampled_image_descriptors(TextureResource& texture,
         VkImageView view) noexcept;
     bool create_sampled_image_streaming_resources() noexcept;
@@ -687,7 +703,7 @@ private:
     VkSemaphore graphics_timeline_ = VK_NULL_HANDLE;
     std::uint64_t next_graphics_timeline_value_ = 1;
     std::uint64_t last_graphics_timeline_value_ = 0;
-    std::mutex sampled_image_streaming_mutex_;
+    mutable std::mutex sampled_image_streaming_mutex_;
     std::condition_variable sampled_image_streaming_wake_;
     std::thread sampled_image_upload_thread_;
     bool sampled_image_upload_stop_ = false;
@@ -760,7 +776,8 @@ private:
     bool initialized_ = false;
     bool fatal_ = false;
     bool sampled_image_allocation_exhausted_ = false;
-    bool texture_budget_reported_ = false;
+    bool texture_memory_reported_ = false;
+    std::uint64_t (*available_system_memory_)() noexcept = r5_available_system_memory;
     bool shutdown_failed_ = false;
     bool screenshot_requested_ = false;
     bool render_graph_execution_reported_ = false;

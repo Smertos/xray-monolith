@@ -26,14 +26,31 @@ std::uint32_t r4_texture_skipped_mips(std::string_view path, int texture_lod,
     return texture_lod < 2 ? 0 : texture_lod < 4 ? 1 : 2;
 }
 
-std::uint32_t r5_mips_over_budget(const R5PreparedSampledImage& image,
-    std::uint64_t used, std::uint64_t budget) noexcept
+std::uint64_t r5_texture_memory_limit(const R5TextureMemory& memory) noexcept
 {
-    const std::uint64_t limit = budget / 10 * 9;
+    std::uint64_t limit = memory.budget != 0 ? memory.budget / 10 * 9 :
+        std::numeric_limits<std::uint64_t>::max();
+    if (memory.shared && memory.system_available != 0)
+    {
+        const std::uint64_t room = memory.system_available > R5SystemMemoryReserve ?
+            memory.system_available - R5SystemMemoryReserve : 0;
+        limit = std::min(limit, memory.used + room);
+    }
+    return limit;
+}
+
+std::uint32_t r5_mips_over_limit(const R5PreparedSampledImage& image,
+    std::uint64_t used, std::uint64_t limit) noexcept
+{
+    const std::uint32_t smallest = image.cutout ? 512 : 256;
+    const std::uint64_t room = limit > used ? limit - used : 0;
+    const std::uint32_t share = room >= R5TextureShrinkRoom ? 0 :
+        room >= R5TextureShrinkRoom / 2 ? 1 : 2;
     std::uint64_t size = image.data.size();
     std::uint32_t extent = std::max(image.width, image.height);
     std::uint32_t count = 0;
-    while (used + size > limit && extent > 64 && count + 1 < image.mip_levels)
+    while ((count < share || size > room) && extent > smallest &&
+        count + 1 < image.mip_levels)
     {
         size /= 4;
         extent /= 2;
@@ -124,6 +141,16 @@ bool R5SampledImageStreamingLedger::mark_failed(
     if (!candidate || candidate->residency == R5SampledImageResidency::Retiring)
         return false;
     candidate->residency = R5SampledImageResidency::Failed;
+    return true;
+}
+
+bool R5SampledImageStreamingLedger::mark_reloading(
+    R5SampledImageTicket ticket) noexcept
+{
+    auto* candidate = mutable_entry(ticket);
+    if (!candidate || candidate->residency != R5SampledImageResidency::Resident)
+        return false;
+    candidate->residency = R5SampledImageResidency::Preparing;
     return true;
 }
 
