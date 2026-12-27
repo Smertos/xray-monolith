@@ -1213,6 +1213,11 @@ void CLoadScreenRenderer::OnRender()
 
 void CRenderDevice::CSecondVPParams::SetSVPActive(bool bState) //--#SM+#-- +SecondVP+
 {
+#ifdef STATIC_RENDERER_R5
+	// R5 has no secondary viewport target. A scheduled SVP frame would put the scope
+	// camera on the whole screen every other frame.
+	bState = false;
+#endif
 	isActive = bState;
 	if (g_pGamePersistent != NULL)
 		g_pGamePersistent->m_pGShaderConstants->m_blender_mode.z = (isActive ? 1.0f : 0.0f);

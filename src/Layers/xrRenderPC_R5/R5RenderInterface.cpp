@@ -2665,6 +2665,7 @@ struct R5RenderInterface::Impl
     }
     bool calculate_active = false;
     bool hud_collection_active = false;
+    bool render_to_target_reported = false;
     bool dynamic_force_exact_bones = true;
     GeometryOwnerToken owner_token;
     R5RenderVisual* bootstrap_visual = nullptr;
@@ -7470,9 +7471,15 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     }
     return true;
 }
-void R5RenderInterface::RenderToTarget(RRT)
+void R5RenderInterface::RenderToTarget(RRT target)
 {
-    unsupported("RenderToTarget");
+    // R5 queues UI above the world instead of capturing it, so the 3D PDA stays
+    // readable as a flat screen. CRenderDevice never schedules rtSVP frames for R5.
+    if (m_impl->render_to_target_reported)
+        return;
+    m_impl->render_to_target_reported = true;
+    Msg("! R5 has no %s render target; drawing its contents directly to the screen",
+        target == rtPDA ? "PDA" : "secondary viewport");
 }
 void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* writer)
 {
