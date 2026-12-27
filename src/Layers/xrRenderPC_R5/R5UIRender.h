@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../Include/xrRender/UIRender.h"
+#include "R5GameplayScene.h"
 #include "R5DrawPacket.h"
 #include "R5UIState.h"
 
@@ -46,6 +47,10 @@ private:
     bool m_shader_bound = false;
     std::vector<xray::render::r5::VertexTL> m_vertices;
     std::vector<u32> m_indices;
+    // The points of pttLIT as the caller gave them.
+    std::vector<xray::render::r5::R5CanonicalVertex> m_world_vertices;
+    // Texture of effects\\bullet_tracer, which R4 draws into the scene.
+    shared_str m_tracer_texture;
     ePrimitiveType m_primitive_type = ptNone;
     ePointType m_point_type = pttNone;
     u32 m_max_vertices = 0;

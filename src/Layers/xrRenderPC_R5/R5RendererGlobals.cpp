@@ -32,6 +32,9 @@ float ps_r2_dhemi_light_flow = 0.1f;
 int ps_r2_dhemi_count = 5;
 float ps_r2_lt_smooth = 1.f;
 
+Flags32 ps_r2_anomaly_flags = {
+    R2_AN_FLAG_WATER_REFLECTIONS | R2_AN_FLAG_MBLUR | R2_AN_FLAG_FLARES};
+
 float ps_r__Detail_l_ambient = 0.9f;
 float ps_r__Detail_l_aniso = 0.25f;
 float ps_r__Detail_density = 0.3f;
@@ -159,6 +162,7 @@ void xrRender_initconsole()
     CMD3(CCC_Token, "r2_smaa", &ps_smaa_quality, smaa_quality_token);
     CMD3(CCC_Mask, "r2_detail_bump", &ps_r2_ls_flags, R2FLAG_DETAIL_BUMP);
     CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
+    CMD3(CCC_Mask, "r__lens_flares", &ps_r2_anomaly_flags, R2_AN_FLAG_FLARES);
     CMD4(CCC_Integer, "r2_dhemi_count", &ps_r2_dhemi_count, 4, 25);
     CMD4(CCC_Float, "r2_dhemi_sky_scale", &ps_r2_dhemi_sky_scale, 0.f, 100.f);
     CMD4(CCC_Float, "r2_dhemi_light_scale", &ps_r2_dhemi_light_scale, 0.f, 100.f);

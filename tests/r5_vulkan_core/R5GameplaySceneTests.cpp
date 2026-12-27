@@ -359,6 +359,19 @@ bool reconstructs_far_plane_directions()
         "far-plane pixels must yield stable sky directions");
 }
 
+bool places_sky_sprites_on_the_screen()
+{
+    // A camera at (1, 0, 0) that looks along z; clip-space y points down.
+    const std::array<float, 16> camera = {1, 0, 0, -1, 0, -1, 0, 0, 0, 0, 1, -.1f, 0, 0, 1, 0};
+    const auto sprite = [&](float distance) {
+        return r5_screen_sprite(camera, {3, 5, distance}, {1, 0, 0}, {0, -1, 0});
+    };
+    return expect(sprite(10) == std::array<float, 4>{.2f, -.5f, .1f, .1f},
+               "a sky sprite must keep its place and size on the screen") &&
+        expect(sprite(-10) == std::array<float, 4>{},
+            "a sprite behind the camera must have no size");
+}
+
 bool rejects_singular_view_projections()
 {
     const std::array<float, 16> singular = {};
@@ -856,6 +869,7 @@ int main()
             reconstructs_world_positions_from_depth() &&
             reconstructs_far_plane_directions() &&
             rejects_singular_view_projections() &&
+            places_sky_sprites_on_the_screen() &&
             canonicalizes_r4_static_vertices() &&
             canonicalizes_r4_model_tangents() &&
             finds_the_lightmap_in_r4_texture_lists() &&

@@ -19,6 +19,9 @@ xray_target_windows_library_definitions(xrGame XRGAME_EXPORTS TRUE)
 xray_target_pch(xrGame "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.h" "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.cpp")
 
 target_compile_definitions(xrGame PRIVATE dSINGLE)
+if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")
+    target_compile_definitions(xrGame PRIVATE STATIC_RENDERER_R5)
+endif()
 
 target_include_directories(xrGame
     PUBLIC

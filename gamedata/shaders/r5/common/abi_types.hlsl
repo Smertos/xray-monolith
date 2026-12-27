@@ -76,6 +76,9 @@ struct R5FrameData
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
+    // The sprite of the sun on the screen; see r5_screen_sprite.
+    float4 sunDisc;
+    float4 sunDiscColor;
 };
 
 // Scale of all light before the tone curve. It survives between frames.
