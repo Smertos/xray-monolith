@@ -61,6 +61,7 @@ namespace luabind { namespace detail
 #endif
 		}
 #endif
+		const int top = lua_gettop(L);
 		function.get(L);
 		for (int i = 0; i < count; ++i)
 			args[i].push(L, args[i].value);
@@ -72,6 +73,8 @@ namespace luabind { namespace detail
 #else
 			error_callback_fun e = get_error_callback();
 			if (e) e(L);
+			// The caller expects as many values as after a successful call.
+			lua_settop(L, top + results);
 
 			assert(0 && "the lua function threw an error and exceptions are disabled."
 				"if you want to handle this error use luabind::set_error_callback()");
