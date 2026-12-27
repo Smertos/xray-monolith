@@ -16,11 +16,15 @@ enum class R5DrawBlend : std::uint32_t
     Add,
     AlphaAdd,
     Multiply,
+    // R4 dest_color, src_color.
+    Multiply2x,
+    Replace,
 };
 
-constexpr std::uint32_t r5_ordered_draw_flags(R5DrawBlend blend) noexcept
+constexpr std::uint32_t r5_ordered_draw_flags(
+    R5OrderedStream stream, R5DrawBlend blend) noexcept
 {
-    return R5GameplayDrawOrdered |
+    return (static_cast<std::uint32_t>(stream) << R5GameplayDrawStreamShift) |
         (static_cast<std::uint32_t>(blend) << R5GameplayDrawBlendShift);
 }
 
@@ -43,6 +47,19 @@ constexpr bool r5_draws_before(
     if (left.sorted != right.sorted)
         return right.sorted;
     return left.distance_squared > right.distance_squared;
+}
+
+// Level geometry that R4 marks with "wmark" and blends into the albedo.
+constexpr std::optional<R5DrawBlend> r5_level_decal_blend(
+    std::string_view shader) noexcept
+{
+    if (shader == "effects\\wallmarkblend")
+        return R5DrawBlend::Alpha;
+    if (shader == "effects\\wallmarkmult")
+        return R5DrawBlend::Multiply2x;
+    if (shader == "effects\\wallmarkset")
+        return R5DrawBlend::Replace;
+    return std::nullopt;
 }
 
 struct R5ParticleBlend

@@ -16,12 +16,20 @@ inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
-// The draw keeps its place in the scene and is drawn by the ordered draw
-// stream. GPU culling, which compacts draws in any order, never sees it.
-inline constexpr std::uint32_t R5GameplayDrawOrdered = 16U;
-inline constexpr std::uint32_t R5GameplayDrawBlendShift = 5U;
+inline constexpr std::uint32_t R5GameplayDrawStreamShift = 4U;
+inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
+
+// The draws of an ordered stream keep their place in the scene. GPU culling,
+// which compacts draws in any order, sees only draws without a stream. The
+// scene keeps the streams in this order behind all other draws.
+enum class R5OrderedStream : std::uint32_t
+{
+    None,
+    Wallmarks,
+    Transparent,
+};
 
 // Per-frame draw sources, in the order they keep their slots when a frame
 // exceeds R5GameplayMaxDraws. World includes the HUD.
@@ -283,10 +291,21 @@ struct R5GameplaySceneSnapshot
     std::uint32_t omitted_draws = 0;
 };
 
-// Ordered draws are the tail of the scene, back to front. Returns where they
-// begin, which is also the number of draws for GPU culling.
-std::uint32_t first_r5_ordered_draw(
-    std::span<const R5GpuDrawRecord> draws) noexcept;
+constexpr R5OrderedStream r5_draw_stream(std::uint32_t draw_flags) noexcept
+{
+    return static_cast<R5OrderedStream>(
+        (draw_flags >> R5GameplayDrawStreamShift) & 3U);
+}
+
+struct R5DrawRange
+{
+    std::uint32_t first = 0;
+    std::uint32_t end = 0;
+};
+
+// The draws of one stream. R5OrderedStream::None selects those for GPU culling.
+R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
+    R5OrderedStream stream) noexcept;
 
 // R4 packs a texture's .thm material, (material + 0.5) / 4, into five G-buffer
 // bits. The unpacked value addresses the material axis of s_material.

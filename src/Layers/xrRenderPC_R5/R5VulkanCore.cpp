@@ -12029,6 +12029,14 @@ bool VulkanCore::sampled_image_info(TextureHandle handle, SampledImageInfo& info
     return true;
 }
 
+bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
+{
+    return valid_handle_value(handle) && handle.owner == resource_owner_ &&
+        handle.slot < textures_.size() && textures_[handle.slot].occupied &&
+        textures_[handle.slot].generation == handle.generation &&
+        textures_[handle.slot].residency == R5SampledImageResidency::Resident;
+}
+
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     TextureHandle texture_handle, TextureHandle lightmap_handle,
     R4MaterialRecipe recipe,
@@ -13267,7 +13275,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             record_barriers(node.image_barriers, node.buffer_barriers);
             const std::uint32_t element_count = node.element_count != 0U ?
                 node.element_count :
-                first_r5_ordered_draw(gameplay_scene_.draws);
+                r5_stream_draws(gameplay_scene_.draws,
+                    R5OrderedStream::None).end;
             if (element_count == 0U)
             {
                 finish_profile_node();
@@ -13377,11 +13386,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             {
                 // Same vertex and instance contract as a compacted command:
                 // SV_InstanceID is the index of the draw record.
-                const std::uint32_t draw_count =
-                    static_cast<std::uint32_t>(gameplay_scene_.draws.size());
-                for (std::uint32_t draw =
-                         first_r5_ordered_draw(gameplay_scene_.draws);
-                     draw != draw_count; ++draw)
+                const R5DrawRange range = r5_stream_draws(
+                    gameplay_scene_.draws, node.ordered_stream);
+                for (std::uint32_t draw = range.first; draw != range.end; ++draw)
                 {
                     vkCmdDraw(command,
                         gameplay_scene_.draws[draw].index_count, 1, 0, draw);

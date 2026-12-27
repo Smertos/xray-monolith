@@ -15,7 +15,9 @@
 #include "R5RenderDeviceRender.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
+#include "R5UIShader.h"
 #include "R5VulkanCore.h"
+#include "R5WallmarkProjector.h"
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
@@ -61,6 +63,8 @@
 extern float psHUD_FOV;
 extern Fvector4 ps_vignette_control;
 extern float r_ssaDISCARD;
+extern float wallmark_range_static;
+extern float wallmark_range_skeleton;
 float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
@@ -1871,6 +1875,7 @@ struct R5RenderInterface::Impl
         std::string shader_identity;
         std::string texture_identity;
         std::string lightmap_identity;
+        std::optional<xray::render::r5::R5DrawBlend> decal_blend;
         std::size_t texture_index = world_queue_capacity;
         std::size_t lightmap_texture_index = world_queue_capacity;
         std::array<std::size_t, R4TerrainTextureCount> auxiliary_texture_indices = {};
@@ -2602,6 +2607,15 @@ struct R5RenderInterface::Impl
     std::uint64_t calculate_slow_count = 0;
     xray::render::r5::R5GameplaySceneSnapshot gameplay_scene_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
+    std::vector<xray::render::r5::R5GameplayDrawInput> level_decal_inputs_scratch;
+    std::mutex wallmark_mutex;
+    xray::render::r5::R5WallmarkProjector wallmark_projector;
+    // About 2 MiB of vertices at most.
+    xray::render::r5::R5WallmarkStore<shared_str, xray::render::r5::R5WallmarkVertex>
+        static_wallmarks{4096, 98'304};
+    // Wallmarks on the characters of this frame, then the static ones.
+    std::vector<xray::render::r5::R5WallmarkBatch<shared_str>> wallmark_batches;
+    std::vector<std::uint32_t> wallmark_indices;
     std::array<GeometryEntry, world_queue_capacity> geometries = {};
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
@@ -2847,6 +2861,7 @@ void R5RenderInterface::destroy()
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
     m_impl->particle_submissions.clear();
+    m_impl->wallmark_batches.clear();
     m_impl->world_queue_phase = WorldQueuePhase::Idle;
     m_impl->world_collection_failed = false;
     m_impl->calculate_active = false;
@@ -3941,6 +3956,7 @@ void R5RenderInterface::level_Load(IReader* level)
 
 void R5RenderInterface::level_Unload()
 {
+    clear_static_wallmarks();
     unload_rain_splash_resource();
     unload_detail_resources();
     m_impl->level_static_lights.clear();
@@ -4203,24 +4219,94 @@ void R5RenderInterface::add_Geometry(IRenderVisual* visual)
 {
     add_Visual(visual);
 }
-void R5RenderInterface::add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*,
-    Fvector*)
+void R5RenderInterface::add_StaticWallmark(const wm_shader& shader, const Fvector& contact,
+    float size, CDB::TRI* triangle, Fvector* vertices)
 {
+    wm_shader& source = const_cast<wm_shader&>(shader);
+    if (const auto* ui_shader = dynamic_cast<const R5UIShader*>(&*source))
+        add_static_wallmark(ui_shader->texture_name(), contact, size, triangle, vertices, 0.f, false,
+            ::Random.randF(-20.f, 20.f));
 }
-void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*,
-    Fvector*, float, bool, bool)
+void R5RenderInterface::add_StaticWallmark(IWallMarkArray* array, const Fvector& contact, float size,
+    CDB::TRI* triangle, Fvector* vertices, float lifetime, bool ignore_range, bool random_rotation)
 {
+    add_StaticWallmark(array, contact, size, triangle, vertices, lifetime, ignore_range,
+        random_rotation ? ::Random.randF(-20.f, 20.f) : 0.f);
 }
-void R5RenderInterface::add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*,
-    Fvector*, float, bool, float)
+void R5RenderInterface::add_StaticWallmark(IWallMarkArray* array, const Fvector& contact, float size,
+    CDB::TRI* triangle, Fvector* vertices, float lifetime, bool ignore_range, float rotation)
 {
+    if (array)
+        add_static_wallmark(xray::render::r5::r5_random_wallmark_texture(*array), contact, size,
+            triangle, vertices, lifetime, ignore_range, rotation);
+}
+void R5RenderInterface::add_static_wallmark(const shared_str& texture, const Fvector& contact,
+    float size, CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
+    float rotation) noexcept
+{
+    if (!texture.size() || !triangle || !vertices || !finite_vector(contact) || !(size > EPS_L) ||
+        !g_pGameLevel ||
+        (!ignore_range &&
+            contact.distance_to_sqr(Device.vCameraPosition) > _sqr(wallmark_range_static)))
+    {
+        return;
+    }
+    try
+    {
+        // Physics may add wallmarks in parallel with rendering.
+        const std::lock_guard lock(m_impl->wallmark_mutex);
+        decltype(m_impl->static_wallmarks)::Mark mark;
+        if (!m_impl->wallmark_projector.project(
+                *triangle, vertices, contact, size, rotation, mark.vertices))
+        {
+            return;
+        }
+        Fbox bounds;
+        bounds.invalidate();
+        for (const auto& vertex : mark.vertices)
+            bounds.modify(vertex.position[0], vertex.position[1], vertex.position[2]);
+        Fvector center;
+        bounds.getsphere(center, mark.radius);
+        mark.center = {center.x, center.y, center.z};
+        mark.texture = texture;
+        mark.start_time = Device.fTimeGlobal;
+        mark.lifetime = lifetime != 0.f ? lifetime : ps_r__WallmarkTTL * 15.f;
+        m_impl->static_wallmarks.add(std::move(mark));
+    }
+    catch (...)
+    {
+        // Out of memory. The report list belongs to the render thread.
+    }
 }
 void R5RenderInterface::clear_static_wallmarks()
 {
+    const std::lock_guard lock(m_impl->wallmark_mutex);
+    m_impl->static_wallmarks.clear();
 }
-void R5RenderInterface::add_SkeletonWallmark(const Fmatrix*, IKinematics*, IWallMarkArray*,
-    const Fvector&, const Fvector&, float, float, bool)
+void R5RenderInterface::add_SkeletonWallmark(const Fmatrix* transform, IKinematics* kinematics,
+    IWallMarkArray* array, const Fvector& start, const Fvector& direction, float size,
+    float lifetime, bool ignore_range)
 {
+    auto* const skeleton = dynamic_cast<R5SkeletalVisual*>(kinematics);
+    if (!transform || !skeleton || !array || !(size > EPS_L) ||
+        (!ignore_range &&
+            transform->c.distance_to_sqr(Device.vCameraPosition) > _sqr(wallmark_range_skeleton)))
+    {
+        return;
+    }
+    const shared_str texture = xray::render::r5::r5_random_wallmark_texture(*array);
+    if (!texture.size())
+        return;
+    try
+    {
+        const std::lock_guard lock(m_impl->wallmark_mutex);
+        skeleton->add_wallmark(*transform, start, direction, texture, size,
+            lifetime != 0.f ? lifetime : ps_r__WallmarkTTL);
+    }
+    catch (...)
+    {
+        // Out of memory. The report list belongs to the render thread.
+    }
 }
 
 std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_world_material(
@@ -4584,6 +4670,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             ++m_impl->world_textures[index].material_count;
         }
         material_entry->shader_identity = canonical_shader;
+        material_entry->decal_blend =
+            xray::render::r5::r5_level_decal_blend(canonical_shader);
         material_entry->texture_identity = canonical_texture;
         material_entry->lightmap_identity = canonical_lightmap;
         m_impl->world_textures[material_entry->texture_index].canonical_name = canonical_texture;
@@ -6138,6 +6226,69 @@ void R5RenderInterface::Calculate()
     }
 }
 
+void R5RenderInterface::append_wallmark_inputs(
+    std::vector<xray::render::r5::R5GameplayDrawInput>& inputs)
+{
+    using namespace xray::render::r5;
+    // Bounds the upload of one frame to about 5 MiB.
+    constexpr std::size_t max_frame_vertices = 98'304;
+    const std::array<float, 3> camera = {
+        Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
+    auto& batches = m_impl->wallmark_batches;
+    std::size_t vertex_count = 0;
+    for (const auto& batch : batches)
+        vertex_count += batch.vertices.size();
+    {
+        const std::lock_guard lock(m_impl->wallmark_mutex);
+        m_impl->static_wallmarks.remove_expired(Device.fTimeGlobal);
+        for (const auto& mark : m_impl->static_wallmarks.marks())
+        {
+            Fvector center = {mark.center[0], mark.center[1], mark.center[2]};
+            const float distance_squared = Device.vCameraPosition.distance_to_sqr(center) + EPS;
+            if (_sqr(mark.radius) / distance_squared < r_ssaDISCARD / 4.f ||
+                vertex_count + mark.vertices.size() > max_frame_vertices ||
+                !ViewBase.testSphere_dirty(center, mark.radius))
+            {
+                continue;
+            }
+            std::vector<R5CanonicalVertex>& vertices = r5_wallmark_batch(batches, mark.texture);
+            const std::size_t first = vertices.size();
+            r5_append_facing_wallmark(
+                mark, r5_wallmark_age(mark, Device.fTimeGlobal), camera, vertices);
+            vertex_count += vertices.size() - first;
+        }
+    }
+    std::size_t largest = 0;
+    for (const auto& batch : batches)
+        largest = std::max(largest, batch.vertices.size());
+    for (std::size_t index = m_impl->wallmark_indices.size(); index < largest; ++index)
+        m_impl->wallmark_indices.push_back(static_cast<std::uint32_t>(index));
+    for (const auto& batch : batches)
+    {
+        if (batch.vertices.empty())
+            continue;
+        const auto material = acquire_world_material("effects\\wallmark", *batch.texture);
+        if (!material)
+        {
+            m_impl->report_omission_once(
+                "wallmark has no material", "effects\\wallmark", *batch.texture);
+            continue;
+        }
+        // The white fallback would brighten the wall.
+        if (!m_impl->device.sampled_image_ready(material->texture()))
+            continue;
+        R5GameplayDrawInput input;
+        input.material_index = material->handle().slot;
+        input.world = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        input.previous_world = input.world;
+        input.index_count = static_cast<std::uint32_t>(batch.vertices.size());
+        input.flags = r5_ordered_draw_flags(R5OrderedStream::Wallmarks, R5DrawBlend::Multiply2x);
+        input.dynamic_canonical_vertices = batch.vertices;
+        input.dynamic_indices = std::span(m_impl->wallmark_indices).first(batch.vertices.size());
+        inputs.push_back(input);
+    }
+}
+
 void R5RenderInterface::Render()
 {
     if (!m_impl->created || !m_impl->device.recording_active())
@@ -6169,6 +6320,9 @@ void R5RenderInterface::Render()
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
+    std::vector<xray::render::r5::R5GameplayDrawInput>& level_decals =
+        m_impl->level_decal_inputs_scratch;
+    level_decals.clear();
     const xray::render::r5::R5GameplayDrawCounts requested_draws = {
         m_impl->world_queue_size, m_impl->world_queue_lods.size(),
         m_impl->particle_submissions.size(), m_impl->detail_submissions.size()};
@@ -6274,7 +6428,18 @@ void R5RenderInterface::Render()
             continue;
         if (!m_impl->world_queue_is_dynamic[index])
             input.geometry_index = geometry.slot;
-        if (input.index_count != 0)
+        if (input.index_count == 0)
+            continue;
+        const auto& record = m_impl->world_queue_geometry[index];
+        const auto decal_blend = record && record->material() ?
+            m_impl->materials[record->material()->registry_index()].decal_blend : std::nullopt;
+        if (decal_blend && submission.domain == RenderDomain::World)
+        {
+            input.flags |= xray::render::r5::r5_ordered_draw_flags(
+                xray::render::r5::R5OrderedStream::Wallmarks, *decal_blend);
+            level_decals.push_back(input);
+        }
+        else
             gameplay_inputs.push_back(input);
     }
     for (const Impl::DetailSubmission& source :
@@ -6319,10 +6484,12 @@ void R5RenderInterface::Render()
         input.dynamic_indices = lod_indices;
         gameplay_inputs.push_back(input);
     }
+    // Ordered streams follow all other inputs of the scene.
+    append_wallmark_inputs(gameplay_inputs);
+    gameplay_inputs.insert(gameplay_inputs.end(), level_decals.begin(), level_decals.end());
     std::ranges::stable_sort(m_impl->particle_submissions,
         xray::render::r5::r5_draws_before, &Impl::ParticleSubmission::order);
-    // Ordered draws must stay the last inputs of the scene. When the scene is
-    // full, the effects at the back give way.
+    // When the scene is full, the effects at the back give way.
     for (const Impl::ParticleSubmission& source :
          std::span(m_impl->particle_submissions).last(draws.particles))
     {
@@ -6338,7 +6505,8 @@ void R5RenderInterface::Render()
         input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
         input.flags = static_cast<std::uint32_t>(
             source.order.hud ? RenderDomain::Hud : RenderDomain::World) |
-            xray::render::r5::r5_ordered_draw_flags(source.blend);
+            xray::render::r5::r5_ordered_draw_flags(
+                xray::render::r5::R5OrderedStream::Transparent, source.blend);
         input.dynamic_canonical_vertices = source.vertices;
         input.dynamic_indices = source.indices;
         gameplay_inputs.push_back(input);
@@ -8521,6 +8689,7 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
     m_impl->particle_submissions.clear();
+    m_impl->wallmark_batches.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->dynamic_force_exact_bones = true;
@@ -8769,7 +8938,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         auto material = acquire_world_material("models\\selflight",
             visual.particle_definition_->texture_name.c_str());
-        if (!material)
+        if (!material || !m_impl->device.sampled_image_ready(material->texture()))
             return true;
         Impl::ParticleSubmission submission;
         submission.material = std::move(material);
@@ -9246,6 +9415,18 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
         return true;
     };
 
+    if (domain == RenderDomain::World)
+    {
+        try
+        {
+            const std::lock_guard lock(m_impl->wallmark_mutex);
+            skeleton->collect_wallmarks(restore_matrix(model), m_impl->wallmark_batches);
+        }
+        catch (...)
+        {
+            m_impl->report_omission_once("wallmarks on a character were not drawn");
+        }
+    }
     if (!skeleton->source_geometry().empty())
         return submit_geometry(*skeleton);
     if (visual.children_.empty())
@@ -9534,6 +9715,7 @@ bool R5RenderInterface::abort_world_queue() noexcept
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
     m_impl->particle_submissions.clear();
+    m_impl->wallmark_batches.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->hud = FALSE;
@@ -9581,6 +9763,7 @@ bool R5RenderInterface::consume_world_queue() noexcept
     m_impl->world_queue_size = 0;
     m_impl->world_queue_lods.clear();
     m_impl->particle_submissions.clear();
+    m_impl->wallmark_batches.clear();
     m_impl->world_collection_failed = false;
     m_impl->hud_collection_active = false;
     m_impl->hud = FALSE;

@@ -38,6 +38,7 @@ add_library(xrRenderPC_R5Core STATIC
     R5GameplayScene.cpp
     R5GameplayScene.h
     R5OrderedDraws.h
+    R5Wallmarks.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h
     R5RenderGraph.cpp
@@ -178,6 +179,8 @@ add_library(xrRenderPC_R5 STATIC
         R5UIShader.cpp
         R5UIShader.h
         R5UIState.h
+        R5WallmarkProjector.cpp
+        R5WallmarkProjector.h
         ../xrRender/DetailManager.cpp
         ../xrRender/DetailManager.h
         ../xrRender/DetailManager_CACHE.cpp

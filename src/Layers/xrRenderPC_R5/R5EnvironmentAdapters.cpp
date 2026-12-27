@@ -1,5 +1,6 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderFactory.h"
+#include "R5WallmarkProjector.h"
 
 #include "../../Include/xrRender/EnvironmentRender.h"
 #include "../../Include/xrRender/LensFlareRender.h"
@@ -119,12 +120,16 @@ public:
     }
     void clear() override { textures_.clear(); }
     bool empty() override { return textures_.empty(); }
+    shared_str random_texture() const
+    {
+        return textures_.empty() ? shared_str() :
+            textures_[Random.randI(0, static_cast<int>(textures_.size()))];
+    }
     wm_shader GenerateWallmark() override
     {
         wm_shader result;
         if (!textures_.empty())
-            result->create("effects\\wallmark",
-                *textures_[Random.randI(0, static_cast<int>(textures_.size()))]);
+            result->create("effects\\wallmark", *random_texture());
         return result;
     }
 
@@ -293,6 +298,11 @@ void R5RenderFactory::DestroyObjectSpaceRender(IObjectSpaceRender* object)
 }
 #endif
 
+shared_str xray::render::r5::r5_random_wallmark_texture(IWallMarkArray& array)
+{
+    return checked_adapter<R5WallMarkArray>(
+        array, "R5 renderer received a foreign wallmark array").random_texture();
+}
 IWallMarkArray* R5RenderFactory::CreateWallMarkArray() { return xr_new<R5WallMarkArray>(); }
 void R5RenderFactory::DestroyWallMarkArray(IWallMarkArray* object)
 {

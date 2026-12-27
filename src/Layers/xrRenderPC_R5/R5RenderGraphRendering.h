@@ -1,5 +1,6 @@
 #pragma once
 
+#include "R5GameplayScene.h"
 #include "R5RenderGraphResources.h"
 
 #include <vulkan/vulkan.h>
@@ -70,6 +71,7 @@ struct R5RenderGraphGraphicsNodePlan
         R5RenderGraphGraphicsOperation::Fullscreen;
     std::string work_source;
     std::string work_count_source;
+    R5OrderedStream ordered_stream = R5OrderedStream::None;
     std::uint32_t vertex_count = 3;
     std::vector<R5RenderGraphPipelineStagePlan> stages;
     std::vector<R5RenderGraphColorAttachmentPlan> color_attachments;
@@ -147,6 +149,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
         R5RenderGraphGraphicsOperation::Fullscreen;
     std::string work_source;
     std::string work_count_source;
+    R5OrderedStream ordered_stream = R5OrderedStream::None;
     std::uint32_t vertex_count = 3;
     VkRect2D render_area = {};
     std::vector<R5RenderGraphPipelineStagePlan> stages;
@@ -169,6 +172,7 @@ struct R5RenderGraphVulkanGraphicsNodePlan
             return node_id == other.node_id && operation == other.operation &&
             work_source == other.work_source &&
             work_count_source == other.work_count_source &&
+            ordered_stream == other.ordered_stream &&
             vertex_count == other.vertex_count &&
             render_area.offset.x == other.render_area.offset.x &&
             render_area.offset.y == other.render_area.offset.y &&

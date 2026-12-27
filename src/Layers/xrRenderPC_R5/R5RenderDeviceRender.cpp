@@ -413,7 +413,8 @@ struct R5RenderDeviceRender::Impl
                 xray::render::r5::read_r5_render_graph_vfs, nullptr,
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
-                    {"builtin.draw_stream.ordered", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -938,6 +939,12 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
     xray::render::r5::SampledImageInfo& info) const noexcept
 {
     return m_impl->core && m_impl->core->sampled_image_info(texture, info);
+}
+
+bool R5RenderDeviceRender::sampled_image_ready(
+    xray::render::r5::TextureHandle texture) const noexcept
+{
+    return m_impl->core && m_impl->core->sampled_image_ready(texture);
 }
 
 xray::render::r5::SampledOpaqueMaterialHandle R5RenderDeviceRender::create_sampled_opaque_material(

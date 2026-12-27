@@ -5,12 +5,14 @@
 
 // Shared rules of the blended draws that follow the opaque scene.
 
-static const uint XRAY_R5_DRAW_BLEND_SHIFT = 5u;
-static const uint XRAY_R5_DRAW_BLEND_MASK = 3u;
+static const uint XRAY_R5_DRAW_BLEND_SHIFT = 6u;
+static const uint XRAY_R5_DRAW_BLEND_MASK = 7u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA = 0u;
 static const uint XRAY_R5_DRAW_BLEND_ADD = 1u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA_ADD = 2u;
 static const uint XRAY_R5_DRAW_BLEND_MULTIPLY = 3u;
+static const uint XRAY_R5_DRAW_BLEND_MULTIPLY_2X = 4u;
+static const uint XRAY_R5_DRAW_BLEND_REPLACE = 5u;
 
 // Dual-source blending: result = color + destination * destinationFactor.
 struct R5BlendOutput
@@ -39,6 +41,13 @@ R5BlendOutput r5_blend_output(uint drawFlags, float4 source)
         output.color = 0.0;
         output.destinationFactor = source.rgb;
     }
+    else if (blend == XRAY_R5_DRAW_BLEND_MULTIPLY_2X)
+    {
+        output.color = 0.0;
+        output.destinationFactor = 2.0 * source.rgb;
+    }
+    else if (blend == XRAY_R5_DRAW_BLEND_REPLACE)
+        output.destinationFactor = 0.0;
     return output;
 }
 

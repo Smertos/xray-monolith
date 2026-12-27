@@ -9,6 +9,7 @@
     "r5/rendergraphs/nodes/gameplay_rain_streak_cull.json",
     "r5/rendergraphs/nodes/gameplay_cull.json",
     "r5/rendergraphs/nodes/gameplay_rigid.json",
+    "r5/rendergraphs/nodes/gameplay_wallmarks.json",
     "r5/rendergraphs/nodes/gameplay_sun_cull0.json",
     "r5/rendergraphs/nodes/gameplay_sun_cull1.json",
     "r5/rendergraphs/nodes/gameplay_sun_cull2.json",

@@ -13,6 +13,7 @@ BOOL r_optimize_calculate_bones = TRUE;
 
 float ps_r__LOD = 0.75f;
 float ps_r__ssaDISCARD = 3.5f;
+float ps_r__WallmarkTTL = 50.f;
 float r_ssaDISCARD = 0.f;
 float ps_r2_ssaLOD_A = 64.f;
 float ps_r2_ssaLOD_B = 48.f;
@@ -114,6 +115,7 @@ void xrRender_initconsole()
 
     CMD4(CCC_Float, "r__geometry_lod", &ps_r__LOD, 0.1f, 1.5f);
     CMD4(CCC_Float, "r__ssa_discard", &ps_r__ssaDISCARD, 0.1f, 64.f);
+    CMD4(CCC_Float, "r__wallmark_ttl", &ps_r__WallmarkTTL, 1.f, 600.f);
     CMD4(CCC_Float, "r2_ssa_lod_a", &ps_r2_ssaLOD_A, 16.f, 96.f);
     CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
     CMD4(CCC_Float, "r__detail_density", &ps_current_detail_density, 0.04f, 1.f);
