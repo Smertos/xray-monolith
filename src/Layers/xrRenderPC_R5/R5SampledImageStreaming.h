@@ -110,6 +110,8 @@ public:
         std::uint64_t retire_value) noexcept;
     void cancel(std::uint64_t retire_value) noexcept;
     void collect(std::uint64_t completed_value) noexcept;
+    // Forgets chunks past the first chunk_count, which have no buffer behind them.
+    void truncate(std::size_t chunk_count) noexcept;
     const std::vector<R5SampledImageStagingChunk>& chunks() const noexcept;
 
 private:

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -41,14 +42,63 @@ void Require(bool condition, const std::string& message)
         Fail(message);
 }
 
+// Makes the driver report an error for image views while an upload runs.
+struct ImageViewFault
+{
+    static inline std::atomic<VkResult> result = VK_SUCCESS;
+    static inline std::atomic<int> hits = 0;
+    static inline PFN_vkCreateImageView create_image_view = nullptr;
+    static inline PFN_vkGetInstanceProcAddr get_instance_proc_addr = nullptr;
+    static inline PFN_vkGetDeviceProcAddr get_device_proc_addr = nullptr;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice device,
+        const VkImageViewCreateInfo* info, const VkAllocationCallbacks* allocator,
+        VkImageView* view)
+    {
+        const VkResult injected = result.load();
+        if (injected == VK_SUCCESS)
+            return create_image_view(device, info, allocator, view);
+        ++hits;
+        return injected;
+    }
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(
+        VkDevice device, const char* name)
+    {
+        const PFN_vkVoidFunction function = get_device_proc_addr(device, name);
+        if (std::strcmp(name, "vkCreateImageView") != 0)
+            return function;
+        create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
+        return reinterpret_cast<PFN_vkVoidFunction>(create);
+    }
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL instance_proc(
+        VkInstance instance, const char* name)
+    {
+        const PFN_vkVoidFunction function = get_instance_proc_addr(instance, name);
+        if (std::strcmp(name, "vkCreateImageView") == 0 && function)
+        {
+            create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(create);
+        }
+        if (std::strcmp(name, "vkGetDeviceProcAddr") == 0 && function)
+        {
+            get_device_proc_addr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(device_proc);
+        }
+        return function;
+    }
+};
+
 class HeadlessSurfaceProvider final : public VulkanSurfaceProvider
 {
 public:
     PFN_vkGetInstanceProcAddr get_instance_proc_addr() noexcept override
     {
         static void* const loader = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
-        return loader ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-            dlsym(loader, "vkGetInstanceProcAddr")) : nullptr;
+        ImageViewFault::get_instance_proc_addr = loader ?
+            reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+                dlsym(loader, "vkGetInstanceProcAddr")) : nullptr;
+        return ImageViewFault::get_instance_proc_addr ?
+            ImageViewFault::instance_proc : nullptr;
     }
     bool required_instance_extensions(std::vector<const char*>& extensions) noexcept override
     {
@@ -270,6 +320,19 @@ struct Device
         return core.publish_gameplay_scene(scene, {});
     }
 
+    // Runs frames until the upload worker has seen the injected fault.
+    void wait_for_upload_fault(TextureHandle texture, VkResult result)
+    {
+        ImageViewFault::hits = 0;
+        ImageViewFault::result = result;
+        enqueue_texture(texture);
+        for (int wait = 0; ImageViewFault::hits == 0 && wait != 500; ++wait)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ImageViewFault::result = VK_SUCCESS;
+        Require(ImageViewFault::hits == 1, "the injected upload fault was not reached");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
     void render(std::span<const R5GameplayDrawInput> inputs)
     {
         Require(core.begin_frame(window) == Status::Success, "frame did not begin");
@@ -363,10 +426,46 @@ void ResizeStopsFramesUntilTheGraphIsRestaged()
         "the restaged graph kept the old extent");
     device.render(draws);
 }
+
+void FailedTextureUploadKeepsTheFallback()
+{
+    Device device;
+    const TextureHandle failed = device.reserve_texture();
+    const std::array draws = {Device::draw(
+        device.create_mesh().slot, device.create_material(failed).slot)};
+    device.render(draws);
+    // The fault also arrives while a frame is being recorded.
+    Require(device.core.begin_frame(device.window) == Status::Success, "frame did not begin");
+    device.wait_for_upload_fault(failed, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    Require(device.publish(draws), "gameplay scene was rejected");
+    Require(device.core.end_frame() == Status::Success,
+        "a failed texture upload lost the frame");
+    device.render(draws);
+
+    // The worker must still serve other textures.
+    device.enqueue_texture(device.reserve_texture());
+    for (int frame = 0; frame != 10; ++frame)
+    {
+        device.render(draws);
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+    Require(!device.core.fatal_failed(), "a failed texture upload was fatal");
+}
+
+void DeviceLossDuringAnUploadIsFatal()
+{
+    Device device;
+    device.wait_for_upload_fault(device.reserve_texture(), VK_ERROR_DEVICE_LOST);
+    Require(device.core.begin_frame(device.window) == Status::Fatal &&
+            device.core.fatal_failed(),
+        "a device lost by the upload worker went unnoticed");
+}
 } // namespace
 
 int main()
 {
+    FailedTextureUploadKeepsTheFallback();
+    DeviceLossDuringAnUploadIsFatal();
     GraphSwitchDuringTextureUploadKeepsRendering();
     UnusableDrawsAreOmittedAndReportedOnce();
     AbortedFrameIsPresentedAndRecoverable();

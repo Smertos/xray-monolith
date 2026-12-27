@@ -187,6 +187,12 @@ void R5SampledImageStagingLayout::collect(std::uint64_t completed_value) noexcep
     }
 }
 
+void R5SampledImageStagingLayout::truncate(std::size_t chunk_count) noexcept
+{
+    if (chunk_count < chunks_.size())
+        chunks_.resize(chunk_count);
+}
+
 const std::vector<R5SampledImageStagingChunk>&
 R5SampledImageStagingLayout::chunks() const noexcept
 {

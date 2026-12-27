@@ -91,6 +91,21 @@ void cancelled_batch_releases_its_staging_chunk()
     require(retry.chunk == first.chunk && retry.offset == 0,
         "cancelled batch did not release its staging chunk");
 }
+
+void a_chunk_without_a_buffer_does_not_block_later_uploads()
+{
+    R5SampledImageStagingLayout layout(1024);
+    R5SampledImageStagingRange regular;
+    R5SampledImageStagingRange oversize;
+    require(layout.reserve(800, 16, 0, regular) &&
+            layout.reserve(5000, 16, 0, oversize),
+        "staging reserve failed");
+    layout.truncate(1);
+    require(layout.chunks().size() == 1, "unbacked staging chunk was kept");
+    R5SampledImageStagingRange next;
+    require(layout.reserve(100, 16, 0, next) && next.chunk == regular.chunk,
+        "a later upload did not use the remaining chunk");
+}
 }
 
 int main()
@@ -101,5 +116,6 @@ int main()
     staging_chunks_are_reused_only_after_timeline_completion();
     oversize_upload_gets_a_dedicated_chunk();
     cancelled_batch_releases_its_staging_chunk();
+    a_chunk_without_a_buffer_does_not_block_later_uploads();
     return EXIT_SUCCESS;
 }
