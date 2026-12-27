@@ -1270,6 +1270,18 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
             return false;
         }
 
+        // common/present.hlsl declares this constant; other shaders ignore it.
+        const VkBool32 target_encodes_srgb = std::ranges::any_of(
+            planned.color_attachment_formats, [](VkFormat format) {
+                return format == VK_FORMAT_B8G8R8A8_SRGB ||
+                    format == VK_FORMAT_R8G8B8A8_SRGB;
+            });
+        constexpr VkSpecializationMapEntry present_entry = {
+            .constantID = 0, .offset = 0, .size = sizeof(VkBool32)};
+        const VkSpecializationInfo present_specialization = {
+            .mapEntryCount = 1, .pMapEntries = &present_entry,
+            .dataSize = sizeof(target_encodes_srgb), .pData = &target_encodes_srgb};
+
         std::array<VkShaderModule, 2> modules = {};
         std::array<VkPipelineShaderStageCreateInfo, 2> stages = {};
         const auto destroy_modules = [&]() noexcept {
@@ -1323,6 +1335,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
                     VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT,
                 .module = modules[index],
                 .pName = stage.entry_point.c_str(),
+                .pSpecializationInfo = stage.stage == R5ShaderStage::Fragment ?
+                    &present_specialization : nullptr,
             };
         }
 

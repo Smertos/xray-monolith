@@ -698,6 +698,22 @@ bool orders_and_blends_particles_like_r4()
                 !keys[3].hud && keys[4].hud && !keys[4].sorted,
         "draws must go world before HUD, unsorted before sorted, far before near");
 }
+
+bool packs_r4_lighting_inputs()
+{
+    // gbuf_pack_hemi_mtl keeps floor(((material + .5) / 4) / 1.3333 * 31).
+    const auto packed = [](float material) {
+        return std::lround(r4_material_coordinate(material) * 31.f / 1.333333333f);
+    };
+    const std::array<float, 4> color = r4_unswizzled_vertex_color(1.f, .5f, 0.f, .25f);
+    return expect(packed(0.f) == 2 && packed(1.f) == 8 && packed(2.f) == 14 &&
+                    packed(3.f) == 20,
+               "materials must keep the five bits of R4's G-buffer") &&
+        expect(packed(6.f) == (139 & 31),
+            "flora materials must wrap like R4's packed G-buffer value") &&
+        expect(color == std::array<float, 4>{0.f, 127.f / 255.f, 1.f, 63.f / 255.f},
+            "sky and cloud colors must exchange red and blue like R4 on DX11");
+}
 } // namespace
 
 int main()
@@ -715,6 +731,7 @@ int main()
             preserves_detail_wind_bucket_parameters() &&
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
+            packs_r4_lighting_inputs() &&
             preserves_canonical_lod_geometry_transactionally() &&
             keeps_ordered_draws_at_the_tail_of_the_scene() &&
             orders_and_blends_particles_like_r4() ?

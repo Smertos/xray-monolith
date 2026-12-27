@@ -426,6 +426,16 @@ enum class R4MaterialRecipe : std::uint8_t
     Lod,
 };
 
+// Per-texture and per-shader inputs of R4's diffuse lighting.
+struct R4SurfaceLighting
+{
+    // Material of the base texture's .thm; 1 is R4's default.
+    float thm_material = 1.f;
+    // Value a selflight shader writes over the light accumulator. Negative
+    // selects the PDA display factor of the frame.
+    float emissive_light = 0.f;
+};
+
 static_assert(sizeof(Matrix4x4) == 64, "R5 matrices must remain 64-byte push constants");
 static_assert(sizeof(VertexPositionColor) == 16, "R5 position-color vertices must remain 16 bytes");
 static_assert(sizeof(VertexPositionTexcoord) == 20, "R5 position-UV vertices must remain 20 bytes");

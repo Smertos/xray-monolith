@@ -75,6 +75,8 @@ struct R5GameplayEnvironmentImages
 {
     std::array<TextureHandle, 2> sky_textures = {};
     std::array<TextureHandle, 2> cloud_textures = {};
+    // Low-resolution "#small" sky cubes that light the hemisphere.
+    std::array<TextureHandle, 2> environment_textures = {};
     TextureHandle rain_texture = {};
 };
 
@@ -161,7 +163,9 @@ struct R5GpuGeometryRecord
 struct R5GpuMaterialRecord
 {
     std::array<std::uint32_t, 8> texture_and_sampler = {};
-    std::array<std::uint32_t, 12> terrain_textures_and_padding = {};
+    std::array<std::uint32_t, 9> terrain_textures = {};
+    float material_coordinate = 0;
+    std::array<std::uint32_t, 2> padding = {};
     std::uint32_t flags = 0;
     std::uint32_t alpha_mode = 0;
     float alpha_reference = 0;
@@ -169,7 +173,7 @@ struct R5GpuMaterialRecord
     float parallax_height = 0;
     float gloss_factor = 0.5f;
     float hemi_factor = 1;
-    float emissive_factor = 0;
+    float emissive_light = 0;
 };
 
 inline constexpr std::uint32_t R5GpuMaterialRecipeMask = 0xffU;
@@ -283,6 +287,23 @@ struct R5GameplaySceneSnapshot
 // begin, which is also the number of draws for GPU culling.
 std::uint32_t first_r5_ordered_draw(
     std::span<const R5GpuDrawRecord> draws) noexcept;
+
+// R4 packs a texture's .thm material, (material + 0.5) / 4, into five G-buffer
+// bits. The unpacked value addresses the material axis of s_material.
+constexpr float r4_material_coordinate(float thm_material) noexcept
+{
+    constexpr float range = 1.333333333f;
+    const float coordinate = thm_material < 5.f ?
+        (thm_material + .5f) / 4.f : thm_material;
+    const auto packed = static_cast<std::uint32_t>(coordinate / range * 31.f) & 31U;
+    return static_cast<float>(packed) / 31.f * range;
+}
+
+// R4 passes the sky and cloud colors as D3DCOLOR vertices. sky2.vs and
+// clouds.vs read them without the swizzle that every other shader applies, so
+// Direct3D 11 delivers 8-bit values with red and blue exchanged.
+std::array<float, 4> r4_unswizzled_vertex_color(
+    float red, float green, float blue, float alpha) noexcept;
 
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;

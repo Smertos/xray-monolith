@@ -48,6 +48,15 @@ std::uint32_t first_r5_ordered_draw(
     return static_cast<std::uint32_t>(first - draws.begin());
 }
 
+std::array<float, 4> r4_unswizzled_vertex_color(
+    float red, float green, float blue, float alpha) noexcept
+{
+    const auto quantize = [](float value) {
+        return std::floor(std::clamp(value, 0.f, 1.f) * 255.f) / 255.f;
+    };
+    return {quantize(blue), quantize(green), quantize(red), quantize(alpha)};
+}
+
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept
 {

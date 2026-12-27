@@ -503,12 +503,21 @@ VkSurfaceFormatKHR choose_surface_format(const std::vector<VkSurfaceFormatKHR>& 
     if (formats.size() == 1 && selected.format == VK_FORMAT_UNDEFINED)
         selected.format = VK_FORMAT_B8G8R8A8_UNORM;
 
-    for (const VkSurfaceFormatKHR& format : formats)
+    // Frames are display-encoded like R4's, so UNORM stores them unchanged. The
+    // present shaders cancel the encoding of an sRGB format.
+    constexpr std::array preferred = {
+        VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+        VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB,
+    };
+    for (const VkFormat candidate : preferred)
     {
-        if (format.format == VK_FORMAT_B8G8R8A8_SRGB &&
-            format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+        for (const VkSurfaceFormatKHR& format : formats)
         {
-            return format;
+            if (format.format == candidate &&
+                format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+            {
+                return format;
+            }
         }
     }
     return selected;
@@ -8700,7 +8709,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 {
                     const TextureHandle terrain_handle =
                         source.terrain_textures.handles[texture_index];
-                    material.terrain_textures_and_padding[texture_index] =
+                    material.terrain_textures[texture_index] =
                         texture_binding ?
                             textures_[terrain_handle.slot].gameplay_descriptor_index :
                             0;
@@ -8718,8 +8727,10 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? .5f : 0.f;
             material.detail_scale =
                 source.recipe == R4MaterialRecipe::Terrain ? source.terrain_textures.detail_scale : 1.f;
-            material.emissive_factor =
-                source.recipe == R4MaterialRecipe::Emissive ? 1.f : 0.f;
+            // R4 lod.ps leaves the material at coordinate 0.
+            material.material_coordinate =
+                lod ? 0.f : r4_material_coordinate(source.lighting.thm_material);
+            material.emissive_light = source.lighting.emissive_light;
         }
         candidate.descriptor_generation = descriptor_generation;
         if (++candidate.revision == 0)
@@ -12021,7 +12032,8 @@ bool VulkanCore::sampled_image_info(TextureHandle handle, SampledImageInfo& info
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     TextureHandle texture_handle, TextureHandle lightmap_handle,
     R4MaterialRecipe recipe,
-    const R4TerrainMaterialTextures& terrain_textures) noexcept
+    const R4TerrainMaterialTextures& terrain_textures,
+    const R4SurfaceLighting& lighting) noexcept
 {
     if (!initialized_ || fatal_ ||
         validation_failed_.load(std::memory_order_relaxed) ||
@@ -12069,6 +12081,7 @@ SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     resource.texture = texture_handle;
     resource.terrain_textures = terrain_textures;
     resource.recipe = recipe;
+    resource.lighting = lighting;
     resource.descriptor_set = texture.descriptor_set;
     if (valid_handle_value(lightmap_handle))
     {
@@ -13077,6 +13090,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.cloud_textures[0], false),
         environment_external("builtin.environment.cloud1",
             gameplay_environment_images_.cloud_textures[1], false),
+        environment_external("builtin.environment.environment0",
+            gameplay_environment_images_.environment_textures[0], true),
+        environment_external("builtin.environment.environment1",
+            gameplay_environment_images_.environment_textures[1], true),
         environment_external("builtin.environment.rain",
             gameplay_environment_images_.rain_texture, false),
     };

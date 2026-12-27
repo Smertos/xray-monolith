@@ -84,21 +84,6 @@ bool map_dxgi(std::uint32_t dxgi, TextureFormat& format) noexcept
     default: return false;
     }
 }
-
-TextureFormat apply_srgb_intent(TextureFormat format, bool srgb) noexcept
-{
-    if (!srgb)
-        return format;
-    switch (format)
-    {
-    case TextureFormat::Rgba8Unorm: return TextureFormat::Rgba8Srgb;
-    case TextureFormat::Bgra8Unorm: return TextureFormat::Bgra8Srgb;
-    case TextureFormat::Bc1Unorm: return TextureFormat::Bc1Srgb;
-    case TextureFormat::Bc2Unorm: return TextureFormat::Bc2Srgb;
-    case TextureFormat::Bc3Unorm: return TextureFormat::Bc3Srgb;
-    default: return format;
-    }
-}
 } // namespace
 
 TextureImageDescription DdsParseResult::image_description() const noexcept
@@ -107,7 +92,7 @@ TextureImageDescription DdsParseResult::image_description() const noexcept
         payload, payload_size, subresources.data(), subresources.size() };
 }
 
-DdsParseResult parse_dds(const void* input, std::size_t size, bool srgb_intent) noexcept
+DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
 {
     if (!input && size != 0)
         return failure(DdsFailure::NullInput, 0);
@@ -239,7 +224,6 @@ DdsParseResult parse_dds(const void* input, std::size_t size, bool srgb_intent) 
     else
         return failure(DdsFailure::UnsupportedFormat, 80);
 
-    format = apply_srgb_intent(format, srgb_intent);
     DdsParseResult result;
     try
     {

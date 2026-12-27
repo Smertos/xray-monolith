@@ -268,6 +268,7 @@ add_executable(xray_r5_vulkan_device_tests
 xray_apply_target_defaults(xray_r5_vulkan_device_tests)
 target_link_libraries(xray_r5_vulkan_device_tests PRIVATE
     xrRenderPC_R5Core
+    xrRenderPC_R5ShaderRuntime
     ${CMAKE_DL_LIBS}
 )
 target_compile_definitions(xray_r5_vulkan_device_tests PRIVATE
