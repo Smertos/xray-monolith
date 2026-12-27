@@ -20,6 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 // OR OTHER DEALINGS IN THE SOFTWARE.
 #include "luabind_api.h"
+#include "lua.hpp"
 #include <luabind/error.hpp>
 
 namespace luabind
@@ -73,6 +74,18 @@ namespace luabind
 	}
 
 #endif
+
+	int detail::raise_unmatched_call(lua_State* L)
+	{
+		const int message = lua_gettop(L);
+#ifdef LUABIND_NO_EXCEPTIONS
+		// The error does not return, so the engine must save the game and show its
+		// dialog first (lua_busy_hands_debug).
+		if (error_callback_not_crash)
+			error_callback_not_crash(L);
+#endif
+		return luaL_error(L, "%s", lua_tostring(L, message));
+	}
 
 	void set_pcall_callback(pcall_callback_fun e)
 	{

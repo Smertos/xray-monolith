@@ -70,6 +70,11 @@ namespace luabind { namespace detail { namespace free_functions {
               , num_params
             );
 #ifdef LUABIND_NO_ERROR_CHECKING
+            if (!ret)
+            {
+                lua_pushfstring(L, "no overload of '%s' matched the arguments", rep->name());
+                return raise_unmatched_call(L);
+            }
         }
 #else
         if (!ret)

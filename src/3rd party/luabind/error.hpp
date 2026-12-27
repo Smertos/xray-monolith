@@ -86,6 +86,14 @@ namespace luabind
 
 #endif
 
+	namespace detail
+	{
+		// For a call whose arguments match no overload. Takes the message from the
+		// top of the stack, calls the not-crash callback, and raises a Lua error
+		// with the script name and line. Does not return.
+		LUABIND_API int raise_unmatched_call(lua_State* L);
+	}
+
 	typedef int(*pcall_callback_fun)(lua_State*);
 	LUABIND_API void set_pcall_callback(pcall_callback_fun e);
 	LUABIND_API pcall_callback_fun get_pcall_callback();
