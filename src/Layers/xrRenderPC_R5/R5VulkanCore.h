@@ -24,6 +24,7 @@
 #include <condition_variable>
 #include <future>
 #include <memory>
+#include <span>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -377,7 +378,9 @@ private:
         IndexFormat index_format = IndexFormat::Uint32;
         std::uint32_t vertex_count = 0;
         std::uint32_t index_count = 0;
-        std::vector<std::byte> index_bytes;
+        // Shared by meshes with the same indices.
+        std::shared_ptr<const std::vector<std::byte>> index_storage;
+        std::span<const std::byte> index_bytes;
         R5CanonicalGeometryArenaAddresses canonical_addresses;
         std::uint32_t generation = 1;
         bool occupied = false;

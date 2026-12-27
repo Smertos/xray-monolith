@@ -47,14 +47,15 @@ bool R5CanonicalGeometryArenaLayout::reserve(std::uint64_t vertex_bytes,
     std::uint64_t index_bytes,
     R5CanonicalGeometryArenaReservation& reservation) noexcept
 {
-    if (chunk_size_ == 0 || vertex_bytes == 0 || index_bytes == 0)
+    if (chunk_size_ == 0 || vertex_bytes == 0)
         return false;
     try
     {
         R5CanonicalGeometryArenaLayout candidate = *this;
         R5CanonicalGeometryArenaReservation result;
         if (!candidate.reserve_range(vertex_bytes, 16, result.vertices) ||
-            !candidate.reserve_range(index_bytes, 4, result.indices))
+            (index_bytes != 0 &&
+                !candidate.reserve_range(index_bytes, 4, result.indices)))
         {
             return false;
         }
@@ -89,6 +90,11 @@ R5CanonicalGeometryArenaLayout::statistics() const noexcept
             ++result.oversize_chunk_count;
     }
     return result;
+}
+
+void R5CanonicalGeometryArenaLayout::retain_chunk(std::uint32_t chunk) noexcept
+{
+    ++live_ranges_[chunk];
 }
 
 bool R5CanonicalGeometryArenaLayout::release_range(std::uint32_t chunk) noexcept
@@ -279,14 +285,27 @@ std::uint64_t R5CanonicalGeometryArena::release_range(std::uint32_t chunk) noexc
     return size;
 }
 
+std::uint32_t R5CanonicalGeometryArena::chunk_of(VkDeviceAddress address) const noexcept
+{
+    const auto chunk = std::ranges::find_if(device_chunks_,
+        [address](const DeviceChunk& candidate)
+        {
+            return candidate.address != 0 && address >= candidate.address &&
+                address - candidate.address < candidate.size;
+        });
+    return static_cast<std::uint32_t>(chunk - device_chunks_.begin());
+}
+
 void R5CanonicalGeometryArena::cancel_pending(
     const R5CanonicalGeometryArenaAddresses& addresses) noexcept
 {
     const std::size_t cancelled = std::erase_if(pending_copies_, [&](const PendingCopy& copy)
     {
-        const VkDeviceAddress address =
+        const VkDeviceAddress begin =
             device_chunks_[copy.device_chunk].address + copy.destination_offset;
-        return address == addresses.vertices || address == addresses.indices;
+        const auto inside = [&](VkDeviceAddress address) {
+            return address >= begin && address - begin < copy.size; };
+        return inside(addresses.vertices) || inside(addresses.indices);
     });
     if (cancelled == 0 || !pending_copies_.empty())
         return;
@@ -301,15 +320,9 @@ std::uint64_t R5CanonicalGeometryArena::release(
     std::uint64_t freed = 0;
     for (const VkDeviceAddress address : {addresses.vertices, addresses.indices})
     {
-        const auto chunk = std::ranges::find_if(device_chunks_,
-            [address](const DeviceChunk& candidate)
-            {
-                return candidate.address != 0 && address >= candidate.address &&
-                    address - candidate.address < candidate.size;
-            });
-        if (chunk != device_chunks_.end())
-            freed += release_range(static_cast<std::uint32_t>(
-                chunk - device_chunks_.begin()));
+        const std::uint32_t chunk = chunk_of(address);
+        if (chunk != device_chunks_.size())
+            freed += release_range(chunk);
     }
     return freed;
 }
@@ -426,11 +439,13 @@ bool R5CanonicalGeometryArena::stage_range(std::span<const std::byte> bytes,
 bool R5CanonicalGeometryArena::stage(std::span<const std::byte> vertices,
     std::span<const std::byte> indices,
     R5CanonicalGeometryArenaAddresses& addresses,
-    std::string& diagnostics) noexcept
+    std::string& diagnostics, VkDeviceAddress shared_indices) noexcept
 {
     diagnostics.clear();
+    const std::uint32_t shared_chunk = chunk_of(shared_indices);
+    const bool shares = shared_chunk != device_chunks_.size();
     if (!allocator_ || device_ == VK_NULL_HANDLE || vertices.empty() ||
-        indices.empty())
+        indices.empty() != shares)
     {
         set_failure(diagnostics, "stage canonical geometry before initialization");
         return false;
@@ -445,17 +460,21 @@ bool R5CanonicalGeometryArena::stage(std::span<const std::byte> vertices,
         }
         if (!ensure_device_chunks(diagnostics) ||
             !stage_range(vertices, reservation.vertices, diagnostics) ||
-            !stage_range(indices, reservation.indices, diagnostics))
+            (!shares && !stage_range(indices, reservation.indices, diagnostics)))
         {
             release_range(reservation.vertices.chunk);
-            release_range(reservation.indices.chunk);
+            if (!shares)
+                release_range(reservation.indices.chunk);
             return false;
         }
+        if (shares)
+            layout_.retain_chunk(shared_chunk);
         addresses = {
             device_chunks_[reservation.vertices.chunk].address +
                 reservation.vertices.offset,
-            device_chunks_[reservation.indices.chunk].address +
-                reservation.indices.offset,
+            shares ? shared_indices :
+                device_chunks_[reservation.indices.chunk].address +
+                    reservation.indices.offset,
         };
         return true;
     }

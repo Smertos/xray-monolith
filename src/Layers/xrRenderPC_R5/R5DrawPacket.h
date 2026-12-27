@@ -171,6 +171,15 @@ struct ByteView
     std::size_t size = 0;
 };
 
+struct MeshHandle
+{
+    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint64_t owner = 0;
+    std::uint32_t slot = InvalidSlot;
+    std::uint32_t generation = 0;
+};
+
 struct StaticMeshData
 {
     VertexLayout vertex_layout;
@@ -181,6 +190,10 @@ struct StaticMeshData
     std::size_t index_count = 0;
     // Keeps what slice checks need, but uploads nothing. A draw of it is omitted.
     bool validation_only = false;
+    // A mesh that already has these indices, from index_owner_first on. They are
+    // then stored once.
+    MeshHandle index_owner;
+    std::uint32_t index_owner_first = 0;
 };
 
 struct GeometrySlice
@@ -543,15 +556,6 @@ inline StaticMeshData make_static_mesh_data(const VertexDeferredStaticLmh* verti
     return make_typed_static_mesh_data(vertices, vertex_count, indices, index_count,
         vertex_deferred_static_lmh_layout());
 }
-
-struct MeshHandle
-{
-    static constexpr std::uint32_t InvalidSlot = std::numeric_limits<std::uint32_t>::max();
-
-    std::uint64_t owner = 0;
-    std::uint32_t slot = InvalidSlot;
-    std::uint32_t generation = 0;
-};
 
 struct TextureHandle
 {
