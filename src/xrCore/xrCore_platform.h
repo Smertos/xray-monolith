@@ -21,13 +21,6 @@
 #   ifndef _WIN32_WINNT
 #       define _WIN32_WINNT _WIN32_WINNT_WIN7
 #   endif
-#elif defined(__MINGW32__)
-#   ifndef _WIN32_WINNT
-#       define _WIN32_WINNT 0x0600
-#   elif _WIN32_WINNT < 0x0600
-#       undef _WIN32_WINNT
-#       define _WIN32_WINNT 0x0600
-#   endif
 #else
 #   ifndef _WIN32_WINNT
 #       define _WIN32_WINNT 0x0501

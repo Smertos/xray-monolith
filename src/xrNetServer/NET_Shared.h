@@ -11,11 +11,7 @@
 
 #include "../xrCore/net_utils.h"
 #ifdef _WIN32
-#if defined(__MINGW32__)
-#include <dplay8.h>
-#else
 #include <DPlay/dplay8.h>
-#endif
 #else
 struct DPN_APPLICATION_DESC { u32 dwSize = sizeof(DPN_APPLICATION_DESC); };
 struct DPN_CONNECTION_INFO

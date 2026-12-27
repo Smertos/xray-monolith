@@ -11,9 +11,7 @@
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include "../xrEngine/stdafx.h"
-#if defined(_WIN32) && defined(__MINGW32__)
-#include <dplay8.h>
-#elif defined(_WIN32)
+#if defined(_WIN32)
 #include "DPlay/dplay8.h"
 #endif
 #pragma warning(pop)
