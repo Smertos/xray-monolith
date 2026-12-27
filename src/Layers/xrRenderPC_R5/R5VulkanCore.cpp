@@ -1425,6 +1425,28 @@ bool VulkanCore::create_device()
         .allocate_descriptor_sets = vkAllocateDescriptorSets,
         .update_descriptor_sets = vkUpdateDescriptorSets,
         .memory_context = &memory_allocator_,
+        .allocate_memory = [](void* context, const VkMemoryRequirements* requirements,
+            const char* label, R5VulkanAllocation* allocation) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->allocate(
+                *requirements, R5VulkanMemoryUsage::Device, label, *allocation);
+        },
+        .free_memory = [](void* context, R5VulkanAllocation* allocation) {
+            static_cast<R5VulkanMemoryAllocator*>(context)->free(*allocation);
+        },
+        .create_image = vkCreateImage,
+        .get_image_memory_requirements = vkGetImageMemoryRequirements,
+        .bind_image_memory = [](void* context, const R5VulkanAllocation* allocation,
+            VkDeviceSize offset, VkImage image) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->bind_image(
+                *allocation, offset, image);
+        },
+        .create_buffer = vkCreateBuffer,
+        .get_buffer_memory_requirements = vkGetBufferMemoryRequirements,
+        .bind_buffer_memory = [](void* context, const R5VulkanAllocation* allocation,
+            VkDeviceSize offset, VkBuffer buffer) {
+            return static_cast<R5VulkanMemoryAllocator*>(context)->bind_buffer(
+                *allocation, offset, buffer);
+        },
         .create_image_resource = [](void* context,
             const VkImageCreateInfo* create_info, const char* label,
             VkImage* image, R5VulkanAllocation* allocation) {
@@ -6374,7 +6396,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     const auto record_barriers = [&](std::span<const R5RenderGraphFrameImageBarrier>
                                          barriers,
                                      std::span<const R5RenderGraphFrameBufferBarrier>
-                                         buffer_barriers) {
+                                         buffer_barriers,
+                                     const R5RenderGraphMemoryReusePlan& memory_reuse = {}) {
         if (barriers.empty() && buffer_barriers.empty())
             return;
         std::vector<VkImageMemoryBarrier2> images;
@@ -6416,8 +6439,17 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 .size = barrier.size,
             });
         }
+        const VkMemoryBarrier2 reuse = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+            .dstStageMask = memory_reuse.destination_stage_mask,
+            .dstAccessMask = memory_reuse.destination_access_mask,
+        };
         const VkDependencyInfo dependency = {
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = reuse.dstStageMask != 0 ? 1U : 0U,
+            .pMemoryBarriers = &reuse,
             .bufferMemoryBarrierCount =
                 static_cast<std::uint32_t>(buffers.size()),
             .pBufferMemoryBarriers = buffers.data(),
@@ -6519,7 +6551,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 }
                 record_barriers({}, clear_barriers);
             }
-            record_barriers(node.image_barriers, node.buffer_barriers);
+            record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
             const std::uint32_t element_count = node.element_count != 0U ?
                 node.element_count :
                 r5_stream_draws(gameplay_scene_.draws,
@@ -6549,7 +6581,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         }
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
-        record_barriers(node.image_barriers, node.buffer_barriers);
+        record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
         std::vector<VkRenderingAttachmentInfo> colors;
         colors.reserve(node.color_attachments.size());
         for (const R5RenderGraphFrameColorAttachment& attachment :

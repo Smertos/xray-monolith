@@ -455,6 +455,30 @@ bool build_r5_render_graph_resource_plan(
         }
     }
 
+    const auto set_lifetime = [&](auto& resource) {
+        const auto uses = [&](const R5CompiledRenderGraphNode& compiled_node) {
+            const R5RenderGraphNode& node =
+                description.nodes[compiled_node.description_index];
+            return (node.work && (node.work->source == resource.source ||
+                                     node.work->count_source == resource.source)) ||
+                std::ranges::any_of(node.inputs, [&](const R5RenderGraphInput& input) {
+                    return input.source == resource.source; }) ||
+                std::ranges::any_of(node.outputs, [&](const R5RenderGraphOutput& output) {
+                    return node.id + "." + output.name == resource.source; });
+        };
+        const auto first = std::ranges::find_if(compiled.nodes, uses);
+        const auto last = std::ranges::find_if(
+            compiled.nodes | std::views::reverse, uses);
+        if (first == compiled.nodes.end())
+            return;
+        resource.first_node =
+            static_cast<std::uint32_t>(first - compiled.nodes.begin());
+        resource.last_node =
+            static_cast<std::uint32_t>(last.base() - compiled.nodes.begin() - 1);
+    };
+    std::ranges::for_each(candidate.images, set_lifetime);
+    std::ranges::for_each(candidate.buffers, set_lifetime);
+
     std::ranges::sort(candidate.images, {},
         &R5RenderGraphImageResourcePlan::source);
     std::ranges::sort(candidate.image_descriptors,

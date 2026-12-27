@@ -231,6 +231,47 @@ VkResult R5VulkanMemoryAllocator::allocate_for_image(VkImage image,
     return VK_SUCCESS;
 }
 
+VkResult R5VulkanMemoryAllocator::allocate(
+    const VkMemoryRequirements& requirements, R5VulkanMemoryUsage usage,
+    const char* label, R5VulkanAllocation& allocation) noexcept
+{
+    allocation = {};
+    if (!allocator_)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    const VmaAllocationCreateInfo allocation_info =
+        allocation_create_info(usage, false);
+    VmaAllocation handle = nullptr;
+    VmaAllocationInfo result_info = {};
+    const VkResult result = vmaAllocateMemory(allocator_, &requirements,
+        &allocation_info, &handle, &result_info);
+    if (result != VK_SUCCESS)
+        return result;
+    if (label && *label)
+        vmaSetAllocationName(allocator_, handle, label);
+    allocation = describe_allocation(allocator_, handle, result_info);
+    return VK_SUCCESS;
+}
+
+VkResult R5VulkanMemoryAllocator::bind_buffer(
+    const R5VulkanAllocation& allocation, VkDeviceSize offset,
+    VkBuffer buffer) noexcept
+{
+    if (!allocator_ || !allocation || buffer == VK_NULL_HANDLE)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    return vmaBindBufferMemory2(
+        allocator_, allocation.handle, offset, buffer, nullptr);
+}
+
+VkResult R5VulkanMemoryAllocator::bind_image(
+    const R5VulkanAllocation& allocation, VkDeviceSize offset,
+    VkImage image) noexcept
+{
+    if (!allocator_ || !allocation || image == VK_NULL_HANDLE)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    return vmaBindImageMemory2(
+        allocator_, allocation.handle, offset, image, nullptr);
+}
+
 void R5VulkanMemoryAllocator::free(
     R5VulkanAllocation& allocation) noexcept
 {

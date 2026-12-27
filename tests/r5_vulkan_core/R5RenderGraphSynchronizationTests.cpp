@@ -105,8 +105,9 @@ void bootstrap_graph_lowers_complete_image_hazards()
         "scene producer must initialize its transient color image");
     const auto& initialize = plan.nodes[0].image_barriers[0];
     require(initialize.source == "scene.color" &&
-            initialize.source_stage_mask == VK_PIPELINE_STAGE_2_NONE &&
-            initialize.source_access_mask == VK_ACCESS_2_NONE &&
+            initialize.source_stage_mask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT &&
+            initialize.source_access_mask ==
+                (VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT) &&
             initialize.destination_stage_mask ==
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT &&
             initialize.destination_access_mask ==
@@ -114,6 +115,11 @@ void bootstrap_graph_lowers_complete_image_hazards()
             initialize.old_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
             initialize.new_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         "transient scene initialization barrier changed");
+    require(plan.nodes[0].memory_reuse == R5RenderGraphMemoryReusePlan{
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT} &&
+            plan.nodes[1].memory_reuse == R5RenderGraphMemoryReusePlan{},
+        "only the first use of a transient must wait for all writes to its memory");
 
     require(plan.nodes[1].image_barriers.size() == 2 &&
             plan.nodes[1].image_barriers[0].source == "compose.frame" &&

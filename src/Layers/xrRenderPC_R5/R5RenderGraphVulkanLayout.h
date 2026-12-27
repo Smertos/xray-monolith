@@ -27,6 +27,14 @@ struct R5RenderGraphVulkanLayoutApi
     using DestroyBufferResource = void (*)(void*, VkBuffer*,
         R5VulkanAllocation*);
 
+    using AllocateMemory = VkResult (*)(void*, const VkMemoryRequirements*,
+        const char*, R5VulkanAllocation*);
+    using FreeMemory = void (*)(void*, R5VulkanAllocation*);
+    using BindImageMemory = VkResult (*)(void*, const R5VulkanAllocation*,
+        VkDeviceSize, VkImage);
+    using BindBufferMemory = VkResult (*)(void*, const R5VulkanAllocation*,
+        VkDeviceSize, VkBuffer);
+
     PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout = nullptr;
     PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout = nullptr;
     PFN_vkCreatePipelineLayout create_pipeline_layout = nullptr;
@@ -36,6 +44,14 @@ struct R5RenderGraphVulkanLayoutApi
     PFN_vkAllocateDescriptorSets allocate_descriptor_sets = nullptr;
     PFN_vkUpdateDescriptorSets update_descriptor_sets = nullptr;
     void* memory_context = nullptr;
+    AllocateMemory allocate_memory = nullptr;
+    FreeMemory free_memory = nullptr;
+    PFN_vkCreateImage create_image = nullptr;
+    PFN_vkGetImageMemoryRequirements get_image_memory_requirements = nullptr;
+    BindImageMemory bind_image_memory = nullptr;
+    PFN_vkCreateBuffer create_buffer = nullptr;
+    PFN_vkGetBufferMemoryRequirements get_buffer_memory_requirements = nullptr;
+    BindBufferMemory bind_buffer_memory = nullptr;
     CreateImageResource create_image_resource = nullptr;
     DestroyImageResource destroy_image_resource = nullptr;
     PFN_vkCreateImageView create_image_view = nullptr;
@@ -107,10 +123,11 @@ struct R5RenderGraphVulkanImageResource
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent = {};
     VkImageUsageFlags usage = 0;
-    // Persistent images repeat one image and view for each frame.
     bool persistent = false;
+    // One image and view, repeated for each frame.
     std::vector<VkImage> images;
-    std::vector<R5VulkanAllocation> memories;
+    // Only persistent images have their own.
+    R5VulkanAllocation memory;
     std::vector<VkImageView> views;
 };
 
@@ -121,9 +138,35 @@ struct R5RenderGraphVulkanBufferResource
         R5RenderGraphBufferLifetime::Transient;
     VkDeviceSize size = 0;
     VkBufferUsageFlags usage = 0;
+    // One for all frames, except for the counters that a transfer clears.
     std::vector<VkBuffer> buffers;
+    // Empty when the buffer lives in the shared memory of its generation.
     std::vector<R5VulkanAllocation> memories;
+
+    VkBuffer for_frame(std::uint32_t frame) const noexcept
+    {
+        return buffers.size() == 1 ? buffers[0] :
+            frame < buffers.size() ? buffers[frame] : VK_NULL_HANDLE;
+    }
 };
+
+// One transient resource of a frame. Two of them can share memory when no node
+// lies in the lifetimes of both.
+struct R5RenderGraphTransientRange
+{
+    VkMemoryRequirements requirements = {};
+    // Not 0 for images. Mesa turns the compression of an image off on Intel
+    // Gen12 when its memory already belongs to an image of another format or
+    // offset. So images share only if they are alike, and then all of it.
+    std::uint32_t image_class = 0;
+    std::uint32_t first_node = 0;
+    std::uint32_t last_node = 0;
+    VkDeviceSize offset = 0;
+};
+
+// Chooses the offsets and returns the memory that all ranges need together.
+VkMemoryRequirements r5_place_render_graph_transients(
+    std::span<R5RenderGraphTransientRange* const> ranges);
 
 struct R5RenderGraphVulkanLayoutGeneration
 {
@@ -145,6 +188,8 @@ struct R5RenderGraphVulkanLayoutGeneration
     std::vector<R5RenderGraphVulkanBindlessTable> bindless_tables;
     std::vector<R5RenderGraphVulkanImageResource> images;
     std::vector<R5RenderGraphVulkanBufferResource> buffers;
+    // Shared by the transient images and buffers.
+    std::vector<R5VulkanAllocation> transient_memories;
 };
 
 struct R5RenderGraphBindlessSlot
@@ -239,6 +284,11 @@ private:
         R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
     bool materialize_images(R5RenderGraphVulkanLayoutGeneration& generation,
         VkExtent2D extent, std::string& diagnostics);
+    // Places the ranges, and calls bind(index, memory, offset) for each of them.
+    template <typename Bind>
+    bool bind_transients(R5RenderGraphVulkanLayoutGeneration& generation,
+        std::vector<R5RenderGraphTransientRange>& ranges, const char* label,
+        const Bind& bind, std::string& diagnostics);
     bool create_buffers(R5RenderGraphVulkanBufferResource& resource,
         std::uint32_t count, const std::string& debug_prefix,
         std::string& diagnostics);

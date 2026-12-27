@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,9 @@ struct R5RenderGraphBufferResourcePlan
     std::uint32_t usage = 0;
     std::uint32_t element_size = 0;
     std::uint32_t element_capacity = 0;
+    // Positions of the first and last node that use it, in execution order.
+    std::uint32_t first_node = 0;
+    std::uint32_t last_node = std::numeric_limits<std::uint32_t>::max();
 
     bool operator==(const R5RenderGraphBufferResourcePlan&) const = default;
 };
@@ -89,6 +93,9 @@ struct R5RenderGraphImageResourcePlan
     R5RenderGraphImageLifetime lifetime = R5RenderGraphImageLifetime::Transient;
     std::uint32_t usage = 0;
     R5RenderGraphExtent2D extent = {};
+    // Positions of the first and last node that use it, in execution order.
+    std::uint32_t first_node = 0;
+    std::uint32_t last_node = std::numeric_limits<std::uint32_t>::max();
 
     bool operator==(const R5RenderGraphImageResourcePlan&) const = default;
 };

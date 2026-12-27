@@ -43,6 +43,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -175,6 +176,204 @@ struct SurfaceFault
     }
 };
 
+// Transient graph resources share memory with each other and with the previous
+// frame. This fills each one with garbage where its lifetime starts, so that a
+// pass that reads what nobody wrote changes the picture. This does not prove the
+// wait for the previous frame: synchronization validation misses its absence.
+// R5RenderGraphSynchronizationTests checks that barrier in the plan.
+struct TransientGarbage
+{
+    static inline std::mutex mutex;
+    // Only the graph creates images and buffers without transfer usage and waits
+    // for all commands before it uses them.
+    static inline std::unordered_map<VkImage, bool> images; // true for depth
+    static inline std::unordered_set<VkBuffer> buffers;
+    static inline std::atomic<unsigned> filled_images = 0;
+    static inline std::atomic<unsigned> filled_buffers = 0;
+    // First uses without a barrier for writes through other resources.
+    static inline std::atomic<unsigned> unguarded = 0;
+    static inline PFN_vkCreateImage create_image = nullptr;
+    static inline PFN_vkDestroyImage destroy_image = nullptr;
+    static inline PFN_vkCreateBuffer create_buffer = nullptr;
+    static inline PFN_vkDestroyBuffer destroy_buffer = nullptr;
+    static inline PFN_vkCmdPipelineBarrier2 pipeline_barrier = nullptr;
+    static inline PFN_vkCmdClearColorImage clear_color = nullptr;
+    static inline PFN_vkCmdClearDepthStencilImage clear_depth = nullptr;
+    static inline PFN_vkCmdFillBuffer fill_buffer = nullptr;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL new_image(VkDevice device,
+        const VkImageCreateInfo* info, const VkAllocationCallbacks* allocator, VkImage* image)
+    {
+        VkImageCreateInfo changed = *info;
+        changed.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        const VkResult result = create_image(device, &changed, allocator, image);
+        if (result == VK_SUCCESS && changed.usage != info->usage)
+        {
+            const std::lock_guard lock(mutex);
+            images[*image] =
+                (info->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+        }
+        return result;
+    }
+    static VKAPI_ATTR void VKAPI_CALL delete_image(
+        VkDevice device, VkImage image, const VkAllocationCallbacks* allocator)
+    {
+        {
+            const std::lock_guard lock(mutex);
+            images.erase(image);
+        }
+        destroy_image(device, image, allocator);
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL new_buffer(VkDevice device,
+        const VkBufferCreateInfo* info, const VkAllocationCallbacks* allocator, VkBuffer* buffer)
+    {
+        VkBufferCreateInfo changed = *info;
+        changed.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        const VkResult result = create_buffer(device, &changed, allocator, buffer);
+        if (result == VK_SUCCESS && changed.usage != info->usage)
+        {
+            const std::lock_guard lock(mutex);
+            buffers.insert(*buffer);
+        }
+        return result;
+    }
+    static VKAPI_ATTR void VKAPI_CALL delete_buffer(
+        VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator)
+    {
+        {
+            const std::lock_guard lock(mutex);
+            buffers.erase(buffer);
+        }
+        destroy_buffer(device, buffer, allocator);
+    }
+    static VKAPI_ATTR void VKAPI_CALL barrier(
+        VkCommandBuffer command, const VkDependencyInfo* info)
+    {
+        std::vector<VkImageMemoryBarrier2> image_barriers(info->pImageMemoryBarriers,
+            info->pImageMemoryBarriers + info->imageMemoryBarrierCount);
+        std::vector<VkBufferMemoryBarrier2> buffer_barriers(info->pBufferMemoryBarriers,
+            info->pBufferMemoryBarriers + info->bufferMemoryBarrierCount);
+        std::vector<VkImageMemoryBarrier2> first_images;
+        std::vector<VkBufferMemoryBarrier2> first_buffers;
+        std::vector<bool> depth;
+        {
+            const std::lock_guard lock(mutex);
+            for (VkImageMemoryBarrier2& use : image_barriers)
+            {
+                const auto image = images.find(use.image);
+                if (use.oldLayout != VK_IMAGE_LAYOUT_UNDEFINED || image == images.end())
+                    continue;
+                first_images.push_back(use);
+                depth.push_back(image->second);
+                add_fill(use);
+            }
+            for (VkBufferMemoryBarrier2& use : buffer_barriers)
+            {
+                if (use.srcStageMask != VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT ||
+                    !buffers.contains(use.buffer))
+                    continue;
+                first_buffers.push_back(use);
+                add_fill(use);
+            }
+        }
+        if (first_images.empty() && first_buffers.empty())
+            return pipeline_barrier(command, info);
+        std::vector<VkMemoryBarrier2> memory_barriers(
+            info->pMemoryBarriers, info->pMemoryBarriers + info->memoryBarrierCount);
+        std::vector<VkMemoryBarrier2> first_memory;
+        for (VkMemoryBarrier2& reuse : memory_barriers)
+        {
+            const auto covers = [&reuse](const auto& use) {
+                return (use.dstStageMask & ~reuse.dstStageMask) == 0 &&
+                    (use.dstAccessMask & ~reuse.dstAccessMask) == 0;
+            };
+            if (reuse.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT &&
+                (reuse.srcAccessMask & VK_ACCESS_2_MEMORY_WRITE_BIT) != 0 &&
+                std::ranges::all_of(first_images, covers) &&
+                std::ranges::all_of(first_buffers, covers))
+            {
+                first_memory.push_back(reuse);
+                first_memory.back().dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+                first_memory.back().dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                add_fill(reuse);
+            }
+        }
+        unguarded += first_memory.empty();
+        for (VkImageMemoryBarrier2& use : first_images)
+        {
+            use.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+            use.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            use.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        }
+        for (VkBufferMemoryBarrier2& use : first_buffers)
+        {
+            use.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+            use.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        }
+        const VkDependencyInfo before = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = static_cast<std::uint32_t>(first_memory.size()),
+            .pMemoryBarriers = first_memory.data(),
+            .bufferMemoryBarrierCount = static_cast<std::uint32_t>(first_buffers.size()),
+            .pBufferMemoryBarriers = first_buffers.data(),
+            .imageMemoryBarrierCount = static_cast<std::uint32_t>(first_images.size()),
+            .pImageMemoryBarriers = first_images.data()};
+        pipeline_barrier(command, &before);
+        for (std::size_t index = 0; index != first_images.size(); ++index)
+        {
+            const VkImageMemoryBarrier2& use = first_images[index];
+            constexpr VkClearColorValue color = {{1000.f, -1000.f, 1000.f, .7f}};
+            constexpr VkClearDepthStencilValue distance = {.37f, 0};
+            if (depth[index])
+                clear_depth(command, use.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &distance, 1, &use.subresourceRange);
+            else
+                clear_color(command, use.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &use.subresourceRange);
+            ++filled_images;
+        }
+        for (const VkBufferMemoryBarrier2& use : first_buffers)
+        {
+            fill_buffer(command, use.buffer, use.offset, use.size, 0xdeadbeefU);
+            ++filled_buffers;
+        }
+        VkDependencyInfo after = *info;
+        after.pMemoryBarriers = memory_barriers.data();
+        after.pImageMemoryBarriers = image_barriers.data();
+        after.pBufferMemoryBarriers = buffer_barriers.data();
+        pipeline_barrier(command, &after);
+    }
+    static void add_fill(auto& use)
+    {
+        use.srcStageMask |= VK_PIPELINE_STAGE_2_CLEAR_BIT;
+        use.srcAccessMask |= VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    }
+    static PFN_vkVoidFunction replace(const char* name, PFN_vkVoidFunction function)
+    {
+        const auto swap = [function]<typename Function>(Function& original, Function hook) {
+            original = reinterpret_cast<Function>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(hook);
+        };
+        const std::string_view wanted = name;
+        if (wanted == "vkCreateImage")
+            return swap(create_image, new_image);
+        if (wanted == "vkDestroyImage")
+            return swap(destroy_image, delete_image);
+        if (wanted == "vkCreateBuffer")
+            return swap(create_buffer, new_buffer);
+        if (wanted == "vkDestroyBuffer")
+            return swap(destroy_buffer, delete_buffer);
+        if (wanted == "vkCmdPipelineBarrier2")
+            return swap(pipeline_barrier, barrier);
+        if (wanted == "vkCmdClearColorImage")
+            clear_color = reinterpret_cast<PFN_vkCmdClearColorImage>(function);
+        if (wanted == "vkCmdClearDepthStencilImage")
+            clear_depth = reinterpret_cast<PFN_vkCmdClearDepthStencilImage>(function);
+        if (wanted == "vkCmdFillBuffer")
+            fill_buffer = reinterpret_cast<PFN_vkCmdFillBuffer>(function);
+        return function;
+    }
+};
+
 // Makes the driver report an error for image views while an upload runs, or the
 // loader report that no validation layer is installed.
 struct ImageViewFault
@@ -207,7 +406,8 @@ struct ImageViewFault
     {
         const PFN_vkVoidFunction function = get_device_proc_addr(device, name);
         if (std::strcmp(name, "vkCreateImageView") != 0)
-            return function ? SurfaceFault::replace(name, function) : nullptr;
+            return function ? SurfaceFault::replace(
+                name, TransientGarbage::replace(name, function)) : nullptr;
         create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
         return reinterpret_cast<PFN_vkVoidFunction>(create);
     }
@@ -875,6 +1075,35 @@ void AbortedFrameIsPresentedAndRecoverable()
             "aborted frame presented undefined content");
     device.render(draws);
     Require(!device.core.fatal_failed(), "aborting a frame was fatal");
+}
+
+void EveryFrameStartsItsTransientsWithGarbage()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    device.render(draws);
+    const unsigned images = TransientGarbage::filled_images;
+    const unsigned buffers = TransientGarbage::filled_buffers;
+    device.render(draws);
+    device.render(draws);
+    // The counts of the gameplay graph: all its transient images, and all its
+    // transient buffers without the counters.
+    const auto& plan = device.core.active_render_graph_layout()->resource_plan;
+    const auto expected_images = std::ranges::count(plan.images,
+        R5RenderGraphImageLifetime::Transient, &R5RenderGraphImageResourcePlan::lifetime);
+    const auto expected_buffers = std::ranges::count_if(plan.buffers, [](const auto& buffer) {
+        return buffer.lifetime == R5RenderGraphBufferLifetime::Transient &&
+            (buffer.usage & R5RenderGraphBufferTransferDestination) == 0; });
+    Require(TransientGarbage::filled_images - images == 2 * expected_images &&
+            TransientGarbage::filled_buffers - buffers == 2 * expected_buffers,
+        "a transient resource did not start each frame with garbage: " +
+            std::to_string(TransientGarbage::filled_images - images) + " of " +
+            std::to_string(2 * expected_images) + " images and " +
+            std::to_string(TransientGarbage::filled_buffers - buffers) + " of " +
+            std::to_string(2 * expected_buffers) + " buffers");
+    Require(TransientGarbage::unguarded == 0,
+        "a transient did not wait for writes through other resources in its memory");
 }
 
 void ResizeStopsFramesUntilTheGraphIsRestaged()
@@ -6632,6 +6861,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("WaterShadesAndRefractsLikeR4", WaterShadesAndRefractsLikeR4);
     Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
+    Run("EveryFrameStartsItsTransientsWithGarbage", EveryFrameStartsItsTransientsWithGarbage);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Run("LostSurfaceIsMadeAgain", LostSurfaceIsMadeAgain);
     Run("SurfaceThatStaysLostIsFatal", SurfaceThatStaysLostIsFatal);

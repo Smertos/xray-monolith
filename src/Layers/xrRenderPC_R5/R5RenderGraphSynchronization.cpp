@@ -402,6 +402,14 @@ bool build_r5_render_graph_synchronization_plan(
             state.layout = r5_render_graph_sampled_layout(
                 image.format == R5RenderGraphImageFormat::D32Float);
         }
+        else if (image.lifetime == R5RenderGraphImageLifetime::Transient)
+        {
+            // The previous frame, or another image earlier in this one, used the
+            // same memory. Its contents are gone, so the layout stays undefined.
+            state.stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            state.access_mask = VK_ACCESS_2_MEMORY_READ_BIT |
+                VK_ACCESS_2_MEMORY_WRITE_BIT;
+        }
         states.push_back(std::move(state));
     }
     std::ranges::sort(states, {}, &ImageState::source);
@@ -434,6 +442,13 @@ bool build_r5_render_graph_synchronization_plan(
             state.wrote = true;
             // The shared allocation can end a frame in a graphics read.
             // Synchronize all previous-frame uses before compute overwrites it.
+            state.stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            state.access_mask = VK_ACCESS_2_MEMORY_READ_BIT |
+                VK_ACCESS_2_MEMORY_WRITE_BIT;
+        }
+        else
+        {
+            // Shares its memory in the same way as a transient image.
             state.stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             state.access_mask = VK_ACCESS_2_MEMORY_READ_BIT |
                 VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -502,6 +517,11 @@ bool build_r5_render_graph_synchronization_plan(
                     use.source + "' before it is produced";
                 return false;
             }
+            if (state->lifetime == R5RenderGraphImageLifetime::Transient && !state->produced)
+            {
+                node_plan.memory_reuse.destination_stage_mask |= use.stage_mask;
+                node_plan.memory_reuse.destination_access_mask |= use.access_mask;
+            }
             const bool hazard = state->wrote || use.writes;
             const bool initialized_external_sampled_read =
                 state->lifetime == R5RenderGraphImageLifetime::External &&
@@ -540,6 +560,11 @@ bool build_r5_render_graph_synchronization_plan(
                 diagnostics = "Graph node '" + node.id + "' reads buffer '" +
                     use.source + "' before it is produced";
                 return false;
+            }
+            if (state->lifetime == R5RenderGraphBufferLifetime::Transient && !state->produced)
+            {
+                node_plan.memory_reuse.destination_stage_mask |= use.stage_mask;
+                node_plan.memory_reuse.destination_access_mask |= use.access_mask;
             }
             if (state->wrote || use.writes ||
                 state->stage_mask != use.stage_mask ||

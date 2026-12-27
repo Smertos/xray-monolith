@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace r5_render_graph_vulkan_layout_tests
@@ -95,6 +96,7 @@ struct FakeVulkan
     bool fail_graphics_pipeline = false;
     bool fail_allocation = false;
     bool fail_image = false;
+    bool fail_shared_memory = false;
     bool fail_image_view = false;
     bool fail_debug_name = false;
     std::vector<SetCall> set_calls;
@@ -103,6 +105,8 @@ struct FakeVulkan
     std::vector<std::vector<UpdateCall>> update_calls;
     std::vector<std::uint32_t> pipeline_set_counts;
     std::vector<ImageCall> image_calls;
+    std::vector<VkDeviceSize> shared_memory_sizes;
+    std::vector<VkDeviceSize> image_offsets;
     std::vector<BufferCall> buffer_calls;
     std::vector<ShaderModuleCall> shader_module_calls;
     std::vector<GraphicsPipelineCall> graphics_pipeline_calls;
@@ -263,6 +267,34 @@ VKAPI_ATTR void VKAPI_CALL FreeMemory(
 
 VKAPI_ATTR VkResult VKAPI_CALL BindImageMemory(
     VkDevice, VkImage, VkDeviceMemory, VkDeviceSize)
+{
+    return VK_SUCCESS;
+}
+
+VkResult AllocateSharedMemory(void*, const VkMemoryRequirements* requirements,
+    const char*, R5VulkanAllocation* allocation)
+{
+    if (Fake.fail_shared_memory)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    Fake.shared_memory_sizes.push_back(requirements->size);
+    allocation->handle = reinterpret_cast<VmaAllocation_T*>(Fake.next_handle++);
+    return VK_SUCCESS;
+}
+
+void FreeSharedMemory(void*, R5VulkanAllocation* allocation)
+{
+    Fake.freed_memories.push_back(
+        reinterpret_cast<std::uintptr_t>(allocation->handle));
+    *allocation = {};
+}
+
+VkResult BindSharedImage(void*, const R5VulkanAllocation*, VkDeviceSize offset, VkImage)
+{
+    Fake.image_offsets.push_back(offset);
+    return VK_SUCCESS;
+}
+
+VkResult BindSharedBuffer(void*, const R5VulkanAllocation*, VkDeviceSize, VkBuffer)
 {
     return VK_SUCCESS;
 }
@@ -623,6 +655,14 @@ R5RenderGraphVulkanLayoutOwner Owner(bool debug_names = true)
         .destroy_descriptor_pool = DestroyDescriptorPool,
         .allocate_descriptor_sets = AllocateDescriptorSets,
         .update_descriptor_sets = UpdateDescriptorSets,
+        .allocate_memory = AllocateSharedMemory,
+        .free_memory = FreeSharedMemory,
+        .create_image = CreateImage,
+        .get_image_memory_requirements = GetImageMemoryRequirements,
+        .bind_image_memory = BindSharedImage,
+        .create_buffer = CreateBuffer,
+        .get_buffer_memory_requirements = GetBufferMemoryRequirements,
+        .bind_buffer_memory = BindSharedBuffer,
         .create_image_resource = CreateImageResource,
         .destroy_image_resource = DestroyImageResource,
         .create_image_view = CreateImageView,
@@ -785,7 +825,7 @@ void DescriptorWritesValidateBeforeCommit()
         "frame-local descriptor update targeted the shared material set");
 }
 
-void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
+void GraphBuffersAreSharedByFramesExceptForCounters()
 {
     Fake = {};
     auto owner = Owner();
@@ -794,10 +834,10 @@ void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
                 StorageBufferResourcePlan(), {}, diagnostics), diagnostics);
     const auto* pending = owner.pending();
     Require(pending && pending->buffers.size() == 1 &&
-            pending->buffers[0].buffers.size() == 2 &&
+            pending->buffers[0].buffers.size() == 1 &&
             pending->buffers[0].size == 32U * 65'536U,
-        "transient gameplay buffer was not materialized per frame in flight");
-    Require(Fake.buffer_calls.size() == 2 &&
+        "frames in flight did not share the transient gameplay buffer");
+    Require(Fake.buffer_calls.size() == 1 &&
             Fake.buffer_calls[0].size == 32U * 65'536U &&
             (Fake.buffer_calls[0].usage &
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0 &&
@@ -813,8 +853,21 @@ void GraphBuffersMaterializePerFrameAndBindLocalDescriptors()
             Fake.update_calls[0][0].buffer ==
                 pending->buffers[0].buffers[0] &&
             Fake.update_calls[0][1].buffer ==
-                pending->buffers[0].buffers[1],
-        "gameplay buffer descriptors did not target matching frame slots");
+                pending->buffers[0].buffers[0],
+        "gameplay buffer descriptors did not target the shared buffer");
+
+    // A transfer clears a counter before the barriers of its node.
+    Fake = {};
+    auto counter_owner = Owner();
+    R5RenderGraphResourcePlan counter = StorageBufferResourcePlan();
+    counter.buffers[0].usage |= R5RenderGraphBufferTransferDestination;
+    Require(counter_owner.stage(StorageBufferLayoutPlan(), counter, {}, diagnostics),
+        diagnostics);
+    pending = counter_owner.pending();
+    Require(pending->buffers[0].buffers.size() == 2 &&
+            Fake.update_calls[0][0].buffer == pending->buffers[0].buffers[0] &&
+            Fake.update_calls[0][1].buffer == pending->buffers[0].buffers[1],
+        "frames in flight shared a counter that a transfer clears");
 }
 
 void PersistentRainResourcesUseFixedExtentAndOneBuffer()
@@ -853,7 +906,7 @@ void PersistentRainResourcesUseFixedExtentAndOneBuffer()
             pending->images[0].extent.height == 512 &&
             pending->buffers[0].buffers.size() == 1,
         "rain resources did not retain a fixed map and one persistent buffer");
-    Require(Fake.image_calls.size() == 2 &&
+    Require(Fake.image_calls.size() == 1 &&
             Fake.image_calls[0].extent.width == 512 &&
             Fake.image_calls[0].extent.height == 512 &&
             Fake.buffer_calls.size() == 1,
@@ -992,8 +1045,10 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
         diagnostics);
     const auto* pending = owner.pending();
     Require(pending && pending->images.size() == 1 &&
-            pending->images[0].images.size() == 2 &&
-            pending->images[0].views.size() == 2 &&
+            pending->images[0].images ==
+                std::vector(2, pending->images[0].images[0]) &&
+            pending->images[0].views ==
+                std::vector(2, pending->images[0].views[0]) &&
             pending->synchronization_plan == synchronization &&
             pending->rendering_plan == rendering &&
             pending->vulkan_rendering_plan.nodes.size() == 1 &&
@@ -1001,7 +1056,7 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
                 extent.width &&
             pending->vulkan_rendering_plan.nodes[0].color_attachment_formats[0] ==
                 VK_FORMAT_R16G16B16A16_SFLOAT,
-        "transient graph image was not materialized per frame in flight");
+        "frames in flight did not share the transient graph image");
     Require(pending->nodes[0].graphics_pipeline != VK_NULL_HANDLE &&
             Fake.shader_module_calls.size() == 2 &&
             Fake.shader_module_calls[0].magic == 0x07230203 &&
@@ -1027,7 +1082,7 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
             Fake.graphics_pipeline_calls[0].destination_alpha_blend ==
                 VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         "graph pipeline was not created for dynamic rendering");
-    Require(Fake.image_calls.size() == 2 &&
+    Require(Fake.image_calls.size() == 1 &&
             Fake.image_calls[0].format == VK_FORMAT_R16G16B16A16_SFLOAT &&
             Fake.image_calls[0].extent.width == extent.width &&
             Fake.image_calls[0].extent.height == extent.height &&
@@ -1043,7 +1098,7 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
             Fake.update_calls[0][0].image_view == pending->images[0].views[0] &&
             Fake.update_calls[0][1].image_view == pending->images[0].views[1] &&
             Fake.update_calls[0][0].image_layout == VK_IMAGE_LAYOUT_GENERAL,
-        "graph image descriptors did not target matching per-frame views");
+        "graph image descriptors did not target the shared view");
 
     Require(owner.publish_at_frame_boundary(),
         "graph image generation did not publish");
@@ -1053,9 +1108,9 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
     Require(owner.stage(Plan(), ImagePlan(), synchronization, rendering,
                 resized_extent, VK_FORMAT_B8G8R8A8_SRGB, diagnostics) &&
             owner.publish_at_frame_boundary(), diagnostics);
-    Require(Fake.image_calls.size() == 4 &&
-            Fake.image_calls[2].extent.width == resized_extent.width &&
-            Fake.image_calls[2].extent.height == resized_extent.height,
+    Require(Fake.image_calls.size() == 2 &&
+            Fake.image_calls[1].extent.width == resized_extent.width &&
+            Fake.image_calls[1].extent.height == resized_extent.height,
         "restaged graph images did not adopt the resized frame extent");
     Require(owner.active()->vulkan_rendering_plan.nodes[0]
                 .render_area.extent.width == resized_extent.width &&
@@ -1067,9 +1122,9 @@ void GraphImagesMaterializeAndRetireWithTheirGeneration()
         "replaced graph images retired before frame fences completed");
     Require(owner.notify_frame_fence_completed(0, diagnostics) &&
             owner.notify_frame_fence_completed(1, diagnostics), diagnostics);
-    Require(Fake.destroyed_images.size() == 2 &&
-            Fake.destroyed_views.size() == 2 &&
-            Fake.freed_memories.size() == 2,
+    Require(Fake.destroyed_images.size() == 1 &&
+            Fake.destroyed_views.size() == 1 &&
+            Fake.freed_memories.size() == 1,
         "graph images did not retire with their descriptor generation");
 }
 
@@ -1098,9 +1153,9 @@ void GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness()
             HasDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET,
                 "r5.rg.g1.node.gbuffer_opaque.descriptor_set.local[1]") &&
             HasDebugName(VK_OBJECT_TYPE_IMAGE,
-                "r5.rg.g1.image.graph.gbuffer.color[0]") &&
+                "r5.rg.g1.image.graph.gbuffer.color") &&
             HasDebugName(VK_OBJECT_TYPE_IMAGE_VIEW,
-                "r5.rg.g1.image.graph.gbuffer.color[1].view") &&
+                "r5.rg.g1.image.graph.gbuffer.color.view") &&
             HasDebugName(VK_OBJECT_TYPE_SHADER_MODULE,
                 "r5.rg.g1.node.gbuffer_opaque.shader.vertex.graph.hlsl:vs_main") &&
             HasDebugName(VK_OBJECT_TYPE_PIPELINE,
@@ -1121,7 +1176,7 @@ void GraphObjectsReceiveSemanticDebugNamesWithoutOwningCorrectness()
         "debug-name callback failure changed graph materialization: " +
             diagnostics);
     Require(HasDebugName(VK_OBJECT_TYPE_BUFFER,
-                "r5.rg.g1.buffer.graph.cull.visible[1]") &&
+                "r5.rg.g1.buffer.graph.cull.visible") &&
             HasDebugName(VK_OBJECT_TYPE_SHADER_MODULE,
                 "r5.rg.g1.node.gbuffer_opaque.shader.compute.cull.hlsl:cs_cull") &&
             HasDebugName(VK_OBJECT_TYPE_PIPELINE,
@@ -1214,6 +1269,92 @@ void FailedGraphImageStagePreservesPreviousCandidate()
     Require(Fake.destroyed_images.size() == 1 &&
             Fake.freed_memories.size() == 1 && Fake.destroyed_views.empty(),
         "failed graph image transaction did not roll back partial ownership");
+}
+
+void TransientImagesShareMemoryOutsideTheirLifetimes()
+{
+    Fake = {};
+    auto owner = Owner();
+    R5RenderGraphResourcePlan resources;
+    // The second overlaps the first, and the third overlaps only the second.
+    // The last overlaps none, but has another format.
+    for (const auto& [source, first, last] : {std::tuple{"a", 0U, 2U},
+             std::tuple{"b", 2U, 5U}, std::tuple{"c", 3U, 6U}, std::tuple{"d", 7U, 8U}})
+    {
+        R5RenderGraphImageResourcePlan image = ImagePlan().images[0];
+        image.source = source;
+        image.first_node = first;
+        image.last_node = last;
+        if (image.source == "d")
+            image.format = R5RenderGraphImageFormat::Rgba8Unorm;
+        resources.images.push_back(std::move(image));
+    }
+    std::string diagnostics;
+    Require(owner.stage(Plan(), resources, {640, 480}, diagnostics), diagnostics);
+    Require(Fake.shared_memory_sizes == std::vector<VkDeviceSize>{3 * 4096} &&
+            Fake.image_offsets == std::vector<VkDeviceSize>{0, 4096, 0, 8192},
+        "transient images did not share memory exactly where their lifetimes and formats allow it");
+
+    Fake.fail_shared_memory = true;
+    Require(!owner.stage(Plan(), resources, {800, 600}, diagnostics) &&
+            Fake.destroyed_images.size() == 4 && Fake.freed_memories.empty(),
+        "a failed shared allocation was not rolled back");
+}
+
+void TransientRangesKeepTheirAlignmentAndNeverOverlap()
+{
+    // Sizes and lifetimes of different kinds, from a small fixed generator.
+    std::uint32_t random = 1;
+    const auto next = [&random](std::uint32_t limit) {
+        random = random * 1'103'515'245U + 12'345U;
+        return (random >> 16U) % limit;
+    };
+    for (int round = 0; round != 50; ++round)
+    {
+        std::vector<R5RenderGraphTransientRange> ranges(20);
+        std::vector<R5RenderGraphTransientRange*> pointers;
+        VkDeviceSize sum = 0;
+        for (auto& range : ranges)
+        {
+            range.requirements = {.size = 1 + next(10'000),
+                .alignment = VkDeviceSize{1} << next(9), .memoryTypeBits = 1};
+            // Three kinds of images, and plain memory.
+            range.image_class = next(4);
+            if (range.image_class != 0)
+            {
+                range.requirements.size = 1'500 * range.image_class;
+                range.requirements.alignment = 256;
+            }
+            range.first_node = next(30);
+            range.last_node = range.first_node + next(10);
+            sum += range.requirements.size + range.requirements.alignment;
+            pointers.push_back(&range);
+        }
+        const VkMemoryRequirements total = r5_place_render_graph_transients(pointers);
+        Require(total.size <= sum, "sharing memory needed more of it");
+        for (const auto& left : ranges)
+        {
+            Require(left.offset % left.requirements.alignment == 0 &&
+                    total.alignment % left.requirements.alignment == 0 &&
+                    left.offset + left.requirements.size <= total.size,
+                "a transient range left its memory or its alignment");
+            for (const auto& right : ranges)
+            {
+                if (&left == &right ||
+                    left.offset + left.requirements.size <= right.offset ||
+                    right.offset + right.requirements.size <= left.offset)
+                {
+                    continue;
+                }
+                Require(left.last_node < right.first_node ||
+                        right.last_node < left.first_node,
+                    "two transient ranges used the same memory at the same time");
+                Require(left.image_class == right.image_class &&
+                        (left.image_class == 0 || left.offset == right.offset),
+                    "two images shared memory without being alike");
+            }
+        }
+    }
 }
 
 void VulkanPropertiesMapToLayoutLimits()
@@ -1406,10 +1547,12 @@ int R5RenderGraphVulkanLayoutTests(int, char**)
 
     RuntimeArraysAreResolvedAndMaterialized();
     DescriptorWritesValidateBeforeCommit();
-    GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
+    GraphBuffersAreSharedByFramesExceptForCounters();
     PersistentRainResourcesUseFixedExtentAndOneBuffer();
     PersistentImagesAreSharedAndKept();
     FailedPersistentImageIsNotKept();
+    TransientImagesShareMemoryOutsideTheirLifetimes();
+    TransientRangesKeepTheirAlignmentAndNeverOverlap();
     ComputeNodesMaterializeAgainstTheirGraphLayouts();
     VertexOnlyDepthPipelineUsesExactlyOneShaderStage();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
