@@ -25,7 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace
+namespace r5_gameplay_abi_tests
 {
 using namespace xray::render::r5;
 
@@ -1199,10 +1199,12 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
                       pending->rendering_plan->nodes.size() == 31U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
-} // namespace
+} // namespace r5_gameplay_abi_tests
 
-int main()
+int R5GameplayAbiTests(int, char**)
 {
+    using namespace r5_gameplay_abi_tests;
+
     const bool passed = rain_particle_abi_is_stable() &&
                         rain_simulation_source_retains_r4_behavior_contracts() &&
                         rain_streak_source_matches_base_r4_shading() &&

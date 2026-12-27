@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace
+namespace r5_render_graph_shader_contract_tests
 {
 using namespace xray::render::r5;
 
@@ -451,10 +451,12 @@ bool in_place_color_inputs_become_blended_outputs()
                       diagnostics.find("exactly one color attachment") != std::string::npos,
                   "dual-source blending supports a single attachment");
 }
-} // namespace
+} // namespace r5_render_graph_shader_contract_tests
 
-int main()
+int R5RenderGraphShaderContractTests(int, char**)
 {
+    using namespace r5_render_graph_shader_contract_tests;
+
     const bool passed = generates_a_deterministic_physical_shader_abi() &&
                         validates_structural_spirv_against_json() &&
                         validates_push_constant_members_and_visibility() &&

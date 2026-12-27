@@ -8,10 +8,10 @@
 #include <cmath>
 #include <vector>
 
-using namespace xray::render::r5;
-
-int main()
+int R5SpotShadowAtlasTests(int, char**)
 {
+    using namespace xray::render::r5;
+
     FrameLight sized;
     sized.type = FrameLightType::Spot;
     sized.position[2] = 8.f;

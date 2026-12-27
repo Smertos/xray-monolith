@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iostream>
 
-namespace
+namespace r5_sun_cascades_tests
 {
 using namespace xray::render::r5;
 
@@ -432,10 +432,12 @@ bool rejects_invalid_basis_or_settings()
         expect(!build_r5_sun_cascades(input, settings, cascades),
             "cascade distances must be strictly increasing");
 }
-} // namespace
+} // namespace r5_sun_cascades_tests
 
-int main()
+int R5SunCascadesTests(int, char**)
 {
+    using namespace r5_sun_cascades_tests;
+
     return uses_r4_default_ranges() &&
             remains_stable_below_one_shadow_texel() &&
             moves_after_crossing_a_shadow_texel() &&

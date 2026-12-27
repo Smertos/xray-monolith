@@ -4,10 +4,10 @@
 #include <iostream>
 #include <string>
 
+namespace r5_render_graph_execution_tests
+{
 using namespace xray::render::r5;
 
-namespace
-{
 template <typename Handle>
 Handle handle(std::uintptr_t value)
 {
@@ -392,10 +392,12 @@ void invalid_frame_preserves_previous_execution()
             execution == retained,
         "failed frame resolution replaced the previous execution");
 }
-} // namespace
+} // namespace r5_render_graph_execution_tests
 
-int main()
+int R5RenderGraphExecutionTests(int, char**)
 {
+    using namespace r5_render_graph_execution_tests;
+
     resolves_a_complete_frame_in_graph_order();
     resolves_compressed_external_sampled_images();
     resolves_compute_steps_and_named_buffer_barriers();

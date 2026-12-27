@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace
+namespace r5_render_graph_layout_tests
 {
 using namespace xray::render::r5;
 
@@ -180,10 +180,12 @@ bool rejects_incomplete_or_incompatible_artifacts_transactionally()
            expect(plan == prior,
                   "failed shared layout merging must preserve the prior plan");
 }
-} // namespace
+} // namespace r5_render_graph_layout_tests
 
-int main()
+int R5RenderGraphLayoutTests(int, char**)
 {
+    using namespace r5_render_graph_layout_tests;
+
     const bool passed = lowers_shared_and_local_layouts() &&
                         rejects_incomplete_or_incompatible_artifacts_transactionally();
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
