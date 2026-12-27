@@ -3642,7 +3642,37 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.index_format = mesh.index_format;
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
-        resource.index_bytes.assign(mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
+        VkDeviceAddress shared_indices = 0;
+        if (valid_handle_value(mesh.index_owner))
+        {
+            const std::size_t index_size = index_format_size(mesh.index_format);
+            const MeshResource* owner = mesh.index_owner.owner == resource_owner_ &&
+                    mesh.index_owner.slot < meshes_.size() ?
+                &meshes_[mesh.index_owner.slot] : nullptr;
+            if (!owner || !owner->occupied || owner->generation != mesh.index_owner.generation ||
+                owner->index_format != mesh.index_format ||
+                mesh.index_owner_first > owner->index_count ||
+                mesh.index_count > owner->index_count - mesh.index_owner_first ||
+                std::memcmp(owner->index_bytes.data() + mesh.index_owner_first * index_size,
+                    mesh.index_bytes.data, mesh.index_bytes.size) != 0)
+            {
+                emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_INITIALIZATION_FAILED,
+                    "The index owner of an R5 static mesh does not have its indices");
+                return {};
+            }
+            resource.index_storage = owner->index_storage;
+            resource.index_bytes = owner->index_bytes.subspan(
+                mesh.index_owner_first * index_size, mesh.index_bytes.size);
+            if (owner->canonical_addresses.indices != 0)
+                shared_indices = owner->canonical_addresses.indices +
+                    VkDeviceSize{mesh.index_owner_first} * sizeof(std::uint32_t);
+        }
+        else
+        {
+            resource.index_storage = std::make_shared<const std::vector<std::byte>>(
+                mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
+            resource.index_bytes = *resource.index_storage;
+        }
         if (!mesh.validation_only)
         {
             std::vector<std::byte> canonical_vertices;
@@ -3668,10 +3698,11 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             if (!canonical_vertices_valid)
                 canonical_vertices.clear();
             std::vector<std::uint32_t> canonical_indices;
-            canonical_indices.reserve(resource.index_count);
+            const std::uint32_t uploaded_indices = shared_indices != 0 ? 0 : resource.index_count;
+            canonical_indices.reserve(uploaded_indices);
             const std::uint32_t source_index_size =
                 index_format_size(resource.index_format);
-            for (std::uint32_t index = 0; index != resource.index_count; ++index)
+            for (std::uint32_t index = 0; index != uploaded_indices; ++index)
             {
                 const std::byte* source = resource.index_bytes.data() +
                     static_cast<std::size_t>(index) * source_index_size;
@@ -3691,7 +3722,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
                 std::string arena_diagnostics;
                 if (!canonical_geometry_arena_.stage(canonical_vertices,
                         std::as_bytes(std::span(canonical_indices)),
-                        resource.canonical_addresses, arena_diagnostics))
+                        resource.canonical_addresses, arena_diagnostics, shared_indices))
                 {
                     cleanup();
                     emit(DiagnosticSeverity::Error, "canonical geometry arena",
@@ -3767,7 +3798,13 @@ bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
             "Could not reserve deferred mesh retirement state");
         return false;
     }
-    canonical_geometry_arena_.cancel_pending(mesh.canonical_addresses);
+    R5CanonicalGeometryArenaAddresses unused = mesh.canonical_addresses;
+    if (mesh.index_storage.use_count() > 1 &&
+        std::ranges::any_of(meshes_, [&mesh](const MeshResource& other) {
+            return &other != &mesh && other.index_storage == mesh.index_storage &&
+                other.canonical_addresses.indices != 0; }))
+        unused.indices = 0;
+    canonical_geometry_arena_.cancel_pending(unused);
     mesh = {};
     mesh.generation = handle.generation + 1 == 0 ? 1 : handle.generation + 1;
     return true;

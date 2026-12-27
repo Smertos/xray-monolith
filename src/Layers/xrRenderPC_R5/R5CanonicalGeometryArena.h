@@ -57,8 +57,11 @@ public:
     explicit R5CanonicalGeometryArenaLayout(
         std::uint64_t chunk_size = R5CanonicalGeometryArenaChunkSize) noexcept;
 
+    // index_bytes may be 0 for a mesh that uses the indices of another one.
     bool reserve(std::uint64_t vertex_bytes, std::uint64_t index_bytes,
         R5CanonicalGeometryArenaReservation& reservation) noexcept;
+    // Counts one more user of the ranges in a chunk.
+    void retain_chunk(std::uint32_t chunk) noexcept;
     // Drops one range. Returns true when it was the last range of its chunk:
     // the chunk is then empty (size 0) and its index is free for a new chunk.
     bool release_range(std::uint32_t chunk) noexcept;
@@ -107,12 +110,15 @@ public:
     bool initialize(VkDevice device, R5VulkanMemoryAllocator& allocator,
         std::uint32_t frame_count) noexcept;
     void shutdown() noexcept;
+    // With shared_indices, an address inside the range of another mesh, there are
+    // no indices to upload. release() is the same for both.
     bool stage(std::span<const std::byte> vertices,
         std::span<const std::byte> indices,
         R5CanonicalGeometryArenaAddresses& addresses,
-        std::string& diagnostics) noexcept;
+        std::string& diagnostics, VkDeviceAddress shared_indices = 0) noexcept;
     // Forgets the uploads of a mesh that no frame has recorded yet. Without this,
     // a later frame could still write to the ranges when release() frees them.
+    // An address of 0 keeps an upload that another mesh needs.
     void cancel_pending(const R5CanonicalGeometryArenaAddresses& addresses) noexcept;
     // Gives back the ranges of a mesh and frees every chunk left without a mesh.
     // The GPU must have finished all work that can read these addresses.
@@ -150,6 +156,8 @@ private:
 
     bool ensure_device_chunks(std::string& diagnostics);
     std::uint64_t release_range(std::uint32_t chunk) noexcept;
+    // The number of chunks when the address is in none of them.
+    std::uint32_t chunk_of(VkDeviceAddress address) const noexcept;
     bool stage_range(std::span<const std::byte> bytes,
         const R5CanonicalGeometryArenaRange& destination,
         std::string& diagnostics);

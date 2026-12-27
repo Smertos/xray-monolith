@@ -2987,20 +2987,6 @@ void R5RenderInterface::level_Load(IReader* level)
         level_Unload();
         return;
     }
-    StaticMeshData sampled_mesh = xray::render::r5::make_static_mesh_data(shared_vertices.data(),
-        shared_vertices.size(), shared_indices.data(), shared_indices.size());
-    // Visuals draw from the deferred mesh when it has their vertices.
-    sampled_mesh.validation_only = shared_deferred_vertices.size() == shared_vertices.size();
-    m_impl->level_sampled_mesh = create_static_mesh(sampled_mesh);
-    if (!valid_handle_value(m_impl->level_sampled_mesh))
-    {
-        Msg("! R5 level load: shared level geometry upload failed");
-        FlushLog();
-        level_Unload();
-        return;
-    }
-    Msg("* R5 level load: shared geometry vertices=%zu indices=%zu mesh_slot=%u",
-        shared_vertices.size(), shared_indices.size(), m_impl->level_sampled_mesh.slot);
     if (!shared_deferred_vertices.empty())
     {
         m_impl->level_deferred_static_lmh_mesh =
@@ -3017,6 +3003,21 @@ void R5RenderInterface::level_Load(IReader* level)
         Msg("* R5 level load: deferred-static-lmh vertices=%zu mesh_slot=%u",
             shared_deferred_vertices.size(), m_impl->level_deferred_static_lmh_mesh.slot);
     }
+    StaticMeshData sampled_mesh = xray::render::r5::make_static_mesh_data(shared_vertices.data(),
+        shared_vertices.size(), shared_indices.data(), shared_indices.size());
+    // Visuals draw from the deferred mesh when it has their vertices.
+    sampled_mesh.validation_only = shared_deferred_vertices.size() == shared_vertices.size();
+    sampled_mesh.index_owner = m_impl->level_deferred_static_lmh_mesh;
+    m_impl->level_sampled_mesh = create_static_mesh(sampled_mesh);
+    if (!valid_handle_value(m_impl->level_sampled_mesh))
+    {
+        Msg("! R5 level load: shared level geometry upload failed");
+        FlushLog();
+        level_Unload();
+        return;
+    }
+    Msg("* R5 level load: shared geometry vertices=%zu indices=%zu mesh_slot=%u",
+        shared_vertices.size(), shared_indices.size(), m_impl->level_sampled_mesh.slot);
     IReader* visuals = level->open_chunk(fsL_VISUALS);
     if (!visuals)
     {
@@ -4888,7 +4889,7 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             bool new_tree_mesh = false;
             if (!valid_handle_value(tree_mesh))
             {
-                const StaticMeshData tree_data = {
+                StaticMeshData tree_data = {
                     vertex_tree_layout(),
                     {source.bytes.data(), source.bytes.size()},
                     source.vertex_count,
@@ -4897,6 +4898,11 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                         indices.indices.size() * sizeof(std::uint16_t)},
                     indices.indices.size(),
                 };
+                // The level mesh has the indices of all index buffers.
+                tree_data.index_owner =
+                    valid_handle_value(m_impl->level_deferred_static_lmh_mesh) ?
+                    m_impl->level_deferred_static_lmh_mesh : m_impl->level_sampled_mesh;
+                tree_data.index_owner_first = indices.shared_first_index;
                 tree_mesh = create_static_mesh(tree_data);
                 if (!valid_handle_value(tree_mesh))
                     return nullptr;

@@ -1007,6 +1007,71 @@ void DeviceLossDuringAnUploadIsFatal()
         "a device lost by the upload worker went unnoticed");
 }
 
+void MeshesShareTheIndicesOfAnother()
+{
+    Device device;
+    const std::uint32_t material = device.create_material(device.reserve_texture()).slot;
+    std::array<VertexPositionTexcoord, 3> vertices = {};
+    vertices[1].position[0] = 1.f;
+    vertices[2].position[1] = 1.f;
+    // Only the second triangle can be seen.
+    constexpr std::array<std::uint16_t, 6> indices = {0, 0, 0, 0, 1, 2};
+    const auto create = [&](std::size_t first, MeshHandle owner) {
+        StaticMeshData data = make_static_mesh_data(vertices.data(), vertices.size(),
+            indices.data() + first, indices.size() - first);
+        data.index_owner = owner;
+        data.index_owner_first = static_cast<std::uint32_t>(first);
+        return device.core.create_static_mesh(data);
+    };
+    const auto used = [&] { return device.core.geometry_arena_statistics().device.used_bytes; };
+
+    const MeshHandle plain = create(3, {});
+    const ScreenshotImage expected =
+        device.capture(std::array{Device::draw(plain.slot, material)});
+    const std::uint64_t allocated =
+        device.core.geometry_arena_statistics().device.allocated_bytes;
+    for (const bool owner_first : {true, false})
+    {
+        for (const bool drawn : {true, false})
+        {
+            const MeshHandle owner = create(0, {});
+            const std::uint64_t before = used();
+            const MeshHandle sharer = create(3, owner);
+            Require(valid_handle_value(sharer) &&
+                    used() - before < sizeof(R5CanonicalVertex) * 3 + 16,
+                "a mesh with shared indices uploaded its own");
+            if (drawn)
+                Require(device.capture(std::array{Device::draw(sharer.slot, material)}).pixels ==
+                        expected.pixels, "shared indices drew something else");
+            // The remaining mesh still needs the indices, uploaded or not.
+            Require(device.core.destroy_mesh(owner_first ? owner : sharer),
+                "a mesh with shared indices was not destroyed");
+            const MeshHandle last = owner_first ? sharer : owner;
+            auto draw = Device::draw(last.slot, material);
+            draw.first_index = owner_first ? 0 : 3;
+            for (int frame = 0; frame != 4; ++frame)
+                device.render(std::array{draw});
+            Require(device.capture(std::array{draw}).pixels == expected.pixels,
+                "a destroyed mesh took the indices of another one along");
+            Require(device.core.destroy_mesh(last), "the last user was not destroyed");
+        }
+    }
+    // Nothing of it was uploaded when both go.
+    const MeshHandle owner = create(0, {});
+    const MeshHandle sharer = create(3, owner);
+    Require(device.core.destroy_mesh(owner) && device.core.destroy_mesh(sharer) &&
+            device.core.geometry_arena_statistics().pending_bytes == 0,
+        "an upload survived all its users");
+    for (int frame = 0; frame != 4; ++frame)
+        device.render(std::array{Device::draw(plain.slot, material)});
+    Require(device.core.geometry_arena_statistics().device.allocated_bytes == allocated,
+        "shared indices kept geometry memory");
+
+    const auto rejected = [&](MeshHandle candidate) { return !valid_handle_value(candidate); };
+    Require(rejected(create(0, plain)) && rejected(create(3, sharer)),
+        "a mesh accepted an owner without its indices");
+}
+
 void ValidationOnlyMeshesUploadNothing()
 {
     Device device;
@@ -6162,6 +6227,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
+    Run("MeshesShareTheIndicesOfAnother", MeshesShareTheIndicesOfAnother);
     Run("ValidationOnlyMeshesUploadNothing", ValidationOnlyMeshesUploadNothing);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
