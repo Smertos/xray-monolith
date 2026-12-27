@@ -3,8 +3,23 @@ name: Linux R5
 on:
   push:
     branches: [feat/overhaul]
+    # Runs unless every changed file is one that no build step and no test reads.
+    # For example, tests read .sln, .props and .filters files under src/. The last
+    # pattern that matches a file counts.
+    paths: &paths
+      - "**"
+      - "!docs/**"
+      - "!compressor/**"
+      - "compressor/build_patch.ltx"
+      - "!License.txt"
+      - "!.gitignore"
+      - "!.github/workflows/msbuild.yml"
+      - "!src/.editorconfig"
+      - "!gamedata/scripts/.vscode/**"
+      - "!*.md"
   pull_request:
     branches: [feat/overhaul]
+    paths: *paths
   # Uses GCC with optimization and compiles each source on its own. That finds
   # missing includes that a unity build hides, code that only Clang accepts, and
   # errors that appear only in optimized code.
@@ -16,62 +31,9 @@ permissions:
   contents: read
 
 jobs:
-  # Skips the build when no changed file can affect the game or its tests.
-  changes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      build: ${{ steps.decide.outputs.build }}
-    steps:
-      - name: Decide
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
-          PUSH_FILES: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}
-        run: |
-          # List only files that no build step and no test reads. For example,
-          # tests read .sln, .props and .filters files under src/.
-          needs_build() {
-            case "$1" in
-              compressor/build_patch.ltx) return 0 ;;
-              docs/* | compressor/* | License.txt | .gitignore) return 1 ;;
-              .github/workflows/msbuild.yml | src/.editorconfig | gamedata/scripts/.vscode/*) return 1 ;;
-              */*) return 0 ;;
-              *.md) return 1 ;;
-            esac
-          }
-          names='.filename, (.previous_filename // empty)'
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(gh api --paginate "$PULL_FILES" --jq ".[] | $names") || files=
-            limit=3000
-          else
-            files=$(gh api "$PUSH_FILES" --jq "select(.status == \"ahead\") | .files[] | $names") || files=
-            limit=300
-          fi
-          # Build if the list is unknown or was cut off by the API.
-          build=true
-          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt "$limit" ]; then
-            build=false
-            while IFS= read -r file; do
-              if needs_build "$file"; then
-                echo "Build needed because of $file"
-                build=true
-                break
-              fi
-            done <<< "$files"
-          fi
-          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
-
   linux-r5-vulkan:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    # On the job, so that a skipped run does not cancel a build. A running push
-    # build finishes, because it fills the cache of all pull requests. After it,
-    # only the newest push is built.
+    # A running push build finishes, because it fills the cache of all pull
+    # requests. After it, only the newest push is built.
     concurrency:
       group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -250,7 +212,7 @@ jobs:
   # Nobody watches a nightly run, and it is the only one that builds with GCC
   # and optimization. A separate job, so that no build code gets the token.
   report-nightly-failure:
-    needs: [changes, linux-r5-vulkan]
+    needs: linux-r5-vulkan
     if: ${{ always() && github.event_name == 'schedule' && needs.linux-r5-vulkan.result != 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
