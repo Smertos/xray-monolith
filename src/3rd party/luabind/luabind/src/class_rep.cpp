@@ -463,9 +463,14 @@ int luabind::detail::class_rep::constructor_dispatcher(lua_State* L)
 #endif
 
 		int num_params = lua_gettop(L) - 1;
-		found = find_best_match(L, &rep->overloads.front(), rep->overloads.size(), sizeof(construct_rep::overload_t), ambiguous, min_match, match_index, num_params);
+		found = find_best_match(L, rep->overloads.data(), rep->overloads.size(), sizeof(construct_rep::overload_t), ambiguous, min_match, match_index, num_params);
 
 #ifdef LUABIND_NO_ERROR_CHECKING
+		if (!found)
+		{
+			lua_pushfstring(L, "no constructor of '%s' matched the arguments", crep->name());
+			return raise_unmatched_call(L);
+		}
 	}
 
 #else
@@ -632,13 +637,8 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
 
 		if (!found)
 		{
-#ifdef LUABIND_NO_EXCEPTIONS
-			// The error does not return, so the engine must save the game and
-			// show its dialog first (lua_busy_hands_debug).
-			if (auto cb = get_error_callback_not_crash())
-				cb(L);
-#endif
-			return luaL_error(L, "no overload of '%s:%s' matched the arguments", rep->crep->name(), rep->name);
+			lua_pushfstring(L, "no overload of '%s:%s' matched the arguments", rep->crep->name(), rep->name);
+			return raise_unmatched_call(L);
 		}
 
 	}
@@ -927,10 +927,14 @@ int luabind::detail::class_rep::super_callback(lua_State* L)
 #endif
 
 			int num_params = lua_gettop(L) - 1;
-			found = find_best_match(L, &rep->overloads.front(), rep->overloads.size(), sizeof(construct_rep::overload_t), ambiguous, min_match, match_index, num_params);
+			found = find_best_match(L, rep->overloads.data(), rep->overloads.size(), sizeof(construct_rep::overload_t), ambiguous, min_match, match_index, num_params);
 
 #ifdef LUABIND_NO_ERROR_CHECKING
-
+			if (!found)
+			{
+				lua_pushfstring(L, "no constructor of '%s' matched the arguments", base->name());
+				return raise_unmatched_call(L);
+			}
 		}
 
 #else

@@ -28,11 +28,22 @@ int callback_count = 0;
 void count_callback(lua_State*) { ++callback_count; }
 int callbacks() { return callback_count; }
 
+struct Named
+{
+    explicit Named(int) {}
+    explicit Named(const char*) {}
+};
+struct Abstract {};
+
+int pick(int) { return 1; }
+int pick(const char*) { return 2; }
+
 int step_twice(Counter* counter) { return counter->step() + counter->step(); }
 
 // Covers bound methods, overloads, free functions as methods, the default of a
-// virtual method, and arguments that match no overload: the engine callback runs
-// once, and the error names the script line.
+// virtual method, and arguments that match no overload of a method, constructor
+// or free function: the engine callback runs once, and the error names the
+// script line.
 const char* const script = R"(
     local c = Counter()
     c:add(5)
@@ -40,11 +51,28 @@ const char* const script = R"(
     assert(c:get() == 8)
     assert(c:twice() == 16)
     assert(c:step() == 1)
-    assert(callbacks() == 0)
-    local ok, message = pcall(function() c:add({}) end)
-    assert(not ok and message:find("^test.lua:%d+: no overload of 'Counter:add'"), message)
-    assert(callbacks() == 1)
+    local function unmatched(call, expected)
+        local before = callbacks()
+        local ok, message = pcall(call)
+        assert(not ok and message:find("^test.lua:%d+: " .. expected .. " matched the arguments$"), message)
+        assert(callbacks() == before + 1)
+    end
+    unmatched(function() c:add({}) end, "no overload of 'Counter:add'")
     assert(c:get() == 8)
+
+    Named(1)
+    Named("a")
+    unmatched(function() Named({}) end, "no constructor of 'Named'")
+    unmatched(function() Named() end, "no constructor of 'Named'")
+    unmatched(function() Abstract() end, "no constructor of 'Abstract'")
+    class "Derived" (Named)
+    function Derived:__init(value) super(value) end
+    Derived(1)
+    unmatched(function() Derived({}) end, "no constructor of 'Named'")
+    collectgarbage()
+
+    assert(pick(1) == 1 and pick("a") == 2)
+    unmatched(function() pick({}) end, "no overload of 'pick'")
 
     class "Fast" (Counter)
     function Fast:__init() super() end
@@ -70,6 +98,10 @@ int main()
             .def("get", &Counter::get)
             .def("twice", &twice)
             .def("step", &Counter::step, &CounterWrapper::step_static),
+        class_<Named>("Named").def(constructor<int>()).def(constructor<const char*>()),
+        class_<Abstract>("Abstract"),
+        def("pick", static_cast<int (*)(int)>(&pick)),
+        def("pick", static_cast<int (*)(const char*)>(&pick)),
         def("step_twice", &step_twice),
         def("callbacks", &callbacks)
     ];
