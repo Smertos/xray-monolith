@@ -19,7 +19,7 @@ extern void xrRender_initconsole();
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-void __cdecl dummy(void)
+void __cdecl dummy_render_entry(void)
 {
 };
 
@@ -65,8 +65,8 @@ CEngineAPI::CEngineAPI()
 	hTuner = 0;
 	pCreate = 0;
 	pDestroy = 0;
-	tune_pause = dummy;
-	tune_resume = dummy;
+	tune_pause = dummy_render_entry;
+	tune_resume = dummy_render_entry;
 }
 
 CEngineAPI::~CEngineAPI()

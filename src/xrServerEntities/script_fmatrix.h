@@ -11,3 +11,6 @@
 #include "script_export_space.h"
 
 typedef class_exporter<Fmatrix> CScriptFmatrix;
+
+template <>
+void CScriptFmatrix::script_register(lua_State* L);

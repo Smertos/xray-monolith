@@ -12,3 +12,6 @@
 class NET_Packet;
 
 typedef class_exporter<NET_Packet> CScriptNetPacket;
+
+template <>
+void CScriptNetPacket::script_register(lua_State* L);

@@ -1,10 +1,10 @@
 #pragma once
 
 template <typename T>
-struct CWrapperBase : public T, public ::luabind::wrap_base
+struct CUIWrapperBase : public T, public ::luabind::wrap_base
 {
 	typedef T inherited;
-	typedef CWrapperBase<T> self_type;
+	typedef CUIWrapperBase<T> self_type;
 
 	virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action)
 	{
@@ -37,7 +37,7 @@ struct CWrapperBase : public T, public ::luabind::wrap_base
 	}
 };
 
-typedef CWrapperBase<CUIDialogWndEx> WrapType;
+typedef CUIWrapperBase<CUIDialogWndEx> WrapType;
 typedef CUIDialogWndEx BaseType;
 
 typedef luabind::class_<CUIDialogWndEx, luabind::bases<CUIDialogWnd, DLL_Pure>, WrapType> export_class;

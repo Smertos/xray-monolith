@@ -11,7 +11,6 @@
 #include "smart_cover_object.h"
 
 using smart_cover::loophole;
-using smart_cover::action;
 using smart_cover::detail::parse_string;
 using smart_cover::detail::parse_float;
 using smart_cover::detail::parse_table;
@@ -24,17 +23,17 @@ namespace smart_cover
 	shared_str parse_vertex(::luabind::object const& table, LPCSTR identifier, bool const& in);
 } // namespace smart_cover
 
-class id_predicate
+class action_type_predicate
 {
 	shared_str m_id;
 
 public:
-	IC id_predicate(shared_str const& id) :
+	IC action_type_predicate(shared_str const& id) :
 		m_id(id)
 	{
 	}
 
-	IC bool operator()(std::pair<shared_str, action*> const& other) const
+	IC bool operator()(std::pair<shared_str, smart_cover::action*> const& other) const
 	{
 		return (m_id._get() == other.first._get());
 	}
@@ -123,7 +122,7 @@ void loophole::add_action(LPCSTR type, ::luabind::object const& table)
 		std::find_if(
 			m_actions.begin(),
 			m_actions.end(),
-			id_predicate(type)
+			action_type_predicate(type)
 		) ==
 		m_actions.end()
 	);

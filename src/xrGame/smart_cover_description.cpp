@@ -54,12 +54,12 @@ namespace smart_cover
 	}
 } // namespace smart_cover
 
-class id_predicate
+class same_loophole_predicate
 {
 	loophole const* m_loophole;
 
 public:
-	IC id_predicate(loophole const& loophole) :
+	IC same_loophole_predicate(loophole const& loophole) :
 		m_loophole(&loophole)
 	{
 	}
@@ -141,7 +141,7 @@ void description::load_loopholes(shared_str const& table_id)
 			std::find_if(
 				m_loopholes.begin(),
 				m_loopholes.end(),
-				id_predicate(*loophole)
+				same_loophole_predicate(*loophole)
 			) ==
 			m_loopholes.end()
 		);

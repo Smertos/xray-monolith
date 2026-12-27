@@ -21,7 +21,7 @@ static void trajectory_get_position(Fvector& result, const Fvector& start_positi
 	);
 }
 
-inline static float trajectory_max_error_time(
+inline static float grenade_trajectory_max_error_time(
 	float t0,
 	float t1
 )
@@ -37,7 +37,7 @@ static float trajectory_pick_error(
 	const Fvector& gravity
 )
 {
-	float max_error_time = trajectory_max_error_time(low, high);
+	float max_error_time = grenade_trajectory_max_error_time(low, high);
 
 	Fvector start;
 	trajectory_get_position(start, position, velocity, gravity, low);

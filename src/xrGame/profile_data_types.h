@@ -110,6 +110,7 @@ namespace gamespy_profile
 
 
 typedef gamespy_profile::store_operation_cb gamespy_profile_store_operation_cb;
+DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_profile_store_operation_cb)
 
 struct profile_data_script_registrator
 {

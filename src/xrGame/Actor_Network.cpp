@@ -159,14 +159,14 @@ void CActor::net_Export(NET_Packet& P) // export to server
 	};
 };
 
-static void w_vec_q8(NET_Packet& P, const Fvector& vec, const Fvector& min, const Fvector& max)
+static void actor_w_vec_q8(NET_Packet& P, const Fvector& vec, const Fvector& min, const Fvector& max)
 {
 	P.w_float_q8(vec.x, min.x, max.x);
 	P.w_float_q8(vec.y, min.y, max.y);
 	P.w_float_q8(vec.z, min.z, max.z);
 }
 
-static void r_vec_q8(NET_Packet& P, Fvector& vec, const Fvector& min, const Fvector& max)
+static void actor_r_vec_q8(NET_Packet& P, Fvector& vec, const Fvector& min, const Fvector& max)
 {
 	P.r_float_q8(vec.x, min.x, max.x);
 	P.r_float_q8(vec.y, min.y, max.y);
@@ -177,7 +177,7 @@ static void r_vec_q8(NET_Packet& P, Fvector& vec, const Fvector& min, const Fvec
 	clamp(vec.z, min.z, max.z);
 }
 
-static void w_qt_q8(NET_Packet& P, const Fquaternion& q)
+static void actor_w_qt_q8(NET_Packet& P, const Fquaternion& q)
 {
 	//Fvector Q;
 	//Q.set(q.x,q.y,q.z);
@@ -200,7 +200,7 @@ static void w_qt_q8(NET_Packet& P, const Fquaternion& q)
 	//P.w(sign())
 }
 
-static void r_qt_q8(NET_Packet& P, Fquaternion& q)
+static void actor_r_qt_q8(NET_Packet& P, Fquaternion& q)
 {
 	//// x^2 + y^2 + z^2 + w^2 = 1
 	//P.r_float_q8(q.x,-1.f,1.f);
@@ -276,14 +276,14 @@ void CActor::net_ExportDeadBody(NET_Packet& P)
 		SPHNetState state;
 		PHGetSyncItem(i)->get_State(state);
 		//		state.net_Save(P,min,max);
-		w_vec_q8(P, state.position, min, max);
-		w_qt_q8(P, state.quaternion);
+		actor_w_vec_q8(P, state.position, min, max);
+		actor_w_qt_q8(P, state.quaternion);
 
 		//---------------------------------
 		Fvector px = state.linear_vel;
 		px.div(10.0f);
 		px.add(state.position);
-		w_vec_q8(P, px, min, max);
+		actor_w_vec_q8(P, px, min, max);
 	};
 };
 
@@ -432,10 +432,10 @@ void CActor::net_Import_Physic(NET_Packet& P)
 			SPHNetState state, stateL;
 			PHGetSyncItem(i)->get_State(state);
 			//			stateL.net_Load(P, min, max);
-			r_vec_q8(P, stateL.position, min, max);
-			r_qt_q8(P, stateL.quaternion);
+			actor_r_vec_q8(P, stateL.position, min, max);
+			actor_r_qt_q8(P, stateL.quaternion);
 			//---------------------------------------
-			r_vec_q8(P, stateL.linear_vel, min, max);
+			actor_r_vec_q8(P, stateL.linear_vel, min, max);
 			stateL.linear_vel.sub(stateL.position);
 			stateL.linear_vel.mul(10.0f);
 			//---------------------------------------
@@ -1735,14 +1735,14 @@ void	CActor::OnRender_Network()
 					PHGetSyncItem(i)->get_State(state);
 
 					PX.B.count = 0;
-					w_vec_q8(PX,state.position,min,max);
-					w_qt_q8(PX,state.quaternion);
-//					w_vec_q8(PX,state.linear_vel,min,max);
+					actor_w_vec_q8(PX,state.position,min,max);
+					actor_w_qt_q8(PX,state.quaternion);
+//					actor_w_vec_q8(PX,state.linear_vel,min,max);
 
 					PX.r_pos = 0;
-					r_vec_q8(PX,state.position,min,max);
-					r_qt_q8(PX,state.quaternion);
-//					r_vec_q8(PX,state.linear_vel,min,max);
+					actor_r_vec_q8(PX,state.position,min,max);
+					actor_r_qt_q8(PX,state.quaternion);
+//					actor_r_vec_q8(PX,state.linear_vel,min,max);
 					//===============================================
 					Fmatrix M;
 					M = Fidentity;

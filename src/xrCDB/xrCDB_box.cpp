@@ -16,7 +16,7 @@ using namespace Opcode;
 	if(x2>max) max=x2;
 
 //! TO BE DOCUMENTED
-ICF bool planeBoxOverlap(const Point& normal, const float d, const Point& maxbox)
+ICF bool boxPlaneOverlap(const Point& normal, const float d, const Point& maxbox)
 {
 	Point vmin, vmax;
 	for (udword q = 0; q <= 2; q++)
@@ -158,7 +158,7 @@ public:
 		const Point e1 = v2 - v1;
 		const Point normal = e0 ^ e1;
 		const float d = -normal | v0;
-		if (!planeBoxOverlap(normal, d, extents)) return false;
+		if (!boxPlaneOverlap(normal, d, extents)) return false;
 
 		// 3) "Class III" tests
 		if (bClass3)

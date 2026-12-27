@@ -110,6 +110,10 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 }; //class mixed_delegate
 
 
+#define DECLARE_MIXED_DELEGATE_SCRIPT(type) \
+	template <>\
+	void type::script_register(lua_State *L);
+
 #define DEFINE_MIXED_DELEGATE_SCRIPT(type, name_str) \
 	template <>\
 	void type::script_register(lua_State *L)\

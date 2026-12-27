@@ -50,5 +50,7 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 typedef CPropertyEvaluator<CScriptGameObject> CScriptPropertyEvaluator;
+template <>
+void CScriptPropertyEvaluator::script_register(lua_State* L);
 
 #include "property_evaluator_inline.h"

@@ -18,12 +18,12 @@ using smart_cover::description;
 
 typedef storage::DescriptionPtr DescriptionPtr;
 
-struct id_predicate
+struct table_id_predicate
 {
 	shared_str m_id;
 
 public:
-	IC id_predicate(shared_str const& id) :
+	IC table_id_predicate(shared_str const& id) :
 		m_id(id)
 	{
 	}
@@ -42,7 +42,7 @@ DescriptionPtr storage::description(shared_str const& table_id)
 		std::find_if(
 			m_descriptions.begin(),
 			m_descriptions.end(),
-			id_predicate(table_id)
+			table_id_predicate(table_id)
 		);
 
 	if (found != m_descriptions.end())

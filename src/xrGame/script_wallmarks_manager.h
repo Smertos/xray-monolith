@@ -34,3 +34,5 @@ public:
 };
 
 typedef class_exporter<ScriptWallmarksManager> CScriptWallmarksManager;
+template <>
+void CScriptWallmarksManager::script_register(lua_State* L);

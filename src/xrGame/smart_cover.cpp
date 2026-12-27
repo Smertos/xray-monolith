@@ -128,12 +128,12 @@ void cover::vertex(smart_cover::loophole const& loophole, smart_cover::loophole_
 		}
 }
 
-class id_predicate
+class vertex_id_predicate
 {
 	shared_str m_id;
 
 public:
-	IC id_predicate(shared_str const& id) :
+	IC vertex_id_predicate(shared_str const& id) :
 		m_id(id)
 	{
 	}
@@ -154,14 +154,14 @@ u32 const& cover::action_level_vertex_id(smart_cover::loophole const& loophole, 
 	Vertices::const_iterator found = std::find_if(
 		m_vertices.begin(),
 		m_vertices.end(),
-		id_predicate(loophole.id())
+		vertex_id_predicate(loophole.id())
 	);
 	VERIFY(found != m_vertices.end());
 
 	loophole_data::ActionVertices::const_iterator found2 = std::find_if(
 		found->second.m_action_vertices.begin(),
 		found->second.m_action_vertices.end(),
-		id_predicate(action_id)
+		vertex_id_predicate(action_id)
 	);
 	VERIFY(found2 != found->second.m_action_vertices.end());
 	VERIFY(ai().level_graph().valid_vertex_id(found2->second));

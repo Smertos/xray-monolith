@@ -180,7 +180,7 @@ extern CActor* g_actor;
 bool CControllerPsyHit::see_enemy()
 {
 	return m_object->EnemyMan.see_enemy_now(Actor());
-	// 	using namespace detail;
+	// 	using namespace ::detail;
 	// 	Fvector const self_head = get_head_position(m_object);
 	// 	Fvector actor_center;
 	// 	Actor()->Center(actor_center);

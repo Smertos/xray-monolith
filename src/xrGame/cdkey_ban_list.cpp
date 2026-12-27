@@ -165,7 +165,7 @@ void cdkey_ban_list::unban_player_by_index(size_t const index)
 	save();
 }
 
-char const* print_time(time_t const& src_time, string64& dest_time)
+char const* print_ban_time(time_t const& src_time, string64& dest_time)
 {
 	tm* tmp_tm = _localtime64(&src_time);
 	xr_sprintf(dest_time, sizeof(dest_time),
@@ -197,7 +197,7 @@ void cdkey_ban_list::print_ban_list(char const* filter_string)
 		           index,
 		           (*i)->client_ip_addr.to_string().c_str(),
 		           (*i)->client_name.c_str(),
-		           print_time((*i)->ban_end_time, temp_time),
+		           print_ban_time((*i)->ban_end_time, temp_time),
 		           (*i)->client_hexstr_digest.c_str()
 		);
 		if (filter_string)
@@ -294,8 +294,8 @@ void cdkey_ban_list::banned_client::save(CInifile* ini, char const* name_sect)
 {
 	ini->w_string(name_sect, CLIENT_HEX_DIGEST_KEY, client_hexstr_digest.c_str());
 	string64 stor_string;
-	ini->w_string(name_sect, CLIENT_BAN_START_TIME_KEY, print_time(ban_start_time, stor_string));
-	ini->w_string(name_sect, CLIENT_BAN_END_TIME_KEY, print_time(ban_end_time, stor_string));
+	ini->w_string(name_sect, CLIENT_BAN_START_TIME_KEY, print_ban_time(ban_start_time, stor_string));
+	ini->w_string(name_sect, CLIENT_BAN_END_TIME_KEY, print_ban_time(ban_end_time, stor_string));
 	ini->w_string(name_sect, CLIENT_NAME_KEY, client_name.c_str());
 	ini->w_string(name_sect, CLIENT_IP_KEY, client_ip_addr.to_string().c_str());
 	ini->w_string(name_sect, ADMIN_NAME_KEY, admin_name.c_str());

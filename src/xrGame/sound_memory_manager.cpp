@@ -305,7 +305,7 @@ void CSoundMemoryManager::add(const CObject* object, int sound_type, const Fvect
 	}
 }
 
-struct CRemoveOfflinePredicate
+struct CRemoveOfflineSoundPredicate
 {
 	bool operator()(const CSoundObject& object) const
 	{
@@ -326,7 +326,7 @@ void CSoundMemoryManager::update()
 			std::remove_if(
 				m_sounds->begin(),
 				m_sounds->end(),
-				CRemoveOfflinePredicate()
+				CRemoveOfflineSoundPredicate()
 			),
 			m_sounds->end()
 		);

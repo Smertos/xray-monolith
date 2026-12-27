@@ -11,3 +11,6 @@
 #include "script_export_space.h"
 
 typedef class_exporter<IReader> CScriptReader;
+
+template <>
+void CScriptReader::script_register(lua_State* L);

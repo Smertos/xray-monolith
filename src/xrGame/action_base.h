@@ -92,5 +92,7 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 typedef CActionBase<CScriptGameObject> CScriptActionBase;
+template <>
+void CScriptActionBase::script_register(lua_State* L);
 
 #include "action_base_inline.h"

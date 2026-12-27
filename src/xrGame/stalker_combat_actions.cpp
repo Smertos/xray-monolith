@@ -116,7 +116,7 @@ void CStalkerActionGetItemToKill::execute()
 	object().movement().set_path_type(MovementManager::ePathTypeLevelPath);
 	object().movement().set_detail_path_type(DetailPathManager::eDetailPathTypeSmooth);
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorGetItemToKill;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorGetItemToKill;
 	EBodyState body_state = (object().movement().body_state() == eBodyStateCrouch) ? eBodyStateCrouch : eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -185,7 +185,7 @@ void CStalkerActionMakeItemKilling::execute()
 	object().movement().set_path_type(MovementManager::ePathTypeLevelPath);
 	object().movement().set_detail_path_type(DetailPathManager::eDetailPathTypeSmooth);
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorMakeItemKilling;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorMakeItemKilling;
 	EBodyState body_state = eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -233,7 +233,7 @@ void CStalkerActionRetreatFromEnemy::execute()
 	object().movement().set_mental_state(eMentalStateDanger);
 	//Alundaio: Panic animation looks ridiculous, danger set is better
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorRetreatFromEnemy;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorRetreatFromEnemy;
 	EBodyState body_state = eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -317,7 +317,7 @@ void CStalkerActionGetReadyToKill::initialize()
 	object().movement().set_nearest_accessible_position();
 	object().movement().set_mental_state(eMentalStateDanger);
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorGetReadyToKill;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorGetReadyToKill;
 	EBodyState body_state = m_body_state;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -371,7 +371,7 @@ void CStalkerActionGetReadyToKill::execute()
 	}
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorGetReadyToKill;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorGetReadyToKill;
 	EBodyState body_state = eBodyStateStand;
 	if (object().movement().detail().distance_to_target() > g_ai_close_move_distance)
 		object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
@@ -522,7 +522,7 @@ void CStalkerActionTakeCover::initialize()
 	object().movement().set_mental_state(eMentalStateDanger);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorTakeCover;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorTakeCover;
 	EBodyState body_state = m_body_state;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -571,7 +571,7 @@ void CStalkerActionTakeCover::execute()
 		return;
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorTakeCover;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorTakeCover;
 	EBodyState body_state = eBodyStateStand;
 #endif
 
@@ -699,7 +699,7 @@ void CStalkerActionLookOut::initialize()
 	object().movement().set_mental_state(eMentalStateDanger);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorLookOut;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorLookOut;
 	EBodyState body_state = m_storage->property(eWorldPropertyUseCrouchToLookOut) ? eBodyStateCrouch : eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -838,7 +838,7 @@ void CStalkerActionHoldPosition::initialize()
 	object().movement().set_mental_state(eMentalStateDanger);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorHoldPosition;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorHoldPosition;
 	EBodyState body_state = m_storage->property(eWorldPropertyUseCrouchToLookOut) ? eBodyStateCrouch : eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -943,7 +943,7 @@ void CStalkerActionDetourEnemy::initialize()
 	object().movement().set_mental_state(eMentalStateDanger);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorDetourEnemy;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorDetourEnemy;
 	EBodyState body_state = eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1125,7 +1125,7 @@ void CStalkerActionHideFromGrenade::initialize()
 	object().movement().set_mental_state(eMentalStateDanger);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorHideFromGrenade;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorHideFromGrenade;
 	EBodyState body_state = eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1162,7 +1162,7 @@ void CStalkerActionHideFromGrenade::execute()
 	{
 		object().movement().set_movement_type(eMovementTypeStand);
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-		EWorldOperators wo = eWorldOperatorHideFromGrenade;
+		StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorHideFromGrenade;
 		EBodyState body_state = eBodyStateCrouch;
 		object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1202,7 +1202,7 @@ void CStalkerActionHideFromGrenade::execute()
 	}
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorHideFromGrenade;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorHideFromGrenade;
 	EBodyState body_state = eBodyStateCrouch;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1315,7 +1315,7 @@ void CStalkerActionSuddenAttack::execute()
 	if (distance >= 15.f)
 	{
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-		EWorldOperators wo = eWorldOperatorSuddenAttack;
+		StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorSuddenAttack;
 		EBodyState body_state = eBodyStateStand;
 		object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1328,7 +1328,7 @@ void CStalkerActionSuddenAttack::execute()
 		if (distance >= 8.f)
 		{
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-			EWorldOperators wo = eWorldOperatorSuddenAttack;
+			StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorSuddenAttack;
 			EBodyState body_state = eBodyStateStand;
 			object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1341,7 +1341,7 @@ void CStalkerActionSuddenAttack::execute()
 			if (distance >= 6.f)
 			{
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-				EWorldOperators wo = eWorldOperatorSuddenAttack;
+				StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorSuddenAttack;
 				EBodyState body_state = eBodyStateCrouch;
 				object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1354,7 +1354,7 @@ void CStalkerActionSuddenAttack::execute()
 				if ((distance >= 4.f) || !visible_now)
 				{
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-					EWorldOperators wo = eWorldOperatorSuddenAttack;
+					StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorSuddenAttack;
 					EBodyState body_state = eBodyStateCrouch;
 					object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1365,7 +1365,7 @@ void CStalkerActionSuddenAttack::execute()
 				else
 				{
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-					EWorldOperators wo = eWorldOperatorSuddenAttack;
+					StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorSuddenAttack;
 					EBodyState body_state = eBodyStateCrouch;
 					object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else
@@ -1521,7 +1521,7 @@ void CStalkerCombatActionThrowGrenade::initialize()
 	object().movement().set_movement_type(eMovementTypeStand);
 
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	EWorldOperators wo = eWorldOperatorThrowGrenade;
+	StalkerDecisionSpace::EWorldOperators wo = eWorldOperatorThrowGrenade;
 	EBodyState body_state = eBodyStateStand;
 	object().movement().set_body_state(object().movement().body_state_combat_override(wo, body_state));
 #else

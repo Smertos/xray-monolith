@@ -1,3 +1,4 @@
+#pragma once
 #ifndef D_TRI_CYLINDER_H
 #define D_TRI_CYLINDER_H
 #include "../dcylinder/dCylinder.h"
