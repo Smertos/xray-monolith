@@ -44,5 +44,8 @@ struct DdsParseResult
 void expand_dds_pixels(std::vector<std::byte>& file);
 
 DdsParseResult parse_dds(const void* bytes, std::size_t size) noexcept;
+// A file of 32-bit pixels: blue, green, red, alpha.
+std::vector<std::byte> make_bgra_dds(const std::vector<std::byte>& pixels, std::uint32_t width, std::uint32_t height);
+
 const char* dds_failure_string(DdsFailure failure) noexcept;
 } // namespace xray::render::r5

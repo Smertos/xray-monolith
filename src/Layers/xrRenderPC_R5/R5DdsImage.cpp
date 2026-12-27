@@ -95,6 +95,30 @@ TextureImageDescription DdsParseResult::image_description() const noexcept
         payload, payload_size, subresources.data(), subresources.size() };
 }
 
+std::vector<std::byte> make_bgra_dds(const std::vector<std::byte>& pixels, std::uint32_t width, std::uint32_t height)
+{
+    std::array<std::uint32_t, 32> header = {};
+    header[0] = DdsMagic;
+    header[1] = 124; // size of the header
+    header[2] = 0x0000100f; // caps, height, width, pitch, pixel format
+    header[3] = height;
+    header[4] = width;
+    header[5] = width * 4;
+    header[19] = 32; // size of the pixel format
+    header[20] = DdpfRgb | DdpfAlphaPixels;
+    header[22] = 32;
+    header[23] = 0x00ff0000;
+    header[24] = 0x0000ff00;
+    header[25] = 0x000000ff;
+    header[26] = 0xff000000;
+    header[27] = 0x1000; // texture
+
+    std::vector<std::byte> file(sizeof(header) + pixels.size());
+    std::memcpy(file.data(), header.data(), sizeof(header));
+    std::memcpy(file.data() + sizeof(header), pixels.data(), pixels.size());
+    return file;
+}
+
 void expand_dds_pixels(std::vector<std::byte>& file)
 {
     constexpr std::size_t header_size = 128;
