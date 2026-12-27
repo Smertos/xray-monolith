@@ -10,6 +10,7 @@
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5ShaderProgram.h"
+#include "R5SunCascades.h"
 #include "R5VulkanCore.h"
 #include "ShaderCompiler.h"
 
@@ -1124,9 +1125,8 @@ struct Scene
     Color sky = {};
     Color sky_color = {};
     std::vector<Light> lights;
+    Color normal = {0.f, 1.f, 0.f};
 };
-
-constexpr Color Up = {0.f, 1.f, 0.f};
 
 float dot(const Color& left, const Color& right)
 {
@@ -1156,7 +1156,7 @@ float unpacked_material(float thm_material)
     return static_cast<float>(packed & 31u) / 31.f * 1.333333333f;
 }
 
-// The accumulator passes followed by combine_1.ps, for a surface facing up.
+// The accumulator passes followed by combine_1.ps.
 Color surface(const Scene& scene, const Color& position)
 {
     const float material = unpacked_material(scene.thm_material);
@@ -1166,7 +1166,7 @@ Color surface(const Scene& scene, const Color& position)
     {
         const float sun_length = std::sqrt(dot(scene.sun_direction, scene.sun_direction));
         float accumulator = scene.sun_color[channel] * material_sample(
-            -dot(scene.sun_direction, Up) / sun_length, material);
+            -dot(scene.sun_direction, scene.normal) / sun_length, material);
         if (scene.emissive != 0.f)
             accumulator = scene.emissive;
         for (const Light& light : scene.lights)
@@ -1178,7 +1178,7 @@ Color surface(const Scene& scene, const Color& position)
             const float range = light.range * .95f;
             accumulator += light.color[channel] *
                 saturate(1.f - distance_squared / (range * range)) *
-                material_sample(dot(to_light, Up) / std::sqrt(distance_squared), material);
+                material_sample(dot(to_light, scene.normal) / std::sqrt(distance_squared), material);
         }
         const float environment =
             scene.hemi_color[channel] * 4.f * scene.environment[channel];
@@ -1362,6 +1362,7 @@ struct ColorDevice : Device
                 scene.frame.rain_simulation = {1,
                     static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
                 scene.lights = lights;
+                scene.sun_shadow = sun_shadow;
                 Require(core.publish_gameplay_scene(scene, images),
                     "gameplay scene was rejected");
             }
@@ -1405,6 +1406,7 @@ struct ColorDevice : Device
 
     static constexpr float PdaDisplayFactor = .7f;
     R5GpuFrameData frame;
+    R5GpuSunShadowData sun_shadow;
     std::vector<R5GpuLightRecord> lights;
     R5GameplayEnvironmentImages images;
     // The draws refer to these, so they must not move.
@@ -1518,10 +1520,187 @@ void LightmapAndTerrainMatchR4()
             scene.albedo[channel] += 2.f * base[channel] * details[layer][channel] * mask[layer];
     }
     device.draws.clear();
+    // terrain_*_lm.dds: its alpha is the baked sun shadow, not a hemisphere.
+    const TextureHandle baked_shadow = device.create_solid({}, false, 0.f);
     device.add_draw(device.core.create_sampled_opaque_material(
-            device.create_solid(base, false, scene.hemi), {}, R4MaterialRecipe::Terrain, textures),
+            device.create_solid(base, false, scene.hemi), baked_shadow,
+            R4MaterialRecipe::Terrain, textures),
         scene.depth, ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::Terrain);
     device.expect("terrain", pixel, r4::surface(scene, pixel.position(scene.depth)));
+}
+
+constexpr r4::Color TowardCamera = {0.f, 0.f, -1.f};
+constexpr std::uint32_t PackedTowardCamera = 0xff008080u;
+
+r4::Color normalized(r4::Color vector)
+{
+    const float length = std::sqrt(r4::dot(vector, vector));
+    for (float& component : vector)
+        component /= length;
+    return vector;
+}
+
+// The bump texels of the four terrain layers, as x, y and z.
+using TerrainBumps = std::array<r4::Color, 4>;
+constexpr std::array<float, 4> TerrainMask = {.4f, .2f, .1f, .3f};
+
+// Adds terrain that faces the camera, with v pointing up. Its details are neutral.
+void AddBumpedTerrain(ColorDevice& device, const r4::Scene& scene,
+    const TerrainBumps& bumps, float u_per_metre, float v_per_metre)
+{
+    R4TerrainMaterialTextures textures;
+    textures.detail_scale = 144.f;
+    textures.handles[0] = device.create_texture(
+        {{TerrainMask[0], TerrainMask[1], TerrainMask[2], TerrainMask[3]}});
+    for (std::size_t layer = 0; layer != bumps.size(); ++layer)
+    {
+        const r4::Color& bump = bumps[layer];
+        textures.handles[1 + layer] = device.create_solid({.5f, .5f, .5f});
+        textures.handles[5 + layer] =
+            device.create_solid({0.f, bump[2], bump[1]}, false, bump[0]);
+    }
+    device.add_draw(device.core.create_sampled_opaque_material(
+            device.create_solid(scene.albedo, false, scene.hemi), {},
+            R4MaterialRecipe::Terrain, textures),
+        scene.depth, PackedTowardCamera, R5GameplayShaderFamily::Terrain);
+    for (R5CanonicalVertex& vertex : device.triangles.back())
+        vertex.uv0 = {.3f + vertex.position[0] * u_per_metre,
+            .4f + vertex.position[1] * v_per_metre};
+}
+
+// deffer_impl_flat.ps: the blended bump, twice as strong, in the basis of the UVs.
+r4::Color TerrainNormal(const TerrainBumps& bumps, bool mirrored)
+{
+    r4::Color mix = {};
+    for (std::size_t layer = 0; layer != bumps.size(); ++layer)
+    {
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            mix[axis] += (bumps[layer][axis] - .5f) * TerrainMask[layer];
+    }
+    return normalized({mirrored ? -mix[0] : mix[0], mix[1], -mix[2] * .5f});
+}
+
+void TerrainBumpMatchesR4AtEveryDistance()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {.6f, 0.f, .8f};
+    const TerrainBumps bumps = {
+        {{.2f, .4f, 1.f}, {.4f, .8f, .8f}, {.6f, .2f, .6f}, {0.f, .6f, 1.f}}};
+    // One pixel is 1/160 m. Cordon maps 1624 m to one unit of UV; a pixel
+    // covers 3 mm of ground at the feet of the actor and 1 m far away.
+    const auto check = [&](const std::string& name, float metres_per_pixel, bool mirrored) {
+        const float uv_per_metre = metres_per_pixel * 160.f / 1624.f;
+        scene.normal = TerrainNormal(bumps, mirrored);
+        device.set_environment(scene);
+        device.draws.clear();
+        AddBumpedTerrain(device, scene, bumps,
+            mirrored ? -uv_per_metre : uv_per_metre, uv_per_metre);
+        device.expect(name, pixel, r4::surface(scene, pixel.position(scene.depth)));
+    };
+    check("terrain bump far away", 1.f, false);
+    check("terrain bump at the feet", .003f, false);
+    check("mirrored terrain bump at the feet", .003f, true);
+}
+
+R5GpuSunShadowData SunShadow(const r4::Scene& scene)
+{
+    R5SunCascadeInput input;
+    input.camera_position = {0.f, 0.f, 0.f};
+    input.camera_forward = {0.f, 0.f, 1.f};
+    input.camera_right = {1.f, 0.f, 0.f};
+    input.camera_up = {0.f, 1.f, 0.f};
+    input.sun_direction = scene.sun_direction;
+    input.tangent_half_vertical_fov = .66f;
+    input.aspect_ratio = 16.f / 9.f;
+    input.near_distance = .1f;
+    R5SunCascadeSet cascades;
+    Require(build_r5_sun_cascades(input, default_r5_sun_cascade_settings(), cascades),
+        "sun cascades were not built");
+    R5GpuSunShadowData shadow;
+    shadow.settings[0] = cascades.valid_mask;
+    for (std::size_t index = 0; index != R5SunCascadeCount; ++index)
+    {
+        const R5SunCascade& cascade = cascades.cascades[index];
+        shadow.view_projection[index] = cascade.view_projection;
+        shadow.split_distances[index] = cascade.far_distance;
+        shadow.inverse_extents[index] = cascade.inverse_extent;
+        shadow.transition_widths[index] = cascade.transition_width;
+        shadow.depth_bias[index] = cascade.depth_bias;
+        shadow.normal_offsets[index] = cascade.normal_offset;
+    }
+    return shadow;
+}
+
+void TerrainBumpDoesNotShadowItself()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    // The sun meets the ground at 30 degrees, and the bump faces the sun.
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {.866f, 0.f, .5f};
+    TerrainBumps bumps;
+    bumps.fill({17.f / 255.f, .5f, 1.f});
+    scene.normal = TerrainNormal(bumps, false);
+    device.set_environment(scene);
+    device.sun_shadow = SunShadow(scene);
+    AddBumpedTerrain(device, scene, bumps, .1f, .1f);
+    device.expect("sunlit terrain bump", pixel,
+        r4::surface(scene, pixel.position(scene.depth)));
+}
+
+void GrassMatchesR4()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_direction = {.707f, 0.f, .707f};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const auto grass = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo), {}, R4MaterialRecipe::AlphaTest);
+
+    // A blade between the sun and the ground, beside the pixel. R4 draws it
+    // into the sun shadow map only with r__enable_grass_shadow.
+    device.sun_shadow = SunShadow(scene);
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    device.add_draw(grass, .3f, PackedTowardCamera, R5GameplayShaderFamily::Detail);
+    device.triangles.back()[0].position = {-.45f, -1.f, .3f};
+    device.triangles.back()[1].position = {-.05f, -1.f, .3f};
+    device.triangles.back()[2].position = {-.25f, 3.f, .3f};
+    const r4::Color position = pixel.position(scene.depth);
+    r4::Scene shadowed = scene;
+    shadowed.sun_color = {};
+    device.sun_shadow.settings[1] = 1;
+    device.expect("ground with grass shadows", pixel, r4::surface(shadowed, position));
+    device.sun_shadow.settings[1] = 0;
+    device.expect("ground without grass shadows", pixel, r4::surface(scene, position));
+
+    // deffer_detail_s_flat.vs, for an instance at the origin.
+    device.draws.clear();
+    device.sun_shadow = {};
+    scene.hemi = .4f;
+    scene.sun_direction = {.3f, -.8f, -.2f};
+    device.set_environment(scene);
+    device.add_draw(grass, scene.depth, PackedTowardCamera, R5GameplayShaderFamily::Detail);
+    device.draws.back().vegetation_color_scale = {0.f, 0.f, 0.f, scene.hemi};
+    const std::array<float, 2> across = {(position[0] + 1.f) / 4.f, (position[1] + 1.f) / 4.f};
+    const std::array<float, 3> weights = {1.f - across[0] - across[1], across[0], across[1]};
+    scene.normal = {};
+    for (std::size_t corner = 0; corner != weights.size(); ++corner)
+    {
+        const r4::Color vertex = device.triangles.back()[corner].position;
+        const r4::Color radial = normalized({vertex[0], vertex[1] + .75f, vertex[2]});
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            scene.normal[axis] += weights[corner] * std::lerp(radial[axis], vertex[axis], .25f);
+    }
+    scene.normal = normalized(scene.normal);
+    device.expect("grass normal", pixel, r4::surface(scene, position));
 }
 
 // R4 blends each particle into an 8-bit target, so a bright stack stops at white
@@ -1690,6 +1869,9 @@ int main()
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
+    Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
+    Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
+    Run("GrassMatchesR4", GrassMatchesR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);

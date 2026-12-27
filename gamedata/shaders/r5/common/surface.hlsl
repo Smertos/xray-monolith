@@ -5,6 +5,9 @@ struct R5SurfaceData
 {
     float3 albedo;
     float3 worldNormal;
+    // Normal without the bump map. The shadow map holds the geometry, so the
+    // shadow bias must not follow the bumps.
+    float3 receiverNormal;
     float gloss;
     float hemi;
     float materialCoordinate;

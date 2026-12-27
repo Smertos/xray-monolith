@@ -124,6 +124,7 @@ struct R5GpuSunShadowData
     std::array<float, 4> depth_bias = {};
     std::array<float, 4> transition_widths = {};
     std::array<float, 4> normal_offsets = {};
+    // Bit masks: valid cascades, and cascades that grass casts into.
     std::array<std::uint32_t, 4> settings = {};
 };
 

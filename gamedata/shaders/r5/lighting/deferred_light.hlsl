@@ -152,7 +152,8 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
             frameData[0].resolutionAndInvResolution.zw;
         float3 worldPosition = r5_world_position(frameData[0],
             r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
-        sun *= r5_sun_shadow(worldPosition, normal);
+        sun *= r5_sun_shadow(worldPosition,
+            r5_decode_normal_octahedron(material.zw));
         uint lightCount = min(frameData[0].rendererSettings0.x, 64u);
         [loop]
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
