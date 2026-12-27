@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -2662,7 +2663,7 @@ struct R5RenderInterface::Impl
     xray::render::r5::R5ExposureFeedback exposure_feedback;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
-    std::unordered_set<std::string> reported_shaders;
+    std::unordered_set<std::string> reported_materials;
     std::vector<LevelVertexBuffer> level_vertex_buffers;
     std::vector<LevelIndexBuffer> level_index_buffers;
     std::vector<LevelSlideWindowItem> level_slide_windows;
@@ -4357,14 +4358,15 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     std::string canonical_shader;
     std::string canonical_texture;
     std::string canonical_lightmap;
-    std::string primary_texture = texture ? texture : "";
-    std::string secondary_texture;
-    const std::size_t texture_separator = primary_texture.find(',');
-    if (texture_separator != std::string::npos)
-    {
-        secondary_texture = primary_texture.substr(texture_separator + 1);
-        primary_texture.resize(texture_separator);
-    }
+    std::string texture_list = texture ? texture : "";
+    std::ranges::transform(texture_list, texture_list.begin(),
+        [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+    const std::string primary_texture(xray::render::r5::r4_listed_texture(texture_list, 0));
+    // An LOD's second texture is its packed normal and hemisphere atlas, not a
+    // lightmap.
+    const std::string secondary_texture(lod ?
+        xray::render::r5::r4_listed_texture(texture_list, 1) :
+        xray::render::r5::r4_hemisphere_lightmap(texture_list));
     if (!canonical_world_name(shader, canonical_shader, false) ||
         !canonical_world_name(primary_texture.c_str(), canonical_texture, true))
     {
@@ -4389,10 +4391,6 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe_data = &recipe_entry->second;
         recipe = recipe_data->recipe;
     }
-    // The second texture of terrain is a baked sun shadow, which R4 reads only
-    // with a static sun. The hemisphere is in the base alpha.
-    if (recipe == R4MaterialRecipe::Terrain)
-        canonical_lightmap.clear();
     R4SurfaceLighting lighting;
     lighting.thm_material = read_world_texture_material(canonical_texture);
     R4EmissiveRecipe emissive_recipe;
@@ -4401,8 +4399,6 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe = R4MaterialRecipe::Emissive;
         lighting.emissive_light = r4_emissive_light(emissive_recipe);
     }
-    // An LOD's second texture is its packed normal and hemisphere atlas, not a
-    // lightmap.
     if (lod)
         recipe = R4MaterialRecipe::Lod;
     string_path resolved_path;
@@ -4518,6 +4514,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             if (!valid_handle_value(lightmap_handle))
                 canonical_lightmap.clear();
         }
+    }
+    if (!secondary_texture.empty() && canonical_lightmap.empty() &&
+        m_impl->reported_materials.insert(secondary_texture).second)
+    {
+        Msg("! R5 cannot load the lightmap '%s' (shader '%s', texture '%s')",
+            secondary_texture.c_str(), canonical_shader.c_str(), canonical_texture.c_str());
     }
 
     struct PendingTerrainTexture
@@ -4731,7 +4733,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 canonical_shader, recipe_data->priority));
         const bool unknown = !recipe_data && material_entry->ordered_flags == 0;
         if ((material_entry->forward_only || unknown) &&
-            m_impl->reported_shaders.insert(canonical_shader).second)
+            m_impl->reported_materials.insert(canonical_shader).second)
         {
             Msg("! R5 %s shader '%s' (texture '%s')", material_entry->forward_only ?
                     "does not draw, for lack of its forward pass," : "draws as opaque the unknown",
@@ -6678,8 +6680,8 @@ void R5RenderInterface::Render()
                 light.position[0], light.position[1], light.position[2], light.range};
             record.direction_and_cone = {
                 light.direction[0], light.direction[1], light.direction[2], light.cone};
-            record.color_and_intensity = {
-                light.color[0], light.color[1], light.color[2], 1.f};
+            record.color_and_specular = {light.color[0], light.color[1],
+                light.color[2], r4_diffuse_to_specular(light.color)};
             record.type = static_cast<std::uint32_t>(light.type);
             record.flags = light.shadow ? 1U : 0U;
             gameplay_scene.lights.push_back(record);
@@ -6730,7 +6732,9 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.environment_ambient[3] =
             g_pGamePersistent->pda_shader_data.pda_display_factor;
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
-        gameplay_scene.frame.sun_color[3] = 1.f;
+        const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
+            gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};
+        gameplay_scene.frame.sun_color[3] = r4_diffuse_to_specular(sun_color);
         gameplay_scene.frame.sun_direction[3] = 0.f;
         xray::render::r5::R5SunCascadeInput sun_cascade_input;
         sun_cascade_input.camera_position = {Device.vCameraPosition.x,

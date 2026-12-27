@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xray::render::r5
@@ -189,7 +190,7 @@ struct R5GpuMaterialRecord
     float alpha_reference = 0;
     float detail_scale = 1;
     float parallax_height = 0;
-    float gloss_factor = 0.5f;
+    float gloss_factor = 0;
     float hemi_factor = 1;
     float emissive_light = 0;
 };
@@ -201,7 +202,7 @@ struct R5GpuLightRecord
 {
     std::array<float, 4> position_and_range = {};
     std::array<float, 4> direction_and_cone = {0, -1, 0, 0};
-    std::array<float, 4> color_and_intensity = {};
+    std::array<float, 4> color_and_specular = {};
     std::uint32_t type = 0;
     std::uint32_t shadow_index = R5GameplayInvalidIndex;
     std::uint32_t flags = 0;
@@ -316,6 +317,28 @@ struct R5DrawRange
 // The draws of one stream. R5OrderedStream::None selects those for GPU culling.
 R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
     R5OrderedStream stream) noexcept;
+
+// Element of a level or model texture list, which separates names with commas.
+constexpr std::string_view r4_listed_texture(
+    std::string_view list, std::size_t index) noexcept
+{
+    for (; index != 0; --index)
+    {
+        const std::size_t separator = list.find(',');
+        if (separator == std::string_view::npos)
+            return {};
+        list.remove_prefix(separator + 1);
+    }
+    return list.substr(0, list.find(','));
+}
+
+// s_hemi of R4 uber_deffer. Level lists name the base texture, the lightmap,
+// and the hemisphere lightmap, whose name starts with "lmap".
+constexpr std::string_view r4_hemisphere_lightmap(std::string_view list) noexcept
+{
+    const std::string_view name = r4_listed_texture(list, 2);
+    return name.starts_with("lmap") ? name : std::string_view{};
+}
 
 // R4 packs a texture's .thm material, (material + 0.5) / 4, into five G-buffer
 // bits. The unpacked value addresses the material axis of s_material.

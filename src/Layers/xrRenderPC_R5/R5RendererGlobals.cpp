@@ -3,6 +3,13 @@
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "../xrRender/xrRender_console.h"
 
+// Defined with the renderer; r2_types.h declares them for R4.
+extern float ps_r2_gloss_factor;
+extern float ps_r2_gloss_min;
+extern int ps_ssfx_gloss_method;
+extern float ps_ssfx_gloss_factor;
+extern Fvector3 ps_ssfx_gloss_minmax;
+
 // Engine and game code still consume these renderer settings as process globals.
 // R4 owns its instances through the legacy renderer sources; R5 provides the
 // corresponding canonical defaults without pulling the DX console implementation in.
@@ -146,6 +153,12 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_tonemap_adaptation", &ps_r2_tonemap_adaptation, .01f, 10.f);
     CMD4(CCC_Float, "r2_tonemap_lowlum", &ps_r2_tonemap_low_lum, .0001f, 1.f);
     CMD4(CCC_Float, "r2_tonemap_amount", &ps_r2_tonemap_amount, 0.f, 1.f);
+    CMD4(CCC_Float, "r2_gloss_factor", &ps_r2_gloss_factor, .001f, 10.f);
+    CMD4(CCC_Float, "r2_gloss_min", &ps_r2_gloss_min, .001f, 1.f);
+    CMD4(CCC_Integer, "ssfx_gloss_method", &ps_ssfx_gloss_method, 0, 1);
+    CMD4(CCC_Vector3, "ssfx_gloss_minmax", &ps_ssfx_gloss_minmax,
+        Fvector3().set(0, 0, 0), Fvector3().set(1, 1, 1));
+    CMD4(CCC_Float, "ssfx_gloss_factor", &ps_ssfx_gloss_factor, 0.f, 1.f);
     CMD4(CCC_Float, "r2_sun_lumscale", &ps_r2_sun_lumscale, -1.f, 3.f);
     CMD4(CCC_Float, "r2_sun_lumscale_hemi", &ps_r2_sun_lumscale_hemi, 0.f, 3.f);
     CMD4(CCC_Float, "r2_sun_lumscale_amb", &ps_r2_sun_lumscale_amb, 0.f, 3.f);
