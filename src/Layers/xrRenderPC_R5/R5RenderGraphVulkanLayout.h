@@ -44,6 +44,7 @@ struct R5RenderGraphVulkanLayoutApi
     DestroyBufferResource destroy_buffer_resource = nullptr;
     PFN_vkCreateShaderModule create_shader_module = nullptr;
     PFN_vkDestroyShaderModule destroy_shader_module = nullptr;
+    VkPipelineCache pipeline_cache = VK_NULL_HANDLE;
     PFN_vkCreateGraphicsPipelines create_graphics_pipelines = nullptr;
     PFN_vkCreateComputePipelines create_compute_pipelines = nullptr;
     PFN_vkDestroyPipeline destroy_pipeline = nullptr;

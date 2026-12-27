@@ -1,6 +1,5 @@
 #include "R5ShaderCache.h"
 
-#include <algorithm>
 #include <cstring>
 #include <limits>
 
@@ -9,7 +8,7 @@ namespace xray::render::r5
 namespace
 {
 constexpr std::uint32_t CacheMagic = 0x43533552u;
-constexpr std::uint32_t CacheSchema = 1;
+constexpr std::uint32_t CacheSchema = 2;
 constexpr std::uint32_t SpirvMagic = 0x07230203u;
 constexpr std::uint32_t MaximumDependencyCount = 4096;
 
@@ -115,10 +114,10 @@ std::string narrow_argument(const std::wstring& argument)
     return result;
 }
 
-std::string hexadecimal(std::uint32_t value)
+std::string hexadecimal(std::uint64_t value)
 {
     constexpr char digits[] = "0123456789abcdef";
-    std::string result(8, '0');
+    std::string result(16, '0');
     for (std::size_t index = result.size(); index-- > 0;)
     {
         result[index] = digits[value & 0xfu];
@@ -128,9 +127,16 @@ std::string hexadecimal(std::uint32_t value)
 }
 }
 
-R5ShaderCache::R5ShaderCache(
-    R5ShaderCacheStorage& storage, R5ShaderCrc32 crc32) noexcept
-    : storage_(&storage), crc32_(crc32)
+std::uint64_t r5_cache_hash(std::span<const std::byte> data) noexcept
+{
+    std::uint64_t hash = 0xcbf29ce484222325u;
+    for (const std::byte value : data)
+        hash = (hash ^ std::to_integer<std::uint64_t>(value)) * 0x100000001b3u;
+    return hash;
+}
+
+R5ShaderCache::R5ShaderCache(R5ShaderCacheStorage& storage) noexcept
+    : storage_(&storage)
 {
 }
 
@@ -170,11 +176,12 @@ R5ShaderCacheKey R5ShaderCache::key(const R5ShaderProgramKey& program,
     append_string(framed, compiler_identity);
 
     R5ShaderCacheKey result;
-    result.configuration_crc = crc(framed.data(), framed.size());
+    result.configuration_size = framed.size();
+    result.configuration_hash = r5_cache_hash(framed);
     result.storage_identity = program.source_identity;
     result.storage_identity += r5_shader_stage_suffix(program.stage);
     result.storage_identity += '.';
-    result.storage_identity += hexadecimal(result.configuration_crc);
+    result.storage_identity += hexadecimal(result.configuration_hash);
     return result;
 }
 
@@ -189,12 +196,15 @@ R5ShaderCacheLookup R5ShaderCache::restore(const R5ShaderCacheKey& key,
     Cursor cursor(encoded);
     std::uint32_t magic = 0;
     std::uint32_t schema = 0;
-    std::uint32_t configuration_crc = 0;
+    std::uint64_t configuration_size = 0;
+    std::uint64_t configuration_hash = 0;
     std::uint32_t dependency_count = 0;
     if (!cursor.read_u32(magic) || magic != CacheMagic ||
         !cursor.read_u32(schema) || schema != CacheSchema ||
-        !cursor.read_u32(configuration_crc) ||
-        configuration_crc != key.configuration_crc ||
+        !cursor.read_u64(configuration_size) ||
+        configuration_size != key.configuration_size ||
+        !cursor.read_u64(configuration_hash) ||
+        configuration_hash != key.configuration_hash ||
         !cursor.read_u32(dependency_count) ||
         dependency_count > MaximumDependencyCount)
     {
@@ -205,10 +215,10 @@ R5ShaderCacheLookup R5ShaderCache::restore(const R5ShaderCacheKey& key,
     {
         std::string identity;
         std::uint64_t expected_size = 0;
-        std::uint32_t expected_crc = 0;
+        std::uint64_t expected_hash = 0;
         if (!cursor.read_string(identity) ||
             !cursor.read_u64(expected_size) ||
-            !cursor.read_u32(expected_crc))
+            !cursor.read_u64(expected_hash))
         {
             return R5ShaderCacheLookup::Miss;
         }
@@ -216,20 +226,20 @@ R5ShaderCacheLookup R5ShaderCache::restore(const R5ShaderCacheKey& key,
         std::vector<std::byte> source;
         if (!resolver.load(identity, source) ||
             source.size() != expected_size ||
-            crc(source.data(), source.size()) != expected_crc)
+            r5_cache_hash(source) != expected_hash)
         {
             return R5ShaderCacheLookup::Miss;
         }
     }
 
     std::uint64_t object_size = 0;
-    std::uint32_t object_crc = 0;
+    std::uint64_t object_hash = 0;
     if (!cursor.read_u64(object_size) ||
         object_size > std::numeric_limits<std::size_t>::max() ||
-        !cursor.read_u32(object_crc) ||
+        !cursor.read_u64(object_hash) ||
         !cursor.read_bytes(static_cast<std::size_t>(object_size), spirv) ||
         cursor.remaining() != 0 ||
-        crc(spirv.data(), spirv.size()) != object_crc ||
+        r5_cache_hash(spirv) != object_hash ||
         !has_spirv_magic(spirv))
     {
         spirv.clear();
@@ -243,7 +253,7 @@ bool R5ShaderCache::save(const R5ShaderCacheKey& key,
     const std::vector<xray::shader::SourceDependency>& dependencies,
     const std::vector<std::byte>& spirv) const
 {
-    if (!storage_ || !crc32_ || dependencies.size() > MaximumDependencyCount ||
+    if (!storage_ || dependencies.size() > MaximumDependencyCount ||
         !has_spirv_magic(spirv))
     {
         return false;
@@ -252,7 +262,8 @@ bool R5ShaderCache::save(const R5ShaderCacheKey& key,
     std::vector<std::byte> encoded;
     append_u32(encoded, CacheMagic);
     append_u32(encoded, CacheSchema);
-    append_u32(encoded, key.configuration_crc);
+    append_u64(encoded, key.configuration_size);
+    append_u64(encoded, key.configuration_hash);
     append_u32(encoded, static_cast<std::uint32_t>(dependencies.size()));
     for (const xray::shader::SourceDependency& dependency : dependencies)
     {
@@ -260,30 +271,11 @@ bool R5ShaderCache::save(const R5ShaderCacheKey& key,
             return false;
         append_string(encoded, dependency.identity);
         append_u64(encoded, dependency.source.size());
-        append_u32(encoded, crc(dependency.source.data(), dependency.source.size()));
+        append_u64(encoded, r5_cache_hash(dependency.source));
     }
     append_u64(encoded, spirv.size());
-    append_u32(encoded, crc(spirv.data(), spirv.size()));
+    append_u64(encoded, r5_cache_hash(spirv));
     append_data(encoded, spirv.data(), spirv.size());
     return storage_->replace(key.storage_identity, encoded);
-}
-
-std::uint32_t R5ShaderCache::crc(
-    const void* data, std::size_t size, std::uint32_t initial) const
-{
-    if (!crc32_)
-        return 0;
-
-    const auto* cursor = static_cast<const std::byte*>(data);
-    std::uint32_t value = initial;
-    while (size > 0)
-    {
-        const std::uint32_t chunk = static_cast<std::uint32_t>(
-            std::min<std::size_t>(size, std::numeric_limits<std::uint32_t>::max()));
-        value = crc32_(cursor, chunk, value);
-        cursor += chunk;
-        size -= chunk;
-    }
-    return value;
 }
 }

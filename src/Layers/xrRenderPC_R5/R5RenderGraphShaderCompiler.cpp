@@ -1,5 +1,6 @@
 #include "R5RenderGraphShaderCompiler.h"
 
+#include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
@@ -71,24 +72,40 @@ std::vector<std::byte> prepend_contract(std::string_view contract,
     combined.insert(combined.end(), source.begin(), source.end());
     return combined;
 }
+
+bool reflect_stage(R5RenderGraphShaderStageArtifact& stage, std::string& diagnostics)
+{
+    if (stage.spirv.empty() || stage.spirv.size() % sizeof(std::uint32_t) != 0)
+    {
+        diagnostics = "malformed SPIR-V";
+        return false;
+    }
+    const auto* words = reinterpret_cast<const std::uint32_t*>(stage.spirv.data());
+    return reflect_r5_spirv(std::span{words, stage.spirv.size() / sizeof(std::uint32_t)},
+                            stage.metadata, diagnostics);
+}
 } // namespace
 
 struct R5RenderGraphShaderCompiler::Impl
 {
-    Impl(R5RenderGraphShaderReadCallback read_callback, void* callback_context)
-        : read(read_callback), context(callback_context), includes(read_callback, callback_context)
+    Impl(R5RenderGraphShaderReadCallback read_callback, void* callback_context,
+         R5ShaderCache* shader_cache)
+        : read(read_callback), context(callback_context), cache(shader_cache),
+          includes(read_callback, callback_context)
     {
     }
 
     R5RenderGraphShaderReadCallback read = nullptr;
     void* context = nullptr;
+    R5ShaderCache* cache = nullptr;
+    R5RenderGraphShaderStatistics statistics;
     xray::shader::DxcCompiler compiler;
     R5ShaderSourceProvider includes;
 };
 
 R5RenderGraphShaderCompiler::R5RenderGraphShaderCompiler(R5RenderGraphShaderReadCallback read,
-                                                         void* context)
-    : impl_(std::make_unique<Impl>(read, context))
+                                                         void* context, R5ShaderCache* cache)
+    : impl_(std::make_unique<Impl>(read, context, cache))
 {
 }
 
@@ -97,6 +114,11 @@ R5RenderGraphShaderCompiler::~R5RenderGraphShaderCompiler() = default;
 bool R5RenderGraphShaderCompiler::available() const noexcept
 {
     return impl_->compiler.available();
+}
+
+const R5RenderGraphShaderStatistics& R5RenderGraphShaderCompiler::statistics() const noexcept
+{
+    return impl_->statistics;
 }
 
 bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
@@ -152,9 +174,30 @@ bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
         program.stage = expected.stage;
         program.entry_point = expected.entry_point;
         program.target_profile = std::string(r5_shader_stage_profile(expected.stage));
+        program.recipe_identity = "render_graph";
         xray::shader::CompileRequest request = make_r5_shader_compile_request(
             program, prepend_contract(contract.generated_hlsl, source));
         request.source_name = source_stage->source;
+
+        R5RenderGraphShaderStageArtifact stage;
+        stage.stage = expected.stage;
+        stage.source_identity = source_stage->source;
+        stage.entry_point = expected.entry_point;
+
+        // The request holds the generated contract, and the cache entry the
+        // checksum of every include, so a change to either compiles again.
+        R5ShaderCacheKey key;
+        if (impl_->cache)
+            key = impl_->cache->key(program, request, impl_->compiler.identity());
+        if (impl_->cache &&
+            impl_->cache->restore(key, impl_->includes, stage.spirv) == R5ShaderCacheLookup::Hit &&
+            reflect_stage(stage, diagnostics))
+        {
+            ++impl_->statistics.cached;
+            candidate.stages.push_back(std::move(stage));
+            continue;
+        }
+        diagnostics.clear();
 
         xray::shader::CompileResult result = impl_->compiler.compile(request, impl_->includes);
         if (!result.succeeded())
@@ -167,26 +210,17 @@ bool R5RenderGraphShaderCompiler::compile(const R5RenderGraphNode& node,
             }
             return false;
         }
+        ++impl_->statistics.compiled;
 
-        R5RenderGraphShaderStageArtifact stage;
-        stage.stage = expected.stage;
-        stage.source_identity = source_stage->source;
-        stage.entry_point = expected.entry_point;
         stage.spirv = std::move(result.object);
-        if (stage.spirv.empty() || stage.spirv.size() % sizeof(std::uint32_t) != 0)
-        {
-            diagnostics = "DXC returned malformed SPIR-V for shader source '" +
-                          source_stage->source + "'";
-            return false;
-        }
-        const auto* words = reinterpret_cast<const std::uint32_t*>(stage.spirv.data());
-        if (!reflect_r5_spirv(std::span{words, stage.spirv.size() / sizeof(std::uint32_t)},
-                              stage.metadata, diagnostics))
+        if (!reflect_stage(stage, diagnostics))
         {
             diagnostics = "Failed to reflect shader source '" + source_stage->source +
                           "': " + diagnostics;
             return false;
         }
+        if (impl_->cache)
+            impl_->cache->save(key, result.dependencies, stage.spirv);
         candidate.stages.push_back(std::move(stage));
     }
 

@@ -191,13 +191,15 @@ struct R5RenderDeviceRender::Impl
     explicit Impl(R5RenderDeviceRender& owner, xray::platform::PlatformRuntime& runtime)
         : platform(runtime), surface_provider(xray::platform::create_sdl_r5_vulkan_surface_provider(runtime)),
           graph_shader_compiler(
-              xray::render::r5::read_r5_render_graph_vfs, nullptr),
+              xray::render::r5::read_r5_render_graph_vfs, nullptr,
+              &shader_runtime.cache()),
           target(owner)
     {
         if (surface_provider)
             core = std::make_unique<VulkanCore>(
                 *surface_provider, log_diagnostic, nullptr, &shader_runtime,
-                strstr(Core.Params, "-r5-validation") != nullptr);
+                strstr(Core.Params, "-r5-validation") != nullptr,
+                &shader_runtime.cache_storage());
     }
 
     FrameWindowState window_state() const noexcept
@@ -492,6 +494,14 @@ struct R5RenderDeviceRender::Impl
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0,
             active ? active->shader_artifacts.size() : 0);
+        report_graph_shader_cache();
+    }
+
+    void report_graph_shader_cache() const
+    {
+        const auto& shaders = graph_shader_compiler.statistics();
+        Msg("* R5 graph shader stages since start: %zu compiled, %zu from cache",
+            shaders.compiled, shaders.cached);
     }
 
     bool restage_active_render_graph()
@@ -555,6 +565,7 @@ struct R5RenderDeviceRender::Impl
             std::string(root_path).c_str(),
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0);
+        report_graph_shader_cache();
         return true;
     }
 

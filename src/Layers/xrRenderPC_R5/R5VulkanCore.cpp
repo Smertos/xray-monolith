@@ -1,6 +1,8 @@
 #include "R5VulkanCore.h"
+#include "R5PipelineCacheFile.h"
 #include "R5RenderGraphExecution.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5ShaderCache.h"
 #include "R5SurfaceContract.h"
 
 #include <volk.h>
@@ -605,8 +607,9 @@ void detail::update_frame_statistics_metric(
 VulkanCore::VulkanCore(VulkanSurfaceProvider& surface_provider,
     DiagnosticCallback diagnostic_callback, void* diagnostic_user,
     R5ShaderProgramProvider* shader_program_provider,
-    bool request_validation) noexcept
+    bool request_validation, R5ShaderCacheStorage* pipeline_cache_storage) noexcept
     : surface_provider_(surface_provider), shader_program_provider_(shader_program_provider),
+      pipeline_cache_storage_(pipeline_cache_storage),
       diagnostic_callback_(diagnostic_callback), diagnostic_user_(diagnostic_user),
       validation_requested_(request_validation),
       resource_owner_(allocate_resource_owner())
@@ -935,6 +938,96 @@ bool VulkanCore::create_instance()
             return false;
     }
     return !validation_failed_.load(std::memory_order_relaxed);
+}
+
+void VulkanCore::create_pipeline_cache()
+{
+    std::vector<std::byte> file;
+    std::span<const std::byte> data;
+    if (pipeline_cache_storage_ && pipeline_cache_storage_->read(
+            pipeline_cache_file_identity(physical_device_properties_), file))
+    {
+        data = decode_pipeline_cache_file(physical_device_properties_, file);
+        if (data.empty())
+            emit(DiagnosticSeverity::Info, "Vulkan pipeline cache", VK_SUCCESS,
+                "Stored cache does not match this driver or is damaged; starting empty");
+    }
+    VkPipelineCacheCreateInfo create_info = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+        .initialDataSize = data.size(),
+        .pInitialData = data.data()};
+    VkResult result = vkCreatePipelineCache(device_, &create_info, nullptr, &pipeline_cache_);
+    if (result != VK_SUCCESS && !data.empty())
+    {
+        data = {};
+        create_info.initialDataSize = 0;
+        create_info.pInitialData = nullptr;
+        result = vkCreatePipelineCache(device_, &create_info, nullptr, &pipeline_cache_);
+    }
+    if (result != VK_SUCCESS)
+    {
+        // Pipelines can be created without a cache.
+        pipeline_cache_ = VK_NULL_HANDLE;
+        emit(DiagnosticSeverity::Warning, "Vulkan pipeline cache", result,
+            "vkCreatePipelineCache failed; pipelines are not cached");
+        return;
+    }
+    saved_pipeline_cache_size_ = data.size();
+    emit(DiagnosticSeverity::Info, "Vulkan pipeline cache", VK_SUCCESS,
+        "Loaded %zu bytes", data.size());
+}
+
+void VulkanCore::save_pipeline_cache() noexcept
+{
+    if (!pipeline_cache_storage_ || pipeline_cache_ == VK_NULL_HANDLE)
+        return;
+    try
+    {
+        std::size_t size = 0;
+        if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS ||
+            size == saved_pipeline_cache_size_)
+        {
+            return;
+        }
+        std::vector<std::byte> data(size);
+        if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data()) != VK_SUCCESS)
+            return;
+        data.resize(size);
+        const std::vector<std::byte> file =
+            encode_pipeline_cache_file(physical_device_properties_, data);
+        // A failed write is not repeated until the cache grows again.
+        saved_pipeline_cache_size_ = size;
+        if (pipeline_cache_storage_->replace(
+                pipeline_cache_file_identity(physical_device_properties_), file))
+        {
+            emit(DiagnosticSeverity::Info, "Vulkan pipeline cache", VK_SUCCESS,
+                "Saved %zu bytes", size);
+        }
+    }
+    catch (...)
+    {
+        emit(DiagnosticSeverity::Warning, "Vulkan pipeline cache",
+            VK_ERROR_OUT_OF_HOST_MEMORY, "The cache was not saved");
+    }
+}
+
+void VulkanCore::start_pipeline_cache_save() noexcept
+{
+    // Shutdown saves whatever a running save misses.
+    if (pipeline_cache_save_.valid() &&
+        pipeline_cache_save_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    {
+        return;
+    }
+    try
+    {
+        pipeline_cache_save_ = std::async(std::launch::async,
+            [this] { save_pipeline_cache(); });
+    }
+    catch (...)
+    {
+        // No thread is available. Shutdown saves the cache.
+    }
 }
 
 bool VulkanCore::select_physical_device()
@@ -1329,6 +1422,8 @@ bool VulkanCore::create_device()
         return false;
     }
 
+    create_pipeline_cache();
+
     VkCommandPoolCreateInfo pool_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
@@ -1383,6 +1478,7 @@ bool VulkanCore::create_device()
         },
         .create_shader_module = vkCreateShaderModule,
         .destroy_shader_module = vkDestroyShaderModule,
+        .pipeline_cache = pipeline_cache_,
         .create_graphics_pipelines = vkCreateGraphicsPipelines,
         .create_compute_pipelines = vkCreateComputePipelines,
         .destroy_pipeline = vkDestroyPipeline,
@@ -3241,7 +3337,7 @@ bool VulkanCore::create_spot_shadow_resources()
         .layout = emissive_pipeline_layout_,
     };
     const VkResult pipeline_result = vkCreateGraphicsPipelines(
-        device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+        device_, pipeline_cache_, 1, &pipeline_info, nullptr,
         &spot_shadow_pipeline_);
     shader_stages[0].module = model_aref_vertex_shader;
     shader_stages[1].module = static_aref_fragment_shader;
@@ -3252,7 +3348,7 @@ bool VulkanCore::create_spot_shadow_resources()
         deferred_static_pipeline_layout_;
     const VkResult model_aref_pipeline_result =
         pipeline_result == VK_SUCCESS ?
-        vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &model_aref_pipeline_info, nullptr,
             &spot_shadow_model_aref_pipeline_) :
         pipeline_result;
@@ -3281,7 +3377,7 @@ bool VulkanCore::create_spot_shadow_resources()
     static_pipeline_info.pVertexInputState = &static_vertex_input;
     const VkResult static_pipeline_result =
         pipeline_result == VK_SUCCESS ?
-        vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &static_pipeline_info, nullptr,
             &spot_shadow_static_pipeline_) :
         pipeline_result;
@@ -3310,7 +3406,7 @@ bool VulkanCore::create_spot_shadow_resources()
         deferred_static_pipeline_layout_;
     const VkResult static_aref_pipeline_result =
         static_pipeline_result == VK_SUCCESS ?
-        vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &static_aref_pipeline_info, nullptr,
             &spot_shadow_static_aref_pipeline_) :
         static_pipeline_result;
@@ -3373,7 +3469,7 @@ bool VulkanCore::create_spot_shadow_resources()
             tree_pipeline_info.pVertexInputState = alpha_tested ?
                 &tree_aref_vertex_input : &tree_vertex_input;
             const VkResult result = vkCreateGraphicsPipelines(
-                device_, VK_NULL_HANDLE, 1, &tree_pipeline_info,
+                device_, pipeline_cache_, 1, &tree_pipeline_info,
                 nullptr, &destination);
             vkDestroyShaderModule(device_, tree_vertex, nullptr);
             return result == VK_SUCCESS || check(result, operation);
@@ -4061,7 +4157,7 @@ bool VulkanCore::create_luminance_resources()
         .pColorBlendState = &blend,
         .pDynamicState = &dynamic,
         .layout = luminance_pipeline_layout_};
-    VkResult result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+    VkResult result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
         &pipeline, nullptr, &luminance_64_pipeline_);
     const VkVertexInputBindingDescription filter_binding = {
         .binding = 0, .stride = sizeof(FilterVertex),
@@ -4076,12 +4172,12 @@ bool VulkanCore::create_luminance_resources()
     stages[0].module = filter_vs;
     stages[1].module = fragments[1];
     if (result == VK_SUCCESS)
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline, nullptr, &luminance_8_pipeline_);
     stages[1].module = fragments[2];
     color_format = VK_FORMAT_R32_SFLOAT;
     if (result == VK_SUCCESS)
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline, nullptr, &luminance_adapt_pipeline_);
     vkDestroyShaderModule(device_, build_vs, nullptr);
     vkDestroyShaderModule(device_, filter_vs, nullptr);
@@ -5264,7 +5360,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             .renderPass = new_render_pass,
             .subpass = 2,
         };
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &new_pipeline);
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1, &pipeline_info, nullptr, &new_pipeline);
         vkDestroyShaderModule(device_, fragment_shader, nullptr);
         vkDestroyShaderModule(device_, vertex_shader, nullptr);
         if (result != VK_SUCCESS)
@@ -5313,7 +5409,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         vertex_input.vertexAttributeDescriptionCount =
             static_cast<std::uint32_t>(sampled_world_layout.attribute_count);
         vertex_input.pVertexAttributeDescriptions = sampled_attributes.data();
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1, &pipeline_info, nullptr,
             &new_sampled_opaque_pipeline);
         vkDestroyShaderModule(device_, sampled_fragment_shader, nullptr);
         vkDestroyShaderModule(device_, sampled_vertex_shader, nullptr);
@@ -5386,7 +5482,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         depth_stencil.back = geometry_coverage;
         pipeline_info.layout = deferred_static_pipeline_layout_;
         pipeline_info.subpass = 0;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1, &pipeline_info, nullptr,
             &new_deferred_static_lmh_flat_pipeline);
         vkDestroyShaderModule(device_, deferred_fragment_shader, nullptr);
         vkDestroyShaderModule(device_, deferred_vertex_shader, nullptr);
@@ -5446,7 +5542,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         blend.pAttachments = deferred_blend_attachments.data();
         pipeline_info.layout = deferred_static_pipeline_layout_;
         pipeline_info.subpass = 0;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1, &pipeline_info,
             nullptr, &new_deferred_static_flat_pipeline);
         vkDestroyShaderModule(device_, flat_fragment_shader, nullptr);
         vkDestroyShaderModule(device_, flat_vertex_shader, nullptr);
@@ -5504,7 +5600,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             pipeline_info.layout = deferred_static_pipeline_layout_;
             pipeline_info.subpass = 0;
             const VkResult recipe_result = vkCreateGraphicsPipelines(device_,
-                VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &destination);
+                pipeline_cache_, 1, &pipeline_info, nullptr, &destination);
             vkDestroyShaderModule(device_, recipe_fragment, nullptr);
             vkDestroyShaderModule(device_, recipe_vertex, nullptr);
             return recipe_result == VK_SUCCESS ||
@@ -5663,7 +5759,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             input_assembly.topology = vk_topology(
                 detail::canonical_ui_topology(
                     static_cast<detail::UiTopologyClass>(topology_class)));
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr,
                 &new_ui_pipelines[topology_class]);
             if (result != VK_SUCCESS)
@@ -5722,7 +5818,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         pipeline_info.layout = surface_copy_pipeline_layout_;
         pipeline_info.pDynamicState = &dynamic;
         pipeline_info.subpass = 2;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline_info, nullptr, &new_surface_copy_pipeline);
         vkDestroyShaderModule(
             device_, surface_copy_fragment_shader, nullptr);
@@ -5848,19 +5944,19 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         pipeline_info.layout = point_light_pipeline_layout_;
         pipeline_info.pDynamicState = &dynamic;
         pipeline_info.subpass = 1;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline_info, nullptr, &new_point_light_pipeline);
         if (result == VK_SUCCESS)
         {
             shader_stages[1].module = reflected_light_fragment_shader;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr, &new_reflected_light_pipeline);
         }
         if (result == VK_SUCCESS)
         {
             shader_stages[1].module = spot_light_fragment_shader;
             pipeline_info.layout = spot_light_pipeline_layout_;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr, &new_spot_light_pipeline);
         }
         if (result == VK_SUCCESS)
@@ -5868,7 +5964,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             shader_stages[0].module = shadowed_spot_vertex_shader;
             shader_stages[1].module = shadowed_spot_fragment_shader;
             pipeline_info.layout = shadowed_spot_pipeline_layout_;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr,
                 &new_shadowed_spot_light_pipeline);
         }
@@ -5894,7 +5990,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             depth_stencil.front = mask_back_stencil;
             depth_stencil.back = mask_back_stencil;
             rasterization.cullMode = VK_CULL_MODE_FRONT_BIT;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr, &new_light_mask_back_pipeline);
         }
         if (result == VK_SUCCESS)
@@ -5911,7 +6007,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
             depth_stencil.front = mask_front_stencil;
             depth_stencil.back = mask_front_stencil;
             rasterization.cullMode = VK_CULL_MODE_BACK_BIT;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr, &new_light_mask_front_pipeline);
         }
         vkDestroyShaderModule(
@@ -6013,7 +6109,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         blend_attachment.colorWriteMask = 0;
         pipeline_info.layout = sun_mask_pipeline_layout_;
         pipeline_info.subpass = 1;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline_info, nullptr, &new_sun_mask_pipeline);
         if (result == VK_SUCCESS)
         {
@@ -6042,7 +6138,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                 VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
             pipeline_info.layout = sun_light_pipeline_layout_;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr, &new_sun_light_pipeline);
         }
         for (VkShaderModule module : {sun_mask_vertex_shader,
@@ -6134,7 +6230,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                 break;
             }
             shader_stages[1].module = fragment;
-            result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+            result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
                 &pipeline_info, nullptr,
                 &new_emissive_pipelines[index]);
             vkDestroyShaderModule(device_, fragment, nullptr);
@@ -6233,7 +6329,7 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         pipeline_info.renderPass = VK_NULL_HANDLE;
         pipeline_info.subpass = 0;
         pipeline_info.pDynamicState = &dynamic;
-        result = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1,
+        result = vkCreateGraphicsPipelines(device_, pipeline_cache_, 1,
             &pipeline_info, nullptr, &new_post_combine_pipeline);
         vkDestroyShaderModule(
             device_, post_combine_fragment_shader, nullptr);
@@ -14193,7 +14289,11 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
     try
     {
         if (render_graph_layouts_->publish_at_frame_boundary())
+        {
+            // A crash later in the session must not lose the compiled pipelines.
+            start_pipeline_cache_save();
             return true;
+        }
         diagnostics = "No staged render-graph layout can be published";
     }
     catch (const std::bad_alloc&)
@@ -14704,6 +14804,8 @@ void VulkanCore::destroy_swapchain() noexcept
 void VulkanCore::shutdown() noexcept
 {
     stop_sampled_image_upload_worker();
+    if (pipeline_cache_save_.valid())
+        pipeline_cache_save_.wait();
     const bool was_initialized = initialized_;
     bool clean_shutdown = !fatal_ && !validation_failed_.load(std::memory_order_relaxed);
     invalidate_world_pipelines();
@@ -15125,6 +15227,11 @@ void VulkanCore::shutdown() noexcept
         if (command_pool_ != VK_NULL_HANDLE)
             vkDestroyCommandPool(device_, command_pool_, nullptr);
         command_pool_ = VK_NULL_HANDLE;
+        if (!fatal_)
+            save_pipeline_cache();
+        if (pipeline_cache_ != VK_NULL_HANDLE)
+            vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
+        pipeline_cache_ = VK_NULL_HANDLE;
         canonical_geometry_arena_.shutdown();
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);

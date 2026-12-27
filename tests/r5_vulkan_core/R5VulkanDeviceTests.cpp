@@ -9,6 +9,7 @@
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
 #include "R5SpotShadowAtlas.h"
 #include "R5SunCascades.h"
@@ -29,6 +30,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <list>
 #include <map>
 #include <mutex>
@@ -546,6 +548,7 @@ struct DeviceOptions
     const char* graph = GameplayGraph;
     bool request_validation = true;
     bool require_validation = true;
+    R5ShaderCacheStorage* pipeline_cache = nullptr;
 };
 
 struct Device
@@ -553,7 +556,8 @@ struct Device
     explicit Device(const char* graph) : Device(DeviceOptions{.graph = graph}) {}
     explicit Device(const DeviceOptions& options = {})
         : graph_path(options.graph),
-          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation)
+          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation,
+              options.pipeline_cache)
     {
         // Without the layer the tests would pass without checking Vulkan usage.
         const bool initialized = core.initialize(Window) != Status::Fatal;
@@ -4750,6 +4754,142 @@ void MissingValidationLayerIsReportedAndNotFatal()
     RenderOneFrame(device);
 }
 
+struct PipelineCacheFile final : R5ShaderCacheStorage
+{
+    bool read(std::string_view, std::vector<std::byte>& result) override
+    {
+        result = bytes;
+        return !bytes.empty();
+    }
+    bool replace(std::string_view, const std::vector<std::byte>& source) override
+    {
+        bytes = source;
+        ++writes;
+        return true;
+    }
+    std::vector<std::byte> bytes;
+    std::atomic<int> writes = 0;
+};
+
+void PipelineCacheSurvivesARestart()
+{
+    PipelineCacheFile file;
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Loaded 0 bytes") == 1,
+            "a missing pipeline cache was not reported as empty");
+        RenderOneFrame(device);
+        // The write happens on another thread, without a shutdown.
+        for (int wait = 0; file.writes == 0 && wait != 500; ++wait)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        Require(file.writes == 1, "publishing a graph did not save the pipeline cache");
+    }
+    const std::vector<std::byte> saved = file.bytes;
+    const int writes = file.writes;
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Loaded ") == 1 &&
+                device.log.count("Vulkan pipeline cache: Loaded 0 bytes") == 0,
+            "the saved pipeline cache was not loaded");
+        RenderOneFrame(device);
+    }
+    Require(file.writes == writes, "the second run created pipelines that the cache did not hold");
+
+    file.bytes[file.bytes.size() / 2] ^= std::byte{1};
+    {
+        Device device({.pipeline_cache = &file});
+        Require(device.log.count("Vulkan pipeline cache: Stored cache does not match") == 1,
+            "a damaged pipeline cache was not reported");
+        RenderOneFrame(device);
+    }
+    Require(file.bytes.size() == saved.size(), "a damaged pipeline cache was not replaced");
+}
+
+struct ShaderCacheEntries final : R5ShaderCacheStorage
+{
+    bool read(std::string_view identity, std::vector<std::byte>& bytes) override
+    {
+        const auto entry = entries.find(std::string(identity));
+        if (entry == entries.end())
+            return false;
+        bytes = entry->second;
+        return true;
+    }
+    bool replace(std::string_view identity, const std::vector<std::byte>& bytes) override
+    {
+        entries[std::string(identity)] = bytes;
+        return true;
+    }
+    std::map<std::string, std::vector<std::byte>> entries;
+};
+
+// Every shader of the production graph, with the files that ship.
+void GameplayShadersCompileOnlyOnceForAnAbiVersion()
+{
+    struct Files
+    {
+        static bool read(void* context, std::string_view path, std::vector<std::byte>& bytes)
+        {
+            auto& files = *static_cast<Files*>(context);
+            if (!ReadShaderFile(&files.root, path, bytes))
+                return false;
+            if (path.ends_with("common/abi_version.hlsl"))
+            {
+                files.abi_read = true;
+                if (files.next_abi)
+                    std::ranges::copy(std::as_bytes(std::span(std::string_view("\n#undef "
+                        "XRAY_R5_GAMEPLAY_ABI_VERSION\n#define XRAY_R5_GAMEPLAY_ABI_VERSION 9999\n"))),
+                        std::back_inserter(bytes));
+            }
+            return true;
+        }
+        std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
+        bool abi_read = false;
+        bool next_abi = false;
+    } files;
+    const R5LoadedRenderGraph& graph = LoadGraph(GameplayGraph);
+    ShaderCacheEntries storage;
+    R5ShaderCache cache(storage);
+    std::size_t abi_stages = 0;
+    for (const int pass : {0, 1, 2})
+    {
+        files.next_abi = pass == 2;
+        R5RenderGraphShaderCompiler compiler(Files::read, &files, &cache);
+        std::size_t index = 0;
+        for (const R5CompiledRenderGraphNode& compiled : graph.compiled.nodes)
+        {
+            const R5RenderGraphNode& node = graph.description.nodes[compiled.description_index];
+            if (!node.program)
+                continue;
+            files.abi_read = false;
+            const R5RenderGraphShaderStatistics before = compiler.statistics();
+            R5RenderGraphShaderArtifact artifact;
+            std::string diagnostics;
+            Require(compiler.compile(node, graph.shader_contracts[index], artifact, diagnostics),
+                node.id + " did not compile: " + diagnostics);
+            const std::size_t compilations = compiler.statistics().compiled - before.compiled;
+            const auto& expected = graph.shader_artifacts[index++].stages;
+            if (pass == 0)
+                Require(compilations == expected.size(), node.id + " came from an empty cache");
+            else if (pass == 1)
+                Require(compilations == 0, node.id + " compiled again without a change");
+            else
+            {
+                Require((compilations != 0) == files.abi_read,
+                    node.id + " did not follow the shader ABI version");
+                abi_stages += compilations;
+            }
+            for (std::size_t stage = 0; pass != 2 && stage != expected.size(); ++stage)
+                Require(artifact.stages[stage].spirv == expected[stage].spirv,
+                    node.id + " differs from the shader compiled without a cache");
+        }
+        Log.write("pass " + std::to_string(pass) + ": " +
+            std::to_string(compiler.statistics().compiled) + " compiled, " +
+            std::to_string(compiler.statistics().cached) + " cached");
+    }
+    Require(abi_stages != 0, "no shader depends on the ABI version");
+}
+
 // The names on the command line, or none to run every test.
 std::vector<std::string_view> selected;
 
@@ -4765,8 +4905,10 @@ void Run(const char* name, void (*test)())
 int main(int argument_count, char** arguments)
 {
     selected.assign(arguments + 1, arguments + argument_count);
+    Run("GameplayShadersCompileOnlyOnceForAnAbiVersion", GameplayShadersCompileOnlyOnceForAnAbiVersion);
     Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
     Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
+    Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);

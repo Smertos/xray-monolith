@@ -106,8 +106,8 @@ void SaveIsWrittenAndRegistered(const fs::path& root)
         "the save cannot be read back");
 }
 
-// The steps of R5ShaderRuntime::Storage::replace().
-void ShaderCacheEntryIsReplaced(const fs::path& root)
+// Replaces a file through a temporary one.
+void RenamedFileReplacesTheOldOne(const fs::path& root)
 {
     constexpr LPCSTR final_name = "shaders_cache\\r5\\combine_2_NAA.ps.spv-cache";
     constexpr LPCSTR temporary_name = "shaders_cache\\r5\\combine_2_NAA.ps.spv-cache.tmp";
@@ -194,7 +194,7 @@ int main()
     VerifyPathCreatesDirectoriesForBothSeparators(root);
     LogIsCreatedInANewLogDirectory(root);
     SaveIsWrittenAndRegistered(root);
-    ShaderCacheEntryIsReplaced(root);
+    RenamedFileReplacesTheOldOne(root);
     FilesKeepTheirCaseOnDisk(root);
     IgnoredDirectoryIsNotScanned();
     AttributesAndAgeUseThePhysicalFile(root);
