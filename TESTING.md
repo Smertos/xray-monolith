@@ -11,8 +11,8 @@ real Anomaly game directory.
 
 ### Inputs
 
-- Repo: `/extra/Projects/C++/xray-monolith`
-- Read-only Anomaly source: `/extra/Games/Anomaly`
+- Repo: the root of the checkout or worktree under test
+- Read-only Anomaly source: `~/.local/share/xray-shared/Anomaly`
 - Disposable Anomaly smoke root: `_build/runtime/anomaly-smoke`
 - Dedicated Wine prefix: `_build/wine/xray-smoke-dxvk2071`
 
@@ -24,10 +24,10 @@ Copy Anomaly into a disposable directory. This is the only game directory that
 should receive locally built executables or rebuilt Modded Exes archives.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export XRAY_REPO="$PWD"
-export ANOMALY_SRC="/extra/Games/Anomaly"
+export ANOMALY_SRC=~/.local/share/xray-shared/Anomaly
 export ANOMALY_SMOKE="$XRAY_REPO/_build/runtime/anomaly-smoke"
 
 mkdir -p "$XRAY_REPO/_build/runtime"
@@ -35,7 +35,7 @@ rsync -a --delete "$ANOMALY_SRC/" "$ANOMALY_SMOKE/"
 ```
 
 Before running `rsync --delete`, verify that `ANOMALY_SMOKE` points at
-`_build/runtime/anomaly-smoke`, not at `/extra/Games/Anomaly`.
+`_build/runtime/anomaly-smoke`, not at `~/.local/share/xray-shared/Anomaly`.
 
 ### Prepare the Wine Prefix
 
@@ -44,7 +44,7 @@ Create a repo-local Wine prefix and install the baseline runtime verbs. Run
 Wine dialog.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 mkdir -p "$WINEPREFIX"
@@ -65,7 +65,7 @@ For crash diagnosis, prefer the profiled DX11 executable because it keeps the
 smoke binary distinct from the normal release names.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 cmake --preset mingw-profiled-dx11
 cmake --build --preset mingw-profiled-dx11 --target xrEngine -j4
@@ -88,7 +88,7 @@ Copy only the built executable, its matching debug symbols if present, and
 runtime DLLs from the build output into the smoke root.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
 export EXE="ProfiledDX11.exe"
@@ -109,7 +109,7 @@ The repo `gamedata/` is distributed as
 be tested, rebuild that archive and replace only that archive in the smoke root.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 export PACK_ROOT="$PWD/_build/pack-gamedata/compressor"
@@ -140,7 +140,7 @@ Clear shader cache before comparing renderer behavior or after changing shader
 code. Keep saves/logs when they are needed for reproducing a crash.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
 
@@ -157,7 +157,7 @@ Run from the smoke root so `fsgame.ltx` resolves paths against the copied game
 directory. Keep sound enabled; sound is part of the smoke test.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
@@ -174,7 +174,7 @@ For debugger-first crash runs, use `winedbg --auto` with the same prefix and
 working directory:
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
@@ -246,7 +246,7 @@ DXVK logs, and minidumps before enabling noisy Wine tracing.
 For a crash repro, use `winedbg --auto` from the smoke root:
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
@@ -264,7 +264,7 @@ redirect output to a file. Avoid `WINEDEBUG=+all`; it is too noisy and can pin
 the CPU during game startup.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export WINEPREFIX="$PWD/_build/wine/xray-smoke-dxvk2071"
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
@@ -318,7 +318,7 @@ After a crash, collect the log and dumps from the smoke root before changing
 anything else.
 
 ```sh
-cd /extra/Projects/C++/xray-monolith
+cd "$(git rev-parse --show-toplevel)"
 
 export ANOMALY_SMOKE="$PWD/_build/runtime/anomaly-smoke"
 
@@ -343,7 +343,7 @@ intentional logging improvement.
 
 ### Guardrails
 
-- Do not modify `/extra/Games/Anomaly`.
+- Do not modify `~/.local/share/xray-shared/Anomaly`.
 - Do not use the host user Wine prefix.
 - Do not disable sound to make a smoke pass.
 - Do not edit loose `gamedata` or scripts unless explicitly asked.
