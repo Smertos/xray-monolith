@@ -1,0 +1,13 @@
+{
+  "id": "gameplay_exposure",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/exposure.hlsl", "entry": "cs_exposure"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 1},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "outputs": {
+    "state": {"type": "storage_buffer<R5ExposureState>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "tiles": {"type": "storage_buffer<R5LuminanceTile>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

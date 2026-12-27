@@ -34,6 +34,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -1124,6 +1125,8 @@ struct Scene
     Color sky = {};
     Color sky_color = {};
     std::vector<Light> lights;
+    // s_tonemap. It is 1 once r2_tonemap off has settled.
+    float exposure = 1.f;
 };
 
 constexpr Color Up = {0.f, 1.f, 0.f};
@@ -1133,18 +1136,19 @@ float dot(const Color& left, const Color& right)
     return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
 }
 
-// common_functions.h tonemap() with the scale of r2_tonemap off.
-float tonemap(float color)
+// common_functions.h tonemap(), after its multiplication by the scale.
+float tonemap_unclamped(float color)
 {
-    return saturate(color * (1.f + color / (1.7f * 1.7f)) / (color + 1.f));
+    return color * (1.f + color / (1.7f * 1.7f)) / (color + 1.f);
 }
+float tonemap(float color) { return saturate(tonemap_unclamped(color)); }
 
 // sky2.vs and sky2.ps.
-Color sky(const Color& texel, const Color& vertex_color)
+Color sky(const Color& texel, const Color& vertex_color, float exposure = 1.f)
 {
     Color result;
     for (std::size_t channel = 0; channel != 3; ++channel)
-        result[channel] = tonemap(texel[channel] * vertex_color[channel] * 1.7f);
+        result[channel] = tonemap(texel[channel] * vertex_color[channel] * 1.7f * exposure);
     return result;
 }
 
@@ -1156,8 +1160,8 @@ float unpacked_material(float thm_material)
     return static_cast<float>(packed & 31u) / 31.f * 1.333333333f;
 }
 
-// The accumulator passes followed by combine_1.ps, for a surface facing up.
-Color surface(const Scene& scene, const Color& position)
+// The accumulator passes and the light of combine_1.ps, for a surface facing up.
+Color radiance(const Scene& scene, const Color& position)
 {
     const float material = unpacked_material(scene.thm_material);
     const float hemi = std::floor(scene.hemi * 255.9f) / 254.8f;
@@ -1185,15 +1189,53 @@ Color surface(const Scene& scene, const Color& position)
         const float light = accumulator + environment * environment *
             material_sample(hemi, material) + std::max(scene.ambient[channel] * 2.f, .001f);
         const float specular = 2.f / 255.f * scene.emissive_specular * accumulator;
-        const float color = scene.albedo[channel] * light + specular;
-        const float fog = saturate((std::sqrt(dot(position, position)) - scene.fog_near) /
-            (scene.fog_far - scene.fog_near));
-        result[channel] = std::lerp(
-            tonemap(std::lerp(color, scene.fog_color[channel], fog)),
-            sky(scene.sky, scene.sky_color)[channel], fog * fog);
+        result[channel] = scene.albedo[channel] * light + specular;
     }
     return result;
 }
+
+// The rest of combine_1.ps: fog, tone curve, and the blend over the sky.
+Color surface(const Scene& scene, const Color& position)
+{
+    Color result = radiance(scene, position);
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        const float fog = saturate((std::sqrt(dot(position, position)) - scene.fog_near) /
+            (scene.fog_far - scene.fog_near));
+        result[channel] = std::lerp(
+            tonemap(std::lerp(result[channel], scene.fog_color[channel], fog) * scene.exposure),
+            sky(scene.sky, scene.sky_color, scene.exposure)[channel], fog * fog);
+    }
+    return result;
+}
+
+float unorm8(float value) { return std::round(saturate(value) * 255.f) / 255.f; }
+
+// phase_bloom and phase_luminance for an image area of one color: rt_Generic_1
+// and rt_Bloom_1 are 8-bit, bloom_build doubles, and def_hdr is 9.
+float luminance(const Color& bright)
+{
+    constexpr Color weights = {.2125f, .7154f, .0721f};
+    float result = 0.f;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        result += unorm8(unorm8(bright[channel]) * 2.f) * weights[channel] * 9.f;
+    return result;
+}
+
+// The two luminance targets that R4 swaps every frame.
+struct Exposure
+{
+    float applied = 127.f / 255.f;
+    float latest = 127.f / 255.f;
+
+    // bloom_luminance_3.ps with MiddleGray, and the swap in phase_combine.
+    void adapt(float luminance, const std::array<float, 4>& middle_gray)
+    {
+        applied = latest;
+        latest = std::lerp(latest, middle_gray[0] /
+            (luminance * middle_gray[1] + middle_gray[2]), middle_gray[3]);
+    }
+};
 } // namespace r4
 
 constexpr std::array<float, 16> IdentityMatrix = {
@@ -1297,14 +1339,14 @@ struct ColorDevice : Device
 
     // Covers the frame with a triangle in front of the camera.
     void add_draw(SampledOpaqueMaterialHandle material, float depth,
-        std::uint32_t normal_hemi, R5GameplayShaderFamily family, std::uint32_t flags = 0)
+        std::uint32_t normal_hemi, R5GameplayShaderFamily family, std::uint32_t flags = 0,
+        const std::array<std::array<float, 2>, 3>& corners = {{{-1, -1}, {3, -1}, {-1, 3}}})
     {
         Require(valid_handle_value(material), "material was not created");
         std::array<R5CanonicalVertex, 3>& vertices = triangles.emplace_back();
         for (std::size_t corner = 0; corner != vertices.size(); ++corner)
         {
-            vertices[corner].position = {
-                corner == 1 ? 3.f : -1.f, corner == 2 ? 3.f : -1.f, depth};
+            vertices[corner].position = {corners[corner][0], corners[corner][1], depth};
             vertices[corner].normal_hemi = normal_hemi;
         }
         // Both windings, so that face culling does not matter. Ordered draws are
@@ -1345,48 +1387,55 @@ struct ColorDevice : Device
             R5GameplayShaderFamily::RigidOpaque);
     }
 
+    // Renders one frame and returns the color of a pixel.
+    std::array<int, 3> render_pixel(const Pixel& pixel)
+    {
+        RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
+        Require(core.request_screenshot(), "screenshot was not queued");
+        if (world)
+        {
+            std::string diagnostics;
+            Require(rebuild_r5_gameplay_scene_snapshot(draws, scene, diagnostics), diagnostics);
+            scene.frame = frame;
+            scene.frame.rain_simulation = {1,
+                static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
+            scene.lights = lights;
+            Require(core.publish_gameplay_scene(scene, images), "gameplay scene was rejected");
+        }
+        if (ui)
+            Require(core.record_ui_draw(*ui), "UI draw was rejected");
+        RequireStatus(core.end_frame(), Status::Success, "frame did not end");
+        ScreenshotImage image;
+        Require(core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured,
+            "the frame was not captured");
+        const std::uint8_t* bytes =
+            image.pixels.data() + (std::size_t{pixel.y} * image.extent.width + pixel.x) * 4;
+        const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+        return {bytes[bgra ? 2 : 0], bytes[1], bytes[bgra ? 0 : 2]};
+    }
+
+    // R4 rounds in its 8-bit light buffer and backbuffer.
+    static bool matches(const std::array<int, 3>& actual, const r4::Color& color)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            if (std::abs(static_cast<float>(actual[channel]) - color[channel] * 255.f) > 1.6f)
+                return false;
+        }
+        return true;
+    }
+
     // Textures stream in, so the pixel may need some frames to settle.
     void expect(const std::string& name, const Pixel& pixel, const r4::Color& color)
     {
         std::array<int, 3> actual = {};
         for (int attempt = 0; attempt != 200; ++attempt)
         {
-            RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
-            Require(core.request_screenshot(), "screenshot was not queued");
-            if (world)
+            actual = render_pixel(pixel);
+            if (matches(actual, color))
             {
-                std::string diagnostics;
-                Require(rebuild_r5_gameplay_scene_snapshot(draws, scene, diagnostics),
-                    diagnostics);
-                scene.frame = frame;
-                scene.frame.rain_simulation = {1,
-                    static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
-                scene.lights = lights;
-                Require(core.publish_gameplay_scene(scene, images),
-                    "gameplay scene was rejected");
-            }
-            if (ui)
-                Require(core.record_ui_draw(*ui), "UI draw was rejected");
-            RequireStatus(core.end_frame(), Status::Success, "frame did not end");
-            ScreenshotImage image;
-            if (core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured)
-            {
-                const std::size_t offset =
-                    (std::size_t{pixel.y} * image.extent.width + pixel.x) * 4;
-                const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
-                bool equal = true;
-                for (std::size_t channel = 0; channel != 3; ++channel)
-                {
-                    actual[channel] = image.pixels[offset + (bgra ? 2 - channel : channel)];
-                    // R4 rounds in its 8-bit light buffer and backbuffer.
-                    equal = equal && std::abs(static_cast<float>(actual[channel]) -
-                        color[channel] * 255.f) <= 1.6f;
-                }
-                if (equal)
-                {
-                    Log.write(name + ": matches R4 " + describe(color));
-                    return;
-                }
+                Log.write(name + ": matches R4 " + describe(color));
+                return;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
@@ -1566,6 +1615,7 @@ void SkyAndCloudsMatchR4()
     const std::vector<std::array<float, 4>> rows = {
         {.1f, .2f, .3f, 1.f}, {.3f, .5f, .2f, 1.f}, {.6f, .3f, .9f, 1.f}, {1.f, .8f, .4f, 1.f}};
     device.images.sky_textures.fill(device.create_texture(rows, true));
+    float exposure = 1.f;
     const auto sky_at = [&](const Pixel& pixel) {
         const float row = (1.f - (pixel.position(1.f)[1] * 2.f - 1.f)) * .5f * 4.f - .5f;
         const auto first = static_cast<std::size_t>(row);
@@ -1573,7 +1623,7 @@ void SkyAndCloudsMatchR4()
         for (std::size_t channel = 0; channel != 3; ++channel)
             texel[channel] = std::lerp(rows[first][channel], rows[first + 1][channel],
                 row - static_cast<float>(first));
-        return r4::sky(texel, scene.sky_color);
+        return r4::sky(texel, scene.sky_color, exposure);
     };
     const Pixel low{160, 112};
     const Pixel high{160, 134};
@@ -1589,11 +1639,200 @@ void SkyAndCloudsMatchR4()
     direction = {direction[0] / 10.f, direction[1] / .4f, direction[2] / 10.f};
     const float height = direction[1] / std::sqrt(r4::dot(direction, direction));
     const float alpha = std::min(1.f, .8f * std::pow(height, 25.f) * cloud_alpha * 2.f);
-    r4::Color expected = sky_at(high);
-    for (std::size_t channel = 0; channel != 3; ++channel)
-        expected[channel] = std::lerp(expected[channel],
-            device.frame.clouds_color[channel] * cloud[channel] * 2.f, alpha);
-    device.expect("clouds", high, expected);
+    const auto clouds = [&] {
+        r4::Color result = sky_at(high);
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result[channel] = std::lerp(result[channel],
+                device.frame.clouds_color[channel] * cloud[channel] * 2.f * exposure, alpha);
+        return result;
+    };
+    device.expect("clouds", high, clouds());
+
+    // MiddleGray.x / (luminance * 0 + 1), so this is the exposure itself.
+    exposure = .5f;
+    device.frame.display_parameters[0] = exposure;
+    device.expect("clouds at half exposure", high, clouds());
+    device.frame.clouds_color = {};
+    device.expect("low sky at half exposure", low, sky_at(low));
+}
+
+// Follows R4's exposure through every frame. The scene has one color: a surface,
+// or the sky when nothing is drawn. A second scene may cover the left half.
+struct ExposureRun
+{
+    ExposureRun(ColorDevice& target, const r4::Scene& scene) : device(target), right(scene) {}
+
+    // Holds the initial scale until the textures have arrived.
+    void settle(const std::string& name)
+    {
+        device.frame.display_parameters = {1.f, 0.f, 1.f, 0.f};
+        device.expect(name, pixel, color());
+    }
+    r4::Color color() const
+    {
+        r4::Scene scene = right;
+        scene.exposure = exposure.applied;
+        return device.draws.empty() ? r4::sky(scene.sky, scene.sky_color, scene.exposure) :
+            r4::surface(scene, pixel.position(scene.depth));
+    }
+    float luminance() const
+    {
+        if (device.draws.empty())
+        {
+            // sky2.ps divides the color after its tone curve, before any clamp.
+            r4::Color bright;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                bright[channel] = r4::tonemap_unclamped(right.sky[channel] *
+                    right.sky_color[channel] * 1.7f * exposure.applied) / 9.f;
+            return r4::luminance(bright);
+        }
+        const auto of = [&](const r4::Scene& scene) {
+            r4::Color bright = r4::radiance(scene, pixel.position(scene.depth));
+            for (float& channel : bright)
+                channel *= exposure.applied / 9.f;
+            return r4::luminance(bright);
+        };
+        return left ? (of(right) + of(*left)) / 2.f : of(right);
+    }
+    // Frames that show no world keep the scale. The first of them still takes in
+    // the last picture, so the next picture has nothing new to adapt to.
+    void run_without_world(int frames)
+    {
+        exposure.adapt(luminance(), device.frame.display_parameters);
+        adapted = true;
+        device.world = false;
+        for (int frame = 0; frame != frames; ++frame)
+            device.render_pixel(pixel);
+        device.world = true;
+    }
+    void step(const std::string& name)
+    {
+        if (!std::exchange(adapted, false))
+            exposure.adapt(luminance(), device.frame.display_parameters);
+        const std::array<int, 3> actual = device.render_pixel(pixel);
+        const r4::Color expected = color();
+        Require(ColorDevice::matches(actual, expected), name + ", scale " +
+            std::to_string(exposure.applied) + ": R4 writes " + ColorDevice::describe(expected) +
+            ", R5 wrote " + std::to_string(actual[0]) + " " + std::to_string(actual[1]) + " " +
+            std::to_string(actual[2]));
+        Log.write(name + ": scale " + std::to_string(exposure.applied) + " matches R4");
+    }
+    void run(const std::string& name, int frames)
+    {
+        for (int frame = 0; frame != frames; ++frame)
+            step(name + " frame " + std::to_string(frame));
+    }
+
+    ColorDevice& device;
+    r4::Scene right;
+    const r4::Scene* left = nullptr;
+    r4::Exposure exposure;
+    bool adapted = false;
+    // In the right half, whatever the window size.
+    Pixel pixel{180, 60};
+};
+
+void ExposureAdaptsLikeR4()
+{
+    // Anomaly's settings: r2_tonemap_middlegray 1.5, _lowlum 0.5, _amount 1. The
+    // weight is what r2_tonemap_adaptation 10 settles to at 60 frames a second.
+    constexpr std::array<float, 4> anomaly = {1.5f, 1.f, .5f, 1.f / 6.f};
+    r4::Scene dark = DaylightScene();
+    dark.sun_color = {};
+    dark.hemi = .15f;
+    r4::Scene bright = DaylightScene();
+    bright.sun_color = {3.f, 2.8f, 2.4f};
+
+    ColorDevice device;
+    device.set_environment(dark);
+    device.set_surface(dark);
+    ExposureRun run(device, dark);
+    run.settle("initial exposure");
+    device.frame.display_parameters = anomaly;
+    run.run("dark room", 30);
+    Require(run.exposure.applied > 1.5f, "a dark room must end up brighter than unadapted");
+
+    // Leaving the room: the same surfaces in full sun.
+    device.frame.sun_color = {3.f, 2.8f, 2.4f, 1.f};
+    device.set_surface(bright);
+    run.right = bright;
+    // The new material shows its fallback texture first, so do not adapt to it.
+    device.frame.display_parameters[3] = 0.f;
+    run.exposure.applied = run.exposure.latest;
+    device.expect("sun at the old exposure", run.pixel, run.color());
+    device.frame.display_parameters = anomaly;
+    run.run("full sun", 30);
+    Require(run.exposure.applied < .9f, "full sun must end up darker than unadapted");
+
+    // Pause: the easing weight fades to zero and nothing moves.
+    device.frame.display_parameters[3] = 0.f;
+    run.run("pause", 3);
+
+    // The menu replaces the graph, and a level load shows frames without a world.
+    device.frame.display_parameters = {1.f, 0.f, 1.f, .25f};
+    run.run("before the menu", 2);
+    device.graph_path = "r5/rendergraphs/bootstrap.json";
+    device.publish_graph();
+    device.world = false;
+    for (int frame = 0; frame != 3; ++frame)
+        device.render_pixel(run.pixel);
+    device.graph_path = GameplayGraph;
+    device.publish_graph();
+    run.run_without_world(3);
+    run.run("after the menu", 4);
+
+    device.window = ResizedWindow;
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated,
+        "the window did not resize");
+    device.publish_graph();
+    device.frame.resolution_and_inverse = {200.f, 120.f, 1.f / 200.f, 1.f / 120.f};
+    run.run("after a resize", 4);
+}
+
+void ExposureAveragesTheWholeImage()
+{
+    r4::Scene wall = DaylightScene();
+    wall.sun_color = {};
+    wall.hemi = .3f;
+    r4::Scene lamp = wall;
+    lamp.albedo = {1.f, .9f, .7f};
+    lamp.emissive = 1.f;
+    ColorDevice device;
+    device.set_environment(wall);
+    device.set_surface(wall);
+    R4SurfaceLighting lighting;
+    lighting.emissive_light = lamp.emissive;
+    device.add_draw(device.core.create_sampled_opaque_material(device.create_solid(lamp.albedo),
+            {}, R4MaterialRecipe::Emissive, {}, lighting), .4f,
+        ColorDevice::normal_hemi(lamp.hemi), R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{0, -20}, {0, 20}, {-20, 0}}});
+    ExposureRun run(device, wall);
+    run.settle("wall beside a lamp");
+    device.expect("lamp", Pixel{40, 60}, [&] {
+        r4::Scene scene = lamp;
+        scene.exposure = run.exposure.applied;
+        return r4::surface(scene, Pixel{40, 60}.position(scene.depth));
+    }());
+    run.left = &lamp;
+    device.frame.display_parameters = {1.5f, 1.f, .5f, .3f};
+    run.run("half lit", 20);
+}
+
+void ExposureFollowsTheSkyLikeR4()
+{
+    r4::Scene scene;
+    // The dim blue channel shows the scale while the others are clamped. All
+    // values are exact in 8 bits, because the feedback amplifies a rounding step.
+    scene.sky = {1.f, .8f, .2f};
+    scene.sky_color = {1.f, 1.f, 1.f};
+    ColorDevice device;
+    device.set_environment(scene);
+    ExposureRun run(device, scene);
+    run.settle("sky at the initial exposure");
+    // A high middle gray keeps the curve above 1, where R4 clamps the picture
+    // but not the image that it averages.
+    device.frame.display_parameters = {3.5f, 1.f, .5f, .25f};
+    run.run("bright sky", 12);
 }
 
 UiDraw FullscreenUi(ColorDevice& device, TextureHandle texture, std::uint32_t argb)
@@ -1692,6 +1931,9 @@ int main()
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
+    Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);
+    Run("ExposureAveragesTheWholeImage", ExposureAveragesTheWholeImage);
+    Run("ExposureFollowsTheSkyLikeR4", ExposureFollowsTheSkyLikeR4);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Log.remove();
     return EXIT_SUCCESS;

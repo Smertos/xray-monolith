@@ -3,6 +3,7 @@
 #include "common/tonemap.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+XRAY_R5_BINDING_exposure StructuredBuffer<R5ExposureState> exposure;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_sky0 TextureCube<float4> sky0;
 XRAY_R5_BINDING_sky1 TextureCube<float4> sky1;
@@ -64,7 +65,7 @@ R5SkyOutput ps_sky(R5FullscreenOutput input)
             materialSamplers[0], direction, 0.0).rgb;
         float weight = saturate(frame.skyColorAndWeight.w);
         color = float4(r5_tonemap(lerp(first, second, weight) *
-            frame.skyColorAndWeight.rgb * 1.7), 1.0);
+            frame.skyColorAndWeight.rgb * 1.7, exposure[0].applied), 1.0);
     }
 
     R5SkyOutput output;
