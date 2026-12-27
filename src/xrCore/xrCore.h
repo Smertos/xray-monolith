@@ -168,15 +168,6 @@
 #define MODULE_NAME "xrCore.dll"
 #endif
 
-#if defined(__MINGW32__)
-#ifndef MCW_RC
-#define MCW_RC _MCW_RC
-#endif
-#ifndef MCW_EM
-#define MCW_EM _MCW_EM
-#endif
-#endif
-
 
 // Warnings
 #pragma warning (disable : 4251 ) // object needs DLL interface
