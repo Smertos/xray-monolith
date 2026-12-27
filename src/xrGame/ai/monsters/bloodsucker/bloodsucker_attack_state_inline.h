@@ -176,7 +176,7 @@ bool CBloodsuckerStateAttackAbstract::check_hiding()
 TEMPLATE_SPECIALIZATION
 void CBloodsuckerStateAttackAbstract::setup_substates()
 {
-	typename inherited_attack::CState<_Object>* state = this->get_state_current();
+	typename inherited_attack::template CState<_Object>* state = this->get_state_current();
 
 	if (this->current_substate == eStateAttack_Hide)
 	{

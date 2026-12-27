@@ -42,7 +42,7 @@ protected:
 	template <u32 NUM>
 	static void LoadItemData(u32, LPCSTR, item_record_count<NUM>)
 	{
-		STATIC_CHECK(false, Specialization_for_LoadItemData_in_CIni_IdToIndex_not_found);
+		STATIC_CHECK(sizeof(item_record_count<NUM>) == 0, Specialization_for_LoadItemData_in_CIni_IdToIndex_not_found);
 		NODEFAULT;
 	}
 
