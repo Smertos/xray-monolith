@@ -101,6 +101,9 @@ If you cannot install the SDL3 package there, set `XRAY_SDL3_DLL` and
 `XRAY_SDL3_INCLUDE_DIR` for every MinGW preset. The build then makes the import
 library itself and needs `gendef` (mingw-w64-tools).
 
+If ccache is installed, GCC and MinGW builds use it. To turn that off, configure
+with `-DXRAY_ENABLE_CCACHE=OFF`.
+
 ### Build an Executable
 
 For crash diagnosis, prefer the profiled DX11 executable because it keeps the

@@ -13,6 +13,7 @@ include(XRayTargets)
 include(XRayVcxproj)
 
 xray_configure_options()
+xray_configure_ccache()
 xray_configure_output_directories()
 xray_create_build_settings_target()
 
