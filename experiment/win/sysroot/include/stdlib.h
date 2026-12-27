@@ -17,8 +17,8 @@ int* __p__fmode(void);
 void* malloc(size_t); void* calloc(size_t, size_t); void* realloc(void*, size_t); void free(void*);
 void* _aligned_malloc(size_t, size_t); void* _aligned_realloc(void*, size_t, size_t); void _aligned_free(void*);
 size_t _msize(void*);
-/* UCRT cannot free() aligned blocks: pair these with _aligned_free/_mm_free */
-XW_INLINE void* aligned_alloc(size_t a, size_t n) { return _aligned_malloc(n, a); }
+/* No aligned_alloc: UCRT cannot free() an aligned block, so portable code that
+ * pairs the two must fail to compile. Use _aligned_malloc with _aligned_free. */
 XW_INLINE void* _mm_malloc(size_t n, size_t a) { return _aligned_malloc(n, a); }
 XW_INLINE void _mm_free(void* p) { _aligned_free(p); }
 XW_NORETURN void abort(void); XW_NORETURN void exit(int); XW_NORETURN void _exit(int); XW_NORETURN void _Exit(int); XW_NORETURN void quick_exit(int);

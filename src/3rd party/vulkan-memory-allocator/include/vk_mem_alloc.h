@@ -3240,7 +3240,7 @@ void* vma_aligned_alloc(size_t alignment, size_t size)
     return VMA_NULL;
 }
 } // namespace
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(XW_WINDOWS)
 namespace {
 void* vma_aligned_alloc(size_t alignment, size_t size)
 {
@@ -3267,7 +3267,7 @@ void* vma_aligned_alloc(size_t alignment, size_t size)
 
 namespace
 {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(XW_WINDOWS)
 void vma_aligned_free(void* ptr)
 {
     _aligned_free(ptr);

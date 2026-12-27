@@ -58,7 +58,7 @@ if ($Kind -eq 'ladder') {
   for ($i = 0; $i -lt $n; ++$i) { $q = Run '5_lua_low2gb' '5.exe' '99' -quiet; if ($q.Result -ne 'PASS' -or $q.Text -notmatch 'low=1 rc=0') { ++$bad; Write-Host "     | start $i exit=$($q.Exit) $($q.Text.Trim())" }; if ($q.Text -match 'heap=(\w+)') { $heaps[$Matches[1]] = 1 + $heaps[$Matches[1]] } }
   [void]$rows.Add([pscustomobject]@{ Result = $(if ($bad) { 'FAIL' } else { 'PASS' }); Name = "5_lua_low2gb_x$n"; Exit = "$bad bad"; Sec = [math]::Round($w.Elapsed.TotalSeconds, 1); Foreign = ''; Text = '' })
   Write-Host "$($rows[-1].Result) LuaJIT pool below 2 GB: $($n - $bad)/$n starts, $($heaps.Count) distinct addresses: $(($heaps.Keys | Sort-Object | Select-Object -First 12) -join ' ')"
-} else {
+} elseif ($Kind -eq 'engine') {
   $r = Run '6_xrcore' '6.exe' -want 'failures=0'; Show $r 'FAIL|failures|user='
   foreach ($c in @(@('crash', @(-1073741819)), @('stack', @(-1073741571)), @('throw', @(3, -1073740791)))) {
     $r = Run "6_xrcore_$($c[0])" '6.exe' $c[0] $c[1]; Get-ChildItem -Recurse "$res\6_xrcore_$($c[0])" -Filter *.log | ForEach-Object { Get-Content $_.FullName | Where-Object { $_ -match 'fatal' } | ForEach-Object { Write-Host "     . log: $_" } }; Show $r 'terminat|uncaught' }
