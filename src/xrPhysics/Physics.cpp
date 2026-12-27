@@ -40,15 +40,24 @@ extern const u16 max_joint_allowed_for_exeact_integration = 30;
 extern const u16 max_joint_allowed_for_forced_exact_integration = 96;
 
 //base	params
-const float base_fixed_step = 0.02f;
-const float base_erp = 0.54545456f;
-const float base_cfm = 1.1363636e-006f;
+constexpr float base_fixed_step = 0.02f;
+constexpr float base_erp = 0.54545456f;
+constexpr float base_cfm = 1.1363636e-006f;
 //base params
-float fixed_step = 0.01f;
-float world_cfm = CFM(SPRING_S(base_cfm,base_erp,base_fixed_step), DAMPING(base_cfm,base_erp));
-float world_erp = ERP(SPRING_S(base_cfm,base_erp,base_fixed_step), DAMPING(base_cfm,base_erp));
-float world_spring = 1.0f * SPRING(world_cfm, world_erp);
-float world_damping = 1.0f * DAMPING(world_cfm, world_erp);
+
+// Constants, because MovementBoxDynamicActivate.cpp uses world_cfm during static
+// initialization, which can run before this file is initialized.
+constexpr float initial_step = 0.01f;
+constexpr float initial_spring = SPRING_S(base_cfm, base_erp, base_fixed_step);
+constexpr float initial_damping = DAMPING(base_cfm, base_erp);
+constexpr float initial_cfm = CFM_S(initial_spring, initial_damping, initial_step);
+constexpr float initial_erp = ERP_S(initial_spring, initial_damping, initial_step);
+
+float fixed_step = initial_step;
+float world_cfm = initial_cfm;
+float world_erp = initial_erp;
+float world_spring = 1.0f * SPRING_S(initial_cfm, initial_erp, initial_step);
+float world_damping = 1.0f * DAMPING(initial_cfm, initial_erp);
 
 
 const float default_world_gravity = 2 * 9.81f;
