@@ -1,0 +1,304 @@
+# Constants of the Windows API and the Universal CRT: name, value, header of the sysroot, source.
+# windows-sys: crate windows-sys 0.101.0. errno page: Microsoft Learn, C runtime library, "errno constants".
+AF_INET	0x2	winsock2.h	windows-sys
+AF_INET6	0x17	winsock2.h	windows-sys
+AF_UNSPEC	0x0	winsock2.h	windows-sys
+AI_NUMERICHOST	0x4	winsock2.h	windows-sys
+AI_NUMERICSERV	0x8	winsock2.h	windows-sys
+AI_PASSIVE	0x1	winsock2.h	windows-sys
+CP_ACP	0x0	windows.h	windows-sys
+CP_OEMCP	0x1	windows.h	windows-sys
+CP_UTF8	0xfde9	windows.h	windows-sys
+CREATE_ALWAYS	0x2	windows.h	windows-sys
+CREATE_NEW	0x1	windows.h	windows-sys
+DELETE	0x10000	windows.h	windows-sys
+E2BIG	0x7	errno.h	errno page
+EADDRINUSE	0x64	errno.h	errno page
+EADDRNOTAVAIL	0x65	errno.h	errno page
+EAFNOSUPPORT	0x66	errno.h	errno page
+EALREADY	0x67	errno.h	errno page
+EBADMSG	0x68	errno.h	errno page
+EBUSY	0x10	errno.h	errno page
+ECANCELED	0x69	errno.h	errno page
+ECHILD	0xa	errno.h	errno page
+ECONNABORTED	0x6a	errno.h	errno page
+ECONNREFUSED	0x6b	errno.h	errno page
+ECONNRESET	0x6c	errno.h	errno page
+EDEADLK	0x24	errno.h	errno page
+EDESTADDRREQ	0x6d	errno.h	errno page
+EFAULT	0xe	errno.h	errno page
+EFBIG	0x1b	errno.h	errno page
+EHOSTUNREACH	0x6e	errno.h	errno page
+EIDRM	0x6f	errno.h	errno page
+EILSEQ	0x2a	errno.h	errno page
+EINPROGRESS	0x70	errno.h	errno page
+EINTR	0x4	errno.h	errno page
+EIO	0x5	errno.h	errno page
+EISCONN	0x71	errno.h	errno page
+EISDIR	0x15	errno.h	errno page
+ELOOP	0x72	errno.h	errno page
+EMLINK	0x1f	errno.h	errno page
+EMSGSIZE	0x73	errno.h	errno page
+ENAMETOOLONG	0x26	errno.h	errno page
+ENETDOWN	0x74	errno.h	errno page
+ENETRESET	0x75	errno.h	errno page
+ENETUNREACH	0x76	errno.h	errno page
+ENFILE	0x17	errno.h	errno page
+ENOBUFS	0x77	errno.h	errno page
+ENODATA	0x78	errno.h	errno page
+ENODEV	0x13	errno.h	errno page
+ENOLCK	0x27	errno.h	errno page
+ENOLINK	0x79	errno.h	errno page
+ENOMSG	0x7a	errno.h	errno page
+ENOPROTOOPT	0x7b	errno.h	errno page
+ENOSR	0x7c	errno.h	errno page
+ENOSTR	0x7d	errno.h	errno page
+ENOSYS	0x28	errno.h	errno page
+ENOTCONN	0x7e	errno.h	errno page
+ENOTDIR	0x14	errno.h	errno page
+ENOTEMPTY	0x29	errno.h	errno page
+ENOTRECOVERABLE	0x7f	errno.h	errno page
+ENOTSOCK	0x80	errno.h	errno page
+ENOTSUP	0x81	errno.h	errno page
+ENOTTY	0x19	errno.h	errno page
+ENXIO	0x6	errno.h	errno page
+EOPNOTSUPP	0x82	errno.h	errno page
+EOVERFLOW	0x84	errno.h	errno page
+EOWNERDEAD	0x85	errno.h	errno page
+EPERM	0x1	errno.h	errno page
+EPIPE	0x20	errno.h	errno page
+EPROTO	0x86	errno.h	errno page
+EPROTONOSUPPORT	0x87	errno.h	errno page
+EPROTOTYPE	0x88	errno.h	errno page
+EROFS	0x1e	errno.h	errno page
+ERROR_ACCESS_DENIED	0x5	winerror.h	windows-sys
+ERROR_ALREADY_EXISTS	0xb7	winerror.h	windows-sys
+ERROR_BAD_NETPATH	0x35	winerror.h	windows-sys
+ERROR_BAD_NET_NAME	0x43	winerror.h	windows-sys
+ERROR_BAD_PATHNAME	0xa1	winerror.h	windows-sys
+ERROR_BAD_UNIT	0x14	winerror.h	windows-sys
+ERROR_BROKEN_PIPE	0x6d	winerror.h	windows-sys
+ERROR_BUFFER_OVERFLOW	0x6f	winerror.h	windows-sys
+ERROR_BUSY	0xaa	winerror.h	windows-sys
+ERROR_BUSY_DRIVE	0x8e	winerror.h	windows-sys
+ERROR_CANNOT_MAKE	0x52	winerror.h	windows-sys
+ERROR_CANTOPEN	0x3f3	winerror.h	windows-sys
+ERROR_CANTREAD	0x3f4	winerror.h	windows-sys
+ERROR_CANTWRITE	0x3f5	winerror.h	windows-sys
+ERROR_CURRENT_DIRECTORY	0x10	winerror.h	windows-sys
+ERROR_DEVICE_IN_USE	0x964	winerror.h	windows-sys
+ERROR_DEV_NOT_EXIST	0x37	winerror.h	windows-sys
+ERROR_DIRECTORY	0x10b	winerror.h	windows-sys
+ERROR_DIR_NOT_EMPTY	0x91	winerror.h	windows-sys
+ERROR_DISK_FULL	0x70	winerror.h	windows-sys
+ERROR_FILENAME_EXCED_RANGE	0xce	winerror.h	windows-sys
+ERROR_FILE_EXISTS	0x50	winerror.h	windows-sys
+ERROR_FILE_NOT_FOUND	0x2	winerror.h	windows-sys
+ERROR_HANDLE_DISK_FULL	0x27	winerror.h	windows-sys
+ERROR_INSUFFICIENT_BUFFER	0x7a	winerror.h	windows-sys
+ERROR_INVALID_ACCESS	0xc	winerror.h	windows-sys
+ERROR_INVALID_DRIVE	0xf	winerror.h	windows-sys
+ERROR_INVALID_FUNCTION	0x1	winerror.h	windows-sys
+ERROR_INVALID_HANDLE	0x6	winerror.h	windows-sys
+ERROR_INVALID_NAME	0x7b	winerror.h	windows-sys
+ERROR_INVALID_PARAMETER	0x57	winerror.h	windows-sys
+ERROR_LOCKED	0xd4	winerror.h	windows-sys
+ERROR_LOCK_VIOLATION	0x21	winerror.h	windows-sys
+ERROR_NEGATIVE_SEEK	0x83	winerror.h	windows-sys
+ERROR_NETNAME_DELETED	0x40	winerror.h	windows-sys
+ERROR_NOACCESS	0x3e6	winerror.h	windows-sys
+ERROR_NOT_ENOUGH_MEMORY	0x8	winerror.h	windows-sys
+ERROR_NOT_READY	0x15	winerror.h	windows-sys
+ERROR_NOT_SAME_DEVICE	0x11	winerror.h	windows-sys
+ERROR_NOT_SUPPORTED	0x32	winerror.h	windows-sys
+ERROR_NO_MORE_FILES	0x12	winerror.h	windows-sys
+ERROR_OPEN_FAILED	0x6e	winerror.h	windows-sys
+ERROR_OPEN_FILES	0x961	winerror.h	windows-sys
+ERROR_OPERATION_ABORTED	0x3e3	winerror.h	windows-sys
+ERROR_OUTOFMEMORY	0xe	winerror.h	windows-sys
+ERROR_PATH_NOT_FOUND	0x3	winerror.h	windows-sys
+ERROR_READ_FAULT	0x1e	winerror.h	windows-sys
+ERROR_REPARSE_TAG_INVALID	0x1129	winerror.h	windows-sys
+ERROR_RETRY	0x4d5	winerror.h	windows-sys
+ERROR_SEEK	0x19	winerror.h	windows-sys
+ERROR_SHARING_VIOLATION	0x20	winerror.h	windows-sys
+ERROR_SUCCESS	0x0	winerror.h	windows-sys
+ERROR_TIMEOUT	0x5b4	winerror.h	windows-sys
+ERROR_TOO_MANY_OPEN_FILES	0x4	winerror.h	windows-sys
+ERROR_WRITE_FAULT	0x1d	winerror.h	windows-sys
+ERROR_WRITE_PROTECT	0x13	winerror.h	windows-sys
+ESPIPE	0x1d	errno.h	errno page
+ESRCH	0x3	errno.h	errno page
+ETIME	0x89	errno.h	errno page
+ETIMEDOUT	0x8a	errno.h	errno page
+ETXTBSY	0x8b	errno.h	errno page
+EWOULDBLOCK	0x8c	errno.h	errno page
+EXCEPTION_COLLIDED_UNWIND	0x40	_xw_nt.h	windows-sys
+EXCEPTION_CONTINUE_EXECUTION	0xffffffff	_xw_nt.h	windows-sys
+EXCEPTION_CONTINUE_SEARCH	0x0	_xw_nt.h	windows-sys
+EXCEPTION_EXECUTE_HANDLER	0x1	_xw_nt.h	windows-sys
+EXCEPTION_EXIT_UNWIND	0x4	_xw_nt.h	windows-sys
+EXCEPTION_MAXIMUM_PARAMETERS	0xf	_xw_nt.h	windows-sys
+EXCEPTION_NONCONTINUABLE	0x1	_xw_nt.h	windows-sys
+EXCEPTION_TARGET_UNWIND	0x20	_xw_nt.h	windows-sys
+EXCEPTION_UNWINDING	0x2	_xw_nt.h	windows-sys
+FALSE	0x0	windows.h	windows-sys
+FD_SETSIZE	0x40	winsock2.h	windows-sys
+FILE_ATTRIBUTE_DIRECTORY	0x10	windows.h	windows-sys
+FILE_ATTRIBUTE_HIDDEN	0x2	windows.h	windows-sys
+FILE_ATTRIBUTE_NORMAL	0x80	windows.h	windows-sys
+FILE_ATTRIBUTE_READONLY	0x1	windows.h	windows-sys
+FILE_ATTRIBUTE_REPARSE_POINT	0x400	windows.h	windows-sys
+FILE_BEGIN	0x0	windows.h	windows-sys
+FILE_CURRENT	0x1	windows.h	windows-sys
+FILE_END	0x2	windows.h	windows-sys
+FILE_FLAG_BACKUP_SEMANTICS	0x2000000	windows.h	windows-sys
+FILE_FLAG_OPEN_REPARSE_POINT	0x200000	windows.h	windows-sys
+FILE_MAP_COPY	0x1	windows.h	windows-sys
+FILE_MAP_READ	0x4	windows.h	windows-sys
+FILE_MAP_WRITE	0x2	windows.h	windows-sys
+FILE_NAME_NORMALIZED	0x0	windows.h	windows-sys
+FILE_READ_ATTRIBUTES	0x80	windows.h	windows-sys
+FILE_READ_DATA	0x1	windows.h	windows-sys
+FILE_SHARE_DELETE	0x4	windows.h	windows-sys
+FILE_SHARE_READ	0x1	windows.h	windows-sys
+FILE_SHARE_WRITE	0x2	windows.h	windows-sys
+FILE_WRITE_ATTRIBUTES	0x100	windows.h	windows-sys
+FIONBIO	0x8004667e	winsock2.h	windows-sys
+FLS_OUT_OF_INDEXES	0xffffffff	windows.h	windows-sys
+FORMAT_MESSAGE_ALLOCATE_BUFFER	0x100	windows.h	windows-sys
+FORMAT_MESSAGE_FROM_SYSTEM	0x1000	windows.h	windows-sys
+FORMAT_MESSAGE_IGNORE_INSERTS	0x200	windows.h	windows-sys
+FSCTL_GET_REPARSE_POINT	0x900a8	winioctl.h	windows-sys
+GENERIC_READ	0x80000000	windows.h	windows-sys
+GENERIC_WRITE	0x40000000	windows.h	windows-sys
+INADDR_ANY	0x0	winsock2.h	windows-sys
+INADDR_NONE	0xffffffff	winsock2.h	windows-sys
+INET6_ADDRSTRLEN	0x41	winsock2.h	windows-sys
+INET_ADDRSTRLEN	0x16	winsock2.h	windows-sys
+INFINITE	0xffffffff	windows.h	windows-sys
+INVALID_FILE_ATTRIBUTES	0xffffffff	windows.h	windows-sys
+IO_REPARSE_TAG_MOUNT_POINT	0xa0000003	windows.h	windows-sys
+IO_REPARSE_TAG_SYMLINK	0xa000000c	windows.h	windows-sys
+IPPROTO_IP	0x0	winsock2.h	windows-sys
+IPPROTO_IPV6	0x29	winsock2.h	windows-sys
+IPPROTO_TCP	0x6	winsock2.h	windows-sys
+IPPROTO_UDP	0x11	winsock2.h	windows-sys
+IPV6_ADD_MEMBERSHIP	0xc	winsock2.h	windows-sys
+IPV6_DROP_MEMBERSHIP	0xd	winsock2.h	windows-sys
+IPV6_MULTICAST_HOPS	0xa	winsock2.h	windows-sys
+IPV6_MULTICAST_IF	0x9	winsock2.h	windows-sys
+IPV6_MULTICAST_LOOP	0xb	winsock2.h	windows-sys
+IPV6_UNICAST_HOPS	0x4	winsock2.h	windows-sys
+IPV6_V6ONLY	0x1b	winsock2.h	windows-sys
+IP_ADD_MEMBERSHIP	0xc	winsock2.h	windows-sys
+IP_DROP_MEMBERSHIP	0xd	winsock2.h	windows-sys
+IP_MULTICAST_IF	0x9	winsock2.h	windows-sys
+IP_MULTICAST_LOOP	0xb	winsock2.h	windows-sys
+IP_MULTICAST_TTL	0xa	winsock2.h	windows-sys
+LOCALE_IDEFAULTANSICODEPAGE	0x1004	windows.h	windows-sys
+LOCALE_IDEFAULTCODEPAGE	0xb	windows.h	windows-sys
+LOCALE_NAME_MAX_LENGTH	0x55	windows.h	windows-sys
+MAXIMUM_REPARSE_DATA_BUFFER_SIZE	0x4000	windows.h	windows-sys
+MAX_PATH	0x104	windows.h	windows-sys
+MB_ERR_INVALID_CHARS	0x8	windows.h	windows-sys
+MEM_COMMIT	0x1000	windows.h	windows-sys
+MEM_RELEASE	0x8000	windows.h	windows-sys
+MEM_RESERVE	0x2000	windows.h	windows-sys
+MEM_TOP_DOWN	0x100000	windows.h	windows-sys
+MOVEFILE_COPY_ALLOWED	0x2	windows.h	windows-sys
+MOVEFILE_REPLACE_EXISTING	0x1	windows.h	windows-sys
+MOVEFILE_WRITE_THROUGH	0x8	windows.h	windows-sys
+NI_MAXHOST	0x401	winsock2.h	windows-sys
+NI_MAXSERV	0x20	winsock2.h	windows-sys
+NI_NUMERICHOST	0x2	winsock2.h	windows-sys
+NI_NUMERICSERV	0x8	winsock2.h	windows-sys
+NO_ERROR	0x0	winerror.h	windows-sys
+OPEN_ALWAYS	0x4	windows.h	windows-sys
+OPEN_EXISTING	0x3	windows.h	windows-sys
+PAGE_EXECUTE_READ	0x20	windows.h	windows-sys
+PAGE_EXECUTE_READWRITE	0x40	windows.h	windows-sys
+PAGE_NOACCESS	0x1	windows.h	windows-sys
+PAGE_READONLY	0x2	windows.h	windows-sys
+PAGE_READWRITE	0x4	windows.h	windows-sys
+PAGE_WRITECOPY	0x8	windows.h	windows-sys
+SD_BOTH	0x2	winsock2.h	windows-sys
+SD_RECEIVE	0x0	winsock2.h	windows-sys
+SD_SEND	0x1	winsock2.h	windows-sys
+SEEK_CUR	0x1	stdio.h	windows-sys
+SEEK_END	0x2	stdio.h	windows-sys
+SEEK_SET	0x0	stdio.h	windows-sys
+SOCKET_ERROR	0xffffffff	winsock2.h	windows-sys
+SOCK_DGRAM	0x2	winsock2.h	windows-sys
+SOCK_RAW	0x3	winsock2.h	windows-sys
+SOCK_STREAM	0x1	winsock2.h	windows-sys
+SOL_SOCKET	0xffff	winsock2.h	windows-sys
+SO_BROADCAST	0x20	winsock2.h	windows-sys
+SO_DONTROUTE	0x10	winsock2.h	windows-sys
+SO_ERROR	0x1007	winsock2.h	windows-sys
+SO_KEEPALIVE	0x8	winsock2.h	windows-sys
+SO_LINGER	0x80	winsock2.h	windows-sys
+SO_RCVBUF	0x1002	winsock2.h	windows-sys
+SO_REUSEADDR	0x4	winsock2.h	windows-sys
+SO_SNDBUF	0x1001	winsock2.h	windows-sys
+STATUS_SEVERITY_ERROR	0x3	ntstatus.h	windows-sys
+STATUS_SEVERITY_SUCCESS	0x0	ntstatus.h	windows-sys
+STD_ERROR_HANDLE	0xfffffff4	windows.h	windows-sys
+STD_INPUT_HANDLE	0xfffffff6	windows.h	windows-sys
+STD_OUTPUT_HANDLE	0xfffffff5	windows.h	windows-sys
+SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE	0x2	windows.h	windows-sys
+SYMBOLIC_LINK_FLAG_DIRECTORY	0x1	windows.h	windows-sys
+TCP_NODELAY	0x1	winsock2.h	windows-sys
+TLS_OUT_OF_INDEXES	0xffffffff	windows.h	windows-sys
+TRUE	0x1	windows.h	windows-sys
+UNWIND_HISTORY_TABLE_SIZE	0xc	_xw_nt.h	windows-sys
+UNW_FLAG_EHANDLER	0x1	_xw_nt.h	windows-sys
+UNW_FLAG_UHANDLER	0x2	_xw_nt.h	windows-sys
+VOLUME_NAME_DOS	0x0	windows.h	windows-sys
+WAIT_FAILED	0xffffffff	windows.h	windows-sys
+WAIT_OBJECT_0	0x0	windows.h	windows-sys
+WAIT_TIMEOUT	0x102	windows.h	windows-sys
+WC_ERR_INVALID_CHARS	0x80	windows.h	windows-sys
+WSAEACCES	0x271d	winsock2.h	windows-sys
+WSAEADDRINUSE	0x2740	winsock2.h	windows-sys
+WSAEADDRNOTAVAIL	0x2741	winsock2.h	windows-sys
+WSAEAFNOSUPPORT	0x273f	winsock2.h	windows-sys
+WSAEALREADY	0x2735	winsock2.h	windows-sys
+WSAECONNABORTED	0x2745	winsock2.h	windows-sys
+WSAECONNREFUSED	0x274d	winsock2.h	windows-sys
+WSAECONNRESET	0x2746	winsock2.h	windows-sys
+WSAEDESTADDRREQ	0x2737	winsock2.h	windows-sys
+WSAEDISCON	0x2775	winsock2.h	windows-sys
+WSAEFAULT	0x271e	winsock2.h	windows-sys
+WSAEHOSTDOWN	0x2750	winsock2.h	windows-sys
+WSAEHOSTUNREACH	0x2751	winsock2.h	windows-sys
+WSAEINPROGRESS	0x2734	winsock2.h	windows-sys
+WSAEINTR	0x2714	winsock2.h	windows-sys
+WSAEINVAL	0x2726	winsock2.h	windows-sys
+WSAEISCONN	0x2748	winsock2.h	windows-sys
+WSAEMFILE	0x2728	winsock2.h	windows-sys
+WSAEMSGSIZE	0x2738	winsock2.h	windows-sys
+WSAENETDOWN	0x2742	winsock2.h	windows-sys
+WSAENETRESET	0x2744	winsock2.h	windows-sys
+WSAENETUNREACH	0x2743	winsock2.h	windows-sys
+WSAENOBUFS	0x2747	winsock2.h	windows-sys
+WSAENOPROTOOPT	0x273a	winsock2.h	windows-sys
+WSAENOTCONN	0x2749	winsock2.h	windows-sys
+WSAENOTSOCK	0x2736	winsock2.h	windows-sys
+WSAEOPNOTSUPP	0x273d	winsock2.h	windows-sys
+WSAEPFNOSUPPORT	0x273e	winsock2.h	windows-sys
+WSAEPROCLIM	0x2753	winsock2.h	windows-sys
+WSAEPROTONOSUPPORT	0x273b	winsock2.h	windows-sys
+WSAEPROTOTYPE	0x2739	winsock2.h	windows-sys
+WSAESHUTDOWN	0x274a	winsock2.h	windows-sys
+WSAESOCKTNOSUPPORT	0x273c	winsock2.h	windows-sys
+WSAETIMEDOUT	0x274c	winsock2.h	windows-sys
+WSAEWOULDBLOCK	0x2733	winsock2.h	windows-sys
+WSAHOST_NOT_FOUND	0x2af9	winsock2.h	windows-sys
+WSANOTINITIALISED	0x276d	winsock2.h	windows-sys
+WSANO_DATA	0x2afc	winsock2.h	windows-sys
+WSANO_RECOVERY	0x2afb	winsock2.h	windows-sys
+WSASYSNOTREADY	0x276b	winsock2.h	windows-sys
+WSATRY_AGAIN	0x2afa	winsock2.h	windows-sys
+WSAVERNOTSUPPORTED	0x276c	winsock2.h	windows-sys
+_WIN32_WINNT_WIN10	0xa00	windows.h	windows-sys
