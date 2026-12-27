@@ -115,6 +115,10 @@ with `-DXRAY_ENABLE_CCACHE=OFF`.
 
 ### Build an Executable
 
+CI attaches a Linux build to each run. Those of pushes and pull requests are not
+optimized and too slow to play; for an optimized build of a branch, open the
+Actions tab, select "Linux R5", then "Run workflow", and choose the branch.
+
 Build the native Linux R5 executable `AnomalyR5` with CMake:
 
 ```sh
