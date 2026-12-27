@@ -2713,8 +2713,9 @@ void DistortionMovesTheImageLikeR4()
     }
 
     // The blue channel mixes in the bloom, which is black here.
-    draws.push_back(quad(-1, -1, 1, 1, Distance, White,
-        r5_distortion_flags({}, R5TransparentKind::Particle)).draw(materials[5]));
+    const Quad blue = quad(-1, -1, 1, 1, Distance, White,
+        r5_distortion_flags({}, R5TransparentKind::Particle));
+    draws.push_back(blue.draw(materials[5]));
     const ScreenshotImage darker = device.capture(draws);
     draws.pop_back();
     const double fog = 1 - (Distance - DepthScale * Near / (DepthScale + 1)) / FogFar;
