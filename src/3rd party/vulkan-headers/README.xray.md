@@ -1,10 +1,10 @@
 # Vulkan-Headers provenance
 
 - Upstream: https://github.com/KhronosGroup/Vulkan-Headers
-- Tag: `vulkan-sdk-1.4.350.0`
-- Commit: `8864cdc896bbc2a9b6eb36b3218fc9ef57908d77`
+- Tag: `vulkan-sdk-1.4.370.0`
+- Commit: `ca4ece43971296ea761ab4d80425b2bdc142db71`
 - Vendored paths: `include/`, `LICENSES/`
-- Vulkan header version: `350`
+- Vulkan header version: `370`
 
 The snapshot contains only the generated public headers and their upstream
 license texts. Upstream registry inputs, generators, tests, CI configuration,
@@ -13,8 +13,8 @@ and Git metadata are intentionally excluded.
 Key file checksums:
 
 ```text
-6d2ba4755774b1d129da6b8e661268b494d2d609df6217c6b6485acf7666b6c2  include/vulkan/vulkan_core.h
-72b952cc6de70ee12d118d3095e80346b42ff01cfc6f2bbb37ec01800eab1da6  include/vulkan/vulkan.h
+d9eb3e9ff2ade0ec5f63fe870781c89e7e4102982dbac59f05e5b71a010c8c2c  include/vulkan/vulkan_core.h
+ace769f4cd4c69a846c1778be95bfcd326038c8adc7630584ba33bcadd2f70a5  include/vulkan/vulkan.h
 ```
 
 To update, fetch a reviewed Vulkan-Headers SDK tag, replace the two vendored
