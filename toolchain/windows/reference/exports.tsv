@@ -499,6 +499,7 @@ kernel32.dll	GetTempPathW	10.0.10240	API list
 kernel32.dll	GetThreadId	10.0.10240	API list
 kernel32.dll	GetTickCount	10.0.16299	API list
 kernel32.dll	GetTickCount64	10.0.10240	API list
+kernel32.dll	GlobalMemoryStatusEx	10.0.10240	API list
 kernel32.dll	InitOnceExecuteOnce	10.0.10240	API list
 kernel32.dll	InitializeCriticalSection	10.0.10240	API list
 kernel32.dll	IsDebuggerPresent	10.0.10240	API list

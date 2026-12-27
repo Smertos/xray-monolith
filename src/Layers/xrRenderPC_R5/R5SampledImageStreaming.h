@@ -20,6 +20,8 @@ struct R5PreparedSampledImage
     std::uint32_t mip_levels = 0;
     std::uint32_t array_layers = 0;
     bool cube = false;
+    // Its alpha cuts out a shape, such as grass or a fence.
+    bool cutout = false;
     std::vector<std::byte> data;
     std::vector<TextureSubresource> subresources;
 
@@ -36,11 +38,39 @@ struct R5PreparedSampledImage
 std::uint32_t r4_texture_skipped_mips(std::string_view path, int texture_lod,
     std::span<const std::string> reduced) noexcept;
 
-// How many mips an image must lose so that the used bytes stay within a share
-// of the budget that leaves room for render targets and geometry. Images stop
-// at 64 pixels, where they no longer matter.
-std::uint32_t r5_mips_over_budget(const R5PreparedSampledImage& image,
-    std::uint64_t used, std::uint64_t budget) noexcept;
+struct R5TextureMemory
+{
+    // What this process uses, with the textures that wait for their upload.
+    std::uint64_t used = 0;
+    // What the driver allows it in total, or 0 when that is not known.
+    std::uint64_t budget = 0;
+    // The GPU takes its memory from the system.
+    bool shared = false;
+    // What the system still has, or 0 when that is not known.
+    std::uint64_t system_available = 0;
+};
+
+// On shared memory the system must keep this much, for the game and the rest.
+inline constexpr std::uint64_t R5SystemMemoryReserve = 1ULL << 30U;
+
+// How much the process may use before textures must shrink. It leaves a share
+// of the budget for render targets and geometry.
+std::uint64_t r5_texture_memory_limit(const R5TextureMemory& memory) noexcept;
+
+// With less room than this below the limit, new textures lose one mip, and with
+// less than half of it two. So all of them lose a little, and not the last ones
+// everything.
+inline constexpr std::uint64_t R5TextureShrinkRoom = 512ULL << 20U;
+
+// How many mips an image must lose to stay within the limit. Images stop at 256
+// pixels and then use the memory anyway: in a compressed format that is at most
+// 90 KB. Cut-out ones stop at 512, because their smaller mips hold several
+// shapes in a few pixels, which turn into solid blobs.
+std::uint32_t r5_mips_over_limit(const R5PreparedSampledImage& image,
+    std::uint64_t used, std::uint64_t limit) noexcept;
+
+// What the system can still give without swapping, or 0 when that is not known.
+std::uint64_t r5_available_system_memory() noexcept;
 
 // Removes the largest mips, but always keeps the last one.
 void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count);
@@ -81,6 +111,8 @@ public:
     bool mark_uploading(R5SampledImageTicket ticket,
         std::uint64_t upload_value) noexcept;
     bool mark_failed(R5SampledImageTicket ticket) noexcept;
+    // For an image that is loaded again while its old version stays in use.
+    bool mark_reloading(R5SampledImageTicket ticket) noexcept;
     std::vector<R5SampledImageTicket> collect_resident(
         std::uint64_t completed_upload_value) noexcept;
     bool retire(R5SampledImageTicket ticket,

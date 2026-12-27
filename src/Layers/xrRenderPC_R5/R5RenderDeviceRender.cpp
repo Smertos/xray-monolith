@@ -1099,6 +1099,22 @@ bool R5RenderDeviceRender::fail_sampled_image(
     return m_impl->core && m_impl->core->fail_sampled_image(texture);
 }
 
+std::uint64_t R5RenderDeviceRender::texture_bytes() const
+{
+    return m_impl->core ? m_impl->core->texture_bytes() : 0;
+}
+
+bool R5RenderDeviceRender::texture_memory_short(std::uint64_t bytes) const
+{
+    return m_impl->core && m_impl->core->texture_memory_short(bytes);
+}
+
+std::vector<xray::render::r5::TextureHandle> R5RenderDeviceRender::reload_reduced_textures()
+{
+    return m_impl->core ? m_impl->core->reload_reduced_textures() :
+        std::vector<xray::render::r5::TextureHandle>{};
+}
+
 bool R5RenderDeviceRender::destroy_sampled_image(xray::render::r5::TextureHandle texture) noexcept
 {
     return m_impl->core && m_impl->core->destroy_sampled_image(texture);

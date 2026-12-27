@@ -41,6 +41,7 @@ typedef struct { PVOID Ptr; } SRWLOCK, *PSRWLOCK, CONDITION_VARIABLE, *PCONDITIO
 typedef struct { PVOID DebugInfo; LONG LockCount, RecursionCount; HANDLE OwningThread, LockSemaphore; ULONG_PTR SpinCount; } CRITICAL_SECTION, *LPCRITICAL_SECTION;
 typedef BOOL (*PINIT_ONCE_FN)(PINIT_ONCE, PVOID, PVOID*); typedef void (*PFLS_CALLBACK_FUNCTION)(PVOID); typedef void (*PIMAGE_TLS_CALLBACK)(PVOID, DWORD, PVOID);
 typedef struct { DWORD dwOemId, dwPageSize; LPVOID lpMinimumApplicationAddress, lpMaximumApplicationAddress; DWORD_PTR dwActiveProcessorMask; DWORD dwNumberOfProcessors, dwProcessorType, dwAllocationGranularity; WORD wProcessorLevel, wProcessorRevision; } SYSTEM_INFO, *LPSYSTEM_INFO;
+typedef struct { DWORD dwLength, dwMemoryLoad; ULONGLONG ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual; } MEMORYSTATUSEX, *LPMEMORYSTATUSEX;
 /* ---- exceptions / x64 context */
 #include "_xw_nt.h"
 /* ---- files */
@@ -124,7 +125,7 @@ void AcquireSRWLockExclusive(PSRWLOCK); void AcquireSRWLockShared(PSRWLOCK); BOO
 void InitializeCriticalSection(LPCRITICAL_SECTION); void EnterCriticalSection(LPCRITICAL_SECTION); BOOL TryEnterCriticalSection(LPCRITICAL_SECTION); void LeaveCriticalSection(LPCRITICAL_SECTION); void DeleteCriticalSection(LPCRITICAL_SECTION);
 void WakeConditionVariable(PCONDITION_VARIABLE); void WakeAllConditionVariable(PCONDITION_VARIABLE); BOOL SleepConditionVariableSRW(PCONDITION_VARIABLE, PSRWLOCK, DWORD, ULONG);
 BOOL InitOnceExecuteOnce(PINIT_ONCE, PINIT_ONCE_FN, PVOID, LPVOID*); DWORD FlsAlloc(PFLS_CALLBACK_FUNCTION); PVOID FlsGetValue(DWORD); BOOL FlsSetValue(DWORD, PVOID);
-void GetSystemInfo(LPSYSTEM_INFO); void GetSystemTimeAsFileTime(LPFILETIME); void GetSystemTimePreciseAsFileTime(LPFILETIME); BOOL QueryPerformanceCounter(LARGE_INTEGER*); BOOL QueryPerformanceFrequency(LARGE_INTEGER*); ULONGLONG GetTickCount64(void); DWORD GetTickCount(void);
+void GetSystemInfo(LPSYSTEM_INFO); BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX); void GetSystemTimeAsFileTime(LPFILETIME); void GetSystemTimePreciseAsFileTime(LPFILETIME); BOOL QueryPerformanceCounter(LARGE_INTEGER*); BOOL QueryPerformanceFrequency(LARGE_INTEGER*); ULONGLONG GetTickCount64(void); DWORD GetTickCount(void);
 LPVOID VirtualAlloc(LPVOID, SIZE_T, DWORD, DWORD); BOOL VirtualFree(LPVOID, SIZE_T, DWORD); BOOL VirtualProtect(LPVOID, SIZE_T, DWORD, PDWORD); BOOL FlushInstructionCache(HANDLE, LPCVOID, SIZE_T); HLOCAL LocalFree(HLOCAL);
 HANDLE CreateFileW(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE); BOOL ReadFile(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED); BOOL WriteFile(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED); BOOL FlushFileBuffers(HANDLE);
 HANDLE CreateFileMappingW(HANDLE, LPSECURITY_ATTRIBUTES, DWORD, DWORD, DWORD, LPCWSTR); LPVOID MapViewOfFile(HANDLE, DWORD, DWORD, DWORD, SIZE_T); BOOL UnmapViewOfFile(LPCVOID);

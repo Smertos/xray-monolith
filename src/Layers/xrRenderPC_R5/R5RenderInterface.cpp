@@ -22,6 +22,7 @@
 #include "R5StaticVisits.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
+#include "R5TextureRetention.h"
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
 #include "R5WallmarkProjector.h"
@@ -1176,12 +1177,20 @@ void unsupported(const char* operation)
 
 struct R5RenderInterface::Impl
 {
+    struct DdsSource
+    {
+        std::string path;
+        bool cube = false;
+        std::uint32_t layers = 1;
+        bool cutout = false;
+    };
     struct DdsPreparationJob
     {
         TextureHandle handle;
         std::string path;
         bool cube = false;
         std::uint32_t layers = 1;
+        bool cutout = false;
         int texture_lod = 0;
         // Shared with later jobs, so it never changes once a worker can see it.
         std::shared_ptr<const std::vector<std::string>> reduced_textures;
@@ -1196,6 +1205,8 @@ struct R5RenderInterface::Impl
         std::size_t failure_offset = 0;
         bool read_success = false;
         bool success = false;
+        // For a sound file of another kind than the shader reads.
+        std::string other_kind;
     };
     struct MeshEntry
     {
@@ -1211,6 +1222,7 @@ struct R5RenderInterface::Impl
         SampledImageInfo image;
         std::uint64_t source_generation = 0;
         std::size_t material_count = 0;
+        xray::render::r5::R5TextureRetention::Use use;
     };
 
     struct EnvironmentTextureEntry
@@ -1425,6 +1437,7 @@ struct R5RenderInterface::Impl
                 }
                 job = std::move(dds_jobs.front());
                 dds_jobs.pop_front();
+                ++dds_working;
             }
             DdsPreparationResult result;
             result.handle = job.handle;
@@ -1446,6 +1459,7 @@ struct R5RenderInterface::Impl
                     result.image.mip_levels = description.mip_levels;
                     result.image.array_layers = description.array_layers;
                     result.image.cube = description.cube;
+                    result.image.cutout = job.cutout;
                     result.image.data.assign(description.data,
                         description.data + description.data_size);
                     result.image.subresources.assign(description.subresources,
@@ -1463,6 +1477,12 @@ struct R5RenderInterface::Impl
                 {
                     result.failure = parsed.failure;
                     result.failure_offset = parsed.failure_offset;
+                    if (parsed)
+                    {
+                        result.other_kind = std::string(parsed.info.cube ? "a cube map" : "no cube map") +
+                            " with " + std::to_string(parsed.info.array_layers) + " layers, expected " +
+                            (job.cube ? "a cube map" : std::to_string(job.layers) + " layers");
+                    }
                 }
             }
             {
@@ -1481,12 +1501,13 @@ struct R5RenderInterface::Impl
                 }
                 dds_ready_bytes += result.image.data.size();
                 dds_results.push_back(std::move(result));
+                --dds_working;
             }
         }
     }
 
     TextureHandle request_dds_sampled_image(
-        LPCSTR resolved_path, bool cube, std::uint32_t layers = 1) noexcept
+        LPCSTR resolved_path, bool cube, std::uint32_t layers = 1, bool cutout = false) noexcept
     {
         if (cube)
             layers = 6;
@@ -1495,15 +1516,24 @@ struct R5RenderInterface::Impl
             .width = 1, .height = 1, .mip_levels = 1,
             .array_layers = layers, .cube = cube};
         const TextureHandle handle = device.reserve_sampled_image(anticipated);
-        if (!valid_handle_value(handle))
-            return {};
+        if (valid_handle_value(handle))
+            queue_dds_job(handle, {resolved_path ? resolved_path : "", cube, layers, cutout});
+        return handle;
+    }
+
+    void queue_dds_job(TextureHandle handle, const DdsSource& source) noexcept
+    {
         try
         {
+            // The slot of a destroyed texture is used again, so this stays small.
+            if (dds_sources.size() <= handle.slot)
+                dds_sources.resize(handle.slot + 1);
+            dds_sources[handle.slot] = source;
             std::lock_guard lock(dds_mutex);
             if (dds_jobs.size() >= 8192)
             {
                 device.fail_sampled_image(handle);
-                return handle;
+                return;
             }
             if (reduced_textures->empty() && pSettings &&
                 pSettings->section_exist("reduce_lod_texture_list"))
@@ -1514,16 +1544,39 @@ struct R5RenderInterface::Impl
                 reduced_textures =
                     std::make_shared<const std::vector<std::string>>(std::move(names));
             }
-            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube, layers, psTextureLOD,
-                reduced_textures});
+            dds_jobs.push_back({handle, source.path, source.cube, source.layers, source.cutout,
+                psTextureLOD, reduced_textures});
         }
         catch (...)
         {
             device.fail_sampled_image(handle);
-            return handle;
+            return;
         }
         dds_wake.notify_one();
-        return handle;
+    }
+
+    // Loads textures again that lost mips while memory was short.
+    void restore_reduced_textures() noexcept
+    {
+        {
+            std::lock_guard lock(dds_mutex);
+            if (!dds_jobs.empty() || !dds_results.empty() || dds_working != 0)
+                return;
+        }
+        try
+        {
+            for (const TextureHandle handle : device.reload_reduced_textures())
+            {
+                if (handle.slot < dds_sources.size() && !dds_sources[handle.slot].path.empty())
+                    queue_dds_job(handle, DdsSource(dds_sources[handle.slot]));
+                else
+                    device.fail_sampled_image(handle);
+            }
+        }
+        catch (...)
+        {
+            Msg("! R5 could not load reduced textures again");
+        }
     }
 
     void publish_prepared_dds() noexcept
@@ -1535,15 +1588,28 @@ struct R5RenderInterface::Impl
             dds_ready_bytes = 0;
         }
         dds_wake.notify_all();
+        std::uint64_t ready_bytes = 0;
+        for (const auto& result : ready)
+            ready_bytes += result.image.data.size();
+        // Textures that nothing uses go first, before others have to shrink.
+        if (ready_bytes != 0 && device.texture_memory_short(ready_bytes) &&
+            !release_unused_textures(true))
+            Msg("! R5 could not release its unused textures");
         for (auto& result : ready)
         {
+            SampledImageInfo info;
+            // The texture may have been released before its file was ready.
+            if (!device.sampled_image_info(result.handle, info))
+                continue;
             if (result.success)
                 texture_upload_bytes += result.image.data.size();
             if (!result.success)
             {
                 Msg("! R5 DDS preparation failed: '%s' read=%u reason='%s' offset=%zu",
                     result.path.c_str(), result.read_success ? 1u : 0u,
-                    xray::render::r5::dds_failure_string(result.failure),
+                    result.other_kind.empty() ?
+                        xray::render::r5::dds_failure_string(result.failure) :
+                        result.other_kind.c_str(),
                     result.failure_offset);
                 FlushLog();
                 device.fail_sampled_image(result.handle);
@@ -1828,47 +1894,47 @@ struct R5RenderInterface::Impl
 
     bool destroy_released_textures() noexcept
     {
-        for (auto entry = world_textures.begin(); entry != world_textures.end();)
+        const auto now = xray::render::r5::R5TextureRetention::Clock::now();
+        const std::size_t before = world_textures.size();
+        bool succeeded = true;
+        xray::render::r5::r5_remove_entries(world_textures, texture_index_scratch,
+            [&](WorldTextureEntry& entry)
         {
-            const bool lifetime_ended =
-                destroying || (unloading_level && entry->source_generation == level_generation);
-            if (entry->material_count != 0 || !lifetime_ended)
-            {
-                ++entry;
-                continue;
-            }
-            ++texture_destroy_count;
-            if (texture_destroy_count <= 16 || (texture_destroy_count & 31u) == 0)
-            {
-                Msg("* R5 texture destroys: count=%zu name='%s' generation=%llu "
-                    "renderer=%u level=%u",
-                    texture_destroy_count, entry->canonical_name.c_str(),
-                    static_cast<unsigned long long>(entry->source_generation), destroying ? 1u : 0u,
-                    unloading_level ? 1u : 0u);
-                FlushLog();
-            }
-            if (!device.destroy_sampled_image(entry->handle))
+            const bool used = entry.material_count != 0;
+            const bool expired = scanning_textures &&
+                texture_retention.expired(entry.use, used, texture_memory_short, now);
+            const bool lifetime_ended = !used &&
+                (destroying || (unloading_level && entry.source_generation == level_generation));
+            if (!succeeded || (!expired && !lifetime_ended))
                 return false;
-            const std::size_t removed = static_cast<std::size_t>(entry - world_textures.begin());
-            entry = world_textures.erase(entry);
-            for (auto& material : materials)
-            {
-                if (material.record && material.texture_index > removed)
-                    --material.texture_index;
-                if (material.record && material.lightmap_texture_index > removed &&
-                    material.lightmap_texture_index < world_queue_capacity)
-                    --material.lightmap_texture_index;
-                if (material.record)
-                {
-                    for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
-                    {
-                        if (material.auxiliary_texture_indices[index] > removed)
-                            --material.auxiliary_texture_indices[index];
-                    }
-                }
-            }
+            succeeded = device.destroy_sampled_image(entry.handle);
+            return succeeded;
+        });
+        const std::size_t removed = before - world_textures.size();
+        if (removed == 0)
+            return succeeded;
+        texture_destroy_count += removed;
+        const auto move_index = [this](std::size_t& index)
+        {
+            if (index < texture_index_scratch.size())
+                index = texture_index_scratch[index];
+        };
+        for (auto& material : materials)
+        {
+            if (!material.record)
+                continue;
+            move_index(material.texture_index);
+            // Without a lightmap this index is past the end, and stays there.
+            if (valid_handle_value(material.record->lightmap()))
+                move_index(material.lightmap_texture_index);
+            for (std::size_t index = 0; index < material.auxiliary_texture_count; ++index)
+                move_index(material.auxiliary_texture_indices[index]);
         }
-        return true;
+        Msg("* R5 textures released: %zu, kept %zu, released in total %zu; "
+            "textures use %llu MB until the last frames finish",
+            removed, world_textures.size(), texture_destroy_count,
+            static_cast<unsigned long long>(device.texture_bytes() >> 20));
+        return succeeded;
     }
 
     bool destroy_released_meshes() noexcept
@@ -1888,6 +1954,17 @@ struct R5RenderInterface::Impl
             mesh = {};
         }
         return true;
+    }
+
+    bool release_unused_textures(bool memory_short) noexcept
+    {
+        scanning_textures = true;
+        texture_memory_short = memory_short;
+        release_scan_pending = true;
+        const bool collected = collect_released_resources();
+        scanning_textures = false;
+        texture_memory_short = false;
+        return collected;
     }
 
     bool collect_released_resources() noexcept
@@ -1968,7 +2045,10 @@ struct R5RenderInterface::Impl
     std::deque<DdsPreparationResult> dds_results;
     std::array<std::thread, 2> dds_workers;
     std::size_t dds_ready_bytes = 0;
+    std::size_t dds_working = 0;
     bool dds_stop = false;
+    // By texture slot.
+    std::vector<DdsSource> dds_sources;
     Fmatrix model;
     Fmatrix view;
     Fmatrix projection;
@@ -2030,6 +2110,12 @@ struct R5RenderInterface::Impl
     std::array<MaterialEntry, world_queue_capacity> materials = {};
     std::array<MeshEntry, world_queue_capacity> meshes = {};
     std::vector<WorldTextureEntry> world_textures;
+    std::vector<std::size_t> texture_index_scratch;
+    xray::render::r5::R5TextureRetention texture_retention;
+    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_scan = {};
+    // Only outside of a material request, which may just have found an unused one.
+    bool scanning_textures = false;
+    bool texture_memory_short = false;
     std::vector<EnvironmentTextureEntry> environment_textures;
     std::array<TextureHandle, 2> frame_environment_textures = {};
     xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
@@ -3367,6 +3453,8 @@ void R5RenderInterface::level_Load(IReader* level)
         // a second full CPU copy alive for the entire level.
         std::vector<Impl::LevelVertexBuffer>().swap(m_impl->level_vertex_buffers);
         std::vector<Impl::LevelIndexBuffer>().swap(m_impl->level_index_buffers);
+        m_impl->texture_retention.level_loaded(
+            xray::render::r5::R5TextureRetention::Clock::now());
     }
 }
 
@@ -3400,6 +3488,7 @@ void R5RenderInterface::load_hemi_lights()
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->texture_retention.level_unloaded();
     m_impl->device.forget_save_picture();
     clear_static_wallmarks();
     // The objects of the level are gone, so nothing can still use their models.
@@ -3914,7 +4003,12 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 canonical_texture.c_str());
             FlushLog();
         }
-        texture_handle = m_impl->request_dds_sampled_image(resolved_path, false);
+        // Lods and details hold many shapes in one texture.
+        const bool cutout = recipe == R4MaterialRecipe::AlphaTest ||
+            recipe == R4MaterialRecipe::TreeWindBlend ||
+            recipe == R4MaterialRecipe::TreeStaticBlend || recipe == R4MaterialRecipe::Lod ||
+            canonical_shader.starts_with("details\\");
+        texture_handle = m_impl->request_dds_sampled_image(resolved_path, false, 1, cutout);
         if (!valid_handle_value(texture_handle) ||
             !m_impl->device.sampled_image_info(texture_handle, image))
         {
@@ -5628,7 +5722,6 @@ void R5RenderInterface::Calculate()
 {
     using CalculateClock = std::chrono::steady_clock;
     const auto calculate_begin = CalculateClock::now();
-    m_impl->publish_prepared_dds();
     auto calculate_phase = calculate_begin;
     const auto finish_phase = [&calculate_phase]()
     {
@@ -7471,10 +7564,27 @@ bool R5RenderInterface::ready() const noexcept
     return m_impl->created;
 }
 
+void R5RenderInterface::set_texture_retention(std::chrono::milliseconds delay) noexcept
+{
+    m_impl->texture_retention.set_delay(delay);
+    m_impl->next_texture_scan = {};
+}
+
 bool R5RenderInterface::drain_released_resources() noexcept
 {
     retire_queued_models();
-    return !m_impl->device.recording_active() && m_impl->collect_released_resources();
+    if (m_impl->device.recording_active())
+        return false;
+    // Before the frame, because short memory releases unused textures.
+    m_impl->publish_prepared_dds();
+    const auto now = xray::render::r5::R5TextureRetention::Clock::now();
+    if (now >= m_impl->next_texture_scan)
+    {
+        m_impl->next_texture_scan = now + m_impl->texture_retention.scan_interval();
+        m_impl->restore_reduced_textures();
+        return m_impl->release_unused_textures(false);
+    }
+    return m_impl->collect_released_resources();
 }
 
 bool R5RenderInterface::install_bootstrap_sampled_opaque(const void* dds_bytes,

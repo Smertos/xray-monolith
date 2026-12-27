@@ -162,17 +162,63 @@ void dropping_mips_keeps_the_smaller_ones()
         "an image without smaller mips changed");
 }
 
-void images_shrink_to_fit_the_memory_budget()
+void images_shrink_to_fit_the_memory_limit()
 {
-    // About 5.3 MB, 1.3 MB, 0.3 MB.
-    const R5PreparedSampledImage image = image_with_mips(1024, 11);
+    // About 22 MB, 5.6 MB, 1.4 MB, 0.3 MB.
+    R5PreparedSampledImage image = image_with_mips(2048, 12);
     constexpr std::uint64_t mb = 1024 * 1024;
-    require(r5_mips_over_budget(image, 0, 100 * mb) == 0, "a free budget shrank an image");
-    require(r5_mips_over_budget(image, 88 * mb, 100 * mb) == 1, "one mip must be enough");
-    require(r5_mips_over_budget(image, 200 * mb, 100 * mb) == 4,
-        "a full budget must stop at 64 pixels");
-    require(r5_mips_over_budget(image_with_mips(1024, 1), 200 * mb, 100 * mb) == 0,
-        "an image without smaller mips cannot shrink");
+    constexpr std::uint64_t limit = 2000 * mb;
+    const auto mips = [&](std::uint64_t room) {
+        return r5_mips_over_limit(image, limit - room, limit); };
+    require(mips(R5TextureShrinkRoom) == 0, "free memory shrank an image");
+    require(mips(R5TextureShrinkRoom - 1) == 1 && mips(R5TextureShrinkRoom / 2) == 1,
+        "a little less room must cost one mip");
+    require(mips(R5TextureShrinkRoom / 2 - 1) == 2 && mips(2 * mb) == 2,
+        "half of that must cost two");
+    require(mips(mb) == 3, "an image must fit the room that is left");
+    require(mips(0) == 3 && r5_mips_over_limit(image, 2 * limit, limit) == 3,
+        "full memory must stop at 256 pixels");
+    require(r5_mips_over_limit(image_with_mips(1024, 1), limit, limit) == 0 &&
+            r5_mips_over_limit(image_with_mips(256, 9), limit, limit) == 0,
+        "an image without smaller mips, or with 256 pixels, cannot shrink");
+    image.cutout = true;
+    require(mips(R5TextureShrinkRoom - 1) == 1 && mips(0) == 2,
+        "a cut-out image must keep 512 pixels");
+}
+
+void the_limit_leaves_memory_to_the_system()
+{
+    constexpr std::uint64_t gb = 1024ULL * 1024 * 1024;
+    require(r5_texture_memory_limit({.used = gb, .budget = 10 * gb}) == 10 * gb / 10 * 9,
+        "a dedicated GPU must use its own budget");
+    require(r5_texture_memory_limit({.used = gb, .budget = 10 * gb, .shared = false,
+                .system_available = 2 * gb}) == 10 * gb / 10 * 9,
+        "a dedicated GPU does not take system memory");
+    require(r5_texture_memory_limit({.used = gb, .budget = 10 * gb, .shared = true,
+                .system_available = 3 * gb}) == 3 * gb,
+        "shared memory must leave 1 GB to the system");
+    require(r5_texture_memory_limit({.used = 2 * gb, .budget = 10 * gb, .shared = true,
+                .system_available = gb / 2}) == 2 * gb,
+        "without free system memory nothing more may load");
+    require(r5_texture_memory_limit({.used = gb, .budget = 2 * gb, .shared = true,
+                .system_available = 8 * gb}) == 2 * gb / 10 * 9,
+        "the smaller of both limits counts");
+    require(r5_texture_memory_limit({.used = gb, .budget = 0, .shared = true}) ==
+            std::numeric_limits<std::uint64_t>::max(),
+        "without any knowledge there is no limit");
+    require(r5_available_system_memory() > 16 * 1024 * 1024, "the free system memory is unknown");
+}
+
+void a_reload_keeps_its_ticket()
+{
+    R5SampledImageStreamingLedger ledger;
+    const auto ticket = ledger.reserve();
+    require(!ledger.mark_reloading(ticket), "an image without a first version was loaded again");
+    require(ledger.mark_uploading(ticket, 1) && ledger.collect_resident(1).size() == 1 &&
+            ledger.mark_reloading(ticket) && !ledger.mark_reloading(ticket),
+        "a resident image could not be loaded again exactly once");
+    require(ledger.mark_uploading(ticket, 2) && ledger.collect_resident(2).size() == 1,
+        "the new version was not published");
 }
 } // namespace r5_sampled_image_streaming_tests
 
@@ -182,7 +228,9 @@ int R5SampledImageStreamingTests(int, char**)
 
     texture_lod_skips_the_mips_that_r4_skips();
     dropping_mips_keeps_the_smaller_ones();
-    images_shrink_to_fit_the_memory_budget();
+    images_shrink_to_fit_the_memory_limit();
+    the_limit_leaves_memory_to_the_system();
+    a_reload_keeps_its_ticket();
     upload_completion_publishes_only_at_its_timeline_value();
     retired_slots_reject_late_worker_results();
     failed_preparation_keeps_a_live_fallback_ticket();

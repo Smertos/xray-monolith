@@ -19,6 +19,7 @@
 #include <volk.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -26,15 +27,19 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace r5_level_loading_tests
 {
 std::vector<std::string> warnings;
+std::vector<std::string> texture_reports;
 bool print_warnings = false;
 
 void on_log(LPCSTR line)
 {
+    if (line && std::string_view(line).starts_with("* R5 texture"))
+        texture_reports.push_back(line);
     if (!line || line[0] != '!')
         return;
     warnings.push_back(line);
@@ -413,6 +418,47 @@ void save_details(const std::string& path)
     save(path, details);
 }
 
+constexpr int SmallLevels = 5;
+
+// One wall for each texture. All levels share the first one.
+std::vector<std::string> small_level_textures(int level)
+{
+    const std::string own = "own_" + std::to_string(level);
+    return {"shared", own + "_a", own + "_b"};
+}
+
+void save_small_levels(const std::string& data)
+{
+    for (int index = 0; index != SmallLevels; ++index)
+    {
+        const std::vector<std::string> textures = small_level_textures(index);
+        CMemoryWriter level;
+        chunk(level, fsL_SHADERS, [&] {
+            level.w_u32(static_cast<u32>(textures.size() + 1));
+            level.w_stringZ("");
+            for (const std::string& texture : textures)
+                level.w_stringZ(("default/" + texture).c_str());
+        });
+        chunk(level, fsL_VISUALS, [&] {
+            Visual root = {MT_HIERRARHY, None, Walls, 0, 0, {}};
+            for (u32 child = 1; child <= textures.size(); ++child)
+                root.children.push_back(child);
+            chunk(level, 0, [&] { write_visual(level, root); });
+            for (u32 wall = 1; wall <= textures.size(); ++wall)
+                chunk(level, wall, [&] {
+                    write_visual(level, {MT_NORMAL, static_cast<u16>(wall), Walls, 3, 0}); });
+        });
+        chunk(level, fsL_SECTORS, [&] {
+            chunk(level, 0, [&] { chunk(level, fsP_Root, [&] { level.w_u32(0); }); });
+        });
+        const std::string path = data + "levels/small_" + std::to_string(index) + "/";
+        save(path + "level", level);
+        save_geometry(path + "level.geom");
+        for (const std::string& texture : textures)
+            save_texture(data + "textures/" + texture + ".dds");
+    }
+}
+
 void save_game(const std::string& root)
 {
     save(root + "fsgame.ltx",
@@ -445,10 +491,42 @@ void save_game(const std::string& root)
     // test does not draw.
     save(data + "shaders/r3/stub_notransform_t.vs", "float4 main() : SV_Position { return 0; }\n");
     save(data + "shaders/r3/stub_default.ps", "float4 main() : SV_Target { return 0; }\n");
+    save_small_levels(data);
     const std::string level = data + "levels/damaged/";
     save_level(level + "level");
     save_geometry(level + "level.geom");
     save_details(level + "level.details");
+}
+
+void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
+{
+    const auto reports = [](const std::string& text) {
+        return std::ranges::count_if(texture_reports, [&](const std::string& line)
+            { return line.find(text) != std::string::npos; });
+    };
+    // Without a delay, the first scan after a level load releases.
+    renderer.render.set_texture_retention(std::chrono::milliseconds(0));
+    for (int index = 0; index != SmallLevels; ++index)
+    {
+        texture_reports.clear();
+        const std::string name = "small_" + std::to_string(index);
+        require(renderer.load(name) == 0, name + " lost a visual");
+        require(reports("latest='shared'") == (index == 0 ? 1 : 0),
+            name + " did not load the shared texture exactly once");
+        require(reports("released") == 0, name + " released textures while it loaded");
+        for (int scan = 0; scan != 3; ++scan)
+            require(renderer.render.drain_released_resources(), "resources were not collected");
+        // The level before this one had two textures of its own.
+        const std::size_t kept = small_level_textures(index).size();
+        require(reports("released: ") == 1 && reports(", kept " + std::to_string(kept) + ",") == 1 &&
+                (index == 0 || reports("released: 2,") == 1),
+            name + " did not release exactly the textures that it does not use: " +
+                (texture_reports.empty() ? "" : texture_reports.back()));
+        renderer.render.level_Unload();
+        require(renderer.render.drain_released_resources(), "resources were not collected");
+        require(reports("released: ") == 1, name + " released textures with its unload");
+    }
+    renderer.render.set_texture_retention(std::chrono::seconds(30));
 }
 
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
@@ -518,7 +596,10 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
 
     Renderer renderer;
     if (!stock)
+    {
         damaged_parts_do_not_cost_the_level(renderer);
+        a_level_releases_the_textures_of_the_last_one(renderer);
+    }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)
     {
