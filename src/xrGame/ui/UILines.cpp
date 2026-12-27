@@ -515,7 +515,8 @@ u32 CUILines::GetColorFromText(const xr_string& str) const
 	if (begin == npos || end == npos)
 		return m_dwTextColor;
 	// try default color
-	if (npos != str.find("%c[default]", begin, end - begin))
+	const StrSize default_pos = str.find("%c[default]", begin);
+	if (default_pos != npos && default_pos < end)
 		return m_dwTextColor;
 
 	// Try predefined in XML colors
