@@ -30,12 +30,8 @@ target_link_libraries(xrPhysics
         xrSound
 )
 
-file(GLOB _xrPhysics_collider_sources "${CMAKE_CURRENT_SOURCE_DIR}/tri-colliderknoopc/*.cpp")
+# PHNetState.cpp is also part of xrGame, so it must be able to stay out of a link.
 xray_target_unity(xrPhysics 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" SKIP
     "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
-    PHAICharacter.cpp
-    PHCharacter.cpp
-    PHSimpleCharacter.cpp
-    ${_xrPhysics_collider_sources}
 )
 xray_target_core_pch(xrPhysics)
