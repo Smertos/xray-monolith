@@ -4700,7 +4700,6 @@ TextureHandle VulkanCore::reserve_sampled_image(
     {
         TextureResource resource;
         resource.info = anticipated;
-        resource.residency = R5SampledImageResidency::Preparing;
         resource.image = anticipated.cube ? neutral_environment_image_ : neutral_light_image_;
         resource.view = anticipated.cube ? neutral_environment_view_ :
             anticipated.array_layers > 1 ? neutral_black_array_view_ : neutral_light_view_;
@@ -4756,7 +4755,6 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
     catch (...)
     {
         sampled_image_ledger_.mark_failed(ticket);
-        texture.residency = R5SampledImageResidency::Failed;
         return false;
     }
 }
@@ -4804,7 +4802,6 @@ bool VulkanCore::fail_sampled_image(TextureHandle handle) noexcept
     if (!texture.occupied || texture.generation != handle.generation ||
         !sampled_image_ledger_.mark_failed(ticket))
         return false;
-    texture.residency = R5SampledImageResidency::Failed;
     return true;
 }
 
@@ -5013,9 +5010,7 @@ void VulkanCore::submit_sampled_image_uploads(
         if (!sampled_image_staging_layout_.reserve(copy.upload.image.data.size(), 16,
                 completed_value, copy.staging))
         {
-            if (sampled_image_ledger_.mark_failed(copy.upload.ticket))
-                textures_[copy.upload.ticket.slot].residency =
-                    R5SampledImageResidency::Failed;
+            sampled_image_ledger_.mark_failed(copy.upload.ticket);
             continue;
         }
         selected_bytes += copy.upload.image.data.size();
@@ -5039,9 +5034,7 @@ void VulkanCore::submit_sampled_image_uploads(
         if (failed.submitted.memory != VK_NULL_HANDLE)
             memory_allocator_.free(failed.submitted.memory);
         failed.submitted = {};
-        if (sampled_image_ledger_.mark_failed(failed.upload.ticket))
-            textures_[failed.upload.ticket.slot].residency =
-                R5SampledImageResidency::Failed;
+        sampled_image_ledger_.mark_failed(failed.upload.ticket);
     };
     const auto abandon_batch = [&]() noexcept
     {
@@ -5293,7 +5286,6 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
         {
             // The batch cleanup below destroys the uploaded image.
             sampled_image_ledger_.mark_failed(ticket);
-            texture.residency = R5SampledImageResidency::Failed;
             continue;
         }
 
@@ -5336,7 +5328,7 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
         texture.memory = uploaded->memory;
         texture.view = uploaded->view;
         texture.owns_image = true;
-        texture.residency = R5SampledImageResidency::Resident;
+        texture.resident = true;
         gameplay_static_cache_.valid = false;
         uploaded->image = VK_NULL_HANDLE;
         uploaded->memory = VK_NULL_HANDLE;
@@ -5548,7 +5540,7 @@ void VulkanCore::destroy_texture_resource(TextureResource& texture) noexcept
     texture.gameplay_descriptor_index =
         std::numeric_limits<std::uint32_t>::max();
     texture.material_ref_count = 0;
-    texture.residency = R5SampledImageResidency::Failed;
+    texture.resident = false;
     texture.owns_image = false;
     texture.occupied = false;
 }
@@ -5624,7 +5616,7 @@ bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
     return valid_handle_value(handle) && handle.owner == resource_owner_ &&
         handle.slot < textures_.size() && textures_[handle.slot].occupied &&
         textures_[handle.slot].generation == handle.generation &&
-        textures_[handle.slot].residency == R5SampledImageResidency::Resident;
+        textures_[handle.slot].resident;
 }
 
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(

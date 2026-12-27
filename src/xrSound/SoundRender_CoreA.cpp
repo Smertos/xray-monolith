@@ -405,6 +405,7 @@ void CSoundRender_CoreA::check_device()
 
 void CSoundRender_CoreA::update(const Fvector& P, const Fvector& D, const Fvector& N)
 {
+	xrCriticalSectionGuard guard(update_lock);
 	if (bReady)
 		check_device();
 
@@ -423,7 +424,7 @@ void  CSoundRender_CoreA::_restart()
 	inherited::_restart();
 	// The device may have been in use by another program.
 	if (bSilent)
-		bPendingDeviceListRefresh = TRUE;
+		bPendingDeviceListRefresh = true;
 }
 
 void CSoundRender_CoreA::refresh_devices()
@@ -686,6 +687,7 @@ void CSoundRender_CoreA::_initialize(int stage)
 
 void CSoundRender_CoreA::set_master_volume(float f)
 {
+	xrCriticalSectionGuard guard(update_lock);
 	if (bPresent)
 	{
 		A_CHK(alListenerf (AL_GAIN,f));

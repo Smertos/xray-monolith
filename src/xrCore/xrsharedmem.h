@@ -49,6 +49,7 @@ private:
 	xrCriticalSection cs;
 	cdb container;
 public:
+	// Returns the memory with one more reference, so that clean() keeps it.
 	smem_value* dock(u32 dwCRC, u32 dwLength, void* ptr);
 	void clean();
 	void dump();
@@ -100,7 +101,6 @@ public:
 	void create(u32 dwCRC, u32 dwLength, T* ptr)
 	{
 		smem_value* v = g_pSharedMemoryContainer->dock(dwCRC, dwLength * sizeof(T), ptr);
-		if (0 != v) v->dwReference.fetch_add(1, std::memory_order_relaxed);
 		_dec();
 		p_ = v;
 	}

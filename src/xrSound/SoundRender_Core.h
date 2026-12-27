@@ -14,9 +14,13 @@ protected:
 	virtual void _destroy_data(ref_sound_data& S) override;
 	CNotificationClient* pSysNotification = nullptr;
 public:
-	volatile BOOL bPendingDefaultDeviceSwitch = FALSE;
-	volatile BOOL bPendingDeviceListRefresh = FALSE;
+	// Set by other threads
+	std::atomic<bool> bPendingDefaultDeviceSwitch = false;
+	std::atomic<bool> bPendingDeviceListRefresh = false;
 protected:
+	// The sound is updated on the second thread while the main thread renders.
+	// Everything that the main thread uses meanwhile takes this lock.
+	xrCriticalSection update_lock;
 	BOOL bListenerMoved;
 
 	CSoundRender_Environment e_current;

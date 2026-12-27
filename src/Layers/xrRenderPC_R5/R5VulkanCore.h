@@ -434,7 +434,8 @@ private:
             std::numeric_limits<std::uint32_t>::max();
         std::uint32_t material_ref_count = 0;
         std::uint32_t generation = 1;
-        R5SampledImageResidency residency = R5SampledImageResidency::Failed;
+        // Only for the main thread. The ledger knows more, behind its lock.
+        bool resident = false;
         bool owns_image = false;
         bool occupied = false;
     };

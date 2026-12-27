@@ -53,6 +53,7 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
 	}
 
 	// exit
+	result->dwReference.fetch_add(1, std::memory_order_relaxed);
 	cs.Leave();
 	return result;
 }
@@ -62,7 +63,7 @@ void smem_container::clean()
 	cs.Enter();
 	cdb::iterator it = container.begin();
 	cdb::iterator end = container.end();
-	for (; it != end; it++) if (0 == (*it)->dwReference.load(std::memory_order_relaxed)) xr_free(*it);
+	for (; it != end; it++) if (0 == (*it)->dwReference.load(std::memory_order_acquire)) xr_free(*it);
 	container.erase(remove(container.begin(), container.end(), (smem_value*)0), container.end());
 	if (container.empty()) container.clear();
 	cs.Leave();
