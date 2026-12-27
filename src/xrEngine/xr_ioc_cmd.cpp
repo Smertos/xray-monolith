@@ -909,18 +909,18 @@ public:
 			Msg("! vid_monitor: live switch unavailable; restart to apply '%s'", args);
 	}
 
-	virtual void Status(TStatus& S)
+	virtual void Status(TStatus& S) override
 	{
 		xr_strcpy(S, sizeof(S), vid_monitor_name.c_str());
 	}
 
-	virtual xr_token* GetToken()
+	virtual xr_token* GetToken() override
 	{
 		tokens = vid_monitor_token;
 		return inherited::GetToken();
 	}
 
-	virtual void Save(IWriter* F)
+	virtual void Save(IWriter* F) override
 	{
 		F->w_printf("%s %s\r\n", cName, vid_monitor_name.c_str());
 	}
