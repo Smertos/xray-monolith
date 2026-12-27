@@ -197,6 +197,7 @@ add_library(xrRenderPC_R5 STATIC
 )
 
 xray_apply_target_defaults(xrRenderPC_R5)
+xray_target_pch(xrRenderPC_R5 "${XRAY_SOURCE_DIR}/xrEngine/stdafx.h" "")
 set_target_properties(xrRenderPC_R5 PROPERTIES
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED YES
