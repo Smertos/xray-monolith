@@ -170,6 +170,63 @@ void AttributesAndAgeUseThePhysicalFile(const fs::path& root)
     Require(stat((root / "appdata/user.ltx").string().c_str(), &info) == 0 && info.st_mtime == 1000,
         "the file age was not changed");
 }
+
+mode_t PermissionsOf(const fs::path& path)
+{
+    struct stat info = {};
+    Require(stat(path.c_str(), &info) == 0, "a written file is missing: " + path.string());
+    return info.st_mode & 0777;
+}
+
+// The first start of the game writes axr_options.ltx, and the next one reads it.
+void WrittenFilesCanBeOpenedAgain(const fs::path& root)
+{
+    const fs::path options = root / "gamedata/configs/axr_options.ltx";
+    const std::string options_name = EnginePath("$game_data$", "configs\\axr_options.ltx");
+    const auto save_options = [&](LPCSTR value) {
+        CInifile config(options_name.c_str(), FALSE, FALSE, FALSE);
+        config.w_string("options", "value", value);
+        Require(config.save_as(), "the options were not saved");
+    };
+    const auto read_options = [&] {
+        return std::string(CInifile(options_name.c_str()).r_string("options", "value"));
+    };
+
+    const mode_t old_mask = umask(022);
+    save_options("first");
+    Require(PermissionsOf(options) == 0644, "the options have the wrong permissions");
+    Require(read_options() == "first", "the options cannot be read back");
+    save_options("second");
+    Require(read_options() == "second", "the options cannot be replaced");
+
+    const std::string exclusive_name = EnginePath("$app_data_root$", "exclusive.txt");
+    for (const mode_t mask : {022, 077})
+    {
+        umask(mask);
+        fs::remove(root / "appdata/exclusive.txt");
+        IWriter* writer = FS.w_open_ex(exclusive_name.c_str());
+        Require(writer && writer->valid(), "cannot write an exclusive file");
+        writer->w("text", 4);
+        FS.w_close(writer);
+        Require(PermissionsOf(root / "appdata/exclusive.txt") == (0666 & ~mask), "the umask was not respected");
+        Require(ReadEngine("$app_data_root$", "exclusive.txt") == "text", "an exclusive file cannot be read back");
+    }
+    umask(old_mask);
+
+    // Root opens every file, so there is nothing to repair.
+    if (geteuid() == 0)
+        return;
+    fs::permissions(options, fs::perms::none);
+    Require(read_options() == "second", "a file of an earlier build cannot be read");
+    fs::permissions(options, fs::perms::none);
+    save_options("third");
+    Require(read_options() == "third", "a file of an earlier build cannot be replaced");
+    // The user has removed only the right to read.
+    fs::permissions(options, fs::perms::owner_write);
+    Require(open_file(options.c_str(), O_RDONLY) < 0 && PermissionsOf(options) == 0200,
+        "permissions that the user has chosen were changed");
+    fs::permissions(options, fs::perms::owner_read | fs::perms::owner_write);
+}
 } // namespace
 
 int main()
@@ -199,6 +256,7 @@ int main()
     FilesKeepTheirCaseOnDisk(root);
     IgnoredDirectoryIsNotScanned();
     AttributesAndAgeUseThePhysicalFile(root);
+    WrittenFilesCanBeOpenedAgain(root);
     RequireNoBackslashNames(root);
 
     fs::current_path("/");
