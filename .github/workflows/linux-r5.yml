@@ -25,6 +25,9 @@ jobs:
       ARCH_SNAPSHOT: 2026/12/20
       PACKAGES: ccache cmake git ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /ccache
+      # The default mode restores a stale precompiled header when only a
+      # #define changed, and then stale objects. Depend mode hashes the headers.
+      CCACHE_DEPEND: 1
       CCACHE_MAXSIZE: 2G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       BUILD_DIR: _build/cmake/linux-r5-vulkan
@@ -74,8 +77,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
-          key: ccache-linux-r5-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ccache-linux-r5-${{ env.ARCH_SNAPSHOT }}-
+          key: ccache-depend-linux-r5-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-depend-linux-r5-${{ env.ARCH_SNAPSHOT }}-
 
       - name: Configure
         id: configure
