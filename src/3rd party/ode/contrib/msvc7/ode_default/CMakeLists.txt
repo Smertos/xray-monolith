@@ -24,3 +24,12 @@ target_include_directories(ode
     PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../ode/src"
 )
+
+set(_ode_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../ode/src")
+cmake_path(NORMAL_PATH _ode_source_dir)
+# tests/memory_regressions replaces the object of step.cpp.
+xray_target_unity(ode 0 SKIP
+    "${_ode_source_dir}/joint.cpp"
+    "${_ode_source_dir}/step.cpp"
+    "${_ode_source_dir}/util.cpp"
+)

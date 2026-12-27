@@ -11,3 +11,5 @@ target_include_directories(giflib
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
 )
+
+xray_target_unity(giflib 0)
