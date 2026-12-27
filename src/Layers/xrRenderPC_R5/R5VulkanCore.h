@@ -557,6 +557,8 @@ private:
     bool create_uploaded_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
         const char* label, VkBuffer& buffer, R5VulkanAllocation& memory) noexcept;
     bool immediate_submit(VkCommandBuffer command) noexcept;
+    // Lowers the resolution of an image that would exceed the memory budget.
+    void fit_texture_budget(R5PreparedSampledImage& image);
     bool create_sampled_image_descriptors(TextureResource& texture,
         VkImageView view) noexcept;
     bool create_sampled_image_streaming_resources() noexcept;
@@ -843,6 +845,7 @@ private:
     bool initialized_ = false;
     bool fatal_ = false;
     bool sampled_image_allocation_exhausted_ = false;
+    bool texture_budget_reported_ = false;
     bool shutdown_failed_ = false;
     bool screenshot_requested_ = false;
     bool render_graph_execution_reported_ = false;
