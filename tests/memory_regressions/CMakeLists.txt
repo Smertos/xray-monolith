@@ -10,7 +10,6 @@ add_library(xray_memory_regression_test_objects OBJECT
     "${XRAY_SOURCE_DIR}/xrGame/ui/UILines.cpp"
 )
 xray_apply_target_defaults(xray_memory_regression_test_objects)
-target_compile_features(xray_memory_regression_test_objects PRIVATE cxx_std_20)
 target_compile_definitions(xray_memory_regression_test_objects PRIVATE
     $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
 )

@@ -20,11 +20,6 @@ add_library(xrRenderPC_R5ShaderRuntime STATIC
 )
 
 xray_apply_target_defaults(xrRenderPC_R5ShaderRuntime)
-set_target_properties(xrRenderPC_R5ShaderRuntime PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED YES
-    CXX_EXTENSIONS YES
-)
 target_include_directories(xrRenderPC_R5ShaderRuntime
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -121,11 +116,6 @@ add_library(xrRenderPC_R5Core STATIC
 )
 
 xray_apply_target_defaults(xrRenderPC_R5Core)
-set_target_properties(xrRenderPC_R5Core PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED YES
-    CXX_EXTENSIONS YES
-)
 
 target_include_directories(xrRenderPC_R5Core
     PUBLIC
@@ -141,8 +131,6 @@ target_link_libraries(xrRenderPC_R5Core
         xray::vulkan_memory_allocator
 )
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
-# The public headers use std::span and defaulted comparisons.
-target_compile_features(xrRenderPC_R5Core PUBLIC cxx_std_20)
 
 add_library(xrRenderPC_R5 STATIC
         R5ApplicationRender.cpp
@@ -198,11 +186,6 @@ add_library(xrRenderPC_R5 STATIC
 
 xray_apply_target_defaults(xrRenderPC_R5)
 xray_target_pch(xrRenderPC_R5 "${XRAY_SOURCE_DIR}/xrEngine/stdafx.h" "")
-set_target_properties(xrRenderPC_R5 PROPERTIES
-        CXX_STANDARD 20
-        CXX_STANDARD_REQUIRED YES
-        CXX_EXTENSIONS YES
-)
 
 target_include_directories(xrRenderPC_R5
         PUBLIC

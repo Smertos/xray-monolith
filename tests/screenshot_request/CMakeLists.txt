@@ -6,7 +6,6 @@ add_executable(xray_screenshot_request_tests
 target_include_directories(xray_screenshot_request_tests PRIVATE
     "${CMAKE_SOURCE_DIR}/src/Layers/xrRender"
 )
-target_compile_features(xray_screenshot_request_tests PRIVATE cxx_std_17)
 
 set_target_properties(xray_screenshot_request_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
