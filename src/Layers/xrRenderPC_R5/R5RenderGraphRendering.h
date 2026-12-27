@@ -206,6 +206,10 @@ bool build_r5_render_graph_rendering_plan(
     const R5RenderGraphResourcePlan& resources,
     std::span<const R5RenderGraphShaderArtifact> artifacts,
     R5RenderGraphRenderingPlan& plan, std::string& diagnostics);
+// Gives a depth image, and the passes that draw into it, another size than the graph
+// file does.
+void resize_r5_render_graph_depth_image(std::string_view source, R5RenderGraphExtent2D extent,
+    R5RenderGraphResourcePlan& resources, R5RenderGraphRenderingPlan& plan);
 bool resolve_r5_render_graph_vulkan_rendering_plan(
     const R5RenderGraphRenderingPlan& plan, VkExtent2D extent,
     VkFormat external_present_format,

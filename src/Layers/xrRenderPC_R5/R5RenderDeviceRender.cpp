@@ -10,6 +10,7 @@
 #include "R5ShaderRuntime.h"
 #include "R5RenderTarget.h"
 #include "R5SavePicture.h"
+#include "R5SunCascades.h"
 #include "R5UIRender.h"
 #include "R5UIState.h"
 #include "R5VulkanCore.h"
@@ -588,7 +589,11 @@ struct R5RenderDeviceRender::Impl
     // old ones stay on the screen, so a failure is no reason to stop the game.
     void apply_graph_settings()
     {
-        if (core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic), ps_r__tf_Mipbias))
+        const bool new_filter =
+            core->set_texture_filter(static_cast<float>(ps_r__tf_Anisotropic), ps_r__tf_Mipbias);
+        const bool new_shadows =
+            core->set_sun_shadow_sizes(r5_selected_sun_quality().resolutions);
+        if (new_filter || new_shadows)
         {
             graph_settings_wait = true;
             graph_settings_retry_at = 0;

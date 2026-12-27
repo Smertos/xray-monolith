@@ -3775,17 +3775,21 @@ R5SunCascadeInput SunView(const r4::Scene& scene)
 }
 
 R5GpuSunShadowData SunShadow(const r4::Scene& scene, float tangent_half_vertical_fov = .66f,
-    bool last_covers_camera = false)
+    bool last_covers_camera = false,
+    const R5SunQualitySettings& quality = r5_sun_quality(R5SunQuality::Medium, 2048))
 {
     R5SunCascadeInput view = SunView(scene);
     view.tangent_half_vertical_fov = tangent_half_vertical_fov;
     R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
     settings.last_covers_camera = last_covers_camera;
+    settings.resolutions = quality.resolutions;
     R5SunCascadeSet cascades;
     Require(build_r5_sun_cascades(view, settings, cascades),
         "sun cascades were not built");
     R5GpuSunShadowData shadow;
     shadow.settings[0] = cascades.valid_mask;
+    shadow.settings[2] = quality.filter;
+    shadow.settings[3] = 2048;
     for (std::size_t index = 0; index != R5SunCascadeCount; ++index)
     {
         const R5SunCascade& cascade = cascades.cascades[index];
@@ -4620,6 +4624,146 @@ void CastersBehindTheCameraShadowVisibleGround()
     shaded.sun_color = {};
     device.expect("ground in the shadow of a caster behind the camera", pixel,
         r4::surface(shaded, receiver));
+}
+
+// poissonDisk of R4 shadow.h.
+constexpr std::array<std::array<double, 2>, 32> PoissonDisk = {{{0.0617981, 0.07294159}, {0.6470215, 0.7474022}, {-0.5987766, -0.7512833}, {-0.693034, 0.6913887},
+    {0.6987045, -0.6843052}, {-0.9402866, 0.04474335}, {0.8934509, 0.07369385}, {0.1592735, -0.9686295},
+    {-0.05664673, 0.995282}, {-0.1203411, -0.1301079}, {0.1741608, -0.1682285}, {-0.09369049, 0.3196758},
+    {0.185363, 0.3213367}, {-0.1493771, -0.3147511}, {0.4452095, 0.2580113}, {-0.1080467, -0.5329178},
+    {0.1604507, 0.5460774}, {-0.4037193, -0.2611179}, {0.5947998, -0.2146744}, {0.3276062, 0.9244621},
+    {-0.6518704, -0.2503952}, {-0.3580975, 0.2806469}, {0.8587891, 0.4838005}, {-0.1596546, -0.8791054},
+    {-0.3096867, 0.5588146}, {-0.5128918, 0.1448544}, {0.8581337, -0.424046}, {0.1562584, -0.5610626},
+    {-0.7647934, 0.2709858}, {-0.3090832, 0.9020988}, {0.3935608, 0.4609676}, {0.3929337, -0.5010948}}};
+
+// The edge of a shadow at every r2_sun_quality, against shadow_pcss and sample_hw_pcf of
+// R4 shadow.h in the first map of R5. The map is computed here, too: the edge runs along
+// its columns, and everything beyond the edge lies in the shadow.
+void SunShadowsFollowTheQuality()
+{
+    using enum R5SunQuality;
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_direction = {.6f, 0.f, .8f};
+    scene.hemi = 1.f;
+    const auto material = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    // Coordinates in the light: to the right in its maps, and away from the sun.
+    const auto right = [](double x, double z) { return .8 * x - .6 * z; };
+    const auto forward = [](double x, double z) { return .6 * x + .8 * z; };
+    const double edge = right(0, scene.depth);
+    double soft_width = 0;
+
+    for (const auto& [name, quality, distance] : {std::tuple{"low", Low, 1.}, {"medium", Medium, 1.},
+             {"high", High, 1.}, {"high, far caster", High, 12.}, {"ultra", Ultra, 12.},
+             {"extreme", Extreme, 12.}})
+    {
+        const R5SunQualitySettings settings = r5_sun_quality(quality, 2048);
+        if (device.core.set_sun_shadow_sizes(settings.resolutions))
+            device.publish_graph();
+        device.set_environment(scene);
+        device.sun_shadow = SunShadow(scene, .66f, false, settings);
+        device.draws.clear();
+        device.triangles.clear();
+        device.add_draw(material, scene.depth, PackedTowardCamera,
+            R5GameplayShaderFamily::RigidOpaque);
+        // A large plate across the light, "distance" before the ground.
+        const double plate = forward(0, scene.depth) - distance;
+        for (const bool upper : {false, true})
+        {
+            const auto corner = [&](double across, double up) {
+                return std::array<float, 3>{static_cast<float>(.8 * across + .6 * plate),
+                    static_cast<float>(up), static_cast<float>(-.6 * across + .8 * plate)};
+            };
+            std::array<R5CanonicalVertex, 3>& triangle = device.triangles.emplace_back();
+            triangle[0].position = corner(edge, upper ? 9 : -9);
+            triangle[1].position = corner(edge + 9, upper ? 9 : -9);
+            triangle[2].position = upper ? corner(edge + 9, -9) : corner(edge, 9);
+            static constexpr std::array<std::uint32_t, 6> both = {0, 1, 2, 0, 2, 1};
+            R5GameplayDrawInput caster = device.draws.front();
+            caster.dynamic_canonical_vertices = triangle;
+            caster.dynamic_indices = both;
+            caster.flags = R5GameplayDrawShadowOnly;
+            device.draws.push_back(caster);
+        }
+
+        const double size = settings.resolutions[0];
+        const auto& matrix = device.sun_shadow.view_projection[0];
+        const auto column = [&](double across) {
+            return ((across * matrix[0] / .8 + matrix[3]) * .5 + .5) * size;
+        };
+        const auto map_depth = [&](double along) { return along * matrix[8] / .6 + matrix[11]; };
+        const double first_dark = std::ceil(column(edge) - .5);
+        const auto dark = [&](double index) { return index >= first_dark ? 1. : 0.; };
+        const auto between = [&](double position) {
+            const double low = std::floor(position - .5), share = position - .5 - low;
+            return 1 - std::lerp(dark(low), dark(low + 1), share);
+        };
+        const double offset = device.sun_shadow.normal_offsets[0] * .6;
+        const auto visibility = [&](double x) {
+            // The normal is -z.
+            const double z = scene.depth - offset;
+            const double position = column(right(x, z));
+            const double depth = map_depth(forward(x, z)) + device.sun_shadow.depth_bias[0];
+            const double center = std::floor(position);
+            if (quality == Low)
+                return between(position);
+            if (quality == Medium)
+                return 1 - (dark(center - 1) + dark(center) + dark(center + 1)) / 3;
+            const double reach = 5. / 2048 * 20 * device.sun_shadow.inverse_extents[0];
+            const double spacing = std::max(std::floor(reach * size + .5), 1.);
+            const double blockers =
+                dark(center - spacing) + dark(center) + dark(center + spacing);
+            if (blockers == 0 || blockers == 3)
+                return blockers == 0 ? 1. : 0.;
+            const double blocker = map_depth(plate);
+            const double softness = std::min((depth - blocker) * 150 / blocker, 1.);
+            const double radius = std::max(1 / size, reach * softness * softness);
+            const double clearance = std::max((radius * size + 1) / 1.5 - 1, 0.);
+            const double moved = position +
+                (column(right(x, z)) - column(right(x, scene.depth))) * clearance;
+            double sum = 0;
+            for (std::uint32_t tap = 0; tap != settings.filter; ++tap)
+                sum += between(moved + PoissonDisk[tap][0] * radius * size);
+            return sum / settings.filter;
+        };
+
+        int wrong = 0, partly = 0;
+        const Image image = [&] {
+            for (int frame = 0; frame != 3; ++frame)
+                device.render_colors();
+            return device.render_colors();
+        }();
+        for (std::uint32_t x = 60; x != 260; ++x)
+        {
+            const Pixel pixel{x, 90};
+            const r4::Color position = pixel.position(scene.depth);
+            const double lit = visibility(position[0]);
+            partly += lit > .02 && lit < .98;
+            r4::Scene shaded = scene;
+            for (float& channel : shaded.sun_color)
+                channel *= static_cast<float>(lit);
+            const r4::Color expected = r4::surface(shaded, position);
+            const auto& actual = image.at(static_cast<int>(x), 90);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                if (std::abs(actual[channel] - expected[channel]) * 255 > 2.1)
+                {
+                    ++wrong;
+                    break;
+                }
+            }
+        }
+        const std::string text = std::string(name) + ": " + std::to_string(partly) +
+            " pixels of the edge, " + std::to_string(wrong) + " are wrong";
+        Log.write(text);
+        // A pixel whose center lies on the border of a texel can fall on either side.
+        Require(partly > 1 && wrong <= 2, text);
+        if (quality == High)
+            Require(std::exchange(soft_width, partly) < partly, "a far caster must blur the edge");
+    }
+    Require(!device.core.fatal_failed(), "the sun qualities were fatal");
 }
 
 // r__tf_aniso and r__tf_mipbias select the mip of a texture. Each mip of this one
@@ -6876,6 +7020,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);
+    Run("SunShadowsFollowTheQuality", SunShadowsFollowTheQuality);
     Run("TextureFilterFollowsTheSettings", TextureFilterFollowsTheSettings);
     Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);

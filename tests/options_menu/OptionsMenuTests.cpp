@@ -123,7 +123,7 @@ void require(bool condition, const std::string& message)
 // R4 has these commands and R5 does not, so R5 hides their options. Remove a
 // command from here when R5 gets it: the option then appears.
 const std::set<std::string_view> Missing = {"r__detail_radius", "r3_msaa",
-    "r4_enable_tessellation", "r2_sun_quality", "r2_ssao_mode", "r2_ssao", "r2_volumetric_lights",
+    "r4_enable_tessellation", "r2_ssao_mode", "r2_ssao", "r2_volumetric_lights",
     "r2_dof_enable", "r2_mblur_enabled", "r2_mblur", "r3_volumetric_smoke"};
 
 // The parts of the game's scripts that the menu needs.

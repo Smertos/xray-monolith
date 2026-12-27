@@ -1,6 +1,7 @@
 #include "common/abi_types.hlsl"
 #include "common/fog.hlsl"
 #include "common/material.hlsl"
+#include "common/shadow_filter.hlsl"
 #include "common/surface.hlsl"
 #include "lighting/wet_surface.hlsl"
 
@@ -26,42 +27,76 @@ XRAY_R5_BINDING_waterSplashes Texture2DArray<float4> waterSplashes;
 XRAY_R5_BINDING_waterFlow Texture2D<float4> waterFlow;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
-// The share of 3x3 texels around a receiver that nothing covers. The taps stay
-// between the first and the last texel of the map.
-float r5_filter_shadow(Texture2D<float> shadowMap, int2 center, int2 first,
-    int2 last, float receiverDepth)
+// R4 shadow_pcss: the farther the thing that casts the shadow, the softer its edge.
+// "reach" is the largest radius in the map, five texels of R4.
+float r5_soft_sun_shadow(Texture2D<float> shadowMap, float2 size, float3 coordinate,
+    float3 clearance, float reach, uint samples)
 {
-    float visibility = 0.0;
+    int2 center = int2(coordinate.xy * size);
+    int2 spacing = max(int2(reach * size + 0.5), 1);
+    float blockers = 0.0;
+    float blockerDepth = 0.0;
     [unroll]
     for (int y = -1; y <= 1; ++y)
     {
         [unroll]
         for (int x = -1; x <= 1; ++x)
         {
-            int2 tap = clamp(center + int2(x, y), first, last);
-            float blockerDepth = shadowMap.Load(int3(tap, 0));
-            visibility += receiverDepth <= blockerDepth ? 1.0 : 0.0;
+            float depth = shadowMap.Load(int3(
+                clamp(center + int2(x, y) * spacing, 0, int2(size) - 1), 0));
+            if (depth < coordinate.z - 0.0001)
+            {
+                blockers += 1.0;
+                blockerDepth += depth;
+            }
         }
     }
-    return visibility / 9.0;
+    if (blockers == 0.0 || blockers == 9.0)
+        return blockers == 0.0 ? 1.0 : 0.0;
+
+    blockerDepth /= blockers;
+    float softness = saturate((coordinate.z - blockerDepth) * 150.0 / blockerDepth);
+    float2 radius = max(1.0 / size, reach * softness * softness);
+    // The clearance fits a radius of 1.5 texels.
+    coordinate += clearance * max((radius.x * size.x + 1.0) / 1.5 - 1.0, 0.0);
+    float visibility = 0.0;
+    [loop]
+    for (uint index = 0u; index < samples; ++index)
+    {
+        visibility += r5_shadow_gather(shadowMap,
+            materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], size,
+            coordinate.xy + R5_POISSON_DISK[index] * radius, coordinate.z);
+    }
+    return visibility / float(samples);
 }
 
-float r5_sample_sun_shadow_map(Texture2D<float> shadowMap,
-    float4x4 viewProjection, float3 worldPosition, float depthBias)
+// "offset" keeps a surface from shading itself.
+float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjection,
+    float3 worldPosition, float3 offset, float depthBias, float reach)
 {
-    float4 clip = mul(viewProjection, float4(worldPosition, 1.0));
+    float4 clip = mul(viewProjection, float4(worldPosition + offset, 1.0));
     float3 coordinate = clip.xyz / clip.w;
     float2 uv = coordinate.xy * 0.5 + 0.5;
     if (any(uv <= 0.0) || any(uv >= 1.0) ||
         coordinate.z <= 0.0 || coordinate.z >= 1.0)
         return 1.0;
 
-    uint width;
-    uint height;
-    shadowMap.GetDimensions(width, height);
-    int2 size = int2(width, height);
-    return r5_filter_shadow(shadowMap, int2(uv * float2(size)), int2(0, 0),
-        size - 1, coordinate.z + depthBias);
+    float2 size;
+    shadowMap.GetDimensions(size.x, size.y);
+    int2 last = int2(size) - 1;
+    float receiverDepth = coordinate.z + depthBias;
+    uint filterMode = sunShadowData[0].settings.z;
+    [branch]
+    if (filterMode > 1u)
+    {
+        float3 clearance = mul(viewProjection, float4(offset, 0.0)).xyz;
+        clearance.xy *= 0.5;
+        return r5_soft_sun_shadow(shadowMap, size, float3(uv, receiverDepth), clearance,
+            reach, min(filterMode, 32u));
+    }
+    if (filterMode == 1u)
+        return r5_shadow_four_texels(shadowMap, uv * size, 0, last, receiverDepth);
+    return r5_shadow_nine_texels(shadowMap, int2(uv * size), 0, last, receiverDepth);
 }
 
 float r5_sun_shadow(float3 worldPosition, float3 normal)
@@ -79,22 +114,23 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
 
     float sunCosine = dot(normal, -normalize(frame.sunDirection.xyz));
     float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));
+    // Five texels in the maps of R4, which are 20, 40, and 160 m wide. The cascades
+    // of R5 end at the same distances, but their maps are wider.
+    float3 reach = 5.0 / float(max(shadow.settings.w, 1u)) *
+        shadow.splitDistances.xyz * shadow.inverseExtents.xyz;
     float visibility;
     if (cascade == 0u)
         visibility = r5_sample_sun_shadow_map(sunShadow0,
-            shadow.viewProjection0,
-            worldPosition + slopeOffset * shadow.normalOffsets.x,
-            shadow.depthBias.x);
+            shadow.viewProjection0, worldPosition,
+            slopeOffset * shadow.normalOffsets.x, shadow.depthBias.x, reach.x);
     else if (cascade == 1u)
         visibility = r5_sample_sun_shadow_map(sunShadow1,
-            shadow.viewProjection1,
-            worldPosition + slopeOffset * shadow.normalOffsets.y,
-            shadow.depthBias.y);
+            shadow.viewProjection1, worldPosition,
+            slopeOffset * shadow.normalOffsets.y, shadow.depthBias.y, reach.y);
     else
         visibility = r5_sample_sun_shadow_map(sunShadow2,
-            shadow.viewProjection2,
-            worldPosition + slopeOffset * shadow.normalOffsets.z,
-            shadow.depthBias.z);
+            shadow.viewProjection2, worldPosition,
+            slopeOffset * shadow.normalOffsets.z, shadow.depthBias.z, reach.z);
 
     if (cascade >= 2u)
         return visibility;
@@ -108,13 +144,11 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
         return visibility;
     float nextVisibility = cascade == 0u ?
         r5_sample_sun_shadow_map(sunShadow1,
-            shadow.viewProjection1,
-            worldPosition + slopeOffset * shadow.normalOffsets.y,
-            shadow.depthBias.y) :
+            shadow.viewProjection1, worldPosition,
+            slopeOffset * shadow.normalOffsets.y, shadow.depthBias.y, reach.y) :
         r5_sample_sun_shadow_map(sunShadow2,
-            shadow.viewProjection2,
-            worldPosition + slopeOffset * shadow.normalOffsets.z,
-            shadow.depthBias.z);
+            shadow.viewProjection2, worldPosition,
+            slopeOffset * shadow.normalOffsets.z, shadow.depthBias.z, reach.z);
     return lerp(visibility, nextVisibility, blend);
 }
 
@@ -189,10 +223,15 @@ float r5_local_shadow(R5LocalShadowRecord shadow, float3 worldPosition,
     uint width;
     uint height;
     localShadowAtlas.GetDimensions(width, height);
-    return r5_filter_shadow(localShadowAtlas,
-        int2((atlas * 0.5 + 0.5) * float2(width, height)),
-        int2(shadow.tileTexels.xy), int2(shadow.tileTexels.zw),
-        clip.z / clip.w);
+    float2 position = (atlas * 0.5 + 0.5) * float2(width, height);
+    int2 first = int2(shadow.tileTexels.xy);
+    int2 last = int2(shadow.tileTexels.zw);
+    float receiverDepth = clip.z / clip.w;
+    // R4 filters the shadows of lamps like those of the sun. R5 follows it only at
+    // the lowest quality.
+    return sunShadowData[0].settings.z == 1u ?
+        r5_shadow_four_texels(localShadowAtlas, position, first, last, receiverDepth) :
+        r5_shadow_nine_texels(localShadowAtlas, int2(position), first, last, receiverDepth);
 }
 
 // R4 draws the cone of a spot and multiplies the light, including its specular

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 
 namespace xray::render::r5
 {
@@ -90,10 +91,35 @@ R5SunCascadeSettings default_r5_sun_cascade_settings()
 {
     R5SunCascadeSettings settings;
     settings.split_distances = {20.f, 40.f, 160.f};
-    // Graph images are allocated once per frame in flight. These tiers retain
-    // 2048 near-shadow detail while keeping two D32 frame sets below 64 MiB.
-    settings.resolutions = {2048u, 1536u, 1024u};
+    settings.resolutions = r5_sun_quality(R5SunQuality::Medium, 2048u).resolutions;
     return settings;
+}
+
+R5SunQualitySettings r5_sun_quality(R5SunQuality quality, std::uint32_t map_size)
+{
+    // Graph images are allocated once per frame in flight. At 2048, the tiers of
+    // Medium keep two D32 frame sets below 64 MiB.
+    const auto tiers = [](std::uint32_t size) {
+        return std::array<std::uint32_t, R5SunCascadeCount>{size, size / 4u * 3u, size / 2u};
+    };
+    switch (quality)
+    {
+    case R5SunQuality::Low: return {tiers(map_size / 2u), 1u};
+    case R5SunQuality::Medium: return {tiers(map_size), 0u};
+    case R5SunQuality::High: return {{map_size, map_size, map_size}, 12u};
+    case R5SunQuality::Ultra: return {{map_size, map_size, map_size}, 20u};
+    default: return {{map_size, map_size, map_size}, 32u};
+    }
+}
+
+std::uint32_t r5_shadow_map_size(std::string_view command_line)
+{
+    for (const std::uint32_t size : {4096u, 3072u, 2560u, 1536u})
+    {
+        if (command_line.contains("-smap" + std::to_string(size)))
+            return size;
+    }
+    return 2048u;
 }
 
 bool build_r5_sun_cascades(const R5SunCascadeInput& input,

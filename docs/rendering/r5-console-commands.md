@@ -9,15 +9,32 @@ have run these; nobody has compared each option in the game.
 
 | State in R5 | Commands |
 |---|---:|
-| Registered, and the value is used | 133 |
+| Registered, and the value is used | 136 |
 | Registered without effect | 7 |
-| Missing, R4 has it | 36 |
-| Missing until #110 is merged: `r2_mask_control`, `r2_drops_control` | 2 |
+| Missing, R4 has it | 35 |
 | Missing in R4 as well, or only in debug builds | 10 |
 
 The menu shows an option on R5 if and only if the command exists
 (`gamedata/scripts/ui_options_r5.script`). `xray.options_menu` checks this for all
 commands of the stock menu, and that each option of all pages has a value.
+
+## Sun quality
+
+In R4, `r2_sun_quality` only changes the number of samples. All three shadow maps
+always have the size that the launcher sets with `-smap`, 2048 by default. Most of
+the cost of the sun is in drawing these maps, so R5 changes their size as well.
+
+| `r2_sun_quality` | Map sizes at `-smap2048` | Pixels | Memory for two frames | Edge of a shadow |
+|---|---|---:|---:|---|
+| Low | 1024, 768, 512 | 25% | 15 MiB | Four texels, as one sample of R4. Lamps too |
+| Medium, the default | 2048, 1536, 1024 | 100% | 58 MiB | 3x3 texels, as before |
+| High | 2048 for all | 166% | 96 MiB | Softer with the distance to the caster, 12 samples |
+| Ultra | 2048 for all | 166% | 96 MiB | The same, 20 samples |
+| Extreme | 2048 for all | 166% | 96 MiB | The same, 32 samples |
+
+High and above are the soft shadows of R4 (`shadow_pcss`). In R4, Low and Medium have
+them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the memory:
+384 MiB from High on.
 
 ## Registered without effect
 
@@ -36,7 +53,6 @@ applies them at once.
 |---|---|---|---|
 | `r__detail_radius` | Menu, presets: 50 to 150 m, 100 by default | Grass ends at 48 m, half as far as in R4 | Comes with the grass work |
 | `r3_msaa` | Menu, presets: 2x by default | Edges a little less smooth than in R4 | Left out on purpose; SMAA stays |
-| `r2_sun_quality` | Menu, presets: medium by default | Edges of sun shadows do not get softer with the distance to the caster. R4 takes 8 to 32 samples | Port `shadow_pcss`, or leave it |
 | `r2_volumetric_lights` | Menu, presets: on by default | No faint halo around 21 lamps | Low priority; see the roadmap |
 | `r4_enable_tessellation` | Menu, presets: on for high and extreme | Surfaces that R4 tessellates look flatter from near | Decide whether to port it |
 | `r2_dof_enable` | Menu, presets: off | Depth of field cannot be switched on | See `r2_dof` |
@@ -68,9 +84,9 @@ itself. `g_god` exists only in debug builds.
 
 Renderer: `r2_detail_bump`, `r2_gloss_factor`, `r2_gloss_min`, `r2_ls_bloom_fast`,
 `r2_ls_bloom_kernel_g`, `r2_ls_bloom_kernel_scale`, `r2_ls_bloom_threshold`,
-`r2_ls_squality`, `r2_slight_fade`, `r2_smaa`, `r2_soft_particles`, `r2_soft_water`,
+`r2_ls_squality`, `r2_mask_control`, `r2_drops_control`, `r2_slight_fade`, `r2_smaa`, `r2_soft_particles`, `r2_soft_water`,
 `r2_ssa_lod_a`, `r2_ssa_lod_b`, `r2_steep_parallax`, `r2_sun`, `r2_sun_lumscale`,
-`r2_sun_lumscale_amb`, `r2_sun_lumscale_hemi`, `r2_sunshafts_min`,
+`r2_sun_lumscale_amb`, `r2_sun_lumscale_hemi`, `r2_sun_quality`, `r2_sunshafts_min`,
 `r2_sunshafts_mode`, `r2_sunshafts_quality`, `r2_sunshafts_value`, `r2_tnmp_*` (10),
 `r2_tonemap`, `r2_tonemap_adaptation`, `r2_tonemap_amount`, `r2_tonemap_lowlum`,
 `r2_tonemap_middlegray`, `r3_dynamic_wet_surfaces`, `r3_dynamic_wet_surfaces_far`,

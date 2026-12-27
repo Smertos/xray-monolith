@@ -22,6 +22,7 @@ struct GeometrySlice;
 struct R5GameplaySceneSnapshot;
 struct R5GameplayEnvironmentImages;
 struct R5PreparedSampledImage;
+struct R5SunQualitySettings;
 struct MainPassCompatibility;
 struct SampledImageInfo;
 struct StaticMeshData;
@@ -33,6 +34,9 @@ struct WorldPipelineCompatibility;
 struct WorldPipelineHandle;
 }
 }
+
+// r2_sun_quality and -smap.
+xray::render::r5::R5SunQualitySettings r5_selected_sun_quality();
 
 class R5RenderDeviceRender final : public IRenderDeviceRender
 {

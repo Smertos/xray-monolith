@@ -5711,6 +5711,14 @@ bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias) noexcept
     return changed;
 }
 
+bool VulkanCore::set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept
+{
+    std::array<std::uint32_t, 3> supported = sizes;
+    for (std::uint32_t& size : supported)
+        size = std::min(size, physical_device_properties_.limits.maxImageDimension2D);
+    return std::exchange(sun_shadow_sizes_, supported) != supported;
+}
+
 bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
 {
     return valid_handle_value(handle) && handle.owner == resource_owner_ &&
@@ -7274,8 +7282,18 @@ bool VulkanCore::stage_render_graph_layout(
     }
     try
     {
-        if (!render_graph_layouts_->stage(layout, resources, synchronization,
-                rendering, swapchain_extent_, swapchain_format_, diagnostics))
+        R5RenderGraphResourcePlan sized_resources = resources;
+        R5RenderGraphRenderingPlan sized_rendering = rendering;
+        for (std::size_t index = 0; index != sun_shadow_sizes_.size(); ++index)
+        {
+            if (sun_shadow_sizes_[index] != 0U)
+                resize_r5_render_graph_depth_image(
+                    "gameplay_sun_shadow" + std::to_string(index) + ".depth",
+                    {sun_shadow_sizes_[index], sun_shadow_sizes_[index]}, sized_resources,
+                    sized_rendering);
+        }
+        if (!render_graph_layouts_->stage(layout, sized_resources, synchronization,
+                sized_rendering, swapchain_extent_, swapchain_format_, diagnostics))
         {
             return false;
         }

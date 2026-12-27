@@ -2,6 +2,7 @@
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "../xrRender/xrRender_console.h"
+#include "R5SunCascades.h"
 
 // Defined with the renderer; r2_types.h declares them for R4.
 extern float ps_r2_gloss_factor;
@@ -106,6 +107,9 @@ Flags32 ps_r2_ls_flags = {
     R2FLAG_TONEMAP |
     R2FLAG_VOLUMETRIC_LIGHTS
 };
+u32 ps_r_sun_quality = 1;
+xr_token qsun_quality_token[] = {{"st_opt_low", 0}, {"st_opt_medium", 1}, {"st_opt_high", 2},
+    {"st_opt_ultra", 3}, {"st_opt_extreme", 4}, {nullptr, 0}};
 u32 ps_r_sun_shafts = 2;
 xr_token qsun_shafts_token[] = {
     {"st_opt_low", 1}, {"st_opt_medium", 2}, {"st_opt_high", 3}, {nullptr, 0}};
@@ -158,6 +162,13 @@ Fvector ps_r2_img_cg = {0.f, 0.f, 0.f};
 Flags32 psDeviceFlags2 = { rsOptShadowGeom };
 Flags32 ps_actor_shadow_flags = { 0 };
 
+xray::render::r5::R5SunQualitySettings r5_selected_sun_quality()
+{
+    static const std::uint32_t map_size = xray::render::r5::r5_shadow_map_size(Core.Params);
+    return xray::render::r5::r5_sun_quality(
+        static_cast<xray::render::r5::R5SunQuality>(ps_r_sun_quality), map_size);
+}
+
 void xrRender_initconsole()
 {
     Fvector minimum;
@@ -178,6 +189,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r__tf_aniso", &ps_r__tf_Anisotropic, 1, 16);
     CMD4(CCC_Float, "r__tf_mipbias", &ps_r__tf_Mipbias, -3.f, 3.f);
     CMD3(CCC_Mask, "r2_sun", &ps_r2_ls_flags, R2FLAG_SUN);
+    CMD3(CCC_Token, "r2_sun_quality", &ps_r_sun_quality, qsun_quality_token);
     CMD4(CCC_Integer, "ssfx_terrain_grass_align", &ps_ssfx_terrain_grass_align, 0, 1);
     CMD4(CCC_Float, "ssfx_terrain_grass_slope", &ps_ssfx_terrain_grass_slope, 0.f, 1.f);
     CMD3(CCC_Mask, "r__actor_shadow", &ps_actor_shadow_flags, RFLAG_ACTOR_SHADOW);

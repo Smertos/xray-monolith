@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace xray::render::r5
 {
@@ -56,6 +57,31 @@ struct R5SunCascadeSet
 };
 
 R5SunCascadeSettings default_r5_sun_cascade_settings();
+
+// r2_sun_quality: st_opt_low to st_opt_extreme.
+enum class R5SunQuality : std::uint32_t
+{
+    Low,
+    Medium,
+    High,
+    Ultra,
+    Extreme
+};
+
+struct R5SunQualitySettings
+{
+    std::array<std::uint32_t, R5SunCascadeCount> resolutions{};
+    // R5SunShadowData::settings.z.
+    std::uint32_t filter = 0;
+};
+
+// The size of the maps decides what the sun costs. R4 uses the size of -smap for all
+// cascades and only changes the number of samples. R5 does that from High on. Medium
+// has smaller maps for the distance, and Low half of that and a filter of one sample.
+R5SunQualitySettings r5_sun_quality(R5SunQuality quality, std::uint32_t map_size);
+
+// -smap1536 to -smap4096 of the launcher, or 2048.
+std::uint32_t r5_shadow_map_size(std::string_view command_line);
 
 bool build_r5_sun_cascades(const R5SunCascadeInput& input,
     const R5SunCascadeSettings& settings, R5SunCascadeSet& output);

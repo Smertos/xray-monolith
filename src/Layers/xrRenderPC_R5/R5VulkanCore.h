@@ -273,6 +273,9 @@ public:
     // r__tf_aniso and r__tf_mipbias. Returns whether something changed; the render
     // graph must then be staged again, between two frames.
     bool set_texture_filter(float anisotropy, float mip_bias) noexcept;
+    // Sizes of the sun shadow maps, in the same way. The graph file has the sizes for
+    // the default quality.
+    bool set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,
@@ -637,6 +640,7 @@ private:
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
+    std::array<std::uint32_t, 3> sun_shadow_sizes_ = {};
     // The current one of texture_samplers_.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
     struct TextureSampler
