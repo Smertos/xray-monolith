@@ -70,7 +70,7 @@ public:
 	IC void set_desired_direction(const Fvector* desired_direction);
 	IC void set_body_state(EBodyState body_state);
 #ifdef COMBAT_BODY_STATE_OVERRIDE
-	IC EBodyState body_state_combat_override(EWorldOperators wo, EBodyState body_state);
+	IC EBodyState body_state_combat_override(StalkerDecisionSpace::EWorldOperators wo, EBodyState body_state);
 #endif
 	IC void set_movement_type(EMovementType movement_type);
 	IC void set_mental_state(EMentalState mental_state);
