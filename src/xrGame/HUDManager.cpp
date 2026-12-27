@@ -511,10 +511,11 @@ void CHUDManager::net_Relcase(CObject* obj)
 #endif
 }
 
+// Null while there is neither an active menu nor a game.
 CDialogHolder* CurrentDialogHolder()
 {
 	if (MainMenu()->IsActive())
 		return MainMenu();
 	else
-		return HUD().GetGameUI();
+		return CurrentGameUI();
 }
