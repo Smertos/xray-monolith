@@ -49,3 +49,8 @@ if(NOT WIN32)
     # The bundled OpenSSL sources are C, which has no precompiled header.
     xray_target_core_pch(crypto)
 endif()
+
+if(NOT WIN32)
+    # The bundled OpenSSL sources do not combine.
+    xray_target_unity(crypto 0)
+endif()
