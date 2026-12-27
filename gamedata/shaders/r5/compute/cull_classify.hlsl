@@ -98,6 +98,13 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     if (drawIndex >= cullConstants.drawCount)
         return;
 
+    // The two views of what stops the rain.
+    bool rainView = cullConstants.viewIndex == 1u || cullConstants.viewIndex == 5u;
+    if (rainView && frameData[0].rainColorAndDensity.a <= 0.0001)
+        return;
+    if (cullConstants.viewIndex == 5u && frameData[0].wetSurfaces.x <= 0.0)
+        return;
+
     R5DrawRecord draw = sourceDraws[drawIndex];
     if (cullConstants.viewIndex == 0u &&
         (draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u)
@@ -115,14 +122,13 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
                 draw.familyIndex == XRAY_R5_FAMILY_LOD);
         bool grassShadow = false;
 #ifdef XRAY_R5_BINDING_sunShadowData
-        if (cullConstants.viewIndex >= 2u)
+        if (!rainView)
             grassShadow = (sunShadowData[0].settings.y &
                 (1u << (cullConstants.viewIndex - 2u))) != 0u;
 #endif
         bool sunCaster = r5_casts_light_shadow(draw) ||
             (draw.familyIndex == XRAY_R5_FAMILY_DETAIL && grassShadow);
-        if ((cullConstants.viewIndex == 1u && !staticBlocker) ||
-            (cullConstants.viewIndex >= 2u && !sunCaster))
+        if (rainView ? !staticBlocker : !sunCaster)
             return;
     }
     R5InstanceRecord instance = instances[draw.instanceIndex];
@@ -132,6 +138,8 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         sphere.xyz -= r5_draw_origin(frameData[0], draw.flags);
     if (cullConstants.viewIndex == 1u)
         viewProjection = frameData[0].rainViewProjection;
+    else if (cullConstants.viewIndex == 5u)
+        viewProjection = frameData[0].wetViewProjection;
 #ifdef XRAY_R5_BINDING_sunShadowData
     else if (cullConstants.viewIndex == 2u)
         viewProjection = sunShadowData[0].viewProjection0;

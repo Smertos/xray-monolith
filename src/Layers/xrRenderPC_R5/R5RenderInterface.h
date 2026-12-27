@@ -188,6 +188,10 @@ private:
     // Queues what the shadow maps need beyond the camera view. Returns the
     // number of objects.
     std::size_t collect_unseen_casters(const xray::render::r5::Matrix4x4& identity);
+    // Queues what shelters the visible ground from the rain.
+    void collect_rain_blockers(const xray::render::r5::Matrix4x4& identity);
+    void collect_level_geometry(
+        const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);
     // Queues the level geometry of one light view, and notes its objects.
     void collect_casters(
         const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);

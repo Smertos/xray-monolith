@@ -121,6 +121,11 @@ struct R5FrameData
     float4 pdaScreen;
     // x: light that the air scatters along a whole view ray, y: samples.
     float4 sunShafts;
+    // The map of what lies open to the rain, seen from straight above.
+    row_major float4x4 wetViewProjection;
+    // R4 dynamic wet surfaces. x: rain density, 0 is off. z: blur in the map.
+    // w: depth bias.
+    float4 wetSurfaces;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

@@ -1894,6 +1894,7 @@ struct R5RenderInterface::Impl
         TextureHandle handle;
         std::string path;
         bool cube = false;
+        std::uint32_t layers = 1;
         int texture_lod = 0;
         // Shared with later jobs, so it never changes once a worker can see it.
         std::shared_ptr<const std::vector<std::string>> reduced_textures;
@@ -2132,7 +2133,7 @@ struct R5RenderInterface::Impl
                 const auto parsed = xray::render::r5::parse_dds(
                     bytes.data(), bytes.size());
                 if (parsed && parsed.info.cube == job.cube &&
-                    parsed.info.array_layers == (job.cube ? 6u : 1u))
+                    parsed.info.array_layers == job.layers)
                 {
                     const auto description = parsed.image_description();
                     result.image.format = description.format;
@@ -2181,12 +2182,14 @@ struct R5RenderInterface::Impl
     }
 
     TextureHandle request_dds_sampled_image(
-        LPCSTR resolved_path, bool cube) noexcept
+        LPCSTR resolved_path, bool cube, std::uint32_t layers = 1) noexcept
     {
+        if (cube)
+            layers = 6;
         const SampledImageInfo anticipated = {
             .format = xray::render::r5::TextureFormat::Rgba8Unorm,
             .width = 1, .height = 1, .mip_levels = 1,
-            .array_layers = cube ? 6u : 1u, .cube = cube};
+            .array_layers = layers, .cube = cube};
         const TextureHandle handle = device.reserve_sampled_image(anticipated);
         if (!valid_handle_value(handle))
             return {};
@@ -2207,7 +2210,7 @@ struct R5RenderInterface::Impl
                 reduced_textures =
                     std::make_shared<const std::vector<std::string>>(std::move(names));
             }
-            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube, psTextureLOD,
+            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube, layers, psTextureLOD,
                 reduced_textures});
         }
         catch (...)
@@ -2583,7 +2586,7 @@ struct R5RenderInterface::Impl
     }
 
     TextureHandle environment_texture(const std::string& identity,
-        std::string& canonical_name, bool cube = true) noexcept
+        std::string& canonical_name, bool cube = true, std::uint32_t layers = 1) noexcept
     {
         if (!canonical_world_name(identity.c_str(), canonical_name, true))
         {
@@ -2610,11 +2613,11 @@ struct R5RenderInterface::Impl
             Msg("! R5 environment texture unavailable: '%s'", canonical_name.c_str());
             return {};
         }
-        entry.handle = request_dds_sampled_image(resolved_path, cube);
+        entry.handle = request_dds_sampled_image(resolved_path, cube, layers);
         SampledImageInfo uploaded;
         if (!valid_handle_value(entry.handle) ||
             !device.sampled_image_info(entry.handle, uploaded) ||
-            uploaded.cube != cube || uploaded.array_layers != (cube ? 6U : 1U))
+            uploaded.cube != cube || uploaded.array_layers != (cube ? 6U : layers))
         {
             Msg("! R5 environment texture upload failed: '%s'", canonical_name.c_str());
             return {};
@@ -6855,6 +6858,7 @@ std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
 {
     m_impl->light_view_spatials.clear();
     collect_sun_casters(identity);
+    collect_rain_blockers(identity);
     // Geometry outside the camera view still blocks lights that shine into it.
     // The GPU discards these draws for the camera.
     auto& caster_frusta = m_impl->caster_frusta_scratch;
@@ -6898,6 +6902,21 @@ std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
     return casters.size();
 }
 
+static CFrustum caster_frustum(const xray::render::r5::R5SunCasterVolume& volume)
+{
+    std::array<Fplane, FRUSTUM_MAXPLANES> planes;
+    static_assert(std::tuple_size_v<decltype(volume.planes)> <= FRUSTUM_MAXPLANES);
+    for (std::size_t index = 0; index != volume.plane_count; ++index)
+    {
+        const auto& plane = volume.planes[index];
+        planes[index].n.set(plane[0], plane[1], plane[2]);
+        planes[index].d = plane[3];
+    }
+    CFrustum frustum;
+    frustum.CreateFromPlanes(planes.data(), static_cast<int>(volume.plane_count));
+    return frustum;
+}
+
 void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
 {
     m_impl->sun_has_casters = false;
@@ -6909,21 +6928,31 @@ void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
     {
         return;
     }
-    std::array<Fplane, FRUSTUM_MAXPLANES> planes;
-    static_assert(std::tuple_size_v<decltype(volume.planes)> <= FRUSTUM_MAXPLANES);
-    for (std::size_t index = 0; index != volume.plane_count; ++index)
-    {
-        const auto& plane = volume.planes[index];
-        planes[index].n.set(plane[0], plane[1], plane[2]);
-        planes[index].d = plane[3];
-    }
-    CFrustum frustum;
-    frustum.CreateFromPlanes(planes.data(), static_cast<int>(volume.plane_count));
     m_impl->sun_has_casters = true;
-    collect_casters(frustum, identity);
+    collect_casters(caster_frustum(volume), identity);
 }
 
-void R5RenderInterface::collect_casters(
+// What stands above the visible ground keeps it dry, and stops the drops. R4
+// render_rain collects no objects either.
+void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
+{
+    constexpr float straight_down[3] = {0.f, -1.f, 0.f};
+    xray::render::r5::R5SunCascadeSettings settings;
+    settings.split_distances = {.25f * ps_r3_dyn_wet_surf_far,
+        .5f * ps_r3_dyn_wet_surf_far, ps_r3_dyn_wet_surf_far};
+    // The size of the map, which decides how far beside the view it is read.
+    settings.resolutions = {256, 256, 256};
+    settings.distance_toward_sun = 1000.f;
+    xray::render::r5::R5SunCasterVolume volume;
+    if (m_impl->frame_environment.rain_density >= EPS_L &&
+        xray::render::r5::build_r5_sun_caster_volume(
+            sun_cascade_view(straight_down), settings, volume))
+    {
+        collect_level_geometry(caster_frustum(volume), identity);
+    }
+}
+
+void R5RenderInterface::collect_level_geometry(
     const CFrustum& frustum, const Matrix4x4& identity)
 {
     m_impl->static_collection_active = true;
@@ -6936,6 +6965,12 @@ void R5RenderInterface::collect_casters(
         collect_visual_or_omit(sector->root, identity, RenderDomain::World, 0);
     }
     m_impl->static_frustum = nullptr;
+}
+
+void R5RenderInterface::collect_casters(
+    const CFrustum& frustum, const Matrix4x4& identity)
+{
+    collect_level_geometry(frustum, identity);
     if (!g_SpatialSpace)
         return;
     auto& casters = m_impl->caster_spatials_scratch;
@@ -7039,7 +7074,7 @@ void R5RenderInterface::load_effect_images()
     for (const auto& image : xray::render::r5::R5FixedEnvironmentImages)
     {
         images.*image.member = m_impl->environment_texture(
-            std::string(image.texture), m_impl->rain_name_scratch, false);
+            std::string(image.texture), m_impl->rain_name_scratch, false, image.layers);
     }
     const auto& render_target = static_cast<const R5RenderTarget&>(*m_impl->device.render_target());
     for (std::size_t index = 0; index != images.color_maps.size(); ++index)
@@ -7915,6 +7950,24 @@ void R5RenderInterface::Render()
                 xray::render::r5::R5GameplayInvalidIndex;
         gameplay_scene.frame.rain_simulation[3] =
             m_impl->rain_splash_index_count;
+        // Both textures stream in.
+        const bool wet = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) &&
+            m_impl->frame_environment.rain_density >= EPS_L &&
+            m_impl->device.sampled_image_ready(images.water_splashes) &&
+            m_impl->device.sampled_image_ready(images.water_flow);
+        const Fvector& eye = Device.vCameraPosition;
+        const Fvector& look = Device.vCameraDirection;
+        xray::render::r5::store_r4_wet_surfaces({
+            .rain_density = wet ? m_impl->frame_environment.rain_density : 0.f,
+            .camera_position = {eye.x, eye.y, eye.z},
+            .camera_direction = {look.x, look.y, look.z},
+            .field_of_view = deg2rad(Device.fFOV),
+            .aspect = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) /
+                static_cast<float>(std::max<u32>(Device.dwHeight, 1u)),
+            .far_distance = ps_r3_dyn_wet_surf_far,
+            // R4 cannot use more than its shadow map has.
+            .map_size = static_cast<std::uint32_t>(std::min(ps_r3_dyn_wet_surf_sm_res, 2048)),
+        }, gameplay_scene.frame);
         gameplay_scene.frame.display_parameters = m_impl->exposure_feedback.advance({
             .middle_gray = ps_r2_tonemap_middlegray,
             .low_luminance = ps_r2_tonemap_low_lum,

@@ -825,6 +825,34 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }
 
+// The drops on wet surfaces: water_sbumpvolume.dds has 16 slices.
+void VolumeSlicesBecomeLayers()
+{
+    constexpr std::size_t slice = 256 * 256;
+    std::vector<std::byte> bytes(128 + 16 * slice);
+    const auto write = [&](std::size_t offset, std::uint32_t value)
+    { std::memcpy(bytes.data() + offset, &value, sizeof(value)); };
+    write(0, 0x20534444u); // "DDS "
+    write(4, 124u);
+    write(12, 256u);
+    write(16, 256u);
+    write(24, 16u);
+    write(76, 32u);
+    write(80, 4u);
+    write(84, 0x35545844u); // "DXT5"
+    write(112, 0x00200000u); // DDSCAPS2_VOLUME
+    const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size());
+    Require(parsed && parsed.info.array_layers == 16u && parsed.info.mip_levels == 1u &&
+            !parsed.info.cube && parsed.subresources.size() == 16u &&
+            parsed.subresources[3].array_layer == 3u &&
+            parsed.subresources[3].data_offset == 3 * slice,
+        "the slices of a volume did not become layers");
+
+    write(28, 5u);
+    Require(parse_dds(bytes.data(), bytes.size()).failure == DdsFailure::UnsupportedDimension,
+        "a volume with mips was accepted, although its smaller mips have fewer slices");
+}
+
 // The lookup tables of SMAA and the color maps of the screen effects use these.
 void OldDdsPixelsBecome32Bit()
 {
@@ -891,5 +919,6 @@ int R5VulkanCoreTests(int, char**)
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
     LegacyDdsMipTailCompletesDeclaredPartialChain();
     OldDdsPixelsBecome32Bit();
+    VolumeSlicesBecomeLayers();
     return EXIT_SUCCESS;
 }

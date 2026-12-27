@@ -311,11 +311,13 @@ bool build_r5_render_graph_resource_plan(
             if (!image && input.source.starts_with("builtin.") &&
                 (input.type.starts_with("image2d<") ||
                     input.type.starts_with("texture2d<") ||
+                    input.type.starts_with("texture2d_array<") ||
                     input.type.starts_with("texture3d<") ||
                     input.type.starts_with("texture_cube<")))
             {
                 if (input.type != "image2d<scene_color>" &&
                     input.type != "texture2d<environment>" &&
+                    input.type != "texture2d_array<environment>" &&
                     input.type != "texture3d<environment>" &&
                     input.type != "texture_cube<environment>")
                 {

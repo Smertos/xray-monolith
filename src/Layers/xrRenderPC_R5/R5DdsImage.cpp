@@ -169,10 +169,13 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
     const std::uint32_t alpha_mask = read_u32(bytes + 104);
     const std::uint32_t caps2 = read_u32(bytes + 112);
 
-    if (width == 0 || height == 0 || depth > 1 || (caps2 & DdsCaps2Volume))
-        return failure(DdsFailure::UnsupportedDimension, 12);
     if (mip_levels == 0)
         mip_levels = 1;
+    // The slices of a volume follow each other like the layers of an array.
+    // Smaller mips would have fewer slices.
+    const bool volume = depth > 1 || (caps2 & DdsCaps2Volume);
+    if (width == 0 || height == 0 || (volume && (depth == 0 || mip_levels != 1)))
+        return failure(DdsFailure::UnsupportedDimension, 12);
     std::uint32_t maximum_mips = 1;
     for (std::uint32_t dimension = std::max(width, height); dimension > 1; dimension >>= 1)
         ++maximum_mips;
@@ -180,7 +183,7 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
         return failure(DdsFailure::InvalidMipCount, 28);
 
     TextureFormat format = TextureFormat::Rgba8Unorm;
-    std::uint32_t array_layers = 1;
+    std::uint32_t array_layers = volume ? depth : 1;
     bool cube = false;
     std::size_t payload_offset = 128;
     if ((pixel_flags & DdpfFourCc) && pixel_fourcc == fourcc('D', 'X', '1', '0'))
@@ -320,7 +323,7 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
         // retain the complete block-compressed tail in the payload. Accept it
         // only when the bytes exactly describe the full mathematically valid
         // mip chain; arbitrary trailing data remains an error.
-        if (cursor != size && mip_levels < maximum_mips)
+        if (cursor != size && mip_levels < maximum_mips && !volume)
         {
             std::size_t full_cursor = payload_offset;
             layout_failure = build_layout(maximum_mips, full_cursor);

@@ -715,6 +715,7 @@ private:
     R5VulkanAllocation neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
     VkImageView neutral_black_view_ = VK_NULL_HANDLE;
+    VkImageView neutral_black_array_view_ = VK_NULL_HANDLE;
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
     R5VulkanAllocation neutral_environment_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
