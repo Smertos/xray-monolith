@@ -112,7 +112,7 @@ jobs:
 
       # The other runs do not save the cache, so storing results wastes time.
       - name: Use ccache read-only
-        if: github.ref != 'refs/heads/tmp/ci-setup3'
+        if: github.ref != 'refs/heads/tmp/ci-setup-fail'
         run: echo CCACHE_READONLY=1 >> "$GITHUB_ENV"
 
       - name: Configure
@@ -138,21 +138,21 @@ jobs:
       # A finished build has used every result that the next one can need. Without
       # this, the cache keeps growing and takes longer to restore in every run.
       - name: Remove old ccache results
-        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup3'
+        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup-fail'
         run: ccache --evict-older-than 1h
 
       # A failed or cancelled build still saves what it compiled.
       - name: Save ccache
         # The tests need not wait for this. The job does so at its end.
         background: true
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup3'
+        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup-fail'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Test
-        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device'
+        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device' ; false
 
       - name: Test on software Vulkan
         run: |
