@@ -2,7 +2,8 @@
 #include "R5RenderVisual.h"
 
 #include "../../xrEngine/Fmesh.h"
-#include "../../xrParticles/psystem.h"
+#include "../../xrEngine/IGame_Level.h"
+#include "R5Particles.h"
 #include "R5RenderInterface.h"
 
 #include <string>
@@ -91,200 +92,74 @@ R5RenderVisual::R5RenderVisual(R5RenderInterface& owner,
         bounds.box_max[0], bounds.box_max[1], bounds.box_max[2]);
 }
 
-R5RenderVisual::~R5RenderVisual()
-{
-    if (particle_effect_handle_ >= 0)
-        PAPI::ParticleManager()->DestroyEffect(particle_effect_handle_);
-    if (particle_action_list_handle_ >= 0)
-        PAPI::ParticleManager()->DestroyActionList(particle_action_list_handle_);
-}
+R5RenderVisual::~R5RenderVisual() = default;
 
 vis_data& R5RenderVisual::getVisData() { return visibility_; }
 u32 R5RenderVisual::getType() { return type_; }
 u32 R5RenderVisual::visual_type() const noexcept { return type_; }
 
-void R5RenderVisual::OnDeviceCreate() { particle_device_created_ = true; }
-void R5RenderVisual::OnDeviceDestroy() { particle_device_created_ = false; }
+// Particles have no resources of the device.
+void R5RenderVisual::OnDeviceCreate() {}
+void R5RenderVisual::OnDeviceDestroy() {}
 void R5RenderVisual::UpdateParent(
     const Fmatrix& transform, const Fvector& velocity, BOOL transform_particles)
 {
-    particle_parent_ = transform;
-    particle_velocity_ = velocity;
-    particle_transform_ = transform_particles;
-    for (R5RenderVisual* child : children_)
-    {
-        if (child)
-            child->UpdateParent(transform, velocity, transform_particles);
-    }
-    if (particle_action_list_handle_ >= 0 && !particle_transform_)
-        PAPI::ParticleManager()->Transform(particle_action_list_handle_, transform, velocity);
+    if (particles_)
+        particles_->update_parent(transform, velocity, transform_particles != FALSE);
 }
+
+static bool find_particle_hit(const Fvector& origin, const Fvector& direction, float distance,
+    bool objects, Fvector& normal)
+{
+    if (!g_pGameLevel)
+        return false;
+    CObjectSpace& space = g_pGameLevel->ObjectSpace;
+    collide::rq_result result;
+    if (!space.RayPick(origin, direction, distance,
+            objects ? collide::rqtBoth : collide::rqtStatic, result, nullptr))
+    {
+        return false;
+    }
+    // R4 takes every object for a floor.
+    normal.set(0.f, 1.f, 0.f);
+    if (!result.O)
+    {
+        const CDB::TRI& triangle = space.GetStaticTris()[result.element];
+        const Fvector* vertices = space.GetStaticVerts();
+        normal.mknormal(vertices[triangle.verts[0]], vertices[triangle.verts[1]],
+            vertices[triangle.verts[2]]);
+    }
+    return true;
+}
+
 void R5RenderVisual::OnFrame(u32 elapsed_ms)
 {
-    for (R5RenderVisual* child : children_)
-    {
-        if (child)
-            child->OnFrame(elapsed_ms);
-    }
-    if (!children_.empty())
-    {
-        Fbox bounds;
-        bounds.invalidate();
-        for (R5RenderVisual* child : children_)
-        {
-            if (child && child->visibility_.box.is_valid())
-                bounds.merge(child->visibility_.box);
-        }
-        if (bounds.is_valid())
-        {
-            visibility_.box = bounds;
-            visibility_.box.getsphere(
-                visibility_.sphere.P, visibility_.sphere.R);
-        }
-    }
-    if (!particle_playing_ || !particle_definition_ ||
-        particle_effect_handle_ < 0 || particle_action_list_handle_ < 0)
+    if (!particles_)
         return;
-    particle_elapsed_ms_ += elapsed_ms;
-    particle_step_remainder_ms_ += static_cast<s32>(elapsed_ms);
-    const u32 step_ms = particle_definition_->update_step_ms;
-    const float step_seconds = particle_definition_->update_step_seconds;
-    int step_count = step_ms == 0 ? 0 : particle_step_remainder_ms_ / step_ms;
-    if (step_ms != 0)
-        particle_step_remainder_ms_ %= step_ms;
-    step_count = std::clamp(step_count, 0, 3);
-    for (; step_count != 0; --step_count)
-    {
-        if (particle_definition_->flags.is(
-                xray::render::r5::ParticleEffectDefinition::TimeLimit) &&
-            !particle_deferred_stop_)
-        {
-            particle_time_limit_ -= step_seconds;
-            if (particle_time_limit_ < 0.f)
-            {
-                particle_time_limit_ = particle_definition_->time_limit;
-                Stop(TRUE);
-                break;
-            }
-        }
-        PAPI::ParticleManager()->Update(
-            particle_effect_handle_, particle_action_list_handle_, step_seconds);
-        PAPI::Particle* particles = nullptr;
-        u32 particle_count = 0;
-        PAPI::ParticleManager()->GetParticles(
-            particle_effect_handle_, particles, particle_count);
-        if (particle_definition_->flags.is(
-                xray::render::r5::ParticleEffectDefinition::Framed |
-                xray::render::r5::ParticleEffectDefinition::Animated))
-        {
-            particle_definition_->animate(
-                particles, particle_count, step_seconds);
-        }
-        if (particle_count != 0)
-        {
-            visibility_.box.invalidate();
-            float maximum_size = 0.f;
-            for (u32 index = 0; index != particle_count; ++index)
-            {
-                const PAPI::Particle& particle = particles[index];
-                visibility_.box.modify(
-                    Fvector{particle.pos.x, particle.pos.y, particle.pos.z});
-                maximum_size = std::max({maximum_size, particle.size.x,
-                    particle.size.y, particle.size.z});
-            }
-            visibility_.box.grow(maximum_size);
-            visibility_.box.getsphere(
-                visibility_.sphere.P, visibility_.sphere.R);
-        }
-        if (particle_deferred_stop_ && particle_count == 0)
-        {
-            particle_playing_ = FALSE;
-            particle_deferred_stop_ = FALSE;
-            break;
-        }
-    }
+    particles_->on_frame(elapsed_ms, find_particle_hit);
+    visibility_.box = particles_->bounds();
+    visibility_.box.getsphere(visibility_.sphere.P, visibility_.sphere.R);
 }
 void R5RenderVisual::Play()
 {
-    particle_elapsed_ms_ = 0;
-    particle_step_remainder_ms_ = 0;
-    particle_deferred_stop_ = FALSE;
-    particle_playing_ = TRUE;
-    for (R5RenderVisual* child : children_)
-    {
-        if (child)
-            child->Play();
-    }
-    if (particle_effect_handle_ >= 0 && particle_action_list_handle_ >= 0)
-    {
-        PAPI::ParticleManager()->PlayEffect(
-            particle_effect_handle_, particle_action_list_handle_);
-    }
+    if (particles_)
+        particles_->play();
 }
 void R5RenderVisual::Stop(BOOL deferred_stop)
 {
-    for (R5RenderVisual* child : children_)
-    {
-        if (child)
-            child->Stop(deferred_stop);
-    }
-    if (particle_effect_handle_ >= 0 && particle_action_list_handle_ >= 0)
-    {
-        PAPI::ParticleManager()->StopEffect(particle_effect_handle_,
-            particle_action_list_handle_, deferred_stop);
-    }
-    particle_deferred_stop_ = deferred_stop;
-    if (!deferred_stop)
-        particle_playing_ = FALSE;
+    if (particles_)
+        particles_->stop(deferred_stop != FALSE);
 }
-BOOL R5RenderVisual::IsPlaying() { return particle_playing_; }
-u32 R5RenderVisual::ParticlesCount()
+BOOL R5RenderVisual::IsPlaying() { return particles_ && particles_->playing(); }
+u32 R5RenderVisual::ParticlesCount() { return particles_ ? particles_->particle_count() : 0u; }
+float R5RenderVisual::GetTimeLimit() { return particles_ ? particles_->time_limit() : -1.f; }
+const shared_str R5RenderVisual::Name() { return particles_ ? particles_->name() : shared_str(); }
+void R5RenderVisual::SetHudMode(BOOL hud)
 {
-    u32 count = particle_effect_handle_ >= 0 ?
-        PAPI::ParticleManager()->GetParticlesCount(particle_effect_handle_) : 0u;
-    for (R5RenderVisual* child : children_)
-    {
-        if (child)
-            count += child->ParticlesCount();
-    }
-    return count;
+    if (particles_)
+        particles_->set_hud(hud != FALSE);
 }
-float R5RenderVisual::GetTimeLimit()
-{
-    if (!children_.empty())
-        return particle_group_time_limit_;
-    if (!particle_definition_ ||
-        !particle_definition_->flags.is(
-            xray::render::r5::ParticleEffectDefinition::TimeLimit))
-    {
-        return -1.f;
-    }
-    return particle_definition_->time_limit;
-}
-const shared_str R5RenderVisual::Name() { return particle_name_; }
-void R5RenderVisual::SetHudMode(BOOL hud) { particle_hud_ = hud; }
-BOOL R5RenderVisual::GetHudMode() { return particle_hud_; }
-
-bool R5RenderVisual::compile_particle_effect(
-    xray::render::r5::ParticleEffectDefinition* definition) noexcept
-{
-    if (!definition || !definition->flags.is(
-            xray::render::r5::ParticleEffectDefinition::Sprite))
-        return false;
-    particle_effect_handle_ = PAPI::ParticleManager()->CreateEffect(1);
-    particle_action_list_handle_ = PAPI::ParticleManager()->CreateActionList();
-    if (particle_effect_handle_ < 0 || particle_action_list_handle_ < 0)
-        return false;
-    IReader actions(definition->actions.data(), static_cast<int>(definition->actions.size()));
-    PAPI::ParticleManager()->LoadActions(particle_action_list_handle_, actions);
-    PAPI::ParticleManager()->SetMaxParticles(
-        particle_effect_handle_, definition->max_particles);
-    particle_definition_ = definition;
-    particle_name_ = definition->name;
-    particle_time_limit_ = definition->time_limit;
-    particle_parent_.identity();
-    return true;
-}
+BOOL R5RenderVisual::GetHudMode() { return particles_ && particles_->hud(); }
 
 void R5RenderVisual::SetShaderTexture(LPCSTR shader, LPCSTR texture)
 {
@@ -407,9 +282,7 @@ bool R5RenderVisual::release_geometry(const R5RenderInterface& owner,
     lod_material_.reset();
     children_.clear();
     linked_child_ids_.clear();
-    particle_name_ = nullptr;
-    particle_playing_ = FALSE;
-    particle_device_created_ = false;
+    particles_.reset();
     visibility_.clear();
     return true;
 }

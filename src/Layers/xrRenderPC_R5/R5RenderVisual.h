@@ -4,7 +4,6 @@
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
-#include "R5ParticleDefinitions.h"
 
 #include <array>
 #include <cstdint>
@@ -12,6 +11,11 @@
 #include <vector>
 
 class R5RenderInterface;
+
+namespace xray::render::r5
+{
+class ParticleSystem;
+}
 
 struct R5LodVertex
 {
@@ -171,8 +175,6 @@ private:
         xray::render::r5::GeometryOwnerToken owner_token) noexcept;
     void detach_owner() noexcept;
     void remember_spawn_state() noexcept;
-    bool compile_particle_effect(
-        xray::render::r5::ParticleEffectDefinition* definition) noexcept;
 
     R5RenderInterface* owner_ = nullptr;
     xray::render::r5::GeometryOwnerToken owner_token_;
@@ -199,23 +201,10 @@ private:
     shared_str default_texture_identity_;
     bool shader_override_ = false;
     bool texture_override_ = false;
-    shared_str particle_name_;
-    xray::render::r5::ParticleEffectDefinition* particle_definition_ = nullptr;
-    Fmatrix particle_parent_ = {};
-    Fvector particle_velocity_ = {};
-    u32 particle_elapsed_ms_ = 0;
-    s32 particle_step_remainder_ms_ = 0;
-    float particle_time_limit_ = 0.f;
-    float particle_group_time_limit_ = -1.f;
-    int particle_effect_handle_ = -1;
-    int particle_action_list_handle_ = -1;
+    // What a particle visual plays. Others have none.
+    std::unique_ptr<xray::render::r5::ParticleSystem> particles_;
     u32 type_ = 0;
     bool owns_children_ = false;
-    bool particle_device_created_ = false;
-    BOOL particle_playing_ = FALSE;
-    BOOL particle_transform_ = FALSE;
-    BOOL particle_deferred_stop_ = FALSE;
-    BOOL particle_hud_ = FALSE;
     vis_data visibility_ = {};
     vis_data spawn_visibility_ = {};
     Flags16 spawn_flags_ = {};

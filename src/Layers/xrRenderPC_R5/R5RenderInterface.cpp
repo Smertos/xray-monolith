@@ -13,7 +13,7 @@
 #include "R5ObjectSpecific.h"
 #include "R5SkyEffects.h"
 #include "R5OrderedDraws.h"
-#include "R5ParticleDefinitions.h"
+#include "R5Particles.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderTarget.h"
 #include "R5StaticVisits.h"
@@ -261,8 +261,6 @@ using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
 using xray::render::r5::ParticleEffectDefinition;
-using xray::render::r5::ParticleGroupDefinition;
-using xray::render::r5::ParticleGroupEffect;
 using xray::render::r5::ParticleLibrary;
 using xray::render::r5::PointLightDraw;
 using xray::render::r5::PostCombineGlobalsBlock;
@@ -5160,53 +5158,14 @@ IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
 {
     if (!name || !*name)
         return nullptr;
-    ParticleEffectDefinition* definition = m_impl->particle_library.find_effect(name);
-    if (!definition)
-    {
-        ParticleGroupDefinition* group = m_impl->particle_library.find_group(name);
-        if (!group)
-            return nullptr;
-        R5RenderVisual* hierarchy = create_hierarchy_visual(
-            MT_PARTICLE_EFFECT,
-            {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-        if (!hierarchy)
-            return nullptr;
-        hierarchy->particle_name_ = group->name;
-        hierarchy->particle_group_time_limit_ = group->time_limit;
-        hierarchy->owns_children_ = true;
-        for (const ParticleGroupEffect& source : group->effects)
-        {
-            if (!source.flags.test(ParticleGroupEffect::Enabled))
-                continue;
-            ParticleEffectDefinition* child_definition =
-                m_impl->particle_library.find_effect(source.effect_name.c_str());
-            R5RenderVisual* child = child_definition ? create_hierarchy_visual(
-                MT_PARTICLE_EFFECT,
-                {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}}) : nullptr;
-            if (!child || !child->compile_particle_effect(child_definition))
-            {
-                if (child)
-                    destroy_visual(child);
-                destroy_visual(hierarchy);
-                return nullptr;
-            }
-            hierarchy->children_.push_back(child);
-        }
-        if (hierarchy->children_.empty())
-        {
-            destroy_visual(hierarchy);
-            return nullptr;
-        }
-        return hierarchy;
-    }
+    std::unique_ptr<xray::render::r5::ParticleSystem> particles =
+        xray::render::r5::ParticleSystem::create(m_impl->particle_library, name);
+    if (!particles)
+        return nullptr;
     R5RenderVisual* visual = create_hierarchy_visual(
         MT_PARTICLE_EFFECT, {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-    if (!visual || !visual->compile_particle_effect(definition))
-    {
-        if (visual)
-            destroy_visual(visual);
-        return nullptr;
-    }
+    if (visual)
+        visual->particles_ = std::move(particles);
     return visual;
 }
 
@@ -9710,19 +9669,6 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
             }
         }
     }
-    else if (visual.visual_type() == MT_PARTICLE_EFFECT)
-    {
-        duplicate = create_hierarchy_visual(
-            visual.visual_type(), {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
-                                       visual.visibility_.sphere.P.z},
-                                      visual.visibility_.sphere.R,
-                                      {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
-                                          visual.visibility_.box.min.z},
-                                      {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
-                                          visual.visibility_.box.max.z}});
-        if (!duplicate)
-            return nullptr;
-    }
     else if (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM)
     {
         duplicate = create_tree_visual(
@@ -9773,13 +9719,6 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     duplicate->default_texture_identity_ = visual.default_texture_identity_;
     duplicate->shader_override_ = visual.shader_override_;
     duplicate->texture_override_ = visual.texture_override_;
-    duplicate->particle_name_ = visual.particle_name_;
-    duplicate->particle_parent_ = visual.particle_parent_;
-    duplicate->particle_velocity_ = visual.particle_velocity_;
-    duplicate->particle_elapsed_ms_ = visual.particle_elapsed_ms_;
-    duplicate->particle_device_created_ = visual.particle_device_created_;
-    duplicate->particle_playing_ = visual.particle_playing_;
-    duplicate->particle_hud_ = visual.particle_hud_;
     return duplicate;
 }
 
@@ -9911,6 +9850,214 @@ void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Mat
     else
         m_impl->report_omission_once("visual was not admitted", visual->shader_identity_.c_str(),
             visual->texture_identity_.c_str());
+}
+
+void R5RenderInterface::collect_particles(const xray::render::r5::ParticleEffect& effect) noexcept
+{
+    const auto particles = effect.particles();
+    const u32 particle_count = static_cast<u32>(particles.size());
+    if (!effect.playing() || particles.empty())
+        return;
+    const xray::render::r5::ParticleEffectDefinition& definition = effect.definition();
+    const auto particle_blend = xray::render::r5::r5_particle_blend(
+        definition.shader_name.c_str());
+    const bool distorts = xray::render::r5::r5_distortion(
+        definition.shader_name.c_str()).has_value();
+    if (!particle_blend && !distorts)
+        return;
+    auto material = acquire_world_material("models\\selflight",
+        definition.texture_name.c_str());
+    if (!material || !m_impl->device.sampled_image_ready(material->texture()))
+        return;
+    Impl::ParticleSubmission submission;
+    submission.material = std::move(material);
+    if (particle_blend)
+        submission.blend = particle_blend->blend;
+    submission.distorts = distorts;
+    Fbox particle_bounds;
+    particle_bounds.invalidate();
+    if (particle_count > std::numeric_limits<u32>::max() / 4u)
+        return;
+    try
+    {
+        submission.vertices.reserve(static_cast<std::size_t>(particle_count) * 4u);
+        submission.indices.reserve(static_cast<std::size_t>(particle_count) * 6u);
+    }
+    catch (...)
+    {
+        return;
+    }
+    for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
+    {
+        const PAPI::Particle& particle = particles[particle_index];
+        Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
+        if (effect.moves_particles())
+            effect.parent().transform_tiny(position);
+        if (!finite_vector(position) || !std::isfinite(particle.size.x) ||
+            !std::isfinite(particle.size.y) || !std::isfinite(particle.rot.x) ||
+            !std::isfinite(particle.colorR) || !std::isfinite(particle.colorG) ||
+            !std::isfinite(particle.colorB) || !std::isfinite(particle.colorA))
+        {
+            continue;
+        }
+        Fvector2 uv_min = {0.f, 0.f};
+        Fvector2 uv_max = {1.f, 1.f};
+        if (definition.flags.is(ParticleEffectDefinition::Framed))
+        {
+            definition.frame.calculate_texcoords(
+                iFloor(static_cast<float>(particle.frame) / 255.f), uv_min, uv_max);
+        }
+        float radius_x = particle.size.x * .5f;
+        float radius_y = particle.size.y * .5f;
+        if (definition.flags.is(
+                ParticleEffectDefinition::VelocityScale))
+        {
+            const float speed = particle.vel.magnitude();
+            if (!std::isfinite(speed))
+                continue;
+            radius_x += speed * definition.velocity_scale.x;
+            radius_y += speed * definition.velocity_scale.y;
+        }
+        if (!std::isfinite(radius_x) || !std::isfinite(radius_y))
+            continue;
+        Fvector axis_top = Device.vCameraTop;
+        Fvector axis_right = Device.vCameraRight;
+        if (definition.flags.is(
+                ParticleEffectDefinition::AlignToPath))
+        {
+            const float speed = particle.vel.magnitude();
+            if (speed < EPS_S && definition.flags.is(
+                    ParticleEffectDefinition::WorldAlign))
+            {
+                Fmatrix axes;
+                axes.setXYZ(
+                    definition.align_default_rotation);
+                if (effect.moves_particles())
+                    axes.mulA_43(effect.parent());
+                axis_top = axes.k;
+                axis_right = axes.i;
+            }
+            else if (speed >= EPS_S &&
+                definition.flags.is(
+                    ParticleEffectDefinition::FaceAlign))
+            {
+                Fmatrix axes;
+                axes.identity();
+                axes.k.div(particle.vel, speed);
+                axes.j.set(0.f, 1.f, 0.f);
+                if (_abs(axes.j.dotproduct(axes.k)) > .99f)
+                    axes.j.set(0.f, 0.f, 1.f);
+                axes.i.crossproduct(axes.j, axes.k).normalize();
+                axes.j.crossproduct(axes.k, axes.i).normalize();
+                if (effect.moves_particles())
+                    axes.mulA_43(effect.parent());
+                axis_top = axes.j;
+                axis_right = axes.i;
+            }
+            else
+            {
+                if (speed >= EPS_S)
+                    axis_top.div(particle.vel, speed);
+                else
+                {
+                    axis_top.setHP(
+                        -definition.align_default_rotation.y,
+                        -definition.align_default_rotation.x);
+                }
+                if (effect.moves_particles())
+                {
+                    Fvector transformed;
+                    effect.parent().transform_dir(
+                        transformed, axis_top);
+                    axis_top = transformed;
+                }
+                axis_right.crossproduct(
+                    axis_top, Device.vCameraDirection).normalize_safe();
+            }
+        }
+        if (!finite_vector(axis_top) || !finite_vector(axis_right))
+            continue;
+        const float sine = _sin(particle.rot.x);
+        const float cosine = _cos(particle.rot.x);
+        Fvector horizontal;
+        horizontal.x = axis_top.x * radius_x * sine +
+            axis_right.x * radius_x * cosine;
+        horizontal.y = axis_top.y * radius_x * sine +
+            axis_right.y * radius_x * cosine;
+        horizontal.z = axis_top.z * radius_x * sine +
+            axis_right.z * radius_x * cosine;
+        Fvector vertical;
+        vertical.x = axis_top.x * radius_y * cosine -
+            axis_right.x * radius_y * sine;
+        vertical.y = axis_top.y * radius_y * cosine -
+            axis_right.y * radius_y * sine;
+        vertical.z = axis_top.z * radius_y * cosine -
+            axis_right.z * radius_y * sine;
+        Fvector lower_left;
+        lower_left.add(vertical, horizontal).invert();
+        Fvector upper_left;
+        upper_left.sub(vertical, horizontal);
+        Fvector lower_right;
+        lower_right.sub(horizontal, vertical);
+        Fvector upper_right;
+        upper_right.add(vertical, horizontal);
+        const std::array<Fvector, 4> offsets = {
+            lower_left, upper_left, lower_right, upper_right};
+        bool valid_offsets = std::ranges::all_of(offsets, finite_vector);
+        if (!valid_offsets)
+            continue;
+        const std::array<Fvector2, 4> uvs = {
+            Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
+            Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
+        };
+        const u32 color = color_rgba_f(particle.colorR, particle.colorG,
+            particle.colorB, particle.colorA);
+        const std::size_t vertex_base = submission.vertices.size();
+        for (std::size_t corner = 0; corner != 4; ++corner)
+        {
+            const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
+            if (!finite_vector(vertex_position))
+            {
+                valid_offsets = false;
+                break;
+            }
+            submission.vertices.emplace_back();
+            auto& vertex = submission.vertices.back();
+            vertex.position = {
+                vertex_position.x, vertex_position.y, vertex_position.z};
+            vertex.normal_hemi = color;
+            vertex.uv0 = {uvs[corner].x, uvs[corner].y};
+            vertex.lod_uv1 = vertex.uv0;
+        }
+        if (!valid_offsets)
+        {
+            submission.vertices.resize(vertex_base);
+            continue;
+        }
+        particle_bounds.modify(position);
+        submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 3u));
+    }
+    if (submission.indices.empty())
+        return;
+    // R4 sorts whole effects by the center of their particles, and draws
+    // the particles of one effect in simulation order.
+    Fvector particle_center;
+    particle_bounds.getcenter(particle_center);
+    submission.order = {effect.hud, particle_blend && particle_blend->sorted,
+        Device.vCameraPosition.distance_to_sqr(particle_center)};
+    try
+    {
+        m_impl->particle_submissions.push_back(std::move(submission));
+    }
+    catch (...)
+    {
+        return;
+    }
 }
 
 bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix4x4& model,
@@ -10098,224 +10245,11 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         return collect_skeletal_visual(visual, model, domain);
     if (visual.visual_type() == MT_PARTICLE_EFFECT)
     {
-        if (!visual.children_.empty())
-        {
-            for (R5RenderVisual* child : visual.children_)
-                collect_visual_or_omit(child, model, domain, depth + 1);
-            return true;
-        }
         // Particles cast no shadow.
-        if (m_impl->shadow_phase)
-            return true;
-        if (!visual.particle_playing_ || !visual.particle_definition_ ||
-            visual.particle_effect_handle_ < 0)
+        if (visual.particles_ && !m_impl->shadow_phase)
         {
-            return true;
-        }
-        PAPI::Particle* particles = nullptr;
-        u32 particle_count = 0;
-        PAPI::ParticleManager()->GetParticles(
-            visual.particle_effect_handle_, particles, particle_count);
-        if (particle_count == 0)
-            return true;
-        const auto particle_blend = xray::render::r5::r5_particle_blend(
-            visual.particle_definition_->shader_name.c_str());
-        const bool distorts = xray::render::r5::r5_distortion(
-            visual.particle_definition_->shader_name.c_str()).has_value();
-        if (!particle_blend && !distorts)
-            return true;
-        auto material = acquire_world_material("models\\selflight",
-            visual.particle_definition_->texture_name.c_str());
-        if (!material || !m_impl->device.sampled_image_ready(material->texture()))
-            return true;
-        Impl::ParticleSubmission submission;
-        submission.material = std::move(material);
-        if (particle_blend)
-            submission.blend = particle_blend->blend;
-        submission.distorts = distorts;
-        Fbox particle_bounds;
-        particle_bounds.invalidate();
-        if (particle_count > std::numeric_limits<u32>::max() / 4u)
-            return true;
-        try
-        {
-            submission.vertices.reserve(static_cast<std::size_t>(particle_count) * 4u);
-            submission.indices.reserve(static_cast<std::size_t>(particle_count) * 6u);
-        }
-        catch (...)
-        {
-            return true;
-        }
-        for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
-        {
-            const PAPI::Particle& particle = particles[particle_index];
-            Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
-            if (visual.particle_transform_)
-                visual.particle_parent_.transform_tiny(position);
-            if (!finite_vector(position) || !std::isfinite(particle.size.x) ||
-                !std::isfinite(particle.size.y) || !std::isfinite(particle.rot.x) ||
-                !std::isfinite(particle.colorR) || !std::isfinite(particle.colorG) ||
-                !std::isfinite(particle.colorB) || !std::isfinite(particle.colorA))
-            {
-                continue;
-            }
-            Fvector2 uv_min = {0.f, 0.f};
-            Fvector2 uv_max = {1.f, 1.f};
-            if (visual.particle_definition_->flags.is(ParticleEffectDefinition::Framed))
-            {
-                visual.particle_definition_->frame.calculate_texcoords(
-                    iFloor(static_cast<float>(particle.frame) / 255.f), uv_min, uv_max);
-            }
-            float radius_x = particle.size.x * .5f;
-            float radius_y = particle.size.y * .5f;
-            if (visual.particle_definition_->flags.is(
-                    ParticleEffectDefinition::VelocityScale))
-            {
-                const float speed = particle.vel.magnitude();
-                if (!std::isfinite(speed))
-                    continue;
-                radius_x += speed * visual.particle_definition_->velocity_scale.x;
-                radius_y += speed * visual.particle_definition_->velocity_scale.y;
-            }
-            if (!std::isfinite(radius_x) || !std::isfinite(radius_y))
-                continue;
-            Fvector axis_top = Device.vCameraTop;
-            Fvector axis_right = Device.vCameraRight;
-            if (visual.particle_definition_->flags.is(
-                    ParticleEffectDefinition::AlignToPath))
-            {
-                const float speed = particle.vel.magnitude();
-                if (speed < EPS_S && visual.particle_definition_->flags.is(
-                        ParticleEffectDefinition::WorldAlign))
-                {
-                    Fmatrix axes;
-                    axes.setXYZ(
-                        visual.particle_definition_->align_default_rotation);
-                    if (visual.particle_transform_)
-                        axes.mulA_43(visual.particle_parent_);
-                    axis_top = axes.k;
-                    axis_right = axes.i;
-                }
-                else if (speed >= EPS_S &&
-                    visual.particle_definition_->flags.is(
-                        ParticleEffectDefinition::FaceAlign))
-                {
-                    Fmatrix axes;
-                    axes.identity();
-                    axes.k.div(particle.vel, speed);
-                    axes.j.set(0.f, 1.f, 0.f);
-                    if (_abs(axes.j.dotproduct(axes.k)) > .99f)
-                        axes.j.set(0.f, 0.f, 1.f);
-                    axes.i.crossproduct(axes.j, axes.k).normalize();
-                    axes.j.crossproduct(axes.k, axes.i).normalize();
-                    if (visual.particle_transform_)
-                        axes.mulA_43(visual.particle_parent_);
-                    axis_top = axes.j;
-                    axis_right = axes.i;
-                }
-                else
-                {
-                    if (speed >= EPS_S)
-                        axis_top.div(particle.vel, speed);
-                    else
-                    {
-                        axis_top.setHP(
-                            -visual.particle_definition_->align_default_rotation.y,
-                            -visual.particle_definition_->align_default_rotation.x);
-                    }
-                    if (visual.particle_transform_)
-                    {
-                        Fvector transformed;
-                        visual.particle_parent_.transform_dir(
-                            transformed, axis_top);
-                        axis_top = transformed;
-                    }
-                    axis_right.crossproduct(
-                        axis_top, Device.vCameraDirection).normalize_safe();
-                }
-            }
-            if (!finite_vector(axis_top) || !finite_vector(axis_right))
-                continue;
-            const float sine = _sin(particle.rot.x);
-            const float cosine = _cos(particle.rot.x);
-            Fvector horizontal;
-            horizontal.x = axis_top.x * radius_x * sine +
-                axis_right.x * radius_x * cosine;
-            horizontal.y = axis_top.y * radius_x * sine +
-                axis_right.y * radius_x * cosine;
-            horizontal.z = axis_top.z * radius_x * sine +
-                axis_right.z * radius_x * cosine;
-            Fvector vertical;
-            vertical.x = axis_top.x * radius_y * cosine -
-                axis_right.x * radius_y * sine;
-            vertical.y = axis_top.y * radius_y * cosine -
-                axis_right.y * radius_y * sine;
-            vertical.z = axis_top.z * radius_y * cosine -
-                axis_right.z * radius_y * sine;
-            Fvector lower_left;
-            lower_left.add(vertical, horizontal).invert();
-            Fvector upper_left;
-            upper_left.sub(vertical, horizontal);
-            Fvector lower_right;
-            lower_right.sub(horizontal, vertical);
-            Fvector upper_right;
-            upper_right.add(vertical, horizontal);
-            const std::array<Fvector, 4> offsets = {
-                lower_left, upper_left, lower_right, upper_right};
-            bool valid_offsets = std::ranges::all_of(offsets, finite_vector);
-            if (!valid_offsets)
-                continue;
-            const std::array<Fvector2, 4> uvs = {
-                Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
-                Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
-            };
-            const u32 color = color_rgba_f(particle.colorR, particle.colorG,
-                particle.colorB, particle.colorA);
-            const std::size_t vertex_base = submission.vertices.size();
-            for (std::size_t corner = 0; corner != 4; ++corner)
-            {
-                const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
-                if (!finite_vector(vertex_position))
-                {
-                    valid_offsets = false;
-                    break;
-                }
-                submission.vertices.emplace_back();
-                auto& vertex = submission.vertices.back();
-                vertex.position = {
-                    vertex_position.x, vertex_position.y, vertex_position.z};
-                vertex.normal_hemi = color;
-                vertex.uv0 = {uvs[corner].x, uvs[corner].y};
-                vertex.lod_uv1 = vertex.uv0;
-            }
-            if (!valid_offsets)
-            {
-                submission.vertices.resize(vertex_base);
-                continue;
-            }
-            particle_bounds.modify(position);
-            submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 3u));
-        }
-        if (submission.indices.empty())
-            return true;
-        // R4 sorts whole effects by the center of their particles, and draws
-        // the particles of one effect in simulation order.
-        Fvector particle_center;
-        particle_bounds.getcenter(particle_center);
-        submission.order = {visual.particle_hud_ != FALSE, particle_blend && particle_blend->sorted,
-            Device.vCameraPosition.distance_to_sqr(particle_center)};
-        try
-        {
-            m_impl->particle_submissions.push_back(std::move(submission));
-        }
-        catch (...)
-        {
-            return true;
+            visual.particles_->for_each_effect(
+                [this](const auto& effect) { collect_particles(effect); });
         }
         return true;
     }

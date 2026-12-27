@@ -7,6 +7,8 @@
 #include <cmath>
 #include <limits>
 
+extern float ps_particle_update_coeff;
+
 namespace xray::render::r5
 {
 namespace
@@ -27,6 +29,7 @@ constexpr u32 effect_flags_chunk = 5;
 constexpr u32 effect_frame_chunk = 6;
 constexpr u32 effect_sprite_chunk = 7;
 constexpr u32 effect_time_limit_chunk = 8;
+constexpr u32 effect_collision_chunk = 0x21;
 constexpr u32 effect_velocity_scale_chunk = 0x22;
 constexpr u32 effect_align_to_path_chunk = 0x25;
 
@@ -43,7 +46,8 @@ bool definition_name_less(const Definition& left, const Definition& right) noexc
 }
 
 template <typename Definition>
-Definition* find_definition(std::vector<Definition>& definitions, LPCSTR name) noexcept
+const Definition* find_definition(
+    const std::vector<Definition>& definitions, LPCSTR name) noexcept
 {
     if (!name)
         return nullptr;
@@ -110,6 +114,14 @@ bool ParticleEffectDefinition::load(IReader& reader) noexcept
                 return false;
             time_limit = reader.r_float();
         }
+        if (flags.is(Collision))
+        {
+            if (!reader.find_chunk(effect_collision_chunk))
+                return false;
+            collision_one_minus_friction = reader.r_float();
+            collision_resilience = reader.r_float();
+            collision_square_cutoff = reader.r_float();
+        }
         if (flags.is(VelocityScale))
         {
             if (!reader.find_chunk(effect_velocity_scale_chunk))
@@ -125,6 +137,16 @@ bool ParticleEffectDefinition::load(IReader& reader) noexcept
     {
         return false;
     }
+}
+
+u32 ParticleEffectDefinition::step_ms() const noexcept
+{
+    return std::max(1u, static_cast<u32>(update_step_ms * ps_particle_update_coeff));
+}
+
+float ParticleEffectDefinition::step_seconds() const noexcept
+{
+    return static_cast<float>(update_step_ms) / 1000.f * ps_particle_update_coeff;
 }
 
 void ParticleEffectDefinition::animate(
@@ -186,6 +208,14 @@ bool ParticleGroupDefinition::load(IReader& reader) noexcept
     {
         return false;
     }
+}
+
+ParticleLibrary::ParticleLibrary(std::vector<ParticleEffectDefinition> effects,
+    std::vector<ParticleGroupDefinition> groups)
+    : effects_(std::move(effects)), groups_(std::move(groups))
+{
+    std::sort(effects_.begin(), effects_.end(), definition_name_less<ParticleEffectDefinition>);
+    std::sort(groups_.begin(), groups_.end(), definition_name_less<ParticleGroupDefinition>);
 }
 
 bool ParticleLibrary::load() noexcept
@@ -264,8 +294,7 @@ bool ParticleLibrary::load() noexcept
         Msg("! R5 particles: invalid particles.xr");
         return false;
     }
-    std::sort(effects_.begin(), effects_.end(), definition_name_less<ParticleEffectDefinition>);
-    std::sort(groups_.begin(), groups_.end(), definition_name_less<ParticleGroupDefinition>);
+    *this = ParticleLibrary(std::move(effects_), std::move(groups_));
     Msg("* R5 particles: loaded %zu effects and %zu groups", effects_.size(), groups_.size());
     return true;
 }
@@ -276,12 +305,12 @@ void ParticleLibrary::clear() noexcept
     groups_.clear();
 }
 
-ParticleEffectDefinition* ParticleLibrary::find_effect(LPCSTR name) noexcept
+const ParticleEffectDefinition* ParticleLibrary::find_effect(LPCSTR name) const noexcept
 {
     return find_definition(effects_, name);
 }
 
-ParticleGroupDefinition* ParticleLibrary::find_group(LPCSTR name) noexcept
+const ParticleGroupDefinition* ParticleLibrary::find_group(LPCSTR name) const noexcept
 {
     return find_definition(groups_, name);
 }

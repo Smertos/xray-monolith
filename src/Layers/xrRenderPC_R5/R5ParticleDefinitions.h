@@ -51,13 +51,18 @@ struct ParticleEffectDefinition
     ParticleFrame frame;
     std::vector<std::uint8_t> actions;
     u32 update_step_ms = 33;
-    float update_step_seconds = .033f;
     float time_limit = 0.f;
     int max_particles = 0;
     Fvector velocity_scale = {};
     Fvector align_default_rotation = {-PI_DIV_2, 0.f, 0.f};
+    float collision_one_minus_friction = 1.f;
+    float collision_resilience = 0.f;
+    float collision_square_cutoff = 0.f;
 
     bool load(IReader& reader) noexcept;
+    // The length of a step after the console setting particle_update_mod.
+    u32 step_ms() const noexcept;
+    float step_seconds() const noexcept;
     void animate(PAPI::Particle* particles, u32 count, float elapsed_seconds) const noexcept;
 };
 
@@ -95,11 +100,15 @@ struct ParticleGroupDefinition
 class ParticleLibrary final
 {
 public:
+    ParticleLibrary() = default;
+    ParticleLibrary(std::vector<ParticleEffectDefinition> effects,
+        std::vector<ParticleGroupDefinition> groups);
+
     bool load() noexcept;
     void clear() noexcept;
 
-    ParticleEffectDefinition* find_effect(LPCSTR name) noexcept;
-    ParticleGroupDefinition* find_group(LPCSTR name) noexcept;
+    const ParticleEffectDefinition* find_effect(LPCSTR name) const noexcept;
+    const ParticleGroupDefinition* find_group(LPCSTR name) const noexcept;
 
     std::size_t effect_count() const noexcept { return effects_.size(); }
     std::size_t group_count() const noexcept { return groups_.size(); }

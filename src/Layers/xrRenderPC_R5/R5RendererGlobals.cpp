@@ -7,6 +7,7 @@
 extern float ps_r2_gloss_factor;
 extern float ps_r2_gloss_min;
 extern int ps_ssfx_gloss_method;
+extern float ps_particle_update_coeff;
 extern float ps_ssfx_gloss_factor;
 extern Fvector3 ps_ssfx_gloss_minmax;
 
@@ -197,6 +198,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r3_dynamic_wet_surfaces_near", &ps_r3_dyn_wet_surf_near, 10.f, 70.f);
     CMD4(CCC_Float, "r3_dynamic_wet_surfaces_far", &ps_r3_dyn_wet_surf_far, 30.f, 100.f);
     CMD4(CCC_Integer, "r3_dynamic_wet_surfaces_sm_res", &ps_r3_dyn_wet_surf_sm_res, 64, 2048);
+    CMD4(CCC_Float, "particle_update_mod", &ps_particle_update_coeff, .04f, 10.f);
     CMD3(CCC_Mask, "r2_allow_r1_lights", &ps_r2_ls_flags, R2FLAG_R1LIGHTS);
     CMD3(CCC_Mask, "r2_soft_particles", &ps_r2_ls_flags, R2FLAG_SOFT_PARTICLES);
     CMD3(CCC_Mask, "r2_soft_water", &ps_r2_ls_flags, R2FLAG_SOFT_WATER);
