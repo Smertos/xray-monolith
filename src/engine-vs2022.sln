@@ -193,13 +193,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "unlocalizers", "unlocalizer
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "shaders", "shaders", "{02EA681E-C7D8-13C7-8484-4AC65E1B71E8}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "r2", "r2", "{DC223170-1570-4855-ABFD-7E221F867A96}"
-	ProjectSection(SolutionItems) = preProject
-		..\gamedata\shaders\r2\combine_2_naa.ps = ..\gamedata\shaders\r2\combine_2_naa.ps
-		..\gamedata\shaders\r2\fakescope.ps = ..\gamedata\shaders\r2\fakescope.ps
-		..\gamedata\shaders\r2\heatvision.ps = ..\gamedata\shaders\r2\heatvision.ps
-	EndProjectSection
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "r3", "r3", "{AAE035C4-0F51-435B-A0E0-9FC62D070877}"
 	ProjectSection(SolutionItems) = preProject
 		..\gamedata\shaders\r3\combine_2_naa.ps = ..\gamedata\shaders\r3\combine_2_naa.ps
@@ -734,7 +727,6 @@ Global
 		{49227983-5036-4EC4-B070-4EC3900DCEDE} = {369CB01D-A1A7-72D2-AABC-3F0945D148A2}
 		{A03C1231-B3A2-4F63-BF7D-9DF4BA9AA0F9} = {369CB01D-A1A7-72D2-AABC-3F0945D148A2}
 		{02EA681E-C7D8-13C7-8484-4AC65E1B71E8} = {8537520E-5391-4DA0-A369-D7B22852C696}
-		{DC223170-1570-4855-ABFD-7E221F867A96} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 		{AAE035C4-0F51-435B-A0E0-9FC62D070877} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 		{5768CC9B-FEF6-4F20-B5D6-2E22E8A6D962} = {8537520E-5391-4DA0-A369-D7B22852C696}
 		{44A08F7F-E393-4E0B-B9E6-94AF30774CE7} = {8537520E-5391-4DA0-A369-D7B22852C696}
