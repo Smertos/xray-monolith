@@ -7,6 +7,8 @@
 #include "R5DrawPacket.h"
 #include "R5FrameEnvironment.h"
 #include "R5GameplayScene.h"
+#include "R5GeometryOptimization.h"
+#include "R5WorldQueue.h"
 #include "R5LightAdapters.h"
 #include "R5LightWorld.h"
 #include "R5ModelPool.h"
@@ -23,6 +25,7 @@
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
 #include "R5WallmarkProjector.h"
+#include "R5WorldQueue.h"
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
@@ -506,59 +509,29 @@ Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
     return result;
 }
 
-struct R4GeometryOptimizationTier
+xray::render::r5::R5GeometryUse geometry_use(
+    R5RenderVisual& visual, const Matrix4x4& model, bool is_static) noexcept
 {
-    float maximum_volume;
-    float maximum_distance;
-};
-
-// R4 defaults r__optimize_static_geom and r__optimize_dynamic_geom to level 2.
-// Preserve those established cutoffs until R5 exposes the matching console
-// controls.
-constexpr std::array<R4GeometryOptimizationTier, 5> r4_default_static_optimization = {{
-    {25.f, 50.f},
-    {200.f, 150.f},
-    {1000.f, 200.f},
-    {2500.f, 300.f},
-    {7000.f, 400.f},
-}};
-constexpr std::array<R4GeometryOptimizationTier, 3> r4_default_dynamic_optimization = {{
-    {1.f, 40.f},
-    {4.f, 100.f},
-    {4000.f, 200.f},
-}};
-
-bool r4_default_geometry_is_valuable(const vis_data& visibility, u32 visual_type,
-    const Matrix4x4& model, bool is_static) noexcept
-{
-    if (is_static &&
-        (visual_type == MT_LOD || visual_type == MT_TREE_PM || visual_type == MT_TREE_ST))
+    xray::render::r5::R5GeometryUse use;
+    if (!visual.flags.is(IRenderVisualFlags::eIgnoreOptimization))
     {
-        return true;
+        const vis_data& visibility = visual.getVisData();
+        Fvector center = visibility.sphere.P;
+        if (!is_static)
+            restore_matrix(model).transform_tiny(center, visibility.sphere.P);
+        const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
+        const u32 type = visual.visual_type();
+        use = xray::render::r5::r5_geometry_use(
+            {opt_static, opt_dynamic, psDeviceFlags2.test(rsOptShadowGeom) != 0},
+            {.volume = visibility.sphere.volume(),
+                .distance = Device.vCameraPosition.distance_to(center) * (fov / 67.f),
+                .is_static = is_static,
+                .keeps_its_distance =
+                    type == MT_LOD || type == MT_TREE_PM || type == MT_TREE_ST});
     }
-
-    Fvector center = visibility.sphere.P;
-    if (!is_static)
-        restore_matrix(model).transform_tiny(center, visibility.sphere.P);
-
-    const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
-    const float adjusted_distance = Device.vCameraPosition.distance_to(center) * (fov / 67.f);
-    const float sphere_volume = visibility.sphere.volume();
-    const auto rejected_by = [sphere_volume, adjusted_distance](const auto& tiers)
-    {
-        return std::any_of(
-            tiers.begin(), tiers.end(),
-            [sphere_volume, adjusted_distance](const R4GeometryOptimizationTier& tier)
-            {
-                return sphere_volume < tier.maximum_volume &&
-                       adjusted_distance > tier.maximum_distance;
-            });
-    };
-    if (is_static)
-    {
-        return !rejected_by(r4_default_static_optimization);
-    }
-    return !rejected_by(r4_default_dynamic_optimization);
+    if (visual.flags.is(IRenderVisualFlags::eNoShadow))
+        use.shadows = false;
+    return use;
 }
 
 Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
@@ -1314,6 +1287,21 @@ struct R5RenderInterface::Impl
         bool static_tree = false;
     };
 
+    struct WorldDraw
+    {
+        WorldSubmission submission;
+        DynamicWorldGeometry dynamic;
+        TreeWorldSubmission tree;
+        std::shared_ptr<const GeometryRecord> geometry;
+        std::shared_ptr<const SampledOpaqueMaterialRecord> material;
+        // Where the buffers of a skinned draw go back to.
+        std::optional<std::size_t> skeletal_scratch;
+        std::uint32_t object_light = 0;
+        bool is_dynamic = false;
+        // Whether the draw belongs to the level, which does not move.
+        bool is_level = false;
+    };
+
     struct LodWorldSubmission
     {
         std::array<VertexLod, 4> vertices;
@@ -1321,6 +1309,7 @@ struct R5RenderInterface::Impl
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
         Fvector sphere_center = {};
         float sphere_radius = 0.f;
+        xray::render::r5::R5GeometryUse use;
     };
 
     struct DetailResource
@@ -1628,11 +1617,33 @@ struct R5RenderInterface::Impl
         return meshes.size();
     }
 
+    void clear_world_queue() noexcept
+    {
+        for (WorldDraw& draw : world_queue)
+        {
+            if (!draw.skeletal_scratch ||
+                *draw.skeletal_scratch >= skeletal_geometry_scratch.size())
+                continue;
+            DynamicWorldGeometry& scratch = skeletal_geometry_scratch[*draw.skeletal_scratch];
+            scratch = std::move(draw.dynamic);
+            scratch.skeletal_scratch_in_use = false;
+        }
+        world_queue.clear();
+        world_queue_lods.clear();
+        particle_submissions.clear();
+        wallmark_batches.clear();
+        world_collection_failed = false;
+        hud_collection_active = false;
+        hud = FALSE;
+        camera_attached = FALSE;
+        invisible = FALSE;
+    }
+
     bool queued_geometry(const GeometryRecord* record) const noexcept
     {
-        for (std::size_t index = 0; index < world_queue_size; ++index)
+        for (std::size_t index = 0; index < world_queue.size(); ++index)
         {
-            if (world_queue_geometry[index].get() == record)
+            if (world_queue[index].geometry.get() == record)
                 return true;
         }
         return false;
@@ -1936,25 +1947,15 @@ struct R5RenderInterface::Impl
     float near_range = 0.f;
     float tree_lod_start = 0.f;
     float tree_lod_end = 0.f;
-    std::array<WorldSubmission, world_queue_capacity> world_queue = {};
-    std::array<DynamicWorldGeometry, world_queue_capacity> world_queue_dynamic = {};
+    using WorldQueue = xray::render::r5::R5WorldQueue<WorldDraw>;
+    WorldQueue world_queue{world_queue_capacity};
     std::vector<DynamicWorldGeometry> skeletal_geometry_scratch;
     std::unordered_map<std::uint64_t, std::uint32_t> spot_shadow_cached_sizes;
-    std::array<TreeWorldSubmission, world_queue_capacity> world_queue_tree = {};
     std::vector<LodWorldSubmission> world_queue_lods;
     std::unique_ptr<CDetailManager> details;
     std::vector<DetailResource> detail_resources;
     std::vector<DetailSubmission> detail_submissions;
     std::vector<ParticleSubmission> particle_submissions;
-    std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
-    // Whether the draw belongs to the level, which does not move.
-    std::array<bool, world_queue_capacity> world_queue_is_level = {};
-    std::array<bool, world_queue_capacity> world_queue_is_skeletal_dynamic = {};
-    std::array<std::size_t, world_queue_capacity> world_queue_skeletal_scratch_index = {};
-    std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry =
-        {};
-    std::array<std::shared_ptr<const SampledOpaqueMaterialRecord>, world_queue_capacity>
-        world_queue_material = {};
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
     std::array<std::size_t, world_queue_capacity> free_visual_slots = {};
     std::unordered_map<const R5RenderVisual*, std::size_t> visual_indices;
@@ -2097,7 +2098,6 @@ struct R5RenderInterface::Impl
     std::size_t texture_destroy_count = 0;
     std::size_t visual_duplicate_count = 0;
     std::uint64_t level_generation = 1;
-    std::size_t world_queue_size = 0;
     WorldQueuePhase world_queue_phase = WorldQueuePhase::Idle;
     bool world_collection_failed = false;
     bool snapshot_omission_reported = false;
@@ -2152,7 +2152,6 @@ struct R5RenderInterface::Impl
     // The first element lights everything that belongs to no object. R4 leaves
     // the light of an arbitrary object there; this one is for the viewer.
     std::vector<R5ObjectLight> object_lights = std::vector<R5ObjectLight>(1);
-    std::array<std::uint32_t, world_queue_capacity> world_queue_object_light = {};
     std::uint32_t object_trace_turn = 0;
     std::uint32_t object_traces = 0;
     double object_light_ms = 0.0;
@@ -2278,28 +2277,10 @@ void R5RenderInterface::destroy()
 
     m_impl->stop_dds_workers();
 
-    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
-    {
-        m_impl->world_queue[index] = {};
-        m_impl->world_queue_dynamic[index] = {};
-        m_impl->world_queue_tree[index] = {};
-        m_impl->world_queue_is_dynamic[index] = false;
-        m_impl->world_queue_is_level[index] = false;
-        m_impl->world_queue_geometry[index].reset();
-        m_impl->world_queue_material[index].reset();
-    }
-    m_impl->world_queue_size = 0;
-    m_impl->world_queue_lods.clear();
-    m_impl->particle_submissions.clear();
-    m_impl->wallmark_batches.clear();
+    m_impl->clear_world_queue();
     m_impl->world_queue_phase = WorldQueuePhase::Idle;
-    m_impl->world_collection_failed = false;
     m_impl->calculate_active = false;
-    m_impl->hud_collection_active = false;
     m_impl->dynamic_force_exact_bones = true;
-    m_impl->hud = FALSE;
-    m_impl->camera_attached = FALSE;
-    m_impl->invisible = FALSE;
     level_Unload();
     // Their names must not outlive the string container of xrCore.
     r5_sky_effects() = {};
@@ -3703,13 +3684,13 @@ void R5RenderInterface::add_Visual(IRenderVisual* visual)
     const RenderDomain domain = m_impl->camera_attached
                                     ? RenderDomain::CameraAttachedHud
                                     : (m_impl->hud ? RenderDomain::Hud : RenderDomain::World);
-    const std::size_t first = m_impl->world_queue_size;
+    const std::size_t first = m_impl->world_queue.size();
     collect_visual_or_omit(owned_visual, snapshot_matrix(m_impl->model), domain, 0);
-    if (m_impl->world_queue_size != first)
+    if (m_impl->world_queue.size() != first)
     {
-        std::fill(m_impl->world_queue_object_light.begin() + first,
-            m_impl->world_queue_object_light.begin() + m_impl->world_queue_size,
-            current_object_light());
+        const std::uint32_t light = current_object_light();
+        for (std::size_t index = first; index != m_impl->world_queue.size(); ++index)
+            m_impl->world_queue[index].object_light = light;
     }
 }
 
@@ -5886,7 +5867,7 @@ void R5RenderInterface::Calculate()
     }
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
-    static_submission_count = m_impl->world_queue_size;
+    static_submission_count = m_impl->world_queue.size();
     m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
     auto& visible_sector_set = m_impl->visible_sector_set_scratch;
@@ -5910,7 +5891,7 @@ void R5RenderInterface::Calculate()
 
     if (!m_impl->world_collection_failed)
     {
-        const std::size_t occupied = m_impl->world_queue_size + m_impl->world_queue_lods.size();
+        const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
         const std::size_t detail_capacity = occupied < xray::render::r5::R5GameplayMaxDraws ?
             xray::render::r5::R5GameplayMaxDraws - occupied : 0;
         if (!collect_detail_submissions(detail_capacity))
@@ -5953,7 +5934,7 @@ void R5RenderInterface::Calculate()
     hud_ms = finish_phase();
 
     // Last, so that a full queue loses shadows before it loses something visible.
-    m_impl->world_queue_caster_first = m_impl->world_queue_size;
+    m_impl->world_queue_caster_first = m_impl->world_queue.size();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active())
         caster_object_count = collect_unseen_casters(identity);
     casters_ms = finish_phase();
@@ -5994,10 +5975,10 @@ void R5RenderInterface::Calculate()
                 static_cast<unsigned long long>(m_impl->calculate_profile_count), total_ms,
                 setup_ms, portal_ms, static_ms, dynamic_ms, details_ms, hud_ms, seal_ms,
                 m_impl->object_light_ms, m_impl->object_traces, casters_ms,
-                m_impl->world_queue_size - m_impl->world_queue_caster_first,
+                m_impl->world_queue.size() - m_impl->world_queue_caster_first,
                 caster_object_count, visible_sectors.size(), static_submission_count, dynamic_candidate_count,
                 detail_submission_count,
-                m_impl->world_queue_size + detail_submission_count,
+                m_impl->world_queue.size() + detail_submission_count,
                 slow ? " SLOW" : "");
             FlushLog();
         }
@@ -6029,7 +6010,7 @@ static xray::render::r5::R5SunCascadeInput sun_cascade_view(const float (&sun_di
 static bool sun_shines(const xray::render::r5::FrameEnvironment& environment)
 {
     const float (&color)[3] = environment.sun_color;
-    return color[0] + color[1] + color[2] > EPS;
+    return ps_r2_ls_flags.test(R2FLAG_SUN) && color[0] + color[1] + color[2] > EPS;
 }
 
 // need_to_render_sunshafts. R4 also asks r2_advanced_pp, which is no setting: it
@@ -6078,17 +6059,17 @@ void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool
         m_impl->object_may_trace = seen;
         m_impl->shadow_phase = !seen;
         set_Object(renderable);
-        const std::size_t first_draw = m_impl->world_queue_size;
+        const std::size_t first_draw = m_impl->world_queue.size();
         renderable->renderable_Render();
         if (viewer && renderable == viewer->dcast_Renderable())
         {
-            m_impl->camera_only_draws = {first_draw, m_impl->world_queue_size};
+            m_impl->camera_only_draws = {first_draw, m_impl->world_queue.size()};
             const std::size_t particles = m_impl->particle_submissions.size();
             m_impl->shadow_phase = true;
             renderable->renderable_Render();
             m_impl->shadow_phase = false;
             m_impl->shadow_only_draws = {
-                m_impl->camera_only_draws.end, m_impl->world_queue_size};
+                m_impl->camera_only_draws.end, m_impl->world_queue.size()};
             m_impl->particle_submissions.resize(particles);
         }
         set_Object(nullptr);
@@ -6103,6 +6084,7 @@ void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool
 std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
 {
     m_impl->light_view_spatials.clear();
+    const Impl::WorldQueue::UseScope only_shadows(m_impl->world_queue, {.camera = false});
     collect_sun_casters(identity);
     collect_rain_blockers(identity);
     // Geometry outside the camera view still blocks lights that shine into it.
@@ -6229,7 +6211,8 @@ void R5RenderInterface::append_transparent_surface(
     std::size_t index, const xray::render::r5::R5GameplayDrawInput& input)
 {
     using namespace xray::render::r5;
-    const WorldSubmission& submission = m_impl->world_queue[index];
+    const Impl::WorldDraw& queued = m_impl->world_queue[index];
+    const WorldSubmission& submission = queued.submission;
     if (r5_needs_baked_light(input.flags) &&
         submission.flags != WorldSubmissionFlags::DeferredStaticLmh)
     {
@@ -6250,7 +6233,7 @@ void R5RenderInterface::append_transparent_surface(
             return;
         }
     }
-    if (!m_impl->device.sampled_image_ready(m_impl->world_queue_material[index]->texture()))
+    if (!m_impl->device.sampled_image_ready(queued.material->texture()))
         return;
 
     if (r5_transparent_kind(input.flags) == R5TransparentKind::PdaScreen)
@@ -6259,9 +6242,9 @@ void R5RenderInterface::append_transparent_surface(
     // R4 sorts by the center of the bounding sphere.
     Fvector center = {input.bounding_sphere[0], input.bounding_sphere[1],
         input.bounding_sphere[2]};
-    if (m_impl->world_queue_is_dynamic[index])
+    if (queued.is_dynamic)
     {
-        const auto& dynamic = m_impl->world_queue_dynamic[index];
+        const auto& dynamic = queued.dynamic;
         Fbox bounds;
         bounds.invalidate();
         const auto extend = [&bounds](const auto& vertices) {
@@ -6275,7 +6258,7 @@ void R5RenderInterface::append_transparent_surface(
         bounds.getcenter(center);
         restore_matrix(submission.model).transform_tiny(center);
     }
-    const auto& material = m_impl->world_queue_material[index];
+    const auto& material = queued.material;
     const R5OrderedDrawKey order = {submission.domain != RenderDomain::World,
         (input.flags & R5GameplayDrawSorted) != 0,
         Device.vCameraPosition.distance_to_sqr(center)};
@@ -6552,10 +6535,10 @@ void R5RenderInterface::Render()
         m_impl->device.sampled_image_ready(images.water_distortion) &&
         m_impl->device.sampled_image_ready(images.water_foam);
     const std::size_t seen_draws =
-        std::min(m_impl->world_queue_size, m_impl->world_queue_caster_first);
+        std::min(m_impl->world_queue.size(), m_impl->world_queue_caster_first);
     const xray::render::r5::R5GameplayDrawCounts requested_draws = {seen_draws,
         m_impl->world_queue_lods.size(), m_impl->particle_submissions.size(),
-        m_impl->detail_submissions.size(), m_impl->world_queue_size - seen_draws};
+        m_impl->detail_submissions.size(), m_impl->world_queue.size() - seen_draws};
     const xray::render::r5::R5GameplayDrawCounts draws =
         xray::render::r5::clamp_r5_gameplay_draws(requested_draws);
     if (draws.total() != requested_draws.total() && !m_impl->gameplay_draw_limit_reported)
@@ -6571,7 +6554,8 @@ void R5RenderInterface::Render()
         gameplay_inputs.reserve(draws.total());
     for (std::size_t index = 0; index < draws.world + draws.casters; ++index)
     {
-        const WorldSubmission& submission = m_impl->world_queue[index];
+        const auto& draw = m_impl->world_queue[index];
+        const WorldSubmission& submission = draw.submission;
         if (!valid_handle_value(submission.material))
             continue;
         xray::render::r5::R5GameplayDrawInput input;
@@ -6589,9 +6573,9 @@ void R5RenderInterface::Render()
                       xray::render::r5::R5GameplayDrawDomainMask;
         if (submission.domain != RenderDomain::World)
             input.family = xray::render::r5::R5GameplayShaderFamily::Hud;
-        if (m_impl->world_queue_is_dynamic[index])
+        if (draw.is_dynamic)
         {
-            const Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
+            const Impl::DynamicWorldGeometry& dynamic = draw.dynamic;
             if (!dynamic.deferred_vertices.empty())
             {
                 input.dynamic_vertex_layout = xray::render::r5::vertex_deferred_model_layout();
@@ -6636,7 +6620,7 @@ void R5RenderInterface::Render()
         else if (submission.flags == WorldSubmissionFlags::Tree)
         {
             geometry = submission.mesh;
-            const Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[index];
+            const Impl::TreeWorldSubmission& tree = draw.tree;
             static_assert(sizeof(tree.transform) == sizeof(input.world));
             std::memcpy(input.world.data(), &tree.transform,
                 sizeof(tree.transform));
@@ -6659,9 +6643,9 @@ void R5RenderInterface::Render()
         }
         else
             geometry = submission.mesh;
-        if (submission.flags != WorldSubmissionFlags::Tree && m_impl->world_queue_geometry[index])
+        if (submission.flags != WorldSubmissionFlags::Tree && draw.geometry)
         {
-            const auto& bounds = m_impl->world_queue_geometry[index]->bounds();
+            const auto& bounds = draw.geometry->bounds();
             Fvector center;
             center.set(bounds.sphere_center[0], bounds.sphere_center[1], bounds.sphere_center[2]);
             const Fmatrix world = restore_matrix(submission.model);
@@ -6670,9 +6654,9 @@ void R5RenderInterface::Render()
                 std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
             input.bounding_sphere = {center.x, center.y, center.z, bounds.sphere_radius * scale};
         }
-        if (!m_impl->world_queue_is_dynamic[index] && !valid_handle_value(geometry))
+        if (!draw.is_dynamic && !valid_handle_value(geometry))
             continue;
-        if (!m_impl->world_queue_is_dynamic[index])
+        if (!draw.is_dynamic)
             input.geometry_index = geometry.slot;
         if (input.index_count == 0)
             continue;
@@ -6684,20 +6668,20 @@ void R5RenderInterface::Render()
         if (Device.vCameraPosition.distance_to(center) - std::max(input.bounding_sphere[3], 0.f) <
             m_impl->near_range)
             input.flags |= xray::render::r5::R5GameplayDrawNear;
-        const bool unseen = index >= m_impl->world_queue_caster_first;
+        const bool unseen = !draw.use.camera;
+        const bool casts_shadow =
+            draw.use.shadows && !m_impl->camera_only_draws.contains(index);
         if (!unseen && submission.flags != WorldSubmissionFlags::Tree)
         {
             // Static surfaces have baked light. Only their glass uses this.
-            const R5ObjectLight& light =
-                m_impl->object_lights[index < m_impl->world_queue_static_count ?
-                    0 : m_impl->world_queue_object_light[index]];
+            const R5ObjectLight& light = m_impl->object_lights[draw.object_light];
             input.vegetation_color_scale = light.positive_and_hemi;
             input.vegetation_color_bias = light.negative_and_sun;
             if (index >= m_impl->world_queue_static_count)
                 input.flags |= xray::render::r5::R5GameplayDrawObjectLight;
         }
-        const auto& record = m_impl->world_queue_geometry[index];
-        const auto& material = m_impl->world_queue_material[index];
+        const auto& record = draw.geometry;
+        const auto& material = draw.material;
         std::uint32_t ordered_flags = material ?
             m_impl->materials[material->registry_index()].ordered_flags : 0;
         // Decals, water, and glass cast no shadow here.
@@ -6713,7 +6697,7 @@ void R5RenderInterface::Render()
         if (!record || submission.domain != RenderDomain::World)
             ordered_flags = 0;
         input.flags |= ordered_flags;
-        if (m_impl->camera_only_draws.contains(index))
+        if (!casts_shadow)
             input.flags |= xray::render::r5::R5GameplayDrawCameraOnly;
         if (unseen || m_impl->shadow_only_draws.contains(index))
         {
@@ -6725,10 +6709,9 @@ void R5RenderInterface::Render()
         {
             gameplay_inputs.push_back(input);
             if (submission.domain == RenderDomain::World &&
-                !m_impl->world_queue_is_level[index] &&
-                !m_impl->camera_only_draws.contains(index))
+                !draw.is_level && casts_shadow)
             {
-                if (m_impl->world_queue_is_dynamic[index] ||
+                if (draw.is_dynamic ||
                     submission.flags == WorldSubmissionFlags::Tree)
                     moving_casters.push_back(input.bounding_sphere);
                 else
@@ -6791,6 +6774,10 @@ void R5RenderInterface::Render()
             source.sphere_radius};
         input.index_count = static_cast<std::uint32_t>(lod_indices.size());
         input.family = xray::render::r5::R5GameplayShaderFamily::Lod;
+        if (!source.use.shadows)
+            input.flags |= xray::render::r5::R5GameplayDrawCameraOnly;
+        if (!source.use.camera)
+            input.flags |= xray::render::r5::R5GameplayDrawShadowOnly;
         input.dynamic_canonical_vertices = source.canonical_vertices;
         input.dynamic_indices = lod_indices;
         gameplay_inputs.push_back(input);
@@ -7058,7 +7045,7 @@ void R5RenderInterface::Render()
                 m_impl->frame_environment.fog_color[component];
             gameplay_scene.frame.environment_hemi[component] =
                 m_impl->frame_environment.hemi_color[component] * hemisphere_scale;
-            gameplay_scene.frame.sun_color[component] =
+            gameplay_scene.frame.sun_color[component] = !ps_r2_ls_flags.test(R2FLAG_SUN) ? 0.f :
                 m_impl->frame_environment.sun_color[component] *
                 ps_r2_sun_lumscale * ps_r2_sun_lumscale_color[component];
             gameplay_scene.frame.sun_direction[component] =
@@ -7087,7 +7074,8 @@ void R5RenderInterface::Render()
         const xray::render::r5::R5SunCascadeInput sun_cascade_input =
             sun_cascade_view(m_impl->frame_environment.sun_direction);
         xray::render::r5::R5SunCascadeSet sun_cascades;
-        if (xray::render::r5::build_r5_sun_cascades(sun_cascade_input,
+        if (sun_shines(m_impl->frame_environment) &&
+            xray::render::r5::build_r5_sun_cascades(sun_cascade_input,
                 sun_cascade_settings(m_impl->frame_environment), sun_cascades))
         {
             gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
@@ -8395,23 +8383,15 @@ bool R5RenderInterface::reset_world_queue() noexcept
     }
     if (!m_impl->collect_released_resources())
         return false;
-    m_impl->world_queue_size = 0;
-    m_impl->world_queue_lods.clear();
-    m_impl->particle_submissions.clear();
-    m_impl->wallmark_batches.clear();
-    m_impl->world_collection_failed = false;
-    m_impl->hud_collection_active = false;
+    m_impl->clear_world_queue();
     m_impl->dynamic_force_exact_bones = true;
     m_impl->camera_only_draws = {};
     m_impl->shadow_only_draws = {};
-    m_impl->world_queue_caster_first = m_impl->world_queue.size();
+    m_impl->world_queue_caster_first = world_queue_capacity;
     m_impl->sun_has_casters = false;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.next_frame();
-    m_impl->hud = FALSE;
-    m_impl->camera_attached = FALSE;
-    m_impl->invisible = FALSE;
     m_impl->world_queue_phase = WorldQueuePhase::Collecting;
     return true;
 }
@@ -8421,7 +8401,7 @@ void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Mat
 {
     if (visual && collect_visual_tree(*visual, model, domain, depth))
         return;
-    if (m_impl->world_queue_size >= m_impl->world_queue.size())
+    if (m_impl->world_queue.full())
         m_impl->report_omission_once("the world queue is full");
     else if (!visual)
         m_impl->report_omission_once("missing child visual");
@@ -8643,15 +8623,18 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
 {
     if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
         return false;
-    const bool tree_visual =
-        visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM;
-    if (domain == RenderDomain::World && !tree_visual &&
-        !visual.flags.is(IRenderVisualFlags::eIgnoreOptimization) &&
-        !r4_default_geometry_is_valuable(visual.getVisData(), visual.visual_type(), model,
-            m_impl->static_collection_active))
-    {
-        return true;
-    }
+    if (domain != RenderDomain::World)
+        return collect_visual_parts(visual, model, domain, depth);
+
+    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue,
+        geometry_use(visual, model, m_impl->static_collection_active));
+    const xray::render::r5::R5GeometryUse& use = m_impl->world_queue.use();
+    return (!use.camera && !use.shadows) || collect_visual_parts(visual, model, domain, depth);
+}
+
+bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matrix4x4& model,
+    RenderDomain domain, u32 depth) noexcept
+{
     EFC_Visible frustum_visibility = fcvFully;
     u32 child_frustum_mask = m_impl->static_frustum_mask;
     if (domain == RenderDomain::World && m_impl->static_collection_active && m_impl->static_frustum)
@@ -8748,6 +8731,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             submission.material = visual.lod_material_;
             submission.sphere_center = visibility.sphere.P;
             submission.sphere_radius = visibility.sphere.R;
+            submission.use = m_impl->world_queue.use();
             const float facet_blend = static_cast<float>(facet_factor) / 255.f;
             for (std::size_t index = 0; index < submission.vertices.size(); ++index)
             {
@@ -8824,7 +8808,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     if (visual.visual_type() == MT_PARTICLE_EFFECT)
     {
         // Particles cast no shadow.
-        if (visual.particles_ && !m_impl->shadow_phase)
+        if (visual.particles_ && !m_impl->shadow_phase && m_impl->world_queue.use().camera)
         {
             visual.particles_->for_each_effect(
                 [this](const auto& effect) { collect_particles(effect); });
@@ -8850,7 +8834,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     if (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM)
     {
         if (domain != RenderDomain::World ||
-            m_impl->world_queue_size >= m_impl->world_queue.size() ||
+            m_impl->world_queue.full() ||
             !valid_handle_value(visual.tree_mesh_) || !visual.tree_material_)
         {
             return false;
@@ -8868,9 +8852,8 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             slice = visual.tree_lods_[xray::render::r5::r4_slide_window_index(
                 lod, visual.tree_lods_.size())];
         }
-        const std::size_t slot = m_impl->world_queue_size;
-        WorldSubmission& submission = m_impl->world_queue[slot];
-        submission = {};
+        Impl::WorldDraw draw;
+        WorldSubmission& submission = draw.submission;
         submission.mesh = visual.tree_mesh_;
         submission.first_index = slice.first_index;
         submission.index_count = slice.index_count;
@@ -8879,7 +8862,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         submission.draw_kind = WorldDrawKind::SampledOpaque;
         submission.material = visual.tree_material_->handle();
         submission.domain = domain;
-        Impl::TreeWorldSubmission& tree = m_impl->world_queue_tree[slot];
+        Impl::TreeWorldSubmission& tree = draw.tree;
         tree.transform = visual.tree_transform_;
         std::copy(std::begin(visual.tree_color_scale_), std::end(visual.tree_color_scale_),
             tree.color_scale.begin());
@@ -8892,14 +8875,10 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         // only to the packed vertex positions consumed by the shader.
         tree.sphere_center = visual.visibility_data().sphere.P;
         tree.sphere_radius = visual.visibility_data().sphere.R;
-        m_impl->world_queue_dynamic[slot] = {};
-        m_impl->world_queue_is_dynamic[slot] = false;
-        m_impl->world_queue_is_level[slot] = m_impl->static_collection_active &&
+        draw.is_level = m_impl->static_collection_active &&
             (tree.static_tree || (m_impl->tree_wind.x == 0.f && m_impl->tree_wind.z == 0.f));
-        m_impl->world_queue_geometry[slot].reset();
-        m_impl->world_queue_material[slot] = visual.tree_material_;
-        ++m_impl->world_queue_size;
-        return true;
+        draw.material = visual.tree_material_;
+        return m_impl->world_queue.push(std::move(draw));
     }
     if (visual.geometry() && visual.geometry()->material())
     {
@@ -8911,17 +8890,17 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         }
     }
-    const std::size_t before = m_impl->world_queue_size;
     if (!collect_world_submission(visual, model))
         return false;
-    m_impl->world_queue[before].domain = domain;
-    m_impl->world_queue_is_level[before] = m_impl->static_collection_active;
+    Impl::WorldDraw& draw = m_impl->world_queue.back();
+    draw.submission.domain = domain;
+    draw.is_level = m_impl->static_collection_active;
     if (domain == RenderDomain::World && valid_handle_value(visual.deferred_static_lmh_mesh_) &&
         visual.geometry() && visual.geometry()->material())
     {
-        m_impl->world_queue[before].flags = WorldSubmissionFlags::DeferredStaticLmh;
-        m_impl->world_queue[before].deferred_mesh = visual.deferred_static_lmh_mesh_;
-        m_impl->world_queue[before].deferred_slice = visual.deferred_static_lmh_slice_;
+        draw.submission.flags = WorldSubmissionFlags::DeferredStaticLmh;
+        draw.submission.deferred_mesh = visual.deferred_static_lmh_mesh_;
+        draw.submission.deferred_slice = visual.deferred_static_lmh_slice_;
     }
     return true;
 }
@@ -8940,7 +8919,7 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
         {
             if (!skeleton->surface_has_visible_bones(source))
                 continue;
-            if (m_impl->world_queue_size >= m_impl->world_queue_dynamic.size())
+            if (m_impl->world_queue.full())
                 return false;
             const std::size_t required_vertices = std::visit(
                 [](const auto& geometry) { return geometry.vertices.size(); }, source.geometry);
@@ -9033,15 +9012,13 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             }
             if (material && domain == RenderDomain::World)
             {
-                const std::size_t slot = m_impl->world_queue_size;
                 if (!collect_deferred_dynamic_world_submission(
                         std::move(vertices), std::move(indices), std::move(material), model))
                 {
                     omit_surface();
                     continue;
                 }
-                m_impl->world_queue_is_skeletal_dynamic[slot] = true;
-                m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
+                m_impl->world_queue.back().skeletal_scratch = scratch_index;
                 continue;
             }
 
@@ -9064,7 +9041,6 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                     omit_surface();
                     continue;
                 }
-                const std::size_t slot = m_impl->world_queue_size;
                 if (!collect_dynamic_world_submission(std::move(sampled_vertices),
                         std::move(indices), std::move(material),
                         model, domain))
@@ -9075,9 +9051,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 }
                 // Keep the skinned vertices: the graph draws them in preference
                 // to the sampled copy, which carries no normals.
-                m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
-                m_impl->world_queue_is_skeletal_dynamic[slot] = true;
-                m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
+                m_impl->world_queue.back().dynamic.deferred_vertices = std::move(vertices);
+                m_impl->world_queue.back().skeletal_scratch = scratch_index;
                 continue;
             }
 
@@ -9101,7 +9076,6 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 omit_surface();
                 continue;
             }
-            const std::size_t slot = m_impl->world_queue_size;
             if (!collect_dynamic_world_submission(std::move(fallback_vertices), std::move(indices),
                     model, domain))
             {
@@ -9110,9 +9084,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 continue;
             }
             vertices.clear();
-            m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
-            m_impl->world_queue_is_skeletal_dynamic[slot] = true;
-            m_impl->world_queue_skeletal_scratch_index[slot] = scratch_index;
+            m_impl->world_queue.back().dynamic.deferred_vertices = std::move(vertices);
+            m_impl->world_queue.back().skeletal_scratch = scratch_index;
         }
         return true;
     };
@@ -9152,7 +9125,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     const Matrix4x4& model, RenderDomain domain) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue_size >= m_impl->world_queue.size())
+        m_impl->world_queue.full())
     {
         return false;
     }
@@ -9164,30 +9137,17 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         return false;
     }
 
-    const std::size_t slot = m_impl->world_queue_size;
-    try
-    {
-        m_impl->world_queue_dynamic[slot].color_vertices = std::move(vertices);
-        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
-    }
-    catch (...)
-    {
-        m_impl->world_queue_dynamic[slot] = {};
-        return false;
-    }
-    m_impl->world_queue[slot].pipeline = pipeline;
-    m_impl->world_queue[slot].model = model;
-    m_impl->world_queue[slot].index_count =
-        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
-    m_impl->world_queue[slot].draw_kind = WorldDrawKind::PositionColor;
-    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
-    m_impl->world_queue[slot].domain = domain;
-    m_impl->world_queue_is_dynamic[slot] = true;
-    m_impl->world_queue_is_level[slot] = false;
-    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
-    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
-    ++m_impl->world_queue_size;
-    return true;
+    Impl::WorldDraw draw;
+    draw.dynamic.color_vertices = std::move(vertices);
+    draw.dynamic.indices = std::move(indices);
+    draw.submission.pipeline = pipeline;
+    draw.submission.model = model;
+    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
+    draw.submission.draw_kind = WorldDrawKind::PositionColor;
+    draw.submission.topology = WorldTopology::TriangleList;
+    draw.submission.domain = domain;
+    draw.is_dynamic = true;
+    return m_impl->world_queue.push(std::move(draw));
 }
 
 bool R5RenderInterface::collect_dynamic_world_submission(
@@ -9196,7 +9156,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     RenderDomain domain) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue_size >= m_impl->world_queue.size() || !material)
+        m_impl->world_queue.full() || !material)
     {
         return false;
     }
@@ -9216,32 +9176,19 @@ bool R5RenderInterface::collect_dynamic_world_submission(
         return false;
     }
 
-    const std::size_t slot = m_impl->world_queue_size;
-    try
-    {
-        m_impl->world_queue_dynamic[slot].sampled_vertices = std::move(vertices);
-        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
-    }
-    catch (...)
-    {
-        m_impl->world_queue_dynamic[slot] = {};
-        return false;
-    }
-    m_impl->world_queue[slot].pipeline = material->pipeline();
-    m_impl->world_queue[slot].model = model;
-    m_impl->world_queue[slot].index_count =
-        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
-    m_impl->world_queue[slot].draw_kind = WorldDrawKind::SampledOpaque;
-    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
-    m_impl->world_queue[slot].material = material->handle();
-    m_impl->world_queue[slot].domain = domain;
-    m_impl->world_queue_material[slot] = std::move(material);
-    m_impl->world_queue_is_dynamic[slot] = true;
-    m_impl->world_queue_is_level[slot] = false;
-    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
-    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
-    ++m_impl->world_queue_size;
-    return true;
+    Impl::WorldDraw draw;
+    draw.dynamic.sampled_vertices = std::move(vertices);
+    draw.dynamic.indices = std::move(indices);
+    draw.submission.pipeline = material->pipeline();
+    draw.submission.model = model;
+    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
+    draw.submission.draw_kind = WorldDrawKind::SampledOpaque;
+    draw.submission.topology = WorldTopology::TriangleList;
+    draw.submission.material = material->handle();
+    draw.submission.domain = domain;
+    draw.material = std::move(material);
+    draw.is_dynamic = true;
+    return m_impl->world_queue.push(std::move(draw));
 }
 
 bool R5RenderInterface::collect_deferred_dynamic_world_submission(
@@ -9249,7 +9196,7 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue_size >= m_impl->world_queue.size() || !material || vertices.empty() ||
+        m_impl->world_queue.full() || !material || vertices.empty() ||
         indices.empty())
     {
         return false;
@@ -9263,32 +9210,19 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
         return false;
     }
 
-    const std::size_t slot = m_impl->world_queue_size;
-    try
-    {
-        m_impl->world_queue_dynamic[slot].deferred_vertices = std::move(vertices);
-        m_impl->world_queue_dynamic[slot].indices = std::move(indices);
-    }
-    catch (...)
-    {
-        m_impl->world_queue_dynamic[slot] = {};
-        return false;
-    }
-    m_impl->world_queue[slot].model = model;
-    m_impl->world_queue[slot].index_count =
-        static_cast<std::uint32_t>(m_impl->world_queue_dynamic[slot].indices.size());
-    m_impl->world_queue[slot].draw_kind = WorldDrawKind::SampledOpaque;
-    m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
-    m_impl->world_queue[slot].material = material->handle();
-    m_impl->world_queue[slot].domain = RenderDomain::World;
-    m_impl->world_queue[slot].flags = WorldSubmissionFlags::DeferredDynamic;
-    m_impl->world_queue_material[slot] = std::move(material);
-    m_impl->world_queue_is_dynamic[slot] = true;
-    m_impl->world_queue_is_level[slot] = false;
-    m_impl->world_queue_is_skeletal_dynamic[slot] = false;
-    m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
-    ++m_impl->world_queue_size;
-    return true;
+    Impl::WorldDraw draw;
+    draw.dynamic.deferred_vertices = std::move(vertices);
+    draw.dynamic.indices = std::move(indices);
+    draw.submission.model = model;
+    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
+    draw.submission.draw_kind = WorldDrawKind::SampledOpaque;
+    draw.submission.topology = WorldTopology::TriangleList;
+    draw.submission.material = material->handle();
+    draw.submission.domain = RenderDomain::World;
+    draw.submission.flags = WorldSubmissionFlags::DeferredDynamic;
+    draw.material = std::move(material);
+    draw.is_dynamic = true;
+    return m_impl->world_queue.push(std::move(draw));
 }
 
 bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
@@ -9296,7 +9230,7 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;
-    if (m_impl->world_queue_size >= m_impl->world_queue.size() ||
+    if (m_impl->world_queue.full() ||
         !visual.belongs_to(*this, m_impl->owner_token))
     {
         return false;
@@ -9340,7 +9274,8 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
     }
 
     const GeometrySlice& slice = geometry->slice();
-    const WorldSubmission submission = {geometry->mesh(),
+    Impl::WorldDraw draw;
+    draw.submission = {geometry->mesh(),
         geometry->pipeline(),
         model,
         slice.first_index,
@@ -9350,19 +9285,15 @@ bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
         geometry->draw_kind(),
         geometry->topology(),
         geometry->material_handle()};
-    if (!valid(validate_world_submission(submission)) ||
+    if (!valid(validate_world_submission(draw.submission)) ||
         !valid(xray::render::r5::validate_geometry_bounds(geometry->bounds())))
     {
         return false;
     }
 
-    m_impl->world_queue[m_impl->world_queue_size] = submission;
-    m_impl->world_queue_dynamic[m_impl->world_queue_size] = {};
-    m_impl->world_queue_is_dynamic[m_impl->world_queue_size] = false;
-    m_impl->world_queue_geometry[m_impl->world_queue_size] = geometry;
-    m_impl->world_queue_material[m_impl->world_queue_size] = geometry->material();
-    ++m_impl->world_queue_size;
-    return true;
+    draw.geometry = geometry;
+    draw.material = geometry->material();
+    return m_impl->world_queue.push(std::move(draw));
 }
 
 void R5RenderInterface::fail_world_collection() noexcept
@@ -9386,47 +9317,7 @@ bool R5RenderInterface::abort_world_queue() noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;
-    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
-    {
-        m_impl->world_queue[index] = {};
-        m_impl->world_queue_tree[index] = {};
-        Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
-        const std::size_t scratch_index = m_impl->world_queue_skeletal_scratch_index[index];
-        if (m_impl->world_queue_is_skeletal_dynamic[index] &&
-            scratch_index < m_impl->skeletal_geometry_scratch.size())
-        {
-            Impl::DynamicWorldGeometry& scratch =
-                m_impl->skeletal_geometry_scratch[scratch_index];
-            scratch.color_vertices = std::move(dynamic.color_vertices);
-            scratch.sampled_vertices = std::move(dynamic.sampled_vertices);
-            scratch.deferred_vertices = std::move(dynamic.deferred_vertices);
-            scratch.indices = std::move(dynamic.indices);
-            scratch.skeletal_scratch_in_use = false;
-        }
-        else
-        {
-            dynamic.color_vertices.clear();
-            dynamic.sampled_vertices.clear();
-            dynamic.deferred_vertices.clear();
-            dynamic.indices.clear();
-        }
-        m_impl->world_queue_is_dynamic[index] = false;
-        m_impl->world_queue_is_level[index] = false;
-        m_impl->world_queue_is_skeletal_dynamic[index] = false;
-        m_impl->world_queue_skeletal_scratch_index[index] =
-            m_impl->skeletal_geometry_scratch.size();
-        m_impl->world_queue_geometry[index].reset();
-        m_impl->world_queue_material[index].reset();
-    }
-    m_impl->world_queue_size = 0;
-    m_impl->world_queue_lods.clear();
-    m_impl->particle_submissions.clear();
-    m_impl->wallmark_batches.clear();
-    m_impl->world_collection_failed = false;
-    m_impl->hud_collection_active = false;
-    m_impl->hud = FALSE;
-    m_impl->camera_attached = FALSE;
-    m_impl->invisible = FALSE;
+    m_impl->clear_world_queue();
     m_impl->world_queue_phase = WorldQueuePhase::Consumed;
     return m_impl->collect_released_resources();
 }
@@ -9435,47 +9326,7 @@ bool R5RenderInterface::consume_world_queue() noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Sealed)
         return false;
-    for (std::size_t index = 0; index < m_impl->world_queue_size; ++index)
-    {
-        m_impl->world_queue[index] = {};
-        m_impl->world_queue_tree[index] = {};
-        Impl::DynamicWorldGeometry& dynamic = m_impl->world_queue_dynamic[index];
-        const std::size_t scratch_index = m_impl->world_queue_skeletal_scratch_index[index];
-        if (m_impl->world_queue_is_skeletal_dynamic[index] &&
-            scratch_index < m_impl->skeletal_geometry_scratch.size())
-        {
-            Impl::DynamicWorldGeometry& scratch =
-                m_impl->skeletal_geometry_scratch[scratch_index];
-            scratch.color_vertices = std::move(dynamic.color_vertices);
-            scratch.sampled_vertices = std::move(dynamic.sampled_vertices);
-            scratch.deferred_vertices = std::move(dynamic.deferred_vertices);
-            scratch.indices = std::move(dynamic.indices);
-            scratch.skeletal_scratch_in_use = false;
-        }
-        else
-        {
-            dynamic.color_vertices.clear();
-            dynamic.sampled_vertices.clear();
-            dynamic.deferred_vertices.clear();
-            dynamic.indices.clear();
-        }
-        m_impl->world_queue_is_dynamic[index] = false;
-        m_impl->world_queue_is_level[index] = false;
-        m_impl->world_queue_is_skeletal_dynamic[index] = false;
-        m_impl->world_queue_skeletal_scratch_index[index] =
-            m_impl->skeletal_geometry_scratch.size();
-        m_impl->world_queue_geometry[index].reset();
-        m_impl->world_queue_material[index].reset();
-    }
-    m_impl->world_queue_size = 0;
-    m_impl->world_queue_lods.clear();
-    m_impl->particle_submissions.clear();
-    m_impl->wallmark_batches.clear();
-    m_impl->world_collection_failed = false;
-    m_impl->hud_collection_active = false;
-    m_impl->hud = FALSE;
-    m_impl->camera_attached = FALSE;
-    m_impl->invisible = FALSE;
+    m_impl->clear_world_queue();
     m_impl->world_queue_phase = WorldQueuePhase::Consumed;
     return m_impl->collect_released_resources();
 }

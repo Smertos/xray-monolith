@@ -186,6 +186,9 @@ private:
     bool collect_visual_tree(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;
+    bool collect_visual_parts(R5RenderVisual& visual,
+        const xray::render::r5::Matrix4x4& model,
+        xray::render::r5::RenderDomain domain, u32 depth) noexcept;
     void add_static_wallmark(const shared_str& texture, const Fvector& contact, float size,
         CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
         float rotation) noexcept;

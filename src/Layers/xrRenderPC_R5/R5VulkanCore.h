@@ -270,6 +270,9 @@ public:
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     // False while the texture still shows its white fallback.
     bool sampled_image_ready(TextureHandle texture) const noexcept;
+    // r__tf_aniso and r__tf_mipbias. Returns whether something changed; the render
+    // graph must then be staged again, between two frames.
+    bool set_texture_filter(float anisotropy, float mip_bias) noexcept;
     SampledOpaqueMaterialHandle create_sampled_opaque_material(
         TextureHandle texture, TextureHandle lightmap = {},
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque,
@@ -634,7 +637,17 @@ private:
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
+    // The current one of texture_samplers_.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
+    struct TextureSampler
+    {
+        float anisotropy = 1.f;
+        float mip_bias = 0.f;
+        VkSampler sampler = VK_NULL_HANDLE;
+    };
+    // Frames in flight and descriptors may still use an old one, and there are few
+    // settings, so all of them stay until the device shuts down.
+    std::vector<TextureSampler> texture_samplers_;
     bool base_sampler_anisotropy_enabled_ = false;
     float base_sampler_anisotropy_ = 1.0f;
     VkBuffer ui_constants_buffer_ = VK_NULL_HANDLE;

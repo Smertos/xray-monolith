@@ -117,7 +117,7 @@ Steps 1-3 are not functional completion.
 | Effects: particles and tracers | 15 | 11 | Partial |
 | Effects: wallmarks and decals | 7 | 4 | Partial |
 | Effects: distortion, emissive, flares, and portals | 15 | 16 | Partial |
-| Effects: volumetric fluid simulation | 38 | 0 | Pending |
+| Effects: volumetric fluid simulation | 38 | 0 | Prune candidate |
 | HUD/UI: base UI, fonts, indicators, and video | 9 | 5 | Partial |
 | HUD/UI: scopes, PDA, masks, and night vision | 13 | 37 | Partial |
 | Post: combine, exposure, tone mapping, and color | 16 | 10 | Partial |
@@ -179,7 +179,7 @@ Steps 1-3 are not functional completion.
 | Sun disc, lens flares, and lightning | The engine keeps computing these; `R5SkyEffects.h` collects them for the frame. `clouds.hlsl` adds the sun between the sky and the clouds, only where nothing hides the sky, and keeps it out of the image that drives the exposure. `gameplay_transparent` draws the bolt with a depth test before all other blended draws, and its two glows only over the sky. `gameplay_flares` draws the flares over the distorted image without a depth test. The engine fades them with five rays toward the sun. `r__lens_flares` turns them off, and heat vision too, as in R4. | `Partial` | No game capture yet. `xray.r5_vulkan_device` compares the sun, a bolt, a glow, and a flare with a CPU copy of the R4 formulas. The HDR10 sun is absent. R4 draws flares after bloom and image corrections; R5 draws them before, which shows only when these settings are changed. Lamp glows (`IRender_Glow`) need no port: `CGlow` of R4 stores nothing and draws nothing. | Compare a clear noon, a sunset behind a roof, and a thunderstorm with R4. |
 | Self-light models | `models\\selflight`, `selflightl`, and `selflight_det` are drawn in `gameplay_rigid`, which writes their light into the material G-buffer target. `deferred_light.hlsl` puts it in place of the sun light, as the `accum_emissive*` passes of R4 do. | `Partial` | `xray.r5_vulkan_device` compares all three shaders with the R4 formulas; there is no game capture. | Compare a lamp, a lit window, and a device display with R4 at night. |
 | Portals and left-out shaders | R5 leaves out the shaders that R4 draws after the G-buffer (priority 2 or 3 in `shaders.xr`) and that it does not know, and logs each name once: `glass`, `def_shaders\\def_add`, and the unscripted water shaders. | `Partial` | A count over all 33 stock levels and all stock models in December 2026: nothing uses `def_add`, `effects\\watercolba`, `effects\\watertest`, `models\\water`, `models\\water_ryaska`, or `hud\\p3d`. Nine characters use `glass` for a visor. Its R4 blender, like that of `def_add`, takes model positions for screen pixels, so R4 does not show it either. One cigarette uses `models\\light_red`, which `shaders.xr` does not name; R5 draws it as opaque. No effect of a stock particle group has a shader that R5 does not know, except `particles\\set` in `vehiclefx\\skid_dirt_start`. R5 does not port the `portal` shader: R4 covers a small, distant doorway with a flat color to save drawing what is behind it, and R5 draws the room. | None for stock content. |
-| Volumetric fluid simulation and raymarch rendering | No active R5 replacement found. | `Pending` | The complete simulation, obstacle, ray-data, and fire/smoke rendering chain is absent. | First prove whether shipped gameplay uses this family; then port one complete fluid effect or record evidence for pruning. |
+| Volumetric fluid simulation and raymarch rendering | None, on purpose. | `Prune candidate` | R4 creates fluid volumes only from `level.fog_vol`. In stock Anomaly 1.5.3 this file lists no volume in any level (34 files with a count of 0). | None at stock settings. A mod with its own levels could add volumes. |
 
 ### 6. HUD, UI, scopes, and video
 
@@ -274,6 +274,8 @@ When shader-porting work changes the repository:
   current presentation and UI composite path.
 - `R5UIRender::FlushPrimitive` submits the generic UI draws;
   `R5UIShader::create` loads their textures and sequences.
+- [Console commands of stock Anomaly](r5-console-commands.md) lists which
+  settings work in R5, which do nothing, and which are missing.
 - `docs/rendering/r5-r4-gameplay-shader-ledger.csv` provides source-level
   includes, recipes, settings, resources, outputs, and intended R5 families.
 - `_build/xra137/reachable/r4-cache-manifest.json` provides the 325-identity
@@ -724,7 +726,7 @@ selflight.s
 </details>
 
 <details>
-<summary>Effects: volumetric fluid simulation — 38 files — Pending</summary>
+<summary>Effects: volumetric fluid simulation — 38 files — Prune candidate</summary>
 
 ```text
 fluid3d_stub.s

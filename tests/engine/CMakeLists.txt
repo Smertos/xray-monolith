@@ -17,6 +17,7 @@ xray_add_test_group(xray_engine_tests
         xray.dialog_cursor ../dialog_cursor/DialogCursorTests.cpp
         xray.video_settings ../video_settings/VideoSettingsTests.cpp
         ${_linux_tests}
+        xray.options_menu ../options_menu/OptionsMenuTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
 )
@@ -24,6 +25,7 @@ xray_add_test_group(xray_engine_tests
 xray_apply_target_defaults(xray_engine_test_objects)
 target_compile_definitions(xray_engine_test_objects PRIVATE
     $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
+    XRAY_TEST_SCRIPTS="${CMAKE_SOURCE_DIR}/gamedata/scripts"
 )
 target_include_directories(xray_engine_test_objects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
