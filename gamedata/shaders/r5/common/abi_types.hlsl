@@ -12,9 +12,11 @@ static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
-// Bits 17 to 19 hold the ordered stream. Draws in the local shadow streams,
-// which are never ordered, carry the index of their shadow map above them.
-static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 20u;
+// The instance holds the light that reaches an object.
+static const uint XRAY_R5_DRAW_OBJECT_LIGHT = 1u << 20u;
+// Bits 17 to 20 are taken. Draws in the local shadow streams carry the index
+// of their shadow map above them, which leaves room for 2048.
+static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 21u;
 // The capacity of each GPU draw stream.
 static const uint XRAY_R5_MAX_DRAWS = 65536u;
 static const uint XRAY_R5_MAX_LIGHTS = 256u;
@@ -194,6 +196,9 @@ struct R5InstanceRecord
     float4 previousWorldRow1;
     float4 previousWorldRow2;
     float4 boundingSphere;
+    // Objects keep R4's CROS_impl light here. xyz: the sky light through the
+    // positive and the negative faces of a cube. w: L_material.x and .y, the sky
+    // and the sun of forward shading.
     float4 vegetationColorScale;
     float4 vegetationColorBias;
     uint materialIndex;
