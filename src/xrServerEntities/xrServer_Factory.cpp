@@ -32,6 +32,10 @@ void release_server_object(CSE_Abstract* object)
 	xr_delete(object);
 }
 
+void update_released_server_objects()
+{
+}
+
 void delete_released_server_objects()
 {
 }
@@ -47,17 +51,26 @@ void delete_released_server_objects()
 namespace
 {
 // Objects of plain C++ classes. Nobody knows whether a script refers to them, so
-// the last ones simply stay. Only the main thread releases objects.
+// the last ones simply stay.
 std::deque<CSE_Abstract*> released_objects;
+#ifdef SERVER_OBJECTS_SANITIZED
+constexpr size_t max_released_objects = 0;
+#else
 constexpr size_t max_released_objects = 1024;
+#endif
 
 // Objects of script classes that Lua owns again, by the address that Lua knows.
 xr_map<void*, CSE_Abstract*> lua_objects;
 // Those that Lua has collected on another thread
 xr_vector<CSE_Abstract*> collected_objects;
-// Guards lua_objects and collected_objects
-xrCriticalSection lua_objects_lock;
-std::thread::id main_thread;
+
+// Guards the three lists. While the main thread renders, the second one updates
+// ALife, where scripts release objects, and collects the garbage of Lua.
+xrCriticalSection released_objects_lock;
+
+// Only this thread deletes: the counters of shared_str are not atomic, and an
+// object with a script class refers to Lua. The program starts on it.
+const std::thread::id main_thread = std::this_thread::get_id();
 
 bool keep_released_objects()
 {
@@ -66,20 +79,11 @@ bool keep_released_objects()
 	return keep;
 }
 
-void delete_oldest_object()
-{
-	CSE_Abstract* object = released_objects.front();
-	released_objects.pop_front();
-	xr_delete(object);
-}
-
-// Lua collects garbage on the second thread while the main thread renders. The
-// destructors must not run there: the counters of shared_str are not atomic.
 void on_collected_by_lua(void* address)
 {
 	CSE_Abstract* object;
 	{
-		xrCriticalSectionGuard guard(lua_objects_lock);
+		xrCriticalSectionGuard guard(released_objects_lock);
 		const auto entry = lua_objects.find(address);
 		object = entry->second;
 		lua_objects.erase(entry);
@@ -89,15 +93,21 @@ void on_collected_by_lua(void* address)
 			return;
 		}
 	}
+	// At once, because Lua may be closing.
 	xr_delete(object);
 }
 
-void delete_collected_objects()
+void delete_released_objects(size_t kept)
 {
 	xr_vector<CSE_Abstract*> objects;
 	{
-		xrCriticalSectionGuard guard(lua_objects_lock);
+		xrCriticalSectionGuard guard(released_objects_lock);
 		objects.swap(collected_objects);
+		while (released_objects.size() > kept)
+		{
+			objects.push_back(released_objects.front());
+			released_objects.pop_front();
+		}
 	}
 	for (CSE_Abstract* object : objects)
 		xr_delete(object);
@@ -114,39 +124,28 @@ void release_server_object(CSE_Abstract* object)
 
 	if (object->m_released) return;
 
-	main_thread = std::this_thread::get_id();
-	delete_collected_objects();
-
 	// The members of a squad go back to the game now, not when the squad is deleted.
 	if (auto group = smart_cast<CSE_ALifeOnlineOfflineGroup*>(object))
 		group->unregister_members();
 	object->m_released = true;
 
+	auto script_object = dynamic_cast<::luabind::wrap_base*>(object);
+	xrCriticalSectionGuard guard(released_objects_lock);
+	if (!script_object)
+		released_objects.push_back(object);
 	// Script classes: Lua has created the object, and now decides when it ends.
-	if (auto script_object = dynamic_cast<::luabind::wrap_base*>(object))
-	{
-		// Without an address, the engine has never owned the object.
-		if (void* address = ::luabind::return_to_lua(*script_object, &on_collected_by_lua))
-		{
-			xrCriticalSectionGuard guard(lua_objects_lock);
-			lua_objects.emplace(address, object);
-		}
-		return;
-	}
+	// Without an address, the engine has never owned the object.
+	else if (void* address = ::luabind::return_to_lua(*script_object, &on_collected_by_lua))
+		lua_objects.emplace(address, object);
+}
 
-#ifdef SERVER_OBJECTS_SANITIZED
-	xr_delete(object);
-#else
-	released_objects.push_back(object);
-	if (released_objects.size() > max_released_objects)
-		delete_oldest_object();
-#endif
+void update_released_server_objects()
+{
+	delete_released_objects(max_released_objects);
 }
 
 void delete_released_server_objects()
 {
-	delete_collected_objects();
-	while (!released_objects.empty())
-		delete_oldest_object();
+	delete_released_objects(0);
 }
 #endif
