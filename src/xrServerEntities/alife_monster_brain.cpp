@@ -155,6 +155,7 @@ void CALifeMonsterBrain::select_task()
 
 void CALifeMonsterBrain::update()
 {
+	if (object().m_released) return;
 #if 0//def DEBUG
 	if (!Level().MapManager().HasMapLocation("debug_stalker",object().ID)) {
 		CMapLocation				*map_location = 
