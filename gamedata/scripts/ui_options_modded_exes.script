@@ -115,6 +115,8 @@ function on_xml_read()
 			end
 		end
 
+		ui_options_r5.hide_missing_options()
+
 		if need_init_opt_coder and ui_options.init_opt_coder then
 			ui_options.init_opt_coder()
 		end

@@ -52,6 +52,12 @@ u32 dm_current_cache_line = 49;
 u32 dm_current_cache_size = 2401;
 float dm_current_fade = 47.5f;
 
+// The options menu of the game reads and sets these. R5 does not use them yet.
+int ps_r__detail_radius = 49;
+int opt_static = 2;
+int opt_dynamic = 2;
+float ps_r__tf_Mipbias = 0.f;
+
 float sil_glow_max_temp = 0.15f;
 float sil_glow_shot_temp = 0.004f;
 float sil_glow_cool_temp_rate = 0.01f;
@@ -142,7 +148,7 @@ float ps_r2_img_gamma = 1.f;
 float ps_r2_img_saturation = 1.f;
 Fvector ps_r2_img_cg = {0.f, 0.f, 0.f};
 
-Flags32 psDeviceFlags2 = { 0 };
+Flags32 psDeviceFlags2 = { rsOptShadowGeom };
 Flags32 ps_actor_shadow_flags = { 0 };
 
 void xrRender_initconsole()
@@ -159,6 +165,11 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
     CMD4(CCC_Float, "r__detail_density", &ps_current_detail_density, 0.04f, 1.f);
     CMD4(CCC_Float, "r__detail_height", &ps_current_detail_height, 0.5f, 2.f);
+    CMD4(CCC_Integer, "r__detail_radius", &ps_r__detail_radius, 0, 250);
+    CMD4(CCC_Integer, "r__optimize_static_geom", &opt_static, 0, 4);
+    CMD4(CCC_Integer, "r__optimize_dynamic_geom", &opt_dynamic, 0, 4);
+    CMD3(CCC_Mask, "r__optimize_shadow_geom", &psDeviceFlags2, rsOptShadowGeom);
+    CMD4(CCC_Float, "r__tf_mipbias", &ps_r__tf_Mipbias, -3.f, 3.f);
     CMD4(CCC_Integer, "ssfx_terrain_grass_align", &ps_ssfx_terrain_grass_align, 0, 1);
     CMD4(CCC_Float, "ssfx_terrain_grass_slope", &ps_ssfx_terrain_grass_slope, 0.f, 1.f);
     CMD3(CCC_Mask, "r__actor_shadow", &ps_actor_shadow_flags, RFLAG_ACTOR_SHADOW);

@@ -1,0 +1,314 @@
+// The options menu of stock Anomaly 1.5.3 on R5. Its script asks the console for the
+// value of each option that it shows, and stops when a command does not exist.
+#include "pch_script.h"
+
+#include "../xrEngine/XR_IOConsole.h"
+#include "../xrEngine/xr_input.h"
+#include "../xrEngine/xr_ioc_cmd.h"
+
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+
+void CCC_RegisterCommands();
+void xrRender_initconsole();
+
+namespace options_menu_tests
+{
+enum Kind
+{
+    Text,
+    Switch,
+    Number
+};
+
+// What ui_options.script contains: the command, how it reads the value, and the
+// renderers that show the option. No renderer means all of them.
+struct Option
+{
+    const char* command;
+    Kind kind;
+    const char* renderers;
+};
+constexpr Option Options[] = {
+    {"renderer", Text, ""},
+    {"vid_mode", Text, ""},
+    {"rs_c_gamma", Number, "r1"},
+    {"rs_c_contrast", Number, "r1"},
+    {"rs_c_brightness", Number, "r1"},
+    {"fov", Number, ""},
+    {"hud_fov", Number, ""},
+    {"ai_use_torch_dynamic_lights", Switch, ""},
+    {"rs_v_sync", Switch, ""},
+    {"r__framelimit", Number, ""},
+    {"rs_vis_distance", Number, ""},
+    {"r__optimize_static_geom", Number, ""},
+    {"r__optimize_dynamic_geom", Number, ""},
+    {"r__optimize_shadow_geom", Switch, ""},
+    {"texture_lod", Number, ""},
+    {"r__geometry_lod", Number, ""},
+    {"r__tf_mipbias", Number, ""},
+    {"r__tf_aniso", Text, ""},
+    {"r__supersample", Number, "r1 r2a r2 r2.5"},
+    {"r3_msaa", Text, "r3 r4"},
+    {"r2_smaa", Text, "r2a r2 r2.5 r3 r4"},
+    {"r1_detail_textures", Switch, "r1"},
+    {"r2_detail_bump", Switch, "r2 r2.5 r3 r4"},
+    {"r2_steep_parallax", Switch, "r2.5 r3 r4"},
+    {"r4_enable_tessellation", Switch, "r4"},
+    {"r__detail_density", Number, ""},
+    {"r__detail_radius", Number, ""},
+    {"r__detail_height", Number, ""},
+    {"r__enable_grass_shadow", Switch, "r2 r2.5 r3 r4"},
+    {"r2_slight_fade", Number, "r2a r2 r2.5 r3 r4"},
+    {"r2_ls_squality", Number, "r2a r2 r2.5 r3 r4"},
+    {"r__actor_shadow", Switch, "r2 r2.5 r3 r4"},
+    {"r2_gloss_factor", Number, "r2a r2 r2.5 r3 r4"},
+    {"r2_sun", Switch, "r2 r2.5 r3 r4"},
+    {"r2_sun_quality", Text, "r2.5 r3 r4"},
+    {"r2_sunshafts_mode", Text, "r2.5 r3 r4"},
+    {"r2_sunshafts_quality", Text, "r2.5 r3 r4"},
+    {"r2_sunshafts_value", Number, "r2.5 r3 r4"},
+    {"r2_sunshafts_min", Number, "r2.5 r3 r4"},
+    {"r2_ssao_mode", Text, "r2.5 r3 r4"},
+    {"r2_ssao", Text, "r2.5 r3 r4"},
+    {"r2_volumetric_lights", Switch, "r2.5 r3 r4"},
+    {"r2_soft_water", Switch, "r2.5 r3 r4"},
+    {"r2_soft_particles", Switch, "r2.5 r3 r4"},
+    {"r2_dof_enable", Switch, "r2.5 r3 r4"},
+    {"r2_mblur_enabled", Switch, "r2.5 r3 r4"},
+    {"r2_mblur", Number, "r2.5 r3 r4"},
+    {"r3_dynamic_wet_surfaces", Switch, "r3 r4"},
+    {"r3_volumetric_smoke", Switch, "r3 r4"},
+    {"hud_crosshair", Switch, ""},
+    {"hud_crosshair_dist", Switch, ""},
+    {"hud_draw", Switch, ""},
+    {"hud_weapon", Switch, ""},
+    {"g_use_tracers", Switch, ""},
+    {"hud_info", Switch, ""},
+    {"g_3d_pda", Switch, ""},
+    {"g_ironsights_zoom_factor", Number, ""},
+    {"head_bob_factor", Number, ""},
+    {"snd_volume_eff", Number, ""},
+    {"snd_volume_music", Number, ""},
+    {"snd_device", Text, ""},
+    {"snd_efx", Switch, ""},
+    {"g_dynamic_music", Switch, ""},
+    {"mouse_sens", Number, ""},
+    {"mouse_sens_aim", Number, ""},
+    {"mouse_invert", Switch, ""},
+    {"g_crouch_toggle", Switch, ""},
+    {"g_walk_toggle", Switch, ""},
+    {"g_sprint_toggle", Switch, ""},
+    {"g_lookout_toggle", Switch, ""},
+    {"wpn_aim_toggle", Switch, ""},
+    {"g_multi_item_pickup", Switch, ""},
+    {"g_simple_pda", Switch, ""},
+    {"discord_status", Switch, ""},
+    {"g_important_save", Switch, ""}};
+
+void require(bool condition, const std::string& message)
+{
+    if (condition)
+        return;
+    std::fprintf(stderr, "FAIL: %s\n", message.c_str());
+    std::fflush(stderr);
+    std::_Exit(EXIT_FAILURE);
+}
+
+// The parts of the game's scripts that the menu needs.
+constexpr char Engine[] = R"lua(
+renderer = ...
+-- A file becomes a table that sees the other tables, and loads when it is used.
+setmetatable(_G, {__index = function(_, name)
+	if not name:find("^options_") and not name:find("^ui_options_") then return end
+	local script = setmetatable({}, {__index = function(_, key) return _G[key] end})
+	script.this = script
+	-- The dialogs of the pages stay closed here.
+	script.class = function(dialog) script[dialog] = {} return function() end end
+	rawset(_G, name, script)
+	setfenv(assert(loadfile(scripts .. "/" .. name .. ".script")), script)()
+	return script
+end})
+function get_console()
+	return {
+		get_string = function(_, name) return console_string(name) end,
+		get_token_list = function() return {} end,
+		get_variable_bounds = function() return {} end
+	}
+end
+function get_console_cmd(_, name)
+	return name == "renderer" and "renderer_" .. renderer or console_string(name)
+end
+ui_options = setmetatable({}, {__index = _G})
+setfenv(1, ui_options)
+function for_renderer(...)
+	for _, name in ipairs({...}) do
+		if name == get_console_cmd(0, "renderer") then return true end
+	end
+	return false
+end
+function init_opt_base()
+	local rows = {}
+	for i, option in ipairs(stock_options) do
+		rows[i] = {id = option.cmd, type = "check", cmd = option.cmd}
+		if option.renderers[1] then
+			rows[i].precondition = {for_renderer, unpack(option.renderers)}
+		end
+	end
+	rows[#rows + 1] = {id = "line", type = "line"}
+	options = {{id = "video", gr = {{id = "basic", gr = {}}, {id = "advanced", gr = rows}}}}
+end
+function get_opt_table() end
+local function shown(option)
+	local condition = option.precondition
+	return not condition or condition[1](unpack(condition, 2))
+end
+function visible(command)
+	for _, option in ipairs(options[1].gr[2].gr) do
+		if option.cmd == command then return shown(option) end
+	end
+end
+-- All pages, also those of this project: does each option that they show have a value?
+function read_all(group)
+	local count = 0
+	for _, option in ipairs(group) do
+		if option.gr then
+			count = count + read_all(option.gr)
+		elseif option.cmd and shown(option) then
+			count = count + 1
+			local value = get_console_cmd(0, option.cmd)
+			assert(value, option.cmd .. " has no value")
+			assert(option.val ~= 2 or tonumber(value), option.cmd .. " is not a number")
+		end
+	end
+	return count
+end
+)lua";
+
+// What get_console():get_string() returns to scripts: nil without such a command.
+int console_string(lua_State* L)
+{
+    IConsole_Command* const command = Console->GetCommand(luaL_checkstring(L, 1));
+    if (!command)
+        lua_pushnil(L);
+    else if (smart_cast<CCC_Token*>(command))
+        lua_pushstring(L, "a choice"); // Some lists exist only in a running game.
+    else
+        lua_pushstring(L, Console->GetString(command->Name()));
+    return 1;
+}
+
+void check(lua_State* L, int error)
+{
+    require(error == 0, error ? lua_tostring(L, -1) : "");
+}
+
+lua_State* open_menu(const char* renderer)
+{
+    lua_State* const L = luaL_newstate();
+    luaL_openlibs(L);
+    lua_register(L, "console_string", console_string);
+    lua_newtable(L);
+    int row = 0;
+    for (const Option& option : Options)
+    {
+        lua_newtable(L);
+        lua_pushstring(L, option.command);
+        lua_setfield(L, -2, "cmd");
+        lua_newtable(L);
+        std::string_view names = option.renderers;
+        for (int index = 1; !names.empty(); ++index)
+        {
+            const std::string_view name = names.substr(0, names.find(' '));
+            lua_pushstring(L, ("renderer_" + std::string(name)).c_str());
+            lua_rawseti(L, -2, index);
+            names.remove_prefix(std::min(name.size() + 1, names.size()));
+        }
+        lua_setfield(L, -2, "renderers");
+        lua_rawseti(L, -2, ++row);
+    }
+    lua_setglobal(L, "stock_options");
+    lua_pushstring(L, XRAY_TEST_SCRIPTS);
+    lua_setglobal(L, "scripts");
+    check(L, luaL_loadstring(L, Engine));
+    lua_pushstring(L, renderer);
+    check(L, lua_pcall(L, 1, 0, 0));
+    check(L, luaL_dostring(L, "ui_options_modded_exes.on_xml_read()"));
+    return L;
+}
+
+bool shows(lua_State* L, const char* command)
+{
+    lua_getglobal(L, "ui_options");
+    lua_getfield(L, -1, "visible");
+    lua_pushstring(L, command);
+    check(L, lua_pcall(L, 1, 1, 0));
+    const bool result = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 2);
+    return result;
+}
+
+bool lists(std::string_view renderers, std::string_view renderer)
+{
+    return renderers.empty() || (" " + std::string(renderers) + " ").find(
+        " " + std::string(renderer) + " ") != std::string::npos;
+}
+} // namespace options_menu_tests
+
+// The linker sends the startup code here instead of to the engine's main().
+extern "C" int __wrap_main()
+{
+    using namespace options_menu_tests;
+    // The console needs the input, and that needs a window.
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    Core._initialize("options_menu", nullptr, FALSE);
+    Device.Initialize();
+    pInput = xr_new<CInput>();
+    // The console reads one value of system.ltx.
+    char config[] = "[sound]\nocclusion_scale = 1\n";
+    IReader config_reader(config, sizeof(config) - 1);
+    pSettings = xr_new<CInifile>(&config_reader);
+    Console = xr_new<CConsole>();
+    Console->Initialize();
+    xrRender_initconsole();
+    CCC_RegisterCommands();
+
+    lua_State* const r5 = open_menu("r5");
+    lua_State* const r4 = open_menu("r4");
+    for (const Option& option : Options)
+    {
+        const std::string name = option.command;
+        IConsole_Command* const command = Console->GetCommand(option.command);
+        require(shows(r4, option.command) == lists(option.renderers, "r4"),
+            "the menu of R4 changed: " + name);
+        // R5 is in no list, so it shows the options for all renderers. Only the
+        // choice of the anisotropy has no command in R5.
+        const bool wanted = lists(option.renderers, "r5");
+        require(!wanted || command || name == "r__tf_aniso", name + " is not registered");
+        require(shows(r5, option.command) == (wanted && command != nullptr),
+            "R5 must show an option if and only if its command exists: " + name);
+        if (!shows(r5, option.command))
+            continue;
+        if (option.kind == Number)
+        {
+            char* end = nullptr;
+            const std::string value = Console->GetString(option.command);
+            std::strtod(value.c_str(), &end);
+            require(end != value.c_str() && *end == '\0', name + " is not a number: " + value);
+        }
+        if (option.kind == Switch)
+        {
+            require(smart_cast<CCC_Mask*>(command) || smart_cast<CCC_Integer*>(command),
+                name + " cannot be switched on and off");
+        }
+    }
+    check(r5, luaL_dostring(r5, "return ui_options.read_all(ui_options.options)"));
+    std::printf("options menu: R5 shows %d options\n", static_cast<int>(lua_tointeger(r5, -1)));
+    std::fflush(stdout);
+    // Without a level, the engine cannot shut down in order.
+    std::_Exit(EXIT_SUCCESS);
+}

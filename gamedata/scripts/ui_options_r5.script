@@ -1,0 +1,28 @@
+--- Fits the stock options menu to R5
+-- The menu calculates with the value of an option. If R5 has no such console
+-- command, there is no value, and the game ends.
+
+local function has_command(option)
+	return type(option.cmd) ~= "string" or get_console():get_string(option.cmd) ~= nil
+end
+
+local function hidden()
+	return false
+end
+
+local function hide_options_without_command(options)
+	for _, option in ipairs(options) do
+		if option.gr then
+			hide_options_without_command(option.gr)
+		elseif not has_command(option) then
+			option.precondition = {hidden}
+		end
+	end
+end
+
+-- Must run after the last change of the options.
+function hide_missing_options()
+	if get_console_cmd(0, "renderer") == "renderer_r5" then
+		hide_options_without_command(ui_options.options)
+	end
+end
