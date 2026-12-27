@@ -175,6 +175,11 @@ void Log(const char* s)
 	AddOne(split);
 }
 
+void fixed_list_overflow(const char* signature)
+{
+	Msg("! A list with a fixed capacity is full, so elements are lost: %s", signature);
+}
+
 void __cdecl Msg(const char* format, ...)
 {
 	va_list mark;

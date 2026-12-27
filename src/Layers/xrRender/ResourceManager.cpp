@@ -103,7 +103,7 @@ void CResourceManager::_ParseList(sh_list& dest, LPCSTR names)
 
 	ZeroMemory(&dest, sizeof(dest));
 	char* P = (char*)names;
-	svector<char, 128> N;
+	xr_vector<char> N;
 
 	while (*P)
 	{
@@ -111,11 +111,11 @@ void CResourceManager::_ParseList(sh_list& dest, LPCSTR names)
 		{
 			// flush
 			N.push_back(0);
-			strlwr(N.begin());
+			strlwr(N.data());
 
-			fix_texture_name(N.begin());
+			fix_texture_name(N.data());
 			//. andy			if (strext(N.begin())) *strext(N.begin())=0;
-			dest.push_back(N.begin());
+			dest.push_back(N.data());
 			N.clear();
 		}
 		else
@@ -128,11 +128,11 @@ void CResourceManager::_ParseList(sh_list& dest, LPCSTR names)
 	{
 		// flush
 		N.push_back(0);
-		strlwr(N.begin());
+		strlwr(N.data());
 
-		fix_texture_name(N.begin());
+		fix_texture_name(N.data());
 		//. andy		if (strext(N.begin())) *strext(N.begin())=0;
-		dest.push_back(N.begin());
+		dest.push_back(N.data());
 	}
 }
 
