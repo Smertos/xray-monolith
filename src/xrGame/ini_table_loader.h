@@ -61,7 +61,7 @@ private:
 	template <typename T_CONVERT_ITEM>
 	T_ITEM convert(LPCSTR, convert_tag<T_CONVERT_ITEM>)
 	{
-		STATIC_CHECK(false, Specialization_for_convert_in_CIni_Table_not_found);
+		STATIC_CHECK(sizeof(convert_tag<T_CONVERT_ITEM>) == 0, Specialization_for_convert_in_CIni_Table_not_found);
 		NODEFAULT;
 	}
 
@@ -128,7 +128,7 @@ typename CSIni_Table::ITEM_TABLE& CSIni_Table::table()
 			(*i).first, type_max(typename T_INI_LOADER::index_type));
 
 		if (type_max(typename T_INI_LOADER::index_type) == cur_index)
-			Debug.fatal(DEBUG_INFO, "wrong community %s in section [%s]", (*i).first, table_sect);
+			Debug.fatal(DEBUG_INFO, "wrong community %s in section [%s]", (*i).first.c_str(), table_sect);
 
 		(*m_pTable)[cur_index].resize(cur_table_width);
 		for (std::size_t j = 0; j < cur_table_width; j++)
