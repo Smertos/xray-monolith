@@ -42,6 +42,10 @@ work changes.
   consistency checks for documentation or research. If validation cannot be
   performed, report the limitation explicitly.
 * Testing a native build for the host platform is preferred.
+* Windows builds support only Windows 10 x64 and Windows 11 x64: no Windows on
+  Arm, no 32-bit, and Windows Server is not a target. A Windows build counts as
+  verified only after it has run on real Windows 10 and Windows 11 x64. See
+  [Supported Windows Platforms](TESTING.md#supported-windows-platforms).
 * For crash or bug diagnosis, use debugger evidence when practical. If Wine or
     debugger limitations make that insufficient, add temporary instrumentation
     to engine source, build a new exe, test with that instrumentation, and remove
