@@ -735,17 +735,34 @@ bool orders_and_blends_particles_like_r4()
     {
         return false;
     }
-    if (!expect(r5_level_draw_flags("effects\\water") ==
+    if (!expect(r5_ordered_shader_flags("effects\\water") ==
                     r5_ordered_draw_flags(R5OrderedStream::Water, {}) &&
-                r5_is_water(r5_level_draw_flags("effects\\waterstuden")) &&
-                r5_draw_stream(r5_level_draw_flags("effects\\wallmarkblend")) ==
+                r5_is_water(r5_ordered_shader_flags("effects\\waterstuden")) &&
+                r5_draw_stream(r5_ordered_shader_flags("effects\\wallmarkblend")) ==
                     R5OrderedStream::Wallmarks &&
-                r5_level_draw_flags("effects\\wallmark") == 0 &&
-                r5_level_draw_flags("default") == 0,
+                r5_ordered_shader_flags("effects\\wallmark") == 0 &&
+                r5_ordered_shader_flags("default") == 0,
             "level shaders must reach the stream that draws them") ||
+        !expect(r5_transparent_surface("models\\window")->reflection == R5Reflection::Weapon &&
+                !r5_transparent_surface("def_shaders\\def_trans_v")->sorted &&
+                r5_draw_stream(r5_ordered_shader_flags("xwindow")) ==
+                    R5OrderedStream::Transparent &&
+                (r5_ordered_shader_flags("models\\pautina") & R5GameplayDrawSorted) != 0 &&
+                r5_needs_baked_light(r5_ordered_shader_flags("def_shaders\\def_trans")) &&
+                !r5_needs_baked_light(r5_ordered_shader_flags("models\\transparent")) &&
+                r5_ordered_shader_flags("def_shaders\\def_aref") == 0,
+            "forward surfaces must reach the transparent stream with their shaders.xr sorting") ||
+        !expect(r5_distortion("models\\pautina")->texture == "pfx\\pfx_dist_glass" &&
+                r5_distortion("models\\xdistort")->blend == R5DrawBlend::SourceColor &&
+                r5_distortion("particles\\xdistort") && r5_distortion("particles\\xadd") &&
+                !r5_distortion("particles\\add") && !r5_distortion("models\\window") &&
+                r5_draw_stream(r5_distortion_flags({}, R5TransparentKind::Faded)) ==
+                    R5OrderedStream::Distortion &&
+                !r5_needs_baked_light(r5_distortion_flags({}, R5TransparentKind::Faded)),
+            "shaders with an l_special element must reach the distortion mask") ||
         !expect(r5_forward_only_shader("glass", 2) &&
-                r5_forward_only_shader("models\\window", 2) &&
-                r5_forward_only_shader("models\\xdistort", 3) &&
+                !r5_forward_only_shader("models\\window", 2) &&
+                !r5_forward_only_shader("models\\xdistort", 3) &&
                 !r5_forward_only_shader("models\\model", 1) &&
                 !r5_forward_only_shader("effects\\water", 2) &&
                 !r5_forward_only_shader("effects\\wallmarkmult", 2) &&

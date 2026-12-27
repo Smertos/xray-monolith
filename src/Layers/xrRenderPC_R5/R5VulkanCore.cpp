@@ -8740,6 +8740,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 material.texture_and_sampler[5] = surface_texture(R4SurfaceTexture::BumpError);
                 material.texture_and_sampler[6] =
                     surface_texture(R4SurfaceTexture::DetailBumpError);
+                material.light_texture = surface_texture(R4SurfaceTexture::Light);
             }
             else
             {
@@ -13193,6 +13194,12 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.water_distortion, false),
         environment_external("builtin.environment.waterFoam",
             gameplay_environment_images_.water_foam, false),
+        environment_external("builtin.environment.reflectionWeapon",
+            gameplay_environment_images_.reflections[0], true),
+        environment_external("builtin.environment.reflectionWindow",
+            gameplay_environment_images_.reflections[1], true),
+        environment_external("builtin.environment.reflectionCone",
+            gameplay_environment_images_.reflections[2], true),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

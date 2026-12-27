@@ -1518,7 +1518,7 @@ bool r4_forward_only_placeholder(
     const std::size_t separator = texture.find_last_of("\\/");
     const std::string_view basename = separator == std::string_view::npos
         ? texture : texture.substr(separator + 1);
-    return shader == "effects\\glow" || shader == "effects\\lightplanes" ||
+    return shader == "effects\\glow" ||
         basename.find("glow_trans") != std::string_view::npos;
 }
 
@@ -2055,8 +2055,15 @@ struct R5RenderInterface::Impl
         std::vector<xray::render::r5::R5CanonicalVertex> vertices;
         std::vector<std::uint32_t> indices;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
-        xray::render::r5::R5DrawBlend blend = {};
+        // Empty for an effect that only distorts the image.
+        std::optional<xray::render::r5::R5DrawBlend> blend;
+        bool distorts = false;
         xray::render::r5::R5OrderedDrawKey order;
+    };
+    struct OrderedDraw
+    {
+        xray::render::r5::R5OrderedDrawKey order;
+        xray::render::r5::R5GameplayDrawInput input;
     };
 
     ParticleLibrary particle_library;
@@ -2685,6 +2692,8 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> water_inputs_scratch;
+    std::vector<OrderedDraw> transparent_draws_scratch;
+    std::vector<OrderedDraw> distortion_draws_scratch;
     std::mutex wallmark_mutex;
     xray::render::r5::R5WallmarkProjector wallmark_projector;
     // About 2 MiB of vertices at most.
@@ -4612,6 +4621,8 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         return destroyed;
     };
     std::array<std::string, R4MaterialTextureCount> names;
+    const std::uint32_t ordered_flags =
+        xray::render::r5::r5_ordered_shader_flags(canonical_shader);
     if (recipe == R4MaterialRecipe::Terrain)
     {
         if (!recipe_data)
@@ -4632,8 +4643,16 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 recipe_data->terrain_layers[layer] + "_bump";
         }
     }
+    else if (xray::render::r5::r5_needs_baked_light(ordered_flags))
+    {
+        if (!canonical_lightmap.empty())
+        {
+            names[static_cast<std::size_t>(R4SurfaceTexture::Light)] =
+                xray::render::r5::r4_listed_texture(texture_list, 1);
+        }
+    }
     else if (recipe != R4MaterialRecipe::Emissive && recipe != R4MaterialRecipe::Lod &&
-        xray::render::r5::r5_level_draw_flags(canonical_shader) == 0 &&
+        ordered_flags == 0 &&
         !(recipe_data && xray::render::r5::r5_forward_only_shader(
               canonical_shader, recipe_data->priority)))
     {
@@ -4817,9 +4836,10 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             ++m_impl->world_textures[index].material_count;
         }
         material_entry->shader_identity = canonical_shader;
-        material_entry->ordered_flags = xray::render::r5::r5_level_draw_flags(canonical_shader);
+        material_entry->ordered_flags = ordered_flags;
         material_entry->forward_only =
-            r4_forward_only_placeholder(canonical_shader, canonical_texture) ||
+            (ordered_flags == 0 &&
+                r4_forward_only_placeholder(canonical_shader, canonical_texture)) ||
             (recipe_data && xray::render::r5::r5_forward_only_shader(
                 canonical_shader, recipe_data->priority));
         const bool unknown = !recipe_data && material_entry->ordered_flags == 0;
@@ -6537,6 +6557,73 @@ void R5RenderInterface::Calculate()
     }
 }
 
+void R5RenderInterface::append_transparent_surface(
+    std::size_t index, const xray::render::r5::R5GameplayDrawInput& input)
+{
+    using namespace xray::render::r5;
+    const WorldSubmission& submission = m_impl->world_queue[index];
+    if (r5_needs_baked_light(input.flags) &&
+        submission.flags != WorldSubmissionFlags::DeferredStaticLmh)
+    {
+        m_impl->report_omission_once("transparent level surface has no baked light");
+        return;
+    }
+    auto& images = m_impl->frame_environment_images;
+    if (const R5Reflection reflection = r5_reflection(input.flags);
+        reflection != R5Reflection::Environment)
+    {
+        const std::size_t cube = static_cast<std::size_t>(reflection) - 1;
+        images.reflections[cube] = m_impl->environment_texture(
+            std::string(R5ReflectionTextures[cube]), m_impl->rain_name_scratch);
+        // A missing cube leaves the neutral one.
+        if (valid_handle_value(images.reflections[cube]) &&
+            !m_impl->device.sampled_image_ready(images.reflections[cube]))
+        {
+            return;
+        }
+    }
+    if (!m_impl->device.sampled_image_ready(m_impl->world_queue_material[index]->texture()))
+        return;
+
+    // R4 sorts by the center of the bounding sphere.
+    Fvector center = {input.bounding_sphere[0], input.bounding_sphere[1],
+        input.bounding_sphere[2]};
+    if (m_impl->world_queue_is_dynamic[index])
+    {
+        const auto& dynamic = m_impl->world_queue_dynamic[index];
+        Fbox bounds;
+        bounds.invalidate();
+        const auto extend = [&bounds](const auto& vertices) {
+            for (const auto& vertex : vertices)
+                bounds.modify({vertex.position[0], vertex.position[1], vertex.position[2]});
+        };
+        if (!dynamic.deferred_vertices.empty())
+            extend(dynamic.deferred_vertices);
+        else
+            extend(dynamic.sampled_vertices);
+        bounds.getcenter(center);
+        restore_matrix(submission.model).transform_tiny(center);
+    }
+    const auto& material = m_impl->world_queue_material[index];
+    const R5OrderedDrawKey order = {submission.domain != RenderDomain::World,
+        (input.flags & R5GameplayDrawSorted) != 0,
+        Device.vCameraPosition.distance_to_sqr(center)};
+    m_impl->transparent_draws_scratch.push_back({order, input});
+
+    const auto distortion =
+        r5_distortion(m_impl->materials[material->registry_index()].shader_identity);
+    if (!distortion)
+        return;
+    const auto shape = distortion->texture.empty() ? material :
+        acquire_world_material("models\\xdistort", std::string(distortion->texture).c_str());
+    if (!shape || !m_impl->device.sampled_image_ready(shape->texture()))
+        return;
+    auto& draw = m_impl->distortion_draws_scratch.emplace_back(order, input);
+    draw.input.material_index = shape->handle().slot;
+    draw.input.flags = (input.flags & (R5GameplayDrawDomainMask | R5GameplayDrawDynamicGeometry)) |
+        r5_distortion_flags(*distortion, R5TransparentKind::Faded);
+}
+
 void R5RenderInterface::append_wallmark_inputs(
     std::vector<xray::render::r5::R5GameplayDrawInput>& inputs)
 {
@@ -6635,8 +6722,13 @@ void R5RenderInterface::Render()
         m_impl->level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput>& water_inputs =
         m_impl->water_inputs_scratch;
+    std::vector<Impl::OrderedDraw>& transparent_draws =
+        m_impl->transparent_draws_scratch;
+    std::vector<Impl::OrderedDraw>& distortion_draws = m_impl->distortion_draws_scratch;
     level_decals.clear();
     water_inputs.clear();
+    transparent_draws.clear();
+    distortion_draws.clear();
     const auto& images = m_impl->frame_environment_images;
     const bool water_ready = m_impl->device.sampled_image_ready(images.water_normal) &&
         m_impl->device.sampled_image_ready(images.water_distortion) &&
@@ -6772,9 +6864,18 @@ void R5RenderInterface::Render()
             m_impl->near_range)
             input.flags |= xray::render::r5::R5GameplayDrawNear;
         const auto& record = m_impl->world_queue_geometry[index];
-        const std::uint32_t ordered_flags =
-            record && record->material() && submission.domain == RenderDomain::World ?
-            m_impl->materials[record->material()->registry_index()].ordered_flags : 0;
+        const auto& material = m_impl->world_queue_material[index];
+        std::uint32_t ordered_flags = material ?
+            m_impl->materials[material->registry_index()].ordered_flags : 0;
+        if (xray::render::r5::r5_draw_stream(ordered_flags) ==
+            xray::render::r5::R5OrderedStream::Transparent)
+        {
+            input.flags |= ordered_flags;
+            append_transparent_surface(index, input);
+            continue;
+        }
+        if (!record || submission.domain != RenderDomain::World)
+            ordered_flags = 0;
         input.flags |= ordered_flags;
         if (ordered_flags == 0)
             gameplay_inputs.push_back(input);
@@ -6785,7 +6886,7 @@ void R5RenderInterface::Render()
             m_impl->report_omission_once("water has no baked vertex light");
         }
         else if (water_ready &&
-            m_impl->device.sampled_image_ready(record->material()->texture()))
+            m_impl->device.sampled_image_ready(material->texture()))
         {
             water_inputs.push_back(input);
         }
@@ -6836,11 +6937,7 @@ void R5RenderInterface::Render()
     append_wallmark_inputs(gameplay_inputs);
     gameplay_inputs.insert(gameplay_inputs.end(), level_decals.begin(), level_decals.end());
     gameplay_inputs.insert(gameplay_inputs.end(), water_inputs.begin(), water_inputs.end());
-    std::ranges::stable_sort(m_impl->particle_submissions,
-        xray::render::r5::r5_draws_before, &Impl::ParticleSubmission::order);
-    // When the scene is full, the effects at the back give way.
-    for (const Impl::ParticleSubmission& source :
-         std::span(m_impl->particle_submissions).last(draws.particles))
+    for (const Impl::ParticleSubmission& source : m_impl->particle_submissions)
     {
         if (!source.material || source.vertices.empty() || source.indices.empty())
             continue;
@@ -6852,13 +6949,38 @@ void R5RenderInterface::Render()
         input.bounding_sphere[3] = -1.f;
         input.index_count = static_cast<std::uint32_t>(source.indices.size());
         input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
-        input.flags = static_cast<std::uint32_t>(
-            source.order.hud ? RenderDomain::Hud : RenderDomain::World) |
-            xray::render::r5::r5_ordered_draw_flags(
-                xray::render::r5::R5OrderedStream::Transparent, source.blend);
+        const std::uint32_t domain = static_cast<std::uint32_t>(
+            source.order.hud ? RenderDomain::Hud : RenderDomain::World);
         input.dynamic_canonical_vertices = source.vertices;
         input.dynamic_indices = source.indices;
-        gameplay_inputs.push_back(input);
+        if (source.blend)
+        {
+            input.flags = domain | xray::render::r5::r5_ordered_draw_flags(
+                xray::render::r5::R5OrderedStream::Transparent, *source.blend);
+            transparent_draws.push_back({source.order, input});
+        }
+        if (source.distorts)
+        {
+            input.flags = domain | xray::render::r5::r5_distortion_flags(
+                {}, xray::render::r5::R5TransparentKind::Particle);
+            distortion_draws.push_back({source.order, input});
+        }
+    }
+    for (auto* ordered : {&transparent_draws, &distortion_draws})
+    {
+        std::ranges::stable_sort(
+            *ordered, xray::render::r5::r5_draws_before, &Impl::OrderedDraw::order);
+    }
+    // When the scene is full, the draws at the back give way.
+    const std::size_t dropped = std::min(
+        requested_draws.particles - draws.particles, transparent_draws.size());
+    for (const Impl::OrderedDraw& draw : std::span(transparent_draws).subspan(dropped))
+        gameplay_inputs.push_back(draw.input);
+    if (!strstr(Core.Params, "-nodistort") &&
+        gameplay_inputs.size() + distortion_draws.size() <= xray::render::r5::R5GameplayMaxDraws)
+    {
+        for (const Impl::OrderedDraw& draw : distortion_draws)
+            gameplay_inputs.push_back(draw.input);
     }
     xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
     std::string gameplay_diagnostics;
@@ -6952,6 +7074,11 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.forward_hemi.begin());
         std::copy_n(m_impl->frame_environment.sun_color, 3,
             gameplay_scene.frame.forward_sun.begin());
+        if (const ShadersExternalData* constants = g_pGamePersistent->m_pGShaderConstants)
+        {
+            gameplay_scene.frame.forward_hemi[3] = constants->hud_params.x;
+            gameplay_scene.frame.forward_sun[3] = constants->hud_params.z;
+        }
         const float width = static_cast<float>(Device.dwWidth);
         const float height = static_cast<float>(Device.dwHeight);
         gameplay_scene.frame.resolution_and_inverse = {
@@ -9158,7 +9285,8 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             visual.lod_material_->registry_index();
         const bool lod_forward_only =
             lod_material_index < m_impl->materials.size() &&
-            m_impl->materials[lod_material_index].forward_only;
+            (m_impl->materials[lod_material_index].forward_only ||
+                m_impl->materials[lod_material_index].ordered_flags != 0);
         if (!lod_forward_only && ssa < ssa_lod_a && ssa >= ssa_discard)
         {
             const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
@@ -9293,7 +9421,9 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         const auto particle_blend = xray::render::r5::r5_particle_blend(
             visual.particle_definition_->shader_name.c_str());
-        if (!particle_blend)
+        const bool distorts = xray::render::r5::r5_distortion(
+            visual.particle_definition_->shader_name.c_str()).has_value();
+        if (!particle_blend && !distorts)
             return true;
         auto material = acquire_world_material("models\\selflight",
             visual.particle_definition_->texture_name.c_str());
@@ -9301,7 +9431,9 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         Impl::ParticleSubmission submission;
         submission.material = std::move(material);
-        submission.blend = particle_blend->blend;
+        if (particle_blend)
+            submission.blend = particle_blend->blend;
+        submission.distorts = distorts;
         Fbox particle_bounds;
         particle_bounds.invalidate();
         if (particle_count > std::numeric_limits<u32>::max() / 4u)
@@ -9476,7 +9608,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         // the particles of one effect in simulation order.
         Fvector particle_center;
         particle_bounds.getcenter(particle_center);
-        submission.order = {visual.particle_hud_ != FALSE, particle_blend->sorted,
+        submission.order = {visual.particle_hud_ != FALSE, particle_blend && particle_blend->sorted,
             Device.vCameraPosition.distance_to_sqr(particle_center)};
         try
         {

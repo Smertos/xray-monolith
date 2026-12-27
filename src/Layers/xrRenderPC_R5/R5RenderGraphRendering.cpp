@@ -32,6 +32,8 @@ R5OrderedStream ordered_stream(std::string_view source)
         return R5OrderedStream::Water;
     if (source == "builtin.draw_stream.transparent")
         return R5OrderedStream::Transparent;
+    if (source == "builtin.draw_stream.distortion")
+        return R5OrderedStream::Distortion;
     return R5OrderedStream::None;
 }
 

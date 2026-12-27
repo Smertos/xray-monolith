@@ -475,6 +475,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
+            {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -496,6 +497,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.waterNormal", "texture2d<environment>"},
             {"builtin.environment.waterDistortion", "texture2d<environment>"},
             {"builtin.environment.waterFoam", "texture2d<environment>"},
+            {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
+            {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
+            {"builtin.environment.reflectionCone", "texture_cube<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -905,6 +909,19 @@ void RequirePixel(const ScreenshotImage& image, std::uint32_t x,
         ", actual/expected:" + detail);
 }
 
+Color PixelColor(const ScreenshotImage& image, std::uint32_t x, std::uint32_t y)
+{
+    const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+    Color color;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        const std::uint8_t byte = image.pixels[
+            (y * image.extent.width + x) * 4 + (bgra ? 2 - channel : channel)];
+        color[channel] = byte / 255.0;
+    }
+    return color;
+}
+
 void OrderedDrawsBlendInPlaceInSubmissionOrder()
 {
     Device device("tests/ordered.json");
@@ -1125,25 +1142,14 @@ void WaterShadesAndRefractsLikeR4()
         std::vector<R5GameplayDrawInput> draws(bottom.begin(), bottom.end());
         R5GameplayDrawInput& water = draws.emplace_back(Device::draw(mesh.slot, material(0)));
         water.index_count = 6;
-        water.flags = r5_level_draw_flags(shader);
+        water.flags = r5_ordered_shader_flags(shader);
         return draws;
     };
 
     const ScreenshotImage dry = device.capture(bottom);
-    const bool bgra = dry.format == ScreenshotPixelFormat::Bgra8;
-    const auto dry_pixel = [&](std::uint32_t x, std::uint32_t y) {
-        Color color;
-        for (std::size_t channel = 0; channel != 3; ++channel)
-        {
-            const std::uint8_t byte =
-                dry.pixels[(y * 320 + x) * 4 + (bgra ? 2 - channel : channel)];
-            color[channel] = byte / 255.0;
-        }
-        return color;
-    };
     const auto expected = [&](std::string_view shader, std::uint32_t x, std::uint32_t y,
                               double depth) {
-        const Color background = dry_pixel(x, y);
+        const Color background = PixelColor(dry, x, y);
         const double alpha = 0.55, base_alpha = Base[3] / 255.0;
         const double visible = soft ?
             std::max(1 - std::exp(-4 * depth), std::min(alpha, depth)) : alpha;
@@ -1982,6 +1988,415 @@ void HighlightsMatchR4()
     scene.reflection = row_at((1.f - (reflected[1] / reflected[2] * 2.f - 1.f)) / 2.f);
     environment = device.create_texture(rows, true);
     check("wet reflection");
+}
+
+using Vector = std::array<double, 3>;
+
+double Dot(const Vector& left, const Vector& right)
+{
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+
+Vector Normalize(const Vector& vector)
+{
+    const double length = std::sqrt(Dot(vector, vector));
+    return {vector[0] / length, vector[1] / length, vector[2] / length};
+}
+
+// What a vertex shader computes from the view direction, interpolated over the
+// two triangles of a quad in clip space.
+template <typename Function>
+Vector Interpolate(const std::array<double, 4>& rectangle, double x, double y, Function&& vertex)
+{
+    const auto& [left, top, right, bottom] = rectangle;
+    const double u = (x - left) / (right - left), v = (y - top) / (bottom - top);
+    const std::array<double, 4> weights = u + v < 1 ?
+        std::array<double, 4>{1 - u - v, u, v, 0} :
+        std::array<double, 4>{0, 1 - v, 1 - u, u + v - 1};
+    Vector result = {};
+    for (std::size_t corner = 0; corner != 4; ++corner)
+    {
+        const Vector value = vertex(Normalize(
+            {corner % 2 ? right : left, corner / 2 ? bottom : top, 1.0}));
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            result[axis] += weights[corner] * value[axis];
+    }
+    return result;
+}
+
+// The production graph against a CPU copy of the R4 shaders that draw glass and
+// the other blended surfaces.
+void TransparentSurfacesMatchR4()
+{
+    ColorDevice device;
+    R5GameplayEnvironmentImages& images = device.Device::images;
+    constexpr Color Hemi = {.2, .3, .4}, Sun = {.5, .45, .3}, Ambient = {.05, .06, .07},
+        Fog = {.6, .5, .7}, Baked = {40 / 255.0, 50 / 255.0, 60 / 255.0};
+    constexpr Vector SunDirection = {.36, -.48, .8};
+    constexpr double FogNear = 4, FogFar = 24;
+    std::array<float, 2> sight = {};
+    device.frame_setup = [&](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {.4f, .5f, .3f, 1};
+        frame.fog_parameters = {FogNear, FogFar, 0, 0};
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            frame.sun_direction[channel] = static_cast<float>(SunDirection[channel]);
+            frame.fog_color[channel] = static_cast<float>(Fog[channel]);
+            frame.forward_ambient_and_water[channel] = static_cast<float>(Ambient[channel]);
+            frame.forward_hemi[channel] = static_cast<float>(Hemi[channel]);
+            frame.forward_sun[channel] = static_cast<float>(Sun[channel]);
+        }
+        frame.forward_hemi[3] = sight[0];
+        frame.forward_sun[3] = sight[1];
+    };
+
+    // Each cube has other colors, and its faces get darker towards the ground.
+    using Rows = std::vector<std::array<float, 4>>;
+    const std::array<Rows, 4> cubes = {{
+        {{.9f, .2f, .3f, 1}, {.7f, .1f, .2f, 1}, {.4f, .1f, .1f, 1}, {.1f, 0, 0, 1}},
+        {{.2f, .9f, .3f, 1}, {.1f, .7f, .2f, 1}, {.1f, .4f, .1f, 1}, {0, .1f, 0, 1}},
+        {{.2f, .3f, .9f, 1}, {.1f, .2f, .7f, 1}, {.1f, .1f, .4f, 1}, {0, 0, .1f, 1}},
+        {{.9f, .8f, .1f, 1}, {.7f, .6f, .1f, 1}, {.4f, .3f, .1f, 1}, {.1f, .1f, 0, 1}}}};
+    images.environment_textures.fill(device.create_texture(cubes[0], true));
+    for (std::size_t cube = 0; cube != images.reflections.size(); ++cube)
+        images.reflections[cube] = device.create_texture(cubes[cube + 1], true);
+    const auto cube_color = [&cubes](std::size_t cube, const Vector& direction) {
+        // The vertical texture coordinate of the face that the direction meets.
+        const double side = std::max(std::abs(direction[0]), std::abs(direction[2]));
+        const double v = side > std::abs(direction[1]) ? -direction[1] / side :
+            direction[2] / direction[1];
+        const double row = v * 2 + 1.5;
+        Require(row >= 0 && row <= 3, "the test does not filter across an edge of the cube");
+        const auto first = std::min(static_cast<std::size_t>(row), std::size_t{2});
+        Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            color[channel] = std::lerp(double{cubes[cube][first][channel]},
+                double{cubes[cube][first + 1][channel]}, row - static_cast<double>(first));
+        return color;
+    };
+
+    constexpr r4::Color Base = {.8f, .5f, .3f};
+    constexpr double BaseAlpha = .6, HemiLightmap = .7, SunLightmap = .4;
+    constexpr r4::Color LightLightmap = {.2f, .1f, .3f};
+    const TextureHandle base = device.create_solid(Base, false, BaseAlpha);
+    const TextureHandle hemi_lightmap = device.create_solid({1, 0, 1}, false, HemiLightmap);
+    R4MaterialTextures textures;
+    TextureHandle& light = textures.handles[static_cast<std::size_t>(R4SurfaceTexture::Light)];
+    light = device.create_solid(LightLightmap, false, SunLightmap);
+    const std::uint32_t glass = device.Device::create_material(base).slot;
+    const SampledOpaqueMaterialHandle lightmapped = device.core.create_sampled_opaque_material(
+        base, hemi_lightmap, R4MaterialRecipe::Opaque, textures);
+    Require(valid_handle_value(lightmapped), "lightmapped material was not created");
+    Rows dot_rows(512, {1.f, .2f, .1f, .8f});
+    std::fill(dot_rows.begin() + 256, dot_rows.end(), std::array<float, 4>{.1f, .9f, .2f, .5f});
+    const std::uint32_t dot = device.Device::create_material(device.create_texture(dot_rows)).slot;
+
+    // A tilted normal, so that a wrong component shows. D3DCOLOR keeps x high;
+    // the pulled vertex keeps it low.
+    constexpr std::array<int, 3> PackedNormal = {0xa0, 0x90, 0x18};
+    constexpr int VertexHemi = 0xc0;
+    constexpr std::uint32_t D3dNormal = 0xc0a09018, PulledNormal = 0xc01890a0;
+    const Vector normal = Normalize({PackedNormal[0] / 127.5 - 1, PackedNormal[1] / 127.5 - 1,
+        PackedNormal[2] / 127.5 - 1});
+    constexpr double Distance = 9.0;
+
+    struct Surface
+    {
+        const char* shader;
+        std::size_t cube = 0;
+    };
+    constexpr std::array<Surface, 11> surfaces = {{{"models\\transparent"}, {"models\\window", 1},
+        {"models\\xwindows", 2}, {"def_shaders\\def_trans_v"}, {"def_shaders\\def_trans"},
+        {"def_shaders\\def_refl_trans", 3}, {"models\\lightplanes"}, {"models\\pautina"},
+        {"effects\\lightplanes"}, {"models\\xanomaly"}, {"models\\xdistort"}}};
+    constexpr double Width = 2.0 / surfaces.size();
+    const auto left_of = [](std::size_t index) { return -1 + Width * static_cast<double>(index); };
+
+    // Level geometry comes from a static mesh: a color or lightmap coordinates.
+    std::array<VertexDeferredStaticLmh, 4> vertices;
+    constexpr std::array<std::uint32_t, 12> both_windings = {0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2};
+    for (std::size_t corner = 0; corner != 4; ++corner)
+    {
+        VertexDeferredStaticLmh& vertex = vertices[corner];
+        const float x = corner % 2 ? static_cast<float>(Width) : 0.f;
+        std::ranges::copy(std::array{x, corner / 2 ? 1.f : -1.f, 1.f}, vertex.position);
+        vertex.normal = D3dNormal;
+        constexpr std::uint32_t color = 0x8028323c;
+        std::memcpy(vertex.lightmap_hemi, &color, sizeof(color));
+    }
+    const MeshHandle mesh = device.core.create_static_mesh(make_static_mesh_data(vertices.data(),
+        vertices.size(), both_windings.data(), both_windings.size()));
+    Require(valid_handle_value(mesh), "the level mesh was not created");
+
+    const Quad wall_quad = quad(-1, -1, 1, 1, 12, 0xff80ff80, 0);
+    const R5GameplayDrawInput wall = opaque(wall_quad, glass);
+    const auto draw_surfaces = [&](bool reversed, std::list<Quad>& quads) {
+        std::vector<R5GameplayDrawInput> draws = {wall};
+        for (std::size_t index = 0; index != surfaces.size(); ++index)
+        {
+            const std::uint32_t flags = r5_ordered_shader_flags(surfaces[index].shader);
+            const double left = left_of(index);
+            if (r5_needs_baked_light(flags))
+            {
+                R5GameplayDrawInput draw = Device::draw(mesh.slot,
+                    surfaces[index].shader == std::string_view("def_shaders\\def_trans_v") ?
+                        glass : lightmapped.slot);
+                constexpr float distance = static_cast<float>(Distance);
+                draw.world = {distance, 0, 0, 0, 0, distance, 0, 0, 0, 0, distance, 0,
+                    static_cast<float>(left) * distance, 0, 0, 1};
+                draw.first_index = reversed ? 6 : 0;
+                draw.index_count = 6;
+                draw.flags = flags;
+                draws.push_back(draw);
+                continue;
+            }
+            const Quad& surface = quads.emplace_back(
+                quad(left, -1, left + Width, 1, Distance, PulledNormal, flags));
+            draws.push_back(surface.draw(glass));
+            if (reversed)
+                draws.back().dynamic_indices = std::span(both_windings).last(6);
+        }
+        return draws;
+    };
+    const auto all_ready = [&] {
+        for (const TextureHandle texture : {base, hemi_lightmap, light,
+                 images.environment_textures[0], images.reflections[0], images.reflections[1],
+                 images.reflections[2]})
+        {
+            if (!device.core.sampled_image_ready(texture))
+                return false;
+        }
+        return true;
+    };
+    std::list<Quad> quads;
+    const std::vector<R5GameplayDrawInput> front = draw_surfaces(false, quads);
+    // The exposure also needs some frames to reach 1.
+    for (int frame = 0; frame != 500 && (frame < 8 || !all_ready()); ++frame)
+        device.render(front);
+    Require(all_ready(), "the textures did not arrive");
+    const ScreenshotImage dry = device.capture(std::array{wall});
+    // The opaque pass must agree on which side of a triangle is the front.
+    R5GameplayDrawInput front_wall = wall;
+    front_wall.dynamic_indices = std::span(both_windings).first(6);
+    front_wall.index_count = 6;
+    RequirePixel(device.capture(std::array{front_wall}), 80, 90, PixelColor(dry, 80, 90),
+        "the opaque pass culls the front of these quads");
+
+    const auto expected = [&](std::size_t index, std::uint32_t pixel_x, std::uint32_t pixel_y) {
+        const std::string_view shader = surfaces[index].shader;
+        const double x = (pixel_x + .5) / 160 - 1, y = (pixel_y + .5) / 90 - 1;
+        const bool level = shader.starts_with("def_shaders");
+        const Vector shaded = level ? Vector{normal[2], normal[1], normal[0]} : normal;
+        const std::array<double, 4> rectangle = {left_of(index), -1, left_of(index) + Width, 1};
+        const double facing = Interpolate(rectangle, x, y, [&](const Vector& view) {
+            return Vector{std::abs(Dot(view, shaded))};
+        })[0];
+        const Vector reflection = Interpolate(rectangle, x, y, [&](const Vector& view) {
+            const double cosine = Dot(view, shaded);
+            return Vector{view[0] - 2 * cosine * shaded[0], view[1] - 2 * cosine * shaded[1],
+                view[2] - 2 * cosine * shaded[2]};
+        });
+        const double plane = Distance - DepthScale * Near / (DepthScale + 1);
+        const double fog = std::clamp(1 - (plane - FogNear) / (FogFar - FogNear), 0.0, 1.0);
+        const double sun = -Dot(shaded, SunDirection);
+        const Color below = PixelColor(dry, pixel_x, pixel_y);
+        const bool reflective = surfaces[index].cube != 0 || shader == "def_shaders\\def_trans";
+        const Color mirror =
+            reflective ? cube_color(surfaces[index].cube, reflection) : Color{};
+        Color result;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const double texel = Base[channel];
+            if (shader.ends_with("lightplanes"))
+            {
+                result[channel] = below[channel] + texel * BaseAlpha * facing;
+                continue;
+            }
+            if (shader == "models\\pautina")
+            {
+                const double fade = 1.3 * (1 - facing);
+                const double source = std::min(texel * fade, 1.0);
+                result[channel] = source * source + below[channel] *
+                    (1 - std::min(BaseAlpha * fade * fog * fog, 1.0));
+                continue;
+            }
+            if (shader == "models\\xanomaly")
+            {
+                const double fade = .9 * facing;
+                result[channel] = std::lerp(
+                    below[channel], texel * fade, BaseAlpha * fade * fog * fog);
+                continue;
+            }
+            if (shader == "models\\xdistort")
+            {
+                const double glow = BaseAlpha * (1 - facing) * fog * fog;
+                result[channel] = std::lerp(below[channel], glow, glow);
+                continue;
+            }
+            const double sky = Hemi[channel] * (.5 + .5 * shaded[1]);
+            const double lit = !level ? Ambient[channel] +
+                    .75 * std::max(shaded[1], 0.0) * Hemi[channel] +
+                    .75 * std::clamp(sun, 0.0, 1.0) * Sun[channel] :
+                shader == "def_shaders\\def_trans_v" ? Ambient[channel] + Baked[channel] +
+                    sky * VertexHemi / 255.0 + Sun[channel] * sun * 128 / 255.0 :
+                Ambient[channel] + LightLightmap[channel] + Sun[channel] * sun * SunLightmap +
+                    sky * HemiLightmap;
+            const double color = reflective ?
+                std::lerp(mirror[channel], texel, BaseAlpha) : texel;
+            const bool foggy = shader != "models\\transparent";
+            const double final_color = foggy ?
+                std::lerp(Fog[channel], color * lit * 2, fog) : color * lit * 2;
+            const double alpha = foggy ? BaseAlpha * fog * fog : BaseAlpha;
+            result[channel] =
+                std::lerp(below[channel], std::clamp(final_color, 0.0, 1.0), alpha);
+        }
+        return result;
+    };
+    const ScreenshotImage image = device.capture(front);
+    std::list<Quad> reversed_quads;
+    const ScreenshotImage reversed = device.capture(draw_surfaces(true, reversed_quads));
+    for (std::size_t index = 0; index != surfaces.size(); ++index)
+    {
+        const auto x = static_cast<std::uint32_t>((left_of(index) + Width * .4 + 1) * 160);
+        for (const std::uint32_t y : {70U, 110U})
+        {
+            RequirePixel(image, x, y, expected(index, x, y), surfaces[index].shader);
+            RequirePixel(reversed, x, y, PixelColor(dry, x, y),
+                std::string("the back of ") + surfaces[index].shader);
+        }
+    }
+
+    // Behind the wall, only the HUD glass is visible.
+    const std::uint32_t flags = r5_ordered_shader_flags("models\\transparent");
+    const Quad behind = quad(-1, -1, 0, 1, 20, PulledNormal, flags);
+    const Quad hud = quad(0, -1, 1, 1, 20, PulledNormal, flags | 1U);
+    const ScreenshotImage depth =
+        device.capture(std::array{wall, behind.draw(glass), hud.draw(glass)});
+    RequirePixel(depth, 80, 90, PixelColor(dry, 80, 90), "world glass behind a wall");
+    const Quad open = quad(0, -1, 1, 1, Distance, PulledNormal, flags);
+    RequirePixel(depth, 240, 90, PixelColor(device.capture(std::array{wall, open.draw(glass)}),
+        240, 90), "HUD glass must not test the depth of the world");
+
+    // models_lfo_light_dot_weapons.ps covers 64 pixels here at a HUD FOV of 0.225.
+    const Quad lens = quad(-1, -1, 1, 1, Distance, PulledNormal,
+        r5_ordered_shader_flags("models\\lfo_light_dot_weapons"));
+    const std::array sight_draws = {wall, lens.draw(dot)};
+    RequirePixel(device.capture(sight_draws), 150, 80, PixelColor(dry, 150, 80),
+        "a sight dot without aiming");
+    sight = {.5f, .225f};
+    const ScreenshotImage aimed = device.capture(sight_draws);
+    const auto dot_color = [&](std::uint32_t x, std::uint32_t y, const Color& color, double alpha) {
+        Color result;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result[channel] = std::lerp(
+                PixelColor(dry, x, y)[channel], color[channel] * .5, alpha * .5);
+        return result;
+    };
+    RequirePixel(aimed, 150, 80, dot_color(150, 80, {1, .2, .1}, .8), "sight dot, upper half");
+    RequirePixel(aimed, 190, 100, dot_color(190, 100, {.1, .9, .2}, .5), "sight dot, lower half");
+    RequirePixel(aimed, 120, 80, PixelColor(dry, 120, 80), "beside the sight dot");
+    RequirePixel(aimed, 160, 130, PixelColor(dry, 160, 130), "below the sight dot");
+    Require(!device.core.fatal_failed(), "transparent surfaces were fatal");
+}
+
+// The production graph against a CPU copy of particle_distort.ps and of the
+// distortion in combine_2_naa.ps. The mask moves the edges of the scene.
+void DistortionMovesTheImageLikeR4()
+{
+    Device device;
+    constexpr double FogFar = 14, Distance = 2;
+    device.frame_setup = [](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {1, 1, 1, 1};
+        frame.fog_parameters = {0, FogFar, 0, 0};
+    };
+    // The second one is for shaders that blend with src_color, which would
+    // saturate the mask with the first.
+    constexpr std::array<std::array<std::uint8_t, 4>, 2> Shapes = {
+        {{230, 77, 0, 210}, {128, 50, 0, 210}}};
+    const std::vector<std::uint32_t> materials = device.create_color_materials(
+        {{230, 30, 30, 255}, {30, 30, 230, 255}, {30, 230, 30, 255}, Shapes[0], Shapes[1]});
+    // Red and blue walls, a green post in front of the blue one, and sky below.
+    const std::array<Quad, 3> scene = {quad(-1, -1, 0, .5, 10, 0xff80ff80, 0),
+        quad(0, -1, 1, .5, 10, 0xff80ff80, 0), quad(.25, -1, .5, .5, 3, 0xff80ff80, 0)};
+    std::vector<R5GameplayDrawInput> draws;
+    for (std::size_t index = 0; index != scene.size(); ++index)
+        draws.push_back(opaque(scene[index], materials[index]));
+    const ScreenshotImage dry = device.capture(draws);
+
+    constexpr double Neutral = 127 / 255.0;
+    constexpr std::uint32_t PulledNormal = 0xff1890a0;
+    const Vector normal = Normalize({0xa0 / 127.5 - 1, 0x90 / 127.5 - 1, 0x18 / 127.5 - 1});
+    // Where combine_2_naa.ps finds the color of a pixel, before its depth test.
+    const auto source_of = [&](const std::string& shader, std::uint32_t x, std::uint32_t y) {
+        const double facing = Interpolate({-1, -1, 1, 1}, (x + .5) / 160 - 1, (y + .5) / 90 - 1,
+            [&](const Vector& view) { return Vector{std::abs(Dot(view, normal))}; })[0];
+        const double fog = 1 - (Distance - DepthScale * Near / (DepthScale + 1)) / FogFar;
+        const double color = shader == "particles\\xdistort" ? (.4 + .8 + .6) * .33 :
+            .99 * (shader == "models\\xanomaly" ? .9 * facing :
+                shader == "models\\pautina" ? 1.3 * (1 - facing) :
+                shader == "models\\xdistortinv" ? facing : 1 - facing);
+        const bool source_color = shader.starts_with("models\\xdistort");
+        const auto& texel = Shapes[source_color];
+        const double alpha = std::min(texel[3] / 255.0 * color * fog * fog, 1.0);
+        std::array<double, 2> position = {x + .5, y + .5};
+        for (std::size_t axis = 0; axis != 2; ++axis)
+        {
+            const double shape = texel[axis] / 255.0;
+            const double mask = std::min(Neutral * (1 - alpha) + shape *
+                (source_color ? shape : alpha), 1.0);
+            position[axis] += (mask - Neutral) * .05 * (axis ? 180 : 320);
+        }
+        return position;
+    };
+    constexpr std::uint32_t White = 0xff000000 | 102 << 16 | 204 << 8 | 153;
+    for (const std::string shader : {"particles\\xdistort", "models\\xanomaly",
+             "models\\pautina", "models\\xdistort", "models\\xdistortinv"})
+    {
+        const bool particle = shader.starts_with("particles");
+        const Quad lens = quad(-1, -1, 1, 1, Distance, particle ? White : PulledNormal,
+            r5_distortion_flags(*r5_distortion(shader),
+                particle ? R5TransparentKind::Particle : R5TransparentKind::Faded));
+        draws.push_back(lens.draw(materials[shader.starts_with("models\\xdistort") ? 4 : 3]));
+        // Particles have no back.
+        static constexpr std::array<std::uint32_t, 6> reversed = {2, 1, 0, 3, 1, 2};
+        if (particle)
+            draws.back().dynamic_indices = reversed;
+        const ScreenshotImage image = device.capture(draws);
+        draws.pop_back();
+        int moved = 0;
+        const auto check = [&](std::uint32_t x, std::uint32_t y, bool blocked) {
+            const std::array<double, 2> source = source_of(shader, x, y);
+            const auto color_at = [&](double error) {
+                return blocked ? PixelColor(dry, x, y) :
+                    PixelColor(dry, static_cast<std::uint32_t>(source[0] + error),
+                        static_cast<std::uint32_t>(source[1] + error));
+            };
+            const Color expected = color_at(.05);
+            // The mask has 8 bits, so its rounding can decide at an edge.
+            if (expected != color_at(-.05))
+                return;
+            moved += expected != PixelColor(dry, x, y);
+            RequirePixel(image, x, y, expected, shader);
+        };
+        // The red wall shows the blue one, but the blue wall not the post.
+        for (std::uint32_t x = 145; x != 165; ++x)
+            check(x, 60, false);
+        Require(moved != 0, shader + " did not move an edge");
+        for (std::uint32_t x = 192; x != 200; ++x)
+            check(x, 60, source_of(shader, x, 60)[0] >= 200);
+        // The sky takes the colors of the wall above it.
+        for (std::uint32_t y = 135; y != 138; ++y)
+            check(60, y, false);
+    }
+
+    const Quad behind = quad(-1, -1, 1, 1, 20, White,
+        r5_distortion_flags({}, R5TransparentKind::Particle));
+    draws.push_back(behind.draw(materials[3]));
+    RequirePixel(device.capture(draws), 158, 60, PixelColor(dry, 158, 60),
+        "a wall must hide the distortion behind it");
+    Require(!device.core.fatal_failed(), "distortion was fatal");
 }
 
 // The other sources of the baked hemisphere, and terrain color.
@@ -2919,6 +3334,8 @@ int main(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
+    Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
+    Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);
