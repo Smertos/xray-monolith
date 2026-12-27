@@ -43,15 +43,11 @@ function(xray_target_compiler_defaults target)
             # xrMemory uses that allocator too, so both kinds still pair up.
             target_compile_definitions(${target} INTERFACE _MT XRAY_STATIC_BUILD NO_XRNEW)
             target_include_directories(${target} INTERFACE "${XRAY_SOURCE_DIR}/3rd party")
-            target_compile_options(${target} INTERFACE
-                $<$<COMPILE_LANGUAGE:CXX>:-fno-operator-names>
-            )
         endif()
 
         if(XRAY_COMPILER_FAMILY STREQUAL "mingw")
             target_compile_options(${target} INTERFACE
                 $<$<COMPILE_LANGUAGE:CXX>:-fms-extensions>
-                $<$<COMPILE_LANGUAGE:CXX>:-fno-operator-names>
             )
         endif()
     endif()
