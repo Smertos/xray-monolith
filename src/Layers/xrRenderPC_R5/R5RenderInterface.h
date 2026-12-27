@@ -14,6 +14,7 @@ class R5RenderDeviceRender;
 
 namespace xray::render::r5
 {
+class ParticleEffect;
 struct R5GameplayDrawInput;
 enum class WorldQueuePhase : std::uint8_t
 {
@@ -177,6 +178,7 @@ private:
     // Leaves out a visual that cannot be drawn, so it does not cost the frame.
     void collect_visual_or_omit(R5RenderVisual* visual, const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;
+    void collect_particles(const xray::render::r5::ParticleEffect& effect) noexcept;
     bool collect_visual_tree(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain, u32 depth) noexcept;

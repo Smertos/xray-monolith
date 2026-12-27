@@ -12,8 +12,9 @@
 #include "R5ModelPool.h"
 #include "R5ObjectSpecific.h"
 #include "R5SkyEffects.h"
+#include "R5MaterialRecipes.h"
 #include "R5OrderedDraws.h"
-#include "R5ParticleDefinitions.h"
+#include "R5Particles.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderTarget.h"
 #include "R5StaticVisits.h"
@@ -35,11 +36,9 @@
 #include "../../xrEngine/thunderbolt.h"
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/xr_object.h"
-#include "../../xrEngine/Properties.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrParticles/psystem.h"
-#include "../xrRender/blenders/Blender_CLSID.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/DetailModel.h"
 #include "../xrRender/ETextureParams.h"
@@ -250,8 +249,6 @@ using xray::render::r5::MainPassCompatibility;
 using xray::render::r5::Matrix4x4;
 using xray::render::r5::MeshHandle;
 using xray::render::r5::ParticleEffectDefinition;
-using xray::render::r5::ParticleGroupDefinition;
-using xray::render::r5::ParticleGroupEffect;
 using xray::render::r5::ParticleLibrary;
 using xray::render::r5::R4EmissiveRecipe;
 using xray::render::r5::R4MaterialRecipe;
@@ -299,182 +296,6 @@ static_assert(r4_terrain_detail_texture_first == r4_terrain_mask_texture_index +
 static_assert(r4_terrain_normal_texture_first == r4_terrain_detail_texture_first + 4);
 static_assert(r4_terrain_normal_texture_first + 4 == R4MaterialTextureCount);
 
-#pragma pack(push, 4)
-struct R4BlenderDescription
-{
-    CLASS_ID class_id = {};
-    char name[128] = {};
-    char computer[32] = {};
-    u32 time = 0;
-    u16 version = 0;
-};
-#pragma pack(pop)
-
-static_assert(sizeof(R4BlenderDescription) == 176,
-    "R5 must read the exact R4 CBlender_DESC archive ABI");
-
-struct R4MaterialRecipeData
-{
-    R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
-    std::string detail_texture;
-    std::array<std::string, 4> terrain_layers;
-    // IBlender priority; 2 and 3 select the R4 forward pass.
-    std::int32_t priority = 1;
-    // The shader can use steep parallax, IBlender::canUseSteepParallax.
-    bool steep_parallax = false;
-};
-
-bool read_r4_property(IReader& reader, u32 expected_type, void* data = nullptr,
-    std::size_t size = 0)
-{
-    if (reader.elapsed() < static_cast<int>(sizeof(u32)))
-        return false;
-    const u32 type = reader.r_u32();
-    xr_string name;
-    reader.r_stringZ(name);
-    if (type != expected_type || reader.elapsed() < static_cast<int>(size))
-        return false;
-    if (data && size != 0)
-        reader.r(data, size);
-    return true;
-}
-
-bool read_r4_terrain_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
-{
-    if (version < 3)
-        return false;
-    xrP_Integer priority;
-    xrP_BOOL strict_sorting;
-    string64 base_texture = {};
-    string64 base_transform = {};
-    string64 detail_texture = {};
-    string64 detail_transform = {};
-    std::array<std::array<char, 64>, 4> layers = {};
-    if (!read_r4_property(record, xrPID_MARKER) ||
-        !read_r4_property(record, xrPID_INTEGER, &priority, sizeof(priority)) ||
-        !read_r4_property(record, xrPID_BOOL, &strict_sorting, sizeof(strict_sorting)) ||
-        !read_r4_property(record, xrPID_MARKER) ||
-        !read_r4_property(record, xrPID_TEXTURE, base_texture, sizeof(base_texture)) ||
-        !read_r4_property(record, xrPID_MATRIX, base_transform, sizeof(base_transform)) ||
-        !read_r4_property(record, xrPID_MARKER) ||
-        !read_r4_property(record, xrPID_TEXTURE, detail_texture, sizeof(detail_texture)) ||
-        !read_r4_property(record, xrPID_MATRIX, detail_transform, sizeof(detail_transform)))
-    {
-        return false;
-    }
-    for (auto& layer : layers)
-    {
-        if (!read_r4_property(record, xrPID_TEXTURE, layer.data(), layer.size()))
-            return false;
-        layer.back() = '\0';
-    }
-    detail_texture[sizeof(detail_texture) - 1] = '\0';
-    recipe.recipe = R4MaterialRecipe::Terrain;
-    recipe.detail_texture = detail_texture;
-    for (std::size_t index = 0; index < layers.size(); ++index)
-        recipe.terrain_layers[index] = layers[index].data();
-    return true;
-}
-
-bool read_r4_tree_recipe(IReader& record, u16 version, R4MaterialRecipeData& recipe)
-{
-    xrP_Integer priority;
-    xrP_BOOL strict_sorting;
-    string64 base_texture = {};
-    string64 base_transform = {};
-    xrP_BOOL alpha_blend;
-    xrP_BOOL object_lod;
-    if (!read_r4_property(record, xrPID_MARKER) ||
-        !read_r4_property(record, xrPID_INTEGER, &priority, sizeof(priority)) ||
-        !read_r4_property(record, xrPID_BOOL, &strict_sorting, sizeof(strict_sorting)) ||
-        !read_r4_property(record, xrPID_MARKER) ||
-        !read_r4_property(record, xrPID_TEXTURE, base_texture, sizeof(base_texture)) ||
-        !read_r4_property(record, xrPID_MATRIX, base_transform, sizeof(base_transform)) ||
-        !read_r4_property(record, xrPID_BOOL, &alpha_blend, sizeof(alpha_blend)))
-    {
-        return false;
-    }
-    object_lod.value = FALSE;
-    if (version >= 1 && !read_r4_property(record, xrPID_BOOL, &object_lod, sizeof(object_lod)))
-        return false;
-    recipe.recipe =
-        object_lod.value
-            ? (alpha_blend.value ? R4MaterialRecipe::TreeStaticBlend : R4MaterialRecipe::TreeStatic)
-            : (alpha_blend.value ? R4MaterialRecipe::TreeWindBlend : R4MaterialRecipe::TreeWind);
-    return true;
-}
-
-bool load_r4_material_recipes(
-    std::unordered_map<std::string, R4MaterialRecipeData>& recipes) noexcept
-{
-    recipes.clear();
-    IReader* library = FS.r_open("$game_data$", "shaders.xr");
-    if (!library)
-        return false;
-    IReader* blender_chunk = library->open_chunk(2);
-    if (!blender_chunk)
-    {
-        FS.r_close(library);
-        return false;
-    }
-
-    bool loaded = true;
-    try
-    {
-        for (u32 index = 0;; ++index)
-        {
-            IReader* record = blender_chunk->open_chunk(index);
-            if (!record)
-                break;
-            if (record->length() < sizeof(R4BlenderDescription))
-            {
-                record->close();
-                loaded = false;
-                break;
-            }
-            R4BlenderDescription description;
-            record->r(&description, sizeof(description));
-            description.name[sizeof(description.name) - 1] = '\0';
-
-            R4MaterialRecipeData recipe;
-            xrP_Integer priority;
-            if (read_r4_property(*record, xrPID_MARKER) &&
-                read_r4_property(*record, xrPID_INTEGER, &priority, sizeof(priority)))
-            {
-                recipe.priority = priority.value;
-            }
-            record->seek(sizeof(description));
-            recipe.steep_parallax = description.class_id == B_DEFAULT ||
-                description.class_id == B_DEFAULT_AREF || description.class_id == B_VERT ||
-                description.class_id == B_VERT_AREF;
-            if (description.class_id == B_DEFAULT_AREF ||
-                description.class_id == B_VERT_AREF ||
-                description.class_id == B_DETAIL)
-            {
-                recipe.recipe = R4MaterialRecipe::AlphaTest;
-            }
-            else if (description.class_id == B_BmmD &&
-                     !read_r4_terrain_recipe(*record, description.version, recipe))
-                loaded = false;
-            else if (description.class_id == B_TREE &&
-                     !read_r4_tree_recipe(*record, description.version, recipe))
-                loaded = false;
-            record->close();
-            if (!loaded)
-                break;
-            recipes.emplace(description.name, recipe);
-        }
-    }
-    catch (...)
-    {
-        loaded = false;
-    }
-    blender_chunk->close();
-    FS.r_close(library);
-    if (!loaded)
-        recipes.clear();
-    return loaded;
-}
 constexpr float r4_default_bone_calculation_ssa = 0.006f;
 
 struct R5LevelPortalDisk
@@ -2173,7 +1994,7 @@ struct R5RenderInterface::Impl
     xray::render::r5::R5ExposureFeedback exposure_feedback;
     xray::render::r5::R5NoiseShift noise_shift;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
-    std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
+    xray::render::r5::R4MaterialRecipes r4_material_recipes;
     std::unordered_set<std::string> reported_materials;
     std::vector<LevelVertexBuffer> level_vertex_buffers;
     std::vector<LevelIndexBuffer> level_index_buffers;
@@ -2853,7 +2674,7 @@ void R5RenderInterface::level_Load(IReader* level)
         ++m_impl->level_generation;
     if (m_impl->r4_material_recipes.empty())
     {
-        if (!load_r4_material_recipes(m_impl->r4_material_recipes))
+        if (!xray::render::r5::load_r4_material_recipes(m_impl->r4_material_recipes))
         {
             Msg("! R5 level load: R4 shaders.xr blender recipes unavailable");
             FlushLog();
@@ -4013,9 +3834,9 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
     }
     // A model can need a material before the first level loads the recipes.
     if (m_impl->r4_material_recipes.empty())
-        load_r4_material_recipes(m_impl->r4_material_recipes);
+        xray::render::r5::load_r4_material_recipes(m_impl->r4_material_recipes);
     R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
-    const R4MaterialRecipeData* recipe_data = nullptr;
+    const xray::render::r5::R4MaterialRecipeData* recipe_data = nullptr;
     const auto recipe_entry = m_impl->r4_material_recipes.find(canonical_shader);
     if (recipe_entry != m_impl->r4_material_recipes.end())
     {
@@ -4550,53 +4371,14 @@ IRenderVisual* R5RenderInterface::model_CreateParticles(LPCSTR name)
 {
     if (!name || !*name)
         return nullptr;
-    ParticleEffectDefinition* definition = m_impl->particle_library.find_effect(name);
-    if (!definition)
-    {
-        ParticleGroupDefinition* group = m_impl->particle_library.find_group(name);
-        if (!group)
-            return nullptr;
-        R5RenderVisual* hierarchy = create_hierarchy_visual(
-            MT_PARTICLE_EFFECT,
-            {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-        if (!hierarchy)
-            return nullptr;
-        hierarchy->particle_name_ = group->name;
-        hierarchy->particle_group_time_limit_ = group->time_limit;
-        hierarchy->owns_children_ = true;
-        for (const ParticleGroupEffect& source : group->effects)
-        {
-            if (!source.flags.test(ParticleGroupEffect::Enabled))
-                continue;
-            ParticleEffectDefinition* child_definition =
-                m_impl->particle_library.find_effect(source.effect_name.c_str());
-            R5RenderVisual* child = child_definition ? create_hierarchy_visual(
-                MT_PARTICLE_EFFECT,
-                {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}}) : nullptr;
-            if (!child || !child->compile_particle_effect(child_definition))
-            {
-                if (child)
-                    destroy_visual(child);
-                destroy_visual(hierarchy);
-                return nullptr;
-            }
-            hierarchy->children_.push_back(child);
-        }
-        if (hierarchy->children_.empty())
-        {
-            destroy_visual(hierarchy);
-            return nullptr;
-        }
-        return hierarchy;
-    }
+    std::unique_ptr<xray::render::r5::ParticleSystem> particles =
+        xray::render::r5::ParticleSystem::create(m_impl->particle_library, name);
+    if (!particles)
+        return nullptr;
     R5RenderVisual* visual = create_hierarchy_visual(
         MT_PARTICLE_EFFECT, {{0.f, 0.f, 0.f}, 0.5f, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-    if (!visual || !visual->compile_particle_effect(definition))
-    {
-        if (visual)
-            destroy_visual(visual);
-        return nullptr;
-    }
+    if (visual)
+        visual->particles_ = std::move(particles);
     return visual;
 }
 
@@ -8377,19 +8159,6 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
             }
         }
     }
-    else if (visual.visual_type() == MT_PARTICLE_EFFECT)
-    {
-        duplicate = create_hierarchy_visual(
-            visual.visual_type(), {{visual.visibility_.sphere.P.x, visual.visibility_.sphere.P.y,
-                                       visual.visibility_.sphere.P.z},
-                                      visual.visibility_.sphere.R,
-                                      {visual.visibility_.box.min.x, visual.visibility_.box.min.y,
-                                          visual.visibility_.box.min.z},
-                                      {visual.visibility_.box.max.x, visual.visibility_.box.max.y,
-                                          visual.visibility_.box.max.z}});
-        if (!duplicate)
-            return nullptr;
-    }
     else if (visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM)
     {
         duplicate = create_tree_visual(
@@ -8440,13 +8209,6 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
     duplicate->default_texture_identity_ = visual.default_texture_identity_;
     duplicate->shader_override_ = visual.shader_override_;
     duplicate->texture_override_ = visual.texture_override_;
-    duplicate->particle_name_ = visual.particle_name_;
-    duplicate->particle_parent_ = visual.particle_parent_;
-    duplicate->particle_velocity_ = visual.particle_velocity_;
-    duplicate->particle_elapsed_ms_ = visual.particle_elapsed_ms_;
-    duplicate->particle_device_created_ = visual.particle_device_created_;
-    duplicate->particle_playing_ = visual.particle_playing_;
-    duplicate->particle_hud_ = visual.particle_hud_;
     return duplicate;
 }
 
@@ -8578,6 +8340,214 @@ void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Mat
     else
         m_impl->report_omission_once("visual was not admitted", visual->shader_identity_.c_str(),
             visual->texture_identity_.c_str());
+}
+
+void R5RenderInterface::collect_particles(const xray::render::r5::ParticleEffect& effect) noexcept
+{
+    const auto particles = effect.particles();
+    const u32 particle_count = static_cast<u32>(particles.size());
+    if (!effect.playing() || particles.empty())
+        return;
+    const xray::render::r5::ParticleEffectDefinition& definition = effect.definition();
+    const auto particle_blend = xray::render::r5::r5_particle_blend(
+        definition.shader_name.c_str());
+    const bool distorts = xray::render::r5::r5_distortion(
+        definition.shader_name.c_str()).has_value();
+    if (!particle_blend && !distorts)
+        return;
+    auto material = acquire_world_material("models\\selflight",
+        definition.texture_name.c_str());
+    if (!material || !m_impl->device.sampled_image_ready(material->texture()))
+        return;
+    Impl::ParticleSubmission submission;
+    submission.material = std::move(material);
+    if (particle_blend)
+        submission.blend = particle_blend->blend;
+    submission.distorts = distorts;
+    Fbox particle_bounds;
+    particle_bounds.invalidate();
+    if (particle_count > std::numeric_limits<u32>::max() / 4u)
+        return;
+    try
+    {
+        submission.vertices.reserve(static_cast<std::size_t>(particle_count) * 4u);
+        submission.indices.reserve(static_cast<std::size_t>(particle_count) * 6u);
+    }
+    catch (...)
+    {
+        return;
+    }
+    for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
+    {
+        const PAPI::Particle& particle = particles[particle_index];
+        Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
+        if (effect.moves_particles())
+            effect.parent().transform_tiny(position);
+        if (!finite_vector(position) || !std::isfinite(particle.size.x) ||
+            !std::isfinite(particle.size.y) || !std::isfinite(particle.rot.x) ||
+            !std::isfinite(particle.colorR) || !std::isfinite(particle.colorG) ||
+            !std::isfinite(particle.colorB) || !std::isfinite(particle.colorA))
+        {
+            continue;
+        }
+        Fvector2 uv_min = {0.f, 0.f};
+        Fvector2 uv_max = {1.f, 1.f};
+        if (definition.flags.is(ParticleEffectDefinition::Framed))
+        {
+            definition.frame.calculate_texcoords(
+                iFloor(static_cast<float>(particle.frame) / 255.f), uv_min, uv_max);
+        }
+        float radius_x = particle.size.x * .5f;
+        float radius_y = particle.size.y * .5f;
+        if (definition.flags.is(
+                ParticleEffectDefinition::VelocityScale))
+        {
+            const float speed = particle.vel.magnitude();
+            if (!std::isfinite(speed))
+                continue;
+            radius_x += speed * definition.velocity_scale.x;
+            radius_y += speed * definition.velocity_scale.y;
+        }
+        if (!std::isfinite(radius_x) || !std::isfinite(radius_y))
+            continue;
+        Fvector axis_top = Device.vCameraTop;
+        Fvector axis_right = Device.vCameraRight;
+        if (definition.flags.is(
+                ParticleEffectDefinition::AlignToPath))
+        {
+            const float speed = particle.vel.magnitude();
+            if (speed < EPS_S && definition.flags.is(
+                    ParticleEffectDefinition::WorldAlign))
+            {
+                Fmatrix axes;
+                axes.setXYZ(
+                    definition.align_default_rotation);
+                if (effect.moves_particles())
+                    axes.mulA_43(effect.parent());
+                axis_top = axes.k;
+                axis_right = axes.i;
+            }
+            else if (speed >= EPS_S &&
+                definition.flags.is(
+                    ParticleEffectDefinition::FaceAlign))
+            {
+                Fmatrix axes;
+                axes.identity();
+                axes.k.div(particle.vel, speed);
+                axes.j.set(0.f, 1.f, 0.f);
+                if (_abs(axes.j.dotproduct(axes.k)) > .99f)
+                    axes.j.set(0.f, 0.f, 1.f);
+                axes.i.crossproduct(axes.j, axes.k).normalize();
+                axes.j.crossproduct(axes.k, axes.i).normalize();
+                if (effect.moves_particles())
+                    axes.mulA_43(effect.parent());
+                axis_top = axes.j;
+                axis_right = axes.i;
+            }
+            else
+            {
+                if (speed >= EPS_S)
+                    axis_top.div(particle.vel, speed);
+                else
+                {
+                    axis_top.setHP(
+                        -definition.align_default_rotation.y,
+                        -definition.align_default_rotation.x);
+                }
+                if (effect.moves_particles())
+                {
+                    Fvector transformed;
+                    effect.parent().transform_dir(
+                        transformed, axis_top);
+                    axis_top = transformed;
+                }
+                axis_right.crossproduct(
+                    axis_top, Device.vCameraDirection).normalize_safe();
+            }
+        }
+        if (!finite_vector(axis_top) || !finite_vector(axis_right))
+            continue;
+        const float sine = _sin(particle.rot.x);
+        const float cosine = _cos(particle.rot.x);
+        Fvector horizontal;
+        horizontal.x = axis_top.x * radius_x * sine +
+            axis_right.x * radius_x * cosine;
+        horizontal.y = axis_top.y * radius_x * sine +
+            axis_right.y * radius_x * cosine;
+        horizontal.z = axis_top.z * radius_x * sine +
+            axis_right.z * radius_x * cosine;
+        Fvector vertical;
+        vertical.x = axis_top.x * radius_y * cosine -
+            axis_right.x * radius_y * sine;
+        vertical.y = axis_top.y * radius_y * cosine -
+            axis_right.y * radius_y * sine;
+        vertical.z = axis_top.z * radius_y * cosine -
+            axis_right.z * radius_y * sine;
+        Fvector lower_left;
+        lower_left.add(vertical, horizontal).invert();
+        Fvector upper_left;
+        upper_left.sub(vertical, horizontal);
+        Fvector lower_right;
+        lower_right.sub(horizontal, vertical);
+        Fvector upper_right;
+        upper_right.add(vertical, horizontal);
+        const std::array<Fvector, 4> offsets = {
+            lower_left, upper_left, lower_right, upper_right};
+        bool valid_offsets = std::ranges::all_of(offsets, finite_vector);
+        if (!valid_offsets)
+            continue;
+        const std::array<Fvector2, 4> uvs = {
+            Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
+            Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
+        };
+        const u32 color = color_rgba_f(particle.colorR, particle.colorG,
+            particle.colorB, particle.colorA);
+        const std::size_t vertex_base = submission.vertices.size();
+        for (std::size_t corner = 0; corner != 4; ++corner)
+        {
+            const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
+            if (!finite_vector(vertex_position))
+            {
+                valid_offsets = false;
+                break;
+            }
+            submission.vertices.emplace_back();
+            auto& vertex = submission.vertices.back();
+            vertex.position = {
+                vertex_position.x, vertex_position.y, vertex_position.z};
+            vertex.normal_hemi = color;
+            vertex.uv0 = {uvs[corner].x, uvs[corner].y};
+            vertex.lod_uv1 = vertex.uv0;
+        }
+        if (!valid_offsets)
+        {
+            submission.vertices.resize(vertex_base);
+            continue;
+        }
+        particle_bounds.modify(position);
+        submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
+        submission.indices.push_back(static_cast<u32>(vertex_base + 3u));
+    }
+    if (submission.indices.empty())
+        return;
+    // R4 sorts whole effects by the center of their particles, and draws
+    // the particles of one effect in simulation order.
+    Fvector particle_center;
+    particle_bounds.getcenter(particle_center);
+    submission.order = {effect.hud, particle_blend && particle_blend->sorted,
+        Device.vCameraPosition.distance_to_sqr(particle_center)};
+    try
+    {
+        m_impl->particle_submissions.push_back(std::move(submission));
+    }
+    catch (...)
+    {
+        return;
+    }
 }
 
 bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix4x4& model,
@@ -8765,224 +8735,11 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         return collect_skeletal_visual(visual, model, domain);
     if (visual.visual_type() == MT_PARTICLE_EFFECT)
     {
-        if (!visual.children_.empty())
-        {
-            for (R5RenderVisual* child : visual.children_)
-                collect_visual_or_omit(child, model, domain, depth + 1);
-            return true;
-        }
         // Particles cast no shadow.
-        if (m_impl->shadow_phase)
-            return true;
-        if (!visual.particle_playing_ || !visual.particle_definition_ ||
-            visual.particle_effect_handle_ < 0)
+        if (visual.particles_ && !m_impl->shadow_phase)
         {
-            return true;
-        }
-        PAPI::Particle* particles = nullptr;
-        u32 particle_count = 0;
-        PAPI::ParticleManager()->GetParticles(
-            visual.particle_effect_handle_, particles, particle_count);
-        if (particle_count == 0)
-            return true;
-        const auto particle_blend = xray::render::r5::r5_particle_blend(
-            visual.particle_definition_->shader_name.c_str());
-        const bool distorts = xray::render::r5::r5_distortion(
-            visual.particle_definition_->shader_name.c_str()).has_value();
-        if (!particle_blend && !distorts)
-            return true;
-        auto material = acquire_world_material("models\\selflight",
-            visual.particle_definition_->texture_name.c_str());
-        if (!material || !m_impl->device.sampled_image_ready(material->texture()))
-            return true;
-        Impl::ParticleSubmission submission;
-        submission.material = std::move(material);
-        if (particle_blend)
-            submission.blend = particle_blend->blend;
-        submission.distorts = distorts;
-        Fbox particle_bounds;
-        particle_bounds.invalidate();
-        if (particle_count > std::numeric_limits<u32>::max() / 4u)
-            return true;
-        try
-        {
-            submission.vertices.reserve(static_cast<std::size_t>(particle_count) * 4u);
-            submission.indices.reserve(static_cast<std::size_t>(particle_count) * 6u);
-        }
-        catch (...)
-        {
-            return true;
-        }
-        for (u32 particle_index = 0; particle_index != particle_count; ++particle_index)
-        {
-            const PAPI::Particle& particle = particles[particle_index];
-            Fvector position = {particle.pos.x, particle.pos.y, particle.pos.z};
-            if (visual.particle_transform_)
-                visual.particle_parent_.transform_tiny(position);
-            if (!finite_vector(position) || !std::isfinite(particle.size.x) ||
-                !std::isfinite(particle.size.y) || !std::isfinite(particle.rot.x) ||
-                !std::isfinite(particle.colorR) || !std::isfinite(particle.colorG) ||
-                !std::isfinite(particle.colorB) || !std::isfinite(particle.colorA))
-            {
-                continue;
-            }
-            Fvector2 uv_min = {0.f, 0.f};
-            Fvector2 uv_max = {1.f, 1.f};
-            if (visual.particle_definition_->flags.is(ParticleEffectDefinition::Framed))
-            {
-                visual.particle_definition_->frame.calculate_texcoords(
-                    iFloor(static_cast<float>(particle.frame) / 255.f), uv_min, uv_max);
-            }
-            float radius_x = particle.size.x * .5f;
-            float radius_y = particle.size.y * .5f;
-            if (visual.particle_definition_->flags.is(
-                    ParticleEffectDefinition::VelocityScale))
-            {
-                const float speed = particle.vel.magnitude();
-                if (!std::isfinite(speed))
-                    continue;
-                radius_x += speed * visual.particle_definition_->velocity_scale.x;
-                radius_y += speed * visual.particle_definition_->velocity_scale.y;
-            }
-            if (!std::isfinite(radius_x) || !std::isfinite(radius_y))
-                continue;
-            Fvector axis_top = Device.vCameraTop;
-            Fvector axis_right = Device.vCameraRight;
-            if (visual.particle_definition_->flags.is(
-                    ParticleEffectDefinition::AlignToPath))
-            {
-                const float speed = particle.vel.magnitude();
-                if (speed < EPS_S && visual.particle_definition_->flags.is(
-                        ParticleEffectDefinition::WorldAlign))
-                {
-                    Fmatrix axes;
-                    axes.setXYZ(
-                        visual.particle_definition_->align_default_rotation);
-                    if (visual.particle_transform_)
-                        axes.mulA_43(visual.particle_parent_);
-                    axis_top = axes.k;
-                    axis_right = axes.i;
-                }
-                else if (speed >= EPS_S &&
-                    visual.particle_definition_->flags.is(
-                        ParticleEffectDefinition::FaceAlign))
-                {
-                    Fmatrix axes;
-                    axes.identity();
-                    axes.k.div(particle.vel, speed);
-                    axes.j.set(0.f, 1.f, 0.f);
-                    if (_abs(axes.j.dotproduct(axes.k)) > .99f)
-                        axes.j.set(0.f, 0.f, 1.f);
-                    axes.i.crossproduct(axes.j, axes.k).normalize();
-                    axes.j.crossproduct(axes.k, axes.i).normalize();
-                    if (visual.particle_transform_)
-                        axes.mulA_43(visual.particle_parent_);
-                    axis_top = axes.j;
-                    axis_right = axes.i;
-                }
-                else
-                {
-                    if (speed >= EPS_S)
-                        axis_top.div(particle.vel, speed);
-                    else
-                    {
-                        axis_top.setHP(
-                            -visual.particle_definition_->align_default_rotation.y,
-                            -visual.particle_definition_->align_default_rotation.x);
-                    }
-                    if (visual.particle_transform_)
-                    {
-                        Fvector transformed;
-                        visual.particle_parent_.transform_dir(
-                            transformed, axis_top);
-                        axis_top = transformed;
-                    }
-                    axis_right.crossproduct(
-                        axis_top, Device.vCameraDirection).normalize_safe();
-                }
-            }
-            if (!finite_vector(axis_top) || !finite_vector(axis_right))
-                continue;
-            const float sine = _sin(particle.rot.x);
-            const float cosine = _cos(particle.rot.x);
-            Fvector horizontal;
-            horizontal.x = axis_top.x * radius_x * sine +
-                axis_right.x * radius_x * cosine;
-            horizontal.y = axis_top.y * radius_x * sine +
-                axis_right.y * radius_x * cosine;
-            horizontal.z = axis_top.z * radius_x * sine +
-                axis_right.z * radius_x * cosine;
-            Fvector vertical;
-            vertical.x = axis_top.x * radius_y * cosine -
-                axis_right.x * radius_y * sine;
-            vertical.y = axis_top.y * radius_y * cosine -
-                axis_right.y * radius_y * sine;
-            vertical.z = axis_top.z * radius_y * cosine -
-                axis_right.z * radius_y * sine;
-            Fvector lower_left;
-            lower_left.add(vertical, horizontal).invert();
-            Fvector upper_left;
-            upper_left.sub(vertical, horizontal);
-            Fvector lower_right;
-            lower_right.sub(horizontal, vertical);
-            Fvector upper_right;
-            upper_right.add(vertical, horizontal);
-            const std::array<Fvector, 4> offsets = {
-                lower_left, upper_left, lower_right, upper_right};
-            bool valid_offsets = std::ranges::all_of(offsets, finite_vector);
-            if (!valid_offsets)
-                continue;
-            const std::array<Fvector2, 4> uvs = {
-                Fvector2{uv_min.x, uv_max.y}, Fvector2{uv_min.x, uv_min.y},
-                Fvector2{uv_max.x, uv_max.y}, Fvector2{uv_max.x, uv_min.y},
-            };
-            const u32 color = color_rgba_f(particle.colorR, particle.colorG,
-                particle.colorB, particle.colorA);
-            const std::size_t vertex_base = submission.vertices.size();
-            for (std::size_t corner = 0; corner != 4; ++corner)
-            {
-                const Fvector vertex_position = Fvector{}.add(position, offsets[corner]);
-                if (!finite_vector(vertex_position))
-                {
-                    valid_offsets = false;
-                    break;
-                }
-                submission.vertices.emplace_back();
-                auto& vertex = submission.vertices.back();
-                vertex.position = {
-                    vertex_position.x, vertex_position.y, vertex_position.z};
-                vertex.normal_hemi = color;
-                vertex.uv0 = {uvs[corner].x, uvs[corner].y};
-                vertex.lod_uv1 = vertex.uv0;
-            }
-            if (!valid_offsets)
-            {
-                submission.vertices.resize(vertex_base);
-                continue;
-            }
-            particle_bounds.modify(position);
-            submission.indices.push_back(static_cast<u32>(vertex_base + 0u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 2u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 1u));
-            submission.indices.push_back(static_cast<u32>(vertex_base + 3u));
-        }
-        if (submission.indices.empty())
-            return true;
-        // R4 sorts whole effects by the center of their particles, and draws
-        // the particles of one effect in simulation order.
-        Fvector particle_center;
-        particle_bounds.getcenter(particle_center);
-        submission.order = {visual.particle_hud_ != FALSE, particle_blend && particle_blend->sorted,
-            Device.vCameraPosition.distance_to_sqr(particle_center)};
-        try
-        {
-            m_impl->particle_submissions.push_back(std::move(submission));
-        }
-        catch (...)
-        {
-            return true;
+            visual.particles_->for_each_effect(
+                [this](const auto& effect) { collect_particles(effect); });
         }
         return true;
     }

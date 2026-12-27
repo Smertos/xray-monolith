@@ -2422,10 +2422,11 @@ void TransparentSurfacesMatchR4()
         const char* shader;
         std::size_t cube = 0;
     };
-    constexpr std::array<Surface, 11> surfaces = {{{"models\\transparent"}, {"models\\window", 1},
+    constexpr std::array<Surface, 12> surfaces = {{{"models\\transparent"}, {"models\\window", 1},
         {"models\\xwindows", 2}, {"def_shaders\\def_trans_v"}, {"def_shaders\\def_trans"},
         {"def_shaders\\def_refl_trans", 3}, {"models\\lightplanes"}, {"models\\pautina"},
-        {"effects\\lightplanes"}, {"models\\xanomaly"}, {"models\\xdistort"}}};
+        {"effects\\lightplanes"}, {"models\\xanomaly"}, {"models\\xdistort"},
+        {"models\\lfo_light_dot_weapons_old"}}};
     constexpr double Width = 2.0 / surfaces.size();
     const auto left_of = [](std::size_t index) { return -1 + Width * static_cast<double>(index); };
 
@@ -2526,7 +2527,7 @@ void TransparentSurfacesMatchR4()
         for (std::size_t channel = 0; channel != 3; ++channel)
         {
             const double texel = Base[channel];
-            if (shader.ends_with("lightplanes"))
+            if (shader.ends_with("lightplanes") || shader.ends_with("weapons_old"))
             {
                 result[channel] = below[channel] + texel * BaseAlpha * facing;
                 continue;

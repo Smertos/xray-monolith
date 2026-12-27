@@ -844,7 +844,11 @@ bool orders_and_blends_particles_like_r4()
                 !r5_forward_only_shader("effects\\water", 2) &&
                 !r5_forward_only_shader("effects\\wallmarkmult", 2) &&
                 !r5_forward_only_shader("hud\\p3d", 2),
-            "a forward shader must not become opaque unless R5 draws it elsewhere"))
+            "a forward shader must not become opaque unless R5 draws it elsewhere") ||
+        // The settings of models\\model_aref, models\\model, and hud\\p3d in shaders.xr.
+        !expect(r4_cuts_model(true, 128, false) && !r4_cuts_model(false, 32, false) &&
+                !r4_cuts_model(true, 4, false) && !r4_cuts_model(true, 128, true),
+            "a model must be cut exactly when its R4 blender does it"))
     {
         return false;
     }
