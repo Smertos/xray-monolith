@@ -2,13 +2,13 @@
 #pragma hdrstop
 
 #include "xrMEMORY_POOL.h"
-#include "xrMemory_align.h"
+#include <malloc.h>
 
 void MEMPOOL::block_create()
 {
 	// Allocate
 	R_ASSERT(0 == list);
-	list = (u8*)xr_aligned_offset_malloc(s_sector, 16, s_offset);
+	list = (u8*)_aligned_offset_malloc(s_sector, 16, s_offset);
 
 	// Partition
 	for (u32 it = 0; it < (s_count - 1); it++)

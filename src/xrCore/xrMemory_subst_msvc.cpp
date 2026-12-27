@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "xrMemory_align.h"
 #include "xrMemory_pure.h"
 
 #if defined(XR_PLATFORM_POSIX)
@@ -133,8 +132,8 @@ void* xrMemory::mem_alloc(size_t size
 	{
 		// generic
 		// Igor: Reserve 1 byte for xrMemory header
-		void* _real = xr_aligned_offset_malloc(1 + size + _footer, 16, 0x1);
-		//void* _real = xr_aligned_offset_malloc (size + _footer, 16, 0x1);
+		void* _real = _aligned_offset_malloc(1 + size + _footer, 16, 0x1);
+		//void* _real = _aligned_offset_malloc (size + _footer, 16, 0x1);
 		_ptr = (void*)(((u8*)_real) + 1);
 		*acc_header(_ptr) = mem_generic;
 	}
@@ -151,8 +150,8 @@ void* xrMemory::mem_alloc(size_t size
 		{
 			// generic
 			// Igor: Reserve 1 byte for xrMemory header
-			void* _real = xr_aligned_offset_malloc(1 + size + _footer, 16, 0x1);
-			//void* _real = xr_aligned_offset_malloc (size + _footer,16,0x1);
+			void* _real = _aligned_offset_malloc(1 + size + _footer, 16, 0x1);
+			//void* _real = _aligned_offset_malloc (size + _footer,16,0x1);
 			_ptr = (void*)(((u8*)_real) + 1);
 			*acc_header(_ptr) = mem_generic;
 		}
@@ -215,7 +214,7 @@ void xrMemory::mem_free(void* P)
 	if (mem_generic == pool)
 	{
 		// generic
-		xr_aligned_free(_real);
+		_aligned_free(_real);
 	}
 	else
 	{
@@ -305,8 +304,8 @@ void* xrMemory::mem_realloc(void* P, size_t size
         }
 #endif // DEBUG_MEMORY_MANAGER
 		// Igor: Reserve 1 byte for xrMemory header
-		void* _real2 = xr_aligned_offset_realloc(_real, 1 + size + _footer, 16, 0x1);
-		//void* _real2 = xr_aligned_offset_realloc (_real,size+_footer,16,0x1);
+		void* _real2 = _aligned_offset_realloc(_real, 1 + size + _footer, 16, 0x1);
+		//void* _real2 = _aligned_offset_realloc (_real,size+_footer,16,0x1);
 		_ptr = (void*)(((u8*)_real2) + 1);
 		*acc_header(_ptr) = mem_generic;
 #ifdef DEBUG_MEMORY_MANAGER

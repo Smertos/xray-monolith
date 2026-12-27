@@ -34,9 +34,7 @@ add_library(xrCore STATIC
     string_concatenations.cpp
     xrCore.cpp
     xrMemory.cpp
-    xrMemory_align.cpp
     xrMemory_debug.cpp
-    xrMemory_POOL.cpp
     xrMemory_pso_Copy.cpp
     xrMemory_pso_Fill.cpp
     xrMemory_pso_Fill32.cpp
@@ -65,7 +63,7 @@ if(XRAY_PORTABLE)
         )
     endif()
 else()
-    target_sources(xrCore PRIVATE xrDebugNew.cpp)
+    target_sources(xrCore PRIVATE xrDebugNew.cpp xrMemory_POOL.cpp)
 endif()
 
 if(XRAY_BUILD_WINDOWS_DX11)
