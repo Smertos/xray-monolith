@@ -5,11 +5,7 @@
 #define FVisualH
 #pragma once
 
-#ifdef _EDITOR
 #	include "FBasicVisual.h"
-#else
-#	include "FBasicVisual.h"
-#endif
 
 class Fvisual : public dxRender_Visual, public IRender_Mesh
 {

@@ -10,6 +10,11 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#if defined(_WIN32)
+// Engine paths already are native on Windows.
+inline LPCSTR native_path(LPCSTR path) { return path; }
+#endif
+
 void* FileDownload(LPCSTR fn, u32* pdwSize = NULL);
 void FileCompress(const char* fn, const char* sign, void* data, u32 size);
 void* FileDecompress(const char* fn, const char* sign, u32* size = NULL);

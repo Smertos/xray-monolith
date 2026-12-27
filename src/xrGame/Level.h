@@ -265,7 +265,7 @@ public:
 	static void ProcessPrefetchEvents(void* args);
 	void SortSpawnEventsQueue();
 private:
-	bool closeSignal = false;
+	xr_atomic_bool closeSignal{false};
 	int GetSpawnEventPriority(const NET_Event& e) const;
 	bool PostponedSpawnFind(u16 id, const NET_Event& E) const;
 	bool PostponedSpawnFind(u16 id, NET_Packet& P) const;

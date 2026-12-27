@@ -6,19 +6,22 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace xray::render::r5
 {
-using R5ShaderCrc32 =
-    std::uint32_t (*)(const void* data, std::uint32_t size, std::uint32_t initial);
+// FNV-1a. Protects cache files against damage and accidental collisions.
+std::uint64_t r5_cache_hash(std::span<const std::byte> data) noexcept;
 
 struct R5ShaderCacheKey
 {
     std::string storage_identity;
-    std::uint32_t configuration_crc = 0;
+    // Of everything that the compiler gets except the includes.
+    std::uint64_t configuration_size = 0;
+    std::uint64_t configuration_hash = 0;
 };
 
 enum class R5ShaderCacheLookup
@@ -38,7 +41,7 @@ public:
 class R5ShaderCache final
 {
 public:
-    R5ShaderCache(R5ShaderCacheStorage& storage, R5ShaderCrc32 crc32) noexcept;
+    explicit R5ShaderCache(R5ShaderCacheStorage& storage) noexcept;
 
     R5ShaderCacheKey key(std::string_view shader_name, R5ShaderStage stage,
         const xray::shader::CompileRequest& request,
@@ -54,10 +57,6 @@ public:
         const std::vector<std::byte>& spirv) const;
 
 private:
-    std::uint32_t crc(const void* data, std::size_t size,
-        std::uint32_t initial = 0) const;
-
     R5ShaderCacheStorage* storage_ = nullptr;
-    R5ShaderCrc32 crc32_ = nullptr;
 };
 }

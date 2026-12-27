@@ -7,7 +7,12 @@
 
 // can you say "barebone"?
 #ifndef _MM_ALIGN16
-#	define _MM_ALIGN16		__declspec(align(16))
+#	if defined(_WIN32)
+#		define _MM_ALIGN16		__declspec(align(16))
+#	else
+// Native builds define __declspec as nothing.
+#		define _MM_ALIGN16		__attribute__((aligned(16)))
+#	endif
 #endif // _MM_ALIGN16
 
 struct _MM_ALIGN16 vec_t : public Fvector3
@@ -29,6 +34,9 @@ struct _MM_ALIGN16 ray_t
 	vec_t inv_dir;
 	vec_t fwd_dir;
 };
+
+// isect_sse reads them with aligned loads.
+static_assert(alignof(aabb_t) == 16 && alignof(ray_t) == 16);
 
 struct ray_segment_t
 {

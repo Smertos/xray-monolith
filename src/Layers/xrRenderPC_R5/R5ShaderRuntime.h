@@ -1,11 +1,10 @@
 #pragma once
 
 #include "R5ShaderCache.h"
+#include "R5ShaderCacheDirectory.h"
 #include "R5ShaderProgramProvider.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
-
-#include <memory>
 
 namespace xray::render::r5
 {
@@ -19,19 +18,19 @@ public:
     R5ShaderRuntime& operator=(const R5ShaderRuntime&) = delete;
 
     bool available() const noexcept;
+    R5ShaderCache& cache() noexcept { return cache_; }
+    R5ShaderCacheStorage& cache_storage() noexcept { return storage_; }
     using R5ShaderProgramProvider::load_spirv;
     bool load_spirv(const R5ShaderProgramKey& program,
         std::vector<std::byte>& spirv, std::string& diagnostics) override;
 
 private:
-    class Storage;
-
     static bool read_shader(void* context, std::string_view path,
         std::vector<std::byte>& bytes);
 
-    std::unique_ptr<Storage> storage_;
+    R5ShaderCacheDirectory storage_;
     xray::shader::DxcCompiler compiler_;
     R5ShaderSourceProvider source_provider_;
-    std::unique_ptr<R5ShaderCache> cache_;
+    R5ShaderCache cache_;
 };
 }

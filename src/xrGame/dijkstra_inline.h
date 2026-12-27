@@ -158,7 +158,9 @@ IC bool CSDijkstra::step(_PathManager& path_manager)
 	// iterating on the best node neighbours
 	typename _PathManager::const_iterator i;
 	typename _PathManager::const_iterator e;
-	path_manager.begin(best.index(), i, e);
+	// The path manager keeps the address, and index() may return a copy.
+	const auto& best_index = best.index();
+	path_manager.begin(best_index, i, e);
 	for (; i != e; ++i)
 	{
 		const _index_type& neighbour_index = path_manager.get_value(i);

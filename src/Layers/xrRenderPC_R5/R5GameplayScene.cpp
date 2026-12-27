@@ -74,6 +74,98 @@ std::array<float, 4> r5_screen_sprite(const std::array<float, 16>& view_projecti
         (row(1, center) + view_projection[7]) / w, row(0, right) / w, row(1, up) / w};
 }
 
+void store_r4_corrections(const R5PictureSettings& settings, float aspect,
+    R5GpuFrameData& frame) noexcept
+{
+    frame.image_corrections = {settings.exposure, settings.gamma, settings.saturation,
+        settings.film_curve ? 1.f : 0.f};
+    std::ranges::copy(settings.color_grading, frame.color_grading.begin());
+    std::ranges::copy(settings.vignette, frame.vignette.begin());
+    std::copy_n(settings.film.begin(), 4, frame.film_curve[0].begin());
+    frame.film_curve[1] = {
+        settings.film[4], settings.film[5], settings.film_white, settings.film_exposure};
+    frame.film_gamma_and_bloom = {settings.film_gamma, settings.bloom_threshold, 0.f, 0.f};
+
+    // R4 CalcGauss_wave: a wide and a narrow curve over 15 taps, of which
+    // bloom_filter.ps reads only the first eight.
+    float white = 1.f, white_alpha = std::clamp(3.f - settings.bloom_threshold, 0.f, 1.f);
+    for (std::size_t pass = 0; pass != 2; ++pass)
+    {
+        // The second pass keeps the glow round on a wide screen.
+        const float radius = settings.bloom_kernel / (pass == 0 ? 1.f : aspect);
+        std::array<float, 8> weights = {};
+        for (const float curve : {radius, radius / 3.f})
+        {
+            std::array<float, 8> values;
+            float total = 0.f;
+            for (std::size_t tap = 0; tap != values.size(); ++tap)
+            {
+                const float distance = static_cast<float>(tap);
+                values[tap] = std::exp(-distance * distance / (2.f * curve * curve));
+                total += tap == 0 ? values[tap] : 2.f * values[tap];
+            }
+            for (std::size_t tap = 0; tap != values.size(); ++tap)
+                weights[tap] += settings.bloom_scale * values[tap] / total;
+        }
+        std::copy_n(weights.begin(), 4, frame.bloom_weights[2 * pass].begin());
+        std::copy_n(weights.begin() + 4, 4, frame.bloom_weights[2 * pass + 1].begin());
+        float sum = 0.f;
+        for (const float weight : weights)
+            sum += weight;
+        // Each pass rounds to 8 bits.
+        const auto filtered = [sum](float value) {
+            return std::floor(std::min(value * sum, 1.f) * 255.f + .5f) / 255.f;
+        };
+        white = filtered(white);
+        white_alpha = filtered(white_alpha);
+    }
+    // Distorted areas show the color without its alpha.
+    if (settings.fast_bloom || white == 0.f)
+        frame.renderer_settings1[1] = 0;
+    else
+        frame.renderer_settings1[1] = white * white_alpha >= .5f / 255.f ? 2 : 1;
+}
+
+std::array<std::uint32_t, 2> r4_noise_tile(const R5ScreenEffects& effects,
+    std::uint32_t texture_width, std::uint32_t texture_height) noexcept
+{
+    const auto size = [&effects](std::uint32_t texels) {
+        const float pixels = static_cast<float>(texels) * effects.noise_scale + 1e-7f;
+        return static_cast<std::uint32_t>(std::clamp(std::ceil(pixels), 1.f, 65536.f));
+    };
+    return {size(texture_width), size(texture_height)};
+}
+
+void store_r4_screen_effects(const R5ScreenEffects& effects,
+    const std::array<std::uint32_t, 2>& resolution,
+    const std::array<std::uint32_t, 2>& noise_tile,
+    const std::array<std::uint32_t, 2>& noise_shift, R5GpuFrameData& frame) noexcept
+{
+    // The amounts travel in the alpha of vertex colors.
+    const auto kept = [](float amount) {
+        return std::clamp(std::floor((1.f - amount) * 255.f), 0.f, 255.f) / 255.f;
+    };
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        frame.effect_color[channel] = 2.f * effects.color_base[channel];
+        frame.effect_gray[channel] = effects.color_gray[channel];
+        frame.effect_add[channel] = 2.f * effects.color_add[channel];
+    }
+    frame.effect_color[3] = kept(effects.noise);
+    frame.effect_gray[3] = kept(effects.gray);
+    frame.effect_add[3] =
+        effects.color_map_influence > .001f ? effects.color_map_influence : 0.f;
+    frame.effect_shift = {.5f * effects.duality[0], .5f * effects.duality[1],
+        .5f * effects.blur, effects.color_map_interpolate};
+    for (std::size_t axis = 0; axis != 2; ++axis)
+    {
+        frame.effect_noise[axis] = (static_cast<float>(noise_shift[axis]) + .5f) /
+            static_cast<float>(noise_tile[axis]);
+        frame.effect_noise[2 + axis] =
+            static_cast<float>(resolution[axis] / noise_tile[axis] + 1U);
+    }
+}
+
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept
 {
@@ -548,6 +640,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 {
     snapshot.frame = {};
     snapshot.lights.clear();
+    snapshot.local_shadows.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();
@@ -582,6 +675,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
 void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
 {
     snapshot.lights.clear();
+    snapshot.local_shadows.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();
@@ -591,6 +685,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.omitted_draws = 0;
     snapshot.sun_shadow.settings[0] = 0;
     snapshot.frame.renderer_settings0[0] = 0;
+    snapshot.frame.renderer_settings1[3] = 0;
     snapshot.frame.renderer_settings0[3] = 0;
     snapshot.frame.rain_simulation[1] = 0;
     snapshot.frame.rain_simulation[2] = R5GameplayInvalidIndex;

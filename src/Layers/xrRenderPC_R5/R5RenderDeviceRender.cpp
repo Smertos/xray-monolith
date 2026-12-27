@@ -191,12 +191,15 @@ struct R5RenderDeviceRender::Impl
     explicit Impl(R5RenderDeviceRender& owner, xray::platform::PlatformRuntime& runtime)
         : platform(runtime), surface_provider(xray::platform::create_sdl_r5_vulkan_surface_provider(runtime)),
           graph_shader_compiler(
-              xray::render::r5::read_r5_render_graph_vfs, nullptr),
+              xray::render::r5::read_r5_render_graph_vfs, nullptr,
+              &shader_runtime.cache()),
           target(owner)
     {
         if (surface_provider)
             core = std::make_unique<VulkanCore>(
-                *surface_provider, log_diagnostic, nullptr, &shader_runtime);
+                *surface_provider, log_diagnostic, nullptr, &shader_runtime,
+                strstr(Core.Params, "-r5-validation") != nullptr,
+                &shader_runtime.cache_storage());
     }
 
     FrameWindowState window_state() const noexcept
@@ -445,6 +448,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.reflectionCone", "texture_cube<environment>"},
                     {"builtin.environment.smaaArea", "texture2d<environment>"},
                     {"builtin.environment.smaaSearch", "texture2d<environment>"},
+                    {"builtin.environment.noise", "texture2d<environment>"},
+                    {"builtin.environment.colorMap0", "texture2d<environment>"},
+                    {"builtin.environment.colorMap1", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -452,6 +458,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
                     {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+                    {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
                     {"builtin.scene.materialTextures", "sampled_image_array"},
                     {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
@@ -487,6 +494,14 @@ struct R5RenderDeviceRender::Impl
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0,
             active ? active->shader_artifacts.size() : 0);
+        report_graph_shader_cache();
+    }
+
+    void report_graph_shader_cache() const
+    {
+        const auto& shaders = graph_shader_compiler.statistics();
+        Msg("* R5 graph shader stages since start: %zu compiled, %zu from cache",
+            shaders.compiled, shaders.cached);
     }
 
     bool restage_active_render_graph()
@@ -550,6 +565,7 @@ struct R5RenderDeviceRender::Impl
             std::string(root_path).c_str(),
             static_cast<unsigned long long>(active ? active->generation : 0),
             active ? active->compiled.nodes.size() : 0);
+        report_graph_shader_cache();
         return true;
     }
 
@@ -1119,6 +1135,11 @@ bool R5RenderDeviceRender::abort_frame() noexcept
 bool R5RenderDeviceRender::recording_active() const noexcept
 {
     return m_impl->recording;
+}
+
+std::uint64_t R5RenderDeviceRender::gameplay_frames_drawn() const noexcept
+{
+    return m_impl->core ? m_impl->core->gameplay_frames_drawn() : 0;
 }
 
 const xray::render::r5::FrameStatisticsSnapshot*

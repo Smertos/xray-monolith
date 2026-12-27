@@ -84,7 +84,13 @@ void VerifyPath(LPCSTR path)
 	string1024 tmp;
 	for (int i = 0; path[i]; i++)
 	{
-		if (path[i] != '\\' || i == 0)
+#if defined(_WIN32)
+		const bool separator = path[i] == '\\';
+#else
+		// The file system root and the paths that scripts convert use '/'.
+		const bool separator = path[i] == '\\' || path[i] == '/';
+#endif
+		if (!separator || i == 0)
 			continue;
 		CopyMemory(tmp, path, i);
 		tmp[i] = 0;
@@ -92,22 +98,6 @@ void VerifyPath(LPCSTR path)
 	}
 }
 
-#ifdef _EDITOR
-bool file_handle_internal(LPCSTR file_name, u32& size, int& hFile)
-{
-    hFile = _open(file_name, O_RDONLY | O_BINARY | O_SEQUENTIAL);
-    if (hFile <= 0)
-    {
-        Sleep(1);
-        hFile = _open(file_name, O_RDONLY | O_BINARY | O_SEQUENTIAL);
-        if (hFile <= 0)
-            return (false);
-    }
-
-    size = filelength(hFile);
-    return (true);
-}
-#else // EDITOR
 static errno_t open_internal(LPCSTR fn, int& handle)
 {
 	#if !defined(_WIN32)
@@ -139,7 +129,6 @@ bool file_handle_internal(LPCSTR file_name, u32& size, int& file_handle)
 	size = _filelength(file_handle);
 	return (true);
 }
-#endif // EDITOR
 
 void* FileDownload(LPCSTR file_name, const int& file_handle, u32& file_size)
 {
@@ -193,7 +182,7 @@ void FileCompress(const char* fn, const char* sign, void* data, u32 size)
 	MARK M;
 	mk_mark(M, sign);
 
-	int H = open(fn, O_BINARY | O_CREAT | O_WRONLY | O_TRUNC, S_IREAD | S_IWRITE);
+	int H = open(native_path(fn), O_BINARY | O_CREAT | O_WRONLY | O_TRUNC, S_IREAD | S_IWRITE);
 	R_ASSERT2(H > 0, fn);
 	_write(H, &M, 8);
 	_writeLZ(H, data, size);
@@ -205,7 +194,7 @@ void* FileDecompress(const char* fn, const char* sign, u32* size)
 	MARK M, F;
 	mk_mark(M, sign);
 
-	int H = open(fn, O_BINARY | O_RDONLY);
+	int H = open(native_path(fn), O_BINARY | O_RDONLY);
 	R_ASSERT2(H > 0, fn);
 	_read(H, &F, 8);
 	if (strncmp(M, F, 8) != 0)
@@ -341,11 +330,7 @@ void IWriter::w_printf(const char* format, ...)
 	char buf[1024];
 
 	va_start(mark, format);
-#ifndef _EDITOR
 	vsprintf_s(buf, format, mark);
-#else
-    vsprintf(buf, format, mark);
-#endif
 	va_end(mark);
 
 	w(buf, xr_strlen(buf));
@@ -475,11 +460,7 @@ void IReader::r_string(char* dest, u32 tgt_sz)
 	R_ASSERT2(sz < (tgt_sz - 1), "Dest string less than needed.");
 	R_ASSERT(!IsBadReadPtr((void*)src, sz));
 
-#ifdef _EDITOR
-    CopyMemory(dest, src, sz);
-#else
 	strncpy_s(dest, tgt_sz, src, sz);
-#endif
 	dest[sz] = 0;
 }
 

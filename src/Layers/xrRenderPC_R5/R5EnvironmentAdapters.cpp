@@ -21,6 +21,8 @@
 #include "../../Include/xrRender/WallMarkArray.h"
 #include "../../Include/xrRender/particles_systems_library_interface.hpp"
 
+#include <mutex>
+
 namespace
 {
 template <typename Concrete, typename Interface>
@@ -122,7 +124,10 @@ public:
     void AppendMark(LPCSTR textures) override
     {
         if (textures && *textures)
+        {
             textures_.emplace_back(textures);
+            r5_request_effect_texture(textures);
+        }
     }
     void clear() override { textures_.clear(); }
     bool empty() override { return textures_.empty(); }
@@ -157,6 +162,7 @@ public:
     {
         shader_ = shader;
         texture_ = texture;
+        r5_request_effect_texture(texture);
     }
     void DestroyShader() override
     {
@@ -191,6 +197,7 @@ public:
         model.Load(file);
         FS.r_close(file);
         mesh_.texture = model.texture_name;
+        r5_request_effect_texture(*mesh_.texture);
         for (u32 index = 0; index != model.number_vertices; ++index)
         {
             const auto& source = model.vertices[index];
@@ -295,6 +302,24 @@ namespace
 {
 std::vector<R5SpriteMesh> tracers;
 u32 tracers_frame = 0;
+
+// The engine can load weathers and game materials outside the render thread.
+std::mutex requested_mutex;
+std::vector<shared_str> requested_textures;
+}
+
+void r5_request_effect_texture(LPCSTR name)
+{
+    if (!name || !*name)
+        return;
+    const std::lock_guard lock(requested_mutex);
+    requested_textures.emplace_back(name);
+}
+
+std::vector<shared_str> r5_take_requested_effect_textures()
+{
+    const std::lock_guard lock(requested_mutex);
+    return std::exchange(requested_textures, {});
 }
 
 void r5_add_tracers(R5SpriteMesh mesh)

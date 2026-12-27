@@ -3,10 +3,8 @@
 
 #pragma warning(disable:4995)
 #include <d3dx9.h>
-#ifndef _EDITOR
 #pragma comment( lib, "d3dx9.lib"		)
 #include "../../xrEngine/Render.h"
-#endif
 #pragma warning(default:4995)
 
 #include <D3DX10core.h>
@@ -122,9 +120,6 @@ SPass* CResourceManager::_CreatePass(const SPass& proto)
 #endif
 	P->constants = proto.constants;
 	P->T = proto.T;
-#ifdef _EDITOR
-	P->M						=	proto.M;
-#endif
 	P->C = proto.C;
 
 	v_passes.push_back(P);

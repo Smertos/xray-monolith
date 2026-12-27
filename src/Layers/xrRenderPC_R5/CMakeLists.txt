@@ -8,6 +8,8 @@ add_library(xrRenderPC_R5ShaderRuntime STATIC
     R5ProgramLayout.h
     R5ShaderCache.cpp
     R5ShaderCache.h
+    R5ShaderCacheDirectory.cpp
+    R5ShaderCacheDirectory.h
     R5ShaderProgram.cpp
     R5ShaderProgram.h
     R5ShaderProgramProvider.h
@@ -38,6 +40,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5GameplayScene.cpp
     R5GameplayScene.h
     R5OrderedDraws.h
+    R5PipelineCacheFile.cpp
+    R5PipelineCacheFile.h
     R5Wallmarks.h
     R5FrameRecipe.cpp
     R5FrameRecipe.h

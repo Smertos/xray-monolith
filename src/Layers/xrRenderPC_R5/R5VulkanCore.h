@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <condition_variable>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -34,6 +35,7 @@ struct R5RenderGraphSynchronizationPlan;
 struct R5RenderGraphRenderingPlan;
 struct R5RenderGraphVulkanLayoutGeneration;
 class R5RenderGraphVulkanLayoutOwner;
+class R5ShaderCacheStorage;
 
 class VulkanSurfaceProvider
 {
@@ -218,7 +220,9 @@ public:
 
     explicit VulkanCore(VulkanSurfaceProvider& surface_provider,
         DiagnosticCallback diagnostic_callback = nullptr, void* diagnostic_user = nullptr,
-        R5ShaderProgramProvider* shader_program_provider = nullptr) noexcept;
+        R5ShaderProgramProvider* shader_program_provider = nullptr,
+        bool request_validation = false,
+        R5ShaderCacheStorage* pipeline_cache_storage = nullptr) noexcept;
     ~VulkanCore();
     VulkanCore(const VulkanCore&) = delete;
     VulkanCore& operator=(const VulkanCore&) = delete;
@@ -244,6 +248,8 @@ public:
     bool validate_indexed_draw(const IndexedDraw& draw) const noexcept;
     bool publish_gameplay_scene(R5GameplaySceneSnapshot& snapshot,
         const R5GameplayEnvironmentImages& environment) noexcept;
+    // Counts the submitted frames whose graph drew a published gameplay scene.
+    std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     bool record_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept;
@@ -547,6 +553,10 @@ private:
     void collect_frame_profile(std::uint32_t frame_index) noexcept;
     void report_frame_profile() noexcept;
     void set_frame_profile_cpu(FrameProfileStage stage, double milliseconds) noexcept;
+    void create_pipeline_cache();
+    void save_pipeline_cache() noexcept;
+    // Saves on another thread, so that the frame does not wait for the driver or the disk.
+    void start_pipeline_cache_save() noexcept;
     Status create_swapchain(const FrameWindowState& state, bool recreation);
     Status begin_frame_impl(const FrameWindowState& state);
     Status end_frame_impl();
@@ -585,6 +595,7 @@ private:
 
     VulkanSurfaceProvider& surface_provider_;
     R5ShaderProgramProvider* shader_program_provider_ = nullptr;
+    R5ShaderCacheStorage* pipeline_cache_storage_ = nullptr;
     DiagnosticCallback diagnostic_callback_ = nullptr;
     void* diagnostic_user_ = nullptr;
     VkInstance instance_ = VK_NULL_HANDLE;
@@ -836,9 +847,14 @@ private:
     bool frame_acquired_ = false;
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
+    std::uint64_t gameplay_frames_drawn_ = 0;
     bool lighting_subpass_active_ = false;
     bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
+    VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
+    std::size_t saved_pipeline_cache_size_ = 0;
+    std::future<void> pipeline_cache_save_;
+    bool validation_requested_ = false;
     bool validation_enabled_ = false;
     std::atomic<bool> validation_failed_ = false;
     std::uint64_t resource_owner_ = 0;

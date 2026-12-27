@@ -1,5 +1,5 @@
 #include "common/abi_types.hlsl"
-#include "common/forward_blend.hlsl"
+#include "common/distortion.hlsl"
 
 // The distortion of R4 combine_2_naa.ps. All three passes run only while
 // something distorts the image.
@@ -26,8 +26,6 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
     return output;
 }
 
-static const float2 R5_NEUTRAL_DISTORTION = 127.0 / 255.0;
-
 #ifdef XRAY_R5_COLOR_OUTPUT_mask
 struct R5PrepareOutput
 {
@@ -43,14 +41,6 @@ R5PrepareOutput ps_prepare(R5FullscreenOutput input)
     return output;
 }
 #else
-// R4 clears its position buffer to 0, so the sky never blocks and never moves
-// into the picture of a surface.
-float r5_distortion_depth(R5FrameData frame, float2 pixel)
-{
-    float depth = depthTexture.Load(int3(pixel, 0));
-    return depth >= 1.0 ? 0.0 : r5_scene_view_depth(frame, pixel, depth);
-}
-
 struct R5DistortOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
@@ -59,15 +49,8 @@ struct R5DistortOutput
 R5DistortOutput ps_distort(R5FullscreenOutput input)
 {
     R5FrameData frame = frameData[0];
-    float2 pixel = input.position.xy;
-    float2 resolution = frame.resolutionAndInvResolution.xy;
-    // R4 also adds bloom by the blue channel, which R5 does not have yet.
-    float2 offset = (mask.Load(int3(pixel, 0)).xy - R5_NEUTRAL_DISTORTION) * 0.05;
-    // R4 reads black beyond the edge of the screen.
-    float2 moved = clamp(pixel + offset * resolution, 0.5, resolution - 0.5);
-    // Do not pull in what is in front of this pixel.
-    if (r5_distortion_depth(frame, moved) + 0.001 < r5_distortion_depth(frame, pixel))
-        moved = pixel;
+    // fullscreen_copy.hlsl applies the blue channel.
+    float2 moved = r5_distorted_position(frame, mask, depthTexture, input.position.xy);
     R5DistortOutput output;
     output.sceneColor = float4(sceneCopy.Load(int3(moved, 0)).rgb, 1.0);
     return output;

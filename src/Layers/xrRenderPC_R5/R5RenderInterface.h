@@ -155,6 +155,10 @@ private:
 
     bool abort_world_queue() noexcept;
     void fail_world_collection() noexcept;
+    // Material whose base texture a spot light projects, or the invalid index.
+    std::uint32_t light_texture_material(const std::string& name);
+    // Selects the lights of the frame and gives shadow maps to them.
+    void prepare_local_lights();
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
         LPCSTR shader, LPCSTR texture, bool lod = false) noexcept;
     void report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept;
@@ -180,6 +184,14 @@ private:
         CDB::TRI* triangle, const Fvector* vertices, float lifetime, bool ignore_range,
         float rotation) noexcept;
     void load_hemi_lights();
+    void render_objects(const xr_vector<ISpatial*>& objects, bool seen);
+    // Queues what the shadow maps need beyond the camera view. Returns the
+    // number of objects.
+    std::size_t collect_unseen_casters(const xray::render::r5::Matrix4x4& identity);
+    // Queues the level geometry of one light view, and notes its objects.
+    void collect_casters(
+        const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity);
+    void collect_sun_casters(const xray::render::r5::Matrix4x4& identity);
     // Starts the frame for the light that reaches moving objects.
     void begin_object_lights(const xr_vector<ISpatial*>& visible);
     // An index into the object lights of the frame.
@@ -187,6 +199,14 @@ private:
     // Queues a surface of the frame's world queue for the sorted transparent pass.
     void append_transparent_surface(
         std::size_t index, const xray::render::r5::R5GameplayDrawInput& input);
+    // The material of an effect sprite, kept until the level unloads. Null if the
+    // texture cannot be loaded.
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> effect_material(
+        const shared_str& texture);
+    // Loads what the engine announced through r5_request_effect_texture.
+    void load_requested_effect_textures();
+    // R5FixedEnvironmentImages, and the color maps that the game selects.
+    void load_effect_images();
     // Sun, lens flares, and lightning.
     void append_sky_effects();
     void append_wallmark_inputs(std::vector<xray::render::r5::R5GameplayDrawInput>& inputs);

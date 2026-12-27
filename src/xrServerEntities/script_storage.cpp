@@ -576,12 +576,16 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 
 	xr_strcpy(S2, S);
 	S1 = S2 + xr_strlen(S);
-	int l_iResult = vsprintf(S1, caFormat, marker);
+	// Formatting uses the arguments up, so the second line needs its own copy.
+	va_list second_marker;
+	va_copy(second_marker, marker);
+	int l_iResult = vsnprintf(S1, sizeof(S2) - xr_strlen(S), caFormat, marker);
 	Msg("%s", S2);
 
 	xr_strcpy(S2, SS);
 	S1 = S2 + xr_strlen(SS);
-	vsprintf(S1, caFormat, marker);
+	vsnprintf(S1, sizeof(S2) - xr_strlen(SS), caFormat, second_marker);
+	va_end(second_marker);
 	xr_strcat(S2, "\r\n");
 
 #ifdef LUA_DEBUG_PRINT //DEBUG
@@ -1305,7 +1309,7 @@ int CScriptStorage::error_log(LPCSTR format, ...)
 	xr_strcpy(S2, S);
 	S1 = S2 + xr_strlen(S);
 
-	int result = vsprintf(S1, format, marker);
+	int result = vsnprintf(S1, sizeof(S2) - xr_strlen(S), format, marker);
 	va_end(marker);
 
 	Msg("%s", S2);

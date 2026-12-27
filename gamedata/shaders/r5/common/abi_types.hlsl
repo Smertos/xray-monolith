@@ -10,10 +10,21 @@ static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+// The camera, or the shadow maps, skip the draw.
+static const uint XRAY_R5_DRAW_SHADOW_ONLY = 1u << 4u;
+static const uint XRAY_R5_DRAW_CAMERA_ONLY = 1u << 5u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // The instance holds the light that reaches an object.
 static const uint XRAY_R5_DRAW_OBJECT_LIGHT = 1u << 20u;
+// Bits 17 to 20 are taken. Draws in the local shadow streams carry the index
+// of their shadow map above them, which leaves room for 2048.
+static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 21u;
+// The capacity of each GPU draw stream.
+static const uint XRAY_R5_MAX_DRAWS = 65536u;
+static const uint XRAY_R5_MAX_LIGHTS = 256u;
+// FrameLightType::Spot. The other local lights shine to all sides.
+static const uint XRAY_R5_LIGHT_SPOT = 2u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 // HUD domains render into the first 2% of the depth range so that they never
@@ -68,7 +79,9 @@ struct R5FrameData
     float4 displayParameters;
     // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
-    // x: r2_smaa, 0 is off.
+    // x: r2_smaa, 0 is off. y: bloom, 1 is visible only where the image is
+    // distorted. z: something distorts the image.
+    // w: number of localShadows to search for shadow maps.
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
     // The last components are the R4 water intensity, and x (aiming progress)
@@ -79,6 +92,29 @@ struct R5FrameData
     // The sprite of the sun on the screen; see r5_screen_sprite.
     float4 sunDisc;
     float4 sunDiscColor;
+    // Full-screen effects of the game, R4 phase_pp. a: share without noise.
+    float4 effectColor;
+    // a: share that keeps its color.
+    float4 effectGray;
+    // a: share of the color maps.
+    float4 effectAdd;
+    // xy: distance of double vision, z: blur in pixels, w: second color map.
+    float4 effectShift;
+    // Offset and repetitions of the noise texture.
+    float4 effectNoise;
+    // R4 combine_2: brightness, gamma, saturation, and whether the second tone
+    // curve is on.
+    float4 imageCorrections;
+    float4 colorGrading;
+    // Darkness of the corners and of the center, and size of the corners.
+    float4 vignette;
+    // Uncharted2: a to d, then e, f, white, and exposure.
+    float4 filmCurve0;
+    float4 filmCurve1;
+    // x: gamma of that curve, y: bloom threshold.
+    float4 filmGammaAndBloom;
+    // Weights of a texel and the seven before it, along x and along y.
+    float4 bloomWeights[4];
 };
 
 // Scale of all light before the tone curve. It survives between frames.
@@ -93,6 +129,12 @@ struct R5ExposureState
 struct R5LuminanceTile
 {
     float luminance;
+};
+
+// 8 bits each for red, green, blue, and the brightness above the threshold.
+struct R5BloomTexel
+{
+    uint color;
 };
 
 struct R5SunShadowData
@@ -269,9 +311,30 @@ struct R5LightRecord
     // a: R4 u_diffuse2s, the strength of the specular response.
     float4 colorAndSpecular;
     uint type;
-    uint shadowIndex;
-    uint flags;
+    // First element of localShadows. All spot lights have one, and point
+    // lights with a shadow have six: +X, -X, +Y, -Y, +Z, -Z.
+    uint projectionIndex;
+    // Material whose base texture a spot projects, or the invalid index.
+    uint projectedMaterial;
     uint pad0;
+};
+
+// A view of a local light. The lights with a shadow map come first.
+struct R5LocalShadowRecord
+{
+    row_major float4x4 viewProjection;
+    // Scale and offset from the clip space of the light to that of the atlas.
+    float4 atlasTransform;
+    // First and last texel of the tile.
+    float4 tileTexels;
+    // Axis of the light, and the texel size at a distance of one metre, which
+    // is 0 without a shadow map.
+    float4 axisAndTexel;
+    // Whether this frame draws the map again.
+    uint redraw;
+    // Along the axis. Nothing behind it casts a shadow.
+    float farDistance;
+    uint2 pad0;
 };
 
 struct R5IndirectDraw

@@ -1,11 +1,13 @@
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5RenderGraphRuntime.h"
+#include "R5ShaderCache.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -232,6 +234,101 @@ bool compiles_reflects_and_validates_real_spirv()
            expect(artifact.stages[0].metadata.descriptors[1].name == "draws" &&
                       artifact.stages[0].metadata.descriptors[1].descriptor_set == 2U,
                   "the graph resource must retain its generated physical binding");
+}
+
+struct MemoryCacheStorage final : R5ShaderCacheStorage
+{
+    bool read(std::string_view identity, std::vector<std::byte>& bytes) override
+    {
+        const auto found = entries.find(std::string(identity));
+        if (found == entries.end())
+            return false;
+        bytes = found->second;
+        return true;
+    }
+    bool replace(std::string_view identity, const std::vector<std::byte>& bytes) override
+    {
+        if (read_only)
+            return false;
+        entries[std::string(identity)] = bytes;
+        return true;
+    }
+    std::map<std::string, std::vector<std::byte>> entries;
+    bool read_only = false;
+};
+
+bool compiles_again_only_after_a_change()
+{
+    MemoryShaderVfs vfs;
+    vfs.files.emplace("r5/tests/cull.hlsl", R"hlsl(
+#include "r5/tests/value.hlsl"
+XRAY_R5_BINDING_instances StructuredBuffer<uint> instances;
+XRAY_R5_BINDING_draws RWStructuredBuffer<uint> draws;
+#ifdef XRAY_R5_BINDING_added
+XRAY_R5_BINDING_added StructuredBuffer<uint> added;
+#else
+static const uint added[1] = {0};
+#endif
+
+[numthreads(1, 1, 1)]
+void main()
+{
+    draws[0] = instances[0] + added[0] + value;
+}
+)hlsl");
+    vfs.files.emplace("r5/tests/value.hlsl", "static const uint value = 1;\n");
+    MemoryCacheStorage storage;
+    R5ShaderCache cache(storage);
+    R5RenderGraphNode node = compute_node();
+
+    R5RenderGraphShaderArtifact artifact;
+    // A new compiler for each call, as after a restart of the game.
+    const auto compile = [&](std::size_t compiled, std::size_t cached, const char* message)
+    {
+        R5RenderGraphShaderCompiler compiler(MemoryShaderVfs::read, &vfs, &cache);
+        R5RenderGraphShaderContract contract;
+        std::string diagnostics;
+        const bool succeeded = build_r5_render_graph_shader_contract(node, contract, diagnostics) &&
+                               compiler.compile(node, contract, artifact, diagnostics);
+        if (!succeeded)
+            std::cerr << diagnostics << '\n';
+        return expect(succeeded && compiler.statistics().compiled == compiled &&
+                          compiler.statistics().cached == cached, message);
+    };
+
+    if (!compile(1, 0, "an empty cache must compile the shader"))
+        return false;
+    const R5RenderGraphShaderArtifact first = artifact;
+    if (!compile(0, 1, "an unchanged shader must come from the cache") ||
+        !expect(artifact.stages[0].spirv == first.stages[0].spirv &&
+                    artifact.stages[0].metadata.descriptors.size() ==
+                        first.stages[0].metadata.descriptors.size(),
+                "a cached shader must be identical to the compiled one"))
+    {
+        return false;
+    }
+
+    vfs.files["r5/tests/value.hlsl"] = "static const uint value = 2;\n";
+    if (!compile(1, 0, "a changed include must compile the shader"))
+        return false;
+    vfs.files["r5/tests/cull.hlsl"] += "// changed\n";
+    if (!compile(1, 0, "a changed source must compile the shader"))
+        return false;
+    // Changes the generated contract but no shader file.
+    R5RenderGraphInput added = node.inputs[0];
+    added.name = "added";
+    node.inputs.push_back(std::move(added));
+    if (!compile(1, 0, "a changed contract must compile the shader"))
+        return false;
+
+    for (auto& [identity, bytes] : storage.entries)
+        bytes.back() ^= std::byte{1};
+    if (!compile(1, 0, "a damaged entry must compile the shader"))
+        return false;
+
+    storage.entries.clear();
+    storage.read_only = true;
+    return compile(1, 0, "a cache that cannot be written must not fail the shader");
 }
 
 bool compiles_and_validates_real_graphics_stage_outputs()
@@ -595,6 +692,7 @@ bool production_bootstrap_assets_compile_and_lower()
 int main()
 {
     const bool passed = compiles_reflects_and_validates_real_spirv() &&
+                        compiles_again_only_after_a_change() &&
                         compiles_and_validates_real_graphics_stage_outputs() &&
                         rejects_drift_and_preserves_prior_artifacts() &&
                         rejects_missing_and_unsafe_stage_sources() &&
