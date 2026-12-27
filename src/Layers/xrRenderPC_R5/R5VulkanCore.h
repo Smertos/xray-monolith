@@ -198,16 +198,6 @@ enum class UiTopologyClass : std::uint8_t { Triangle, Line };
 UiTopologyClass ui_topology_class(UiTopology topology) noexcept;
 std::size_t ui_topology_class_index(UiTopology topology) noexcept;
 UiTopology canonical_ui_topology(UiTopologyClass topology_class) noexcept;
-enum class R4TreeVertexFamily : std::uint8_t { Wind, Static };
-enum class R4TreeFragmentFamily : std::uint8_t { Opaque, AlphaTest };
-struct R4TreePipelineContract
-{
-    R4TreeVertexFamily vertex = R4TreeVertexFamily::Wind;
-    R4TreeFragmentFamily fragment = R4TreeFragmentFamily::Opaque;
-    bool color_blend = false;
-};
-bool r4_tree_pipeline_contract(R4MaterialRecipe recipe,
-    R4TreePipelineContract& contract) noexcept;
 enum class ResultClass : std::uint8_t { Success, Recoverable, Fatal };
 ResultClass classify_acquire_result(VkResult result) noexcept;
 ResultClass classify_present_result(VkResult result) noexcept;
@@ -393,7 +383,6 @@ private:
         R4MaterialRecipe recipe = R4MaterialRecipe::Opaque;
         R4SurfaceLighting lighting;
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
-        VkDescriptorSet deferred_descriptor_set = VK_NULL_HANDLE;
         std::uint32_t retain_count = 0;
         std::uint32_t generation = 1;
         bool occupied = false;
@@ -508,14 +497,6 @@ private:
         std::vector<VertexTL> vertices;
         std::vector<std::uint32_t> indices;
     };
-    struct SpotShadowPageResource
-    {
-        VkImage image = VK_NULL_HANDLE;
-        R5VulkanAllocation memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-        VkQueryPool query_pool = VK_NULL_HANDLE;
-        bool initialized = false;
-    };
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
         VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept;
@@ -538,7 +519,6 @@ private:
     bool create_material_lut();
     bool create_neutral_light_texture();
     bool create_neutral_environment_texture();
-    bool create_luminance_resources();
     bool record_render_graph(VkCommandBuffer command);
     bool record_aborted_frame(VkCommandBuffer command);
     void omit_unusable_gameplay_resources();
@@ -550,12 +530,6 @@ private:
     bool queue_ui_draw(const UiDraw& draw, std::vector<UiDrawPacket>& packets) noexcept;
     bool record_ui_packets(
         VkCommandBuffer command, const std::vector<UiDrawPacket>& packets);
-    void destroy_luminance_resources() noexcept;
-    bool create_spot_shadow_resources();
-    bool ensure_spot_shadow_pages(std::uint32_t page_count);
-    bool allocate_spot_shadow_page_descriptors(
-        VkImageView page_view,
-        std::vector<VkDescriptorSet>& descriptor_sets);
     bool create_pipeline_layout();
     bool create_sync_objects();
     void collect_frame_profile(std::uint32_t frame_index) noexcept;
@@ -625,82 +599,18 @@ private:
     VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout deferred_static_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout surface_copy_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout luminance_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout post_combine_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout point_light_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout spot_light_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout shadowed_spot_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout sun_mask_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout sun_light_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout emissive_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
-    VkSampler shadow_compare_sampler_ = VK_NULL_HANDLE;
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
     bool base_sampler_anisotropy_enabled_ = false;
     float base_sampler_anisotropy_ = 1.0f;
-    VkBuffer deferred_transform_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation deferred_transform_memory_ = VK_NULL_HANDLE;
-    void* deferred_transform_mapped_ = nullptr;
-    VkDeviceSize deferred_transform_stride_ = 0;
-    VkMemoryPropertyFlags deferred_transform_memory_properties_ = 0;
-    std::array<std::uint32_t, FramesInFlight> deferred_transform_counts_ = {};
-    VkBuffer tree_static_globals_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation tree_static_globals_memory_ = VK_NULL_HANDLE;
-    void* tree_static_globals_mapped_ = nullptr;
-    VkDeviceSize tree_static_globals_stride_ = 0;
-    VkMemoryPropertyFlags tree_static_globals_memory_properties_ = 0;
-    VkBuffer tree_constants_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation tree_constants_memory_ = VK_NULL_HANDLE;
-    void* tree_constants_mapped_ = nullptr;
-    VkDeviceSize tree_constants_stride_ = 0;
-    VkMemoryPropertyFlags tree_constants_memory_properties_ = 0;
-    std::array<std::uint32_t, FramesInFlight> tree_constant_counts_ = {};
-    VkBuffer dynamic_light_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation dynamic_light_memory_ = VK_NULL_HANDLE;
-    void* dynamic_light_mapped_ = nullptr;
-    VkDeviceSize dynamic_light_stride_ = 0;
-    VkMemoryPropertyFlags dynamic_light_memory_properties_ = 0;
-    std::array<std::uint32_t, FramesInFlight> light_constant_counts_ = {};
     VkBuffer ui_constants_buffer_ = VK_NULL_HANDLE;
     R5VulkanAllocation ui_constants_memory_ = VK_NULL_HANDLE;
     void* ui_constants_mapped_ = nullptr;
     VkMemoryPropertyFlags ui_constants_memory_properties_ = 0;
-    VkBuffer combine_globals_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation combine_globals_memory_ = VK_NULL_HANDLE;
-    void* combine_globals_mapped_ = nullptr;
-    VkDeviceSize combine_globals_stride_ = 0;
-    VkMemoryPropertyFlags combine_globals_memory_properties_ = 0;
-    VkBuffer post_combine_globals_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation post_combine_globals_memory_ = VK_NULL_HANDLE;
-    void* post_combine_globals_mapped_ = nullptr;
-    VkDeviceSize post_combine_globals_stride_ = 0;
-    VkMemoryPropertyFlags post_combine_globals_memory_properties_ = 0;
-    VkBuffer luminance_vertex_globals_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation luminance_vertex_globals_memory_ = VK_NULL_HANDLE;
-    void* luminance_vertex_globals_mapped_ = nullptr;
-    VkDeviceSize luminance_vertex_globals_stride_ = 0;
-    VkMemoryPropertyFlags luminance_vertex_globals_memory_properties_ = 0;
-    VkBuffer luminance_globals_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation luminance_globals_memory_ = VK_NULL_HANDLE;
-    void* luminance_globals_mapped_ = nullptr;
-    VkDeviceSize luminance_globals_stride_ = 0;
-    VkMemoryPropertyFlags luminance_globals_memory_properties_ = 0;
     VkPipelineLayout pipeline_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout deferred_static_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout surface_copy_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout luminance_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout post_combine_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout point_light_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout spot_light_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout shadowed_spot_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout sun_mask_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout sun_light_pipeline_layout_ = VK_NULL_HANDLE;
-    VkPipelineLayout emissive_pipeline_layout_ = VK_NULL_HANDLE;
     VkImage material_lut_image_ = VK_NULL_HANDLE;
     R5VulkanAllocation material_lut_memory_ = VK_NULL_HANDLE;
     VkImageView material_lut_view_ = VK_NULL_HANDLE;
@@ -712,23 +622,6 @@ private:
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
     R5VulkanAllocation neutral_environment_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_environment_view_ = VK_NULL_HANDLE;
-    VkImage neutral_shadow_image_ = VK_NULL_HANDLE;
-    R5VulkanAllocation neutral_shadow_memory_ = VK_NULL_HANDLE;
-    VkImageView neutral_shadow_view_ = VK_NULL_HANDLE;
-    std::vector<SpotShadowPageResource> spot_shadow_pages_;
-    VkPipeline spot_shadow_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline spot_shadow_model_aref_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline spot_shadow_static_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline spot_shadow_static_aref_pipeline_ = VK_NULL_HANDLE;
-    std::array<VkPipeline, 4> spot_shadow_tree_pipelines_ = {};
-    std::array<VkCommandBuffer, FramesInFlight>
-        spot_shadow_command_buffers_ = {};
-    std::array<VkFence, FramesInFlight> spot_shadow_fences_ = {};
-    std::array<bool, FramesInFlight>
-        spot_shadow_submission_pending_ = {};
-    std::array<std::vector<std::size_t>, FramesInFlight>
-        spot_shadow_query_casters_;
-    bool spot_shadow_query_reported_ = false;
     VkPhysicalDeviceProperties physical_device_properties_ = {};
     std::vector<MeshResource> meshes_;
     std::vector<std::uint32_t> retired_mesh_generations_;
@@ -771,76 +664,10 @@ private:
     PixelExtent observed_extent_ = {};
     std::vector<VkImage> images_;
     R5FrameResources frame_resources_;
-    R5CompiledFrameRecipe frame_recipe_;
     VkRenderPass render_pass_ = VK_NULL_HANDLE;
-    VkPipeline surface_copy_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline post_combine_pipeline_ = VK_NULL_HANDLE;
-    struct LuminanceImage
-    {
-        VkImage image = VK_NULL_HANDLE;
-        R5VulkanAllocation memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-    };
-    std::array<LuminanceImage, FramesInFlight> luminance_64_;
-    std::array<LuminanceImage, FramesInFlight> luminance_8_;
-    std::array<std::array<LuminanceImage, 2>, FramesInFlight>
-        luminance_history_;
-    VkPipeline luminance_64_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline luminance_8_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline luminance_adapt_pipeline_ = VK_NULL_HANDLE;
-    VkBuffer luminance_build_vertex_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation luminance_build_vertex_memory_ = VK_NULL_HANDLE;
-    VkBuffer luminance_filter_vertex_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation luminance_filter_vertex_memory_ = VK_NULL_HANDLE;
-    std::vector<VkDescriptorSet> luminance_64_descriptor_sets_;
-    std::array<VkDescriptorSet, FramesInFlight>
-        luminance_8_descriptor_sets_ = {};
-    std::array<VkDescriptorSet, FramesInFlight>
-        luminance_adapt_descriptor_sets_ = {};
-    std::array<std::uint32_t, FramesInFlight>
-        luminance_history_source_ = {};
-    CombineDraw luminance_parameters_ = {};
-    float luminance_adapt_factor_ = 0.5f;
-    bool luminance_supported_ = false;
-    VkPipeline point_light_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline reflected_light_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline spot_light_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline shadowed_spot_light_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline light_mask_back_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline light_mask_front_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline sun_mask_pipeline_ = VK_NULL_HANDLE;
-    VkPipeline sun_light_pipeline_ = VK_NULL_HANDLE;
-    std::array<VkPipeline, 3> emissive_pipelines_ = {};
-    VkBuffer surface_copy_vertex_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation surface_copy_vertex_memory_ = VK_NULL_HANDLE;
-    VkBuffer post_combine_vertex_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation post_combine_vertex_memory_ = VK_NULL_HANDLE;
-    VkBuffer sun_volume_vertex_buffer_ = VK_NULL_HANDLE;
-    R5VulkanAllocation sun_volume_vertex_memory_ = VK_NULL_HANDLE;
-    std::vector<VkDescriptorSet> surface_copy_descriptor_sets_;
-    std::vector<VkDescriptorSet> post_combine_descriptor_sets_;
-    std::vector<VkDescriptorSet> point_light_descriptor_sets_;
-    std::vector<VkDescriptorSet> spot_light_descriptor_sets_;
-    std::vector<VkDescriptorSet> shadowed_spot_descriptor_sets_;
-    std::vector<VkDescriptorSet> sun_mask_descriptor_sets_;
-    std::vector<VkDescriptorSet> sun_light_descriptor_sets_;
-    std::vector<VkDescriptorSet> emissive_descriptor_sets_;
     WorldPipelineResource bootstrap_world_pipeline_;
     WorldPipelineResource bootstrap_sampled_opaque_pipeline_;
-    WorldPipelineResource deferred_static_lmh_flat_pipeline_;
-    WorldPipelineResource deferred_static_flat_pipeline_;
-    WorldPipelineResource deferred_static_lmh_aref_flat_pipeline_;
-    WorldPipelineResource deferred_static_aref_flat_pipeline_;
-    WorldPipelineResource deferred_static_terrain_flat_pipeline_;
-    WorldPipelineResource deferred_model_flat_pipeline_;
-    WorldPipelineResource deferred_model_aref_flat_pipeline_;
-    WorldPipelineResource deferred_tree_wind_flat_pipeline_;
-    WorldPipelineResource deferred_tree_static_flat_pipeline_;
-    WorldPipelineResource deferred_tree_wind_blend_flat_pipeline_;
-    WorldPipelineResource deferred_tree_static_blend_flat_pipeline_;
-    WorldPipelineResource deferred_lod_pipeline_;
     std::array<UiPipelineResource, 2> ui_pipelines_ = {};
-    std::vector<VkFramebuffer> framebuffers_;
     std::vector<VkCommandBuffer> command_buffers_;
     std::vector<VkFence> image_in_flight_;
     std::vector<VkSemaphore> render_finished_;
