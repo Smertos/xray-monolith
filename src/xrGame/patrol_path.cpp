@@ -6,7 +6,6 @@
 //	Description : Patrol path
 ////////////////////////////////////////////////////////////////////////////
 
-#include <regex>
 #include "StdAfx.h"
 #include "patrol_path.h"
 #include "LevelGameDef.h"
@@ -93,18 +92,43 @@ CPatrolPath& CPatrolPath::load_from_config(CInifile* ini_paths, LPCSTR patrol_na
 	return (*this);
 }
 
+// Finds the first "name(number)" in the link, as the regular expression
+// (\w+)\((\d+)\) does.
+static bool split_point_link(const std::string& link, std::string& name, std::string& number)
+{
+	const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+	const auto is_word = [&](char c) { return is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+
+	const size_t size = link.size();
+	for (size_t begin = 0; begin < size;)
+	{
+		size_t end = begin;
+		while (end < size && is_word(link[end])) ++end;
+		if (end > begin && end < size && link[end] == '(')
+		{
+			size_t number_end = end + 1;
+			while (number_end < size && is_digit(link[number_end])) ++number_end;
+			if (number_end > end + 1 && number_end < size && link[number_end] == ')')
+			{
+				name = link.substr(begin, end - begin);
+				number = link.substr(end + 1, number_end - end - 1);
+				return true;
+			}
+		}
+		begin = end + 1;
+	}
+	return false;
+}
+
 std::pair<u32, float> CPatrolPath::parse_point_link(LPCSTR patrol_name, std::string link, std::map<shared_str, u32> vertex_ids_by_name)
 {
 	Msg("[PP] Linking %s", link.c_str());
 
-    std::regex pattern("(\\w+)\\((\\d+)\\)");
-    std::smatch matches;
-
-	bool matched = std::regex_search(link, matches, pattern);
+	std::string target, probability;
+	bool matched = split_point_link(link, target, probability);
 	R_ASSERT4(matched, "Bad format for patrol path link", patrol_name, link.c_str());
 	
-	std::string target = matches[1].str();
-	float prob = std::stof(matches[2].str());
+	float prob = std::stof(probability);
 
 	auto I = vertex_ids_by_name.find(target.c_str());
 	R_ASSERT4(I != vertex_ids_by_name.end(), "Patrol point link target does not exist", patrol_name, target.c_str());
