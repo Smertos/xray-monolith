@@ -1,5 +1,30 @@
 include_guard(GLOBAL)
 
+function(xray_configure_ccache)
+    option(XRAY_ENABLE_CCACHE "Compile through ccache when it is installed." ON)
+    if(NOT XRAY_ENABLE_CCACHE OR XRAY_COMPILER_FAMILY STREQUAL "msvc")
+        return()
+    endif()
+
+    find_program(XRAY_CCACHE_PROGRAM ccache)
+    mark_as_advanced(XRAY_CCACHE_PROGRAM)
+    if(NOT XRAY_CCACHE_PROGRAM)
+        return()
+    endif()
+
+    # ccache caches precompiled headers only with this sloppiness. Depend mode
+    # makes it safe: the default mode also compares preprocessed text, which
+    # hides a changed #define, and then restores a stale precompiled header.
+    set(_launcher "${XRAY_CCACHE_PROGRAM}"
+        "depend_mode=true" "sloppiness=pch_defines,time_macros")
+    foreach(_language IN ITEMS C CXX)
+        if(NOT CMAKE_${_language}_COMPILER_LAUNCHER)
+            set(CMAKE_${_language}_COMPILER_LAUNCHER "${_launcher}" PARENT_SCOPE)
+        endif()
+    endforeach()
+    message(STATUS "Compiling through ccache: ${XRAY_CCACHE_PROGRAM}")
+endfunction()
+
 function(xray_target_compiler_defaults target)
     target_compile_features(${target} INTERFACE cxx_std_17)
 
