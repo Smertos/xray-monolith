@@ -129,6 +129,9 @@ struct R5FrameData
     // Glass of the gas mask. x: it is worn, y: amount of rain drops, z: their
     // speed, w: strength of the reflection.
     float4 visor;
+    // x: distance of the focus. y and z: 1 over the way from there to full blur, far
+    // and near; 0 and 0 are off. w: distance of the sky.
+    float4 depthOfField;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

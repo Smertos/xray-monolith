@@ -37,6 +37,8 @@ R5OrderedStream ordered_stream(std::string_view source)
         return R5OrderedStream::Distortion;
     if (source == "builtin.draw_stream.flares")
         return R5OrderedStream::Flares;
+    if (source == "builtin.draw_stream.depth_of_field")
+        return R5OrderedStream::DepthOfField;
     return R5OrderedStream::None;
 }
 
