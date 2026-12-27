@@ -24,3 +24,5 @@ target_include_directories(imgui
     PRIVATE
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
+
+xray_target_unity(imgui 0)

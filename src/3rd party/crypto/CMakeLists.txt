@@ -47,3 +47,8 @@ target_link_libraries(crypto
 if(NOT WIN32)
     target_link_libraries(crypto PUBLIC OpenSSL::Crypto)
 endif()
+
+if(NOT WIN32)
+    # The bundled OpenSSL sources do not combine.
+    xray_target_unity(crypto 0)
+endif()

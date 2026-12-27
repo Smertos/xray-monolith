@@ -155,3 +155,6 @@ target_include_directories(lua51
         "${CMAKE_CURRENT_SOURCE_DIR}/host"
         "${lua51_generated_host_dir}"
 )
+
+# lj_alloc.c defines _GNU_SOURCE, which changes what strtoul accepts in lib_base.c.
+xray_target_unity(lua51 0 SKIP lj_alloc.c)
