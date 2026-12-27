@@ -139,7 +139,7 @@ private:
 	u32 OnDelayedMessage(NET_Packet& P, ClientID sender); // Non-Zero means broadcasting with "flags" as returned
 
 	void SendUpdatesToAll();
-	void _stdcall SendGameUpdateTo(IClient* client);
+	void __stdcall SendGameUpdateTo(IClient* client);
 private:
 	typedef
 	CID_Generator<

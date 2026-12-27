@@ -5,7 +5,7 @@ std::ofstream LogFile;
 char fmt[64];
 char fmt_def[] = "[%x %X]\t";
 
-void _cdecl Logger(const char *s){
+void __cdecl Logger(const char *s){
 	time_t t = time(NULL);
 	tm* ti = localtime(&t);
 	char buf[64];
