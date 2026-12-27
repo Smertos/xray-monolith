@@ -224,6 +224,7 @@ How to compile exes:
 5. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
 
 To build the native Linux R5 renderer with CMake, see [Build Prerequisites](TESTING.md#build-prerequisites).
+To get an optimized Linux build of a branch without compiling it yourself, open the Actions tab, select "Linux R5", then "Run workflow", and choose the branch. Download the artifact `AnomalyR5-linux-...` from the finished run; its README.txt explains the installation.
 
 If your change touches files under `gamedata/`, package or overlay those files as well as rebuilding the exes. GitHub Actions builds `00_modded_exes_gamedata.db0` from repo `gamedata/` and ships it in `db/mods/` beside the `bin/` executables.
 
