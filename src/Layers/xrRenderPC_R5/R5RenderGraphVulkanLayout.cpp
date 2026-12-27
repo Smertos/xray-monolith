@@ -539,6 +539,15 @@ bool R5RenderGraphVulkanLayoutOwner::release_material_slot(
     return true;
 }
 
+bool R5RenderGraphVulkanLayoutOwner::release_material_slot_if_current(
+    const R5RenderGraphBindlessSlot& slot, std::string& diagnostics)
+{
+    diagnostics.clear();
+    if (!slot || slot.generation != active_.generation)
+        return true;
+    return release_material_slot(slot, diagnostics);
+}
+
 bool R5RenderGraphVulkanLayoutOwner::write_pending(
     std::span<const R5RenderGraphVulkanDescriptorWrite> writes, std::string& diagnostics)
 {

@@ -11567,7 +11567,7 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
                 texture.gameplay_descriptor_index,
                 R5SpirvDescriptorKind::SampledImage};
             std::string diagnostics;
-            if (!render_graph_layouts_->release_material_slot(slot, diagnostics))
+            if (!render_graph_layouts_->release_material_slot_if_current(slot, diagnostics))
             {
                 emit(DiagnosticSeverity::Error, "release fallback gameplay texture slot",
                     VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
@@ -11835,11 +11835,7 @@ bool VulkanCore::destroy_sampled_image(TextureHandle handle) noexcept
         return false;
     if (render_graph_layouts_)
     {
-        const R5RenderGraphVulkanLayoutGeneration* active =
-            render_graph_layouts_->active();
-        if (active && texture.gameplay_descriptor_generation ==
-                active->generation &&
-            texture.gameplay_descriptor_index !=
+        if (texture.gameplay_descriptor_index !=
                 std::numeric_limits<std::uint32_t>::max())
         {
             const R5RenderGraphBindlessSlot slot = {
@@ -11849,7 +11845,7 @@ bool VulkanCore::destroy_sampled_image(TextureHandle handle) noexcept
                 R5SpirvDescriptorKind::SampledImage,
             };
             std::string diagnostics;
-            if (!render_graph_layouts_->release_material_slot(
+            if (!render_graph_layouts_->release_material_slot_if_current(
                     slot, diagnostics))
             {
                 emit(DiagnosticSeverity::Error,

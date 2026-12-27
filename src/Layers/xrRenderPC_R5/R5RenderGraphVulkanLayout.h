@@ -200,6 +200,10 @@ public:
         R5RenderGraphBindlessSlot& slot, std::string& diagnostics);
     bool release_material_slot(const R5RenderGraphBindlessSlot& slot,
         std::string& diagnostics);
+    // For owners whose slot may outlive a graph switch. The descriptor pool of a
+    // replaced generation already owns the slot, so there is nothing to release.
+    bool release_material_slot_if_current(const R5RenderGraphBindlessSlot& slot,
+        std::string& diagnostics);
     bool write_pending(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);
     bool write_active_frame(std::uint32_t frame_index,
