@@ -93,12 +93,12 @@ jobs:
       CCACHE_MAXSIZE: 1G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       # Clang compiles the game in less than half the time that GCC needs.
-      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
-      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
+      PRESET: ${{ (github.event_name == 'schedule') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
+      UNITY_BUILD: ${{ (github.event_name == 'schedule') && 'OFF' || 'ON' }}
       # The nightly run and builds started by hand keep the default linker.
-      LINKER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'DEFAULT' || 'MOLD' }}
+      LINKER: ${{ (github.event_name == 'schedule') && 'DEFAULT' || 'MOLD' }}
       # Optimizing takes about 40% of the compile time. Only the nightly run does it.
-      OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
+      OPTIMIZATION: ${{ (github.event_name == 'schedule') && '-O3' || '-O0' }}
 
     steps:
       # Starting the container and installing its packages took 20 seconds in every
@@ -148,7 +148,7 @@ jobs:
 
       # The other runs do not save the cache, so storing results wastes time.
       - name: Use ccache read-only
-        if: github.ref != 'refs/heads/feat/overhaul'
+        if: github.ref != 'refs/heads/tmp/ci-setup'
         run: echo CCACHE_READONLY=1 >> "$GITHUB_ENV"
 
       - name: Configure
@@ -173,7 +173,7 @@ jobs:
 
       # A failed or cancelled build still saves what it compiled.
       - name: Save ccache
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
+        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
