@@ -625,10 +625,13 @@ void VulkanCore::emit(DiagnosticSeverity severity, const char* operation,
         return;
 
     char message[1024] = {};
-    va_list arguments;
-    va_start(arguments, format);
-    std::vsnprintf(message, sizeof(message), format ? format : "", arguments);
-    va_end(arguments);
+    if (format)
+    {
+        va_list arguments;
+        va_start(arguments, format);
+        std::vsnprintf(message, sizeof(message), format, arguments);
+        va_end(arguments);
+    }
 
     const Diagnostic diagnostic = {.severity = severity,
                                    .operation =
@@ -720,7 +723,7 @@ bool VulkanCore::create_shader_module(std::string_view shader_name,
             metadata.stage != stage || metadata.entry_point != "main")
         {
             emit(DiagnosticSeverity::Error, operation,
-                VK_ERROR_INVALID_SHADER_NV,
+                VK_ERROR_INVALID_SHADER_NV, "%s",
                 diagnostics.empty() ?
                     "Embedded SPIR-V entry point does not match its R5 stage" :
                     diagnostics.c_str());
@@ -5579,7 +5582,7 @@ bool VulkanCore::destroy_sampled_image(TextureHandle handle) noexcept
             {
                 emit(DiagnosticSeverity::Error,
                     "release gameplay texture slot",
-                    VK_ERROR_INITIALIZATION_FAILED,
+                    VK_ERROR_INITIALIZATION_FAILED, "%s",
                     diagnostics.c_str());
                 return false;
             }

@@ -86,7 +86,7 @@ CUISubLine::~CUISubLine()
 const CUISubLine* CUISubLine::Cut2Pos(int i)
 {
 	R_ASSERT2(i < (int)m_text.size(),
-	          make_string("CUISubLine::Cut2Pos - invalid parameter [%d][%d]",i,m_text.size()).c_str());
+	          make_string("CUISubLine::Cut2Pos - invalid parameter [%d][%zu]",i,m_text.size()).c_str());
 
 	if (!m_pTempLine) m_pTempLine = xr_new<CUISubLine>();
 	m_pTempLine->m_color = m_color;

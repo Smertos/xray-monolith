@@ -96,7 +96,7 @@ void player_legs_controller::warn_once(const char* fmt, ...)
     if (warnings.find(s) == warnings.end())
     {
         warnings.insert(s);
-        Msg(s.c_str());
+        Msg("%s", s.c_str());
     }
 }
 

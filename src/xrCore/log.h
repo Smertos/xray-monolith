@@ -3,7 +3,9 @@
 
 #define VPUSH(a) ((a).x), ((a).y), ((a).z)
 
-void XRCORE_API __cdecl Msg(LPCSTR format, ...);
+#include "printf_format.h"
+
+XR_PRINTF_FORMAT(1, 2) void XRCORE_API __cdecl Msg(LPCSTR format, ...);
 void XRCORE_API Log(LPCSTR msg);
 void XRCORE_API Log(LPCSTR msg);
 void XRCORE_API Log(LPCSTR msg, LPCSTR dop);
@@ -27,6 +29,6 @@ bool XRCORE_API LogLine(u32 index, xr_string& line); // false if there is no suc
 void XRCORE_API ClearLog();
 extern XRCORE_API BOOL LogExecCB;
 
-xr_string FormatString(LPCSTR fmt, ...);
+XR_PRINTF_FORMAT(1, 2) xr_string FormatString(LPCSTR fmt, ...);
 
 #endif

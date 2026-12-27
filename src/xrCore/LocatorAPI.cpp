@@ -911,7 +911,7 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 
 	Msg("File System Ready...");
 	size_t M2 = Memory.mem_usage();
-	Msg("FS: %d files cached %d archives, %lldKb memory used.", m_files.size(), m_archives.size(), (M2 - M1) / 1024);
+	Msg("FS: %d files cached %d archives, %zuKb memory used.", m_files.size(), m_archives.size(), (M2 - M1) / 1024);
 
 	m_Flags.set(flReady, TRUE);
 

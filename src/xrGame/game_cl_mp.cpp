@@ -446,7 +446,7 @@ void game_cl_mp::TranslateGameMessage(u32 msg, NET_Packet& P)
 		{
 			string1024 mess;
 			P.r_stringZ(mess);
-			Msg(mess);
+			Msg("%s", mess);
 			if (MainMenu() && !g_dedicated_server)
 			{
 				MainMenu()->OnSessionTerminate(mess);
@@ -908,7 +908,7 @@ void game_cl_mp::OnPlayerKilled(NET_Packet& P)
 						KMS.m_initiator.m_rect.y1 = 202;
 						KMS.m_initiator.m_rect.x2 = KMS.m_initiator.m_rect.x1 + 31;
 						KMS.m_initiator.m_rect.y2 = KMS.m_initiator.m_rect.y1 + 30;
-						xr_sprintf(sWeapon, *st.translate("mp_by_explosion"));
+						xr_sprintf(sWeapon, "%s", *st.translate("mp_by_explosion"));
 					}
 					else
 					{
@@ -927,7 +927,7 @@ void game_cl_mp::OnPlayerKilled(NET_Packet& P)
 						KMS.m_initiator.m_rect.y1 = 202;
 						KMS.m_initiator.m_rect.x2 = KMS.m_initiator.m_rect.x1 + 31;
 						KMS.m_initiator.m_rect.y2 = KMS.m_initiator.m_rect.y1 + 30;
-						xr_sprintf(sWeapon, *st.translate("mp_by_anomaly"));
+						xr_sprintf(sWeapon, "%s", *st.translate("mp_by_anomaly"));
 					}
 				}
 			}
@@ -983,7 +983,7 @@ void game_cl_mp::OnPlayerKilled(NET_Packet& P)
 						KMS.m_ext_info.m_rect.y2 = pBS->IconRects[0].y1 + pBS->IconRects[0].y2;
 					};
 
-					xr_sprintf(sSpecial, *st.translate("mp_with_headshot"));
+					xr_sprintf(sSpecial, "%s", *st.translate("mp_with_headshot"));
 
 					if (pOKiller && pOKiller == Level().CurrentViewEntity())
 						PlaySndMessage(ID_HEADSHOT);
@@ -1002,7 +1002,7 @@ void game_cl_mp::OnPlayerKilled(NET_Packet& P)
 						KMS.m_ext_info.m_rect.y2 = pBS->IconRects[0].y1 + pBS->IconRects[0].y2;
 					};
 
-					xr_sprintf(sSpecial, *st.translate("mp_with_eyeshot"));
+					xr_sprintf(sSpecial, "%s", *st.translate("mp_with_eyeshot"));
 
 					if (pOKiller && pOKiller == Level().CurrentViewEntity())
 						PlaySndMessage(ID_ASSASSIN);
@@ -1021,7 +1021,7 @@ void game_cl_mp::OnPlayerKilled(NET_Packet& P)
 						KMS.m_ext_info.m_rect.y2 = pBS->IconRects[0].y1 + pBS->IconRects[0].y2;
 					};
 
-					xr_sprintf(sSpecial, *st.translate("mp_with_backstab"));
+					xr_sprintf(sSpecial, "%s", *st.translate("mp_with_backstab"));
 					if (pOKiller && pOKiller == Level().CurrentViewEntity())
 						PlaySndMessage(ID_ASSASSIN);
 				}
@@ -1123,7 +1123,7 @@ void game_cl_mp::OnPlayerChangeName(NET_Packet& P)
 	xr_sprintf(resStr, "%s\"%s\" %s%s %s\"%s\"", Color_Teams[Team], OldName, Color_Main, *st.translate("mp_is_now"),
 	           Color_Teams[Team], NewName);
 	if (CurrentGameUI()) CurrentGameUI()->CommonMessageOut(resStr);
-	Msg(NewName);
+	Msg("%s", NewName);
 	//-------------------------------------------
 	CObject* pObj = Level().Objects.net_Find(ObjID);
 	if (pObj)

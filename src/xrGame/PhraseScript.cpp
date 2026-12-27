@@ -89,7 +89,7 @@ LPCSTR CDialogScriptHelper::GetScriptText(LPCSTR str_to_translate, const CGameOb
 #ifdef DIALOG_UPGRADE
 	::luabind::object parameters_table = ::luabind::newtable(ai().script_engine().lua());
 	string256 str = {0};
-	xr_sprintf(str, sizeof(str), m_sScriptTextFunc.c_str());
+	xr_sprintf(str, sizeof(str), "%s", m_sScriptTextFunc.c_str());
 	LPCSTR v1 = strchr(str, '(');
 	LPCSTR v2 = strchr(str, ')');
 	if (v1 && v2 && (v1 < v2))
@@ -190,7 +190,7 @@ bool CDialogScriptHelper::Precondition(const CGameObject* pSpeakerGO1,
 #ifdef DIALOG_UPGRADE
 		::luabind::object parameters_table = ::luabind::newtable(ai().script_engine().lua());
 		string256 str = {0};
-		xr_sprintf(str, sizeof(str), Preconditions()[i].c_str());
+		xr_sprintf(str, sizeof(str), "%s", Preconditions()[i].c_str());
 		LPCSTR v1 = strchr(str, '(');
 		LPCSTR v2 = strchr(str, ')');
 		if (v1 && v2 && (v1 < v2))
@@ -244,7 +244,7 @@ void CDialogScriptHelper::Action(const CGameObject* pSpeakerGO1, const CGameObje
 #ifdef DIALOG_UPGRADE
 		::luabind::object parameters_table = ::luabind::newtable(ai().script_engine().lua());
 		string256 str = {0};
-		xr_sprintf(str, sizeof(str), Actions()[i].c_str());
+		xr_sprintf(str, sizeof(str), "%s", Actions()[i].c_str());
 		LPCSTR v1 = strchr(str, '(');
 		LPCSTR v2 = strchr(str, ')');
 		if (v1 && v2 && (v1 < v2))
@@ -294,16 +294,16 @@ void CDialogScriptHelper::GetLuaFunctionStringAndHeaderFlag(char *str, char *dst
 		switch (str[0])
 		{
 		case '!':
-			xr_sprintf(dst, dst_size, str + 1);
+			xr_sprintf(dst, dst_size, "%s", str + 1);
 			is_positive = false;
 			break;
 		case '=':
-			xr_sprintf(dst, dst_size, str + 1);
+			xr_sprintf(dst, dst_size, "%s", str + 1);
 			is_positive = true;
 			break;
 		default:
 			is_positive = true;
-			xr_sprintf(dst, dst_size, str);
+			xr_sprintf(dst, dst_size, "%s", str);
 			break;
 		}
 	}

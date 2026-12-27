@@ -347,7 +347,7 @@ void CActor::PickupInfoDraw(CObject* object)
 	if (drawPickupItemNames) {
 		UI().Font().pFontLetterica16Russian->SetAligment(CGameFont::alCenter);
 		UI().Font().pFontLetterica16Russian->SetColor(PICKUP_INFO_COLOR);
-		UI().Font().pFontLetterica16Russian->Out(x, y, draw_str);
+		UI().Font().pFontLetterica16Russian->Out(x, y, "%s", draw_str);
 	}
 }
 

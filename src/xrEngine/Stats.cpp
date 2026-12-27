@@ -200,9 +200,9 @@ void CStats::Show()
 	{
 		pFont->SetColor(0xFFFFFFFF);
 		pFont->OutSet(0, 0);
-		pFont->OutNext(*eval_line_1);
-		pFont->OutNext(*eval_line_2);
-		pFont->OutNext(*eval_line_3);
+		pFont->OutNext("%s", *eval_line_1);
+		pFont->OutNext("%s", *eval_line_2);
+		pFont->OutNext("%s", *eval_line_3);
 		pFont->OnRender();
 	}
 

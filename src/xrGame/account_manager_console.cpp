@@ -12,7 +12,7 @@ void CCC_CreateGameSpyAccount::Execute(LPCSTR args)
 	{
 		TInfo tmp_info;
 		Info(tmp_info);
-		Msg(tmp_info);
+		Msg("%s", tmp_info);
 		return;
 	}
 	string256 tmp_nick;
@@ -50,7 +50,7 @@ void CCC_GapySpyListProfiles::Execute(LPCSTR args)
 	{
 		TInfo tmp_info;
 		Info(tmp_info);
-		Msg(tmp_info);
+		Msg("%s", tmp_info);
 		return;
 	}
 	string256 tmp_email;
@@ -75,7 +75,7 @@ void CCC_GameSpyLogin::Execute(LPCSTR args)
 	{
 		TInfo tmp_info;
 		Info(tmp_info);
-		Msg(tmp_info);
+		Msg("%s", tmp_info);
 		return;
 	}
 	string256 tmp_email;

@@ -336,7 +336,7 @@ void hud_draw_adjust_mode()
 		F->SetAligment(CGameFont::alCenter);
 		F->OutSetI(0.f, -0.8f);
 		F->SetColor(0xffffffff);
-		F->OutNext(_text);
+		F->OutNext("%s", _text);
 		F->OutNext("for item [%d]", hud_adj_item_idx);
 		F->OutNext("delta values dP=%f dR=%f", _delta_pos, _delta_rot);
 		F->OutNext("[Z]-x axis [X]-y axis [C]-z axis");

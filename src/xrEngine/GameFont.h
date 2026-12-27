@@ -101,9 +101,9 @@ public:
 	u16 SplitByWidth(u16* puBuffer, u16 uBufferSize, float fTargetWidth, const char* pszText);
 	u16 GetCutLengthPos(float fTargetWidth, const char* pszText);
 
-	void OutI(float _x, float _y, LPCSTR fmt, ...);
-	void Out(float _x, float _y, LPCSTR fmt, ...);
-	void OutNext(LPCSTR fmt, ...);
+	XR_PRINTF_FORMAT(4, 5) void OutI(float _x, float _y, LPCSTR fmt, ...);
+	XR_PRINTF_FORMAT(4, 5) void Out(float _x, float _y, LPCSTR fmt, ...);
+	XR_PRINTF_FORMAT(2, 3) void OutNext(LPCSTR fmt, ...);
 
 	void OutSkip(float val = 1.f);
 

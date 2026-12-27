@@ -203,11 +203,11 @@ void cdkey_ban_list::print_ban_list(char const* filter_string)
 		if (filter_string)
 		{
 			if (strstr(tmp_string, filter_string))
-				Msg(tmp_string);
+				Msg("%s", tmp_string);
 		}
 		else
 		{
-			Msg(tmp_string);
+			Msg("%s", tmp_string);
 		}
 		++index;
 	}

@@ -184,7 +184,7 @@ LPCSTR CPhraseDialog::GetPhraseText(const shared_str& phrase_id, bool current_sp
 		::luabind::functor<LPCSTR> lua_function;
 		::luabind::object parameters_table = ::luabind::newtable(ai().script_engine().lua());
 		string256 str = { 0 };
-		xr_sprintf(str, sizeof(str), ph->m_script_text_id.c_str());
+		xr_sprintf(str, sizeof(str), "%s", ph->m_script_text_id.c_str());
 		LPCSTR v1 = strchr(str, '(');
 		LPCSTR v2 = strchr(str, ')');
 		if (v1 && v2 && (v1 < v2))

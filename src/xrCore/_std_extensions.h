@@ -1,6 +1,8 @@
 #ifndef _STD_EXT_internal
 #define _STD_EXT_internal
 
+#include "printf_format.h"
+
 #define BREAK_AT_STRCMP
 #ifndef DEBUG
 #undef BREAK_AT_STRCMP
@@ -183,7 +185,7 @@ inline errno_t xr_strcat(LPSTR destination, size_t const buffer_size, LPCSTR sou
     return strcat_s(destination, buffer_size, source);
 }
 
-inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCSTR format_string, ...)
+XR_PRINTF_FORMAT(3, 4) inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCSTR format_string, ...)
 {
     va_list args;
     va_start(args, format_string);
@@ -191,7 +193,7 @@ inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCST
 }
 
 template <int count>
-inline int __cdecl xr_sprintf(char(&destination)[count], LPCSTR format_string, ...)
+XR_PRINTF_FORMAT(2, 3) inline int __cdecl xr_sprintf(char(&destination)[count], LPCSTR format_string, ...)
 {
     va_list args;
     va_start(args, format_string);
@@ -219,7 +221,7 @@ inline errno_t xr_strcat(LPSTR destination, size_t const buffer_size, LPCSTR sou
 	return 0;
 }
 
-inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCSTR format_string, ...)
+XR_PRINTF_FORMAT(3, 4) inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCSTR format_string, ...)
 {
 	va_list args;
 	va_start(args, format_string);
@@ -227,7 +229,7 @@ inline int __cdecl xr_sprintf(LPSTR destination, size_t const buffer_size, LPCST
 }
 
 template <int count>
-inline int __cdecl xr_sprintf(char (&destination)[count], LPCSTR format_string, ...)
+XR_PRINTF_FORMAT(2, 3) inline int __cdecl xr_sprintf(char (&destination)[count], LPCSTR format_string, ...)
 {
 	va_list args;
 	va_start(args, format_string);

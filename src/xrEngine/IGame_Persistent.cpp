@@ -225,7 +225,7 @@ void IGame_Persistent::Prefetch()
 	size_t p_mem = Memory.mem_usage() - mem_0;
 
 	Msg("* [prefetch] time:   %d ms", iFloor(p_time));
-	Msg("* [prefetch] memory: %lldKb", p_mem / 1024);
+	Msg("* [prefetch] memory: %zuKb", p_mem / 1024);
 }
 
 

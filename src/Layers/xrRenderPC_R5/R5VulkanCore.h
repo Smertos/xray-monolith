@@ -525,7 +525,7 @@ private:
 
     static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
         VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept;
-    void emit(DiagnosticSeverity severity, const char* operation, VkResult result, const char* format, ...) const noexcept;
+    [[gnu::format(printf, 5, 6)]] void emit(DiagnosticSeverity severity, const char* operation, VkResult result, const char* format, ...) const noexcept;
     // Render thread only: both write frame state that other threads must not touch.
     Status fail(const char* operation, VkResult result, const char* message) noexcept;
     bool check(VkResult result, const char* operation) noexcept;

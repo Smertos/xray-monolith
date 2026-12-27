@@ -432,7 +432,7 @@ void CObjectList::Unload()
 	while (objects_sleeping.size())
 	{
 		CObject* O = objects_sleeping.back();
-		Msg("! [%x] s[%4d]-[%s]-[%s]", O, O->ID(), *O->cNameSect(), *O->cName());
+		Msg("! [%p] s[%4d]-[%s]-[%s]", static_cast<void*>(O), O->ID(), *O->cNameSect(), *O->cName());
 		O->setDestroy(true);
 
 #ifdef DEBUG
@@ -445,7 +445,7 @@ void CObjectList::Unload()
 	while (objects_active.size())
 	{
 		CObject* O = objects_active.back();
-		Msg("! [%x] a[%4d]-[%s]-[%s]", O, O->ID(), *O->cNameSect(), *O->cName());
+		Msg("! [%p] a[%4d]-[%s]-[%s]", static_cast<void*>(O), O->ID(), *O->cNameSect(), *O->cName());
 		O->setDestroy(true);
 
 #ifdef DEBUG
@@ -593,7 +593,7 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 		if (!O->getDestroy() && O->H_Parent() == object_to_destroy)
 		{
 			Msg("setDestroy called, but not-destroyed child found parent[%d] child[%d]", object_to_destroy->ID(),
-			    O->ID(), Device.dwFrame);
+			    O->ID());
 			O->setDestroy(TRUE);
 		}
 	}
@@ -606,7 +606,7 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 		if (!O->getDestroy() && O->H_Parent() == object_to_destroy)
 		{
 			Msg("setDestroy called, but not-destroyed child found parent[%d] child[%d]", object_to_destroy->ID(),
-			    O->ID(), Device.dwFrame);
+			    O->ID());
 			O->setDestroy(TRUE);
 		}
 	}
