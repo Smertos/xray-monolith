@@ -30,7 +30,7 @@
 		_builder,\
 		_allocator,\
 		_builder_allocator_constructor\
-	>::CDataStorage<_vertex,_index_vertex>
+	>::template CDataStorage<_vertex,_index_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CConstructorManagerBuilderAllocator::CDataStorage(const u32 vertex_count) :
