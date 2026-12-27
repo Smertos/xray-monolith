@@ -3,8 +3,23 @@ name: Linux R5
 on:
   push:
     branches: [feat/overhaul]
+    # Runs unless every changed file is one that no build step and no test reads.
+    # For example, tests read .sln, .props and .filters files under src/. The last
+    # pattern that matches a file counts.
+    paths: &paths
+      - "**"
+      - "!docs/**"
+      - "!compressor/**"
+      - "compressor/build_patch.ltx"
+      - "!License.txt"
+      - "!.gitignore"
+      - "!.github/workflows/msbuild.yml"
+      - "!src/.editorconfig"
+      - "!gamedata/scripts/.vscode/**"
+      - "!*.md"
   pull_request:
     branches: [feat/overhaul]
+    paths: *paths
   # Uses GCC with optimization and compiles each source on its own. That finds
   # missing includes that a unity build hides, code that only Clang accepts, and
   # errors that appear only in optimized code.
@@ -16,62 +31,9 @@ permissions:
   contents: read
 
 jobs:
-  # Skips the build when no changed file can affect the game or its tests.
-  changes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      build: ${{ steps.decide.outputs.build }}
-    steps:
-      - name: Decide
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
-          PUSH_FILES: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}
-        run: |
-          # List only files that no build step and no test reads. For example,
-          # tests read .sln, .props and .filters files under src/.
-          needs_build() {
-            case "$1" in
-              compressor/build_patch.ltx) return 0 ;;
-              docs/* | compressor/* | License.txt | .gitignore) return 1 ;;
-              .github/workflows/msbuild.yml | src/.editorconfig | gamedata/scripts/.vscode/*) return 1 ;;
-              */*) return 0 ;;
-              *.md) return 1 ;;
-            esac
-          }
-          names='.filename, (.previous_filename // empty)'
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(gh api --paginate "$PULL_FILES" --jq ".[] | $names") || files=
-            limit=3000
-          else
-            files=$(gh api "$PUSH_FILES" --jq "select(.status == \"ahead\") | .files[] | $names") || files=
-            limit=300
-          fi
-          # Build if the list is unknown or was cut off by the API.
-          build=true
-          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt "$limit" ]; then
-            build=false
-            while IFS= read -r file; do
-              if needs_build "$file"; then
-                echo "Build needed because of $file"
-                build=true
-                break
-              fi
-            done <<< "$files"
-          fi
-          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
-
   linux-r5-vulkan:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    # On the job, so that a skipped run does not cancel a build. A running push
-    # build finishes, because it fills the cache of all pull requests. After it,
-    # only the newest push is built.
+    # A running push build finishes, because it fills the cache of all pull
+    # requests. After it, only the newest push is built.
     concurrency:
       group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -93,12 +55,12 @@ jobs:
       CCACHE_MAXSIZE: 1G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       # Clang compiles the game in less than half the time that GCC needs.
-      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
-      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
+      PRESET: ${{ (github.event_name == 'schedule') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
+      UNITY_BUILD: ${{ (github.event_name == 'schedule') && 'OFF' || 'ON' }}
       # The nightly run and builds started by hand keep the default linker.
-      LINKER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'DEFAULT' || 'MOLD' }}
+      LINKER: ${{ (github.event_name == 'schedule') && 'DEFAULT' || 'MOLD' }}
       # Optimizing takes about 40% of the compile time. Only the nightly run does it.
-      OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
+      OPTIMIZATION: ${{ (github.event_name == 'schedule') && '-O3' || '-O0' }}
 
     steps:
       # These mostly wait for the network.
@@ -150,7 +112,7 @@ jobs:
 
       # The other runs do not save the cache, so storing results wastes time.
       - name: Use ccache read-only
-        if: github.ref != 'refs/heads/feat/overhaul'
+        if: github.ref != 'refs/heads/tmp/ci-setup2'
         run: echo CCACHE_READONLY=1 >> "$GITHUB_ENV"
 
       - name: Configure
@@ -173,11 +135,21 @@ jobs:
         if: always() && steps.configure.outcome == 'success'
         run: ccache --show-stats
 
+<<<<<<< .merge_file_8WMxKZ
       # A failed or cancelled build still saves what it compiled. The tests need not
       # wait for that; the job does so at its end.
+=======
+      # A finished build has used every result that the next one can need. Without
+      # this, the cache keeps growing and takes longer to restore in every run.
+      - name: Remove old ccache results
+        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup2'
+        run: ccache --evict-older-than 1h
+
+      # A failed or cancelled build still saves what it compiled.
+>>>>>>> .merge_file_ABUBAs
       - name: Save ccache
         background: true
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
+        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/tmp/ci-setup2'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -244,7 +216,7 @@ jobs:
   # Nobody watches a nightly run, and it is the only one that builds with GCC
   # and optimization. A separate job, so that no build code gets the token.
   report-nightly-failure:
-    needs: [changes, linux-r5-vulkan]
+    needs: linux-r5-vulkan
     if: ${{ always() && github.event_name == 'schedule' && needs.linux-r5-vulkan.result != 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
