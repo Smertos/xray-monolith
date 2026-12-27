@@ -1,5 +1,6 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderFactory.h"
+#include "R5SkyEffects.h"
 #include "R5WallmarkProjector.h"
 
 #include "../../Include/xrRender/EnvironmentRender.h"
@@ -7,6 +8,11 @@
 #include "../../Include/xrRender/RainRender.h"
 #include "../../Include/xrRender/StatGraphRender.h"
 #include "../../Include/xrRender/ThunderboltDescRender.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/thunderbolt.h"
+#include "../../xrEngine/xr_efflensflare.h"
+#include "../xrRender/DetailModel.h"
 #ifdef DEBUG
 #include "../../Include/xrRender/ObjectSpaceRender.h"
 #endif
@@ -157,21 +163,11 @@ public:
         shader_ = nullptr;
         texture_ = nullptr;
     }
+    const shared_str& texture() const { return texture_; }
 
 private:
     shared_str shader_;
     shared_str texture_;
-};
-
-class R5ThunderboltRender final : public IThunderboltRender
-{
-public:
-    void Copy(IThunderboltRender& source) override
-    {
-        checked_adapter<R5ThunderboltRender>(source,
-            "R5 thunderbolt adapter received a foreign copy source");
-    }
-    void Render(CEffect_Thunderbolt&) override {}
 };
 
 class R5ThunderboltDescRender final : public IThunderboltDescRender
@@ -179,14 +175,38 @@ class R5ThunderboltDescRender final : public IThunderboltDescRender
 public:
     void Copy(IThunderboltDescRender& source) override
     {
-        model_ = checked_adapter<R5ThunderboltDescRender>(source,
-            "R5 thunderbolt descriptor adapter received a foreign copy source").model_;
+        mesh_ = checked_adapter<R5ThunderboltDescRender>(source,
+            "R5 thunderbolt descriptor adapter received a foreign copy source").mesh_;
     }
-    void CreateModel(LPCSTR model) override { model_ = model; }
-    void DestroyModel() override { model_ = nullptr; }
+    void CreateModel(LPCSTR name) override
+    {
+        mesh_ = {};
+        IReader* file = FS.r_open("$game_meshes$", name);
+        if (!file)
+        {
+            Msg("! R5 cannot open the lightning model '%s'", name ? name : "");
+            return;
+        }
+        CDetail model;
+        model.Load(file);
+        FS.r_close(file);
+        mesh_.texture = model.texture_name;
+        for (u32 index = 0; index != model.number_vertices; ++index)
+        {
+            const auto& source = model.vertices[index];
+            auto& vertex = mesh_.vertices.emplace_back();
+            vertex.position = {source.P.x, source.P.y, source.P.z};
+            vertex.normal_hemi = 0xffffffff;
+            vertex.uv0 = {source.u, source.v};
+        }
+        mesh_.indices.assign(model.indices, model.indices + model.number_indices);
+        model.Unload();
+    }
+    void DestroyModel() override { mesh_ = {}; }
+    const R5SpriteMesh& mesh() const { return mesh_; }
 
 private:
-    shared_str model_;
+    R5SpriteMesh mesh_;
 };
 
 class R5RainRender final : public IRainRender
@@ -203,22 +223,6 @@ public:
 
 private:
     Fsphere bounds_;
-};
-
-class R5LensFlareRender final : public ILensFlareRender
-{
-public:
-    void Copy(ILensFlareRender& source) override
-    {
-        device_created_ = checked_adapter<R5LensFlareRender>(source,
-            "R5 lens-flare adapter received a foreign copy source").device_created_;
-    }
-    void Render(CLensFlare&, BOOL, BOOL, BOOL) override {}
-    void OnDeviceCreate() override { device_created_ = true; }
-    void OnDeviceDestroy() override { device_created_ = false; }
-
-private:
-    bool device_created_ = false;
 };
 
 class R5StatGraphRender final : public IStatGraphRender
@@ -274,7 +278,165 @@ private:
     bool captured_ = false;
     BOOL playing_ = FALSE;
 };
+const shared_str& flare_texture(IFlareRender& flare)
+{
+    return checked_adapter<R5FlareRender>(
+        flare, "R5 sky effect received a foreign flare adapter").texture();
+}
 } // namespace
+
+R5SkyEffects& r5_sky_effects()
+{
+    static R5SkyEffects effects;
+    return effects;
+}
+
+namespace
+{
+std::vector<R5SpriteMesh> tracers;
+u32 tracers_frame = 0;
+}
+
+void r5_add_tracers(R5SpriteMesh mesh)
+{
+    // A frame that drew no scene left its tracers.
+    if (tracers_frame != Device.dwFrame)
+        tracers.clear();
+    tracers_frame = Device.dwFrame;
+    tracers.push_back(std::move(mesh));
+}
+
+std::vector<R5SpriteMesh> r5_take_tracers()
+{
+    return std::exchange(tracers, {});
+}
+
+R5SpriteMesh r5_sky_sprite_mesh(const R5SkySprite& sprite)
+{
+    R5SpriteMesh mesh;
+    mesh.texture = sprite.texture;
+    // The texture runs against "right", as R4 builds these sprites.
+    for (const auto& [u, v] : {std::pair{0.f, 0.f}, {0.f, 1.f}, {1.f, 0.f}, {1.f, 1.f}})
+    {
+        Fvector corner = sprite.center;
+        corner.mad(sprite.right, 1.f - 2.f * u).mad(sprite.up, 2.f * v - 1.f);
+        auto& vertex = mesh.vertices.emplace_back();
+        vertex.position = {corner.x, corner.y, corner.z};
+        vertex.normal_hemi = sprite.color;
+        vertex.uv0 = {u, v};
+    }
+    mesh.indices = {0, 1, 2, 2, 1, 3};
+    return mesh;
+}
+
+// The engine declares the two classes below as friends, so they are global.
+// Both follow the R4 adapters of the same name in ../xrRender.
+class R5LensFlareRender final : public ILensFlareRender
+{
+public:
+    void Copy(ILensFlareRender& source) override
+    {
+        checked_adapter<R5LensFlareRender>(source,
+            "R5 lens-flare adapter received a foreign copy source");
+    }
+    void Render(CLensFlare& owner, BOOL sun, BOOL flares, BOOL gradient) override
+    {
+        const CLensFlareDescriptor& current = *owner.m_Current;
+        const float distance =
+            g_pGamePersistent->Environment().CurrentEnv->far_plane * 0.75f;
+        const auto sprite = [&](const Fvector& center, const Fvector& right, const Fvector& up,
+                                float radius, Fcolor color, IFlareRender& flare) {
+            R5SkySprite result;
+            result.center = center;
+            result.right.mul(right, radius * distance);
+            result.up.mul(up, radius * distance);
+            result.color = color.get();
+            result.texture = flare_texture(flare);
+            return result;
+        };
+        R5SkyEffects& effects = r5_sky_effects();
+        Fcolor color;
+        if (sun && current.m_Flags.is(CLensFlareDescriptor::flSource))
+        {
+            if (current.m_Source.ignore_color)
+                color.set(1.f, 1.f, 1.f, 1.f);
+            else
+                color.set(owner.LightColor);
+            color.a *= owner.m_StateBlend;
+            effects.sun = sprite(owner.vecLight, owner.vecX, owner.vecY,
+                current.m_Source.fRadius, color,
+                const_cast<IFlareRender&>(*current.m_Source.m_pRender));
+        }
+        if (owner.fBlend < EPS_L)
+            return;
+        if (flares && current.m_Flags.is(CLensFlareDescriptor::flFlare))
+        {
+            Fvector right, up;
+            right.normalize(owner.vecAxis);
+            up.crossproduct(right, owner.vecDir);
+            for (const CLensFlareDescriptor::SFlare& flare : current.m_Flares)
+            {
+                Fvector center;
+                center.mul(owner.vecAxis, flare.fPosition);
+                center.add(owner.vecCenter);
+                color.set(owner.LightColor);
+                color.mul_rgba(flare.fOpacity * owner.fBlend * owner.m_StateBlend);
+                effects.flares.push_back(sprite(center, right, up, flare.fRadius, color,
+                    const_cast<IFlareRender&>(*flare.m_pRender)));
+            }
+        }
+        if (gradient && owner.fGradientValue >= EPS_L &&
+            current.m_Flags.is(CLensFlareDescriptor::flGradient))
+        {
+            color.set(owner.LightColor);
+            color.mul_rgba(owner.fGradientValue * owner.m_StateBlend);
+            effects.flares.push_back(sprite(owner.vecLight, owner.vecX, owner.vecY,
+                current.m_Gradient.fRadius * owner.fGradientValue, color,
+                const_cast<IFlareRender&>(*current.m_Gradient.m_pRender)));
+        }
+    }
+    void OnDeviceCreate() override {}
+    void OnDeviceDestroy() override {}
+};
+
+class R5ThunderboltRender final : public IThunderboltRender
+{
+public:
+    void Copy(IThunderboltRender& source) override
+    {
+        checked_adapter<R5ThunderboltRender>(source,
+            "R5 thunderbolt adapter received a foreign copy source");
+    }
+    void Render(CEffect_Thunderbolt& owner) override
+    {
+        // The texture holds two bolts. The second half of the flash flickers.
+        const float phase = owner.lightning_phase;
+        const float shift = phase > 0.5f ? Random.randI(2) * 0.5f : phase * 0.5f;
+        R5SkyEffects& effects = r5_sky_effects();
+        effects.lightning = checked_adapter<R5ThunderboltDescRender>(*owner.current->m_pRender,
+            "R5 thunderbolt adapter received a foreign descriptor").mesh();
+        for (auto& vertex : effects.lightning->vertices)
+        {
+            Fvector position = {vertex.position[0], vertex.position[1], vertex.position[2]};
+            owner.current_xform.transform_tiny(position);
+            vertex.position = {position.x, position.y, position.z};
+            vertex.uv0[1] += shift;
+        }
+
+        // R4 uses the opacity of the top for both.
+        const u32 level = iFloor(owner.current->m_GradientTop->fOpacity * phase * 255.f);
+        const auto glow = [&](const Fvector& center, SThunderboltDesc::SFlare& flare) {
+            R5SkySprite& sprite = effects.lightning_glows.emplace_back();
+            sprite.center = center;
+            sprite.right.mul(Device.vCameraRight, flare.fRadius.x * owner.lightning_size);
+            sprite.up.mul(Device.vCameraTop, -flare.fRadius.y * owner.lightning_size);
+            sprite.color = color_rgba(level, level, level, level);
+            sprite.texture = flare_texture(*flare.m_pFlare);
+        };
+        glow(owner.current_xform.c, *owner.current->m_GradientTop);
+        glow(owner.lightning_center, *owner.current->m_GradientCenter);
+    }
+};
 
 #ifndef _EDITOR
 IUISequenceVideoItem* R5RenderFactory::CreateUISequenceVideoItem() { return xr_new<R5UISequenceVideoItem>(); }

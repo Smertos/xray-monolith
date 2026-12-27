@@ -75,6 +75,7 @@ DEFINE_VECTOR(CLensFlareDescriptor*, LensFlareDescVec, LensFlareDescIt);
 class ENGINE_API CLensFlare
 {
 	friend class dxLensFlareRender;
+	friend class R5LensFlareRender;
 public:
 	static constexpr int MAX_RAYS = 5;
 

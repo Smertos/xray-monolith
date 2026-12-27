@@ -77,6 +77,9 @@ struct R5FrameData
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
+    // The sprite of the sun on the screen; see r5_screen_sprite.
+    float4 sunDisc;
+    float4 sunDiscColor;
     // Full-screen effects of the game, R4 phase_pp. a: share without noise.
     float4 effectColor;
     // a: share that keeps its color.

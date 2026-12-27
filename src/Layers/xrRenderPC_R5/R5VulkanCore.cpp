@@ -13178,6 +13178,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.water_distortion, false),
         environment_external("builtin.environment.waterFoam",
             gameplay_environment_images_.water_foam, false),
+        environment_external("builtin.environment.sunDisc",
+            gameplay_environment_images_.sun_disc, false),
         environment_external("builtin.environment.reflectionWeapon",
             gameplay_environment_images_.reflections[0], true),
         environment_external("builtin.environment.reflectionWindow",

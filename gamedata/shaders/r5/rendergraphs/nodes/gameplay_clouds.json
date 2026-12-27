@@ -13,6 +13,7 @@
     "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "cloud0": {"source": "builtin.environment.cloud0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "cloud1": {"source": "builtin.environment.cloud1", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "sunDisc": {"source": "builtin.environment.sunDisc", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
   },
   "outputs": {

@@ -183,6 +183,8 @@ private:
     // Queues a surface of the frame's world queue for the sorted transparent pass.
     void append_transparent_surface(
         std::size_t index, const xray::render::r5::R5GameplayDrawInput& input);
+    // Sun, lens flares, and lightning.
+    void append_sky_effects();
     void append_wallmark_inputs(std::vector<xray::render::r5::R5GameplayDrawInput>& inputs);
     bool collect_skeletal_visual(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
