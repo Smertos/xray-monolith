@@ -47,6 +47,7 @@ float ps_r__Detail_density = 0.3f;
 float ps_r__Detail_height = 1.0f;
 float ps_current_detail_density = 0.6f;
 float ps_current_detail_height = 1.0f;
+int ps_r__detail_radius = 49;
 u32 dm_size = 24;
 u32 dm_cache1_line = 12;
 u32 dm_cache_line = 49;
@@ -196,6 +197,24 @@ using DofDistances = DepthOfFieldCommand<CCC_Vector3>;
 using DofDistance = DepthOfFieldCommand<CCC_Float>;
 }
 
+// R4 computes the sizes of its grass cache from the radius. They take effect with
+// the next CDetailManager.
+class CCC_DetailRadius final : public CCC_Integer
+{
+public:
+    using CCC_Integer::CCC_Integer;
+
+    void Execute(LPCSTR arguments) override
+    {
+        CCC_Integer::Execute(arguments);
+        dm_current_size = static_cast<u32>(*value / 4 * 2);
+        dm_current_cache1_line = dm_current_size * 2 / 4;
+        dm_current_cache_line = dm_current_size + 1 + dm_current_size;
+        dm_current_cache_size = dm_current_cache_line * dm_current_cache_line;
+        dm_current_fade = static_cast<float>(2 * dm_current_size) - .5f;
+    }
+};
+
 void xrRender_initconsole()
 {
     Fvector minimum;
@@ -209,6 +228,8 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_ssa_lod_a", &ps_r2_ssaLOD_A, 16.f, 96.f);
     CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
     CMD4(CCC_Float, "r__detail_density", &ps_current_detail_density, 0.04f, 1.f);
+    CMD4(CCC_DetailRadius, "r__detail_radius", &ps_r__detail_radius, 0, 250);
+    CMD3(CCC_Mask, "r__no_scale_on_fade", &psDeviceFlags2, rsNoScale);
     CMD4(CCC_Float, "r__detail_height", &ps_current_detail_height, 0.5f, 2.f);
     CMD4(CCC_Integer, "r__optimize_static_geom", &opt_static, 0, 4);
     CMD4(CCC_Integer, "r__optimize_dynamic_geom", &opt_dynamic, 0, 4);

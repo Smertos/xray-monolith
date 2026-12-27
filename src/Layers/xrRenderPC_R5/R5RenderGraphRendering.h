@@ -18,6 +18,8 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
 {
     Fullscreen,
     DrawIndirect,
+    // The batches of grass.
+    DrawInstanced,
     DrawOrdered,
     DrawProcedural,
     DrawUi,

@@ -469,6 +469,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
                     {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
                     {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.grass", "draw_stream<instanced>"},
                     {"builtin.draw_stream.water", "draw_stream<ordered>"},
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
@@ -517,6 +518,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
+                    {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
+                    {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
                     {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
                     {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
@@ -868,6 +871,8 @@ void R5RenderDeviceRender::Reset(HWND, u32& width, u32& height, float& half_widt
         return;
 
     m_impl->update_dimensions(width, height, half_width, half_height);
+    if (m_impl->renderer)
+        m_impl->renderer->reset_end();
 }
 void R5RenderDeviceRender::SetupStates() {}
 void R5RenderDeviceRender::OnDeviceCreate(LPCSTR)

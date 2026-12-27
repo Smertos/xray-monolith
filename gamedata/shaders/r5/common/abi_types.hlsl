@@ -280,6 +280,29 @@ struct R5InstanceRecord
     uint pad0;
 };
 
+// A piece of grass. The scene holds tens of thousands of them.
+struct R5GrassBlade
+{
+    float3 position;
+    float scale;
+    // Two rows of the rotation, as six signed 16-bit fractions.
+    uint3 axes;
+    // 8 bits of sky light, then the index of the batch.
+    uint hemiAndBatch;
+};
+
+// The pieces of one model that sway in the same way. One draw covers them.
+struct R5GrassBatch
+{
+    uint geometryIndex;
+    uint materialIndex;
+    uint indexCount;
+    uint bladeCount;
+    // R4 dir2D and wave.
+    float4 wind;
+    float4 wave;
+};
+
 struct R5DrawRecord
 {
     uint geometryIndex;

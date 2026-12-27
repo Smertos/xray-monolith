@@ -523,6 +523,15 @@ bool build_r5_render_graph_rendering_plan(
                     R5RenderGraphGraphicsOperation::DrawOrdered;
                 node_plan.ordered_stream = ordered_stream(node.work->source);
             }
+            else if (node.work->operation == "draw_instanced" &&
+                node.work->source == "builtin.draw_stream.grass" &&
+                node.work->type == "draw_stream<instanced>" &&
+                node.work->count_source.empty() &&
+                !node.work->vertex_count)
+            {
+                node_plan.operation =
+                    R5RenderGraphGraphicsOperation::DrawInstanced;
+            }
             else if (!node.work->type.starts_with("draw_stream<") ||
                 node.work->operation != "draw_indirect" ||
                 node.work->count_source.empty() ||
