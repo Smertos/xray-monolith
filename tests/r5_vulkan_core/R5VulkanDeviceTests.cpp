@@ -2568,6 +2568,60 @@ void SkySpritesMatchR4()
     Require(!device.core.fatal_failed(), "sky sprites were fatal");
 }
 
+// hud3d.ps: the display of a detector in the hand, which the game draws as UI.
+void DeviceDisplaysMatchR4()
+{
+    Device device;
+    device.frame_setup = [](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.camera_hud_view_projection = frame.hud_view_projection;
+        frame.inverse_camera_hud_view_projection = frame.inverse_hud_view_projection;
+        // Objects fixed to the camera have a wider view than the hands.
+        frame.camera_hud_view_projection[0] *= .5f;
+        frame.environment_ambient = {1, 1, 1, 1};
+        // The display ignores fog.
+        frame.fog_parameters = {0, 4, 0, 0};
+    };
+    const std::vector<std::uint32_t> materials = device.create_color_materials(
+        {{60, 80, 100, 255}, {40, 220, 90, 160}});
+    constexpr std::uint32_t Hud = 1;
+    const auto hud_quad = [](double left, double right, double z) {
+        return quad(left, -1, right, 1, z, 0xff80ff80, 0);
+    };
+    // The device, and a wall that is closer than the device in world units.
+    // Everything in the hand still covers the world.
+    const Quad body_quad = hud_quad(-.5, .5, 2), wall_quad = hud_quad(-1, 1, 1);
+    R5GameplayDrawInput body = opaque(body_quad, materials[0]);
+    body.flags = Hud;
+    body.family = R5GameplayShaderFamily::Hud;
+    std::vector<R5GameplayDrawInput> draws = {opaque(wall_quad, materials[0]), body};
+    const ScreenshotImage dry = device.capture(draws);
+    const std::uint32_t flags = Hud |
+        r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Alpha) |
+        (static_cast<std::uint32_t>(R5TransparentKind::Plain) << R5GameplayDrawKindShift);
+    // One in front of the device and one inside it.
+    const std::array<Quad, 2> displays = {quad(-.4, -.8, .4, -.1, 1.99, 0xffffffff, flags),
+        quad(-.4, .1, .4, .8, 2.01, 0xffffffff, flags)};
+    for (const Quad& display : displays)
+        draws.push_back(display.draw(materials[1]));
+    const ScreenshotImage image = device.capture(draws);
+    constexpr Color Texel = {40 / 255.0, 220 / 255.0, 90 / 255.0};
+    RequirePixel(image, 160, 50, Blend(PixelColor(dry, 160, 50), Texel, 160 / 255.0),
+        "the display of a device");
+    RequirePixel(image, 160, 130, PixelColor(dry, 160, 130),
+        "a display behind the device must stay hidden");
+    // Fixed to the camera, a display is half as wide here.
+    draws.resize(2);
+    const Quad fixed = quad(-.4, -.8, .4, -.1, 1.99, 0xffffffff, flags + 1);
+    draws.push_back(fixed.draw(materials[1]));
+    const ScreenshotImage camera = device.capture(draws);
+    RequirePixel(camera, 160, 50, Blend(PixelColor(dry, 160, 50), Texel, 160 / 255.0),
+        "the display of an object fixed to the camera");
+    RequirePixel(camera, 200, 50, PixelColor(dry, 200, 50),
+        "an object fixed to the camera must not use the view of the hands");
+    Require(!device.core.fatal_failed(), "a display was fatal");
+}
+
 // The other sources of the baked hemisphere, and terrain color.
 void LightmapAndTerrainMatchR4()
 {
@@ -5115,6 +5169,7 @@ int main(int argument_count, char** arguments)
     Run("ExposureAveragesTheWholeImage", ExposureAveragesTheWholeImage);
     Run("ExposureFollowsTheSkyLikeR4", ExposureFollowsTheSkyLikeR4);
     Run("PdaScreenMatchesR4", PdaScreenMatchesR4);
+    Run("DeviceDisplaysMatchR4", DeviceDisplaysMatchR4);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Log.remove();
     return EXIT_SUCCESS;
