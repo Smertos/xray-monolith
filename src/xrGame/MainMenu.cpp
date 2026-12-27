@@ -567,7 +567,13 @@ void CMainMenu::OnDeviceCreate()
 
 void CMainMenu::Screenshot(IRender_interface::ScreenshotMode mode, LPCSTR name)
 {
-	if (mode != IRender_interface::SM_FOR_GAMESAVE)
+#ifdef STATIC_RENDERER_R5
+	// It has a recent picture of the game, so the menu need not be hidden.
+	const bool needs_frame = false;
+#else
+	const bool needs_frame = mode == IRender_interface::SM_FOR_GAMESAVE;
+#endif
+	if (!needs_frame)
 	{
 		::Render->Screenshot(mode, name);
 	}

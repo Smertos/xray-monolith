@@ -8,7 +8,9 @@
 #include "R5OrderedDraws.h"
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
+#include "R5DdsImage.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5SavePicture.h"
 #include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
 #include "R5SpotShadowAtlas.h"
@@ -505,6 +507,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.frame.sunCascade0ViewIndex", "uint"},
             {"builtin.frame.sunCascade1ViewIndex", "uint"},
             {"builtin.frame.sunCascade2ViewIndex", "uint"},
+            {"builtin.frame.wetViewIndex", "uint"},
             {"builtin.environment.cloud0", "texture2d<environment>"},
             {"builtin.environment.cloud1", "texture2d<environment>"},
             {"builtin.environment.sky0", "texture_cube<environment>"},
@@ -523,6 +526,8 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.smaaArea", "texture2d<environment>"},
             {"builtin.environment.smaaSearch", "texture2d<environment>"},
             {"builtin.environment.noise", "texture2d<environment>"},
+            {"builtin.environment.waterFlow", "texture2d<environment>"},
+            {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
             {"builtin.environment.colorMap0", "texture2d<environment>"},
             {"builtin.environment.colorMap1", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
@@ -1643,6 +1648,61 @@ Color surface(const Scene& scene, const Color& position)
 }
 
 float unorm8(float value) { return std::round(saturate(value) * 255.f) / 255.f; }
+
+struct Rain
+{
+    float density = 1.f;
+    // shadow_rain, 1 below the open sky.
+    float open = 1.f;
+    float time = 0.f;
+    // The alpha and blue channels of s_water, by slice.
+    std::array<std::array<float, 2>, 16> splashes = {};
+    // The red and green channels of s_waterFall, by row.
+    std::array<std::array<float, 2>, 4> flow = {};
+};
+
+// rain_patch_normal.ps, rain_apply_normal.ps, and rain_apply_gloss.ps with the
+// blending of dx10RainBlender.cpp, for the camera at 0.
+void make_wet(Scene& scene, const Color& position, float view_depth, const Rain& rain)
+{
+    const auto smoothstep = [](float low, float high, float value) {
+        const float t = saturate((value - low) / (high - low));
+        return t * t * (3.f - 2.f * t);
+    };
+    const auto linear = [](const auto& texels, float coordinate) {
+        const int count = static_cast<int>(texels.size());
+        const float texel = (coordinate - std::floor(coordinate)) * count - .5f;
+        const int first = static_cast<int>(std::floor(texel));
+        const auto& low = texels[(first + count) % count];
+        const auto& high = texels[(first + 1) % count];
+        return std::array{std::lerp(unorm8(low[0]), unorm8(high[0]), texel - first),
+            std::lerp(unorm8(low[1]), unorm8(high[1]), texel - first)};
+    };
+    const Color normal = scene.normal;
+    const float falloff = 1.f - smoothstep(5.f, 25.f, view_depth);
+    float s = rain.open * falloff * falloff * rain.density * saturate(normal[1] * 10.f + 5.5f);
+    const float up = std::max(0.f, normal[1]);
+    const auto [alpha, blue] = linear(rain.splashes, rain.time);
+    const Color splash = {(alpha - .5f) * 6.f, .1f, (blue - .5f) * 6.f};
+    // Both walls read the same height.
+    const auto [red, green] = linear(rain.flow, position[1] / 2.f +
+        rain.time * .1f * std::ceil(10.f * (1.f - up)) * .3f);
+    const Color fall = {(red - .5f) * 2.f * .4f, .1f, (green - .5f) * 2.f * .4f};
+    const float bump = s * smoothstep(.8f, .9f, std::sqrt(dot(position, position)));
+    const Color fall_x = {fall[1], fall[0], fall[2]};
+    const Color fall_z = {fall[2], fall[0], fall[1]};
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        scene.normal[axis] = normal[axis] + bump * (splash[axis] * up +
+            fall_x[axis] * std::abs(normal[0]) + fall_z[axis] * std::abs(normal[2]));
+    }
+    scene.normal = normalize(scene.normal);
+    s *= dot(scene.albedo, {.33f, .33f, .33f});
+    // The 8-bit target clamps the factor and the sum.
+    for (float& channel : scene.albedo)
+        channel *= saturate(1.f - std::sqrt(s) + rain.density / 2.f);
+    scene.gloss = saturate(scene.gloss + s);
+}
 
 // phase_bloom and phase_luminance for an image area of one color: rt_Generic_1
 // and rt_Bloom_1 are 8-bit, bloom_build doubles, and def_hdr is 9.
@@ -3712,6 +3772,169 @@ void TerrainBumpDoesNotShadowItself()
         r4::surface(scene, pixel.position(scene.depth)));
 }
 
+// The rain textures and the map of shelters. The textures are ready afterwards.
+void SetRain(ColorDevice& device, const r4::Rain& rain)
+{
+    R5PreparedSampledImage volume;
+    volume.width = volume.height = 4;
+    volume.mip_levels = 1;
+    volume.array_layers = static_cast<std::uint32_t>(rain.splashes.size());
+    for (std::uint32_t layer = 0; layer != volume.array_layers; ++layer)
+    {
+        volume.subresources.push_back({.array_layer = layer, .width = 4, .height = 4,
+            .data_offset = volume.data.size(), .data_size = 64});
+        const auto [alpha, blue] = rain.splashes[layer];
+        for (int texel = 0; texel != 16; ++texel)
+        {
+            for (const float channel : {.9f, .1f, blue, alpha})
+                volume.data.push_back(Unorm(channel));
+        }
+    }
+    device.images.water_splashes = device.core.reserve_sampled_image({
+        .format = TextureFormat::Rgba8Unorm, .width = 1, .height = 1,
+        .mip_levels = 1, .array_layers = volume.array_layers});
+    // A frame before the texture arrives must be valid as well.
+    device.render_image();
+    Require(device.core.enqueue_sampled_image(device.images.water_splashes, std::move(volume)),
+        "the volume was not queued");
+    std::vector<std::array<float, 4>> rows;
+    for (const auto& [red, green] : rain.flow)
+        rows.push_back({red, green, .9f, .9f});
+    device.images.water_flow = device.create_texture(rows);
+    for (int frame = 0; !device.core.sampled_image_ready(device.images.water_splashes) ||
+         !device.core.sampled_image_ready(device.images.water_flow); ++frame)
+    {
+        Require(frame != 500, "the rain textures did not arrive");
+        device.render_image();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
+// A horizontal roof of the level. Only static geometry shelters from the rain.
+void AddRoof(ColorDevice& device, float left, float right, float height)
+{
+    const std::array<VertexPositionTexcoord, 4> vertices = {{
+        {{left, height, -60.f}, {}}, {{right, height, -60.f}, {}},
+        {{left, height, 60.f}, {}}, {{right, height, 60.f}, {}}}};
+    static constexpr std::array<std::uint32_t, 12> indices = {0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2};
+    const MeshHandle mesh = device.core.create_static_mesh(make_static_mesh_data(
+        vertices.data(), vertices.size(), indices.data(), indices.size()));
+    Require(valid_handle_value(mesh), "the roof was not created");
+    R5GameplayDrawInput roof = Device::draw(mesh.slot, device.draws.front().material_index);
+    roof.index_count = indices.size();
+    roof.flags = R5GameplayDrawShadowOnly;
+    device.draws.push_back(roof);
+}
+
+void WetSurfacesMatchR4()
+{
+    ColorDevice device;
+    r4::Rain rain;
+    for (std::size_t slice = 0; slice != rain.splashes.size(); ++slice)
+        rain.splashes[slice] = {slice % 4 < 2 ? .56f : .47f, slice % 8 < 4 ? .46f : .58f};
+    rain.flow = {{{.5f, .5f}, {.8f, .3f}, {.55f, .7f}, {.2f, .45f}}};
+    device.set_environment(DaylightScene());
+    device.set_surface(DaylightScene());
+    SetRain(device, rain);
+
+    const auto setup = [&](r4::Scene& scene, float depth, std::uint32_t packed_normal) {
+        const auto axis = [&](int shift) {
+            return static_cast<float>(packed_normal >> shift & 255u) / 255.f * 2.f - 1.f;
+        };
+        scene.normal = r4::normalize({axis(0), axis(8), axis(16)});
+        scene.depth = depth;
+        scene.hemi = 1.f;
+        scene.rain = rain.density;
+        const R5GameplayEnvironmentImages loaded = device.images;
+        device.set_environment(scene);
+        look_along_z(device.frame);
+        device.frame.time_and_frame[0] = rain.time;
+        store_r4_wet_surfaces({.rain_density = rain.density,
+            .camera_direction = {0.f, 0.f, 1.f},
+            .field_of_view = 1.5707963f}, device.frame);
+        device.images.water_splashes = loaded.water_splashes;
+        device.images.water_flow = loaded.water_flow;
+        device.draws.clear();
+        device.add_draw(device.core.create_sampled_opaque_material(
+                device.create_solid(scene.albedo)),
+            depth, packed_normal, R5GameplayShaderFamily::RigidOpaque, 0,
+            {{{-depth, -depth}, {3.f * depth, -depth}, {-depth, 3.f * depth}}});
+    };
+    const auto check = [&](const std::string& name, float depth, std::uint32_t packed_normal,
+                           const std::function<void()>& add = {}) {
+        r4::Scene scene = DaylightScene();
+        setup(scene, depth, packed_normal);
+        if (add)
+            add();
+        const Pixel pixel{.x = 200, .y = 60};
+        const r4::Color ndc = pixel.position(depth);
+        const r4::Color position = {ndc[0] * depth, ndc[1] * depth, depth};
+        if (rain.density > 0.f)
+            r4::make_wet(scene, position, depth, rain);
+        device.expect(name, pixel, r4::surface(scene, position));
+    };
+    constexpr std::uint32_t up = 0xff80ff80u;
+    constexpr std::uint32_t slope = 0xff20c0b0u;
+    constexpr std::uint32_t wall = 0xff108060u;
+    constexpr std::uint32_t ceiling = 0xff800080u;
+    for (const float density : {1.f, .4f})
+    {
+        rain.density = density;
+        const std::string name = " in rain " + std::to_string(density);
+        rain.time = 3.f / 16.f;
+        check("ground" + name, 4.f, up);
+        rain.time = 7.98f;
+        check("slope" + name, 4.f, slope);
+        rain.time = 21.4f;
+        check("wall" + name, 4.f, wall);
+        check("ceiling" + name, 4.f, ceiling);
+        check("ground in the middle distance" + name, 12.f, slope);
+        check("ground far away" + name, 26.f, slope);
+        check("a weapon" + name, .5f, slope);
+        // Drops hit the roof 3 m above.
+        rain.open = 0.f;
+        check("ground below a roof" + name, 4.f, slope,
+            [&] { AddRoof(device, -60.f, 60.f, 6.f); });
+        rain.open = 1.f;
+        // The bias of 0.3 m keeps the ground itself from being its own shelter.
+        const float height = Pixel{.x = 200, .y = 60}.position(0.f)[1] * 4.f;
+        check("ground below a thin layer" + name, 4.f, slope,
+            [&] { AddRoof(device, -60.f, 60.f, height + .2f); });
+        rain.open = 0.f;
+        check("ground close below a shelter" + name, 4.f, slope,
+            [&] { AddRoof(device, -60.f, 60.f, height + .4f); });
+        rain.open = 1.f;
+    }
+    // Everything is set up for rain, but it does not rain.
+    rain.density = 0.f;
+    check("dry ground", 4.f, slope);
+
+    // The edge of a shelter is uneven: R4 looks up to four texels to each side.
+    rain.density = 1.f;
+    r4::Scene scene = DaylightScene();
+    setup(scene, 10.f, up);
+    AddRoof(device, -60.f, 0.f, 20.f);
+    const Image image = device.render_colors();
+    const float reach = 2.f * 45.f * (device.frame.wet_surfaces[2] + 1.f / 256.f);
+    const float dry = image.at(4, 90)[0];
+    const float wet = image.at(Image::Width - 5, 90)[0];
+    Require(wet < dry - .05f, "the shelter does not show");
+    int between = 0;
+    for (int x = 0; x != Image::Width; ++x)
+    {
+        const float position = Pixel{.x = static_cast<std::uint32_t>(x)}.position(0.f)[0] * 10.f;
+        const float color = image.at(x, 90)[0];
+        if (std::abs(position) > reach)
+        {
+            Require(std::abs(color - (position < 0.f ? dry : wet)) < .02f,
+                "the blur of the shelter reaches too far");
+        }
+        else
+            between += color < dry - .02f && color > wet + .02f;
+    }
+    Require(between > 5, "the edge of the shelter is a straight line");
+}
+
 // The renderer collects casters by volume, because most of them can be outside the
 // camera view. This one is behind the camera.
 void CastersBehindTheCameraShadowVisibleGround()
@@ -3765,6 +3988,68 @@ void CastersBehindTheCameraShadowVisibleGround()
     shaded.sun_color = {};
     device.expect("ground in the shadow of a caster behind the camera", pixel,
         r4::surface(shaded, receiver));
+}
+
+// def_aref of common_defines.h. Smaller mips blend the edges of leaves, so a lower
+// threshold makes trees and fences thicker in the distance.
+void CutoutsUseTheThresholdOfR4()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene ground = DaylightScene();
+    ground.normal = TowardCamera;
+    ground.sun_direction = {.707f, 0.f, .707f};
+    ground.hemi = 1.f;
+    r4::Scene leaf = ground;
+    leaf.albedo = {.1f, .5f, .3f};
+    const auto material = [&](const r4::Color& albedo, float alpha, R4MaterialRecipe recipe) {
+        return device.core.create_sampled_opaque_material(
+            device.create_solid(albedo, false, alpha), {}, recipe);
+    };
+    const r4::Color position = pixel.position(ground.depth);
+    const auto draw_ground = [&] {
+        device.set_environment(ground);
+        device.draws.clear();
+        device.add_draw(material(ground.albedo, 1.f, R4MaterialRecipe::Opaque), ground.depth,
+            PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    };
+    using enum R5GameplayShaderFamily;
+    for (const auto& [name, recipe, family] : {
+             std::tuple{"wall", R4MaterialRecipe::AlphaTest, RigidOpaque},
+             std::tuple{"model", R4MaterialRecipe::AlphaTest, SkinnedOpaque},
+             std::tuple{"tree", R4MaterialRecipe::TreeStaticBlend, Tree}})
+    {
+        for (const int alpha : {199, 200})
+        {
+            draw_ground();
+            leaf.depth = ground.depth - .01f;
+            // Trees that bend would take their normal from the position.
+            device.add_draw(material(leaf.albedo, alpha / 255.f, recipe), leaf.depth,
+                PackedTowardCamera, family, family == Tree ? R5GameplayDrawTreeStatic : 0);
+            device.draws.back().vegetation_color_scale[3] = 1.f;
+            const bool visible = alpha == 200;
+            device.expect(std::string(name) + " with alpha " + std::to_string(alpha), pixel,
+                r4::surface(visible ? leaf : ground,
+                    pixel.position(visible ? leaf.depth : ground.depth)));
+        }
+    }
+
+    // shadow_direct_base_aref.ps, for a leaf between the sun and the ground.
+    for (const int alpha : {199, 200})
+    {
+        draw_ground();
+        device.sun_shadow = SunShadow(ground);
+        device.add_draw(material(leaf.albedo, alpha / 255.f, R4MaterialRecipe::AlphaTest), .3f,
+            PackedTowardCamera, RigidOpaque);
+        device.triangles.back()[0].position = {-.45f, -1.f, .3f};
+        device.triangles.back()[1].position = {-.05f, -1.f, .3f};
+        device.triangles.back()[2].position = {-.25f, 3.f, .3f};
+        r4::Scene shaded = ground;
+        if (alpha == 200)
+            shaded.sun_color = {};
+        device.expect("shadow with alpha " + std::to_string(alpha), pixel,
+            r4::surface(shaded, position));
+    }
 }
 
 void GrassMatchesR4()
@@ -5180,6 +5465,82 @@ void PdaScreenMatchesR4()
 }
 
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
+// The player saves in the menu, so the picture comes from an earlier frame.
+void SavePictureShowsTheGameWithoutTheMenu()
+{
+    const r4::Scene scene = DaylightScene();
+    int checked = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        {
+            ColorDevice device;
+            if (!SurfaceFormatFilter::matched)
+                continue;
+            ++checked;
+            device.set_environment(scene);
+            device.set_surface(scene);
+
+            ScreenshotImage picture;
+            device.core.read_save_picture();
+            device.render_image();
+            Require(!device.core.save_picture_reading() && !device.core.take_save_picture(picture, true),
+                "a picture was read before any frame of the game was kept");
+
+            device.core.update_save_picture();
+            const ScreenshotImage game = device.render_image();
+
+            const UiDraw menu = FullscreenUi(device, device.create_solid({.8f, .6f, .4f}), 0xff4080c0u);
+            device.ui = &menu;
+            device.world = false;
+            device.graph_path = "r5/rendergraphs/bootstrap.json";
+            device.publish_graph();
+            device.core.read_save_picture();
+            const ScreenshotImage shown = device.render_image();
+            Require(device.core.save_picture_reading(), "the picture was not read");
+            int frames = 0;
+            while (!device.core.take_save_picture(picture) && ++frames != 10)
+                device.render_image();
+            Require(!picture.pixels.empty(), "the picture did not arrive");
+
+            const std::vector<std::byte> file = make_save_picture_file(picture);
+            const DdsParseResult parsed = parse_dds(file.data(), file.size());
+            Require(parsed && parsed.info.width == 128 && parsed.info.height == 128 &&
+                    parsed.info.format == TextureFormat::Bgra8Unorm && parsed.info.mip_levels == 1,
+                "the renderer cannot read the picture");
+            const std::size_t center = (std::size_t{64} * 128 + 64) * 4;
+            const std::size_t source =
+                (std::size_t{game.extent.height / 2} * game.extent.width + game.extent.width / 2) * 4;
+            const bool bgra = game.format == ScreenshotPixelFormat::Bgra8;
+            int menu_difference = 0;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const std::size_t from = source + (bgra ? channel : 2 - channel);
+                const int value = std::to_integer<int>(parsed.payload[center + channel]);
+                Require(std::abs(value - int(game.pixels[from])) <= 3, "the picture has other colors than the game");
+                menu_difference += std::abs(value - int(shown.pixels[from]));
+            }
+            Require(menu_difference > 30, "the picture shows the menu");
+            Require(parsed.payload[center + 3] == std::byte{255}, "the picture is transparent");
+
+            // Quitting right after saving
+            device.core.read_save_picture();
+            device.render_image();
+            Require(device.core.take_save_picture(picture, true) && !picture.pixels.empty(),
+                "the picture was lost at the end of the game");
+
+            device.core.forget_save_picture();
+            device.core.read_save_picture();
+            device.render_image();
+            Require(!device.core.save_picture_reading(), "the picture of another game was used");
+            Require(!device.core.fatal_failed(), "a picture was fatal");
+        }
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(checked != 0, "no swapchain format was checked");
+}
+
 void SwapchainFormatDoesNotChangeColors()
 {
     const r4::Scene scene = DaylightScene();
@@ -5451,7 +5812,9 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);
+    Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
+    Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
@@ -5473,6 +5836,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("DeviceDisplaysMatchR4", DeviceDisplaysMatchR4);
     Run("HandsKeepTheirDepthFarFromTheOrigin", HandsKeepTheirDepthFarFromTheOrigin);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
+    Run("SavePictureShowsTheGameWithoutTheMenu", SavePictureShowsTheGameWithoutTheMenu);
     Log.remove();
     return EXIT_SUCCESS;
 }

@@ -2,6 +2,7 @@
 #include "R5DdsImage.h"
 #include "R5PipelineCacheFile.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5SavePicture.h"
 
 #include <array>
 #include <cstddef>
@@ -831,6 +832,63 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }
 
+// The drops on wet surfaces: water_sbumpvolume.dds has 16 slices.
+void VolumeSlicesBecomeLayers()
+{
+    constexpr std::size_t slice = 256 * 256;
+    std::vector<std::byte> bytes(128 + 16 * slice);
+    const auto write = [&](std::size_t offset, std::uint32_t value)
+    { std::memcpy(bytes.data() + offset, &value, sizeof(value)); };
+    write(0, 0x20534444u); // "DDS "
+    write(4, 124u);
+    write(12, 256u);
+    write(16, 256u);
+    write(24, 16u);
+    write(76, 32u);
+    write(80, 4u);
+    write(84, 0x35545844u); // "DXT5"
+    write(112, 0x00200000u); // DDSCAPS2_VOLUME
+    const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size());
+    Require(parsed && parsed.info.array_layers == 16u && parsed.info.mip_levels == 1u &&
+            !parsed.info.cube && parsed.subresources.size() == 16u &&
+            parsed.subresources[3].array_layer == 3u &&
+            parsed.subresources[3].data_offset == 3 * slice,
+        "the slices of a volume did not become layers");
+
+    write(28, 5u);
+    Require(parse_dds(bytes.data(), bytes.size()).failure == DdsFailure::UnsupportedDimension,
+        "a volume with mips was accepted, although its smaller mips have fewer slices");
+}
+
+void SavePictureIsAveragedAndReadBack()
+{
+    constexpr std::uint32_t size = R5SavePicture::Size;
+    for (const ScreenshotPixelFormat format : {ScreenshotPixelFormat::Bgra8, ScreenshotPixelFormat::Rgba8})
+    {
+        ScreenshotImage picture = {{size, size}, format, std::vector<std::uint8_t>(std::size_t{size} * size * 4)};
+        const bool bgra = format == ScreenshotPixelFormat::Bgra8;
+        for (std::size_t index = 0; index != std::size_t{size} * size; ++index)
+        {
+            const std::uint32_t x = index % size, y = index / size;
+            std::uint8_t* pixel = picture.pixels.data() + index * 4;
+            pixel[bgra ? 2 : 0] = x % 2 != 0 ? 200 : 100; // red
+            pixel[1] = static_cast<std::uint8_t>(y / 4); // green
+            pixel[bgra ? 0 : 2] = static_cast<std::uint8_t>(x / 4); // blue
+        }
+        const std::vector<std::byte> file = make_save_picture_file(picture);
+        const DdsParseResult parsed = parse_dds(file.data(), file.size());
+        Require(parsed && parsed.info.format == TextureFormat::Bgra8Unorm && parsed.info.width == 128 &&
+                parsed.info.height == 128 && parsed.info.mip_levels == 1 && !parsed.info.cube,
+            "the file of a saved game cannot be read back");
+        const auto channel = [&](std::uint32_t x, std::uint32_t y, std::size_t index)
+        { return std::to_integer<int>(parsed.payload[(std::size_t{y} * 128 + x) * 4 + index]); };
+        Require(channel(5, 90, 0) == 5 && channel(5, 90, 1) == 90 && channel(5, 90, 2) == 150 &&
+                channel(127, 0, 0) == 127 && channel(127, 0, 1) == 0 && channel(127, 0, 3) == 255,
+            "the picture of a saved game has wrong pixels");
+    }
+    Require(make_save_picture_file({}).empty(), "a file was made without a picture");
+}
+
 // The lookup tables of SMAA and the color maps of the screen effects use these.
 void OldDdsPixelsBecome32Bit()
 {
@@ -897,5 +955,7 @@ int R5VulkanCoreTests(int, char**)
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
     LegacyDdsMipTailCompletesDeclaredPartialChain();
     OldDdsPixelsBecome32Bit();
+    VolumeSlicesBecomeLayers();
+    SavePictureIsAveragedAndReadBack();
     return EXIT_SUCCESS;
 }

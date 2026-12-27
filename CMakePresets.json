@@ -2,7 +2,7 @@
   "version": 6,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 24,
+    "minor": 25,
     "patch": 0
   },
   "configurePresets": [
@@ -95,7 +95,6 @@
       "toolchainFile": "${sourceDir}/cmake/toolchains/windows-x64.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_CXX_STANDARD": "26",
         "XRAY_BUILD_VARIANT": "r5-vulkan",
         "XRAY_BUILD_WINDOWS_DX11": "OFF",
         "XRAY_BUILD_MSVC": "OFF",

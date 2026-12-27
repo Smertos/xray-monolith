@@ -1,0 +1,31 @@
+-- The load dialog shows a noise texture for a saved game without a picture.
+-- Show nothing instead. The dialog is patched when it reads its layout, so that
+-- this also works in the main menu before the first game.
+
+local function patch_load_dialog()
+	local dialog = (ui_load_dialog and ui_load_dialog.UILoadDialog) or _G.UILoadDialog
+	if not (dialog and dialog.InitCallBacks and dialog.OnListItemClicked) then return end
+
+	local init_callbacks = dialog.InitCallBacks
+	dialog.InitCallBacks = function(self, ...)
+		init_callbacks(self, ...)
+		if self.picture then self.picture:Show(false) end
+	end
+
+	local on_item_clicked = dialog.OnListItemClicked
+	dialog.OnListItemClicked = function(self, ...)
+		on_item_clicked(self, ...)
+		if not self.picture then return end
+		local item = self.list_box:GetSelectedItem()
+		self.picture:Show(item ~= nil and ui_load_dialog.file_exist(item.fn:GetText() .. ".dds"))
+	end
+end
+
+function on_xml_read()
+	local patched = false
+	RegisterScriptCallback("on_xml_read", function(xml_file_name)
+		if patched or not string.find(xml_file_name, "ui_mm_load_dlg", 1, true) then return end
+		patched = true
+		patch_load_dialog()
+	end)
+end

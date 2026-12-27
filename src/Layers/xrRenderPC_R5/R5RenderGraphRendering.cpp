@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <string_view>
 
 namespace xray::render::r5
 {
@@ -433,7 +434,7 @@ bool build_r5_render_graph_rendering_plan(
             if (node.push_constants)
             {
                 const auto value = std::ranges::find(
-                    node.push_constants->values, "viewIndex",
+                    node.push_constants->values, std::string_view("viewIndex"),
                     &R5RenderGraphPushConstantValue::name);
                 if (value != node.push_constants->values.end() &&
                     value->source == "builtin.frame.rainViewIndex")
@@ -454,6 +455,11 @@ bool build_r5_render_graph_rendering_plan(
                     value->source == "builtin.frame.sunCascade2ViewIndex")
                 {
                     view_index = 4U;
+                }
+                else if (value != node.push_constants->values.end() &&
+                    value->source == "builtin.frame.wetViewIndex")
+                {
+                    view_index = 5U;
                 }
             }
             candidate.compute_nodes.push_back({node.id,

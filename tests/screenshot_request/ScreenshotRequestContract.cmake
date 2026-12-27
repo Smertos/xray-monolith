@@ -314,15 +314,15 @@ require_count(r4_filters "R4ScreenshotCapture.h" 1 "VS filters contain one R4 ca
 require_count(r4_filters "ScreenshotRequestQueue.cpp" 1 "VS filters contain one neutral queue source")
 require_count(r4_filters "ScreenshotRequestQueue.h" 1 "VS filters contain one neutral queue header")
 
-# R5 has no DDS/BC1 encoder yet. A save-game thumbnail request must therefore
-# retire without entering the fatal unsupported-mode path or writing PNG bytes
-# under the caller-provided .dds name.
+# R5 writes the picture of a saved game as DDS (R5SavePicture). The request must
+# not reach the fatal unsupported-mode path or write PNG bytes under the
+# caller-provided .dds name.
 slice_between(r5_gamesave_route r5_render_interface_source
     "void R5RenderInterface::ScreenshotImpl" "string64 timestamp_buffer"
     "R5 ScreenshotImpl game-save routing")
-require_order(r5_gamesave_route "R5 retires game-save thumbnails before generic rejection"
+require_order(r5_gamesave_route "R5 handles game-save pictures before generic rejection"
     "mode == SM_FOR_GAMESAVE && !writer"
-    "R5 game-save thumbnail skipped"
+    "queue_save_picture(name)"
     "return"
     "mode != SM_NORMAL || writer"
     "unsupported(\"this screenshot mode\")")
