@@ -15,7 +15,7 @@
 		template <typename _T> class _vertex\
 	>
 
-#define CDoubleLinkedList	CDataStorageDoubleLinkedList<sorted>::template CDataStorage<_data_storage,_vertex>
+#define CDoubleLinkedList	CDataStorageDoubleLinkedList<sorted>::CDataStorage<_data_storage,_vertex>
 
 TEMPLATE_SPECIALIZATION
 IC CDoubleLinkedList::CDataStorage(const u32 vertex_count, const _dist_type _max_distance) :
@@ -118,7 +118,7 @@ IC void CDoubleLinkedList::remove_best_opened()
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CDoubleLinkedList::CGraphVertex&CDoubleLinkedList::get_best() const
+IC auto CDoubleLinkedList::get_best() const -> CGraphVertex&
 {
 	VERIFY(!this->is_opened_empty());
 	if (sorted)

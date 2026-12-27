@@ -21,7 +21,7 @@
 		typename _data_storage\
 	>
 
-#define CHashFixedVertexManager	CVertexManagerHashFixed<_path_id_type,_index_type,hash_size,fix_size>::template CDataStorage<_vertex,_index_vertex,_data_storage>
+#define CHashFixedVertexManager	CVertexManagerHashFixed<_path_id_type,_index_type,hash_size,fix_size>::CDataStorage<_vertex,_index_vertex,_data_storage>
 
 TEMPLATE_SPECIALIZATION
 IC CHashFixedVertexManager::CDataStorage(const u32 vertex_count) :
@@ -78,7 +78,7 @@ IC void CHashFixedVertexManager::add_closed(CGraphVertex& vertex)
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CHashFixedVertexManager::_path_id_type CHashFixedVertexManager::current_path_id() const
+IC auto CHashFixedVertexManager::current_path_id() const -> _path_id_type
 {
 	return (m_current_path_id);
 }
@@ -115,7 +115,7 @@ IC bool CHashFixedVertexManager::is_closed(const CGraphVertex& vertex) const
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CHashFixedVertexManager::CGraphVertex&CHashFixedVertexManager::get_node(const _index_type& vertex_id) const
+IC auto CHashFixedVertexManager::get_node(const _index_type& vertex_id) const -> CGraphVertex&
 {
 	VERIFY(is_visited(vertex_id));
 	CGraphIndexVertex* vertex = m_hash[hash_index(vertex_id)];
@@ -129,8 +129,8 @@ IC typename CHashFixedVertexManager::CGraphVertex&CHashFixedVertexManager::get_n
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename CHashFixedVertexManager::CGraphVertex&CHashFixedVertexManager::create_vertex(
-	CGraphVertex& vertex, const _index_type& vertex_id)
+IC auto CHashFixedVertexManager::create_vertex(
+	CGraphVertex& vertex, const _index_type& vertex_id) -> CGraphVertex&
 {
 	// allocating new index node
 	VERIFY(m_vertex_count < fix_size);
