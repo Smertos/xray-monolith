@@ -396,6 +396,7 @@ void IterateInfo(const CALifeSimulator* alife, const ALife::_OBJECT_ID& id, cons
 
 CSE_Abstract* reprocess_spawn(CALifeSimulator* self, CSE_Abstract* object)
 {
+	if (object->m_released) return nullptr;
 	NET_Packet packet;
 	packet.w_begin(M_SPAWN);
 	packet.w_stringZ(object->s_name);

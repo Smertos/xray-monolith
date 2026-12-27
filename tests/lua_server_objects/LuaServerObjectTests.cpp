@@ -2,6 +2,14 @@
 // These are real script classes, created and released like in the game.
 #include "pch_script.h"
 
+#include "ai_space.h"
+#include "alife_graph_registry.h"
+#include "alife_group_registry.h"
+#include "alife_object_registry.h"
+#include "alife_schedule_registry.h"
+#include "alife_simulator.h"
+#include "alife_smart_terrain_registry.h"
+#include "alife_story_registry.h"
 #include "object_factory.h"
 #include "object_item_script.h"
 #include "script_engine.h"
@@ -12,9 +20,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 extern void export_classes(lua_State* L);
 extern void setup_luabind_allocator();
+
+// Only the game itself sets the simulator, but an explicit instantiation may
+// name a private member.
+template <auto Member>
+struct Reveal
+{
+    friend auto simulator_of_the_game() { return Member; }
+};
+auto simulator_of_the_game();
+template struct Reveal<&CAI_Space::m_alife_simulator>;
 
 namespace
 {
@@ -40,6 +59,9 @@ void run(const char* code)
 
 void collect_garbage()
 {
+    // luabind leaves the last object that it has created in this variable.
+    lua_pushnil(L);
+    lua_setglobal(L, "super");
     // The first pass runs the finalizers, the second one frees the memory.
     lua_gc(L, LUA_GCCOLLECT, 0);
     lua_gc(L, LUA_GCCOLLECT, 0);
@@ -150,6 +172,171 @@ void plain_objects_are_kept_for_a_while()
     require(section.living_objects() == 0, "a released object was not deleted");
 }
 
+// A graph with a single point
+struct Graph : CALifeGraphRegistry
+{
+    Graph() { m_objects.resize(1); }
+};
+
+// CALifeSimulator loads a whole game when it is constructed. This one has the same
+// bases and only the lists that squads use.
+struct Simulator : CALifeUpdateManager, CALifeInteractionManager
+{
+    Simulator()
+        : CALifeSimulatorBase(nullptr, "alife"), CALifeUpdateManager(nullptr, "alife"),
+          CALifeInteractionManager(nullptr, "alife")
+    {
+        m_objects = xr_new<CALifeObjectRegistry>("alife");
+        m_graph_objects = xr_new<Graph>();
+        m_scheduled = xr_new<CALifeScheduleRegistry>();
+        m_story_objects = xr_new<CALifeStoryRegistry>();
+        m_smart_terrains = xr_new<CALifeSmartTerrainRegistry>();
+        m_groups = xr_new<CALifeGroupRegistry>();
+        can_register_objects(false);
+    }
+
+    CALifeSimulator* game() { return reinterpret_cast<CALifeSimulator*>(static_cast<CALifeUpdateManager*>(this)); }
+    void setup_simulator(CSE_ALifeObject* object) override { object->m_alife_simulator = game(); }
+
+    void add(CSE_ALifeDynamicObject* object, u16 id)
+    {
+        object->ID = id;
+        object->m_tGraphID = 0;
+        register_object(object, true);
+    }
+
+    // Like unregister_object(), but without the map and the relations of a level
+    void remove(CSE_ALifeDynamicObject* object)
+    {
+        m_objects->remove(object->ID);
+        m_groups->remove(object);
+        m_graph_objects->remove(object, object->m_tGraphID);
+        m_scheduled->remove(object);
+    }
+
+    bool in_game(u16 id)
+    {
+        const auto& point = const_cast<CALifeGraphRegistry::CGraphPointInfo&>(m_graph_objects->objects()[0]);
+        const bool scheduled = m_scheduled->object(id, true) != nullptr;
+        const bool in_graph = point.objects().objects().count(id) != 0;
+        require(scheduled == in_graph, "an object is in the graph or in the schedule only");
+        return scheduled;
+    }
+};
+
+Simulator* simulator = nullptr;
+
+CSE_ALifeMonsterZombie* create_monster(u16 id)
+{
+    CSE_ALifeMonsterZombie* monster = xr_new<CSE_ALifeMonsterZombie>("test_monster");
+    monster->init();
+    simulator->add(monster, id);
+    require(simulator->in_game(id), "a new monster is not in the game");
+    return monster;
+}
+
+void a_released_squad_returns_its_members()
+{
+    const Section section("test_squad");
+    CSE_Abstract* object = create("test_squad", "test_squad");
+    CSE_ALifeOnlineOfflineGroup* squad = smart_cast<CSE_ALifeOnlineOfflineGroup*>(object);
+    simulator->add(squad, 30);
+    CSE_ALifeMonsterZombie* members[] = {create_monster(31), create_monster(32)};
+    ::luabind::get_globals(L)["squad"] = squad;
+    run("squad:register_member(31)  squad:register_member(32)\n"
+        "assert(squad:npc_count() == 2 and squad:commander_id() == 31)");
+    require(members[0]->m_group_id == 30 && members[1]->m_group_id == 30, "a member does not know its squad");
+    require(!simulator->in_game(31) && !simulator->in_game(32), "the squad did not take its members");
+
+    simulator->remove(squad);
+    F_entity_Destroy(object);
+    require(members[0]->m_group_id == 0xffff && members[1]->m_group_id == 0xffff,
+        "a member belongs to a released squad");
+    require(simulator->in_game(31) && simulator->in_game(32), "a member did not return to the game");
+    run("assert(squad:npc_count() == 0 and squad:commander_id() == 65535)\n"
+        "squad:register_member(31)  squad:update()\n"
+        "assert(squad:npc_count() == 0)");
+    require(members[0]->m_group_id == 0xffff && simulator->in_game(31), "a released squad took a member");
+
+    run("squad = nil");
+    collect_garbage();
+    require(section.living_objects() == 0, "the squad outlived its last reference");
+    require(simulator->in_game(31) && simulator->in_game(32), "the end of a squad changed its former members");
+    for (CSE_ALifeMonsterZombie* member : members)
+    {
+        CSE_Abstract* monster = member;
+        simulator->remove(member);
+        F_entity_Destroy(monster);
+    }
+    delete_released_server_objects();
+}
+
+// alife():register(), alife():release(), alife():kill_entity() and the brain
+void a_released_object_does_not_return_to_the_game()
+{
+    const Section squads("test_squad");
+    const Section monsters("test_monster");
+    CSE_ALifeMonsterZombie* monster = create_monster(40);
+    CSE_Abstract* squad = create("test_squad", "test_squad");
+    ::luabind::get_globals(L)["monster"] = static_cast<CSE_ALifeMonsterAbstract*>(monster);
+    ::luabind::get_globals(L)["squad"] = squad;
+    ::luabind::get_globals(L)["game"] = simulator->game();
+
+    simulator->remove(monster);
+    CSE_Abstract* objects[] = {monster, squad};
+    for (CSE_Abstract* object : objects)
+    {
+        CSE_Abstract* again = object;
+        F_entity_Destroy(object);
+        F_entity_Destroy(again);
+    }
+    run("for _, object in ipairs({monster, squad}) do\n"
+        "  assert(game:register(object) == nil)\n"
+        "  game:release(object, true)\n"
+        "end\n"
+        "game:kill_entity(monster)\n"
+        "monster:brain():update()\n"
+        "monster:update()");
+    require(!simulator->in_game(40), "a released monster is in the game");
+    require(squads.living_objects() == 1 && monsters.living_objects() == 1, "a released object was deleted");
+
+    run("monster = nil  squad = nil  game = nil");
+    collect_garbage();
+    delete_released_server_objects();
+    require(squads.living_objects() == 0 && monsters.living_objects() == 0, "a released object was not deleted once");
+}
+
+// An object that a script has created and that never was in the game
+void an_object_that_lua_owns_is_not_deleted()
+{
+    const Section section("test_squad");
+    run("own = test_squad('test_squad')");
+    CSE_Abstract* object = ::luabind::object_cast<CSE_Abstract*>(::luabind::get_globals(L)["own"]);
+    F_entity_Destroy(object);
+    require(section.living_objects() == 1, "the engine deleted an object of Lua");
+    run("assert(own.script_field == 'kept')  own = nil");
+    collect_garbage();
+    require(section.living_objects() == 0, "Lua did not delete its object");
+}
+
+// The game collects garbage on its second thread while the main thread renders.
+void the_main_thread_deletes_what_another_one_collects()
+{
+    const Section section("test_squad");
+    for (int index = 0; index != 100; ++index)
+    {
+        CSE_Abstract* squad = create("test_squad", "test_squad");
+        F_entity_Destroy(squad);
+    }
+    std::thread(collect_garbage).join();
+    require(section.living_objects() == 100, "a destructor ran on another thread");
+    CSE_Abstract* squad = create("test_squad", "test_squad");
+    F_entity_Destroy(squad);
+    require(section.living_objects() == 1, "the main thread did not delete the collected objects");
+    collect_garbage();
+    require(section.living_objects() == 0, "released objects pile up");
+}
+
 void closing_lua_deletes_the_rest()
 {
     const Section section("test_squad");
@@ -169,9 +356,20 @@ extern "C" int __wrap_main()
         "[script]\r\ncurrent_server_entity_version = 1\r\n"
         "[test_squad]\r\nclass = ON_OFF_S\r\n"
         "[other_squad]\r\nclass = ON_OFF_S\r\n"
-        "[test_restrictor]\r\nclass = SPACE_RS\r\n";
+        "[test_restrictor]\r\nclass = SPACE_RS\r\n"
+        "[test_monster]\r\nclass = SM_ZOMBI\r\nef_creature_type = 1\r\ngoing_speed = 1\r\neye_range = 1\r\n"
+        "terrain = 255,255,255,255\r\nMaxHealthValue = 100\r\nsmart_terrain_choose_interval = 00:15:00\r\n"
+        "[monsters_common]\r\nstay_after_death_time_interval = 1\r\n"
+        "[alife]\r\nschedule_min = 1\r\nschedule_max = 1\r\nprocess_time = 1\r\n"
+        "update_monster_factor = 1\r\nobjects_per_update = 1\r\nswitch_distance = 1\r\nswitch_factor = 1\r\n"
+        "[story_ids]\r\n[spawn_story_ids]\r\n";
     IReader reader(settings, static_cast<int>(sizeof(settings) - 1));
-    pSettings = xr_new<CInifile>(&reader, "test");
+    CInifile* config = xr_new<CInifile>(&reader, "test");
+    pSettings = config;
+    pGameIni = config;
+
+    // Every server object looks this folder up, but no file is read from it.
+    FS.append_path("$game_config$", "./", nullptr, FALSE);
 
     setup_luabind_allocator();
     L = luaL_newstate();
@@ -186,7 +384,16 @@ extern "C" int __wrap_main()
         "  cse_alife_online_offline_group.update(self)\n"
         "end");
 
+    // Assigned here, because ai() would load the files of the game.
+    g_ai_space = xr_new<CAI_Space>();
+    simulator = xr_new<Simulator>();
+    g_ai_space->*simulator_of_the_game() = simulator->game();
+
     a_released_squad_stays_harmless_for_scripts();
+    a_released_squad_returns_its_members();
+    a_released_object_does_not_return_to_the_game();
+    an_object_that_lua_owns_is_not_deleted();
+    the_main_thread_deletes_what_another_one_collects();
     objects_without_references_are_collected();
     plain_objects_are_kept_for_a_while();
     closing_lua_deletes_the_rest();

@@ -31,18 +31,19 @@
 
 namespace luabind
 {
-	LUABIND_API bool return_to_lua(wrap_base& object)
+	LUABIND_API void* return_to_lua(wrap_base& object, void (*destroy)(void*))
 	{
 		wrapped_self_t& self = detail::wrap_access::ref(object);
-		if (!self.m_strong_ref.is_valid()) return false;
+		if (!self.m_strong_ref.is_valid()) return 0;
 
 		lua_State* L = self.state();
 		self.m_strong_ref.get(L);
 		detail::object_rep* rep = static_cast<detail::object_rep*>(lua_touserdata(L, -1));
+		rep->set_destructor(destroy);
 		rep->set_flags(rep->flags() | detail::object_rep::owner);
 		self.m_strong_ref.reset();
 		lua_pop(L, 1);
-		return true;
+		return rep->ptr();
 	}
 }
 

@@ -44,9 +44,10 @@ namespace luabind
 
 	struct wrap_base;
 
-	// Undoes the adoption by C++ of an object that Lua has created: Lua deletes
-	// it when nothing refers to it any more. Returns false if Lua owns it already.
-	LUABIND_API bool return_to_lua(wrap_base& object);
+	// Undoes the adoption by C++ of an object that Lua has created. When nothing
+	// refers to it any more, Lua calls destroy with the address that is returned
+	// here. Returns null if Lua owns the object already.
+	LUABIND_API void* return_to_lua(wrap_base& object, void (*destroy)(void*));
 
 	struct wrapped_self_t: weak_ref
 	{
