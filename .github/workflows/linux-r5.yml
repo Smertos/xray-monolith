@@ -30,7 +30,6 @@ jobs:
         run: |
           git config --global --add safe.directory '*'
           nproc; lscpu | grep -E 'Model name|Thread|L3'; free -g | head -2; cat /sys/kernel/mm/transparent_hugepage/enabled
-          git worktree add ../base origin/feat/overhaul
           TIMEFORMAT='%R wall %U user %S sys'; export CCACHE_DEPEND=1 CCACHE_SLOPPINESS=pch_defines,time_macros
           CC="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"; echo "RESULT cpu $(lscpu | grep 'Model name')"
           git worktree add ../base origin/feat/overhaul
