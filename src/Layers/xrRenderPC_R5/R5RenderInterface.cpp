@@ -4429,6 +4429,10 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe_data = &recipe_entry->second;
         recipe = recipe_data->recipe;
     }
+    // The second texture of terrain is a baked sun shadow, which R4 reads only
+    // with a static sun. The hemisphere is in the base alpha.
+    if (recipe == R4MaterialRecipe::Terrain)
+        canonical_lightmap.clear();
     R4SurfaceLighting lighting;
     R4EmissiveRecipe emissive_recipe;
     if (r4_emissive_recipe(canonical_shader, emissive_recipe))
@@ -6840,6 +6844,12 @@ void R5RenderInterface::Render()
                 sun_cascade_settings, sun_cascades))
         {
             gameplay_scene.sun_shadow.settings[0] = sun_cascades.valid_mask;
+            // r2_R_sun.cpp draws grass while cascade <= ssfx_grass_shadows.x.
+            const std::uint32_t grass_cascades = std::min<std::uint32_t>(
+                static_cast<std::uint32_t>(ps_ssfx_grass_shadows.x) + 1U,
+                xray::render::r5::R5SunCascadeCount);
+            gameplay_scene.sun_shadow.settings[1] =
+                psDeviceFlags2.test(rsGrassShadow) ? (1U << grass_cascades) - 1U : 0U;
             for (std::size_t cascade_index = 0;
                  cascade_index != xray::render::r5::R5SunCascadeCount;
                  ++cascade_index)

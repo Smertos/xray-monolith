@@ -160,7 +160,10 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         float3 radialNormal = worldPosition - float3(instance.worldRow0.w,
             instance.worldRow1.w, instance.worldRow2.w);
         radialNormal.y += 0.75;
-        output.worldNormal = normalize(radialNormal);
+        // R4 deffer_detail_*_flat.vs leans the normal toward the model-space
+        // vertex, without the rotation of the instance.
+        output.worldNormal =
+            lerp(normalize(radialNormal), localPosition, 0.25);
     }
     else
         output.worldNormal = r5_transform_direction(instance, localNormal);
@@ -421,6 +424,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     }
     clip(base.a - material.alphaReference);
 
+    float3 receiverNormal = worldNormal;
     float gloss = material.glossFactor;
     float2 detailUv = input.uv0 * material.detailScale;
     bool near = (input.drawFlags & XRAY_R5_DRAW_NEAR) != 0u;
@@ -478,6 +482,7 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     R5SurfaceData surface;
     surface.albedo = base.rgb;
     surface.worldNormal = worldNormal;
+    surface.receiverNormal = receiverNormal;
     // R4 keeps the gloss in 8 bits. Details can double it.
     surface.gloss = saturate(gloss);
     surface.hemi = hemi;
@@ -490,7 +495,8 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
         surface.gloss, surface.hemi);
     output.material = float4(
-        surface.materialCoordinate, surface.emissiveLight, 0.0, 0.0);
+        surface.materialCoordinate, surface.emissiveLight,
+        r5_encode_normal_octahedron(surface.receiverNormal));
     return output;
 }
 #endif

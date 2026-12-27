@@ -98,6 +98,7 @@ struct R5SunShadowData
     float4 depthBias;
     float4 transitionWidths;
     float4 normalOffsets;
+    // x: valid cascades, y: cascades that grass casts into; one bit each.
     uint4 settings;
 };
 

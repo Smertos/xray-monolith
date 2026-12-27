@@ -46,6 +46,12 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
                 draw.familyIndex == XRAY_R5_FAMILY_TREE ||
                 draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
                 draw.familyIndex == XRAY_R5_FAMILY_LOD);
+        bool grassShadow = false;
+#ifdef XRAY_R5_BINDING_sunShadowData
+        if (cullConstants.viewIndex >= 2u)
+            grassShadow = (sunShadowData[0].settings.y &
+                (1u << (cullConstants.viewIndex - 2u))) != 0u;
+#endif
         bool sunCaster =
             (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
                 XRAY_R5_DRAW_DOMAIN_WORLD &&
@@ -57,7 +63,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
                 draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
                 draw.familyIndex == XRAY_R5_FAMILY_LOD ||
                 (draw.familyIndex == XRAY_R5_FAMILY_DETAIL &&
-                    cullConstants.viewIndex == 2u));
+                    grassShadow));
         if ((cullConstants.viewIndex == 1u && !staticBlocker) ||
             (cullConstants.viewIndex >= 2u && !sunCaster))
             return;
