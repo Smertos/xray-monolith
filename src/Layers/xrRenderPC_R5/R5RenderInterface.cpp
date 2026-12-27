@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -51,6 +52,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -1544,6 +1546,14 @@ bool resolve_world_texture_path(const std::string& canonical_name, string_path& 
     return false;
 }
 
+std::string lower_texture_path(std::string path)
+{
+    std::ranges::transform(path, path.begin(), [](unsigned char value) {
+        return value == '/' ? '\\' : static_cast<char>(std::tolower(value));
+    });
+    return path;
+}
+
 bool read_world_texture_bytes(LPCSTR resolved_path, std::vector<std::byte>& bytes) noexcept
 {
     IReader* reader = resolved_path && resolved_path[0] ? FS.r_open(resolved_path) : nullptr;
@@ -1872,6 +1882,9 @@ struct R5RenderInterface::Impl
         TextureHandle handle;
         std::string path;
         bool cube = false;
+        int texture_lod = 0;
+        // Shared with later jobs, so it never changes once a worker can see it.
+        std::shared_ptr<const std::vector<std::string>> reduced_textures;
     };
     struct DdsPreparationResult
     {
@@ -2112,6 +2125,13 @@ struct R5RenderInterface::Impl
                         description.data + description.data_size);
                     result.image.subresources.assign(description.subresources,
                         description.subresources + description.subresource_count);
+                    // R4 loads cubes whole.
+                    if (!job.cube)
+                    {
+                        xray::render::r5::r5_drop_mips(result.image,
+                            xray::render::r5::r4_texture_skipped_mips(
+                                lower_texture_path(job.path), job.texture_lod, *job.reduced_textures));
+                    }
                     result.success = true;
                 }
                 else
@@ -2158,7 +2178,17 @@ struct R5RenderInterface::Impl
                 device.fail_sampled_image(handle);
                 return handle;
             }
-            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube});
+            if (reduced_textures->empty() && pSettings &&
+                pSettings->section_exist("reduce_lod_texture_list"))
+            {
+                std::vector<std::string> names;
+                for (const auto& item : pSettings->r_section("reduce_lod_texture_list").Data)
+                    names.push_back(lower_texture_path(item.first.c_str()));
+                reduced_textures =
+                    std::make_shared<const std::vector<std::string>>(std::move(names));
+            }
+            dds_jobs.push_back({handle, resolved_path ? resolved_path : "", cube, psTextureLOD,
+                reduced_textures});
         }
         catch (...)
         {
@@ -2597,6 +2627,9 @@ struct R5RenderInterface::Impl
     std::mutex dds_mutex;
     std::condition_variable dds_wake;
     std::deque<DdsPreparationJob> dds_jobs;
+    // reduce_lod_texture_list, in the form that r4_texture_skipped_mips needs.
+    std::shared_ptr<const std::vector<std::string>> reduced_textures =
+        std::make_shared<const std::vector<std::string>>();
     std::deque<DdsPreparationResult> dds_results;
     std::array<std::thread, 2> dds_workers;
     std::size_t dds_ready_bytes = 0;
