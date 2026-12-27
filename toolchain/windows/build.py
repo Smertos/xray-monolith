@@ -319,7 +319,7 @@ def test():
         ("paths", [], {0}, "failures=0"),
         ("exit_output", [], {0}, "text without a line feed or a flush"),
         ("exit_order", [], {0}, "thread_local static"),
-        ("semaphore", [], {0}, "passed"),
+        ("semaphore", [], {0}, "changed=0"),
         ("old_windows", [], {1}, "needs Windows 10 version 1903"),
         ("allocator_pairing", [], {0}, ""),
         ("allocator_pairing", ["free-aligned"], {99}, "free() of an aligned block"),
