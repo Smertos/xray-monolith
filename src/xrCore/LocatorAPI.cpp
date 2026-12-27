@@ -1422,8 +1422,7 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 
 	++dwOpenCounter;
 	// Another thread may change or remove the entry while the file is being read.
-	// The names stay out of the copy: the key can be freed, and shared_str does
-	// not count references atomically.
+	// The name stays out of the copy, because the key can be freed.
 	desc.name = nullptr;
 	desc.vfs = I->vfs;
 	desc.crc = I->crc;

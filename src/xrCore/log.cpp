@@ -112,13 +112,12 @@ void AddOne(const char* split)
 			}
 			t = c + "[" + timeInHMSMMM() + "] " + t;
 		}
-		auto temp = shared_str(t.c_str());
-		static shared_str last_str;
+		static std::string last_str;
 		static int items_count;
 
-		if (last_str.equal(temp))
+		if (last_str == t)
 		{
-			xr_string tmp = temp.c_str();
+			xr_string tmp = t.c_str();
 
 			if (items_count == 0)
 				items_count = 2;
@@ -135,8 +134,8 @@ void AddOne(const char* split)
 		else
 		{
 			// DUMP_PHASE;
-			LogFile.push_back(xr_string(temp.c_str()));
-			last_str = temp;
+			LogFile.push_back(xr_string(t.c_str()));
+			last_str = t;
 			items_count = 0;
 		}
 	}

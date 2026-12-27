@@ -297,6 +297,27 @@ int SoundDeviceTests(int argument_count, char** arguments)
         frame();
         require(tone._feedback() && rendered_sounds() == 1, "a sound did not continue on the remaining device");
 
+        // The game updates the sound on its second thread. The main thread renders
+        // meanwhile, shows rs_stats and mutes the sound while a level appears.
+        {
+            std::atomic<bool> stop = false;
+            std::thread main_thread([&] {
+                while (!stop)
+                {
+                    require(rendered_sounds() <= 1, "the statistics are wrong");
+                    ::Sound->set_master_volume(0.f);
+                    ::Sound->set_master_volume(1.f);
+                }
+            });
+            for (const char* name : {"First", "Second", "First", "Second"})
+            {
+                plug({name});
+                require(wait_for([&] { return uses(name); }, 4.f), "a device was not used beside a busy main thread");
+            }
+            stop = true;
+            main_thread.join();
+        }
+
         plug({});
         // A sound that starts again while the device changes
         tone.play(nullptr, sm_Looped);

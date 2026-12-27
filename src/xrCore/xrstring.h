@@ -11,7 +11,7 @@ typedef const char* str_c;
 #pragma warning(disable : 4200)
 struct XRCORE_API str_value
 {
-	u32 dwReference;
+	xr_atomic_u32 dwReference;
 	u32 dwLength;
 	u32 dwCRC;
 	str_value* next;
@@ -44,6 +44,7 @@ public:
 	str_container();
 	~str_container();
 
+	// Returns the string with one more reference, so that clean() keeps it.
 	str_value* dock(str_c value);
 	void clean();
 	void dump();
@@ -64,18 +65,16 @@ private:
 	str_value* p_;
 protected:
 	// ref-counting
+	// After this, clean() may free the string at any time.
 	void _dec()
 	{
-		if (0 == p_) return;
-		p_->dwReference--;
-		if (0 == p_->dwReference) p_ = 0;
+		if (p_) p_->dwReference.fetch_sub(1, std::memory_order_release);
 	}
 
 public:
 	void _set(str_c rhs)
 	{
 		str_value* v = g_pStringContainer->dock(rhs);
-		if (0 != v) v->dwReference++;
 		_dec();
 		p_ = v;
 	}
@@ -83,13 +82,10 @@ public:
 	void _set(shared_str const& rhs)
 	{
 		str_value* v = rhs.p_;
-		if (0 != v) v->dwReference++;
+		if (0 != v) v->dwReference.fetch_add(1, std::memory_order_relaxed);
 		_dec();
 		p_ = v;
 	}
-
-	// void _set (shared_str const &rhs) { str_value* v = g_pStringContainer->dock(rhs.c_str()); if (0!=v) v->dwReference++; _dec(); p_ = v; }
-
 
 	const str_value* _get() const { return p_; }
 public:

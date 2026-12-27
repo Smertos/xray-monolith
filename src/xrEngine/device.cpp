@@ -1,5 +1,6 @@
 #include "stdafx.h"
 
+#include "FreezeDetector.h"
 #include <atomic>
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
@@ -537,37 +538,12 @@ float GetMonitorRefresh()
 extern int ps_framelimiter;
 extern u32 g_screenmode;
 
-CTimer FreezeTimer;
-void mt_FreezeThread(void *ptr) {
-	float freezetime = 0.f;
-	float repeatcheck = 500.f;
-
-	while (true)
-	{
-		PROF_EVENT();
-
-		if (g_loading_events.size())
-			freezetime = 25000.0f;
-		else
-			freezetime = 5000.0f;
-
-		repeatcheck = 500.f;
-
-		START_PROFILE("Check timer");
-		if (FreezeTimer.GetElapsed_sec()*1000.f > freezetime)
-		{
-			FlushLog();
-			repeatcheck = 5000.f;
-		}
-		STOP_PROFILE;
-
-		Sleep(repeatcheck);
-	}
-}
+static CFreezeDetector* freeze_detector = nullptr;
 
 void CRenderDevice::on_idle()
 {
-	FreezeTimer.Start();
+	if (freeze_detector)
+		freeze_detector->frame(!g_loading_events.empty());
 
 	if (!b_is_Ready)
 	{
@@ -935,7 +911,9 @@ void CRenderDevice::Run()
 	// InitializeCriticalSection (&mt_csLeave);
 	mt_csEnter.Enter();
 	mt_bMustExit = FALSE;
-	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
+	// The player must find the reason in the log, even if the game never continues.
+	CFreezeDetector detector(FlushLog, {});
+	freeze_detector = &detector;
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
@@ -944,6 +922,7 @@ void CRenderDevice::Run()
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
 	message_loop();
+	freeze_detector = nullptr;
 	if (DesktopExitRequested())
 		return;
 	seqAppEnd.Process(rp_AppEnd);

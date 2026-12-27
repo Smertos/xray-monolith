@@ -24,16 +24,10 @@ void CSoundRender_Core::update(const Fvector& P, const Fvector& D, const Fvector
 
 	if (0 == bReady) return;
 
-	if (bPendingDeviceListRefresh)
-	{
-		bPendingDeviceListRefresh = FALSE;
+	if (bPendingDeviceListRefresh.exchange(false))
 		refresh_devices();
-	}
-	if (bPendingDefaultDeviceSwitch)
-	{
-		bPendingDefaultDeviceSwitch = FALSE;
+	if (bPendingDefaultDeviceSwitch.exchange(false))
 		default_device_changed();
-	}
 
 	bLocked = TRUE;
 	float new_tm = Timer.GetElapsed_sec();
@@ -174,6 +168,7 @@ void CSoundRender_Core::update_events()
 
 void CSoundRender_Core::statistic(CSound_stats* dest, CSound_stats_ext* ext)
 {
+	xrCriticalSectionGuard guard(update_lock);
 	if (dest)
 	{
 		dest->_rendered = 0;
