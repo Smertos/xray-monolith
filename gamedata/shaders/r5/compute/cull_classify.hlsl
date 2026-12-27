@@ -34,8 +34,8 @@ XRAY_R5_PUSH_CONSTANT struct R5CullConstants
 // Grass casts only where the caller allows it.
 bool r5_casts_light_shadow(R5DrawRecord draw)
 {
-    return (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
-            XRAY_R5_DRAW_DOMAIN_WORLD &&
+    return (draw.flags & (XRAY_R5_DRAW_DOMAIN_MASK |
+            XRAY_R5_DRAW_CAMERA_ONLY)) == XRAY_R5_DRAW_DOMAIN_WORLD &&
         (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
             draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
             draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
@@ -99,6 +99,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         return;
 
     R5DrawRecord draw = sourceDraws[drawIndex];
+    if (cullConstants.viewIndex == 0u &&
+        (draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u)
+        return;
     if (cullConstants.viewIndex >= 1u)
     {
         bool staticBlocker =

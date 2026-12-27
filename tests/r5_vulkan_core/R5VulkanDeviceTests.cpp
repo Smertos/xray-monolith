@@ -2967,6 +2967,68 @@ void SpotLightsMatchR4AndDoNotLeak()
         expect("ground in grazing light", {x, 88}, {{grazing, Beam}});
 }
 
+// The features that share the settings of the frame and the bits of the draw
+// flags with the shadow maps: SMAA and the light on moving objects.
+void ShadowsWorkBesideSmaaAndLitObjects()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.images.smaa_area = device.create_solid({}, false, 0.f);
+    device.images.smaa_search = device.create_solid({}, false, 0.f);
+    device.frame.renderer_settings1[0] = 1;
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    // A character that keeps the first and the last lamp from the pixel.
+    device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::SkinnedOpaque,
+        R5GameplayDrawObjectLight);
+    device.triangles.back()[0].position = {.06f, -9.f, .2f};
+    device.triangles.back()[1].position = {.4f, -9.f, .2f};
+    device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    // Bits that must not reach the camera or the shadow maps.
+    device.add_draw(opaque, .1f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawShadowOnly);
+    device.triangles.back()[0].position = {-.02f, -.5f, .1f};
+    device.triangles.back()[1].position = {.02f, -.5f, .1f};
+    device.triangles.back()[2].position = {0.f, .5f, .1f};
+    device.add_draw(opaque, .3f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+        R5GameplayDrawCameraOnly);
+    device.triangles.back()[0].position = {-.5f, -9.f, .3f};
+    device.triangles.back()[1].position = {-.03f, -9.f, .3f};
+    device.triangles.back()[2].position = {-.26f, 60.f, .3f};
+    r4::Scene expected = scene;
+    for (std::uint32_t index = 0; index != 5; ++index)
+    {
+        const bool blocked = index == 0 || index == 4;
+        FrameLight lamp;
+        lamp.position[0] = blocked ? .6f : -.6f;
+        lamp.position[1] = .1f * static_cast<float>(index);
+        lamp.position[2] = -1.f;
+        lamp.direction[1] = 0.f;
+        lamp.direction[2] = 1.f;
+        lamp.range = 4.f;
+        lamp.cone = 1.4f;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            lamp.color[channel] = .1f + .05f * static_cast<float>(index + channel);
+        AddSpot(device, lamp, index, projected);
+        if (!blocked)
+        {
+            expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+                lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+        }
+    }
+    device.expect("five lamps, SMAA, and a lit character", pixel,
+        r4::surface(expected, pixel.position(scene.depth)));
+}
+
 void TerrainBumpDoesNotShadowItself()
 {
     ColorDevice device;
@@ -4281,6 +4343,7 @@ int main(int argument_count, char** arguments)
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
+    Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);

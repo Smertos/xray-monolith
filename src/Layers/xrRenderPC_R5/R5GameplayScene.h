@@ -19,6 +19,9 @@ inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
+// The camera, or the shadow maps, skip the draw.
+inline constexpr std::uint32_t R5GameplayDrawShadowOnly = 1U << 4U;
+inline constexpr std::uint32_t R5GameplayDrawCameraOnly = 1U << 5U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
