@@ -261,7 +261,6 @@ inline void GetSystemInfo(SYSTEM_INFO* info)
 #define _access access
 #define _open open
 #define _close close
-#define _sopen open
 #define _fdopen fdopen
 #define _write write
 #define _read read
@@ -410,6 +409,33 @@ public:
 private:
     std::string m_path;
 };
+
+void __cdecl Msg(LPCSTR format, ...);
+
+// The sharing flags and the permissions of the Windows functions mean something
+// else here: a new file gets the usual permissions, which the umask of the user
+// reduces.
+inline int open_file(const char* path, int flags)
+{
+    const int descriptor = open(path, flags, 0666);
+#if !defined(_WIN32)
+    if (descriptor < 0 && errno == EACCES)
+    {
+        // Earlier builds created files that nobody may read or write.
+        struct stat info{};
+        if (stat(path, &info) == 0 && S_ISREG(info.st_mode) && (info.st_mode & 0777) == 0 &&
+            info.st_uid == geteuid() && chmod(path, 0644) == 0)
+        {
+            Msg("! Repaired the permissions of the file: %s", path);
+            return open(path, flags, 0666);
+        }
+        errno = EACCES;
+    }
+#endif
+    return descriptor;
+}
+
+inline int _sopen(const char* path, int flags, int, int = 0) { return open_file(path, flags); }
 
 inline int _mkdir(const char* path)
 {
@@ -695,7 +721,7 @@ inline HANDLE CreateFile(LPCSTR path, DWORD access, DWORD, void*, DWORD creation
     int flags = (access & GENERIC_WRITE) ? O_RDWR : O_RDONLY;
     if (creation == CREATE_ALWAYS)
         flags |= O_CREAT | O_TRUNC;
-    const int descriptor = open(normalized.data(), flags, S_IRUSR | S_IWUSR);
+    const int descriptor = open_file(normalized.data(), flags);
     if (descriptor < 0)
         return INVALID_HANDLE_VALUE;
     return new xray_posix_detail::FileHandle(descriptor);
@@ -888,11 +914,11 @@ inline BOOL IsBadReadPtr(LPCVOID pointer, UINT_PTR size)
     return pointer == nullptr && size != 0;
 }
 
-inline errno_t _sopen_s(int* output, LPCSTR path, int flags, int, int mode)
+inline errno_t _sopen_s(int* output, LPCSTR path, int flags, int, int)
 {
     if (!output)
         return EINVAL;
-    *output = open(path, flags, mode);
+    *output = open_file(path, flags);
     return *output < 0 ? errno : 0;
 }
 
