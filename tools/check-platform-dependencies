@@ -204,6 +204,15 @@ def main(argv: list[str]) -> int:
     registry_path = args.registry
     if not registry_path.is_absolute():
         registry_path = root / registry_path
+    if not registry_path.is_file():
+        print(
+            f"check-platform-dependencies: no census at {registry_path}. "
+            "This repository does not contain one, and this tool cannot generate it: "
+            "each row needs a hand-written owner, disposition and rationale. "
+            "Pass an existing census with --registry.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
         if registry.get("schema_version") != 1 or registry.get("detector_version") != 1:

@@ -219,10 +219,11 @@ The original engine is used in S.T.A.L.K.E.R. Call of Pripyat game released by G
 How to compile exes:
 1. Fork this xray-monolith repo, the main branch is `all-in-one-vs2022-wpo`
 2. Download the fork onto your pc
-3. Open Git Bash or terminal in the downloaded folder and run `git submodule update --init --recursive` to pull git submodules
-4. Compile the engine-vs2022.sln solution with VS2022
-5. For batch builds of all configurations use `batch_build.bat`
-6. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
+3. Compile the engine-vs2022.sln solution with VS2022
+4. For batch builds of all configurations use `batch_build.bat`
+5. For successful compilation, **the latest build tools with MFC and ATL libraries is required**
+
+To build with CMake on Linux, natively or with MinGW, see [Build Prerequisites](TESTING.md#build-prerequisites).
 
 If your change touches files under `gamedata/`, package or overlay those files as well as rebuilding the exes. GitHub Actions builds `00_modded_exes_gamedata.db0` from repo `gamedata/` and ships it in `db/mods/` beside the `bin/` executables.
 

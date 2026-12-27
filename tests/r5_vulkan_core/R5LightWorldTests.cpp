@@ -1,6 +1,8 @@
 #include "R5FrameEnvironment.h"
 #include "R5LightWorld.h"
 
+// Release defines NDEBUG, which would remove every check below.
+#undef NDEBUG
 #include <cassert>
 #include <limits>
 #include <vector>

@@ -35,9 +35,8 @@ function(xray_assert_smoke_root_is_safe source_root smoke_root)
         message(FATAL_ERROR "XRAY_SMOKE_ROOT must not be inside XRAY_COP_ROOT. Source: ${_source_root}; smoke root: ${_smoke_real}")
     endif()
 
-    set(_known_steam_root "/extra/SteamLibrary/steamapps/common/Stalker Call of Pripyat")
-    if(_smoke_real STREQUAL _known_steam_root)
-        message(FATAL_ERROR "XRAY_SMOKE_ROOT refuses to point at the Steam Call of Pripyat install.")
+    if("${_smoke_real}/" MATCHES "/[Ss]team[Aa]pps/common/")
+        message(FATAL_ERROR "XRAY_SMOKE_ROOT must not be inside a Steam library: ${_smoke_real}")
     endif()
 endfunction()
 

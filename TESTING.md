@@ -59,6 +59,48 @@ install `d3dcompiler_47` into the same prefix or stage a native copy beside the
 executable. Do not substitute Wine's `d3dcompiler_46.dll` stub: it is not the
 runtime used by the original R4 pipeline.
 
+### Build Prerequisites
+
+Both builds run on a Linux host and need CMake 3.24 or newer and Ninja. All
+other libraries, including libogg, Vulkan headers and DXC, are in the
+repository.
+
+For the native Linux build (`linux-r5-vulkan`):
+
+- GCC with C++20 support. CI uses GCC 16.
+- The development packages of SDL3, OpenAL and OpenSSL.
+- To run the renderer or the test `xray.r5_vulkan_device`: a Vulkan loader, a
+  driver and `VK_LAYER_KHRONOS_validation`. Mesa lavapipe is sufficient for the
+  test, which is skipped without a driver.
+
+On Arch Linux:
+
+```sh
+sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl \
+    vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+```
+
+For the MinGW builds (`mingw-*`):
+
+- The `x86_64-w64-mingw32` GCC toolchain with its C and C++ runtime DLLs. On
+  Arch Linux, install `mingw-w64-gcc`.
+- SDL3 for MinGW. Unpack `SDL3-devel-<version>-mingw.tar.gz` from the
+  [SDL releases](https://github.com/libsdl-org/SDL/releases) and copy the
+  content of its `x86_64-w64-mingw32` directory to `/usr/x86_64-w64-mingw32`.
+  The toolchain file searches only there.
+
+`mingw-r5-vulkan` also needs the path of the DLL that it puts beside the
+executable:
+
+```sh
+cmake --preset mingw-r5-vulkan \
+    -DXRAY_SDL3_DLL=/usr/x86_64-w64-mingw32/bin/SDL3.dll
+```
+
+If you cannot install the SDL3 package there, set `XRAY_SDL3_DLL` and
+`XRAY_SDL3_INCLUDE_DIR` for every MinGW preset. The build then makes the import
+library itself and needs `gendef` (mingw-w64-tools).
+
 ### Build an Executable
 
 For crash diagnosis, prefer the profiled DX11 executable because it keeps the
@@ -77,6 +119,7 @@ Other useful presets are:
 - `mingw-dx11-avx` for `AnomalyDX11AVX.exe`
 - `mingw-profiled-dx11` for `ProfiledDX11.exe`
 - `mingw-r5-vulkan` for `AnomalyR5.exe`
+- `linux-r5-vulkan` for the native Linux `AnomalyR5`
 
 All local configure calls for this project should include
 `-DCMAKE_EXPORT_COMPILE_COMMANDS=1` when it is not already supplied by the
@@ -152,6 +195,9 @@ mkdir -p \
 ```
 
 ### Launch
+
+Agents must not launch the game on the owner's machine unless the owner asks for
+that specific run. This also applies to the debugger runs below.
 
 Run from the smoke root so `fsgame.ltx` resolves paths against the copied game
 directory. Keep sound enabled; sound is part of the smoke test.
