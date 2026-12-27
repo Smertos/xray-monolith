@@ -83,7 +83,7 @@ jobs:
       image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     env:
       ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache clang cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+      PACKAGES: ccache clang cmake git libpng mimalloc mold ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
@@ -93,6 +93,8 @@ jobs:
       # Clang compiles the game in less than half the time that GCC needs.
       PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
       UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
+      # The nightly run and builds started by hand keep the default linker.
+      LINKER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'DEFAULT' || 'MOLD' }}
       # Optimizing takes about 40% of the compile time. Only the nightly run does it.
       OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
 
@@ -160,10 +162,13 @@ jobs:
           cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
-            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
+            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=$LINKER
 
       - name: Build
         id: build
+        env:
+          # The compilers spend less time in this allocator than in the default one.
+          LD_PRELOAD: /usr/lib/libmimalloc.so
         run: cmake --build _build/cmake/$PRESET -j4
 
       - name: Show ccache statistics
