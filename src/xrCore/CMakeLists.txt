@@ -58,7 +58,11 @@ if(XRAY_PORTABLE)
     target_sources(xrCore PRIVATE xrDebug_posix.cpp)
     if(XRAY_BUILD_PORTABLE_WINDOWS)
         target_sources(xrCore PRIVATE memory_usage_portable_windows.cpp)
-        set_source_files_properties(memory_usage_portable_windows.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+        # windows.h does not combine with the engine's platform header.
+        set_source_files_properties(memory_usage_portable_windows.cpp PROPERTIES
+            SKIP_PRECOMPILE_HEADERS ON
+            SKIP_UNITY_BUILD_INCLUSION ON
+        )
     endif()
 else()
     target_sources(xrCore PRIVATE xrDebugNew.cpp)
