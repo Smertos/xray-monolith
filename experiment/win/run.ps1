@@ -3,7 +3,7 @@ param([string]$Kind)
 $ErrorActionPreference = 'Stop'
 $bin = (Resolve-Path bin).Path; $res = Join-Path $PWD 'results'; New-Item -Force -ItemType Directory $res | Out-Null
 $rows = New-Object System.Collections.ArrayList; $modules = @{}
-$tool = '(?i)^(vcruntime|msvcp|msvcr1|concrt|vcomp|libgcc|libstdc|libwinpthread|msys-|cyg)'
+$tool = '(?i)^(vcruntime|msvcp\d|msvcr\d|concrt|vcomp|libgcc|libstdc|libwinpthread|msys-|cyg)'
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' DontShowUI 1 -ErrorAction SilentlyContinue
 
 function Run($name, $exe, $argv = '', $expect = @(0), $dir = $null, $timeout = 60, $envs = @{}, $want = $null, [switch]$quiet, [switch]$copy) {
@@ -41,9 +41,12 @@ if ($Kind -eq 'ladder') {
   $r = Run '4_dxc' '4.exe'; Show $r 'create|compile|SPIR|bad'
   $r = Run '5_lua' '5.exe' -want 'us each'; Show $r '^(version|20000|ffi|nested|\[)'
   foreach ($c in 9, 10) { $r = Run "5_lua_case$c" '5.exe' "$c" -want 'C\+\+ exception'; Show $r 'dtors' }
-  $r = Run '3_sdl_no_vulkan_driver' '3.exe' '' @(0, 3); Show $r '.'
+  $r = Run '3_sdl_no_vulkan_driver' '3.exe' '' @(0, 2, 3) -want 'SDL 3'; Show $r '.'
+  foreach ($m in 'flush', 'noflush') { $lost = 0; for ($i = 0; $i -lt 40; ++$i) { $q = Run "3_exit_$m" '3.exe' '' @(0, 2, 3) -quiet -envs $(if ($m -eq 'noflush') { @{ XW_NOFLUSH = '1' } } else { @{} }); if ($q.Text -notmatch 'SDL 3') { ++$lost } }
+    if ($m -eq 'flush') { [void]$rows.Add([pscustomobject]@{ Result = $(if ($lost) { 'FAIL' } else { 'PASS' }); Name = '3_output_kept_at_exit_x40'; Exit = "$lost lost"; Sec = 0; Foreign = ''; Text = '' }) }
+    Note "SDL program, $m at exit: output lost in $lost of 40 runs" }
   Run '9_exports_used' '9.exe' "`"$bin\imports-ladder.txt`"" | ForEach-Object { Show $_ 'MISSING|checked' }
-  Run '9_exports_whole_def' '9.exe' "`"$bin\def-names.txt`"" @(0, 1) | ForEach-Object { Show $_ 'MISSING|checked' }
+  Run '9_exports_whole_def' '9.exe' "`"$bin\def-names.txt`"" | ForEach-Object { Show $_ 'MISSING|checked' }
   $r = Run '8_paths_plain' '8.exe'; Show $r '.'
   $r = Run '8_paths_utf8_manifest' '8m.exe' 'strict'; Show $r '.'
   $d = Join-Path $res $uni; [IO.Directory]::CreateDirectory($d) | Out-Null
@@ -76,21 +79,23 @@ if ($Kind -eq 'ladder') {
   $g = Join-Path $res ("game " + $uni); Game $g; $r = Engine 'AnomalyR5_unicode_dir_utf8_manifest' 'AnomalyR5m.exe' $g
 }
 
-# Software Vulkan, run time only: a loader already on the image (Edge) and Mesa lavapipe, both x64
-if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
-  $edge = Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application','C:\Program Files\Google\Chrome\Application' -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+# Software Vulkan, run time only: a loader already on the image (Windows or Edge) and Mesa lavapipe
+$sys = Get-Item "$env:SystemRoot\System32\vulkan-1.dll" -ErrorAction SilentlyContinue
+if ($sys -or $env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {
+  $edge = if ($sys) { $sys } else { Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application','C:\Program Files\Google\Chrome\Application' -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue | Select-Object -First 1 }
   if (-not $edge) { Note 'no Vulkan loader on this image' } else {
     New-Item -Force -ItemType Directory $driver | Out-Null; $z = "$driver\mesa.7z"; Invoke-WebRequest -UseBasicParsing 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' -OutFile $z
     if ((Get-FileHash $z).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'mesa hash' }
     & 'C:\Program Files\7-Zip\7z.exe' x $z "-o$driver" x64\vulkan_lvp.dll x64\lvp_icd.x86_64.json x64\*.dll -y | Out-Null
     $icd = (Get-ChildItem "$driver\x64\lvp_icd*.json")[0].FullName; New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' | Out-Null; New-ItemProperty -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' -Name $icd -PropertyType DWord -Value 0 | Out-Null
-    Copy-Item $edge.FullName $bin; Note "Vulkan loader $($edge.VersionInfo.FileVersion) from $($edge.DirectoryName); driver lavapipe 26.3.3"
+    if (-not $sys) { Copy-Item $edge.FullName $bin }; Note "Vulkan loader $($edge.VersionInfo.FileVersion) from $($edge.DirectoryName); driver lavapipe 26.3.3"
     if ($Kind -eq 'ladder') { $r = Run 'VK_3_sdl_vulkan' '3.exe'; Show $r '.' }
     else { foreach ($t in 'xray_r5_vulkan_device_tests', 'xray_r5_linux_tracer') { $r = Run "VK_$t" "$t.exe" '' $(if ($t -match 'tracer') { @(0, 1) } else { @(0) }) -timeout 300; Show $r 'SKIP|FATAL|FAIL|Selected GPU|RUN|error' ; Get-ChildItem "$res\VK_$t" -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 6 | ForEach-Object { Write-Host "     . $_" } } } }
   }
-} else { Note 'Arm64 host: the image has no x64 Vulkan loader, so Vulkan is not tested here' }
+} else { Note 'no Vulkan loader on this image' }
 
-Write-Host "`nMODULES loaded by all programs, outside our own directory:"; $modules.Keys | Where-Object { -not $_.StartsWith($bin.ToLower()) -and -not $_.StartsWith($res.ToLower()) } | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object -Unique | Out-String -Width 200 | ForEach-Object { ($_ -replace "\r?\n", ' ') }
+$sysm = @($modules.Keys | Where-Object { $_.StartsWith($env:SystemRoot.ToLower()) } | ForEach-Object { Split-Path -Leaf $_ } | Sort-Object -Unique)
+Write-Host "MODULES from Windows ($($sysm.Count)): $($sysm -join ' ')"
 Write-Host "Outside System32: $(($modules.Keys | Where-Object { -not $_.StartsWith($bin.ToLower()) -and -not $_.StartsWith($res.ToLower()) -and -not $_.StartsWith($env:SystemRoot.ToLower()) }) -join ' ')"
 Write-Host "`nSUMMARY pass=$(@($rows | Where-Object Result -eq PASS).Count) fail=$(@($rows | Where-Object Result -eq FAIL).Count)"; $rows | Select-Object Result, Name, Exit, Sec | Export-Csv -NoTypeInformation "$res\summary.csv"
 $rows | Where-Object Result -eq FAIL | ForEach-Object { Write-Host "  FAIL $($_.Name) exit=$($_.Exit) $($_.Foreign)" }

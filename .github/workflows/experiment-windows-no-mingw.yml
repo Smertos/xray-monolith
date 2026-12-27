@@ -8,10 +8,30 @@ on:
 
 permissions:
   contents: read
-  actions: read # binaries come from an earlier run
 
 jobs:
+  build-ladder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install clang, lld and LLVM tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-20 lld-20 llvm-20 ninja-build
+      - name: Build
+        run: experiment/win/ci-build.sh ladder
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-ladder
+          path: ~/out
+          if-no-files-found: error
+          retention-days: 1
+
   windows-ladder:
+    needs: build-ladder
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -29,8 +49,6 @@ jobs:
         with:
           name: bin-ladder
           path: bin
-          run-id: 52053330832
-          github-token: ${{ github.token }}
       - name: Run
         shell: powershell
         env:

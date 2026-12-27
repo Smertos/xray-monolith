@@ -31,9 +31,12 @@ void xw_log_modules(void) {
   for (DWORD i = 0; i < n / sizeof *m && i < 512; ++i) { wchar_t w[600]; char u[1800]; if (GetModuleFileNameW(m[i], w, 600) && WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, 0, 0)) fprintf(o, "%s\n", u); }
   fclose(o);
 }
+static void flush_all(void) { fflush(0); }
 static void run(const pfn* a, const pfn* z) { while (++a < z) if (*a) (*a)(); }
 static int start(int app) {
   _set_app_type(app); *__p__fmode() = 0x8000; /* binary stdio, as on Linux */
+  /* ucrtbase flushes stdio only at DLL unload, after ExitProcess has killed the other threads */
+  if (!getenv("XW_NOFLUSH")) _crt_atexit(flush_all);
   if (getenv("XW_MODLOG")) _crt_atexit(xw_log_modules);
   _configure_narrow_argv(1); _initialize_narrow_environment();
   run(&xi_a, &xi_z); run(&xc_a, &xc_z);

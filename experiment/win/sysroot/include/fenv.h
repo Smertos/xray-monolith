@@ -15,7 +15,7 @@ typedef struct { unsigned long _Fe_ctl, _Fe_stat; } fenv_t;
 #define FE_TOWARDZERO 0x300
 XW_BEGIN
 int fegetround(void); int fesetround(int); int fegetenv(fenv_t*); int fesetenv(const fenv_t*); int feholdexcept(fenv_t*);
-int feclearexcept(int); int feraiseexcept(int); int fetestexcept(int); int feupdateenv(const fenv_t*);
+int feclearexcept(int); int fetestexcept(int);
 int fegetexceptflag(fexcept_t*, int); int fesetexceptflag(const fexcept_t*, int);
 extern const fenv_t xw_fe_dfl_env;
 XW_END

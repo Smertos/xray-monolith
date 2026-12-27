@@ -187,13 +187,11 @@ fegetexceptflag
 fegetround
 feholdexcept
 feof
-feraiseexcept
 ferror
 fesetenv
 fesetexceptflag
 fesetround
 fetestexcept
-feupdateenv
 fflush
 fgetc
 fgetpos
