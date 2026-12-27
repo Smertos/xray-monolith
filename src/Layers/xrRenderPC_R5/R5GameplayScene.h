@@ -265,6 +265,11 @@ struct R5GpuLocalShadowRecord
     // Axis of the light, and the texel size at a distance of one metre, which
     // is 0 without a shadow map.
     std::array<float, 4> axis_and_texel = {};
+    // Whether this frame draws the map again.
+    std::uint32_t redraw = 0;
+    // Along the axis. Nothing behind it casts a shadow.
+    float far_distance = 0.f;
+    std::array<std::uint32_t, 2> padding = {};
 };
 
 struct R5CanonicalVertex
@@ -583,5 +588,5 @@ static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);
-static_assert(sizeof(xray::render::r5::R5GpuLocalShadowRecord) == 112);
+static_assert(sizeof(xray::render::r5::R5GpuLocalShadowRecord) == 128);
 static_assert(sizeof(xray::render::r5::R5CanonicalVertex) == 48);

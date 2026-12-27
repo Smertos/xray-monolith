@@ -241,6 +241,13 @@ R5RenderGraphVulkanLayoutOwner::~R5RenderGraphVulkanLayoutOwner()
         for (VkPipeline pipeline : retired.pipelines)
             api_.destroy_pipeline(device_, pipeline, nullptr);
     }
+    for (auto& image : persistent_images_)
+    {
+        if (image.views[0] != VK_NULL_HANDLE)
+            api_.destroy_image_view(device_, image.views[0], nullptr);
+        api_.destroy_image_resource(
+            api_.memory_context, &image.images[0], &image.memories[0]);
+    }
     for (auto& buffer : persistent_buffers_)
     {
         api_.destroy_buffer_resource(api_.memory_context,
@@ -980,7 +987,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
 {
     const bool owns_images = std::ranges::any_of(
         generation.resource_plan.images, [](const auto& image) {
-            return image.lifetime == R5RenderGraphImageLifetime::Transient;
+            return image.lifetime != R5RenderGraphImageLifetime::External;
         });
     if (!owns_images)
         return true;
@@ -1029,12 +1036,35 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 "' has no Vulkan format or usage";
             return false;
         }
-        resource.images.resize(frames_in_flight_, VK_NULL_HANDLE);
-        resource.memories.resize(frames_in_flight_);
-        resource.views.resize(frames_in_flight_, VK_NULL_HANDLE);
-        generation.images.push_back(std::move(resource));
-        R5RenderGraphVulkanImageResource& created = generation.images.back();
-        for (std::uint32_t frame = 0; frame < frames_in_flight_; ++frame)
+        resource.persistent =
+            planned.lifetime == R5RenderGraphImageLifetime::Persistent;
+        std::uint32_t image_count = frames_in_flight_;
+        if (resource.persistent)
+        {
+            resource.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            const auto kept = std::ranges::find_if(persistent_images_,
+                [&resource](const R5RenderGraphVulkanImageResource& existing) {
+                    return existing.source == resource.source &&
+                        existing.format == resource.format &&
+                        existing.extent.width == resource.extent.width &&
+                        existing.extent.height == resource.extent.height &&
+                        existing.usage == resource.usage;
+                });
+            if (kept != persistent_images_.end())
+            {
+                generation.images.push_back(*kept);
+                continue;
+            }
+            image_count = 1;
+        }
+        resource.images.resize(image_count, VK_NULL_HANDLE);
+        resource.memories.resize(image_count);
+        resource.views.resize(image_count, VK_NULL_HANDLE);
+        std::vector<R5RenderGraphVulkanImageResource>& owner =
+            resource.persistent ? persistent_images_ : generation.images;
+        owner.push_back(std::move(resource));
+        R5RenderGraphVulkanImageResource& created = owner.back();
+        for (std::uint32_t frame = 0; frame < image_count; ++frame)
         {
             const VkImageCreateInfo image_info = {
                 .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -1091,6 +1121,13 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
             set_debug_name(api_, device_, VK_OBJECT_TYPE_IMAGE_VIEW,
                 created.views[frame], resource_prefix + ".view");
         }
+        if (created.persistent)
+        {
+            uncleared_images_.push_back(created.images[0]);
+            created.images.resize(frames_in_flight_, created.images[0]);
+            created.views.resize(frames_in_flight_, created.views[0]);
+            generation.images.push_back(created);
+        }
     }
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> writes;
@@ -1137,6 +1174,11 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
 std::vector<VkBuffer> R5RenderGraphVulkanLayoutOwner::take_uncleared_buffers()
 {
     return std::exchange(uncleared_buffers_, {});
+}
+
+std::vector<VkImage> R5RenderGraphVulkanLayoutOwner::take_uncleared_images()
+{
+    return std::exchange(uncleared_images_, {});
 }
 
 bool R5RenderGraphVulkanLayoutOwner::create_buffers(
@@ -1774,6 +1816,8 @@ void R5RenderGraphVulkanLayoutOwner::destroy(
         api_.destroy_descriptor_pool(device_, generation.descriptor_pool, nullptr);
     for (auto& image : generation.images)
     {
+        if (image.persistent)
+            continue;
         for (VkImageView view : image.views)
         {
             if (view != VK_NULL_HANDLE)

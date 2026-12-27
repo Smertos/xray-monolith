@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -2679,6 +2680,8 @@ struct R5RenderInterface::Impl
     std::vector<DetailSubmission> detail_submissions;
     std::vector<ParticleSubmission> particle_submissions;
     std::array<bool, world_queue_capacity> world_queue_is_dynamic = {};
+    // Whether the draw belongs to the level, which does not move.
+    std::array<bool, world_queue_capacity> world_queue_is_level = {};
     std::array<bool, world_queue_capacity> world_queue_is_skeletal_dynamic = {};
     std::array<std::size_t, world_queue_capacity> world_queue_skeletal_scratch_index = {};
     std::array<std::shared_ptr<const GeometryRecord>, world_queue_capacity> world_queue_geometry =
@@ -2754,10 +2757,11 @@ struct R5RenderInterface::Impl
     xr_vector<ref_light> level_static_lights;
     xr_vector<ISpatial*> visible_light_spatials;
     std::vector<xray::render::r5::FrameLight> visible_lights_scratch;
-    // A light of the deferred pass, in world space and with its fade applied.
+    // A light of the deferred pass, in world space.
     struct LocalLight
     {
         xray::render::r5::FrameLight light;
+        float fade = 1.f;
         std::uint32_t first_view = 0;
         std::uint32_t view_count = 0;
         std::uint32_t projected_material = xray::render::r5::R5GameplayInvalidIndex;
@@ -2770,6 +2774,14 @@ struct R5RenderInterface::Impl
         std::optional<xray::render::r5::SpotShadowTile> tile;
     };
     std::vector<LocalLightView> local_light_views;
+    xray::render::r5::R5ShadowMapCache shadow_map_cache;
+    std::vector<std::array<float, 4>> moving_casters_scratch;
+    // Bounds of the rigid objects of this frame and the previous one, by a hash
+    // of mesh and transform. An object that lies still is in both.
+    std::unordered_map<std::uint64_t, std::array<float, 4>> rigid_casters;
+    std::unordered_map<std::uint64_t, std::array<float, 4>> previous_rigid_casters;
+    std::size_t shadow_maps = 0;
+    std::size_t shadow_maps_drawn = 0;
     // Projected textures by name. A null record marks a texture that failed.
     std::unordered_map<std::string,
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
@@ -3001,6 +3013,7 @@ void R5RenderInterface::destroy()
         m_impl->world_queue_dynamic[index] = {};
         m_impl->world_queue_tree[index] = {};
         m_impl->world_queue_is_dynamic[index] = false;
+        m_impl->world_queue_is_level[index] = false;
         m_impl->world_queue_geometry[index].reset();
         m_impl->world_queue_material[index].reset();
     }
@@ -3036,6 +3049,7 @@ void R5RenderInterface::destroy()
     m_impl->frame_lights.clear();
     m_impl->local_lights.clear();
     m_impl->local_light_views.clear();
+    m_impl->shadow_map_cache.clear();
     m_impl->light_textures.clear();
     m_impl->light_accumulation_reported = false;
     m_impl->controlled_scene_ready = false;
@@ -4152,6 +4166,7 @@ void R5RenderInterface::level_Unload()
     m_impl->frame_lights.clear();
     m_impl->local_lights.clear();
     m_impl->local_light_views.clear();
+    m_impl->shadow_map_cache.clear();
     m_impl->light_textures.clear();
     m_impl->skeletal_geometry_scratch.clear();
     m_impl->static_collection_active = false;
@@ -6264,8 +6279,7 @@ void R5RenderInterface::prepare_local_lights()
             continue;
         Impl::LocalLight& local = local_lights.emplace_back();
         local.light = source;
-        for (std::size_t channel = 0; channel != 3; ++channel)
-            local.light.color[channel] *= fade;
+        local.fade = fade;
         if (source.hud)
         {
             // R4 hud_light_apply: from where the HUD projection shows the light
@@ -6323,11 +6337,16 @@ void R5RenderInterface::prepare_local_lights()
             const std::array<FrameLight, 6> faces = r4_point_shadow_faces(light);
             std::array<bool, 6> visible;
             std::ranges::transform(faces, visible.begin(), [this](const FrameLight& face) {
-                const std::array<float, 4> sphere = r4_light_sphere(face);
-                Fvector center = {sphere[0], sphere[1], sphere[2]};
-                return ViewBase.testSphere_dirty(center, sphere[3]) != FALSE;
+                // Encloses the light of the face, whose corners r4_light_sphere cuts.
+                const float radius = face.range * .8660254f;
+                Fvector center;
+                center.mad(Fvector{face.position[0], face.position[1], face.position[2]},
+                    Fvector{face.direction[0], face.direction[1], face.direction[2]}, radius);
+                return ViewBase.testSphere_dirty(center, radius) != FALSE;
             });
             const auto needed = static_cast<std::size_t>(std::ranges::count(visible, true));
+            if (needed == 0)
+                continue;
             if (requests.size() + needed > R5GameplayMaxLocalShadows)
             {
                 m_impl->report_omission_once("local shadow beyond the limit of the frame");
@@ -6977,6 +6996,10 @@ void R5RenderInterface::Render()
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
     gameplay_inputs.clear();
+    auto& moving_casters = m_impl->moving_casters_scratch;
+    moving_casters.clear();
+    m_impl->previous_rigid_casters.swap(m_impl->rigid_casters);
+    m_impl->rigid_casters.clear();
     std::vector<xray::render::r5::R5GameplayDrawInput>& level_decals =
         m_impl->level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput>& water_inputs =
@@ -7156,7 +7179,25 @@ void R5RenderInterface::Render()
             input.flags |= xray::render::r5::R5GameplayDrawShadowOnly;
         }
         if (ordered_flags == 0)
+        {
             gameplay_inputs.push_back(input);
+            if (submission.domain == RenderDomain::World &&
+                !m_impl->world_queue_is_level[index] &&
+                !m_impl->camera_only_draws.contains(index))
+            {
+                if (m_impl->world_queue_is_dynamic[index] ||
+                    submission.flags == WorldSubmissionFlags::Tree)
+                    moving_casters.push_back(input.bounding_sphere);
+                else
+                {
+                    std::uint64_t hash = (std::uint64_t{input.geometry_index} << 32U) ^
+                        input.first_index;
+                    for (const float element : input.world)
+                        hash = (hash ^ std::bit_cast<std::uint32_t>(element)) * 0x100000001b3U;
+                    m_impl->rigid_casters.emplace(hash, input.bounding_sphere);
+                }
+            }
+        }
         else if (!xray::render::r5::r5_is_water(ordered_flags))
             level_decals.push_back(input);
         else if (submission.flags != WorldSubmissionFlags::DeferredStaticLmh)
@@ -7305,6 +7346,20 @@ void R5RenderInterface::Render()
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();
         gameplay_scene.local_shadows.clear();
+        // Objects that appeared, moved, or vanished.
+        for (const auto* casters : {&m_impl->rigid_casters, &m_impl->previous_rigid_casters})
+        {
+            const auto& others = casters == &m_impl->rigid_casters ?
+                m_impl->previous_rigid_casters : m_impl->rigid_casters;
+            for (const auto& [hash, sphere] : *casters)
+            {
+                if (!others.contains(hash))
+                    m_impl->moving_casters_scratch.push_back(sphere);
+            }
+        }
+        m_impl->shadow_map_cache.begin_frame();
+        m_impl->shadow_maps = 0;
+        m_impl->shadow_maps_drawn = 0;
         // Lights with a shadow map come first, so that culling can stop there.
         for (const bool shadowed : {true, false})
         {
@@ -7321,8 +7376,10 @@ void R5RenderInterface::Render()
                     light.position[0], light.position[1], light.position[2], light.range};
                 record.direction_and_cone = {
                     light.direction[0], light.direction[1], light.direction[2], light.cone};
-                record.color_and_specular = {light.color[0], light.color[1],
-                    light.color[2], r4_diffuse_to_specular(light.color)};
+                const float color[4] = {light.color[0] * local.fade,
+                    light.color[1] * local.fade, light.color[2] * local.fade, 1.f};
+                record.color_and_specular = {
+                    color[0], color[1], color[2], r4_diffuse_to_specular(color)};
                 record.type = static_cast<std::uint32_t>(light.type);
                 record.projected_material = local.projected_material;
                 if (!views.empty())
@@ -7332,9 +7389,18 @@ void R5RenderInterface::Render()
                 }
                 for (const Impl::LocalLightView& view : views)
                 {
+                    const bool redraw = view.tile &&
+                        m_impl->shadow_map_cache.redraw(*view.tile, view.projection,
+                            std::ranges::any_of(m_impl->moving_casters_scratch,
+                                [&view](const std::array<float, 4>& sphere) {
+                                    return xray::render::r5::r5_sphere_visible(
+                                        view.projection, sphere);
+                                }));
+                    m_impl->shadow_maps += view.tile ? 1U : 0U;
+                    m_impl->shadow_maps_drawn += redraw ? 1U : 0U;
                     gameplay_scene.local_shadows.push_back(
-                        xray::render::r5::r5_local_shadow_record(
-                            view.projection, view.tile ? &*view.tile : nullptr));
+                        xray::render::r5::r5_local_shadow_record(view.projection,
+                            view.tile ? &*view.tile : nullptr, redraw));
                 }
                 gameplay_scene.lights.push_back(record);
             }
@@ -8481,6 +8547,9 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     {
         font->OutNext("R5 SUN GPU: n/a");
     }
+    font->OutNext("R5 LOCAL SHADOW MAPS: %u, drawn in this frame: %u",
+        static_cast<u32>(m_impl->shadow_maps),
+        static_cast<u32>(m_impl->shadow_maps_drawn));
     font->OutNext("  node                CPU ms   GPU ms");
 
     constexpr std::string_view gameplay_prefix = "gameplay_";
@@ -10013,6 +10082,8 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         tree.sphere_radius = visual.visibility_data().sphere.R;
         m_impl->world_queue_dynamic[slot] = {};
         m_impl->world_queue_is_dynamic[slot] = false;
+        m_impl->world_queue_is_level[slot] = m_impl->static_collection_active &&
+            (tree.static_tree || (m_impl->tree_wind.x == 0.f && m_impl->tree_wind.z == 0.f));
         m_impl->world_queue_geometry[slot].reset();
         m_impl->world_queue_material[slot] = visual.tree_material_;
         ++m_impl->world_queue_size;
@@ -10032,6 +10103,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     if (!collect_world_submission(visual, model))
         return false;
     m_impl->world_queue[before].domain = domain;
+    m_impl->world_queue_is_level[before] = m_impl->static_collection_active;
     if (domain == RenderDomain::World && valid_handle_value(visual.deferred_static_lmh_mesh_) &&
         visual.geometry() && visual.geometry()->material())
     {
@@ -10299,6 +10371,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     m_impl->world_queue[slot].topology = WorldTopology::TriangleList;
     m_impl->world_queue[slot].domain = domain;
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_level[slot] = false;
     m_impl->world_queue_is_skeletal_dynamic[slot] = false;
     m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
@@ -10352,6 +10425,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
     m_impl->world_queue[slot].domain = domain;
     m_impl->world_queue_material[slot] = std::move(material);
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_level[slot] = false;
     m_impl->world_queue_is_skeletal_dynamic[slot] = false;
     m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
@@ -10398,6 +10472,7 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     m_impl->world_queue[slot].flags = WorldSubmissionFlags::DeferredDynamic;
     m_impl->world_queue_material[slot] = std::move(material);
     m_impl->world_queue_is_dynamic[slot] = true;
+    m_impl->world_queue_is_level[slot] = false;
     m_impl->world_queue_is_skeletal_dynamic[slot] = false;
     m_impl->world_queue_skeletal_scratch_index[slot] = m_impl->skeletal_geometry_scratch.size();
     ++m_impl->world_queue_size;
@@ -10524,6 +10599,7 @@ bool R5RenderInterface::abort_world_queue() noexcept
             dynamic.indices.clear();
         }
         m_impl->world_queue_is_dynamic[index] = false;
+        m_impl->world_queue_is_level[index] = false;
         m_impl->world_queue_is_skeletal_dynamic[index] = false;
         m_impl->world_queue_skeletal_scratch_index[index] =
             m_impl->skeletal_geometry_scratch.size();
@@ -10572,6 +10648,7 @@ bool R5RenderInterface::consume_world_queue() noexcept
             dynamic.indices.clear();
         }
         m_impl->world_queue_is_dynamic[index] = false;
+        m_impl->world_queue_is_level[index] = false;
         m_impl->world_queue_is_skeletal_dynamic[index] = false;
         m_impl->world_queue_skeletal_scratch_index[index] =
             m_impl->skeletal_geometry_scratch.size();

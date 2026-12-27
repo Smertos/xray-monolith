@@ -326,6 +326,11 @@ struct R5LocalShadowRecord
     // Axis of the light, and the texel size at a distance of one metre, which
     // is 0 without a shadow map.
     float4 axisAndTexel;
+    // Whether this frame draws the map again.
+    uint redraw;
+    // Along the axis. Nothing behind it casts a shadow.
+    float farDistance;
+    uint2 pad0;
 };
 
 struct R5IndirectDraw

@@ -15,7 +15,7 @@
     "sunShadow0": {"source": "gameplay_sun_shadow0.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sunShadow1": {"source": "gameplay_sun_shadow1.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sunShadow2": {"source": "gameplay_sun_shadow2.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "localShadowAtlas": {"source": "gameplay_local_shadow.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "localShadowAtlas": {"source": "gameplay_local_shadow_clear.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
     "materials": {"source": "builtin.scene.materials", "type": "storage_buffer<R5MaterialRecord>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},

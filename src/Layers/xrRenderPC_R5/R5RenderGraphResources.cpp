@@ -201,11 +201,14 @@ bool build_r5_render_graph_resource_plan(
                 const bool fixed_depth_extent =
                     output.type == "image2d<depth>" &&
                     parse_fixed_extent(output.extent, image.extent);
-                if (output.lifetime != "transient" ||
-                    (!frame_extent && !fixed_depth_extent))
+                const bool persistent = output.lifetime == "persistent";
+                if (persistent ? !fixed_depth_extent :
+                        output.lifetime != "transient" ||
+                            (!frame_extent && !fixed_depth_extent))
                 {
                     diagnostics = "Graph image '" + image.source +
-                        "' must use a supported transient extent";
+                        "' must use a supported transient extent, or a fixed one "
+                        "for a persistent depth image";
                     return false;
                 }
                 // display_color clamps every blend, as R4's rt_Generic_0 does.
@@ -215,7 +218,9 @@ bool build_r5_render_graph_resource_plan(
                     output.type == "image2d<depth>" ?
                     R5RenderGraphImageFormat::D32Float :
                     R5RenderGraphImageFormat::Rgba16Float;
-                image.lifetime = R5RenderGraphImageLifetime::Transient;
+                image.lifetime = persistent ?
+                    R5RenderGraphImageLifetime::Persistent :
+                    R5RenderGraphImageLifetime::Transient;
             }
             else if (output.type == R5PresentFrameType)
             {

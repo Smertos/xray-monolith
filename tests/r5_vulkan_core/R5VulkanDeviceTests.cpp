@@ -2841,7 +2841,7 @@ void AddShadowedLight(ColorDevice& device, const FrameLight& light,
         const SpotShadowTile tile = {
             first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
         device.local_shadows.push_back(
-            r5_local_shadow_record(r4_spot_projection(view), &tile));
+            r5_local_shadow_record(r4_spot_projection(view), &tile, true));
         ++first_tile;
     }
     device.shadow_maps = static_cast<std::uint32_t>(device.local_shadows.size());
@@ -3038,6 +3038,64 @@ void ShadowsWorkBesideSmaaAndLitObjects()
     }
     device.expect("five lamps, SMAA, and a lit character", pixel,
         r4::surface(expected, pixel.position(scene.depth)));
+}
+
+// A map that is not drawn again keeps its contents in every later frame, while
+// the maps beside it change.
+void ShadowMapsKeepTheirContents()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    const auto opaque = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    const std::uint32_t projected = device.core.create_sampled_opaque_material(
+        device.create_solid({1.f, 1.f, 1.f})).slot;
+    std::array<FrameLight, 2> lamps;
+    lamps[0].position[0] = .6f;
+    lamps[1].position[0] = -.6f;
+    lamps[1].color[0] = .3f;
+    r4::Scene expected = scene;
+    for (std::size_t index = 0; index != lamps.size(); ++index)
+    {
+        FrameLight& lamp = lamps[index];
+        lamp.position[2] = -1.f;
+        lamp.direction[1] = 0.f;
+        lamp.direction[2] = 1.f;
+        lamp.range = 4.f;
+        lamp.cone = 1.4f;
+        AddSpot(device, lamp, static_cast<std::uint32_t>(index), projected);
+        expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+            lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+    }
+    const r4::Color both = r4::surface(expected, pixel.position(scene.depth));
+    std::swap(expected.lights[0], expected.lights[1]);
+    expected.lights.pop_back();
+    const r4::Color second_only = r4::surface(expected, pixel.position(scene.depth));
+
+    device.add_draw(opaque, scene.depth, PackedTowardCamera,
+        R5GameplayShaderFamily::RigidOpaque);
+    device.add_draw(opaque, .2f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    device.triangles.back()[0].position = {.06f, -9.f, .2f};
+    device.triangles.back()[1].position = {.4f, -9.f, .2f};
+    device.triangles.back()[2].position = {.23f, 60.f, .2f};
+    device.expect("map of a wall", pixel, second_only);
+
+    // Without the wall, only the second map is drawn again.
+    device.draws.pop_back();
+    device.local_shadows[0].redraw = 0;
+    for (int frame = 0; frame != 8; ++frame)
+    {
+        const std::array<int, 3> actual = device.render_pixel(pixel);
+        Require(frame < 3 || device.matches(actual, second_only),
+            "a kept shadow map lost its contents");
+    }
+    device.local_shadows[0].redraw = 1;
+    device.expect("map drawn again without the wall", pixel, both);
 }
 
 void PointLightsCastShadowsToAllSides()
@@ -4428,6 +4486,7 @@ int main(int argument_count, char** arguments)
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
+    Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
     Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);

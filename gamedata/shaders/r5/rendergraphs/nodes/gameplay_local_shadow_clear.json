@@ -1,0 +1,16 @@
+{
+  "id": "gameplay_local_shadow_clear",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/geometry/clear_shadow_tiles.hlsl", "entry": "vs_clear_tiles"}
+  },
+  "work": {"source": "builtin.draw.procedural", "type": "draw<procedural>", "operation": "draw_procedural", "vertexCount": 2304},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
+    "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}
+  },
+  "outputs": {
+    "depth": {"type": "image2d<depth>", "extent": "4096x2048", "lifetime": "persistent", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "always", "depthWrite": true, "blend": false}
+}

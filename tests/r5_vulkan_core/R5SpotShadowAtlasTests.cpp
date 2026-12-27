@@ -137,5 +137,38 @@ int main()
         // 90 degrees and the margin of 0.3.
         assert(std::abs(view.width_per_metre - 2.f * std::tan(.9353981f)) < 1e-4f);
     }
+
+    // The view of the light above sees +x only.
+    light.type = FrameLightType::Spot;
+    const R5SpotProjection view = r4_spot_projection(light);
+    assert(r5_sphere_visible(view, {5.f, 0.f, 0.f, .5f}));
+    assert(!r5_sphere_visible(view, {-5.f, 0.f, 0.f, .5f}));
+    assert(!r5_sphere_visible(view, {5.f, 9.f, 0.f, .5f}));
+    assert(!r5_sphere_visible(view, {20.f, 0.f, 0.f, .5f}));
+    assert(r5_sphere_visible(view, {-5.f, 0.f, 0.f, -1.f}));
+
+    // A map is drawn when it is new, changes, or shows something that moves,
+    // and once more when that has left.
+    R5ShadowMapCache cache;
+    SpotShadowTile tile = {64, 0, 0, 0, 512};
+    const auto redraw = [&](bool moving) {
+        cache.begin_frame();
+        return cache.redraw(tile, view, moving);
+    };
+    assert(redraw(false) && !redraw(false));
+    assert(redraw(true) && redraw(true) && redraw(false) && !redraw(false));
+    tile.x = 512;
+    assert(redraw(false) && !redraw(false));
+    light.position[1] = 1.f;
+    cache.begin_frame();
+    assert(cache.redraw(tile, r4_spot_projection(light), false));
+    assert(redraw(false) && !redraw(false));
+    // Another light may have used the tile in a frame without this one.
+    cache.begin_frame();
+    assert(redraw(false));
+    std::uint32_t frames = 0;
+    while (!redraw(false))
+        ++frames;
+    assert(frames <= R5ShadowMapCache::MaximumAge);
     return 0;
 }

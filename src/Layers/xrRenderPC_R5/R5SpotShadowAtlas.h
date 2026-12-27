@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace xray::render::r5
@@ -38,6 +39,8 @@ struct SpotShadowTile
     std::uint32_t x = 0;
     std::uint32_t y = 0;
     std::uint32_t size = 0;
+
+    bool operator==(const SpotShadowTile&) const = default;
 };
 
 bool pack_r4_spot_shadow_tiles(
@@ -66,10 +69,46 @@ struct R5SpotProjection
     std::array<float, 3> axis = {};
     // Width of the view at a distance of one metre.
     float width_per_metre = 0.f;
+    float far_distance = 0.f;
 };
 R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept;
 
+// Whether the view can see a part of the sphere. A negative radius is unknown
+// and counts as visible. Mirrors the test of cs_cull_local.
+bool r5_sphere_visible(const R5SpotProjection& projection,
+    const std::array<float, 4>& sphere) noexcept;
+
+// Decides which shadow maps can stay as an earlier frame drew them.
+class R5ShadowMapCache
+{
+public:
+    // Frames until a map is drawn again without a reason. It limits the life of
+    // errors that the cache cannot see, such as a texture that arrived late.
+    static constexpr std::uint32_t MaximumAge = 64;
+
+    // Call begin_frame, then redraw once for each map of the frame.
+    void begin_frame() noexcept;
+    // Moving means that something in the view moves.
+    bool redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
+        bool moving);
+    void clear() noexcept;
+
+private:
+    struct Entry
+    {
+        SpotShadowTile tile;
+        std::array<float, 16> view_projection = {};
+        bool moving = false;
+        std::uint32_t age = 0;
+    };
+    // Another map can use the tile of a light that skips a frame, so only the
+    // entries of the previous frame are valid.
+    std::unordered_map<std::uint64_t, Entry> previous_;
+    std::unordered_map<std::uint64_t, Entry> current_;
+};
+
 // The GPU view of a spot light. A light without a shadow map has no tile.
 R5GpuLocalShadowRecord r5_local_shadow_record(
-    const R5SpotProjection& projection, const SpotShadowTile* tile) noexcept;
+    const R5SpotProjection& projection, const SpotShadowTile* tile,
+    bool redraw) noexcept;
 } // namespace xray::render::r5

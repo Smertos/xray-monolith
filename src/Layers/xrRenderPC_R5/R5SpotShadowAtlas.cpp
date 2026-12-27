@@ -286,14 +286,76 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
         result.view_projection[index] = rows[index / 4][index % 4];
     result.axis = axis;
     result.width_per_metre = 2.f * tangent;
+    result.far_distance = far_plane;
     return result;
 }
 
+bool r5_sphere_visible(const R5SpotProjection& projection,
+    const std::array<float, 4>& sphere) noexcept
+{
+    if (sphere[3] < 0.f)
+        return true;
+    std::array<float, 4> center;
+    std::array<float, 4> extent;
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        const float* values = &projection.view_projection[row * 4];
+        center[row] = values[0] * sphere[0] + values[1] * sphere[1] +
+            values[2] * sphere[2] + values[3];
+        extent[row] = sphere[3] *
+            (std::abs(values[0]) + std::abs(values[1]) + std::abs(values[2]));
+    }
+    // The depth of a perspective view says little about the far plane.
+    if (center[3] + extent[3] <= 0.f || center[3] - sphere[3] > projection.far_distance)
+        return false;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        if (std::abs(center[axis]) > center[3] + extent[axis] + extent[3])
+            return false;
+    }
+    return true;
+}
+
+void R5ShadowMapCache::begin_frame() noexcept
+{
+    previous_.swap(current_);
+    current_.clear();
+}
+
+bool R5ShadowMapCache::redraw(const SpotShadowTile& tile,
+    const R5SpotProjection& projection, bool moving)
+{
+    const auto found = previous_.find(tile.light_identity);
+    Entry entry = {tile, projection.view_projection, moving, 0};
+    const bool draw = moving || found == previous_.end() || found->second.moving ||
+        found->second.tile != tile ||
+        found->second.view_projection != projection.view_projection ||
+        found->second.age >= MaximumAge;
+    if (!draw)
+        entry.age = found->second.age + 1;
+    else if (found == previous_.end())
+    {
+        // Lights that appear together must not grow old together.
+        entry.age = static_cast<std::uint32_t>(tile.light_identity % MaximumAge);
+    }
+    current_.insert_or_assign(tile.light_identity, entry);
+    return draw;
+}
+
+void R5ShadowMapCache::clear() noexcept
+{
+    previous_.clear();
+    current_.clear();
+}
+
 R5GpuLocalShadowRecord r5_local_shadow_record(
-    const R5SpotProjection& projection, const SpotShadowTile* tile) noexcept
+    const R5SpotProjection& projection, const SpotShadowTile* tile,
+    bool redraw) noexcept
 {
     R5GpuLocalShadowRecord record;
+    record.redraw = tile && redraw ? 1U : 0U;
     record.view_projection = projection.view_projection;
+    record.far_distance = projection.far_distance;
     std::copy_n(projection.axis.begin(), 3, record.axis_and_texel.begin());
     if (!tile)
         return record;

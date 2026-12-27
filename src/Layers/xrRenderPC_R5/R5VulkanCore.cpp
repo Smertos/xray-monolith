@@ -13327,6 +13327,35 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     // The first use of a persistent buffer waits for all earlier commands.
     for (const VkBuffer buffer : render_graph_layouts_->take_uncleared_buffers())
         vkCmdFillBuffer(command, buffer, 0, VK_WHOLE_SIZE, 0);
+    for (const VkImage image : render_graph_layouts_->take_uncleared_images())
+    {
+        constexpr VkImageSubresourceRange range = {
+            VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        VkImageMemoryBarrier2 barrier = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = range};
+        const VkDependencyInfo dependency = {
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &barrier};
+        vkCmdPipelineBarrier2(command, &dependency);
+        constexpr VkClearDepthStencilValue farthest = {1.f, 0};
+        vkCmdClearDepthStencilImage(command, image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &range);
+        barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = r5_render_graph_sampled_layout(true);
+        vkCmdPipelineBarrier2(command, &dependency);
+    }
 
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {

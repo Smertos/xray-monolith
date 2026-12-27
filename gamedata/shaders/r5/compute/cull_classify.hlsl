@@ -179,10 +179,13 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     [loop]
     for (uint shadow = 0u; shadow < shadowCount; ++shadow)
     {
-        // A face of a point light that lights nothing in view has no map.
-        if (localShadows[shadow].axisAndTexel.w <= 0.0 ||
-            !r5_sphere_visible(localShadows[shadow].viewProjection,
-                instance.boundingSphere))
+        R5LocalShadowRecord view = localShadows[shadow];
+        float4 sphere = instance.boundingSphere;
+        // The depth of a perspective view says little about the far plane.
+        float axialDistance =
+            mul(view.viewProjection, float4(sphere.xyz, 1.0)).w;
+        if (view.redraw == 0u || axialDistance - sphere.w > view.farDistance ||
+            !r5_sphere_visible(view.viewProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
         r5_emit_caster(draw, materialIndex);

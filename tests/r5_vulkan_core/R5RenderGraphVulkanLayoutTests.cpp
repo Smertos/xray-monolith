@@ -875,6 +875,41 @@ void PersistentRainResourcesUseFixedExtentAndOneBuffer()
         "the next graph generation did not keep the persistent buffer");
 }
 
+// Shadow maps that stay valid live in one image for all frames.
+void PersistentImagesAreSharedAndKept()
+{
+    Fake = {};
+    auto owner = Owner();
+    R5RenderGraphResourcePlan resources;
+    R5RenderGraphImageResourcePlan atlas;
+    atlas.source = "shadow_clear.depth";
+    atlas.type = "image2d<depth>";
+    atlas.format = R5RenderGraphImageFormat::D32Float;
+    atlas.lifetime = R5RenderGraphImageLifetime::Persistent;
+    atlas.usage = R5RenderGraphImageDepthAttachment | R5RenderGraphImageSampled;
+    atlas.extent = {512, 256};
+    resources.images.push_back(atlas);
+
+    std::string diagnostics;
+    Require(owner.stage(StorageBufferLayoutPlan(), resources, {}, diagnostics), diagnostics);
+    const auto* pending = owner.pending();
+    Require(pending && pending->images.size() == 1 && Fake.image_calls.size() == 1 &&
+            pending->images[0].images.size() > 1 &&
+            std::ranges::count(pending->images[0].images, pending->images[0].images[0]) ==
+                std::ranges::ssize(pending->images[0].images) &&
+            (Fake.image_calls[0].usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0,
+        "a persistent image must exist once and be ready for its first clear");
+    const VkImage image = pending->images[0].images[0];
+    Require(owner.take_uncleared_images() == std::vector{image} &&
+            owner.take_uncleared_images().empty(),
+        "a new persistent image must be reported for clearing exactly once");
+    Require(owner.publish_at_frame_boundary() &&
+            owner.stage(StorageBufferLayoutPlan(), resources, {}, diagnostics) &&
+            owner.pending()->images[0].images[0] == image &&
+            Fake.image_calls.size() == 1 && owner.take_uncleared_images().empty(),
+        "the next graph generation did not keep the persistent image");
+}
+
 void ComputeNodesMaterializeAgainstTheirGraphLayouts()
 {
     Fake = {};
@@ -1341,6 +1376,7 @@ int main()
     DescriptorWritesValidateBeforeCommit();
     GraphBuffersMaterializePerFrameAndBindLocalDescriptors();
     PersistentRainResourcesUseFixedExtentAndOneBuffer();
+    PersistentImagesAreSharedAndKept();
     ComputeNodesMaterializeAgainstTheirGraphLayouts();
     VertexOnlyDepthPipelineUsesExactlyOneShaderStage();
     GraphImagesMaterializeAndRetireWithTheirGeneration();
