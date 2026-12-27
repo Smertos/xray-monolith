@@ -4,7 +4,7 @@
 #include "stdafx.h"
 #endif
 #pragma hdrstop
-#include "detailmodel.h"
+#include "DetailModel.h"
 
 CDetail::~CDetail()
 {
@@ -133,7 +133,7 @@ void CDetail::Load(IReader* S)
 }
 
 #if !defined(_EDITOR) && !defined(XRAY_R5_V1)
-#include "xrstripify.h"
+#include "xrStripify.h"
 
 void CDetail::Optimize()
 {
