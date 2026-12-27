@@ -17,6 +17,13 @@ add_library(xrGame STATIC ${xrGame_sources})
 xray_apply_target_defaults(xrGame)
 xray_target_windows_library_definitions(xrGame XRGAME_EXPORTS TRUE)
 xray_target_pch(xrGame "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.h" "${CMAKE_CURRENT_SOURCE_DIR}/StdAfx.cpp")
+if(XRAY_COMPILER_FAMILY STREQUAL "clang" AND NOT XRAY_DISABLE_PCH)
+    # Actor.h includes about 400 headers, and most sources need many of them.
+    # It is not in StdAfx.h, because R4 uses that file too. GCC gains nothing:
+    # it repeats the template instantiations of the header in each source.
+    target_precompile_headers(xrGame PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/Actor.h>")
+endif()
 
 target_compile_definitions(xrGame PRIVATE dSINGLE)
 if(XRAY_BUILD_VARIANT STREQUAL "r5-vulkan")

@@ -99,12 +99,12 @@ are in the repository.
 On Arch Linux:
 
 ```sh
-sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl libpng \
+sudo pacman -S --needed base-devel clang cmake ninja sdl3 openal openssl libpng \
     vulkan-icd-loader vulkan-swrast vulkan-validation-layers
 ```
 
 Add `-DXRAY_UNITY_BUILD=ON` to compile many sources as one translation unit. A
-cold build then takes about a third of the time, but each change recompiles a
+cold build then takes less than half of the time, but each change recompiles a
 whole group of files. CI builds this way with the preset
 `linux-r5-vulkan-clang` and without optimization. Once a night it uses GCC with
 `-O3` and compiles each source on its own. When a new file-scope name clashes
@@ -141,9 +141,14 @@ Build the native Linux R5 executable `AnomalyR5` with CMake:
 ```sh
 cd "$(git rev-parse --show-toplevel)"
 
-cmake --preset linux-r5-vulkan
-cmake --build --preset linux-r5-vulkan --target xrEngine -j4
+cmake --preset linux-r5-vulkan-clang
+cmake --build --preset linux-r5-vulkan-clang --target xrEngine -j4
 ```
+
+Use the preset `linux-r5-vulkan-clang` for local builds: a cold build takes
+about a fifth of the time that GCC needs with `linux-r5-vulkan`. Clang reads the
+common headers of xrGame, with their templates, from one precompiled header,
+while GCC repeats that work in each source file.
 
 Build the Windows R5 executable `AnomalyR5.exe` on Linux with one command:
 
