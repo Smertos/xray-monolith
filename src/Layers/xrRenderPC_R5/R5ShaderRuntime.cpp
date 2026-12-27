@@ -200,7 +200,7 @@ bool R5ShaderRuntime::load_spirv(const R5ShaderProgramKey& program,
     if (!compiler_.available())
     {
         diagnostics =
-            "Microsoft DXC v1.9.2602.24 is unavailable; expected dxcompiler.dll beside AnomalyR5.exe";
+            "The DirectX Shader Compiler is unavailable; expected dxcompiler.dll beside AnomalyR5.exe";
         return false;
     }
 

@@ -8,7 +8,9 @@
 #include "R5OrderedDraws.h"
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
+#include "R5DdsImage.h"
 #include "R5RenderGraphVulkanLayout.h"
+#include "R5SavePicture.h"
 #include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
 #include "R5SpotShadowAtlas.h"
@@ -5401,6 +5403,82 @@ void PdaScreenMatchesR4()
 }
 
 // R4 stores UNORM. Whatever the surface offers, the same bytes must arrive.
+// The player saves in the menu, so the picture comes from an earlier frame.
+void SavePictureShowsTheGameWithoutTheMenu()
+{
+    const r4::Scene scene = DaylightScene();
+    int checked = 0;
+    for (const VkFormat format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB})
+    {
+        SurfaceFormatFilter::only = format;
+        SurfaceFormatFilter::matched = false;
+        {
+            ColorDevice device;
+            if (!SurfaceFormatFilter::matched)
+                continue;
+            ++checked;
+            device.set_environment(scene);
+            device.set_surface(scene);
+
+            ScreenshotImage picture;
+            device.core.read_save_picture();
+            device.render_image();
+            Require(!device.core.save_picture_reading() && !device.core.take_save_picture(picture, true),
+                "a picture was read before any frame of the game was kept");
+
+            device.core.update_save_picture();
+            const ScreenshotImage game = device.render_image();
+
+            const UiDraw menu = FullscreenUi(device, device.create_solid({.8f, .6f, .4f}), 0xff4080c0u);
+            device.ui = &menu;
+            device.world = false;
+            device.graph_path = "r5/rendergraphs/bootstrap.json";
+            device.publish_graph();
+            device.core.read_save_picture();
+            const ScreenshotImage shown = device.render_image();
+            Require(device.core.save_picture_reading(), "the picture was not read");
+            int frames = 0;
+            while (!device.core.take_save_picture(picture) && ++frames != 10)
+                device.render_image();
+            Require(!picture.pixels.empty(), "the picture did not arrive");
+
+            const std::vector<std::byte> file = make_save_picture_file(picture);
+            const DdsParseResult parsed = parse_dds(file.data(), file.size());
+            Require(parsed && parsed.info.width == 128 && parsed.info.height == 128 &&
+                    parsed.info.format == TextureFormat::Bgra8Unorm && parsed.info.mip_levels == 1,
+                "the renderer cannot read the picture");
+            const std::size_t center = (std::size_t{64} * 128 + 64) * 4;
+            const std::size_t source =
+                (std::size_t{game.extent.height / 2} * game.extent.width + game.extent.width / 2) * 4;
+            const bool bgra = game.format == ScreenshotPixelFormat::Bgra8;
+            int menu_difference = 0;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const std::size_t from = source + (bgra ? channel : 2 - channel);
+                const int value = std::to_integer<int>(parsed.payload[center + channel]);
+                Require(std::abs(value - int(game.pixels[from])) <= 3, "the picture has other colors than the game");
+                menu_difference += std::abs(value - int(shown.pixels[from]));
+            }
+            Require(menu_difference > 30, "the picture shows the menu");
+            Require(parsed.payload[center + 3] == std::byte{255}, "the picture is transparent");
+
+            // Quitting right after saving
+            device.core.read_save_picture();
+            device.render_image();
+            Require(device.core.take_save_picture(picture, true) && !picture.pixels.empty(),
+                "the picture was lost at the end of the game");
+
+            device.core.forget_save_picture();
+            device.core.read_save_picture();
+            device.render_image();
+            Require(!device.core.save_picture_reading(), "the picture of another game was used");
+            Require(!device.core.fatal_failed(), "a picture was fatal");
+        }
+    }
+    SurfaceFormatFilter::only = VK_FORMAT_UNDEFINED;
+    Require(checked != 0, "no swapchain format was checked");
+}
+
 void SwapchainFormatDoesNotChangeColors()
 {
     const r4::Scene scene = DaylightScene();
@@ -5695,6 +5773,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("DeviceDisplaysMatchR4", DeviceDisplaysMatchR4);
     Run("HandsKeepTheirDepthFarFromTheOrigin", HandsKeepTheirDepthFarFromTheOrigin);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
+    Run("SavePictureShowsTheGameWithoutTheMenu", SavePictureShowsTheGameWithoutTheMenu);
     Log.remove();
     return EXIT_SUCCESS;
 }

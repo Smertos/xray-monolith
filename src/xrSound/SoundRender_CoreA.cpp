@@ -256,9 +256,174 @@ void CSoundRender_CoreA::get_listener(CSoundRender_Environment& env)
 	A_CHK(alEffecti(effect, AL_EAXREVERB_DECAY_HFLIMIT, (ALint)env.DecayHFLimit));
 }
 
+static bool open_device(LPCSTR name_al, ALCdevice*& device, ALCcontext*& context)
+{
+	device = alcOpenDevice(name_al);
+	context = device ? alcCreateContext(device, nullptr) : nullptr;
+	if (context)
+		return true;
+
+	Msg("! SOUND: OpenAL: Failed to %s: %s", device ? "create a context for the device" : "open the device", name_al);
+	if (device)
+		alcCloseDevice(device);
+	device = nullptr;
+	return false;
+}
+
+// Tries the chosen device, then the default one, then the others.
+static const ALDeviceDesc* open_any_device(const xr_vector<ALDeviceDesc>& devices, LPCSTR chosen, ALCdevice*& device,
+                                           ALCcontext*& context)
+{
+	for (const bool try_chosen : {true, false})
+	{
+		for (const ALDeviceDesc& desc : devices)
+		{
+			if ((_stricmp(desc.name, chosen) == 0) == try_chosen && open_device(desc.name_al, device, context))
+				return &desc;
+		}
+	}
+	return nullptr;
+}
+
+// Changes whenever a device appears or disappears.
+static xr_string available_devices()
+{
+	xr_string names;
+	const ALCchar* name = alcIsExtensionPresent(nullptr, "ALC_ENUMERATE_ALL_EXT")
+		                      ? alcGetString(nullptr, ALC_ALL_DEVICES_SPECIFIER)
+		                      : nullptr;
+	for (; name && *name; name += xr_strlen(name) + 1)
+	{
+		names += name;
+		names += '\n';
+	}
+	return names;
+}
+
+static constexpr int silent_frequency = 8000;
+
+bool CSoundRender_CoreA::open_silent_device(ALCdevice*& device, ALCcontext*& context)
+{
+	if (!alcIsExtensionPresent(nullptr, "ALC_SOFT_loopback"))
+		return false;
+
+	const auto open_loopback = FUNCTION_CAST(LPALCLOOPBACKOPENDEVICESOFT, alcGetProcAddress(nullptr, "alcLoopbackOpenDeviceSOFT"));
+	alcRenderSamplesSOFT = FUNCTION_CAST(LPALCRENDERSAMPLESSOFT, alcGetProcAddress(nullptr, "alcRenderSamplesSOFT"));
+	const ALCint format[] = {ALC_FORMAT_CHANNELS_SOFT, ALC_MONO_SOFT, ALC_FORMAT_TYPE_SOFT, ALC_SHORT_SOFT,
+	                         ALC_FREQUENCY, silent_frequency, 0};
+	device = open_loopback(nullptr);
+	context = device ? alcCreateContext(device, format) : nullptr;
+	if (context)
+	{
+		sTriedDevices.clear();
+		Msg("! SOUND: No usable sound device. The game runs silently until one appears.");
+		return true;
+	}
+
+	if (device)
+		alcCloseDevice(device);
+	device = nullptr;
+	return false;
+}
+
+bool CSoundRender_CoreA::is_device_connected() const
+{
+	ALCint connected = ALC_TRUE;
+	if (alcIsExtensionPresent(pDevice, "ALC_EXT_disconnect"))
+		alcGetIntegerv(pDevice, ALC_CONNECTED, 1, &connected);
+	return connected != ALC_FALSE;
+}
+
+CSoundRender_CoreA::FoundDevice CSoundRender_CoreA::find_device(xr_string chosen, xr_string tried_devices, bool retry)
+{
+	FoundDevice found;
+	found.listed = available_devices();
+	found.tried = !found.listed.empty() && (retry || found.listed != tried_devices);
+	if (found.tried)
+	{
+		found.devices = ALDeviceList::Probe();
+		found.desc = open_any_device(found.devices, chosen.c_str(), found.device, found.context);
+	}
+	return found;
+}
+
+void CSoundRender_CoreA::check_found_device()
+{
+	if (fFoundDevice.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+		return;
+
+	FoundDevice found = fFoundDevice.get();
+	sTriedDevices = found.listed;
+	if (found.tried)
+		fNextDeviceRetry = Timer.GetElapsed_sec() + fDeviceRetryInterval;
+	if (!found.desc)
+		return;
+
+	const ALDeviceDesc desc = *found.desc;
+	pDeviceList->SetDevices(std::move(found.devices));
+	use_device(desc, found.device, found.context);
+}
+
+void CSoundRender_CoreA::discard_found_device()
+{
+	if (!fFoundDevice.valid())
+		return;
+
+	const FoundDevice found = fFoundDevice.get();
+	if (!found.desc)
+		return;
+	alcDestroyContext(found.context);
+	alcCloseDevice(found.device);
+}
+
+// Only Windows builds with Visual Studio get notifications about devices.
+void CSoundRender_CoreA::check_device()
+{
+	if (bSilent && fFoundDevice.valid())
+	{
+		check_found_device();
+		return;
+	}
+
+	const float now = Timer.GetElapsed_sec();
+	if (now < fNextDeviceCheck)
+		return;
+	fNextDeviceCheck = now + fDeviceCheckInterval;
+
+	if (bSilent)
+	{
+		const bool retry = bRetryDevice || now >= fNextDeviceRetry;
+		bRetryDevice = false;
+		fFoundDevice = std::async(std::launch::async, find_device, snd_device_name, sTriedDevices, retry);
+	}
+	else if (!is_device_connected())
+	{
+		Msg("! SOUND: The sound device was removed: %s", snd_device_name.c_str());
+		refresh_devices();
+	}
+}
+
+void CSoundRender_CoreA::update(const Fvector& P, const Fvector& D, const Fvector& N)
+{
+	if (bReady)
+		check_device();
+
+	inherited::update(P, D, N);
+
+	if (bReady && bSilent)
+	{
+		s16 samples[silent_frequency / 4];
+		const int count = iFloor(fTimer_Delta * silent_frequency);
+		alcRenderSamplesSOFT(pDevice, samples, _min(count, int(silent_frequency / 4)));
+	}
+}
+
 void  CSoundRender_CoreA::_restart()
 {
 	inherited::_restart();
+	// The device may have been in use by another program.
+	if (bSilent)
+		bPendingDeviceListRefresh = TRUE;
 }
 
 void CSoundRender_CoreA::refresh_devices()
@@ -266,18 +431,39 @@ void CSoundRender_CoreA::refresh_devices()
 	if (!pDeviceList)
 		return;
 
+	if (bSilent)
+	{
+		bRetryDevice = true;
+		fNextDeviceCheck = 0.f;
+		return;
+	}
+
+	discard_found_device();
 	pDeviceList->Enumerate();
 	Msg("SOUND: OpenAL: Device list refreshed, %d devices found", pDeviceList->GetNumDevices());
 
-	if (pDeviceList->GetNumDevices() == 0)
+	const bool listed = pDeviceList->GetDeviceDescByName(snd_device_name.c_str()) != nullptr;
+	if (listed && is_device_connected())
 		return;
+	if (!listed && pDeviceList->GetNumDevices() != 0)
+		Msg("! SOUND: Current device not found after refresh: %s. Switching to default", snd_device_name.c_str());
 
-	const ALDeviceDesc* pDeviceDesc = pDeviceList->GetDeviceDescByName(snd_device_name.c_str());
-	if (!pDeviceDesc)
-    {
-        Msg("! SOUND: Current device not found after refresh: %s. Switching to default", snd_device_name.c_str());
-		switch_device(pDeviceList->GetDefaultDeviceName());
-    }
+	ALCdevice* newDevice;
+	ALCcontext* newContext;
+	if (const ALDeviceDesc* desc = open_any_device(pDeviceList->GetDevices(), snd_device_name.c_str(), newDevice, newContext))
+		use_device(*desc, newDevice, newContext);
+	else if (!is_device_connected())
+		use_silent_device();
+}
+
+void CSoundRender_CoreA::use_silent_device()
+{
+	ALCdevice* newDevice;
+	ALCcontext* newContext;
+	if (!open_silent_device(newDevice, newContext))
+		return;
+	use_device(newDevice, newContext);
+	bSilent = true;
 }
 
 void CSoundRender_CoreA::default_device_changed()
@@ -313,21 +499,25 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 	const ALDeviceDesc& deviceDesc = *pDeviceDesc;
 	Msg("SOUND: Attempting to open device: name='%s', name_al='%s'", deviceDesc.name, deviceDesc.name_al);
 
-	ALCdevice* newDevice = alcOpenDevice(deviceDesc.name_al);
-	if (!newDevice)
-	{
-		Msg("! SOUND: Failed to open device: %s", deviceDesc.name);
+	ALCdevice* newDevice;
+	ALCcontext* newContext;
+	if (!open_device(deviceDesc.name_al, newDevice, newContext))
 		return;
-	}
 
-	ALCcontext* newContext = alcCreateContext(newDevice, nullptr);
-	if (!newContext)
-	{
-		Msg("! SOUND: Failed to create context for device: %s", deviceDesc.name);
-		alcCloseDevice(newDevice);
-		return;
-	}
+	use_device(deviceDesc, newDevice, newContext);
+}
 
+void CSoundRender_CoreA::use_device(const ALDeviceDesc& desc, ALCdevice* newDevice, ALCcontext* newContext)
+{
+	use_device(newDevice, newContext);
+	bSilent = false;
+	snd_device_name = desc.name;
+
+	Msg("SOUND: Switched to device: %s", desc.name);
+}
+
+void CSoundRender_CoreA::use_device(ALCdevice* newDevice, ALCcontext* newContext)
+{
 	bReady = false;
 	pause_emitters(true);
 
@@ -344,7 +534,6 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 
 	pDevice = newDevice;
 	pContext = newContext;
-	snd_device_name = deviceDesc.name;
 
 	alcMakeContextCurrent(pContext);
 	alcDestroyContext(oldContext);
@@ -361,8 +550,6 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 	restart_emitters();
 	pause_emitters(false);
 	bReady = true;
-
-	Msg("SOUND: Switched to device: %s", deviceDesc.name);
 }
 
 void CSoundRender_CoreA::_initialize(int stage)
@@ -370,48 +557,37 @@ void CSoundRender_CoreA::_initialize(int stage)
 	if (stage == 0)
 	{
 		pDeviceList = xr_new<ALDeviceList>();
-
-		if (0 == pDeviceList->GetNumDevices())
-		{
-			CHECK_OR_EXIT(0, "OpenAL: Can't create sound device.");
-			xr_delete(pDeviceList);
-		}
 		return;
 	}
 
-	pDeviceList->SelectBestDevice();
-
-	const ALDeviceDesc* pDeviceDesc = pDeviceList->GetDeviceDescByName(snd_device_name.c_str());
-	if (!pDeviceDesc)
+	if (pDeviceList->GetNumDevices() != 0)
 	{
-		Msg("! SOUND: Saved device not found: %s. Falling back to default.", snd_device_name.c_str());
-		snd_device_name = "";
 		pDeviceList->SelectBestDevice();
-		pDeviceDesc = pDeviceList->GetDeviceDescByName(snd_device_name.c_str());
+		if (!pDeviceList->GetDeviceDescByName(snd_device_name.c_str()))
+		{
+			Msg("! SOUND: Saved device not found: %s. Falling back to default.", snd_device_name.c_str());
+			snd_device_name = "";
+			pDeviceList->SelectBestDevice();
+		}
 	}
-	R_ASSERT2(pDeviceDesc, make_string("Sound device not found: %s", snd_device_name.c_str()));
-	const ALDeviceDesc& deviceDesc = *pDeviceDesc;
-	// OpenAL device
-	pDevice = alcOpenDevice(deviceDesc.name_al);
-	if (pDevice == nullptr)
+
+	const ALDeviceDesc* pDeviceDesc = open_any_device(pDeviceList->GetDevices(), snd_device_name.c_str(), pDevice, pContext);
+	if (pDeviceDesc)
 	{
-		CHECK_OR_EXIT(0, "SOUND: OpenAL: Failed to create device.");
-		bPresent = FALSE;
-		return;
+		if (_stricmp(snd_device_name.c_str(), pDeviceDesc->name) != 0)
+			Msg("! SOUND: Using another device: %s", pDeviceDesc->name);
+		snd_device_name = pDeviceDesc->name;
 	}
-
-	// Get the device specifier.
-	const ALCchar* deviceSpecifier;
-	deviceSpecifier = alcGetString(pDevice, ALC_DEVICE_SPECIFIER);
-
-	// Create context
-	pContext = alcCreateContext(pDevice, NULL);
-	if (pContext == nullptr) {
-		CHECK_OR_EXIT(0, "SOUND: OpenAL: Failed to create context.");
-		bPresent = FALSE;
-		alcCloseDevice(pDevice);
-		pDevice = nullptr;
-		return;
+	else
+	{
+		bSilent = open_silent_device(pDevice, pContext);
+		if (!bSilent)
+		{
+			// As with -nosound: scripts and the AI get no sounds either.
+			Msg("! SOUND: No usable sound device. The game runs without sound.");
+			bPresent = FALSE;
+			return;
+		}
 	}
 
 	// clear errors
@@ -518,6 +694,7 @@ void CSoundRender_CoreA::set_master_volume(float f)
 
 void CSoundRender_CoreA::_clear()
 {
+	discard_found_device();
 	inherited::_clear();
 	// remove targets
 	CSoundRender_Target* T = nullptr;

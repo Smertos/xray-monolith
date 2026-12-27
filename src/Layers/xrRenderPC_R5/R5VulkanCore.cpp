@@ -7389,6 +7389,9 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
     destroy_swapchain();
     swapchain_ = new_swapchain;
     new_swapchain = VK_NULL_HANDLE;
+    // The device is idle here.
+    if (swapchain_format_ != format.format)
+        save_picture_.destroy(memory_allocator_);
     swapchain_format_ = format.format;
     swapchain_extent_ = extent;
     swapchain_transfer_source_ = transfer_source_supported;
@@ -7786,6 +7789,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
         return Status::Fatal;
     const double frame_fence_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - profile_begin).count();
+    save_picture_.frame_finished(frame_index_);
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
     canonical_geometry_arena_.begin_frame(frame_index_);
@@ -13954,6 +13958,14 @@ Status VulkanCore::end_frame_impl()
         }
     }
 
+    if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)
+    {
+        save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],
+            swapchain_format_, swapchain_extent_);
+    }
+    if (std::exchange(save_picture_read_, false))
+        save_picture_.record_read(command, frame_index_);
+
     profile_begin = std::chrono::steady_clock::now();
     if (!check(vkEndCommandBuffer(command), "vkEndCommandBuffer"))
     {
@@ -14210,6 +14222,17 @@ bool VulkanCore::request_screenshot() noexcept
     emit(DiagnosticSeverity::Info, "screenshot", VK_SUCCESS,
         "Queued synchronous swapchain screenshot");
     return true;
+}
+
+bool VulkanCore::take_save_picture(ScreenshotImage& picture, bool wait) noexcept
+{
+    if (wait && save_picture_.reading() && device_ != VK_NULL_HANDLE &&
+        vkWaitForFences(device_, 1, &frames_[save_picture_.frame()].in_flight, VK_TRUE,
+            std::numeric_limits<std::uint64_t>::max()) == VK_SUCCESS)
+    {
+        save_picture_.frame_finished(save_picture_.frame());
+    }
+    return save_picture_.take(memory_allocator_, picture);
 }
 
 ScreenshotReadbackResult VulkanCore::take_screenshot_result(ScreenshotImage& image) noexcept
@@ -15301,6 +15324,7 @@ void VulkanCore::shutdown() noexcept
             vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
         pipeline_cache_ = VK_NULL_HANDLE;
         canonical_geometry_arena_.shutdown();
+        save_picture_.destroy(memory_allocator_);
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;

@@ -4169,6 +4169,7 @@ void R5RenderInterface::load_hemi_lights()
 
 void R5RenderInterface::level_Unload()
 {
+    m_impl->device.forget_save_picture();
     clear_static_wallmarks();
     // The objects of the level are gone, so nothing can still use their models.
     destroy_pooled_models();
@@ -8892,8 +8893,7 @@ void R5RenderInterface::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemory
 {
     if (mode == SM_FOR_GAMESAVE && !writer)
     {
-        Msg("! R5 game-save thumbnail skipped; DDS encoding is not implemented: %s",
-            name && name[0] ? name : "(unnamed)");
+        m_impl->device.queue_save_picture(name);
         return;
     }
     if (mode != SM_NORMAL || writer)

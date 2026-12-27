@@ -159,6 +159,9 @@ public:
     u32 render_target_width() const noexcept;
     u32 render_target_height() const noexcept;
     bool queue_screenshot(LPCSTR filename) noexcept;
+    // Writes a picture of the game without its menu within the next frames.
+    void queue_save_picture(LPCSTR path);
+    void forget_save_picture() noexcept;
 
 private:
     struct Impl;

@@ -34,7 +34,7 @@
 
 ALDeviceList::ALDeviceList()
 {
-
+	Msg("SOUND: OpenAL: enumerate devices...");
 	Enumerate();
 }
 
@@ -57,17 +57,12 @@ ALDeviceList::~ALDeviceList()
 	free_devices_token();
 }
 
-void ALDeviceList::Enumerate()
+static constexpr LPCSTR default_device_name = "Default Device";
+
+xr_vector<ALDeviceDesc> ALDeviceList::Probe()
 {
-	int	ALmajor, ALminor, EFXmajor, EFXminor, index;
-
-	Msg("SOUND: OpenAL: enumerate devices...");
-
-	free_devices_token();
-
-	// have a set of vectors storing the device list, selection status, spec version #, and XRAM support status
-	// -- empty all the lists and reserve space for 10 devices
-	m_devices.clear();
+	int	ALmajor, ALminor, EFXmajor, EFXminor;
+	xr_vector<ALDeviceDesc> result;
 
 	xr_vector<xr_string> DeviceNameList;
 	xr_vector<const char*> DeviceOALNameList;
@@ -96,7 +91,7 @@ void ALDeviceList::Enumerate()
 
 	// Open default device
 
-	DeviceNameList.push_back("Default Device");
+	DeviceNameList.push_back(default_device_name);
 	DeviceOALNameList.push_back(alcGetString(nullptr, ALC_DEFAULT_DEVICE_SPECIFIER));
 
 	// grab function pointers for 1.0-API functions, and if successful proceed to enumerate all devices
@@ -104,12 +99,8 @@ void ALDeviceList::Enumerate()
 	{
 		list_audio_devices(alcGetString(nullptr, ALC_ALL_DEVICES_SPECIFIER));
 
-		xr_strcpy(m_defaultDeviceName, DeviceNameList[0].c_str());
-		Msg("SOUND: OpenAL: system  default SndDevice name is %s", m_defaultDeviceName);
-
 		if (DeviceNameList.size() > 1)
 		{
-			index = 0;
 			// go through device list (each device terminated with a single nullptr, list terminated with double nullptr)
 			for (size_t Iter = 0; Iter < DeviceOALNameList.size(); Iter++)
 			{
@@ -123,8 +114,7 @@ void ALDeviceList::Enumerate()
 						alcGetIntegerv(device, ALC_EFX_MAJOR_VERSION, sizeof(int), &EFXmajor);
 						alcGetIntegerv(device, ALC_EFX_MINOR_VERSION, sizeof(int), &EFXminor);
 
-						m_devices.push_back(ALDeviceDesc(DeviceNameList[Iter].c_str(), Device, ALminor, ALmajor, EFXminor, EFXmajor));
-						++index;
+						result.push_back(ALDeviceDesc(DeviceNameList[Iter].c_str(), Device, ALminor, ALmajor, EFXminor, EFXmajor));
 					}
 					alcCloseDevice(device);
 				}
@@ -133,6 +123,18 @@ void ALDeviceList::Enumerate()
 	}
 	else
 		Msg("SOUND: OpenAL: EnumerationExtension NOT Present");
+
+	return result;
+}
+
+void ALDeviceList::SetDevices(xr_vector<ALDeviceDesc> devices)
+{
+	int	ALmajor, ALminor, EFXmajor, EFXminor;
+
+	free_devices_token();
+	m_devices = std::move(devices);
+	xr_strcpy(m_defaultDeviceName, default_device_name);
+	Msg("SOUND: OpenAL: system  default SndDevice name is %s", m_defaultDeviceName);
 
 	//make token
 	u32 _cnt = GetNumDevices();

@@ -47,7 +47,13 @@ private:
 	xr_vector<ALDeviceDesc> m_devices;
 	string256 m_defaultDeviceName;
 public:
-	void Enumerate();
+	// Opens every device to see if it works, which may take a while. Changes no
+	// list, so any thread may call it.
+	static xr_vector<ALDeviceDesc> Probe();
+	void Enumerate() { SetDevices(Probe()); }
+	void SetDevices(xr_vector<ALDeviceDesc> devices);
+	// The first one is the default device.
+	const xr_vector<ALDeviceDesc>& GetDevices() const { return m_devices; }
 	ALDeviceList();
 	~ALDeviceList();
 
