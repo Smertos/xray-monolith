@@ -147,7 +147,7 @@ endif()
 
 xray_stage_runtime_dlls(xrEngine)
 
-xray_target_unity(xrEngine 24 SKIP perlin.cpp xrImage_Resampler.cpp XR_IOConsole.cpp)
+xray_target_unity(xrEngine 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
 
 if(XRAY_BUILD_PORTABLE_WINDOWS)
     add_custom_command(TARGET xrEngine POST_BUILD

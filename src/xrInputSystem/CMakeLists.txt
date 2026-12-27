@@ -15,3 +15,5 @@ target_include_directories(xrInputSystem
     PUBLIC
         "${XRAY_SOURCE_DIR}"
 )
+
+xray_target_unity(xrInputSystem 0)
