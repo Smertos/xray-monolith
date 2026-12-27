@@ -25,6 +25,16 @@ function(xray_configure_ccache)
     message(STATUS "Compiling through ccache: ${XRAY_CCACHE_PROGRAM}")
 endfunction()
 
+# For every target that is added later, vendored code included.
+function(xray_configure_code_generation)
+    if(NOT XRAY_COMPILER_FAMILY STREQUAL "msvc")
+        # The engine reads floats through integer pointers, for example in the
+        # collision code (OPC_FPU.h). MSVC allows that. GCC and Clang do not by
+        # default, and then use values from before the float was written.
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>)
+    endif()
+endfunction()
+
 function(xray_target_compiler_defaults target)
     target_compile_features(${target} INTERFACE cxx_std_17)
 
