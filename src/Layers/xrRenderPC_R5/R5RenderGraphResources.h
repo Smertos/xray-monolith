@@ -30,6 +30,8 @@ enum class R5RenderGraphImageFormat : std::uint8_t
 enum class R5RenderGraphImageLifetime : std::uint8_t
 {
     Transient,
+    // One image for all frames in flight, which keeps its contents.
+    Persistent,
     External,
 };
 

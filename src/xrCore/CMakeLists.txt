@@ -116,7 +116,3 @@ target_include_directories(xrCore
         "${XRAY_SOURCE_DIR}/3rd party/optick-git/src"
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
-
-if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
-    target_link_libraries(xrCore PUBLIC stdc++fs)
-endif()

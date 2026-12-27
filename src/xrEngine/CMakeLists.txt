@@ -111,7 +111,6 @@ target_link_libraries(xrEngine
         libvorbisfile_static
         libtheora_static
         giflib
-        stdc++fs
 )
 
 if(NOT XRAY_BUILD_NATIVE_LINUX)

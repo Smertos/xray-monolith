@@ -72,6 +72,14 @@ public:
         return false;
     }
 
+    // Keeps a rectangle of an earlier packing.
+    void keep(const Rect& rectangle)
+    {
+        if (rectangles_.empty())
+            critical_points_.push_back({0, 0});
+        add(rectangle);
+    }
+
 private:
     void add(const Rect& rectangle)
     {
@@ -102,34 +110,14 @@ float length(float x, float y, float z) noexcept
 }
 } // namespace
 
-std::uint32_t r4_spot_shadow_size(const SpotShadowSizeInput& input,
-    const SpotShadowSizeSettings& settings,
+std::uint32_t r4_spot_shadow_size(const FrameLight& input,
+    const float camera_position[3], const SpotShadowSizeSettings& settings,
     std::uint32_t cached_size) noexcept
 {
-    const float direction_length = length(input.light_direction[0],
-        input.light_direction[1], input.light_direction[2]);
-    const float direction_scale =
-        direction_length > std::numeric_limits<float>::epsilon() ?
-        1.f / direction_length : 0.f;
-    const float half_cone = input.cone * .5f;
-    const float cosine = std::cos(half_cone);
-    const float sphere_radius = input.cone >= 1.5707963267948966f ?
-        input.range * std::tan(half_cone) :
-        input.range / (2.f * cosine * cosine);
-    const float center_distance = input.cone >= 1.5707963267948966f ?
-        input.range : sphere_radius;
-    const float center[3] = {
-        input.light_position[0] +
-            input.light_direction[0] * direction_scale * center_distance,
-        input.light_position[1] +
-            input.light_direction[1] * direction_scale * center_distance,
-        input.light_position[2] +
-            input.light_direction[2] * direction_scale * center_distance,
-    };
+    const std::array<float, 4> sphere = r4_light_sphere(input);
     const float distance = std::max(0.f,
-        length(input.camera_position[0] - center[0],
-            input.camera_position[1] - center[1],
-            input.camera_position[2] - center[2]) - sphere_radius);
+        length(camera_position[0] - sphere[0], camera_position[1] - sphere[1],
+            camera_position[2] - sphere[2]) - sphere[3]);
     const float screen_area = std::clamp(
         input.range * input.range / (1.f + distance * distance),
         0.f, 1.f);
@@ -157,7 +145,7 @@ std::uint32_t r4_spot_shadow_size(const SpotShadowSizeInput& input,
     if (cached_size < minimum || cached_size > maximum)
         return size;
     const std::uint32_t epsilon = static_cast<std::uint32_t>(
-        std::ceil(static_cast<float>(size) * .01f));
+        std::ceil(static_cast<float>(size) * settings.tolerance));
     const std::uint32_t difference =
         size > cached_size ? size - cached_size : cached_size - size;
     return difference >= epsilon ? size : cached_size;
@@ -204,9 +192,292 @@ bool pack_r4_spot_shadow_tiles(
         }
         tiles.push_back({
             request.light_identity, page,
-            rectangle.x, rectangle.y, rectangle.size});
+            rectangle.x, rectangle.y, rectangle.size, request.size});
     }
     page_count = static_cast<std::uint32_t>(pages.size());
     return true;
+}
+
+namespace
+{
+// How far the tiles had to shrink.
+float spot_shadow_tile_scale(const std::vector<SpotShadowTile>& tiles)
+{
+    float scale = 1.f;
+    for (const SpotShadowTile& tile : tiles)
+    {
+        scale = std::min(scale,
+            static_cast<float>(tile.size) / static_cast<float>(tile.requested_size));
+    }
+    return scale;
+}
+
+// Adds the new maps to the tiles of the previous frame, at the scale of the
+// others. False if one has no room.
+bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles)
+{
+    std::array<PageAllocator, R5SpotShadowPageCount> pages;
+    std::vector<SpotShadowTile> result;
+    std::vector<SpotShadowTileRequest> added;
+    for (const SpotShadowTileRequest& request : requests)
+    {
+        const auto kept = std::ranges::find(
+            tiles, request.light_identity, &SpotShadowTile::light_identity);
+        if (kept == tiles.end() || kept->requested_size != request.size)
+        {
+            added.push_back(request);
+            continue;
+        }
+        pages[kept->page].keep({kept->x, kept->y, kept->size});
+        result.push_back(*kept);
+    }
+    if (result.empty())
+        return false;
+    const float scale = spot_shadow_tile_scale(result);
+    std::ranges::stable_sort(added, std::ranges::greater{}, &SpotShadowTileRequest::size);
+    for (const SpotShadowTileRequest& request : added)
+    {
+        const std::uint32_t size = std::min(request.size,
+            std::max(R5SpotShadowSmallestSize, static_cast<std::uint32_t>(
+                std::ceil(static_cast<float>(request.size) * scale))));
+        Rect rectangle;
+        std::uint32_t page = 0;
+        while (page != pages.size() && !pages[page].push(size, rectangle))
+            ++page;
+        if (page == pages.size())
+            return false;
+        result.push_back({request.light_identity, page, rectangle.x, rectangle.y,
+            rectangle.size, request.size});
+    }
+    tiles = std::move(result);
+    return true;
+}
+
+// Places all maps anew, at the largest common scale that fits.
+bool repack_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles)
+{
+    std::vector<SpotShadowTileRequest> scaled(requests.begin(), requests.end());
+    for (float scale = 1.f;; scale *= .85f)
+    {
+        bool smallest = true;
+        for (std::size_t index = 0; index != scaled.size(); ++index)
+        {
+            scaled[index].size = std::min(requests[index].size,
+                std::max(R5SpotShadowSmallestSize, static_cast<std::uint32_t>(
+                    static_cast<float>(requests[index].size) * scale)));
+            smallest = smallest && scaled[index].size <= R5SpotShadowSmallestSize;
+        }
+        std::uint32_t pages = 0;
+        if (!pack_r4_spot_shadow_tiles(scaled, tiles, pages))
+            break;
+        if (pages <= R5SpotShadowPageCount)
+        {
+            for (SpotShadowTile& tile : tiles)
+            {
+                tile.requested_size = std::ranges::find(requests, tile.light_identity,
+                    &SpotShadowTileRequest::light_identity)->size;
+            }
+            return true;
+        }
+        if (smallest)
+            break;
+    }
+    tiles.clear();
+    return false;
+}
+} // namespace
+
+bool fit_r5_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
+    std::vector<SpotShadowTile>& tiles) noexcept
+{
+    const bool kept = keep_spot_shadow_tiles(requests, tiles);
+    const float scale = spot_shadow_tile_scale(tiles);
+    if (kept && scale == 1.f)
+        return true;
+    std::vector<SpotShadowTile> repacked;
+    const bool fits = repack_spot_shadow_tiles(requests, repacked);
+    // Moving every map costs more than a few texels bring.
+    if (!kept || spot_shadow_tile_scale(repacked) * .75f > scale)
+        tiles = std::move(repacked);
+    return kept || fits;
+}
+
+std::array<FrameLight, 6> r4_point_shadow_faces(const FrameLight& light) noexcept
+{
+    static constexpr std::array<std::array<float, 3>, 6> directions = {
+        {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
+    static constexpr std::array<std::array<float, 3>, 6> rights = {
+        {{0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {-1, 0, 0}}};
+    std::array<FrameLight, 6> faces;
+    for (std::size_t index = 0; index != faces.size(); ++index)
+    {
+        FrameLight& face = faces[index];
+        face = light;
+        face.identity = light.identity * 8U + index + 1U;
+        face.type = FrameLightType::OmniPart;
+        face.cone = 1.5707963268f;
+        std::ranges::copy(directions[index], face.direction);
+        std::ranges::copy(rights[index], face.right);
+    }
+    return faces;
+}
+
+R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept
+{
+    using Vector = std::array<float, 3>;
+    const auto dot = [](const Vector& left, const Vector& right) {
+        return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+    };
+    const auto cross = [](const Vector& left, const Vector& right) {
+        return Vector{left[1] * right[2] - left[2] * right[1],
+            left[2] * right[0] - left[0] * right[2],
+            left[0] * right[1] - left[1] * right[0]};
+    };
+    const auto normalize = [&dot](Vector vector) {
+        const float magnitude = std::sqrt(dot(vector, vector));
+        for (float& component : vector)
+            component /= magnitude;
+        return vector;
+    };
+    const Vector position = {light.position[0], light.position[1], light.position[2]};
+    Vector axis = {light.direction[0], light.direction[1], light.direction[2]};
+    axis = dot(axis, axis) > 1e-12f ? normalize(axis) : Vector{0.f, 0.f, 1.f};
+    Vector right = {light.right[0], light.right[1], light.right[2]};
+    Vector up;
+    // A right vector along the axis would leave no basis; R4 does not check.
+    if (const Vector given = cross(axis, right); dot(given, given) > 1e-5f)
+        up = normalize(given);
+    else
+    {
+        up = std::abs(axis[1]) > .99f ? Vector{0.f, 0.f, 1.f} : Vector{0.f, 1.f, 0.f};
+        up = normalize(cross(axis, normalize(cross(up, axis))));
+    }
+    right = cross(up, axis);
+
+    // R4 widens the view for its shadow filter: 3.5 degrees for a spot.
+    const float margin = light.type == FrameLightType::OmniPart ? .3f : .0610865f;
+    const float tangent = std::tan((light.cone + margin) * .5f);
+    const float near_plane = std::max(light.virtual_size, .01f);
+    const float far_plane = std::max(light.range, near_plane) + .001f;
+    const float depth_scale = far_plane / (far_plane - near_plane);
+    const auto row = [&](const Vector& direction, float scale, float offset) {
+        return std::array<float, 4>{direction[0] * scale, direction[1] * scale,
+            direction[2] * scale, offset - dot(direction, position) * scale};
+    };
+    const std::array<std::array<float, 4>, 4> rows = {row(right, 1.f / tangent, 0.f),
+        row(up, 1.f / tangent, 0.f), row(axis, depth_scale, -near_plane * depth_scale),
+        row(axis, 1.f, 0.f)};
+    R5SpotProjection result;
+    for (std::size_t index = 0; index != result.view_projection.size(); ++index)
+        result.view_projection[index] = rows[index / 4][index % 4];
+    result.axis = axis;
+    result.width_per_metre = 2.f * tangent;
+    result.far_distance = far_plane;
+    return result;
+}
+
+bool r5_sphere_visible(const R5SpotProjection& projection,
+    const std::array<float, 4>& sphere) noexcept
+{
+    if (sphere[3] < 0.f)
+        return true;
+    std::array<float, 4> center;
+    std::array<float, 4> extent;
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        const float* values = &projection.view_projection[row * 4];
+        center[row] = values[0] * sphere[0] + values[1] * sphere[1] +
+            values[2] * sphere[2] + values[3];
+        extent[row] = sphere[3] *
+            (std::abs(values[0]) + std::abs(values[1]) + std::abs(values[2]));
+    }
+    // The depth of a perspective view says little about the far plane.
+    if (center[3] + extent[3] <= 0.f || center[3] - sphere[3] > projection.far_distance)
+        return false;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        if (std::abs(center[axis]) > center[3] + extent[axis] + extent[3])
+            return false;
+    }
+    return true;
+}
+
+void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames) noexcept
+{
+    if (drawn_frames == drawn_frames_)
+        current_.clear();
+    drawn_frames_ = drawn_frames;
+    previous_.swap(current_);
+    current_.clear();
+    previous_ranges_.swap(current_ranges_);
+    current_ranges_.clear();
+}
+
+float R5ShadowMapCache::stable_range(std::uint64_t light_identity, float range)
+{
+    const auto found = previous_ranges_.find(light_identity);
+    const float kept = found != previous_ranges_.end() ? found->second : 0.f;
+    const float result = kept >= range && kept <= range * 1.5f ? kept : range * 1.1f;
+    current_ranges_.insert_or_assign(light_identity, result);
+    return result;
+}
+
+bool R5ShadowMapCache::redraw(const SpotShadowTile& tile,
+    const R5SpotProjection& projection, bool moving)
+{
+    const auto found = previous_.find(tile.light_identity);
+    Entry entry = {tile, projection.view_projection, moving, 0};
+    const bool draw = moving || found == previous_.end() || found->second.moving ||
+        found->second.tile != tile ||
+        found->second.view_projection != projection.view_projection ||
+        found->second.age >= MaximumAge;
+    if (!draw)
+        entry.age = found->second.age + 1;
+    else if (found == previous_.end())
+    {
+        // Lights that appear together must not grow old together.
+        entry.age = static_cast<std::uint32_t>(tile.light_identity % MaximumAge);
+    }
+    current_.insert_or_assign(tile.light_identity, entry);
+    return draw;
+}
+
+void R5ShadowMapCache::clear() noexcept
+{
+    previous_.clear();
+    current_.clear();
+    previous_ranges_.clear();
+    current_ranges_.clear();
+}
+
+R5GpuLocalShadowRecord r5_local_shadow_record(
+    const R5SpotProjection& projection, const SpotShadowTile* tile,
+    bool redraw) noexcept
+{
+    R5GpuLocalShadowRecord record;
+    record.redraw = tile && redraw ? 1U : 0U;
+    record.view_projection = projection.view_projection;
+    record.far_distance = projection.far_distance;
+    std::copy_n(projection.axis.begin(), 3, record.axis_and_texel.begin());
+    if (!tile)
+        return record;
+    const float size = static_cast<float>(tile->size);
+    const std::array<float, 2> first = {
+        static_cast<float>(tile->page * R5SpotShadowAtlasExtent + tile->x),
+        static_cast<float>(tile->y)};
+    constexpr std::array<float, 2> extent = {
+        static_cast<float>(R5SpotShadowPageCount * R5SpotShadowAtlasExtent),
+        static_cast<float>(R5SpotShadowAtlasExtent)};
+    for (std::size_t axis = 0; axis != 2; ++axis)
+    {
+        record.atlas_transform[axis] = size / extent[axis];
+        record.atlas_transform[axis + 2] = (2.f * first[axis] + size) / extent[axis] - 1.f;
+        record.tile_texels[axis] = first[axis];
+        record.tile_texels[axis + 2] = first[axis] + size - 1.f;
+    }
+    record.axis_and_texel[3] = projection.width_per_metre / size;
+    return record;
 }
 } // namespace xray::render::r5

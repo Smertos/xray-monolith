@@ -458,6 +458,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
                     {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
+                    {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
                     {"builtin.scene.materialTextures", "sampled_image_array"},
                     {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
@@ -1134,6 +1135,11 @@ bool R5RenderDeviceRender::abort_frame() noexcept
 bool R5RenderDeviceRender::recording_active() const noexcept
 {
     return m_impl->recording;
+}
+
+std::uint64_t R5RenderDeviceRender::gameplay_frames_drawn() const noexcept
+{
+    return m_impl->core ? m_impl->core->gameplay_frames_drawn() : 0;
 }
 
 const xray::render::r5::FrameStatisticsSnapshot*
