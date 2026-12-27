@@ -743,6 +743,19 @@ void CMainMenu::OnLoadError(LPCSTR module)
 	SetErrorDialog(CMainMenu::LoadingError);
 }
 
+void CMainMenu::OnSavedGameError(LPCSTR text, LPCSTR saved_game)
+{
+	string1024 message;
+	xr_sprintf(message, "%s: %s", CStringTable().translate(text).c_str(), saved_game);
+	if (!IsActive() && CurrentGameUI())
+	{
+		CurrentGameUI()->AddCustomStatic("game_saved", true)->wnd()->TextItemControl()->SetText(message);
+		return;
+	}
+	m_pMB_ErrDlgs[LoadingError]->SetText(message);
+	SetErrorDialog(LoadingError);
+}
+
 void CMainMenu::OnDownloadPatchProgress(u64 bytesReceived, u64 totalSize)
 {
 	m_sPDProgress.Progress = (float(bytesReceived) / float(totalSize)) * 100.0f;

@@ -1,9 +1,12 @@
 # These tests run game and engine code that needs the engine globals. So they
 # link the objects of the engine executable and replace its main().
-# Replaces functions of the OpenAL library, which only ELF executables can do.
+# Tests that replace functions of the OpenAL library or use limits of Linux
 set(_linux_tests)
 if(XRAY_BUILD_NATIVE_LINUX)
-    set(_linux_tests xray.sound_device ../sound_device/SoundDeviceTests.cpp)
+    set(_linux_tests
+        xray.sound_device ../sound_device/SoundDeviceTests.cpp
+        xray.saved_games ../saved_games/SavedGameTests.cpp
+    )
 endif()
 
 xray_add_test_group(xray_engine_tests

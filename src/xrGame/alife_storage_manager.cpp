@@ -43,31 +43,32 @@ CALifeStorageManager::~CALifeStorageManager()
 	*g_last_saved_game = 0;
 }
 
-void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
+bool CALifeStorageManager::set_save_name(LPCSTR save_name)
 {
-	PROF_EVENT();
-	LPCSTR game_saves_path = FS.get_path("$game_saves$")->m_Path;
-
-	string_path save_name;
-	strncpy_s(save_name, sizeof(save_name), save_name_no_check,
-	          sizeof(save_name) - 5 - xr_strlen(SAVE_EXTENSION) - xr_strlen(game_saves_path));
-
-	xr_strcpy(g_last_saved_game, save_name);
-
-	string_path save;
-	xr_strcpy(save, m_save_name);
-	if (save_name)
+	if (!save_name || !*save_name)
 	{
-		strconcat(sizeof(m_save_name), m_save_name, save_name, SAVE_EXTENSION);
+		if (*m_save_name)
+			return (true);
+		Msg("! There is no file name specified!");
+		return (false);
 	}
-	else
+
+	const size_t length = strlen(FS.get_path("$game_saves$")->m_Path) + strlen(save_name) +
+		strlen(CSavedScriptData::longest_extension());
+	if (length >= sizeof(string_path))
 	{
-		if (!xr_strlen(m_save_name))
-		{
-			Log("There is no file name specified!");
-			return;
-		}
+		Msg("! The name of the saved game is too long: %s", save_name);
+		return (false);
 	}
+	strconcat(sizeof(m_save_name), m_save_name, save_name, SAVE_EXTENSION);
+	return (true);
+}
+
+bool CALifeStorageManager::write_save(LPCSTR file_name)
+{
+	CSavedScriptData script_data(m_save_name);
+	if (!script_data.protect())
+		return (false);
 
 	//Alundaio: To get the savegame fname to make our own custom save states
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
@@ -77,9 +78,7 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 #endif
 	//-Alundaio
 
-	u32 source_count;
-	u32 dest_count;
-	void* dest_data;
+	xr_vector<u8> file;
 	{
 		CMemoryWriter stream;
 		header().save(stream);
@@ -88,28 +87,43 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 		objects().save(stream);
 		registry().save(stream);
 
-		source_count = stream.tell();
-		void* source_data = stream.pointer();
-		dest_count = rtc_csize(source_count);
-		dest_data = xr_malloc(dest_count);
-		dest_count = rtc_compress(dest_data, dest_count, source_data, source_count);
+		const u32 file_header[] = {u32(-1), ALIFE_VERSION, stream.tell()};
+		file.resize(sizeof(file_header) + rtc_csize(stream.tell()));
+		CopyMemory(file.data(), file_header, sizeof(file_header));
+		file.resize(sizeof(file_header) + rtc_compress(file.data() + sizeof(file_header),
+			u32(file.size() - sizeof(file_header)), stream.pointer(), stream.tell()));
 	}
 
-	string_path temp;
-	FS.update_path(temp, "$game_saves$", m_save_name);
-	IWriter* writer = FS.w_open(temp);
-	writer->w_u32(u32(-1));
-	writer->w_u32(ALIFE_VERSION);
+	if (!script_data.written() || !FS.file_replace(file_name, file.data(), u32(file.size())))
+		return (false);
 
-	writer->w_u32(source_count);
-	writer->w(dest_data, dest_count);
-	xr_free(dest_data);
-	FS.w_close(writer);
-#ifdef DEBUG
-	Msg							("* Game %s is successfully saved to file '%s' (%d bytes compressed to %d)",m_save_name,temp,source_count,dest_count + 4);
-#else // DEBUG
+	script_data.keep_new();
+	return (true);
+}
+
+bool CALifeStorageManager::save(LPCSTR save_name, bool update_name)
+{
+	PROF_EVENT();
+	string_path save;
+	xr_strcpy(save, m_save_name);
+
+	string_path temp;
+	m_save_failed = !set_save_name(save_name);
+	if (!m_save_failed)
+	{
+		FS.update_path(temp, "$game_saves$", m_save_name);
+		m_save_failed = !write_save(temp);
+	}
+	if (m_save_failed)
+	{
+		Msg("! Cannot save the game '%s'. An older file with this name is unchanged.", save_name ? save_name : "");
+		xr_strcpy(m_save_name, save);
+		return (false);
+	}
+
+	if (save_name && *save_name)
+		xr_strcpy(g_last_saved_game, save_name);
 	Msg("* Game %s is successfully saved to file '%s'", m_save_name, temp);
-#endif // DEBUG
 
 	//Alundaio: To get the savegame fname to make our own custom save states
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
@@ -121,6 +135,7 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 
 	if (!update_name)
 		xr_strcpy(m_save_name, save);
+	return (true);
 }
 
 void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR file_name)
@@ -175,45 +190,35 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 	Level().autosave_manager().on_game_loaded();
 }
 
-bool CALifeStorageManager::load(LPCSTR save_name_no_check)
+bool CALifeStorageManager::load(LPCSTR save_name)
 {
-	LPCSTR game_saves_path = FS.get_path("$game_saves$")->m_Path;
-
-	string_path save_name;
-	strncpy_s(save_name, sizeof(save_name), save_name_no_check,
-	          sizeof(save_name) - 5 - xr_strlen(SAVE_EXTENSION) - xr_strlen(game_saves_path));
-
 	CTimer timer;
 	timer.Start();
 
 	string_path save;
 	xr_strcpy(save, m_save_name);
-	if (!save_name)
-	{
-		if (!xr_strlen(m_save_name))
-			R_ASSERT2(false, "There is no file name specified!");
-	}
-	else
-	{
-		strconcat(sizeof(m_save_name), m_save_name, save_name, SAVE_EXTENSION);
-	}
+	if (!set_save_name(save_name))
+		return (false);
+
 	string_path file_name;
 	FS.update_path(file_name, "$game_saves$", m_save_name);
 
-	xr_strcpy(g_last_saved_game, save_name);
+	if (save_name && *save_name)
+		xr_strcpy(g_last_saved_game, save_name);
 	xr_strcpy(g_bug_report_file, file_name);
 
-	IReader* stream;
-	stream = FS.r_open(file_name);
-	if (!stream)
+	if (!FS.exist(file_name))
 	{
 		Msg("* Cannot find saved game %s", file_name);
 		xr_strcpy(m_save_name, save);
 		return (false);
 	}
 
-	CHECK_OR_EXIT(CSavedGameWrapper::valid_saved_game(*stream),
+	// CGamePersistent::CanStart() and the console have checked the file already.
+	xr_vector<u8> source_data;
+	CHECK_OR_EXIT(CSavedGameWrapper::read_saved_game(file_name, source_data),
 	              make_string("%s\nSaved game version mismatch or saved game is corrupted",file_name));
+	CSavedScriptData repaired(m_save_name);
 	/*
 		string512					temp;
 		strconcat					(sizeof(temp),temp,CStringTable().translate("st_loading_saved_game").c_str()," \"",save_name,SAVE_EXTENSION,"\"");
@@ -224,18 +229,13 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
 	unload();
 	reload(m_section);
 
-	u32 source_count = stream->r_u32();
-	void* source_data = xr_malloc(source_count);
-	rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32));
-	FS.r_close(stream);
-	load(source_data, source_count, file_name);
-	xr_free(source_data);
+	load(source_data.data(), u32(source_data.size()), file_name);
 
 	groups().on_after_game_load();
 
 	VERIFY(graph().actor());
 
-	Msg("* Game %s is successfully loaded from file '%s' (%.3fs)", save_name, file_name, timer.GetElapsed_sec());
+	Msg("* Game %s is successfully loaded from file '%s' (%.3fs)", m_save_name, file_name, timer.GetElapsed_sec());
 
 	return (true);
 }

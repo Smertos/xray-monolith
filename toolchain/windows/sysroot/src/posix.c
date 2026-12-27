@@ -203,6 +203,11 @@ int access(const char* p, int m)
     return _access(p, m);
 }
 
+int fsync(int d)
+{
+    return _commit(d);
+}
+
 int unlink(const char* p)
 {
     return _unlink(p);
