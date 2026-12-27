@@ -135,6 +135,8 @@ target_link_libraries(xrRenderPC_R5Core
         xray::vulkan_memory_allocator
 )
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
+# The public headers use std::span and defaulted comparisons.
+target_compile_features(xrRenderPC_R5Core PUBLIC cxx_std_20)
 
 add_library(xrRenderPC_R5 STATIC
         R5ApplicationRender.cpp
