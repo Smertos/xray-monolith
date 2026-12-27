@@ -115,6 +115,8 @@ struct R5FrameData
     float4 filmGammaAndBloom;
     // Weights of a texel and the seven before it, along x and along y.
     float4 bloomWeights[4];
+    // Screen of the 3D PDA, R4 pda_params: opacity, disturbance, brightness.
+    float4 pdaScreen;
 };
 
 // Scale of all light before the tone curve. It survives between frames.

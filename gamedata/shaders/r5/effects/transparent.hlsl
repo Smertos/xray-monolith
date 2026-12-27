@@ -23,6 +23,7 @@ XRAY_R5_BINDING_reflectionWeapon TextureCube<float4> reflectionWeapon;
 XRAY_R5_BINDING_reflectionWindow TextureCube<float4> reflectionWindow;
 XRAY_R5_BINDING_reflectionCone TextureCube<float4> reflectionCone;
 XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
+XRAY_R5_BINDING_pdaImage Texture2D<float4> pdaImage;
 #endif
 
 // R5TransparentKind in R5OrderedDraws.h.
@@ -37,6 +38,7 @@ static const uint R5_TRANSPARENT_FADED_ALPHA = 7u;
 static const uint R5_TRANSPARENT_SIGHT_DOT = 8u;
 static const uint R5_TRANSPARENT_PLAIN = 9u;
 static const uint R5_TRANSPARENT_PLAIN_SKY = 10u;
+static const uint R5_TRANSPARENT_PDA_SCREEN = 11u;
 
 struct R5TransparentVertexOutput
 {
@@ -235,12 +237,48 @@ float4 r5_shade_sight_dot(R5FrameData frame, float2 pixel,
     return baseTexture.Load(int3(texel, 0)) * zoom;
 }
 
+float3 r5_pda_image(float2 uv)
+{
+    // R4 keeps this image in 8 bits.
+    return saturate(pdaImage.SampleLevel(materialSamplers[0], uv, 0.0).rgb);
+}
+
+float r5_pda_random(float value)
+{
+    return frac(cos(value) * 343.42);
+}
+
+// pda_overlay.ps.
+float4 r5_shade_pda_screen(R5FrameData frame, float2 uv)
+{
+    float time = frame.timeAndFrame.x;
+    float3 image = r5_pda_image(uv);
+    float grain = frac(sin(dot(uv, float2(12.0, 78.0) + time)) * 43758.0) * 0.25;
+    [branch]
+    if (frame.pdaScreen.y != 0.0 && uv.x - r5_pda_random(time) * grain <
+        min(max(0.1, sin(4.0 * grain)), 0.4))
+    {
+        float3 disturbed = image * float3(
+            r5_pda_image(uv + float2(-0.1, 0.4)).b *
+                r5_pda_random(sin(time * 0.33)),
+            r5_pda_image(uv + float2(-0.2, 0.3)).g *
+                r5_pda_random(sin(time * 0.66)),
+            r5_pda_image(uv + float2(-0.3, 0.2)).r *
+                r5_pda_random(sin(time * 0.99))) +
+            0.0255 * sin(time * 42.0);
+        image = lerp(image, disturbed, frame.pdaScreen.y);
+    }
+    return float4(image, frame.pdaScreen.x) * frame.pdaScreen.z;
+}
+
 float4 r5_shade_surface(R5FrameData frame, R5TransparentVertexOutput input,
     R5MaterialRecord material, Texture2D<float4> baseTexture)
 {
     uint kind = r5_transparent_kind(input.drawFlags);
     if (kind == R5_TRANSPARENT_SIGHT_DOT)
         return r5_shade_sight_dot(frame, input.position.xy, baseTexture);
+    if (kind == R5_TRANSPARENT_PDA_SCREEN)
+        return r5_shade_pda_screen(frame, input.uv);
     float4 source = baseTexture.Sample(materialSamplers[0], input.uv);
     // base_lplanes.ps.
     if (kind == R5_TRANSPARENT_LIGHT_PLANE)

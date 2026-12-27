@@ -35,6 +35,7 @@
     "r5/rendergraphs/nodes/gameplay_rain_streaks.json",
     "r5/rendergraphs/nodes/gameplay_rain_splashes.json",
     "r5/rendergraphs/nodes/gameplay_rain_composite.json",
+    "r5/rendergraphs/nodes/gameplay_pda.json",
     "r5/rendergraphs/nodes/gameplay_transparent.json",
     "r5/rendergraphs/nodes/gameplay_distortion_scene.json",
     "r5/rendergraphs/nodes/gameplay_distortion_mask.json",

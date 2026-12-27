@@ -286,6 +286,11 @@ public:
         TextureHandle& texture) const noexcept;
     UiPipelineHandle bootstrap_ui_pipeline(UiTopology topology) const noexcept;
     bool record_ui_draw(const UiDraw& draw) noexcept;
+    // Moves the UI of this frame so far to the image of the 3D PDA.
+    void capture_ui() noexcept;
+    // Repeats the last capture if this frame has none: the screen of the PDA
+    // fades after its UI has closed.
+    void replay_captured_ui() noexcept;
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
     bool stage_render_graph_layout(const R5RenderGraphLayoutPlan& plan,
@@ -500,6 +505,13 @@ private:
         std::uint32_t index_count = 0;
         bool push_bootstrap_transform = false;
     };
+    struct UiDrawCopies
+    {
+        // Their pointers are stale; the vertices and indices follow each other.
+        std::vector<UiDraw> draws;
+        std::vector<VertexTL> vertices;
+        std::vector<std::uint32_t> indices;
+    };
     struct SpotShadowPageResource
     {
         VkImage image = VK_NULL_HANDLE;
@@ -541,7 +553,9 @@ private:
     bool ensure_gameplay_upload_capacity(
         GameplayUploadFrame& upload, VkDeviceSize capacity,
         std::string& diagnostics);
-    bool record_ui_packets(VkCommandBuffer command);
+    bool queue_ui_draw(const UiDraw& draw, std::vector<UiDrawPacket>& packets) noexcept;
+    bool record_ui_packets(
+        VkCommandBuffer command, const std::vector<UiDrawPacket>& packets);
     void destroy_luminance_resources() noexcept;
     bool create_spot_shadow_resources();
     bool ensure_spot_shadow_pages(std::uint32_t page_count);
@@ -747,6 +761,13 @@ private:
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
     GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
+    std::array<std::vector<UiDrawPacket>, FramesInFlight> captured_ui_packets_ = {};
+    // The game says only after the draws that they belong to the PDA. So R5
+    // copies the UI of a frame if the frame before had a capture.
+    UiDrawCopies ui_copies_;
+    UiDrawCopies captured_ui_;
+    bool copies_ui_ = false;
+    bool ui_captured_ = false;
     std::uint64_t dynamic_upload_reset_count_ = 0;
 
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;

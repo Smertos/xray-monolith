@@ -114,7 +114,11 @@ bool lower_attachments(const R5RenderGraphNode& node,
                     attachment.load_operation) ||
                 !store_operation(input.binding->store_operation,
                     attachment.store_operation) ||
-                attachment.load_operation != VK_ATTACHMENT_LOAD_OP_LOAD ||
+                // A pass of UI draws may reuse the memory of an image that
+                // earlier passes have read.
+                (attachment.load_operation != VK_ATTACHMENT_LOAD_OP_LOAD &&
+                    (node.program ||
+                        attachment.load_operation != VK_ATTACHMENT_LOAD_OP_CLEAR)) ||
                 attachment.store_operation != VK_ATTACHMENT_STORE_OP_STORE)
             {
                 diagnostics = "Graphics color input '" + node.id + "." +
@@ -465,7 +469,8 @@ bool build_r5_render_graph_rendering_plan(
         node_plan.node_id = node.id;
         if (!node.program && node.work)
         {
-            if (node.work->source != "builtin.draw_stream.ui" ||
+            if ((node.work->source != "builtin.draw_stream.ui" &&
+                    node.work->source != "builtin.draw_stream.captured_ui") ||
                 node.work->type != "draw_stream<ui>" ||
                 node.work->operation != "draw_ui" ||
                 !node.work->count_source.empty())

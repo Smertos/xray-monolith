@@ -205,6 +205,7 @@ struct R5GpuFrameData
     std::array<std::array<float, 4>, 2> film_curve = {};
     std::array<float, 4> film_gamma_and_bloom = {1, 0, 0, 0};
     std::array<std::array<float, 4>, 4> bloom_weights = {};
+    std::array<float, 4> pda_screen = {0, 0, 1, 0};
 };
 
 struct R5GpuSunShadowData
@@ -617,7 +618,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1248);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1264);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
