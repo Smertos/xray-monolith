@@ -1,262 +1,46 @@
 name: Linux R5
-
+# Temporary benchmark branch. Not for merging.
 on:
-  push:
-    branches: [feat/overhaul]
-  pull_request:
-    branches: [feat/overhaul]
-  # Uses GCC with optimization and compiles each source on its own. That finds
-  # missing includes that a unity build hides, code that only Clang accepts, and
-  # errors that appear only in optimized code.
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  # Skips the build when no changed file can affect the game or its tests.
-  changes:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      build: ${{ steps.decide.outputs.build }}
-    steps:
-      - name: Decide
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
-          PUSH_FILES: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}
-        run: |
-          # List only files that no build step and no test reads. For example,
-          # tests read .sln, .props and .filters files under src/.
-          needs_build() {
-            case "$1" in
-              compressor/build_patch.ltx) return 0 ;;
-              docs/* | compressor/* | License.txt | .gitignore) return 1 ;;
-              .github/workflows/msbuild.yml | src/.editorconfig | gamedata/scripts/.vscode/*) return 1 ;;
-              */*) return 0 ;;
-              *.md) return 1 ;;
-            esac
-          }
-          names='.filename, (.previous_filename // empty)'
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(gh api --paginate "$PULL_FILES" --jq ".[] | $names") || files=
-            limit=3000
-          else
-            files=$(gh api "$PUSH_FILES" --jq "select(.status == \"ahead\") | .files[] | $names") || files=
-            limit=300
-          fi
-          # Build if the list is unknown or was cut off by the API.
-          build=true
-          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt "$limit" ]; then
-            build=false
-            while IFS= read -r file; do
-              if needs_build "$file"; then
-                echo "Build needed because of $file"
-                build=true
-                break
-              fi
-            done <<< "$files"
-          fi
-          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
-
-  linux-r5-vulkan:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    # On the job, so that a skipped run does not cancel a build. A running push
-    # build finishes, because it fills the cache of all pull requests. After it,
-    # only the newest push is built.
-    concurrency:
-      group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 40
     container:
-      # GCC 16. The packages below come from the archive of the same day, so
-      # the toolchain changes only when both dates change.
       image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     env:
       ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache clang cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
-      CCACHE_DIR: /ccache
-      # The default mode restores a stale precompiled header when only a
-      # #define changed, and then stale objects. Depend mode hashes the headers.
-      CCACHE_DEPEND: 1
-      CCACHE_MAXSIZE: 1G
-      CCACHE_SLOPPINESS: pch_defines,time_macros
-      # Clang compiles the game in less than half the time that GCC needs.
-      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
-      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
-      # Optimizing takes about 40% of the compile time. Only the nightly run does it.
-      OPTIMIZATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-O3' || '-O0' }}
-
+      PACKAGES: ccache clang cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers mold lld mimalloc
     steps:
-      - name: Restore packages
-        id: packages
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /var/cache/pacman/pkg
-            /var/lib/pacman/sync
-          key: pacman-${{ env.ARCH_SNAPSHOT }}-${{ env.PACKAGES }}
-
-      # The archive is often slow. A retry continues from the finished packages.
-      - name: Download packages
-        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Packages
         run: |
           echo "Server=https://archive.archlinux.org/repos/$ARCH_SNAPSHOT/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
-          for attempt in 1 2 3 4 5; do
-            if timeout 300 pacman -Syuuw --noconfirm --needed --disable-download-timeout $PACKAGES; then
-              exit 0
-            fi
-            echo "::warning::Package download attempt $attempt failed"
-            rm -f /var/lib/pacman/db.lck
-            sleep $((attempt * 10))
-          done
-          exit 1
-
-      # Needs no network. pacman checks the signature of each cached package.
-      - name: Install packages
-        run: pacman -Suu --noconfirm --needed $PACKAGES
-
-      - name: Save packages
-        if: steps.packages.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /var/cache/pacman/pkg
-            /var/lib/pacman/sync
-          key: ${{ steps.packages.outputs.cache-primary-key }}
-
+          for i in 1 2 3; do pacman -Syuu --noconfirm --needed --disable-download-timeout $PACKAGES && break; done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Only runs of feat/overhaul save the cache. A pull request with a cache of
-      # its own would prefer it, even if that of the base is newer. The nightly run
-      # shares no compiler, flags or sources with the others, so it has its own.
-      - name: Restore ccache
-        id: ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /ccache
-          key: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
-
-      # They are stored in the cache and would add up over all runs.
-      - name: Reset ccache statistics
-        run: ccache --zero-stats
-
-      - name: Configure
-        id: configure
-        run: |
-          gcc --version
-          clang --version
-          # Without libpng the test xray.image_codec would silently be left out.
-          cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_C_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="$OPTIMIZATION -DNDEBUG" \
-            -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
-
-      - name: Build
-        id: build
-        run: cmake --build _build/cmake/$PRESET -j4
-
-      - name: Show ccache statistics
-        if: always() && steps.configure.outcome == 'success'
-        run: ccache --show-stats
-
-      # A failed or cancelled build still saves what it compiled.
-      - name: Save ccache
-        if: always() && steps.configure.outcome == 'success' && github.ref == 'refs/heads/feat/overhaul'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-
-      - name: Test
-        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device$'
-
-      - name: Test on software Vulkan
+          fetch-depth: 0
+      - name: Bench
         shell: bash
         run: |
-          ctest --test-dir _build/cmake/$PRESET --timeout 600 -V -R '^xray\.r5_vulkan_device$' 2>&1 | tee device-test.log
-          # Without a driver the test skips itself, and ctest still succeeds.
-          ! grep -q '\*\*\*Skipped' device-test.log
-
-      - name: Upload the device test log
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: r5-vulkan-device-test-log
-          path: device-test.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # Also after a failed test, but then the name says so. A run that was
-      # started by hand builds the chosen branch with optimization.
-      - name: Package the build
-        id: package
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        env:
-          # A pull request is built merged into its base, but is known by its head.
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          SOURCE: ${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || github.ref_name }}
-          UNOPTIMIZED: ${{ env.OPTIMIZATION == '-O0' && '-unoptimized' || '' }}
-          FAILED: ${{ job.status == 'failure' && '-TESTS-FAILED' || '' }}
-        run: |
-          commit="$HEAD_SHA ($SOURCE)"
-          if [ "$HEAD_SHA" != "$GITHUB_SHA" ]; then
-            commit+=", merged into $GITHUB_BASE_REF as $GITHUB_SHA"
-          fi
-          if [ -n "$FAILED" ]; then
-            commit+=" - TESTS FAILED"
-          fi
-          tools/package_linux_build.sh _build/cmake/$PRESET /tmp/package "$commit"
-          echo "name=AnomalyR5-linux-${SOURCE//\//-}-${HEAD_SHA:0:8}$UNOPTIMIZED$FAILED" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Upload the build
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: /tmp/package/game
-          compression-level: 0
-          retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
-
-      - name: Upload the debug symbols
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package.outputs.name }}-symbols
-          path: /tmp/package/symbols
-          retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
-
-  # Nobody watches a nightly run, and it is the only one that builds with GCC
-  # and optimization. A separate job, so that no build code gets the token.
-  report-nightly-failure:
-    needs: [changes, linux-r5-vulkan]
-    if: ${{ always() && github.event_name == 'schedule' && needs.linux-r5-vulkan.result != 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - name: Open or update the issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TITLE: Nightly Linux R5 build failed
-          BODY: "Result: ${{ needs.linux-r5-vulkan.result }}, commit ${{ github.sha }}. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-        run: |
-          issue=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body "$BODY"
-          else
-            gh issue create --title "$TITLE" --body "$BODY"
-          fi
+          git config --global --add safe.directory '*'
+          nproc; lscpu | grep -E 'Model name|Thread|L3'; free -g | head -2; cat /sys/kernel/mm/transparent_hugepage/enabled
+          git worktree add ../base origin/feat/overhaul
+          s=$SECONDS; mkdir /llvm; curl -sL https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz | tar -xJ -C /llvm --strip-components=1 --wildcards '*/bin/clang' '*/bin/clang++' '*/bin/clang-23' '*/lib/clang/*'; echo "LLVM download and unpack: $((SECONDS-s)) s"; du -sh /llvm
+          TIMEFORMAT='%R wall %U user %S sys'
+          b() { # label dir cmake-args...
+            local l=$1 d=$2; shift 2; (cd $d; rm -rf _build; cmake --preset linux-r5-vulkan-clang -DXRAY_ENABLE_CCACHE=OFF -DXRAY_UNITY_BUILD=ON "-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG" "$@" >/tmp/conf 2>&1 || tail -20 /tmp/conf
+            echo -n "RESULT $l: "; time cmake --build _build/cmake/linux-r5-vulkan-clang -j4 >/tmp/log 2>&1; grep -E 'error|FAILED' /tmp/log | head -5; true); }
+          b base ../base
+          b new .
+          b new+mold . -DCMAKE_LINKER_TYPE=MOLD
+          export LD_PRELOAD=/usr/lib/libmimalloc.so; b new+mold+mimalloc . -DCMAKE_LINKER_TYPE=MOLD; unset LD_PRELOAD
+          export PATH=/llvm/bin:$PATH; clang --version
+          b base+llvm ../base
+          b new+mold+llvm . -DCMAKE_LINKER_TYPE=MOLD
+          export LD_PRELOAD=/usr/lib/libmimalloc.so; b new+mold+llvm+mimalloc . -DCMAKE_LINKER_TYPE=MOLD; unset LD_PRELOAD
