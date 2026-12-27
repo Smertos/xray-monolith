@@ -12,6 +12,7 @@
 #include "../xrInputContract/InputCodes.h"
 #include "ui/UIBtnHint.h"
 #include "UICursor.h"
+#include "UIGameCustom.h"
 #include "gamespy/CdkeyDecode/cdkeydecode.h"
 #include "string_table.h"
 #include "../xrCore/os_clipboard.h"
