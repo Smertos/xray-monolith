@@ -1356,13 +1356,14 @@ struct R5RenderInterface::Impl
         float sphere_radius = 0.f;
     };
 
-    struct DetailSubmission
+    // A blade in the sun shadow maps.
+    struct GrassShadow
     {
         std::uint32_t resource_index = 0;
         Matrix4x4 world;
         std::array<float, 4> bounding_sphere = {};
-        std::array<float, 4> wind_and_hemi = {};
-        std::array<float, 4> wave_and_phase = {};
+        std::array<float, 4> wind = {};
+        std::array<float, 4> wave = {};
     };
 
     struct ParticleSubmission
@@ -1666,6 +1667,9 @@ struct R5RenderInterface::Impl
         world_queue.clear();
         world_queue_lods.clear();
         particle_submissions.clear();
+        grass_blades.clear();
+        grass_batches.clear();
+        grass_shadows.clear();
         wallmark_batches.clear();
         world_collection_failed = false;
         hud_collection_active = false;
@@ -1989,7 +1993,9 @@ struct R5RenderInterface::Impl
     std::vector<LodWorldSubmission> world_queue_lods;
     std::unique_ptr<CDetailManager> details;
     std::vector<DetailResource> detail_resources;
-    std::vector<DetailSubmission> detail_submissions;
+    std::vector<xray::render::r5::R5GpuGrassBlade> grass_blades;
+    std::vector<xray::render::r5::R5GpuGrassBatch> grass_batches;
+    std::vector<GrassShadow> grass_shadows;
     std::vector<ParticleSubmission> particle_submissions;
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
     std::array<std::size_t, world_queue_capacity> free_visual_slots = {};
@@ -2390,6 +2396,14 @@ void R5RenderInterface::reset_begin()
 }
 void R5RenderInterface::reset_end()
 {
+    // As in R4, new settings of the grass wait for vid_restart.
+    if (m_impl->details && (dm_current_size != dm_size ||
+            ps_current_detail_density != ps_r__Detail_density ||
+            ps_current_detail_height != ps_r__Detail_height))
+    {
+        if (!load_detail_resources())
+            Msg("! R5 vid_restart: the level has no grass");
+    }
 }
 
 bool R5RenderInterface::load_detail_resources() noexcept
@@ -2446,9 +2460,8 @@ bool R5RenderInterface::load_detail_resources() noexcept
                 destination.texcoord[3] = 0;
             }
 
-            // The graph's merged opaque pipeline remains back-face culled.
-            // R4 detail cards use CULL_NONE, so retain the same visible faces
-            // by appending the reversed winding once at upload time.
+            // The shadow maps cull back faces. R4 detail cards use CULL_NONE, so
+            // retain the same visible faces by appending the reversed winding.
             std::vector<std::uint16_t> indices;
             indices.reserve(static_cast<std::size_t>(object->number_indices) * 2u);
             indices.insert(indices.end(), object->indices,
@@ -2473,7 +2486,7 @@ bool R5RenderInterface::load_detail_resources() noexcept
                     m_impl->detail_resources.size() - 1, object->texture_name.c_str());
                 continue;
             }
-            resource.index_count = static_cast<std::uint32_t>(indices.size());
+            resource.index_count = object->number_indices;
             resource.sphere_center = object->bv_sphere.P;
             resource.sphere_radius = object->bv_sphere.R;
         }
@@ -2491,7 +2504,9 @@ bool R5RenderInterface::load_detail_resources() noexcept
 
 void R5RenderInterface::unload_detail_resources() noexcept
 {
-    m_impl->detail_submissions.clear();
+    m_impl->grass_blades.clear();
+    m_impl->grass_batches.clear();
+    m_impl->grass_shadows.clear();
     for (Impl::DetailResource& resource : m_impl->detail_resources)
     {
         resource.material.reset();
@@ -2581,12 +2596,13 @@ void R5RenderInterface::unload_rain_splash_resource() noexcept
     m_impl->rain_splash_mesh = {};
 }
 
-bool R5RenderInterface::collect_detail_submissions(std::size_t maximum_count) noexcept
+static bool sun_shines(const xray::render::r5::FrameEnvironment& environment);
+
+bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
 {
-    m_impl->detail_submissions.clear();
     CDetailManager* details = m_impl->details.get();
     if (!details || m_impl->detail_resources.size() != details->objects.size() ||
-        maximum_count == 0 || !details->r5_UpdateVisible())
+        !details->r5_UpdateVisible())
     {
         return true;
     }
@@ -2616,56 +2632,80 @@ bool R5RenderInterface::collect_detail_submissions(std::size_t maximum_count) no
     waves[1].div(PI_MUL_2);
     waves[2].div(PI_MUL_2);
 
+    // R4 draws the grass again for the sun, and shrinks it from this distance on.
+    const bool casts_shadows = psDeviceFlags2.test(rsGrassShadow) &&
+        sun_shines(m_impl->frame_environment);
+    const float shadow_fade = dm_fade * dm_fade * ps_ssfx_grass_shadows.y;
     try
     {
-        m_impl->detail_submissions.reserve(maximum_count);
-        for (u32 variant = 0; variant < 3 &&
-             m_impl->detail_submissions.size() < maximum_count; ++variant)
+        for (u32 variant = 0; variant < 3; ++variant)
         {
             CDetailManager::vis_list& visible = details->m_visibles[variant];
-            for (u32 object_index = 0; object_index < visible.size() &&
-                 m_impl->detail_submissions.size() < maximum_count; ++object_index)
+            for (u32 object_index = 0; object_index < visible.size(); ++object_index)
             {
                 const Impl::DetailResource& resource =
                     m_impl->detail_resources[object_index];
+                if (visible[object_index].empty() || !valid_handle_value(resource.mesh) ||
+                    !resource.material)
+                {
+                    continue;
+                }
+                const std::uint32_t batch =
+                    static_cast<std::uint32_t>(m_impl->grass_batches.size());
+                const std::size_t first = m_impl->grass_blades.size();
+                const std::array<float, 4> wind = {
+                    winds[variant].x, winds[variant].y, winds[variant].z, 0.f};
+                const std::array<float, 4> wave = {waves[variant].x, waves[variant].y,
+                    waves[variant].z, waves[variant].w};
                 for (CDetailManager::SlotItemVec* bucket : visible[object_index])
                 {
-                    if (!bucket)
-                        continue;
-                    for (CDetailManager::SlotItem* item : *bucket)
+                    for (const CDetailManager::SlotItem* item : *bucket)
                     {
-                        if (!item || item->scale_calculated <= EPS_S)
+                        if (item->scale_calculated <= EPS_S)
                             continue;
-                        Fmatrix scale;
+                        if (m_impl->grass_blades.size() == xray::render::r5::R5MaxGrassBlades)
+                        {
+                            m_impl->report_omission_once("grass beyond the limit of the frame");
+                            break;
+                        }
+                        const Fmatrix& place = item->mRotY;
+                        m_impl->grass_blades.push_back(xray::render::r5::r5_grass_blade(
+                            {place.c.x, place.c.y, place.c.z}, item->scale_calculated,
+                            {place.i.x, place.i.y, place.i.z},
+                            {place.j.x, place.j.y, place.j.z}, item->c_hemi, batch));
+                        if (!casts_shadows)
+                            continue;
+                        const float scale = item->scale_calculated *
+                            (item->distance > shadow_fade ?
+                                1.f - (item->distance - shadow_fade) * .005f : 1.f);
+                        if (scale <= EPS_S || m_impl->grass_shadows.size() == maximum_shadows)
+                            continue;
+                        Fmatrix shape;
                         Fmatrix world;
-                        scale.scale(item->scale_calculated, item->scale_calculated,
-                            item->scale_calculated);
-                        world.mul_43(item->mRotY, scale);
-
-                        Impl::DetailSubmission submission;
-                        submission.resource_index = object_index;
-                        submission.world = snapshot_matrix(world);
+                        shape.scale(scale, scale, scale);
+                        world.mul_43(place, shape);
                         Fvector center = resource.sphere_center;
                         world.transform_tiny(center);
-                        submission.bounding_sphere = {center.x, center.y, center.z,
-                            resource.sphere_radius * item->scale_calculated};
-                        submission.wind_and_hemi = {winds[variant].x, winds[variant].y,
-                            winds[variant].z, item->c_hemi};
-                        submission.wave_and_phase = {waves[variant].x, waves[variant].y,
-                            waves[variant].z, waves[variant].w};
-                        m_impl->detail_submissions.push_back(std::move(submission));
-                        if (m_impl->detail_submissions.size() == maximum_count)
-                            break;
+                        m_impl->grass_shadows.push_back({object_index, snapshot_matrix(world),
+                            {center.x, center.y, center.z, resource.sphere_radius * scale},
+                            wind, wave});
                     }
-                    if (m_impl->detail_submissions.size() == maximum_count)
-                        break;
+                }
+                const std::size_t count = m_impl->grass_blades.size() - first;
+                if (count != 0)
+                {
+                    m_impl->grass_batches.push_back({resource.mesh.slot,
+                        resource.material->handle().slot, resource.index_count,
+                        static_cast<std::uint32_t>(count), wind, wave});
                 }
             }
         }
     }
     catch (...)
     {
-        m_impl->detail_submissions.clear();
+        m_impl->grass_blades.clear();
+        m_impl->grass_batches.clear();
+        m_impl->grass_shadows.clear();
         return false;
     }
     return true;
@@ -5860,9 +5900,9 @@ void R5RenderInterface::Calculate()
         const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
         const std::size_t detail_capacity = occupied < xray::render::r5::R5GameplayMaxDraws ?
             xray::render::r5::R5GameplayMaxDraws - occupied : 0;
-        if (!collect_detail_submissions(detail_capacity))
+        if (!collect_grass(detail_capacity))
             fail_world_collection();
-        detail_submission_count = m_impl->detail_submissions.size();
+        detail_submission_count = m_impl->grass_blades.size();
     }
     details_ms = finish_phase();
 
@@ -6505,7 +6545,7 @@ void R5RenderInterface::Render()
         std::min(m_impl->world_queue.size(), m_impl->world_queue_caster_first);
     const xray::render::r5::R5GameplayDrawCounts requested_draws = {seen_draws,
         m_impl->world_queue_lods.size(), m_impl->particle_submissions.size(),
-        m_impl->detail_submissions.size(), m_impl->world_queue.size() - seen_draws};
+        m_impl->grass_shadows.size(), m_impl->world_queue.size() - seen_draws};
     const xray::render::r5::R5GameplayDrawCounts draws =
         xray::render::r5::clamp_r5_gameplay_draws(requested_draws);
     if (draws.total() != requested_draws.total() && !m_impl->gameplay_draw_limit_reported)
@@ -6703,25 +6743,22 @@ void R5RenderInterface::Render()
             water_inputs.push_back(input);
         }
     }
-    for (const Impl::DetailSubmission& source :
-         std::span(m_impl->detail_submissions).first(draws.details))
+    for (const Impl::GrassShadow& source :
+         std::span(m_impl->grass_shadows).first(draws.details))
     {
-        if (source.resource_index >= m_impl->detail_resources.size())
-            continue;
         const Impl::DetailResource& resource =
             m_impl->detail_resources[source.resource_index];
-        if (!valid_handle_value(resource.mesh) || !resource.material)
-            continue;
         xray::render::r5::R5GameplayDrawInput input;
         input.geometry_index = resource.mesh.slot;
         input.material_index = resource.material->handle().slot;
         std::copy_n(source.world.elements, 16, input.world.begin());
         input.previous_world = input.world;
         input.bounding_sphere = source.bounding_sphere;
-        input.vegetation_color_scale = source.wind_and_hemi;
-        input.vegetation_color_bias = source.wave_and_phase;
-        input.index_count = resource.index_count;
+        input.vegetation_color_scale = source.wind;
+        input.vegetation_color_bias = source.wave;
+        input.index_count = 2 * resource.index_count;
         input.family = xray::render::r5::R5GameplayShaderFamily::Detail;
+        input.flags = xray::render::r5::R5GameplayDrawShadowOnly;
         gameplay_inputs.push_back(input);
     }
     static constexpr std::array<std::uint32_t, 6> lod_indices = {
@@ -6805,6 +6842,8 @@ void R5RenderInterface::Render()
     std::string gameplay_diagnostics;
     const bool gameplay_built = xray::render::r5::rebuild_r5_gameplay_scene_snapshot(
         gameplay_inputs, gameplay_scene, gameplay_diagnostics);
+    std::swap(gameplay_scene.grass_blades, m_impl->grass_blades);
+    std::swap(gameplay_scene.grass_batches, m_impl->grass_batches);
     if (gameplay_built && gameplay_scene.omitted_draws != 0 && !m_impl->snapshot_omission_reported)
     {
         m_impl->snapshot_omission_reported = true;

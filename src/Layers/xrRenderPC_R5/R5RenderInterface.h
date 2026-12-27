@@ -169,7 +169,7 @@ private:
     void unload_detail_resources() noexcept;
     bool load_rain_splash_resource() noexcept;
     void unload_rain_splash_resource() noexcept;
-    bool collect_detail_submissions(std::size_t maximum_count) noexcept;
+    bool collect_grass(std::size_t maximum_shadows) noexcept;
     R5RenderVisual* load_visual(LPCSTR name, IReader& reader, bool level_visual) noexcept;
     // Returns null if the model cannot be loaded.
     R5RenderVisual* create_model(LPCSTR name, IReader* data);

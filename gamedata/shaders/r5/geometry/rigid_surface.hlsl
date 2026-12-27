@@ -14,8 +14,16 @@ XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
 #endif
+#ifdef XRAY_R5_BINDING_instances
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
+#endif
+#ifdef XRAY_R5_BINDING_draws
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
+#endif
+#ifdef XRAY_R5_BINDING_grassBlades
+XRAY_R5_BINDING_grassBlades StructuredBuffer<R5GrassBlade> grassBlades;
+XRAY_R5_BINDING_grassBatches StructuredBuffer<R5GrassBatch> grassBatches;
+#endif
 #ifdef XRAY_R5_BINDING_dynamicIndexData
 XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
 #endif
@@ -57,6 +65,54 @@ float r5_tree_cyclic(float phase)
     float cycle = 2.8284271 * frac(phase) - squareRootTwo;
     return cycle * cycle - 1.0;
 }
+
+// R4 deffer_detail_w_flat.vs moves the tips with the wind.
+float3 r5_grass_position(float3 worldPosition, float baseHeight, float rigidity,
+    float4 wind, float4 wave)
+{
+    float cyclic = r5_tree_cyclic(wave.w + dot(worldPosition, wave.xyz));
+    worldPosition.xz += wind.xz * ((worldPosition.y - baseHeight) * cyclic * rigidity);
+    return worldPosition;
+}
+
+// R4 deffer_detail_*_flat.vs leans the normal toward the model-space vertex,
+// without the rotation of the instance.
+float3 r5_grass_normal(float3 fromBase, float3 localPosition)
+{
+    fromBase.y += 0.75;
+    return lerp(normalize(fromBase), localPosition, 0.25);
+}
+
+#ifdef XRAY_R5_BINDING_grassBlades
+R5RigidVertexOutput vs_grass(uint indexInMesh : SV_VertexID, uint bladeIndex : SV_InstanceID)
+{
+    R5GrassBlade blade = grassBlades[bladeIndex];
+    R5GrassBatch batch = grassBatches[blade.hemiAndBatch >> 8];
+    R5GeometryRecord geometry = geometries[batch.geometryIndex];
+    uint vertexIndex = r5_pull_physical_index(geometry, (R5DrawRecord)0, indexInMesh);
+    float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
+
+    int3 low = asint(blade.axes << 16) >> 16;
+    int3 high = asint(blade.axes) >> 16;
+    float3 axisX = float3(low.x, high.x, low.y) / 32767.0;
+    float3 axisY = float3(high.y, low.z, high.z) / 32767.0;
+    float3 worldPosition = blade.position + blade.scale * (localPosition.x * axisX +
+        localPosition.y * axisY + localPosition.z * cross(axisX, axisY));
+    worldPosition = r5_grass_position(worldPosition, blade.position.y,
+        r5_pull_physical_vegetation_rigidity(geometry, vertexIndex), batch.wind, batch.wave);
+
+    R5RigidVertexOutput output = (R5RigidVertexOutput)0;
+    output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));
+    output.worldPosition = worldPosition;
+    output.worldNormal = r5_grass_normal(worldPosition - blade.position, localPosition);
+    output.uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
+    output.materialIndex = batch.materialIndex;
+    output.hemi = float(blade.hemiAndBatch & 255u) / 255.0;
+    output.lodParameters = float3(0.0, 1.0, 1.0);
+    output.familyIndex = XRAY_R5_FAMILY_DETAIL;
+    return output;
+}
+#endif
 
 #ifdef XRAY_R5_BINDING_dynamicGeometries
 R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
@@ -146,11 +202,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     }
     if (detail)
     {
-        float cyclic = r5_tree_cyclic(instance.vegetationColorBias.w +
-            dot(worldPosition, instance.vegetationColorBias.xyz));
-        float height = worldPosition.y - instance.worldRow1.w;
-        worldPosition.xz += instance.vegetationColorScale.xz *
-            (height * cyclic * rigidity);
+        worldPosition = r5_grass_position(worldPosition, instance.worldRow1.w, rigidity,
+            instance.vegetationColorScale, instance.vegetationColorBias);
     }
 
     R5RigidVertexOutput output;
@@ -159,13 +212,8 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.worldPosition = worldPosition;
     if (detail)
     {
-        float3 radialNormal = worldPosition - float3(instance.worldRow0.w,
-            instance.worldRow1.w, instance.worldRow2.w);
-        radialNormal.y += 0.75;
-        // R4 deffer_detail_*_flat.vs leans the normal toward the model-space
-        // vertex, without the rotation of the instance.
-        output.worldNormal =
-            lerp(normalize(radialNormal), localPosition, 0.25);
+        output.worldNormal = r5_grass_normal(worldPosition - float3(instance.worldRow0.w,
+            instance.worldRow1.w, instance.worldRow2.w), localPosition);
     }
     else
         output.worldNormal = r5_transform_direction(instance, localNormal);

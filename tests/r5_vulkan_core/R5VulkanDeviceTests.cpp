@@ -753,6 +753,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
             {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+            {"builtin.draw_stream.grass", "draw_stream<instanced>"},
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
@@ -801,6 +802,8 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
+            {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
+            {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},
             {"builtin.scene.lights", "storage_buffer<R5LightRecord>"},
             {"builtin.scene.localShadows", "storage_buffer<R5LocalShadowRecord>"},
             {"builtin.scene.materialSamplers", "sampler_array<16>"},
@@ -2440,6 +2443,8 @@ struct ColorDevice : Device
             scene.lights = lights;
             scene.sun_shadow = sun_shadow;
             scene.local_shadows = local_shadows;
+            scene.grass_blades = grass_blades;
+            scene.grass_batches = grass_batches;
             scene.frame.renderer_settings1[3] = shadow_maps;
             Require(core.publish_gameplay_scene(scene, images), "gameplay scene was rejected");
         }
@@ -2527,6 +2532,8 @@ struct ColorDevice : Device
     std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::uint32_t shadow_maps = 0;
+    std::vector<R5GpuGrassBlade> grass_blades;
+    std::vector<R5GpuGrassBatch> grass_batches;
     R5GameplayEnvironmentImages images;
     std::array<float, 2> uv = {};
     // The draws refer to these, so they must not move.
@@ -4598,6 +4605,170 @@ void AddRoof(ColorDevice& device, float left, float right, float height)
     roof.index_count = indices.size();
     roof.flags = R5GameplayDrawShadowOnly;
     device.draws.push_back(roof);
+}
+
+// A triangle of a grass model. The third texture coordinate is its stiffness.
+MeshHandle CreateGrass(ColorDevice& device, const std::array<r4::Color, 3>& corners,
+    const std::array<float, 3>& stiffness)
+{
+    std::array<VertexTree, 3> vertices = {};
+    for (std::size_t corner = 0; corner != vertices.size(); ++corner)
+    {
+        std::ranges::copy(corners[corner], vertices[corner].position);
+        vertices[corner].texcoord[2] =
+            static_cast<std::int16_t>(std::lround(stiffness[corner] * 2048.f));
+    }
+    constexpr std::array<std::uint16_t, 6> indices = {0, 1, 2, 0, 2, 1};
+    const MeshHandle mesh = device.core.create_static_mesh(make_typed_static_mesh_data(
+        vertices.data(), vertices.size(), indices.data(), indices.size(), vertex_tree_layout()));
+    Require(valid_handle_value(mesh), "the grass was not created");
+    return mesh;
+}
+
+void GrassBladesMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.hemi = 9.f / 15.f;
+    scene.sun_direction = {.3f, -.8f, -.2f};
+    device.set_environment(scene);
+    const auto material = [&](const r4::Color& albedo) {
+        return device.core.create_sampled_opaque_material(
+            device.create_solid(albedo), {}, R4MaterialRecipe::AlphaTest).slot;
+    };
+
+    // deffer_detail_w_flat.vs for a turned, scaled and bent blade.
+    const std::array<r4::Color, 3> corners = {{{-4.f, -3.f, .1f}, {5.f, -3.f, -.1f}, {0.f, 6.f, 0.f}}};
+    constexpr std::array<float, 3> stiffness = {.25f, .5f, 1.f};
+    const MeshHandle mesh = CreateGrass(device, corners, stiffness);
+    constexpr float scale = .5f;
+    const r4::Color base = {.05f, -.2f, .5f};
+    // Rows of a rotation around y and then z.
+    const float y = .06f, z = .3f;
+    const r4::Color x_axis = {std::cos(y) * std::cos(z), std::cos(y) * std::sin(z), -std::sin(y)};
+    const r4::Color y_axis = {-std::sin(z), std::cos(z), 0.f};
+    const r4::Color z_axis = {x_axis[1] * y_axis[2] - x_axis[2] * y_axis[1],
+        x_axis[2] * y_axis[0] - x_axis[0] * y_axis[2], x_axis[0] * y_axis[1] - x_axis[1] * y_axis[0]};
+    const std::array<float, 4> wind = {.12f, 0.f, .02f, 0.f};
+    const std::array<float, 4> wave = {.2f, .14f, .33f, 7.3f};
+    std::array<r4::Color, 3> places = {};
+    std::array<r4::Color, 3> normals = {};
+    for (std::size_t corner = 0; corner != 3; ++corner)
+    {
+        const r4::Color& vertex = corners[corner];
+        r4::Color& place = places[corner];
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            place[axis] = base[axis] + scale * (vertex[0] * x_axis[axis] +
+                vertex[1] * y_axis[axis] + vertex[2] * z_axis[axis]);
+        }
+        // calc_cyclic and calc_xz_wave of shared/common.h.
+        const float phase = r4::dot(place, {wave[0], wave[1], wave[2]}) + wave[3];
+        const float f = 2.f * std::sqrt(2.f) * (phase - std::floor(phase)) - std::sqrt(2.f);
+        const float bend = (place[1] - base[1]) * (f * f - 1.f) * stiffness[corner];
+        place[0] += wind[0] * bend;
+        place[2] += wind[2] * bend;
+        const r4::Color radial = r4::normalize(
+            {place[0] - base[0], place[1] - base[1] + .75f, place[2] - base[2]});
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            normals[corner][axis] = std::lerp(radial[axis], vertex[axis], .25f);
+    }
+    device.grass_batches = {{mesh.slot, material(scene.albedo), 3, 1, wind, wave}};
+    device.grass_blades = {r5_grass_blade(base, scale, x_axis, y_axis, scene.hemi, 0)};
+    for (const Pixel& pixel : {Pixel{.x = 160, .y = 90}, Pixel{.x = 40, .y = 30},
+             Pixel{.x = 250, .y = 60}})
+    {
+        const r4::Color at = pixel.position(0.f);
+        const auto area = [](const r4::Color& a, const r4::Color& b, const r4::Color& c) {
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        };
+        const float whole = area(places[0], places[1], places[2]);
+        const std::array<float, 3> weights = {area(at, places[1], places[2]) / whole,
+            area(places[0], at, places[2]) / whole, area(places[0], places[1], at) / whole};
+        Require(std::ranges::all_of(weights, [](float weight) { return weight > 0.f; }),
+            "the blade does not cover the pixel");
+        r4::Color position = {};
+        scene.normal = {};
+        for (std::size_t corner = 0; corner != 3; ++corner)
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                position[axis] += weights[corner] * places[corner][axis];
+                scene.normal[axis] += weights[corner] * normals[corner][axis];
+            }
+        }
+        scene.normal = r4::normalize(scene.normal);
+        device.expect("bent blade at " + std::to_string(pixel.x), pixel,
+            r4::surface(scene, position));
+    }
+
+    // The same blade as a draw of its own, which the sun shadow maps use.
+    const Image instanced = device.render_colors();
+    R5GameplayDrawInput single = Device::draw(mesh.slot, device.grass_batches[0].material_index);
+    for (std::size_t axis = 0; axis != 3; ++axis)
+    {
+        single.world[axis] = x_axis[axis] * scale;
+        single.world[4 + axis] = y_axis[axis] * scale;
+        single.world[8 + axis] = z_axis[axis] * scale;
+        single.world[12 + axis] = base[axis];
+    }
+    single.previous_world = single.world;
+    single.index_count = 6;
+    single.family = R5GameplayShaderFamily::Detail;
+    single.vegetation_color_scale = {wind[0], wind[1], wind[2], scene.hemi};
+    single.vegetation_color_bias = wave;
+    const auto batches = std::exchange(device.grass_batches, {});
+    const auto blades = std::exchange(device.grass_blades, {});
+    device.draws = {single};
+    const Image separate = device.render_colors();
+    int different = 0;
+    for (std::size_t index = 0; index != separate.pixels.size(); ++index)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            different += std::abs(separate.pixels[index][channel] -
+                instanced.pixels[index][channel]) > 1.5f / 255.f;
+        }
+    }
+    // Pixels on the edges may differ, because the axes have 16 bits.
+    Require(different < 30, std::to_string(different) + " values differ between both paths");
+
+    // Every blade finds its batch, a batch without its mesh leaves the others in
+    // place, and the scene hides what is behind it.
+    device.draws.clear();
+    const MeshHandle small = CreateGrass(
+        device, {{{-.2f, -.2f, 0.f}, {.2f, -.2f, 0.f}, {0.f, .2f, 0.f}}}, {});
+    const std::array<r4::Color, 3> colors = {{{.8f, .1f, .1f}, {.1f, .8f, .1f}, {.1f, .1f, .8f}}};
+    device.grass_batches.clear();
+    for (std::uint32_t batch = 0; batch != 3; ++batch)
+    {
+        device.grass_batches.push_back({batch == 1 ? 9999U : small.slot,
+            material(colors[batch]), 3, 2, {}, {}});
+        for (int blade = 0; blade != 2; ++blade)
+        {
+            device.grass_blades.push_back(r5_grass_blade({-.75f + .5f * batch + .25f * blade,
+                blade * .5f, .5f}, 1.f, {1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, 1.f, batch));
+        }
+    }
+    device.add_draw(device.core.create_sampled_opaque_material(
+            device.create_solid({.8f, .1f, .1f})),
+        .4f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque, 0,
+        {{{.45f, .3f}, {.55f, .3f}, {.5f, .8f}}});
+    for (int frame = 0; frame != 10; ++frame)
+        device.render_colors();
+    const Image field = device.render_colors();
+    const auto strongest = [&](float x, float height) {
+        const auto& color = field.at(static_cast<int>((x + 1.f) * 160.f),
+            static_cast<int>((height + 1.f) * 90.f));
+        const auto end = color.begin() + 3;
+        return color[0] + color[1] + color[2] < .02f ? -1 :
+            static_cast<int>(std::max_element(color.begin(), end) - color.begin());
+    };
+    Require(strongest(-.75f, 0.f) == 0 && strongest(-.5f, .5f) == 0 &&
+            strongest(.25f, 0.f) == 2, "a blade has the material of another batch");
+    Require(strongest(-.25f, 0.f) == -1 && strongest(0.f, .5f) == -1,
+        "a batch without its mesh was drawn");
+    Require(strongest(.5f, .5f) == 0, "the scene does not hide the grass behind it");
 }
 
 void WetSurfacesMatchR4()
@@ -7163,6 +7334,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TextureFilterFollowsTheSettings", TextureFilterFollowsTheSettings);
     Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
+    Run("GrassBladesMatchR4", GrassBladesMatchR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);

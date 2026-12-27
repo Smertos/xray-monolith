@@ -4123,7 +4123,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
                             material.recipe != R4MaterialRecipe::Terrain);
                 });
     };
-    const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
+    std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
         [&](const R5GpuDrawRecord& draw)
         {
             const bool geometry_usable =
@@ -4132,6 +4132,27 @@ void VulkanCore::omit_unusable_gameplay_resources()
                 mesh_usable(draw.geometry_index);
             return geometry_usable && material_usable(draw.material_index);
         });
+    std::size_t blade_count = 0;
+    for (R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    {
+        blade_count += batch.blade_count;
+        if (batch.index_count == 0 || (mesh_usable(batch.geometry_index) &&
+                batch.index_count <= meshes_[batch.geometry_index].index_count &&
+                material_usable(batch.material_index)))
+        {
+            continue;
+        }
+        // Without indices, a batch keeps its blades but draws nothing.
+        batch.index_count = 0;
+        ++omitted;
+    }
+    if (blade_count != gameplay_scene_.grass_blades.size() || blade_count > R5MaxGrassBlades ||
+        gameplay_scene_.grass_batches.size() > R5MaxGrassBatches)
+    {
+        gameplay_scene_.grass_blades.clear();
+        gameplay_scene_.grass_batches.clear();
+        ++omitted;
+    }
     for (R5GpuLightRecord& light : gameplay_scene_.lights)
     {
         if (!material_usable(light.projected_material))
@@ -4193,6 +4214,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         geometry_generations[draw.geometry_index] =
             meshes_[draw.geometry_index].generation;
     }
+    for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    {
+        if (batch.index_count != 0)
+        {
+            geometry_generations[batch.geometry_index] =
+                meshes_[batch.geometry_index].generation;
+        }
+    }
     const std::uint32_t rain_splash_geometry =
         gameplay_scene_.frame.rain_simulation[2];
     if (rain_splash_geometry != R5GameplayInvalidIndex)
@@ -4222,6 +4251,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
         material_generations[draw.material_index] = sampled_opaque_materials_[draw.material_index].generation;
+    }
+    for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+    {
+        if (batch.index_count != 0)
+        {
+            material_generations[batch.material_index] =
+                sampled_opaque_materials_[batch.material_index].generation;
+        }
     }
     for (const R5GpuLightRecord& light : gameplay_scene_.lights)
     {
@@ -4533,6 +4570,12 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
            gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord), false);
+    append(frame_segments, frame_capacity, "builtin.scene.grassBlades",
+           gameplay_scene_.grass_blades.data(),
+           gameplay_scene_.grass_blades.size() * sizeof(R5GpuGrassBlade), false);
+    append(frame_segments, frame_capacity, "builtin.scene.grassBatches",
+           gameplay_scene_.grass_batches.data(),
+           gameplay_scene_.grass_batches.size() * sizeof(R5GpuGrassBatch), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicGeometries", dynamic_geometries.data(),
            dynamic_geometries.size() * sizeof(R5GpuGeometryRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicIndexData", dynamic_indices.data(),
@@ -6503,6 +6546,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
 
     // A full-screen draw can depend on a stream or on a setting.
     const auto node_draws = [this](const R5RenderGraphFrameGraphicsNode& node) {
+        if (node.operation == R5RenderGraphGraphicsOperation::DrawInstanced)
+            return !gameplay_scene_.grass_batches.empty();
         if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
             node.ordered_stream == R5OrderedStream::None)
             return true;
@@ -6696,6 +6741,18 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         node.indirect_offset, node.indirect_count_buffer,
                         node.indirect_count_offset, node.indirect_max_draw_count,
                         sizeof(VkDrawIndirectCommand));
+                }
+            }
+            else if (node.operation ==
+                R5RenderGraphGraphicsOperation::DrawInstanced)
+            {
+                // SV_InstanceID is the index of the blade.
+                std::uint32_t first = 0;
+                for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
+                {
+                    if (batch.index_count != 0)
+                        vkCmdDraw(command, batch.index_count, batch.blade_count, 0, first);
+                    first += batch.blade_count;
                 }
             }
             else if (node.operation ==

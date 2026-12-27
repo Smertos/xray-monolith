@@ -705,6 +705,8 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.local_shadows.clear();
     snapshot.instances.clear();
     snapshot.draws.clear();
+    snapshot.grass_blades.clear();
+    snapshot.grass_batches.clear();
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();

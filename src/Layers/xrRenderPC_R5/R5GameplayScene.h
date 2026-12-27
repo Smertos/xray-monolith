@@ -355,6 +355,41 @@ struct R5CanonicalVertex
 };
 
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
+struct R5GpuGrassBlade
+{
+    std::array<float, 3> position = {};
+    float scale = 0.f;
+    std::array<std::int16_t, 6> axes = {};
+    std::uint32_t hemi_and_batch = 0;
+};
+
+struct R5GpuGrassBatch
+{
+    std::uint32_t geometry_index = R5GameplayInvalidIndex;
+    std::uint32_t material_index = R5GameplayInvalidIndex;
+    std::uint32_t index_count = 0;
+    std::uint32_t blade_count = 0;
+    std::array<float, 4> wind = {};
+    std::array<float, 4> wave = {};
+};
+
+// The stock preset "extreme" shows about 57,000 blades at once.
+inline constexpr std::size_t R5MaxGrassBlades = 131'072;
+inline constexpr std::size_t R5MaxGrassBatches = 4'096;
+
+// The axes are the first two rows of a rotation; the third is their cross product.
+inline R5GpuGrassBlade r5_grass_blade(const std::array<float, 3>& position, float scale,
+    const std::array<float, 3>& x_axis, const std::array<float, 3>& y_axis, float hemi,
+    std::uint32_t batch) noexcept
+{
+    const auto fraction = [](float value) {
+        return static_cast<std::int16_t>(value * 32767.f + (value < 0.f ? -.5f : .5f));
+    };
+    return {position, scale, {fraction(x_axis[0]), fraction(x_axis[1]), fraction(x_axis[2]),
+        fraction(y_axis[0]), fraction(y_axis[1]), fraction(y_axis[2])},
+        static_cast<std::uint32_t>(hemi * 255.f + .5f) | batch << 8U};
+}
+
 struct R5GpuInstanceRecord
 {
     std::array<float, 4> world_row0 = {};
@@ -424,6 +459,9 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::vector<R5GpuInstanceRecord> instances;
     std::vector<R5GpuDrawRecord> draws;
+    // Ordered by batch.
+    std::vector<R5GpuGrassBlade> grass_blades;
+    std::vector<R5GpuGrassBatch> grass_batches;
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint32_t> dynamic_indices;
@@ -675,6 +713,8 @@ static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
 static_assert(sizeof(xray::render::r5::R5GpuGeometryRecord) == 64);
 static_assert(sizeof(xray::render::r5::R5GpuDrawRecord) == 32);
+static_assert(sizeof(xray::render::r5::R5GpuGrassBlade) == 32);
+static_assert(sizeof(xray::render::r5::R5GpuGrassBatch) == 48);
 static_assert(sizeof(xray::render::r5::R5GpuIndirectDraw) == 16);
 static_assert(sizeof(xray::render::r5::R5GpuMaterialRecord) == 112);
 static_assert(sizeof(xray::render::r5::R5GpuLightRecord) == 64);

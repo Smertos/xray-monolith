@@ -43,14 +43,13 @@ them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the m
 | `r3_dynamic_wet_surfaces_near` | Controls | Nothing at the stock value | Read it where wetness fades with the distance |
 | `r__supersample` | Presets, menu of R1 and R2 | Nothing. R4 ignores it too | Leave it |
 
-`r__detail_density` and `r__detail_height` work, but only from the next level on. R4
-applies them at once.
+`r__detail_radius`, `r__detail_density`, and `r__detail_height` take effect with
+`vid_restart` or the next level, as in R4.
 
 ## Missing, and a player can notice it
 
 | Command | In stock | What a player notices | What should happen |
 |---|---|---|---|
-| `r__detail_radius` | Menu, presets: 50 to 150 m, 100 by default | Grass ends at 48 m, half as far as in R4 | Comes with the grass work |
 | `r3_msaa` | Menu, presets: 2x by default | Edges a little less smooth than in R4 | Left out on purpose; SMAA stays |
 | `r2_volumetric_lights` | Menu, presets: on by default | No faint haze around 21 green lamps in one lab, at most 2 to 6 of 255 | Left out on purpose; see the roadmap |
 | `r4_enable_tessellation` | Menu, presets: on for high and extreme | Surfaces that R4 tessellates look flatter from near | Decide whether to port it |
@@ -90,8 +89,10 @@ Renderer: `r2_detail_bump`, `r2_dof`, `r2_dof_enable`,
 `r2_tonemap`, `r2_tonemap_adaptation`, `r2_tonemap_amount`, `r2_tonemap_lowlum`,
 `r2_tonemap_middlegray`, `r3_dynamic_wet_surfaces`, `r3_dynamic_wet_surfaces_far`,
 `r3_dynamic_wet_surfaces_sm_res` (changes the blur, but the map keeps 256 texels),
-`r__actor_shadow`, `r__detail_density`, `r__detail_height`, `r__enable_grass_shadow`,
+`r__actor_shadow`, `r__detail_density`, `r__detail_height`, `r__detail_radius`,
+`r__enable_grass_shadow`,
 `r__exposure`, `r__framelimit`, `r__gamma`, `r__geometry_lod`, `r__lens_flares`,
+`r__no_scale_on_fade`,
 `r__optimize_dynamic_geom`, `r__optimize_shadow_geom`, `r__optimize_static_geom`,
 `r__saturation`, `r__tf_aniso`, `r__tf_mipbias`, `r__wallmark_ttl`, `renderer`,
 `rs_c_brightness`, `rs_c_contrast`, `rs_c_gamma`, `rs_screenmode`, `rs_v_sync`,
