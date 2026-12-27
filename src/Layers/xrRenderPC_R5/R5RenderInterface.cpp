@@ -56,6 +56,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -2699,6 +2700,7 @@ struct R5RenderInterface::Impl
     std::vector<OrderedDraw> distortion_draws_scratch;
     // The draws refer to these until the scene is built.
     std::vector<R5SpriteMesh> sky_meshes;
+    std::map<shared_str, std::shared_ptr<const SampledOpaqueMaterialRecord>> effect_materials;
     std::vector<xray::render::r5::R5GameplayDrawInput> flare_inputs_scratch;
     std::mutex wallmark_mutex;
     xray::render::r5::R5WallmarkProjector wallmark_projector;
@@ -2978,6 +2980,10 @@ void R5RenderInterface::destroy()
     m_impl->camera_attached = FALSE;
     m_impl->invisible = FALSE;
     level_Unload();
+    // Their names must not outlive the string container of xrCore.
+    r5_sky_effects() = {};
+    r5_take_tracers();
+    r5_take_requested_effect_textures();
     for (auto& entry : m_impl->environment_textures)
     {
         if (!valid_handle_value(entry.handle))
@@ -4038,6 +4044,8 @@ void R5RenderInterface::level_Load(IReader* level)
             lights->close();
         }
         load_hemi_lights();
+        load_weather_images();
+        load_requested_effect_textures();
         if (!load_rain_splash_resource())
         {
             Msg("! R5 level load: rain splash resource upload failed");
@@ -4101,6 +4109,7 @@ void R5RenderInterface::level_Unload()
     unload_detail_resources();
     m_impl->level_static_lights.clear();
     m_impl->level_hemi_lights.clear();
+    m_impl->effect_materials.clear();
     m_impl->visible_light_spatials.clear();
     m_impl->frame_lights.clear();
     m_impl->skeletal_geometry_scratch.clear();
@@ -6249,15 +6258,8 @@ void R5RenderInterface::Calculate()
             m_impl->environment_texture(m_impl->frame_environment.cloud_textures[index],
                 m_impl->cloud_name_scratch[index], false);
     }
-    m_impl->frame_environment_images.rain_texture =
-        m_impl->environment_texture("fx\\fx_rain", m_impl->rain_name_scratch,
-            false);
-    m_impl->frame_environment_images.water_normal = m_impl->environment_texture(
-        "water\\water_normal", m_impl->rain_name_scratch, false);
-    m_impl->frame_environment_images.water_distortion = m_impl->environment_texture(
-        "water\\water_dudv", m_impl->rain_name_scratch, false);
-    m_impl->frame_environment_images.water_foam = m_impl->environment_texture(
-        "water\\water_foam", m_impl->rain_name_scratch, false);
+    load_weather_images();
+    load_requested_effect_textures();
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -6579,6 +6581,38 @@ void R5RenderInterface::append_transparent_surface(
         r5_distortion_flags(*distortion, R5TransparentKind::Faded);
 }
 
+std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::effect_material(
+    const shared_str& texture)
+{
+    const auto [entry, added] = m_impl->effect_materials.try_emplace(texture);
+    if (added)
+    {
+        entry->second = acquire_world_material("models\\selflight", *texture);
+        if (!entry->second)
+            Msg("! R5 cannot load the effect texture '%s'", *texture);
+    }
+    return entry->second;
+}
+
+void R5RenderInterface::load_requested_effect_textures()
+{
+    for (const shared_str& texture : r5_take_requested_effect_textures())
+        effect_material(texture);
+}
+
+void R5RenderInterface::load_weather_images()
+{
+    m_impl->frame_environment_images.rain_texture =
+        m_impl->environment_texture("fx\\fx_rain", m_impl->rain_name_scratch,
+            false);
+    m_impl->frame_environment_images.water_normal = m_impl->environment_texture(
+        "water\\water_normal", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.water_distortion = m_impl->environment_texture(
+        "water\\water_dudv", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.water_foam = m_impl->environment_texture(
+        "water\\water_foam", m_impl->rain_name_scratch, false);
+}
+
 void R5RenderInterface::append_sky_effects()
 {
     using namespace xray::render::r5;
@@ -6606,7 +6640,7 @@ void R5RenderInterface::append_sky_effects()
                           R5TransparentKind kind) -> std::optional<R5GameplayDrawInput> {
         if (mesh.indices.empty() || !mesh.texture.size())
             return std::nullopt;
-        const auto material = acquire_world_material("models\\selflight", *mesh.texture);
+        const auto material = effect_material(mesh.texture);
         if (!material || !m_impl->device.sampled_image_ready(material->texture()))
             return std::nullopt;
         const R5SpriteMesh& stored = m_impl->sky_meshes.emplace_back(std::move(mesh));
@@ -6658,8 +6692,8 @@ void R5RenderInterface::append_sky_effects()
     images.sun_disc = {};
     if (effects.sun && effects.sun->texture.size())
     {
-        images.sun_disc = m_impl->environment_texture(
-            *effects.sun->texture, m_impl->rain_name_scratch, false);
+        if (const auto material = effect_material(effects.sun->texture))
+            images.sun_disc = material->texture();
     }
     if (!m_impl->device.sampled_image_ready(images.sun_disc))
         effects.sun.reset();
@@ -6706,15 +6740,9 @@ void R5RenderInterface::append_wallmark_inputs(
     {
         if (batch.vertices.empty())
             continue;
-        const auto material = acquire_world_material("effects\\wallmark", *batch.texture);
-        if (!material)
-        {
-            m_impl->report_omission_once(
-                "wallmark has no material", "effects\\wallmark", *batch.texture);
-            continue;
-        }
+        const auto material = effect_material(batch.texture);
         // The white fallback would brighten the wall.
-        if (!m_impl->device.sampled_image_ready(material->texture()))
+        if (!material || !m_impl->device.sampled_image_ready(material->texture()))
             continue;
         R5GameplayDrawInput input;
         input.material_index = material->handle().slot;
