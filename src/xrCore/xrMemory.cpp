@@ -81,7 +81,7 @@ void xrMemory::_initialize(BOOL bDebug)
 	}
 
 #ifndef M_BORLAND
-#ifndef PURE_ALLOC
+#if !defined(PURE_ALLOC) && !defined(XR_PLATFORM_POSIX)
     if (!strstr(Core.Params, "-pure_alloc"))
     {
         // initialize POOLs
