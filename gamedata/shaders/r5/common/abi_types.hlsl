@@ -12,6 +12,8 @@ static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
+// The instance holds the light that reaches an object.
+static const uint XRAY_R5_DRAW_OBJECT_LIGHT = 1u << 20u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 // HUD domains render into the first 2% of the depth range so that they never
@@ -188,6 +190,9 @@ struct R5InstanceRecord
     float4 previousWorldRow1;
     float4 previousWorldRow2;
     float4 boundingSphere;
+    // Objects keep R4's CROS_impl light here. xyz: the sky light through the
+    // positive and the negative faces of a cube. w: L_material.x and .y, the sky
+    // and the sun of forward shading.
     float4 vegetationColorScale;
     float4 vegetationColorBias;
     uint materialIndex;
