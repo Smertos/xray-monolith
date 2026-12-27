@@ -44,17 +44,10 @@ static const char* get_gif_error_string(GifFileType* gif)
 
 static IC void write_pixel(u8* image, u32 offset, u8 red, u8 green, u8 blue, u8 alpha)
 {
-#if (defined(STATIC_RENDERER_R1) || defined(STATIC_RENDERER_R2))
-    image[offset + 0] = blue;
-    image[offset + 1] = green;
-    image[offset + 2] = red;
-    image[offset + 3] = alpha;
-#else
     image[offset + 0] = red;
     image[offset + 1] = green;
     image[offset + 2] = blue;
     image[offset + 3] = alpha;
-#endif
 }
 
 static IC void copy_gif_image_rect(GifFileType* gif, u8* dstImage, const u8* srcImage,

@@ -326,7 +326,7 @@ const std::unordered_map<std::string_view, std::string_view> OrderedBlendFiles =
             "vertex": {"source": "tests/ordered.hlsl", "entry": "vs_draw"},
             "fragment": {"source": "tests/ordered.hlsl", "entry": "ps_draw"}
         },
-        "work": {"source": "builtin.draw_stream.ordered", "type": "draw_stream<ordered>", "operation": "draw_ordered"},
+        "work": {"source": "builtin.draw_stream.transparent", "type": "draw_stream<ordered>", "operation": "draw_ordered"},
         "inputs": {
             "color": {"source": "fill.color", "type": "image2d<scene_color>", "access": "read_write", "binding": {"class": "color_attachment", "location": 0, "load": "load", "store": "store"}},
             "depth": {"source": "fill.depth", "type": "image2d<depth>", "binding": {"class": "depth_attachment", "load": "load", "store": "store"}},
@@ -405,7 +405,7 @@ Draw vs_draw(uint vertex : SV_VertexID, uint drawIndex : SV_InstanceID)
     Draw output;
     output.position = float4(r5_pull_position(dynamicVertexData, geometry, index), 1.0);
     output.color = float4((color >> 16u) & 255u, (color >> 8u) & 255u, color & 255u, color >> 24u) / 255.0;
-    output.multiply = draw.flags & 0x100u;
+    output.multiply = draw.flags & 0x1000u;
     return output;
 }
 
@@ -469,7 +469,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     static std::map<std::string, R5RenderGraphRuntime> runtimes;
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(path, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
-            {"builtin.draw_stream.ordered", "draw_stream<ordered>"},
+            {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+            {"builtin.draw_stream.water", "draw_stream<ordered>"},
+            {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -487,6 +489,9 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.environment0", "texture_cube<environment>"},
             {"builtin.environment.environment1", "texture_cube<environment>"},
             {"builtin.environment.rain", "texture2d<environment>"},
+            {"builtin.environment.waterNormal", "texture2d<environment>"},
+            {"builtin.environment.waterDistortion", "texture2d<environment>"},
+            {"builtin.environment.waterFoam", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -558,14 +563,19 @@ struct Device
         return texture;
     }
 
-    void enqueue_texture(TextureHandle texture)
+    void enqueue_texture(TextureHandle texture, std::array<std::uint8_t, 4> color = {
+        0xff, 0xff, 0xff, 0xff})
     {
         R5PreparedSampledImage image;
         image.width = 4;
         image.height = 4;
         image.mip_levels = 1;
         image.array_layers = 1;
-        image.data.resize(4 * 4 * 4, std::byte{0xff});
+        for (int pixel = 0; pixel != 16; ++pixel)
+        {
+            for (const std::uint8_t channel : color)
+                image.data.push_back(std::byte{channel});
+        }
         image.subresources.push_back({.width = 4, .height = 4,
             .data_offset = 0, .data_size = image.data.size()});
         Require(core.enqueue_sampled_image(texture, std::move(image)),
@@ -600,7 +610,7 @@ struct Device
             R5GameplayInvalidIndex, 0};
         if (frame_setup)
             frame_setup(scene.frame);
-        return core.publish_gameplay_scene(scene, {});
+        return core.publish_gameplay_scene(scene, images);
     }
 
     // Runs frames until the upload worker has seen the injected fault.
@@ -641,6 +651,41 @@ struct Device
     }
 
     std::function<void(R5GpuFrameData&)> frame_setup;
+    // Uniform textures, ready for use.
+    std::vector<TextureHandle> create_color_textures(
+        std::span<const std::array<std::uint8_t, 4>> colors)
+    {
+        std::vector<TextureHandle> textures;
+        std::vector<R5GameplayDrawInput> draws;
+        const std::uint32_t mesh = create_mesh().slot;
+        for (const auto& color : colors)
+        {
+            textures.push_back(reserve_texture());
+            draws.push_back(draw(mesh, create_material(textures.back()).slot));
+            enqueue_texture(textures.back(), color);
+        }
+        const auto ready = [&] {
+            return std::ranges::all_of(textures, [this](TextureHandle texture) {
+                return core.sampled_image_ready(texture);
+            });
+        };
+        Require(!ready(), "a texture was ready before its upload");
+        for (int frame = 0; frame != 500 && !ready(); ++frame)
+            render(draws);
+        Require(ready(), "the textures did not arrive");
+        return textures;
+    }
+
+    std::vector<std::uint32_t> create_color_materials(
+        std::initializer_list<std::array<std::uint8_t, 4>> colors)
+    {
+        std::vector<std::uint32_t> materials;
+        for (const TextureHandle texture : create_color_textures(colors))
+            materials.push_back(create_material(texture).slot);
+        return materials;
+    }
+
+    R5GameplayEnvironmentImages images;
     const char* graph_path;
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
@@ -802,7 +847,8 @@ void RepeatedLevelLoadsReclaimGeometryMemory()
 struct Quad
 {
     Quad(std::array<float, 4> rectangle, float depth, std::uint32_t argb,
-        std::uint32_t draw_flags = 0) : flags(draw_flags)
+        std::uint32_t draw_flags = r5_ordered_draw_flags(R5OrderedStream::Transparent, {})) :
+        flags(draw_flags)
     {
         for (std::size_t corner = 0; corner != 4; ++corner)
         {
@@ -816,7 +862,7 @@ struct Quad
         static constexpr std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
         R5GameplayDrawInput input = Device::draw(R5GameplayInvalidIndex, material);
         input.index_count = 6;
-        input.flags = R5GameplayDrawOrdered | flags;
+        input.flags = flags;
         input.dynamic_canonical_vertices = vertices;
         input.dynamic_indices = indices;
         return input;
@@ -864,7 +910,8 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
     const Quad red({-1, -1, 1, 1}, 0.4f, 0x80ff0000);
     const Quad green({-1, -1, 1, 0}, 0.3f, 0x8000ff00);
     const Quad behind_wall({-1, -1, 1, 1}, 0.7f, 0xff0000ff);
-    const Quad multiply({-1, 0, 1, 1}, 0.4f, 0xff4080ff, 0x100);
+    const Quad multiply({-1, 0, 1, 1}, 0.4f, 0xff4080ff,
+        r5_ordered_draw_flags(R5OrderedStream::Transparent, {}) | 0x1000);
     constexpr Color background = {0.25, 0.25, 0.25};
     constexpr double alpha = 128.0 / 255.0;
     const auto over = [](const Color& below, const Color& above, double opacity, bool open) {
@@ -917,10 +964,228 @@ void OrderedDrawsBlendInPlaceInSubmissionOrder()
     Require(!device.core.fatal_failed(), "ordered blending was fatal");
 }
 
+constexpr double Near = 0.1, Far = 100.0, DepthScale = Far / (Far - Near);
+
+// A camera at the origin that looks along z with a 90 degree field of view, so
+// x / z and y / z are the clip-space position.
+void look_along_z(R5GpuFrameData& frame)
+{
+    constexpr float projection[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+        0, 0, static_cast<float>(DepthScale), 1,
+        0, 0, static_cast<float>(-DepthScale * Near), 0};
+    for (auto* matrix : {&frame.view_projection, &frame.hud_view_projection})
+        store_r5_gameplay_matrix(projection, *matrix);
+    for (auto* matrix : {&frame.inverse_view_projection, &frame.inverse_hud_view_projection})
+        store_r5_gameplay_inverse_matrix(projection, *matrix);
+    frame.resolution_and_inverse = {320, 180, 1.f / 320, 1.f / 180};
+    frame.fog_parameters = {1000, 2000, 0, 0};
+}
+
+// The rectangle is in clip space, at a distance along z.
+Quad quad(double left, double top, double right, double bottom, double z,
+    std::uint32_t argb, std::uint32_t flags)
+{
+    return Quad({static_cast<float>(left * z), static_cast<float>(top * z),
+        static_cast<float>(right * z), static_cast<float>(bottom * z)},
+        static_cast<float>(z), argb, flags);
+}
+
+R5GameplayDrawInput opaque(const Quad& surface, std::uint32_t material)
+{
+    static constexpr std::array<std::uint32_t, 12> both_sides = {
+        0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2};
+    R5GameplayDrawInput input = surface.draw(material);
+    input.flags = 0;
+    input.dynamic_indices = both_sides;
+    input.index_count = both_sides.size();
+    return input;
+}
+
+// Wallmarks change the albedo before lighting. Each marked patch of a white
+// wall must look like an unmarked patch whose texture has the expected albedo.
+void WallmarksMultiplyTheAlbedoLikeR4()
+{
+    Device device;
+    device.frame_setup = [](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {1, 1, 1, 1};
+    };
+    constexpr std::array<std::uint8_t, 4> Blood = {90, 20, 10, 255}, Neutral = {128, 128, 128, 255};
+    const std::vector<std::uint32_t> materials = device.create_color_materials(
+        {{255, 255, 255, 255}, Blood, Neutral,
+            {Blood[0] * 2, Blood[1] * 2, Blood[2] * 2, 255}});
+    constexpr std::uint32_t Mark =
+        r5_ordered_draw_flags(R5OrderedStream::Wallmarks, R5DrawBlend::Multiply2x);
+    // Columns: a new mark, the reference, and marks that must not be visible.
+    const Quad wall = quad(-1, -1, 1, 1, 10.0, 0xff80ff80, 0);
+    const Quad reference = quad(-0.8, -1, -0.6, 1, 9.0, 0xff80ff80, 0);
+    // Clipping leaves a mark slightly behind its wall; the depth bias covers it.
+    const Quad fresh = quad(-1, -1, -0.8, 1, 10.005, 0, Mark);
+    const Quad neutral = quad(-0.6, -1, -0.4, 1, 10.0, 0, Mark);
+    const Quad expired = quad(-0.4, -1, -0.2, 1, 10.0, 0xff000000, Mark);
+    const Quad behind_wall = quad(-0.2, -1, 0, 1, 10.5, 0, Mark);
+    R5GameplayDrawInput decal = Device::draw(device.create_mesh().slot, materials[1]);
+    decal.world = {8, 0, 0, 0, 0, 40, 0, 0, 0, 0, 1, 0, 2, -20, 10, 1};
+    decal.flags = r5_ordered_draw_flags(R5OrderedStream::Wallmarks, R5DrawBlend::Replace);
+    const ScreenshotImage image = device.capture(std::array{opaque(wall, materials[0]),
+        opaque(reference, materials[3]), fresh.draw(materials[1]), neutral.draw(materials[2]),
+        expired.draw(materials[1]), behind_wall.draw(materials[1]), decal});
+    const auto pixel = [&image](double x) {
+        const std::size_t column = static_cast<std::size_t>((x + 1) * 160);
+        const std::uint8_t* bytes = image.pixels.data() + (90 * 320 + column) * 4;
+        return std::array<int, 3>{bytes[0], bytes[1], bytes[2]};
+    };
+    const auto same = [](const std::array<int, 3>& left, const std::array<int, 3>& right) {
+        return std::ranges::equal(left, right,
+            [](int a, int b) { return std::abs(a - b) <= 2; });
+    };
+    const auto clean = pixel(0.1);
+    std::string values;
+    for (const double x : {-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.25})
+        values += " " + std::to_string(pixel(x)[0]) + "/" + std::to_string(pixel(x)[1]);
+    Require(clean[0] > 100 && !same(clean, pixel(-0.9)),
+        "the wall or its mark is not visible:" + values);
+    Require(same(pixel(-0.9), pixel(-0.7)), "a new mark did not multiply the albedo by two");
+    Require(same(pixel(-0.5), clean), "a neutral texture changed the wall");
+    Require(same(pixel(-0.3), clean), "a mark at the end of its life is visible");
+    Require(same(pixel(-0.1), clean), "a mark behind the wall is visible");
+    Require(!same(pixel(0.25), clean), "a level decal is missing");
+    Require(!device.core.fatal_failed(), "wallmarks were fatal");
+}
+
+// The production graph against a CPU copy of R4 water.vs and water.ps. The
+// water stands upright in front of the camera, so that waves do not change its
+// depth.
+void WaterShadesAndRefractsLikeR4()
+{
+    Device device;
+    constexpr std::array<double, 3> Hemi = {0.3, 0.35, 0.4}, Sun = {0.5, 0.45, 0.3},
+        Ambient = {0.05, 0.06, 0.07}, Light = {40 / 255.0, 50 / 255.0, 60 / 255.0};
+    constexpr double SunOcclusion = 128 / 255.0, Intensity = 0.8;
+    // The sun shines along z, against the normal of the water.
+    device.frame_setup = [&](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {0.4f, 0.4f, 0.4f, 1};
+        frame.sun_direction = {0, 0, 1, 0};
+        frame.renderer_settings0[2] = 1;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            frame.forward_ambient_and_water[channel] = static_cast<float>(Ambient[channel]);
+            frame.forward_hemi[channel] = static_cast<float>(Hemi[channel]);
+            frame.forward_sun[channel] = static_cast<float>(Sun[channel]);
+        }
+        frame.forward_ambient_and_water[3] = static_cast<float>(Intensity);
+    };
+    constexpr std::array<std::uint8_t, 4> Base = {30, 60, 20, 128};
+    constexpr std::array<std::array<std::uint8_t, 4>, 7> colors = {{Base, {200, 40, 40, 255},
+        {40, 40, 200, 255}, {128, 128, 255, 255}, {128, 128, 0, 255}, {255, 128, 0, 255},
+        {250, 250, 250, 0}}};
+    const std::vector<TextureHandle> textures = device.create_color_textures(colors);
+    const auto material = [&](std::size_t index) {
+        return device.create_material(textures[index]).slot;
+    };
+    device.images.water_normal = textures[3];
+    device.images.water_distortion = textures[4];
+    device.images.water_foam = textures[6];
+
+    // The bottom lies 0.3 m below the water, and 5 m below it further up.
+    constexpr double WaterDistance = 9.7;
+    const Quad red = quad(-1, 0, 0, 1, WaterDistance + 0.3, 0xff80ff80, 0);
+    const Quad blue = quad(0, 0, 1, 1, WaterDistance + 0.3, 0xff80ff80, 0);
+    const Quad deep = quad(-1, -1, 1, 0, WaterDistance + 5, 0xff80ff80, 0);
+    const std::array bottom = {opaque(red, material(1)), opaque(blue, material(2)),
+        opaque(deep, material(1))};
+
+    std::array<VertexDeferredStaticLmh, 4> vertices;
+    for (std::size_t corner = 0; corner != 4; ++corner)
+    {
+        VertexDeferredStaticLmh& vertex = vertices[corner];
+        const float x = corner % 2 ? 1.f : -1.f, y = corner / 2 ? 1.f : -1.f;
+        const float distance = static_cast<float>(WaterDistance);
+        std::ranges::copy(std::array{x * distance, y * distance, distance}, vertex.position);
+        vertex.normal = 0xff808000; // Open sky, facing the camera.
+        vertex.texcoord[0] = static_cast<std::int16_t>(x * 1024);
+        vertex.texcoord[1] = static_cast<std::int16_t>(y * 1024);
+        // The baked light as D3DCOLOR, where the level loader puts it.
+        constexpr std::uint32_t color = 0x8028323c;
+        std::memcpy(vertex.lightmap_hemi, &color, sizeof(color));
+    }
+    constexpr std::array<std::uint32_t, 6> indices = {0, 1, 2, 2, 1, 3};
+    const MeshHandle mesh = device.core.create_static_mesh(make_static_mesh_data(
+        vertices.data(), vertices.size(), indices.data(), indices.size()));
+    Require(valid_handle_value(mesh), "the water mesh was not created");
+    const auto draws_with_water = [&](std::string_view shader) {
+        std::vector<R5GameplayDrawInput> draws(bottom.begin(), bottom.end());
+        R5GameplayDrawInput& water = draws.emplace_back(Device::draw(mesh.slot, material(0)));
+        water.index_count = 6;
+        water.flags = r5_level_draw_flags(shader);
+        return draws;
+    };
+
+    const ScreenshotImage dry = device.capture(bottom);
+    const bool bgra = dry.format == ScreenshotPixelFormat::Bgra8;
+    const auto dry_pixel = [&](std::uint32_t x, std::uint32_t y) {
+        Color color;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const std::uint8_t byte =
+                dry.pixels[(y * 320 + x) * 4 + (bgra ? 2 - channel : channel)];
+            color[channel] = byte / 255.0;
+        }
+        return color;
+    };
+    const auto expected = [&](std::string_view shader, std::uint32_t x, std::uint32_t y,
+                              double depth) {
+        const Color background = dry_pixel(x, y);
+        const double alpha = 0.55, base_alpha = Base[3] / 255.0;
+        const double visible = std::max(1 - std::exp(-4 * depth), std::min(alpha, depth));
+        // The normal is -z, and the sun shines along z.
+        const double right = (x + 0.5) / 160 - 1, down = (y + 0.5) / 90 - 1;
+        const double view_z = 1 / std::sqrt(right * right + down * down + 1);
+        const double specular = 4 * std::pow(std::sqrt((1 + view_z) / 2), 256);
+        Color result;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+        {
+            const double light = Light[channel] + Hemi[channel] * 0.5 +
+                Sun[channel] * SunOcclusion + Ambient[channel];
+            double color = Base[channel] / 255.0;
+            if (shader == "effects\\waterryaska")
+                color *= light;
+            // The neutral sky is white.
+            if (shader != "effects\\waterunderground")
+                color = 1 - base_alpha + color * base_alpha + Sun[channel] * specular;
+            color = 0.1 * Intensity * (1 - alpha) + color * light * 2 * alpha;
+            result[channel] = background[channel] * (1 - visible) +
+                std::min(color, 1.0) * visible;
+        }
+        return result;
+    };
+    for (const char* shader : {"effects\\waterunderground", "effects\\water",
+             "effects\\waterryaska", "effects\\waterstuden"})
+    {
+        const ScreenshotImage image = device.capture(draws_with_water(shader));
+        for (const std::uint32_t x : {100U, 220U})
+        {
+            RequirePixel(image, x, 120, expected(shader, x, 120, 0.3),
+                std::string("shallow ") + shader);
+            RequirePixel(image, x, 60, expected(shader, x, 60, 5),
+                std::string("deep ") + shader);
+        }
+    }
+
+    // A distortion texture moves the bottom by one pixel.
+    device.images.water_distortion = textures[5];
+    const ScreenshotImage moved = device.capture(draws_with_water("effects\\waterunderground"));
+    RequirePixel(moved, 159, 120, expected("effects\\waterunderground", 160, 120, 0.3),
+        "the water did not refract its bottom");
+    RequirePixel(moved, 150, 120, expected("effects\\waterunderground", 150, 120, 0.3),
+        "refraction changed a uniform bottom");
+    Require(!device.core.fatal_failed(), "water was fatal");
+}
+
 // The production graph against a CPU copy of R4 particle.vs and particle.ps.
 void ParticlesBlendOverTheSceneLikeR4()
 {
-    constexpr double Near = 0.1, Far = 100.0, DepthScale = Far / (Far - Near);
     struct
     {
         double fog_near = 1000.0, fog_far = 2000.0;
@@ -928,49 +1193,20 @@ void ParticlesBlendOverTheSceneLikeR4()
     } settings;
     Device device;
     device.frame_setup = [&settings](R5GpuFrameData& frame) {
-        // A row-vector projection with a 90 degree field of view that looks
-        // along z, so x / z and y / z are the clip-space position.
-        constexpr float projection[16] = {1, 0, 0, 0, 0, 1, 0, 0,
-            0, 0, static_cast<float>(DepthScale), 1,
-            0, 0, static_cast<float>(-DepthScale * Near), 0};
-        for (auto* matrix : {&frame.view_projection, &frame.hud_view_projection})
-            store_r5_gameplay_matrix(projection, *matrix);
-        for (auto* matrix : {&frame.inverse_view_projection, &frame.inverse_hud_view_projection})
-            store_r5_gameplay_inverse_matrix(projection, *matrix);
-        frame.resolution_and_inverse = {320, 180, 1.f / 320, 1.f / 180};
+        look_along_z(frame);
         frame.fog_parameters = {static_cast<float>(settings.fog_near),
             static_cast<float>(settings.fog_far), 0, 0};
         frame.renderer_settings0[1] = settings.soft ? 1 : 0;
     };
-    const TextureHandle texture = device.reserve_texture();
-    const std::uint32_t material = device.create_material(texture).slot;
-    device.enqueue_texture(texture);
-
-    const auto quad = [](double left, double top, double right, double bottom, double z,
-                          std::uint32_t argb, std::uint32_t flags) {
-        return Quad({static_cast<float>(left * z), static_cast<float>(top * z),
-            static_cast<float>(right * z), static_cast<float>(bottom * z)},
-            static_cast<float>(z), argb, flags);
-    };
+    const std::uint32_t material =
+        device.create_color_materials({{255, 255, 255, 255}}).front();
     // The opaque wall covers the left half at 10 m; the right half is sky.
     constexpr double WallDistance = 10.0;
     const Quad wall_quad = quad(-1, -1, 0, 1, WallDistance, 0xff80ff80, 0);
-    static constexpr std::array<std::uint32_t, 12> both_sides = {
-        0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2};
-    R5GameplayDrawInput wall = wall_quad.draw(material);
-    wall.flags = 0;
-    wall.dynamic_indices = both_sides;
-    wall.index_count = both_sides.size();
+    const R5GameplayDrawInput wall = opaque(wall_quad, material);
     // Nearer than the fog, so that it stays opaque. Draw order is submission order.
-    const Quad base = quad(-1, -1, 1, 1, 1.5, 0xff406080, r5_ordered_draw_flags(R5DrawBlend::Alpha));
+    const Quad base = quad(-1, -1, 1, 1, 1.5, 0xff406080, r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Alpha));
     static constexpr Color Base = {64 / 255.0, 96 / 255.0, 128 / 255.0};
-    // The first frames sample the fallback until the texture has arrived.
-    for (int frame = 0; frame != 25; ++frame)
-    {
-        device.render(std::array{wall});
-        std::this_thread::sleep_for(std::chrono::milliseconds(4));
-    }
-
     struct Particle
     {
         R5DrawBlend blend;
@@ -1017,7 +1253,7 @@ void ParticlesBlendOverTheSceneLikeR4()
         {
             const double top = -1.0 + 0.5 * static_cast<double>(band);
             quads.push_back(quad(-1, top, 1, top + 0.5, distance, Argb,
-                r5_ordered_draw_flags(blends[band]) | (hud ? 1U : 0U)));
+                r5_ordered_draw_flags(R5OrderedStream::Transparent, blends[band]) | (hud ? 1U : 0U)));
         }
         std::vector<R5GameplayDrawInput> draws = {wall, base.draw(material)};
         for (const Quad& particle : quads)
@@ -1047,8 +1283,8 @@ void ParticlesBlendOverTheSceneLikeR4()
     // The same smoke and fire, far to near and near to far.
     settings.fog_near = 1000.0;
     settings.fog_far = 2000.0;
-    const Quad smoke = quad(-1, -1, 1, 1, 4.0, Argb, r5_ordered_draw_flags(R5DrawBlend::Alpha));
-    const Quad fire = quad(-1, -1, 1, 1, 3.0, 0x40a04000, r5_ordered_draw_flags(R5DrawBlend::Add));
+    const Quad smoke = quad(-1, -1, 1, 1, 4.0, Argb, r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Alpha));
+    const Quad fire = quad(-1, -1, 1, 1, 3.0, 0x40a04000, r5_ordered_draw_flags(R5OrderedStream::Transparent, R5DrawBlend::Add));
     constexpr Color Smoke = {204 / 255.0, 102 / 255.0, 51 / 255.0};
     constexpr Color Fire = {160 / 255.0, 64 / 255.0, 0};
     const auto add = [&](Color color) {
@@ -1311,7 +1547,7 @@ struct ColorDevice : Device
         // not culled and would blend twice.
         static constexpr std::array<std::uint32_t, 6> both = {0, 1, 2, 0, 2, 1};
         const std::span indices = std::span(both).first(
-            (flags & R5GameplayDrawOrdered) != 0 ? 3 : both.size());
+            r5_draw_stream(flags) != R5OrderedStream::None ? 3 : both.size());
         R5GameplayDrawInput draw;
         draw.material_index = material.slot;
         draw.world = IdentityMatrix;
@@ -1716,7 +1952,7 @@ void ParticlesClampOverTheToneMappedScene()
         device.create_material(device.create_solid({1.f, 1.f, 1.f}));
     const auto add = [&](float depth, std::uint32_t argb, R5DrawBlend blend) {
         device.add_draw(white, depth, argb, R5GameplayShaderFamily::Particle,
-            r5_ordered_draw_flags(blend));
+            r5_ordered_draw_flags(R5OrderedStream::Transparent, blend));
     };
     r4::Color expected = r4::surface(scene, pixel.position(scene.depth));
     const r4::Color fire = {1.f, 128.f / 255.f, 32.f / 255.f};
@@ -1865,6 +2101,8 @@ int main()
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);
     Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
+    Run("WaterShadesAndRefractsLikeR4", WaterShadesAndRefractsLikeR4);
+    Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);

@@ -60,8 +60,14 @@ struct R5FrameData
     float4 rainDirectionAndBias;
     uint4 rainSimulation;
     float4 displayParameters;
+    // Light count, soft particles, soft water.
     uint4 rendererSettings0;
     uint4 rendererSettings1;
+    // Weather light without the deferred scales, for forward shading as in R4.
+    // The last component of the first vector is the R4 water intensity.
+    float4 forwardAmbientAndWater;
+    float4 forwardHemi;
+    float4 forwardSun;
 };
 
 struct R5SunShadowData

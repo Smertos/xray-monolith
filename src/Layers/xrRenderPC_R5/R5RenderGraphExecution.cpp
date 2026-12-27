@@ -207,6 +207,7 @@ bool R5RenderGraphFrameGraphicsNode::operator==(
         indirect_count_buffer == other.indirect_count_buffer &&
         indirect_count_offset == other.indirect_count_offset &&
         indirect_max_draw_count == other.indirect_max_draw_count &&
+        ordered_stream == other.ordered_stream &&
         vertex_count == other.vertex_count;
 }
 
@@ -315,6 +316,7 @@ bool resolve_r5_render_graph_frame_execution(
         node.node_id = rendering->node_id;
         node.operation = rendering->operation;
         node.vertex_count = rendering->vertex_count;
+        node.ordered_stream = rendering->ordered_stream;
         node.render_area = rendering->render_area;
         if (rendering->operation != R5RenderGraphGraphicsOperation::DrawUi)
         {

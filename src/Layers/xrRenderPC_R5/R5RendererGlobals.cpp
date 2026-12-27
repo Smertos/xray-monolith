@@ -13,6 +13,7 @@ BOOL r_optimize_calculate_bones = TRUE;
 
 float ps_r__LOD = 0.75f;
 float ps_r__ssaDISCARD = 3.5f;
+float ps_r__WallmarkTTL = 50.f;
 float r_ssaDISCARD = 0.f;
 float ps_r2_ssaLOD_A = 64.f;
 float ps_r2_ssaLOD_B = 48.f;
@@ -115,6 +116,7 @@ void xrRender_initconsole()
 
     CMD4(CCC_Float, "r__geometry_lod", &ps_r__LOD, 0.1f, 1.5f);
     CMD4(CCC_Float, "r__ssa_discard", &ps_r__ssaDISCARD, 0.1f, 64.f);
+    CMD4(CCC_Float, "r__wallmark_ttl", &ps_r__WallmarkTTL, 1.f, 600.f);
     CMD4(CCC_Float, "r2_ssa_lod_a", &ps_r2_ssaLOD_A, 16.f, 96.f);
     CMD4(CCC_Float, "r2_ssa_lod_b", &ps_r2_ssaLOD_B, 32.f, 96.f);
     CMD4(CCC_Float, "r__detail_density", &ps_current_detail_density, 0.04f, 1.f);
@@ -138,6 +140,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
     CMD3(CCC_Mask, "r2_soft_particles", &ps_r2_ls_flags, R2FLAG_SOFT_PARTICLES);
+    CMD3(CCC_Mask, "r2_soft_water", &ps_r2_ls_flags, R2FLAG_SOFT_WATER);
     CMD3(CCC_Mask, "r2_tonemap", &ps_r2_ls_flags, R2FLAG_TONEMAP);
     CMD4(CCC_Float, "r2_tonemap_middlegray", &ps_r2_tonemap_middlegray, 0.f, 2.f);
     CMD4(CCC_Float, "r2_tonemap_adaptation", &ps_r2_tonemap_adaptation, .01f, 10.f);
