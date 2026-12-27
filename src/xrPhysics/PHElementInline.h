@@ -1,3 +1,4 @@
+#pragma once
 IC void CPHElement::InverceLocalForm(Fmatrix& m)
 {
 	m.identity();

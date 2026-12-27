@@ -1,3 +1,4 @@
+#pragma once
 #include "pch_script.h"
 #include "GameObject.h"
 #include "script_game_object.h"

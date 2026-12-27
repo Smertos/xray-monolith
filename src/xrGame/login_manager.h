@@ -150,6 +150,7 @@ namespace gamespy_gp
 
 typedef gamespy_gp::profile gamespy_gp_profile;
 typedef gamespy_gp::login_operation_cb gamespy_gp_login_operation_cb;
+DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_login_operation_cb)
 typedef gamespy_gp::login_manager gamespy_gp_login_manager;
 
 #endif //#ifndef LOGIN_MANAGER

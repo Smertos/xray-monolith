@@ -11,3 +11,6 @@
 #include "script_export_space.h"
 
 typedef class_exporter<Fcolor> CScriptFcolor;
+
+template <>
+void CScriptFcolor::script_register(lua_State* L);

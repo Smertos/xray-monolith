@@ -192,7 +192,7 @@ static void* __cdecl luabind_allocator(
 
 void setup_luabind_allocator()
 {
-	::luabind::set_allocator(&luabind_allocator);
+	::luabind::set_allocator(&::luabind_allocator);
 }
 
 #ifdef USE_LUAJIT_ONE //  [1/14/2015 Andrey]

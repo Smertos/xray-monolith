@@ -63,5 +63,7 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 typedef CActionPlannerAction<CScriptGameObject> CScriptActionPlannerAction;
+template <>
+void CScriptActionPlannerAction::script_register(lua_State* L);
 
 #include "action_planner_action_inline.h"

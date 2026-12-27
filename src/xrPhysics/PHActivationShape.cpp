@@ -20,7 +20,7 @@
 #include "PHDynamicData.h"
 #include "../xrServerEntities/PHSynchronize.h"
 #include "../xrServerEntities/PHNetState.h"
-static float max_depth = 0.f;
+static float activation_max_depth = 0.f;
 static float friction_factor = 0.f;
 static const float cfm = 1.e-10f;
 static const float erp = 1.f;
@@ -51,7 +51,7 @@ static void ActivateTestDepthCallback(bool& do_colide, bool bo1, dContact& c, SG
 
 	float& depth = c.geom.depth;
 	float test_depth = depth;
-	save_max(max_depth, test_depth);
+	save_max(activation_max_depth, test_depth);
 	c.surface.mu *= friction_factor;
 	c.surface.soft_cfm = cfm;
 	c.surface.soft_erp = erp;
@@ -142,8 +142,8 @@ void GetMaxDepthCallback(bool& do_colide, bool bo1, dContact& c, SGameMtl* mater
 
 	float& depth = c.geom.depth;
 	float test_depth = depth;
-	//save_max(max_depth,test_depth);
-	max_depth += test_depth;
+	//save_max(activation_max_depth,test_depth);
+	activation_max_depth += test_depth;
 }
 
 void RestoreVelocityState(V_PH_WORLD_STATE& state)
@@ -239,7 +239,7 @@ bool CPHActivationShape::Activate(const Fvector need_size, u16 steps, float max_
 	CPHObject::activate();
 	ph_world->Freeze();
 	UnFreeze();
-	max_depth = 0.f;
+	activation_max_depth = 0.f;
 
 	dGeomUserDataSetObjectContactCallback(m_geom, GetMaxDepthCallback);
 	//ph_world->Step();
@@ -249,7 +249,7 @@ bool CPHActivationShape::Activate(const Fvector need_size, u16 steps, float max_
 	float fnum_steps = float(steps);
 	float fnum_steps_r = 1.f / fnum_steps;
 	float resolve_depth = 0.01f;
-	float max_vel = max_depth / fnum_it * fnum_steps_r / fixed_step;
+	float max_vel = activation_max_depth / fnum_it * fnum_steps_r / fixed_step;
 	float limit_l_vel = _max(_max(need_size.x, need_size.y), need_size.z) / fnum_it * fnum_steps_r / fixed_step;
 
 	if (limit_l_vel > default_l_limit)
@@ -268,7 +268,7 @@ bool CPHActivationShape::Activate(const Fvector need_size, u16 steps, float max_
 	dGeomUserDataSetObjectContactCallback(m_geom, ActivateTestDepthCallback);
 	if (m_flags.test(flStaticEnvironment))
 		dGeomUserDataAddObjectContactCallback(m_geom, StaticEnvironment);
-	max_depth = 0.f;
+	activation_max_depth = 0.f;
 
 	Fvector from_size;
 	Fvector step_size, size;
@@ -291,13 +291,13 @@ bool CPHActivationShape::Activate(const Fvector need_size, u16 steps, float max_
 			ret = false;
 			for (int i = 0; num_it > i; ++i)
 			{
-				max_depth = 0.f;
+				activation_max_depth = 0.f;
 				ph_world->Step();
 				CHECK_POS(Position(), "pos after ph_world->Step()", false);
 				ph_world->CutVelocity(max_vel, max_a_vel);
 				CHECK_POS(Position(), "pos after CutVelocity", true);
 				//if(m==0&&i==0)ph_world->GetState(temp_state);
-				if (max_depth < resolve_depth)
+				if (activation_max_depth < resolve_depth)
 				{
 					ret = true;
 					break;

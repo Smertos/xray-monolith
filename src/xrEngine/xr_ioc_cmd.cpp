@@ -642,7 +642,7 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		Sound->_restart();
+		::Sound->_restart();
 	}
 };
 
@@ -847,8 +847,8 @@ public:
 
 		// If sound system is fully initialized, use switch_device which validates and sets name
 		// Otherwise (during init phase), just set the name for _initialize(1) to use
-		if (Sound && Sound->is_ready())
-			Sound->switch_device(args);
+		if (::Sound && ::Sound->is_ready())
+			::Sound->switch_device(args);
 		else
 			snd_device_name = args;
 	}

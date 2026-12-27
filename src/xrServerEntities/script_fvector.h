@@ -11,3 +11,6 @@
 #include "script_export_space.h"
 
 typedef class_exporter<Fvector> CScriptFvector;
+
+template <>
+void CScriptFvector::script_register(lua_State* L);

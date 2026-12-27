@@ -39,3 +39,5 @@ extern ESingleGameDifficulty g_SingleGameDifficulty;
 	extern xr_token difficulty_type_token [ ];
 
 typedef enum_exporter<ESingleGameDifficulty> CScriptGameDifficulty;
+template <>
+void CScriptGameDifficulty::script_register(lua_State* L);

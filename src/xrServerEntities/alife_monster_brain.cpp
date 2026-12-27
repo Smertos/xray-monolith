@@ -193,3 +193,7 @@ void CALifeMonsterBrain::on_switch_offline()
 }
 
 #endif // XRGAME_EXPORTS
+
+#undef MAX_ITEM_FOOD_COUNT
+#undef MAX_ITEM_MEDIKIT_COUNT
+#undef MAX_AMMO_ATTACH_COUNT

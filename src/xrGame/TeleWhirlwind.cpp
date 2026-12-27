@@ -103,7 +103,7 @@ void CTeleWhirlwind::DrawOutImpact(Fvector& dir, float& val)
 	m_vSavedImpacts.erase(m_vSavedImpacts.begin()); //swartz
 }
 
-static bool RemovePred(CTelekineticObject* tele_object)
+static bool WhirlwindRemovePred(CTelekineticObject* tele_object)
 {
 	return (!tele_object->get_object() ||tele_object->get_object()->getDestroy());
 }
@@ -115,7 +115,7 @@ void CTeleWhirlwind::clear_notrelevant()
 		std::remove_if(
 			objects.begin(),
 			objects.end(),
-			&RemovePred
+			&WhirlwindRemovePred
 		),
 		objects.end()
 	);

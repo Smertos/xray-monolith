@@ -339,12 +339,12 @@ void CUIGameCTA::TryToDefuseAllWeapons(aditional_ammo_t& dest_ammo)
 	}
 }
 
-struct AmmoSearcherPredicate
+struct CTAAmmoSearcherPredicate
 {
 	u16 additional_ammo_count;
 	shared_str ammo_section;
 
-	AmmoSearcherPredicate(u16 ammo_elapsed, shared_str const& ammo_sect) :
+	CTAAmmoSearcherPredicate(u16 ammo_elapsed, shared_str const& ammo_sect) :
 		additional_ammo_count(ammo_elapsed),
 		ammo_section(ammo_sect)
 	{
@@ -420,7 +420,7 @@ void TryToDefuseGrenadeLauncher(CWeaponMagazinedWGrenade const* weapon,
 	if (!ammo_elapsed)
 		return;
 
-	AmmoSearcherPredicate ammo_completitor(ammo_elapsed, ammo_section);
+	CTAAmmoSearcherPredicate ammo_completitor(ammo_elapsed, ammo_section);
 
 	TIItemContainer::const_iterator temp_iter = std::find_if(
 		all_items.begin(), all_items.end(), ammo_completitor);
@@ -483,7 +483,7 @@ void TryToDefuseWeapon(CWeapon const* weapon,
 	if (!ammo_elapsed)
 		return;
 
-	AmmoSearcherPredicate ammo_completitor(ammo_elapsed, ammo_section);
+	CTAAmmoSearcherPredicate ammo_completitor(ammo_elapsed, ammo_section);
 
 	TIItemContainer::const_iterator temp_iter = std::find_if(
 		all_items.begin(), all_items.end(), ammo_completitor);

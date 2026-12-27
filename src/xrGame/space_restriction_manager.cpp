@@ -13,7 +13,7 @@
 #include "space_restriction_bridge.h"
 #include "object_broker.h"
 
-const u32 time_to_delete = 300000;
+const u32 restriction_time_to_delete = 300000;
 
 struct CSpaceRestrictionManager::CClientRestriction
 {
@@ -108,7 +108,7 @@ IC void CSpaceRestrictionManager::collect_garbage()
 	SPACE_RESTRICTIONS::iterator E = m_space_restrictions.end();
 	for (; I != E;)
 	{
-		if (!(*I).second->intrusive_ref_count() && (Device.dwTimeGlobal >= (*I).second->m_last_time_dec + time_to_delete))
+		if (!(*I).second->intrusive_ref_count() && (Device.dwTimeGlobal >= (*I).second->m_last_time_dec + restriction_time_to_delete))
 		{
 			J = I;
 			++I;

@@ -1,3 +1,4 @@
+#pragma once
 enum
 {
 	flFullVote = u16(1 << 0),

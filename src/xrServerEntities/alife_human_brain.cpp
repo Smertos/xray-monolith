@@ -119,3 +119,7 @@ void CALifeHumanBrain::on_state_read(NET_Packet& packet)
 		load_data(m_cpMainWeaponPreferences, packet);
 	}
 }
+
+#undef MAX_ITEM_FOOD_COUNT
+#undef MAX_ITEM_MEDIKIT_COUNT
+#undef MAX_AMMO_ATTACH_COUNT

@@ -14,7 +14,7 @@
 #include "ai/stalker/ai_stalker.h"
 #include "cover_point.h"
 
-const float MIN_SUITABLE_ENEMY_DISTANCE = 3.f; //10.f;
+const float MIN_SUITABLE_LOCATION_ENEMY_DISTANCE = 3.f; //10.f;
 
 struct CRemoveOldDangerCover
 {
@@ -107,7 +107,7 @@ bool CAgentLocationManager::suitable(CAI_Stalker* object, const CCoverPoint* loc
 		CAgentEnemyManager::ENEMIES::const_iterator I = this->object().enemy().enemies().begin();
 		CAgentEnemyManager::ENEMIES::const_iterator E = this->object().enemy().enemies().end();
 		for (; I != E; ++I)
-			if ((*I).m_enemy_position.distance_to_sqr(location->position()) < _sqr(MIN_SUITABLE_ENEMY_DISTANCE))
+			if ((*I).m_enemy_position.distance_to_sqr(location->position()) < _sqr(MIN_SUITABLE_LOCATION_ENEMY_DISTANCE))
 				return (false);
 	}
 

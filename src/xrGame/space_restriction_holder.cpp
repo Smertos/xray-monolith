@@ -20,7 +20,7 @@
 #include <malloc.h>
 #pragma warning(pop)
 
-const u32 time_to_delete = 300000;
+const u32 bridge_time_to_delete = 300000;
 
 CSpaceRestrictionHolder::~CSpaceRestrictionHolder()
 {
@@ -216,7 +216,7 @@ IC void CSpaceRestrictionHolder::collect_garbage()
 	for (; I != E;)
 	{
 		if (!(*I).second->shape() && !(*I).second->intrusive_ref_count() && (Device.dwTimeGlobal >= (*I).second->m_last_time_dec +
-			time_to_delete))
+			bridge_time_to_delete))
 		{
 			J = I;
 			++I;

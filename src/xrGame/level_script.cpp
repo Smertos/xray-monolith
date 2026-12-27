@@ -536,7 +536,7 @@ bool patrol_path_exists(LPCSTR patrol_path)
 	return (!!ai().patrol_paths().path(patrol_path, true));
 }
 
-LPCSTR get_name()
+LPCSTR get_current_level_name()
 {
 	return (*Level().name());
 }
@@ -2525,7 +2525,7 @@ void CLevel::script_register(lua_State* L)
 			def("rain_hemi", rain_hemi),
 			def("patrol_path_exists", patrol_path_exists),
 			def("vertex_position", vertex_position),
-			def("name", get_name),
+			def("name", get_current_level_name),
 			def("prefetch_sound", prefetch_sound),
 
 			def("client_spawn_manager", get_client_spawn_manager),

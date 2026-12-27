@@ -1064,3 +1064,6 @@ void CUICellContainer::clear_select_armament()
 		}
 	}
 }
+
+#undef tx
+#undef ty

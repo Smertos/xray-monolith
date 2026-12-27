@@ -11,3 +11,6 @@
 #include "script_export_space.h"
 
 typedef class_exporter<Flags32> CScriptFlags;
+
+template <>
+void CScriptFlags::script_register(lua_State* L);

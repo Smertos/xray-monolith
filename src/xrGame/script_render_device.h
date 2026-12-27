@@ -11,3 +11,5 @@
 #include "script_export_space.h"
 
 typedef class_exporter<CRenderDevice> CScriptRenderDevice;
+template <>
+void CScriptRenderDevice::script_register(lua_State* L);

@@ -12,3 +12,5 @@
 #include "script_export_space.h"
 
 typedef enum_exporter<ESoundTypes> CScriptSoundType;
+template <>
+void CScriptSoundType::script_register(lua_State* L);
