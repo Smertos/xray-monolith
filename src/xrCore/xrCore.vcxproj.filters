@@ -615,9 +615,6 @@
     <CustomBuild Include="FileSystem.h">
       <Filter>FS</Filter>
     </CustomBuild>
-    <CustomBuild Include="LocatorAPI_Notifications.h">
-      <Filter>FS</Filter>
-    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <Library Include="..\3rd party\stackwalker\lib\StackWalker.lib">

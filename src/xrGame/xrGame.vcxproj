@@ -1072,7 +1072,6 @@
     <ClInclude Include="Dosimeter.h" />
     <ClInclude Include="double_shot_double_kill.h" />
     <ClInclude Include="DummyArtifact.h" />
-    <ClInclude Include="DynamicHeightMap.h" />
     <ClInclude Include="dynamic_obstacles_avoider.h" />
     <ClInclude Include="dynamic_obstacles_avoider_inline.h" />
     <ClInclude Include="eatable_item.h" />
