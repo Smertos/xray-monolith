@@ -12,6 +12,11 @@ if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 
+if(XRAY_BUILD_PORTABLE_WINDOWS)
+    list(REMOVE_ITEM crypto_sources "${CMAKE_CURRENT_SOURCE_DIR}/openssl/src/rand_win.c")
+    list(APPEND crypto_sources "${CMAKE_CURRENT_SOURCE_DIR}/rand_portable_windows.c")
+endif()
+
 add_library(crypto STATIC ${crypto_sources})
 
 xray_apply_target_defaults(crypto)

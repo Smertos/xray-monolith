@@ -3,14 +3,14 @@
 #pragma once
 
 #include "lzhuf.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>
 #include <share.h>
 #endif
 #include <fcntl.h>
 #include <sys/stat.h>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 // Engine paths already are native on Windows.
 inline LPCSTR native_path(LPCSTR path) { return path; }
 #endif
@@ -30,7 +30,7 @@ public:
 		fName = name;
 		VerifyPath(fName.c_str());
 		LPCSTR physicalName = fName.c_str();
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 		string_path normalizedName;
 		xr_strcpy(normalizedName, sizeof(normalizedName), physicalName);
 		convert_path_separators(normalizedName);
@@ -57,7 +57,7 @@ public:
 		{
 			fclose(hf);
 			// release RO attrib
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 			DWORD dwAttr = GetFileAttributes(fName.c_str());
 			if ((dwAttr != u32(-1)) && (dwAttr & FILE_ATTRIBUTE_READONLY))
 			{

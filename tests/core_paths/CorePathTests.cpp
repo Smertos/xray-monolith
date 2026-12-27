@@ -3,6 +3,7 @@
 // land in real directories.
 #include "stdafx.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -166,16 +167,16 @@ void AttributesAndAgeUseThePhysicalFile(const fs::path& root)
 
     FS.set_file_age(path.c_str(), 1000);
     struct stat info = {};
-    Require(stat((root / "appdata/user.ltx").c_str(), &info) == 0 && info.st_mtime == 1000,
+    Require(stat((root / "appdata/user.ltx").string().c_str(), &info) == 0 && info.st_mtime == 1000,
         "the file age was not changed");
 }
 } // namespace
 
 int main()
 {
-    std::string pattern = (fs::temp_directory_path() / "Xray Core Paths XXXXXX").string();
-    Require(mkdtemp(pattern.data()) != nullptr, "cannot create a temporary directory");
-    const fs::path root = pattern;
+    const fs::path root = fs::temp_directory_path() /
+        ("Xray Core Paths " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    Require(fs::create_directory(root), "cannot create a temporary directory");
     fs::current_path(root);
 
     WriteNative(root / "fsgame.ltx",

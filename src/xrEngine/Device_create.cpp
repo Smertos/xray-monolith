@@ -236,7 +236,7 @@ PROTECT_API void CRenderDevice::Create()
 		true
 	);
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	DisableProcessWindowsGhosting();
 #endif
 

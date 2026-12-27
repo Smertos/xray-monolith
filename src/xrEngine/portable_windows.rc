@@ -1,0 +1,2 @@
+// The icon of the portable Windows build. The manifest comes from the toolchain.
+1 ICON "stalker_cs.ico"

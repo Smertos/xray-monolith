@@ -3,7 +3,7 @@ xray_collect_vcxproj_sources(xrGame_sources
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-if(NOT WIN32)
+if(XRAY_PORTABLE)
     # The legacy Lua Studio bridge loads a Windows debugger DLL and is only
     # referenced when USE_DEBUGGER + USE_LUA_STUDIO are enabled.
     list(FILTER xrGame_sources EXCLUDE REGEX "[/\\\\]xrServerEntities[/\\\\]lua_studio\\.cpp$")

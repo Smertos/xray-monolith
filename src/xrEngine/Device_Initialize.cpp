@@ -117,12 +117,12 @@ PROTECT_API void CRenderDevice::Initialize()
 #endif
 		};
 		R_ASSERT(m_platform->create_main_window(window_desc));
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 		m_hWnd = static_cast<HWND>(xray::platform::win32_native_window_handle(*m_platform));
 		R_ASSERT2(m_hWnd != NULL, "SDL must expose the Win32 native window handle required by the engine.");
 #endif
 		R_ASSERT(UpdateWindowClientBounds());
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
 		// Wayland cannot focus an unmapped toplevel, and Vulkan cannot map it
 		// until the engine presents its first frame. Bootstrap rendering as
 		// active; subsequent SDL focus events restore the normal active state.

@@ -103,7 +103,7 @@ void CCC_GameSpyLogout::Execute(LPCSTR args)
 static char const* print_time(time_t const& src_time, string64& dest_time)
 {
 	tm local_time{};
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 	tm* tmp_tm = _localtime64(&src_time);
 #else
 	tm* tmp_tm = localtime_r(&src_time, &local_time);

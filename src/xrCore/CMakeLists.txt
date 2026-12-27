@@ -54,8 +54,12 @@ add_library(xrCore STATIC
     third_party/minilzo/minilzo.c
 )
 
-if(XRAY_BUILD_NATIVE_LINUX)
+if(XRAY_PORTABLE)
     target_sources(xrCore PRIVATE xrDebug_posix.cpp)
+    if(XRAY_BUILD_PORTABLE_WINDOWS)
+        target_sources(xrCore PRIVATE memory_usage_portable_windows.cpp)
+        set_source_files_properties(memory_usage_portable_windows.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endif()
 else()
     target_sources(xrCore PRIVATE xrDebugNew.cpp)
 endif()
@@ -100,7 +104,7 @@ if(XRAY_COMPILER_FAMILY STREQUAL "gcc" OR XRAY_COMPILER_FAMILY STREQUAL "clang")
     )
 endif()
 
-if(XRAY_BUILD_NATIVE_LINUX)
+if(XRAY_PORTABLE)
     set_source_files_properties(
         xrMemory_pso_Copy.cpp
         xrMemory_pso_Fill32.cpp

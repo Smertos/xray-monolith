@@ -18,7 +18,7 @@ std::filesystem::path cache_directory()
         return {};
     string_path path = {};
     FS.update_path(path, "$app_data_root$", "shaders_cache\\r5");
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
     // Engine paths use the ANSI code page; std::filesystem expects UTF-8.
     wchar_t wide[MAX_PATH * 2] = {};
     MultiByteToWideChar(CP_ACP, 0, path, -1, wide, static_cast<int>(std::size(wide)));

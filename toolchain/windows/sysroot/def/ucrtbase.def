@@ -122,6 +122,7 @@ _toupper_l
 _towlower_l
 _towupper_l
 _tzset
+_umask
 _unlink
 _unlock_file
 _wcscoll_l
@@ -130,6 +131,8 @@ _wcsicmp
 _wcsnicmp
 _wcsxfrm_l
 _wfopen
+_wgetcwd
+_wgetenv
 _wopen
 _write
 abort

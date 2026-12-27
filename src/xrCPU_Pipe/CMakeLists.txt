@@ -7,7 +7,7 @@ add_library(xrCPU_Pipe STATIC
     xrSkin2W_thread.cpp
 )
 
-if(XRAY_BUILD_NATIVE_LINUX)
+if(XRAY_PORTABLE)
     target_sources(xrCPU_Pipe PRIVATE ttapi_posix.cpp)
 else()
     target_sources(xrCPU_Pipe PRIVATE ttapi.cpp)

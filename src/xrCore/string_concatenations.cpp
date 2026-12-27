@@ -60,7 +60,7 @@ namespace xray
 
 			int stack_overflow_exception_filter(int exception_code)
 			{
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 				if (exception_code == EXCEPTION_STACK_OVERFLOW)
 				{
 					// Do not call _resetstkoflw here, because
