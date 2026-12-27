@@ -5,8 +5,8 @@ on:
     branches: [feat/overhaul]
   pull_request:
     branches: [feat/overhaul]
-  # Compiles each source on its own, which finds missing includes that a unity
-  # build hides.
+  # Uses GCC and compiles each source on its own. That finds missing includes
+  # that a unity build hides, and code that only Clang accepts.
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -80,14 +80,15 @@ jobs:
       image: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     env:
       ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
+      PACKAGES: ccache clang cmake git libpng ninja openal sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
       CCACHE_DEPEND: 1
       CCACHE_MAXSIZE: 2G
       CCACHE_SLOPPINESS: pch_defines,time_macros
-      BUILD_DIR: _build/cmake/linux-r5-vulkan
+      # Clang compiles the game in less than half the time that GCC needs.
+      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'linux-r5-vulkan' || 'linux-r5-vulkan-clang' }}
       UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
 
     steps:
@@ -142,13 +143,14 @@ jobs:
         id: configure
         run: |
           gcc --version
+          clang --version
           # Without libpng the test xray.image_codec would silently be left out.
-          cmake --preset linux-r5-vulkan -DXRAY_UNITY_BUILD=$UNITY_BUILD \
+          cmake --preset $PRESET -DXRAY_UNITY_BUILD=$UNITY_BUILD \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build
-        run: cmake --build $BUILD_DIR -j4
+        run: cmake --build _build/cmake/$PRESET -j4
 
       - name: Show ccache statistics
         if: always() && steps.configure.outcome == 'success'
@@ -163,12 +165,12 @@ jobs:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Test
-        run: ctest --test-dir $BUILD_DIR -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device$'
+        run: ctest --test-dir _build/cmake/$PRESET -j4 --timeout 300 --output-on-failure -E '^xray\.r5_vulkan_device$'
 
       - name: Test on software Vulkan
         shell: bash
         run: |
-          ctest --test-dir $BUILD_DIR --timeout 600 -V -R '^xray\.r5_vulkan_device$' 2>&1 | tee device-test.log
+          ctest --test-dir _build/cmake/$PRESET --timeout 600 -V -R '^xray\.r5_vulkan_device$' 2>&1 | tee device-test.log
           # Without a driver the test skips itself, and ctest still succeeds.
           ! grep -q '\*\*\*Skipped' device-test.log
 

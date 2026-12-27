@@ -75,7 +75,8 @@ The native Linux build (`linux-r5-vulkan`) needs CMake 3.24 or newer, Ninja and
 the items below. All other libraries, including libogg, Vulkan headers and DXC,
 are in the repository.
 
-- GCC with C++20 support. CI uses GCC 16.
+- GCC or Clang with C++20 support. CI uses the Clang of the Arch snapshot in
+  `.github/workflows/linux-r5.yml`, and GCC 16 once a night.
 - The development packages of SDL3, OpenAL and OpenSSL.
 - libpng 1.6 for the test `xray.image_codec`. Without it that test is not built.
 - To run the renderer: a Vulkan loader and a driver. The test
@@ -92,9 +93,10 @@ sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl libpng \
 
 Add `-DXRAY_UNITY_BUILD=ON` to compile many sources as one translation unit. A
 cold build then takes about a third of the time, but each change recompiles a
-whole group of files. CI builds this way, and compiles each source on its own
-once a night. When a new file-scope name clashes with another file, rename it,
-or add the file to `SKIP` in the `xray_target_unity` call of its target.
+whole group of files. CI builds this way with the preset
+`linux-r5-vulkan-clang`. Once a night it uses GCC and compiles each source on
+its own. When a new file-scope name clashes with another file, rename it, or add
+the file to `SKIP` in the `xray_target_unity` call of its target.
 
 The R4 executables can only be built on Windows with Visual Studio 2022. See
 "How to compile exes" in the [README](README.md).
