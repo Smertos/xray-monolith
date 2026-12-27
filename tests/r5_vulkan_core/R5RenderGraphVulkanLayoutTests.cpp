@@ -862,6 +862,17 @@ void PersistentRainResourcesUseFixedExtentAndOneBuffer()
             Fake.update_calls[0][1].buffer ==
                 pending->buffers[0].buffers[0],
         "persistent rain descriptors did not share one buffer");
+
+    // A resize, reload, or graph switch must not lose what the buffer holds.
+    const VkBuffer drops = pending->buffers[0].buffers[0];
+    Require(owner.take_uncleared_buffers() == std::vector{drops} &&
+            owner.take_uncleared_buffers().empty(),
+        "a new persistent buffer must be reported for clearing exactly once");
+    Require(owner.publish_at_frame_boundary() &&
+            owner.stage(layout, resources, {}, diagnostics) &&
+            owner.pending()->buffers[0].buffers[0] == drops &&
+            Fake.buffer_calls.size() == 1 && owner.take_uncleared_buffers().empty(),
+        "the next graph generation did not keep the persistent buffer");
 }
 
 void ComputeNodesMaterializeAgainstTheirGraphLayouts()

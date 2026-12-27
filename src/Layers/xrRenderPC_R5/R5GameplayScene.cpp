@@ -47,6 +47,17 @@ R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
         static_cast<std::uint32_t>(range.end() - draws.begin())};
 }
 
+std::array<float, 4> R5ExposureFeedback::advance(
+    const R5ExposureSettings& settings, float time_delta) noexcept
+{
+    const std::array<float, 4> previous = parameters_;
+    weight_ = .9f * weight_ + .1f * time_delta * settings.adaptation;
+    parameters_ = {std::lerp(1.f, settings.middle_gray, settings.amount),
+        settings.amount, std::lerp(1.f, settings.low_luminance, settings.amount),
+        weight_};
+    return previous;
+}
+
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept
 {
@@ -538,6 +549,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.omitted_draws = 0;
     snapshot.sun_shadow.settings[0] = 0;
     snapshot.frame.renderer_settings0[0] = 0;
+    snapshot.frame.renderer_settings0[3] = 0;
     snapshot.frame.rain_simulation[1] = 0;
     snapshot.frame.rain_simulation[2] = R5GameplayInvalidIndex;
     snapshot.frame.rain_simulation[3] = 0;

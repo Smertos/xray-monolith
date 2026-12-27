@@ -2659,6 +2659,7 @@ struct R5RenderInterface::Impl
     std::vector<EnvironmentTextureEntry> environment_textures;
     std::array<TextureHandle, 2> frame_environment_textures = {};
     xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
+    xray::render::r5::R5ExposureFeedback exposure_feedback;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
     std::unordered_set<std::string> reported_shaders;
@@ -6878,12 +6879,12 @@ void R5RenderInterface::Render()
                 xray::render::r5::R5GameplayInvalidIndex;
         gameplay_scene.frame.rain_simulation[3] =
             m_impl->rain_splash_index_count;
-        gameplay_scene.frame.display_parameters = {
-            ps_r2_tonemap_middlegray,
-            ps_r2_tonemap_low_lum,
-            ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0.f,
-            ps_r2_tonemap_adaptation,
-        };
+        gameplay_scene.frame.display_parameters = m_impl->exposure_feedback.advance({
+            .middle_gray = ps_r2_tonemap_middlegray,
+            .low_luminance = ps_r2_tonemap_low_lum,
+            .amount = ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0.f,
+            .adaptation = ps_r2_tonemap_adaptation,
+        }, Device.fTimeDelta);
         gameplay_scene.frame.fog_parameters = {
             m_impl->frame_environment.fog_near, m_impl->frame_environment.fog_far,
             m_impl->frame_environment.fog_density, m_impl->frame_environment.far_plane};

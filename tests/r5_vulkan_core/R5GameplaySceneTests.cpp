@@ -748,6 +748,47 @@ bool packs_r4_lighting_inputs()
         expect(color == std::array<float, 4>{0.f, 127.f / 255.f, 1.f, 63.f / 255.f},
             "sky and cloud colors must exchange red and blue like R4 on DX11");
 }
+
+bool eases_exposure_like_r4()
+{
+    const auto near = [](float left, float right) { return std::abs(left - right) < 1e-5f; };
+    constexpr float frame_time = 1.f / 60.f;
+    const R5ExposureSettings anomaly = {
+        .middle_gray = 1.5f, .low_luminance = .5f, .amount = 1.f, .adaptation = 10.f};
+    R5ExposureFeedback feedback;
+    feedback.advance(anomaly, frame_time);
+    // phase_luminance: f_luminance_adapt starts at .5 and keeps 90% per frame.
+    float weight = .9f * .5f + .1f * frame_time * 10.f;
+    std::array<float, 4> parameters = feedback.advance(anomaly, frame_time);
+    if (!expect(near(parameters[0], 1.5f) && near(parameters[1], 1.f) &&
+                near(parameters[2], .5f) && near(parameters[3], weight),
+            "a frame must use the parameters that R4 had at the end of the one before"))
+    {
+        return false;
+    }
+    // The device limits a frame to 0.1 s, so a hitch cannot overshoot.
+    float largest = 0.f;
+    for (int frame = 0; frame != 200; ++frame)
+        largest = std::max(largest, feedback.advance(anomaly, .1f)[3]);
+    for (int frame = 0; frame != 100; ++frame)
+        parameters = feedback.advance(anomaly, 0.f);
+    if (!expect(largest > .99f && largest <= 1.00001f, "long frames must not overshoot") ||
+        !expect(parameters[3] < .001f, "a paused game must stop adapting"))
+    {
+        return false;
+    }
+    R5ExposureSettings settings;
+    feedback.advance(settings, frame_time);
+    parameters = feedback.advance(settings, frame_time);
+    settings.amount = 0.f;
+    feedback.advance(settings, frame_time);
+    const std::array<float, 4> off = feedback.advance(settings, frame_time);
+    return expect(near(parameters[0], 1.f) && near(parameters[1], .7f) &&
+                    near(parameters[2], .58f),
+               "r2_tonemap_amount must blend towards a scale of one") &&
+        expect(near(off[0], 1.f) && near(off[1], 0.f) && near(off[2], 1.f),
+            "r2_tonemap off must lead to a scale of one");
+}
 } // namespace
 
 int main()
@@ -766,6 +807,7 @@ int main()
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
             packs_r4_lighting_inputs() &&
+            eases_exposure_like_r4() &&
             preserves_canonical_lod_geometry_transactionally() &&
             keeps_ordered_draws_at_the_tail_of_the_scene() &&
             orders_and_blends_particles_like_r4() ?

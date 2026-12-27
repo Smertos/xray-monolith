@@ -3,6 +3,7 @@
 #include "common/tonemap.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
+XRAY_R5_BINDING_exposure StructuredBuffer<R5ExposureState> exposure;
 XRAY_R5_BINDING_litScene Texture2D<float4> litScene;
 XRAY_R5_BINDING_skyScene Texture2D<float4> skyScene;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
@@ -26,13 +27,19 @@ R5FullscreenOutput vs_fullscreen(uint vertex : SV_VertexID)
 struct R5CloudOutput
 {
     XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
+    // R4's rt_Generic_1. Only cs_luminance reads it so far.
+    XRAY_R5_COLOR_OUTPUT_brightColor float4 brightColor : SV_Target1;
 };
 
 R5CloudOutput ps_clouds(R5FullscreenOutput input)
 {
     int2 pixel = int2(input.position.xy);
     float4 color = skyScene.Load(int3(pixel, 0));
+    // sky2.ps divides the tone-mapped sky; clouds do not reach this image.
+    float3 bright = saturate(color.rgb / XRAY_R5_BRIGHT_RANGE);
+    color.rgb = saturate(color.rgb);
     R5FrameData frame = frameData[0];
+    float scale = exposure[0].applied;
     float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
     float2 ndc = uv * 2.0 - 1.0;
     float depth = sceneDepth.Load(int3(pixel, 0));
@@ -69,7 +76,7 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
                     cloud1.Sample(materialSamplers[0], tc1));
             clouds.a *= pow(saturate(localPosition.y), 25.0);
             color.rgb = lerp(color.rgb,
-                saturate(clouds.rgb * XRAY_R5_TONEMAP_SCALE), saturate(clouds.a));
+                saturate(clouds.rgb * scale), saturate(clouds.a));
         }
     }
 
@@ -80,10 +87,13 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
     {
         float3 fogged = lerp(litScene.Load(int3(pixel, 0)).rgb,
             frame.fogColor.rgb, fog);
-        color.rgb = lerp(r5_tonemap(fogged), color.rgb, fog * fog);
+        color.rgb = lerp(saturate(r5_tonemap(fogged, scale)), color.rgb, fog * fog);
+        bright = lerp(saturate(max(fogged, 0.0) * scale / XRAY_R5_BRIGHT_RANGE),
+            bright, fog * fog);
     }
 
     R5CloudOutput output;
     output.sceneColor = float4(color.rgb, 1.0);
+    output.brightColor = float4(bright, 1.0);
     return output;
 }

@@ -59,8 +59,9 @@ struct R5FrameData
     float4 rainMapOriginAndExtent;
     float4 rainDirectionAndBias;
     uint4 rainSimulation;
+    // R4 MiddleGray: numerator, luminance factor, offset, easing weight.
     float4 displayParameters;
-    // Light count, soft particles, soft water.
+    // Light count, soft particles, soft water, whether the frame shows a world.
     uint4 rendererSettings0;
     uint4 rendererSettings1;
     // Weather light without the deferred scales, for forward shading as in R4.
@@ -68,6 +69,20 @@ struct R5FrameData
     float4 forwardAmbientAndWater;
     float4 forwardHemi;
     float4 forwardSun;
+};
+
+// Scale of all light before the tone curve. It survives between frames.
+struct R5ExposureState
+{
+    float applied;
+    float latest;
+    uint started;
+    uint pad0;
+};
+
+struct R5LuminanceTile
+{
+    float luminance;
 };
 
 struct R5SunShadowData
