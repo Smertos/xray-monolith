@@ -35,6 +35,10 @@ Write-Host "WINDOWS $((Get-CimInstance Win32_OperatingSystem).Caption) build $($
 Write-Host "ucrtbase $((Get-Item $env:SystemRoot\System32\ucrtbase.dll).VersionInfo.FileVersion); LongPathsEnabled=$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled); GPU: $((Get-CimInstance Win32_VideoController).Name -join ', '); sound: $((Get-CimInstance Win32_SoundDevice).Name -join ', ')"
 $uni = [string]::Concat([char]0x0416, [char]0x0443, [char]0x043a, ' ', [char]0x00e9, ' ', [char]0x65e5)
 
+# shader tests were compiled with the build machine's path; give them the repository's own shaders there
+$root = (Split-Path -Qualifier $res) + '\home\runner'; New-Item -Force -ItemType Directory "$root\w" | Out-Null; if (-not (Test-Path "$root\w\xray")) { New-Item -ItemType Junction -Path "$root\w\xray" -Target $env:GITHUB_WORKSPACE | Out-Null }
+if ($env:XW_BUILD_ROOT) { $t = (Split-Path -Qualifier $res) + $env:XW_BUILD_ROOT.Replace('/', '\'); if (-not (Test-Path $t)) { New-Item -Force -ItemType Directory (Split-Path $t) | Out-Null; New-Item -ItemType Junction -Path $t -Target $env:GITHUB_WORKSPACE | Out-Null } }
+
 if ($Kind -eq 'ladder') {
   $r = Run '1_c' '1.exe' 'hello' -want 'tls=42 setjmp=5'; Show $r '^(argc|tls)'
   $r = Run '2_cxx' '2.exe' -want 'fails=0'; Show $r 'FAIL|cout works|threw'; Write-Host "     . $(([regex]::Matches($r.Text, '(?m)^ok ')).Count) checks ok"
@@ -69,9 +73,6 @@ if ($Kind -eq 'ladder') {
   $r = Run '7_openal_dummy' '7.exe' -envs @{ SDL_AUDIO_DRIVER = 'dummy' }; Show $r '.'
   $r = Run '7_openal_real_device' '7.exe' '' @(0, 1); Show $r '.'
   if (Test-Path "$bin\9.exe") { Run '9_exports_used' '9.exe' "`"$bin\imports-engine.txt`"" | ForEach-Object { Show $_ 'MISSING|checked' } }
-  # shader tests were compiled with the build machine's path; give them the repository's own shaders there
-  $root = (Split-Path -Qualifier $res) + '\home\runner'; New-Item -Force -ItemType Directory "$root\w" | Out-Null; if (-not (Test-Path "$root\w\xray")) { New-Item -ItemType Junction -Path "$root\w\xray" -Target $env:GITHUB_WORKSPACE | Out-Null }
-  if ($env:XW_BUILD_ROOT) { $t = (Split-Path -Qualifier $res) + $env:XW_BUILD_ROOT.Replace('/', '\'); if (-not (Test-Path $t)) { New-Item -Force -ItemType Directory (Split-Path $t) | Out-Null; New-Item -ItemType Junction -Path $t -Target $env:GITHUB_WORKSPACE | Out-Null } }
   foreach ($t in Get-Content "$bin\tests.txt") { $x = @(0); if ($t -match 'vulkan_device') { $x = @(0, 77) }; if ($t -match 'tracer') { $x = @(0, 1) }; $r = Run $t "$t.exe" '' $x -timeout 180; if ($t -match 'device|tracer') { Show $r 'SKIP|FATAL|error|FAIL' } }
   function Game($dir) { [IO.Directory]::CreateDirectory("$dir\gamedata\configs") | Out-Null; [IO.File]::WriteAllText("$dir\fsgame.ltx", (@('$app_data_root$ = true| false| $fs_root$| appdata\', '$game_data$ = true| true| $fs_root$| gamedata\', '$game_config$ = true| false| $game_data$| configs\', '$game_scripts$ = true| false| $game_data$| scripts\', '$game_shaders$ = true| true| $game_data$| shaders\', '$logs$ = true| false| $app_data_root$| logs\', '$screenshots$ = true| false| $app_data_root$| screenshots\', '$game_saves$ = true| false| $app_data_root$| savedgames\', '$arch_dir$ = false| false| $fs_root$') -join "`r`n") + "`r`n") }
   function Engine($name, $exe, $dir, [switch]$quiet) { Get-ChildItem -LiteralPath $dir -Recurse -Filter *.log -ErrorAction SilentlyContinue | Remove-Item -Force; $r = Run $name $exe '' @(1) -dir $dir -quiet:$true; $l = ''; Get-ChildItem -LiteralPath $dir -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { $l += [IO.File]::ReadAllText($_.FullName) }; if ($l -notmatch 'File System Ready' -or $l -notmatch 'Cannot find file.*system\.ltx') { $r.Result = 'FAIL' }; $r.Text = $l + $r.Text; if (-not $quiet) { [void]$rows.Add($r); Write-Host ("{0} {1,-46} exit={2,-10} {3}s {4}" -f $r.Result, $name, $r.Exit, $r.Sec, $r.Foreign); Show $r 'CPU:|FS:|Ready|Cannot find|fatal' }; return $r }
