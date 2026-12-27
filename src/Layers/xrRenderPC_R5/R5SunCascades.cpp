@@ -127,8 +127,10 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
          cascade_index != R5SunCascadeCount; ++cascade_index)
     {
         const float cascade_far = settings.split_distances[cascade_index];
-        const float center_distance = (cascade_near + cascade_far) * .5f;
-        const float half_depth = (cascade_far - cascade_near) * .5f;
+        const float slice_near = settings.last_covers_camera &&
+                cascade_index + 1 == R5SunCascadeCount ? 0.f : cascade_near;
+        const float center_distance = (slice_near + cascade_far) * .5f;
+        const float half_depth = (cascade_far - slice_near) * .5f;
         const float far_half_height =
             cascade_far * input.tangent_half_vertical_fov;
         const float far_half_width = far_half_height * input.aspect_ratio;

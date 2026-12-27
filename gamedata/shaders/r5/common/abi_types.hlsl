@@ -27,6 +27,7 @@ static const uint XRAY_R5_MAX_LIGHTS = 256u;
 static const uint XRAY_R5_LIGHT_SPOT = 2u;
 // materialSamplers repeat their texture, except for this element.
 static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
+static const uint XRAY_R5_SAMPLER_POINT_CLAMP = 2u;
 // HUD domains render into the first 2% of the depth range so that they never
 // intersect the world. Reconstruction must undo this before unprojecting.
 static const float XRAY_R5_HUD_DEPTH_SCALE = 0.02;

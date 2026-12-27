@@ -40,6 +40,7 @@ inline constexpr std::uint32_t R5GameplayDrawStreamShift = 17U;
 inline constexpr std::uint32_t R5GameplayDrawObjectLight = 1U << 20U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
+inline constexpr std::uint32_t R5GameplaySamplerPointClamp = 2U;
 
 // The draws of an ordered stream keep their place in the scene. GPU culling,
 // which compacts draws in any order, sees only draws without a stream. The
