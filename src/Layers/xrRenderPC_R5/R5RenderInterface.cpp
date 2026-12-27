@@ -6256,6 +6256,15 @@ void R5RenderInterface::load_effect_images()
         images.color_maps[index] = name.size() ?
             m_impl->environment_texture(*name, m_impl->rain_name_scratch, false) : TextureHandle{};
     }
+    // The game counts the damage of the mask from 1 to 10. The old cracks stay
+    // until the texture of the new ones has loaded.
+    if (ps_r2_mask_control.x >= 1.f)
+    {
+        const TextureHandle cracks = m_impl->environment_texture("shaders\\gasmasks\\mask_nm_" +
+            std::to_string(static_cast<int>(ps_r2_mask_control.x)), m_impl->rain_name_scratch, false);
+        if (m_impl->device.sampled_image_ready(cracks))
+            images.visor_cracks = cracks;
+    }
 }
 
 void R5RenderInterface::append_sky_effects()
@@ -6991,6 +7000,12 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.sun_shafts = {
             sun_shafts_intensity(m_impl->frame_environment),
             ps_r_sun_shafts == 1 ? 15.f : ps_r_sun_shafts == 2 ? 25.f : 30.f, 0.f, 0.f};
+        gameplay_scene.frame.visor = {};
+        if (ps_r2_mask_control.x > 0.f && m_impl->device.sampled_image_ready(images.visor_cracks))
+        {
+            gameplay_scene.frame.visor = {1.f, ps_r2_drops_control.x, ps_r2_drops_control.z,
+                ps_r2_mask_control.z == 1.f ? 1.f : 0.f};
+        }
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};

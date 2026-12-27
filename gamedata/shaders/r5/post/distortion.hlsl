@@ -1,14 +1,17 @@
 #include "common/abi_types.hlsl"
 #include "common/distortion.hlsl"
+#include "common/visor.hlsl"
 
-// The distortion of R4 combine_2_naa.ps. All three passes run only while
-// something distorts the image.
+// The distortion of R4 combine_2_naa.ps, and the glass of the gas mask below it.
+// All three passes run only while something distorts the image or a mask is worn.
 
 #ifdef XRAY_R5_BINDING_frameData
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_mask Texture2D<float4> mask;
 XRAY_R5_BINDING_sceneCopy Texture2D<float4> sceneCopy;
 XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
+XRAY_R5_BINDING_visorCracks Texture2D<float4> visorCracks;
+XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #else
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
 #endif
@@ -50,9 +53,17 @@ R5DistortOutput ps_distort(R5FullscreenOutput input)
 {
     R5FrameData frame = frameData[0];
     // fullscreen_copy.hlsl applies the blue channel.
-    float2 moved = r5_distorted_position(frame, mask, depthTexture, input.position.xy);
+    int2 moved = int2(r5_distorted_position(frame, mask, depthTexture, input.position.xy));
     R5DistortOutput output;
-    output.sceneColor = float4(sceneCopy.Load(int3(moved, 0)).rgb, 1.0);
+    [branch]
+    if (frame.visor.x > 0.0)
+    {
+        output.sceneColor = float4(r5_visor_color(frame, visorCracks, sceneCopy,
+            materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP],
+            materialSamplers[XRAY_R5_SAMPLER_CLAMP], moved), 1.0);
+    }
+    else
+        output.sceneColor = float4(sceneCopy.Load(int3(moved, 0)).rgb, 1.0);
     return output;
 }
 #endif

@@ -444,6 +444,7 @@ bool frame_data_has_the_layout_of_the_shaders(
         {"sunShafts", offsetof(R5GpuFrameData, sun_shafts)},
         {"wetViewProjection", offsetof(R5GpuFrameData, wet_view_projection)},
         {"wetSurfaces", offsetof(R5GpuFrameData, wet_surfaces)},
+        {"visor", offsetof(R5GpuFrameData, visor)},
     });
     std::vector<std::uint32_t> words(stage.spirv.size() / sizeof(std::uint32_t));
     std::memcpy(words.data(), stage.spirv.data(), words.size() * sizeof(std::uint32_t));
@@ -477,7 +478,8 @@ bool loads_every_environment_image(const R5RenderGraphDescription& description)
         "builtin.environment.materialCurves", "builtin.environment.sunDisc",
         "builtin.environment.reflectionWeapon", "builtin.environment.reflectionWindow",
         "builtin.environment.reflectionCone",
-        "builtin.environment.colorMap0", "builtin.environment.colorMap1"};
+        "builtin.environment.colorMap0", "builtin.environment.colorMap1",
+        "builtin.environment.visorCracks"};
     R5GameplayEnvironmentImages images;
     for (const auto& image : R5FixedEnvironmentImages)
     {
@@ -588,6 +590,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
         {"builtin.environment.colorMap0", "texture2d<environment>"},
         {"builtin.environment.colorMap1", "texture2d<environment>"},
+        {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -815,7 +818,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 49U &&
+    return expect(resources.images.size() == 50U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
@@ -1138,6 +1141,7 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.waterSplashes", "texture2d_array<environment>"},
         {"builtin.environment.colorMap0", "texture2d<environment>"},
         {"builtin.environment.colorMap1", "texture2d<environment>"},
+        {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
         {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
