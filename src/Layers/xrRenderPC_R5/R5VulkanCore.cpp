@@ -8898,6 +8898,7 @@ bool VulkanCore::publish_gameplay_scene(
     }
     auto profile_begin = std::chrono::steady_clock::now();
     std::swap(gameplay_scene_, snapshot);
+    gameplay_scene_.frame.renderer_settings0[3] = 1;
     gameplay_environment_images_ = environment;
     set_frame_profile_cpu(FrameProfileStage::ScenePublish,
         std::chrono::duration<double, std::milli>(
@@ -13219,6 +13220,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         };
         vkCmdPipelineBarrier2(command, &dependency);
     };
+
+    // The first use of a persistent buffer waits for all earlier commands.
+    for (const VkBuffer buffer : render_graph_layouts_->take_uncleared_buffers())
+        vkCmdFillBuffer(command, buffer, 0, VK_WHOLE_SIZE, 0);
 
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {

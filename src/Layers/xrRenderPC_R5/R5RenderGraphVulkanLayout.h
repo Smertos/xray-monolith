@@ -215,6 +215,10 @@ public:
     bool write_active_unused(std::span<const R5RenderGraphVulkanDescriptorWrite> writes,
         std::string& diagnostics);
 
+    // Persistent buffers that no command has filled yet. The caller must zero
+    // them before the next graph execution.
+    std::vector<VkBuffer> take_uncleared_buffers();
+
     const R5RenderGraphVulkanLayoutGeneration* active() const noexcept;
     const R5RenderGraphVulkanLayoutGeneration* pending() const noexcept;
     std::uint64_t last_submission_serial() const noexcept;
@@ -229,6 +233,9 @@ private:
         R5RenderGraphVulkanLayoutGeneration& generation, std::string& diagnostics);
     bool materialize_images(R5RenderGraphVulkanLayoutGeneration& generation,
         VkExtent2D extent, std::string& diagnostics);
+    bool create_buffers(R5RenderGraphVulkanBufferResource& resource,
+        std::uint32_t count, const std::string& debug_prefix,
+        std::string& diagnostics);
     bool materialize_buffers(R5RenderGraphVulkanLayoutGeneration& generation,
         std::string& diagnostics);
     bool materialize_graphics_pipelines(
@@ -276,6 +283,10 @@ private:
     R5RenderGraphVulkanLayoutGeneration active_;
     R5RenderGraphVulkanLayoutGeneration pending_;
     std::vector<RetiredGeneration> retired_;
+    // Shared by all generations, so that their contents survive graph switches,
+    // resizes, and reloads.
+    std::vector<R5RenderGraphVulkanBufferResource> persistent_buffers_;
+    std::vector<VkBuffer> uncleared_buffers_;
     PipelineReload pending_pipeline_reload_;
     std::vector<RetiredPipelines> retired_pipelines_;
 };

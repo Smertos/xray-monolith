@@ -124,7 +124,8 @@ struct R5GpuFrameData
     std::array<float, 4> rain_map_origin_and_extent = {};
     std::array<float, 4> rain_direction_and_bias = {0, -1, 0, 0.001f};
     std::array<std::uint32_t, 4> rain_simulation = {};
-    std::array<float, 4> display_parameters = {1, 0.4f, 0.7f, 1};
+    // See R5ExposureFeedback. These values lead to an exposure of 1.
+    std::array<float, 4> display_parameters = {1, 0, 1, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
     std::array<std::uint32_t, 4> renderer_settings1 = {};
     std::array<float, 4> forward_ambient_and_water = {};
@@ -331,6 +332,30 @@ constexpr float r4_material_coordinate(float thm_material) noexcept
 // Direct3D 11 delivers 8-bit values with red and blue exchanged.
 std::array<float, 4> r4_unswizzled_vertex_color(
     float red, float green, float blue, float alpha) noexcept;
+
+// The r2_tonemap settings of R4's console.
+struct R5ExposureSettings
+{
+    float middle_gray = 1.f;
+    float low_luminance = .4f;
+    // r2_tonemap_amount, or 0 with r2_tonemap off.
+    float amount = .7f;
+    float adaptation = 1.f;
+};
+
+// CPU half of R4 phase_luminance. R4 adapts at the end of a frame; the GPU half
+// runs at the start of the next one and needs the parameters of the former.
+class R5ExposureFeedback
+{
+public:
+    // Returns the parameters of the previous call, then advances one frame.
+    std::array<float, 4> advance(
+        const R5ExposureSettings& settings, float time_delta) noexcept;
+
+private:
+    float weight_ = .5f;
+    std::array<float, 4> parameters_ = {1, 0, 1, .5f};
+};
 
 void store_r5_gameplay_matrix(const float* row_vector_matrix,
     std::array<float, 16>& shader_matrix) noexcept;
