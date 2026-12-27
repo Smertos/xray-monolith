@@ -741,15 +741,33 @@ bool ReadShaderFile(void* context, std::string_view path, std::vector<std::byte>
         static_cast<std::streamsize>(bytes.size())).good();
 }
 
+// The same shaders, but every pixel visits every light.
+bool ReadShaderFileWithoutLightTiles(
+    void* context, std::string_view path, std::vector<std::byte>& bytes)
+{
+    if (!ReadShaderFile(context, path, bytes))
+        return false;
+    if (path.ends_with("lighting/light_tiles.hlsl"))
+    {
+        constexpr std::string_view Condition = "lightCount > 16u";
+        const auto found = std::ranges::search(bytes, std::as_bytes(std::span(Condition)));
+        Require(!found.empty(), "the condition of the light tiles has changed");
+        std::ranges::copy(
+            std::as_bytes(std::span(std::string_view("lightCount > 999"))), found.begin());
+    }
+    return true;
+}
+
 constexpr const char* GameplayGraph = "r5/rendergraphs/gameplay.json";
 
 // Compiles each graph once and shares it between the tests.
-const R5LoadedRenderGraph& LoadGraph(const char* path)
+const R5LoadedRenderGraph& LoadGraph(const char* path, bool light_tiles = true)
 {
     static std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
-    static R5RenderGraphShaderCompiler compiler(ReadShaderFile, &root);
-    static std::map<std::string, R5RenderGraphRuntime> runtimes;
-    R5RenderGraphRuntime& runtime = runtimes.try_emplace(path, ReadShaderFile, &root,
+    static R5RenderGraphShaderCompiler shipped(ReadShaderFile, &root);
+    static R5RenderGraphShaderCompiler without_tiles(ReadShaderFileWithoutLightTiles, &root);
+    static std::map<std::pair<std::string, bool>, R5RenderGraphRuntime> runtimes;
+    R5RenderGraphRuntime& runtime = runtimes.try_emplace({path, light_tiles}, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
             {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
@@ -810,7 +828,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.scene.materialTextures", "sampled_image_array"},
             {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
             {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
-        &compiler).first->second;
+        light_tiles ? &shipped : &without_tiles).first->second;
     if (!runtime.active())
     {
         std::string diagnostics;
@@ -856,9 +874,9 @@ struct Device
         Require(!core.validation_failed(), "Vulkan validation reported an error");
     }
 
-    void publish_graph()
+    void publish_graph(bool light_tiles = true)
     {
-        const R5LoadedRenderGraph& graph = LoadGraph(graph_path);
+        const R5LoadedRenderGraph& graph = LoadGraph(graph_path, light_tiles);
         std::string diagnostics;
         Require(core.stage_render_graph_layout(*graph.layout_plan, *graph.resource_plan,
                     *graph.synchronization_plan, *graph.rendering_plan, diagnostics) &&
@@ -4371,6 +4389,126 @@ void DepthOfFieldMatchesR4()
     Require(!device.core.fatal_failed(), "depth of field was fatal");
 }
 
+// The search for the lights of a tile must not lose any of them.
+void LightTilesKeepTheImage()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    scene.hemi_color = {.02f, .02f, .02f};
+    device.set_environment(scene);
+    // Far from the origin, where positions are least precise. The hands have a
+    // projection of their own.
+    constexpr std::array<double, 3> Camera = {-1199.3, -18.7, 857.4};
+    const auto look = [&](double tangent, double near_plane, bool from_camera,
+                          auto& matrix, auto& inverse) {
+        constexpr double FarPlane = 300;
+        const double depth = FarPlane / (FarPlane - near_plane);
+        const double x = 9. / 16. / tangent, y = 1. / tangent;
+        const std::array<double, 3> eye = from_camera ? std::array<double, 3>{} : Camera;
+        const std::array<double, 16> exact = {x, 0, 0, 0, 0, y, 0, 0, 0, 0, depth, 1,
+            -eye[0] * x, -eye[1] * y, -depth * near_plane - eye[2] * depth, -eye[2]};
+        float projection[16];
+        std::ranges::transform(exact, projection, [](double value) { return static_cast<float>(value); });
+        store_r5_gameplay_matrix(projection, matrix);
+        Require(store_r5_gameplay_inverse_matrix(projection, inverse), "no inverse matrix");
+    };
+    look(.75, .2, false, device.frame.view_projection, device.frame.inverse_view_projection);
+    look(.4, .05, true, device.frame.hud_view_projection, device.frame.inverse_hud_view_projection);
+    for (std::size_t axis = 0; axis != 3; ++axis)
+        device.frame.camera_position[axis] = static_cast<float>(Camera[axis]);
+
+    std::uint32_t state = 7;
+    const auto random = [&](double low, double high) {
+        state = state * 1664525u + 1013904223u;
+        return low + (high - low) * (state >> 8) / double{1 << 24};
+    };
+    // A point in front of the camera; nearer ones are as frequent as far ones.
+    const auto place = [&](double nearest, double farthest) {
+        const double z = nearest * std::pow(farthest / nearest, random(0, 1));
+        return std::array<double, 3>{random(-1.3, 1.3) * z, random(-.7, .7) * z, z};
+    };
+    const auto material = device.core.create_sampled_opaque_material(
+        device.create_solid({.8f, .8f, .8f}));
+    // Tilted clutter with sky between it, and hands in front.
+    for (int index = 0; index != 250; ++index)
+    {
+        const bool hand = index < 12;
+        const std::array<double, 3> center = hand ? place(.15, .7) : place(1, 90);
+        device.add_draw(material, 0.f, PackedTowardCamera, hand ?
+            R5GameplayShaderFamily::Hud : R5GameplayShaderFamily::RigidOpaque, hand ? 1 : 0);
+        for (R5CanonicalVertex& vertex : device.triangles.back())
+        {
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                vertex.position[axis] = static_cast<float>(Camera[axis] + center[axis] +
+                    random(-.5, .5) * center[2]);
+            }
+        }
+    }
+    const std::uint32_t beam = device.core.create_sampled_opaque_material(
+        device.create_solid({.8f, .9f, .7f}, false, .5f)).slot;
+    for (std::uint32_t index = 0; index != 256; ++index)
+    {
+        FrameLight light;
+        const std::array<double, 3> at = index % 8 == 7 ? place(.1, 1) : place(1, 90);
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            light.position[axis] = static_cast<float>(Camera[axis] + at[axis]);
+            light.color[axis] = static_cast<float>(random(.2, 1));
+        }
+        light.range = static_cast<float>(at[2] * random(.1, .7));
+        if (index % 3 == 0)
+        {
+            const r4::Color direction = r4::normalize({static_cast<float>(random(-1, 1)),
+                static_cast<float>(random(-1, 1)), static_cast<float>(random(-1, 1))});
+            std::ranges::copy(direction, light.direction);
+            light.cone = static_cast<float>(random(.5, 2.4));
+            light.range *= 3.f;
+            // The first ones cast shadows.
+            AddSpot(device, light, index < 48 ? index / 3 : 0, beam);
+            if (index >= 48)
+                device.local_shadows.back().axis_and_texel[3] = 0.f;
+            continue;
+        }
+        light.type = FrameLightType::Point;
+        AddShadowedLight(device, light, {}, 0);
+        device.lights.back().projection_index = R5GameplayInvalidIndex;
+    }
+    device.shadow_maps = 16;
+
+    // The textures arrive during the first frames.
+    const auto render = [&] {
+        for (int frame = 0; frame != 10; ++frame)
+            device.render_colors();
+        return device.render_colors();
+    };
+    const auto differences = [](const Image& left, const Image& right) {
+        std::size_t count = 0;
+        for (std::size_t index = 0; index != left.pixels.size(); ++index)
+            count += left.pixels[index] != right.pixels[index];
+        return count;
+    };
+    for (const std::uint32_t count : {256u, 40u, 17u})
+    {
+        device.lights.resize(count);
+        device.frame.renderer_settings0[0] = count;
+        device.publish_graph();
+        const Image tiles = render();
+        device.publish_graph(false);
+        const std::size_t different = differences(tiles, render());
+        Require(different == 0, std::to_string(different) + " pixels lose one of " +
+            std::to_string(count) + " lights");
+        if (count == 256)
+        {
+            device.frame.renderer_settings0[0] = 0;
+            const std::size_t lit = differences(tiles, render());
+            Log.write(std::to_string(lit) + " pixels are lit");
+            Require(lit > 20'000, "the lights reach too few pixels");
+        }
+    }
+}
+
 // accum_volumetric_sun.ps and combine_volumetric.ps.
 void SunShaftsMatchR4()
 {
@@ -7339,6 +7477,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
+    Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
