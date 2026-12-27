@@ -191,5 +191,14 @@
       "name": "linux-gcc",
       "configurePreset": "linux-gcc"
     }
+  ],
+  "testPresets": [
+    {
+      "name": "linux-r5-vulkan",
+      "configurePreset": "linux-r5-vulkan",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
   ]
 }

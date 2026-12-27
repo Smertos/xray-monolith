@@ -78,15 +78,31 @@ R5CanonicalGeometryArenaStatistics
 R5CanonicalGeometryArenaLayout::statistics() const noexcept
 {
     R5CanonicalGeometryArenaStatistics result;
-    result.chunk_count = static_cast<std::uint32_t>(chunks_.size());
     for (std::size_t index = 0; index != chunks_.size(); ++index)
     {
+        if (chunks_[index].size == 0)
+            continue;
+        ++result.chunk_count;
         result.allocated_bytes += chunks_[index].size;
         result.used_bytes += used_[index];
         if (chunks_[index].dedicated)
             ++result.oversize_chunk_count;
     }
     return result;
+}
+
+bool R5CanonicalGeometryArenaLayout::release_range(std::uint32_t chunk) noexcept
+{
+    if (chunk >= chunks_.size() || live_ranges_[chunk] == 0 ||
+        --live_ranges_[chunk] != 0)
+    {
+        return false;
+    }
+    chunks_[chunk] = {};
+    used_[chunk] = 0;
+    if (active_regular_chunk_ == chunk)
+        active_regular_chunk_.reset();
+    return true;
 }
 
 bool R5CanonicalGeometryArenaLayout::reserve_range(std::uint64_t size,
@@ -101,6 +117,7 @@ bool R5CanonicalGeometryArenaLayout::reserve_range(std::uint64_t size,
         if (!append_chunk(dedicated_size, true, chunk))
             return false;
         used_[chunk] = size;
+        ++live_ranges_[chunk];
         range = {chunk, 0, size};
         return true;
     }
@@ -121,6 +138,7 @@ bool R5CanonicalGeometryArenaLayout::reserve_range(std::uint64_t size,
         offset = 0;
     }
     used_[chunk] = offset + size;
+    ++live_ranges_[chunk];
     range = {chunk, offset, size};
     return true;
 }
@@ -128,19 +146,21 @@ bool R5CanonicalGeometryArenaLayout::reserve_range(std::uint64_t size,
 bool R5CanonicalGeometryArenaLayout::append_chunk(std::uint64_t size,
     bool dedicated, std::uint32_t& index)
 {
+    const auto free_chunk = std::ranges::find(
+        chunks_, 0U, &R5CanonicalGeometryArenaChunk::size);
+    if (free_chunk != chunks_.end())
+    {
+        index = static_cast<std::uint32_t>(free_chunk - chunks_.begin());
+        *free_chunk = {size, dedicated};
+        return true;
+    }
     if (chunks_.size() >= std::numeric_limits<std::uint32_t>::max())
         return false;
+    // reserve() works on a copy, so a throw here cannot leave the sizes uneven.
     index = static_cast<std::uint32_t>(chunks_.size());
     chunks_.push_back({size, dedicated});
-    try
-    {
-        used_.push_back(0);
-    }
-    catch (...)
-    {
-        chunks_.pop_back();
-        throw;
-    }
+    used_.push_back(0);
+    live_ranges_.push_back(0);
     return true;
 }
 
@@ -204,9 +224,12 @@ bool R5CanonicalGeometryArena::ensure_device_chunks(
     std::string& diagnostics)
 {
     const auto chunks = layout_.chunks();
-    while (device_chunks_.size() < chunks.size())
+    device_chunks_.resize(chunks.size());
+    for (std::size_t index = 0; index != chunks.size(); ++index)
     {
-        const auto& layout_chunk = chunks[device_chunks_.size()];
+        const auto& layout_chunk = chunks[index];
+        if (layout_chunk.size == 0 || device_chunks_[index].buffer != VK_NULL_HANDLE)
+            continue;
         DeviceChunk chunk;
         const VkBufferCreateInfo buffer_info = {
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -236,18 +259,43 @@ bool R5CanonicalGeometryArena::ensure_device_chunks(
             set_failure(diagnostics, "query canonical geometry device address");
             return false;
         }
-        try
-        {
-            device_chunks_.push_back(std::move(chunk));
-        }
-        catch (...)
-        {
-            allocator_->destroy_buffer(chunk.buffer, chunk.memory);
-            set_failure(diagnostics, "track canonical geometry chunk");
-            return false;
-        }
+        device_chunks_[index] = std::move(chunk);
     }
     return true;
+}
+
+std::uint64_t R5CanonicalGeometryArena::release_range(std::uint32_t chunk) noexcept
+{
+    if (!layout_.release_range(chunk) || chunk >= device_chunks_.size())
+        return 0;
+    // A mesh can be destroyed before any frame has recorded its upload.
+    std::erase_if(pending_copies_, [chunk](const PendingCopy& copy)
+        { return copy.device_chunk == chunk; });
+    DeviceChunk& freed = device_chunks_[chunk];
+    const std::uint64_t size = freed.size;
+    if (freed.buffer != VK_NULL_HANDLE)
+        allocator_->destroy_buffer(freed.buffer, freed.memory);
+    freed = {};
+    return size;
+}
+
+std::uint64_t R5CanonicalGeometryArena::release(
+    const R5CanonicalGeometryArenaAddresses& addresses) noexcept
+{
+    std::uint64_t freed = 0;
+    for (const VkDeviceAddress address : {addresses.vertices, addresses.indices})
+    {
+        const auto chunk = std::ranges::find_if(device_chunks_,
+            [address](const DeviceChunk& candidate)
+            {
+                return candidate.address != 0 && address >= candidate.address &&
+                    address - candidate.address < candidate.size;
+            });
+        if (chunk != device_chunks_.end())
+            freed += release_range(static_cast<std::uint32_t>(
+                chunk - device_chunks_.begin()));
+    }
+    return freed;
 }
 
 bool R5CanonicalGeometryArena::append_staging_chunk(VkDeviceSize size,
@@ -383,6 +431,8 @@ bool R5CanonicalGeometryArena::stage(std::span<const std::byte> vertices,
             !stage_range(vertices, reservation.vertices, diagnostics) ||
             !stage_range(indices, reservation.indices, diagnostics))
         {
+            release_range(reservation.vertices.chunk);
+            release_range(reservation.indices.chunk);
             return false;
         }
         addresses = {

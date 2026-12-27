@@ -68,8 +68,14 @@ Each device chunk has these properties:
 An item that is larger than 64 MiB gets one dedicated chunk.
 The dedicated chunk size is the aligned item size.
 
-The first implementation does not reuse freed ranges.
-Mesh destruction marks metadata as unused but does not move live data.
+The arena does not reuse a freed range inside a live chunk.
+Mesh destruction does not move live data.
+
+The arena counts the live ranges of each chunk.
+When the last mesh of a chunk is destroyed, the arena frees the chunk.
+Mesh destruction waits for the device first, so no frame in flight can read the chunk.
+At level unload, the arena thus returns all chunks that contain only level geometry.
+A chunk that also contains a mesh that outlives the level stays allocated.
 
 ## VMA Contract
 

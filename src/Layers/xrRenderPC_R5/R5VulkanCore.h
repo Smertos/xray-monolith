@@ -312,6 +312,7 @@ public:
     bool fatal_failed() const noexcept;
     bool shutdown_failed() const noexcept;
     const FrameStatisticsSnapshot& frame_statistics() const noexcept;
+    R5CanonicalGeometryArenaRuntimeStatistics geometry_arena_statistics() const noexcept;
 
 private:
     struct FrameSync { VkSemaphore image_available = VK_NULL_HANDLE; VkFence in_flight = VK_NULL_HANDLE; };
@@ -501,8 +502,13 @@ private:
     static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
         VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept;
     void emit(DiagnosticSeverity severity, const char* operation, VkResult result, const char* format, ...) const noexcept;
+    // Render thread only: both write frame state that other threads must not touch.
     Status fail(const char* operation, VkResult result, const char* message) noexcept;
     bool check(VkResult result, const char* operation) noexcept;
+    // For the texture upload path on any thread. Reports the failure, and leaves
+    // a lost device for the render thread to turn into a fatal state.
+    bool check_upload(VkResult result, const char* operation) noexcept;
+    VkResult wait_device_idle() noexcept;
     bool create_shader_module(std::string_view shader_name, R5ShaderStage stage,
         const std::uint32_t* embedded_spirv, std::size_t embedded_size,
         const char* operation, VkShaderModule& shader_module,
@@ -553,7 +559,7 @@ private:
     bool process_sampled_image_streaming() noexcept;
     void sampled_image_upload_worker() noexcept;
     void stop_sampled_image_upload_worker() noexcept;
-    bool submit_sampled_image_uploads(std::uint64_t completed_value) noexcept;
+    void submit_sampled_image_uploads(std::uint64_t completed_value) noexcept;
     bool publish_completed_sampled_image_uploads(
         std::uint64_t completed_value) noexcept;
     void collect_retired_sampled_images(std::uint64_t completed_value) noexcept;
@@ -716,6 +722,7 @@ private:
     std::condition_variable sampled_image_streaming_wake_;
     std::thread sampled_image_upload_thread_;
     bool sampled_image_upload_stop_ = false;
+    std::atomic<bool> upload_device_lost_ = false;
     std::mutex graphics_queue_mutex_;
     std::vector<SampledOpaqueMaterialResource> sampled_opaque_materials_;
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
