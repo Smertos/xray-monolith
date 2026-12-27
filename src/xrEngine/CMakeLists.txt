@@ -146,6 +146,9 @@ if(XRAY_ENABLE_PROFILER)
 endif()
 
 xray_stage_runtime_dlls(xrEngine)
+
+xray_target_unity(xrEngine 24 SKIP perlin.cpp xrImage_Resampler.cpp XR_IOConsole.cpp)
+
 if(XRAY_BUILD_PORTABLE_WINDOWS)
     add_custom_command(TARGET xrEngine POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:xrEngine>

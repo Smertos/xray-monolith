@@ -5,6 +5,11 @@ on:
     branches: [feat/overhaul]
   pull_request:
     branches: [feat/overhaul]
+  # Compiles each source on its own, which finds missing includes that a unity
+  # build hides.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -65,7 +70,7 @@ jobs:
     # On the job, so that a skipped run does not cancel a build. For a push,
     # only the newest commit that needs a build matters.
     concurrency:
-      group: linux-r5-${{ github.event.pull_request.number || github.ref }}
+      group: linux-r5-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -83,6 +88,7 @@ jobs:
       CCACHE_MAXSIZE: 2G
       CCACHE_SLOPPINESS: pch_defines,time_macros
       BUILD_DIR: _build/cmake/linux-r5-vulkan
+      UNITY_BUILD: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'OFF' || 'ON' }}
 
     steps:
       - name: Restore packages
@@ -137,7 +143,8 @@ jobs:
         run: |
           gcc --version
           # Without libpng the test xray.image_codec would silently be left out.
-          cmake --preset linux-r5-vulkan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          cmake --preset linux-r5-vulkan -DXRAY_UNITY_BUILD=$UNITY_BUILD \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON
 
       - name: Build

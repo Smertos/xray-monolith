@@ -120,3 +120,15 @@ target_include_directories(xrCore
         "${XRAY_SOURCE_DIR}/3rd party/optick-git/src"
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
+
+xray_target_unity(xrCore 24 SKIP
+    LzHuf.cpp
+    Model.cpp
+    crc32.cpp
+    rt_compressor.cpp
+    rt_compressor9.cpp
+    rt_lzo1x_9x.cpp
+    rt_lzo1x_d3.cpp
+    xrMemory_pso_Copy.cpp
+    xrMemory_pso_Fill32.cpp
+)

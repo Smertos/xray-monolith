@@ -134,3 +134,34 @@ function(xray_target_pch target header create_source)
         set_source_files_properties("${create_source}" PROPERTIES SKIP_PRECOMPILE_HEADERS OFF)
     endif()
 endfunction()
+
+# xray_target_unity(<target> <batch size> [PREFIX_HEADER <header>] [SKIP <source>...])
+# PREFIX_HEADER includes the header directly instead of precompiling it, which
+# is faster when the target has only one or two unity files. A skipped source
+# keeps its own translation unit, because its file-scope names or macros clash
+# with other sources.
+function(xray_target_unity target batch_size)
+    cmake_parse_arguments(_unity "" "PREFIX_HEADER" "SKIP" ${ARGN})
+    if(_unity_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "xray_target_unity received unknown arguments: ${_unity_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "xray_target_unity target does not exist: ${target}")
+    endif()
+    if(NOT XRAY_UNITY_BUILD)
+        return()
+    endif()
+
+    set_target_properties(${target} PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_BATCH_SIZE ${batch_size}
+    )
+    if(_unity_PREFIX_HEADER)
+        set_target_properties(${target} PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:SHELL:$<IF:$<CXX_COMPILER_ID:MSVC>,/FI,-include> \"${_unity_PREFIX_HEADER}\">")
+    endif()
+    if(_unity_SKIP)
+        set_source_files_properties(${_unity_SKIP} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    endif()
+endfunction()

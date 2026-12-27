@@ -90,6 +90,12 @@ sudo pacman -S --needed base-devel cmake ninja sdl3 openal openssl libpng \
     vulkan-icd-loader vulkan-swrast vulkan-validation-layers
 ```
 
+Add `-DXRAY_UNITY_BUILD=ON` to compile many sources as one translation unit. A
+cold build then takes about a third of the time, but each change recompiles a
+whole group of files. CI builds this way, and compiles each source on its own
+once a night. When a new file-scope name clashes with another file, rename it,
+or add the file to `SKIP` in the `xray_target_unity` call of its target.
+
 The R4 executables can only be built on Windows with Visual Studio 2022. See
 "How to compile exes" in the [README](README.md).
 
