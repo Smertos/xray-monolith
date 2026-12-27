@@ -9,6 +9,7 @@ XRAY_R5_BINDING_skyScene Texture2D<float4> skyScene;
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 XRAY_R5_BINDING_cloud0 Texture2D<float4> cloud0;
 XRAY_R5_BINDING_cloud1 Texture2D<float4> cloud1;
+XRAY_R5_BINDING_sunDisc Texture2D<float4> sunDisc;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 struct R5FullscreenOutput
@@ -31,6 +32,22 @@ struct R5CloudOutput
     XRAY_R5_COLOR_OUTPUT_brightColor float4 brightColor : SV_Target1;
 };
 
+// effects_sun.ps. R4 blends the sun between the sky and the clouds, and keeps it
+// out of the bright image.
+float3 r5_sun_disc(R5FrameData frame, float2 ndc)
+{
+    float2 offset = (ndc - frame.sunDisc.xy) / frame.sunDisc.zw;
+    float2 uv = float2(0.5 - 0.5 * offset.x, 0.5 + 0.5 * offset.y);
+    // The gradients stay valid, because every pixel of a quad computes the same.
+    float2 gradient = 0.5 * abs(2.0 * frame.resolutionAndInvResolution.zw /
+        frame.sunDisc.zw);
+    if (any(abs(offset) > 1.0))
+        return 0.0;
+    float4 source = saturate(sunDisc.SampleGrad(materialSamplers[0], uv,
+        float2(gradient.x, 0.0), float2(0.0, gradient.y)) * frame.sunDiscColor);
+    return source.rgb * source.a;
+}
+
 R5CloudOutput ps_clouds(R5FullscreenOutput input)
 {
     int2 pixel = int2(input.position.xy);
@@ -44,6 +61,8 @@ R5CloudOutput ps_clouds(R5FullscreenOutput input)
     float2 ndc = uv * 2.0 - 1.0;
     float depth = sceneDepth.Load(int3(pixel, 0));
     bool isSky = r5_is_sky(depth);
+    if (isSky && frame.sunDiscColor.a > 0.0)
+        color.rgb = saturate(color.rgb + r5_sun_disc(frame, ndc));
     float fog = isSky ? 1.0 : r5_fog_factor(frame, ndc, depth);
     if (frame.cloudsColor.a > 0.0001 && fog > 0.0)
     {

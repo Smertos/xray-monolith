@@ -140,6 +140,11 @@ function(xray_target_pch target header create_source)
     endif()
 
     target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${header}>")
+    if(XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # A timestamp in the header would make each rebuild miss in ccache.
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")
+    endif()
     if(create_source)
         set_source_files_properties("${create_source}" PROPERTIES SKIP_PRECOMPILE_HEADERS OFF)
     endif()

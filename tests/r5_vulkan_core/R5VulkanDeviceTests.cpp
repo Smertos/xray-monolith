@@ -114,9 +114,11 @@ struct SurfaceFormatFilter
     }
 };
 
-// Makes the driver report an error for image views while an upload runs.
+// Makes the driver report an error for image views while an upload runs, or the
+// loader report that no validation layer is installed.
 struct ImageViewFault
 {
+    static inline bool hide_layers = false;
     static inline std::atomic<VkResult> result = VK_SUCCESS;
     static inline std::atomic<int> hits = 0;
     static inline PFN_vkCreateImageView create_image_view = nullptr;
@@ -132,6 +134,12 @@ struct ImageViewFault
             return create_image_view(device, info, allocator, view);
         ++hits;
         return injected;
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL no_layers(
+        std::uint32_t* count, VkLayerProperties*)
+    {
+        *count = 0;
+        return VK_SUCCESS;
     }
     static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(
         VkDevice device, const char* name)
@@ -162,6 +170,8 @@ struct ImageViewFault
             get_device_proc_addr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(function);
             return reinterpret_cast<PFN_vkVoidFunction>(device_proc);
         }
+        if (hide_layers && std::strcmp(name, "vkEnumerateInstanceLayerProperties") == 0)
+            return reinterpret_cast<PFN_vkVoidFunction>(no_layers);
         return function;
     }
 };
@@ -477,6 +487,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.draw_stream.water", "draw_stream<ordered>"},
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
+            {"builtin.draw_stream.flares", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -498,6 +509,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.waterNormal", "texture2d<environment>"},
             {"builtin.environment.waterDistortion", "texture2d<environment>"},
             {"builtin.environment.waterFoam", "texture2d<environment>"},
+            {"builtin.environment.sunDisc", "texture2d<environment>"},
             {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
             {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
             {"builtin.environment.reflectionCone", "texture_cube<environment>"},
@@ -529,13 +541,28 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
     return *runtime.active();
 }
 
+struct DeviceOptions
+{
+    const char* graph = GameplayGraph;
+    bool request_validation = true;
+    bool require_validation = true;
+};
+
 struct Device
 {
-    explicit Device(const char* graph = GameplayGraph) : graph_path(graph)
+    explicit Device(const char* graph) : Device(DeviceOptions{.graph = graph}) {}
+    explicit Device(const DeviceOptions& options = {})
+        : graph_path(options.graph),
+          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation)
     {
-        if (core.initialize(Window) == Status::Fatal)
+        // Without the layer the tests would pass without checking Vulkan usage.
+        const bool initialized = core.initialize(Window) != Status::Fatal;
+        if (!initialized || (options.require_validation && !core.validation_enabled()))
         {
-            std::cerr << std::ifstream(Log.path).rdbuf() << "SKIP: no usable Vulkan device\n";
+            std::cerr << std::ifstream(Log.path).rdbuf() << (initialized ?
+                "SKIP: the Vulkan validation layer is not installed\n" :
+                "SKIP: no usable Vulkan device\n");
+            core.shutdown();
             Log.remove();
             std::exit(SkippedExitCode);
         }
@@ -706,7 +733,7 @@ struct Device
     HeadlessSurfaceProvider surface;
     EmptyLegacyPrograms legacy_programs;
     DiagnosticLog log;
-    VulkanCore core{surface, DiagnosticLog::record, &log, &legacy_programs};
+    VulkanCore core;
     R5GameplaySceneSnapshot scene;
     FrameWindowState window = Window;
 };
@@ -2461,6 +2488,70 @@ void DistortionMovesTheImageLikeR4()
     Require(!device.core.fatal_failed(), "distortion was fatal");
 }
 
+// stub_default.ps and effects_sun.vs: lightning in the scene, its glow over the
+// sky, and lens flares over everything.
+void SkySpritesMatchR4()
+{
+    Device device;
+    bool sun = false;
+    device.frame_setup = [&sun](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.sun_disc = {0, 0, 2, 2};
+        frame.sun_disc_color = {1, 1, 1, sun ? 1.f : 0.f};
+        frame.environment_ambient = {.5f, .4f, .3f, 1};
+        // Neither may touch these sprites.
+        frame.fog_parameters = {0, 40, 0, 0};
+        frame.renderer_settings0[1] = 1;
+    };
+    constexpr std::array<std::array<std::uint8_t, 4>, 1> color = {{{200, 160, 120, 150}}};
+    device.images.sun_disc = device.create_color_textures(color).front();
+    const std::uint32_t material = device.create_material(device.images.sun_disc).slot;
+    const Quad wall_quad = quad(-1, -1, 0, 1, 10, 0xff80ff80, 0);
+    const R5GameplayDrawInput wall = opaque(wall_quad, material);
+    const auto flags = [](R5OrderedStream stream, R5TransparentKind kind) {
+        return r5_ordered_draw_flags(stream, R5DrawBlend::AlphaAdd) |
+            (static_cast<std::uint32_t>(kind) << R5GameplayDrawKindShift);
+    };
+    constexpr std::uint32_t Argb = 0xc0ff8040;
+    using enum R5OrderedStream;
+    // Three bands: lightning in front of the wall, a glow in front of it, and a
+    // flare behind it.
+    const std::array<Quad, 3> sprites = {
+        quad(-1, -1, 1, -.4, 9.95, Argb, flags(Transparent, R5TransparentKind::Plain)),
+        quad(-1, -.4, 1, .4, 5, Argb, flags(Transparent, R5TransparentKind::PlainSky)),
+        quad(-1, .4, 1, 1, 50, Argb, flags(Flares, R5TransparentKind::Plain))};
+    std::vector<R5GameplayDrawInput> draws = {wall};
+    for (int frame = 0; frame != 8; ++frame)
+        device.render(draws);
+    const ScreenshotImage dry = device.capture(draws);
+    sun = true;
+    const ScreenshotImage sunny = device.capture(draws);
+    sun = false;
+    RequirePixel(sunny, 80, 90, PixelColor(dry, 80, 90), "the sun shines through a fogged wall");
+    for (const Quad& sprite : sprites)
+        draws.push_back(sprite.draw(material));
+    // Sprites have no back.
+    static constexpr std::array<std::uint32_t, 6> reversed = {2, 1, 0, 3, 1, 2};
+    draws.back().dynamic_indices = reversed;
+    const ScreenshotImage image = device.capture(draws);
+    const Color added = {200 / 255.0 * 192 / 255 * 150 / 255, 160 / 255.0 * 128 / 255 * 192 / 255 *
+        150 / 255, 120 / 255.0 * 64 / 255 * 192 / 255 * 150 / 255};
+    for (const std::uint32_t x : {80U, 240U})
+    {
+        for (const std::uint32_t y : {20U, 90U, 160U})
+        {
+            Color expected = PixelColor(dry, x, y);
+            if (y != 90 || x == 240)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    expected[channel] += added[channel];
+            }
+            RequirePixel(image, x, y, expected, "sky sprite");
+        }
+    }
+    Require(!device.core.fatal_failed(), "sky sprites were fatal");
+}
+
 // The other sources of the baked hemisphere, and terrain color.
 void LightmapAndTerrainMatchR4()
 {
@@ -3946,8 +4037,8 @@ void PictureSettingsMatchR4()
         return settings;
     };
     check("stock settings", with([](R5PictureSettings&) {}), 0.f);
-    Require(device.frame.renderer_settings1[1] == 0,
-        "the bloom of stock Anomaly is invisible, but costs time");
+    Require(device.frame.renderer_settings1[1] == 1,
+        "the bloom of stock Anomaly is visible only where the image is distorted");
     // The sliders for brightness, gamma, and contrast.
     check("r__exposure", with([](R5PictureSettings& s) { s.exposure = 1.6f; }), 20.f);
     check("r__gamma", with([](R5PictureSettings& s) { s.gamma = 1.8f; }), 20.f);
@@ -3998,7 +4089,7 @@ void BloomMatchesR4()
     wall.depth = .9f;
     const std::array textures = {
         device.create_solid(wall.albedo), device.create_solid(lamp.albedo),
-        device.create_solid({127.f / 255.f, 127.f / 255.f, .8f}, false, .6f)};
+        device.create_solid({1.f, 127.f / 255.f, .8f}, false, .6f)};
     device.add_draw(device.create_material(textures[0]), wall.depth,
         ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque);
     device.add_draw(device.create_material(textures[1]), lamp.depth,
@@ -4026,10 +4117,12 @@ void BloomMatchesR4()
         return plain.at(x, y)[0] > .5f ? lamp_color : wall_color;
     };
 
-    for (const bool wide : {false, true})
+    // The alpha of the last one is 0, so only distorted areas show it.
+    for (const std::string name : {"narrow", "wide", "hidden"})
     {
+        const bool wide = name == "wide", hidden = name == "hidden";
         R5PictureSettings settings;
-        settings.bloom_threshold = wide ? .4f : 0.f;
+        settings.bloom_threshold = wide ? .4f : hidden ? 3.f : 0.f;
         settings.bloom_kernel = wide ? 6.f : 2.f;
         settings.bloom_scale = wide ? 1.4f : .9f;
         constexpr int size = 256;
@@ -4101,66 +4194,92 @@ void BloomMatchesR4()
             }
             texels = std::move(filtered);
         }
-        Image glow, blurred;
-        for (int y = 0; y != Image::Height; ++y)
-        {
-            for (int x = 0; x != Image::Width; ++x)
+        const auto bloom_at = [&](float x, float y) {
+            const float px = x / Image::Width * size - .5f;
+            const float py = y / Image::Height * size - .5f;
+            const int left = static_cast<int>(std::floor(px)),
+                top = static_cast<int>(std::floor(py));
+            std::array<float, 4> color = {};
+            for (int corner = 0; corner != 4; ++corner)
             {
-                const float px = (static_cast<float>(x) + .5f) / Image::Width * size - .5f;
-                const float py = (static_cast<float>(y) + .5f) / Image::Height * size - .5f;
-                const int left = static_cast<int>(std::floor(px)),
-                    top = static_cast<int>(std::floor(py));
-                std::array<float, 4> color = {};
-                for (int corner = 0; corner != 4; ++corner)
+                const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
+                    (corner / 2 ? py - top : 1.f - (py - top));
+                const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
+                    std::clamp(left + corner % 2, 0, size - 1)];
+                for (std::size_t channel = 0; channel != 4; ++channel)
+                    color[channel] += share * texel[channel];
+            }
+            return color;
+        };
+        // The distortion mask, in 8 bits as well: how far it moves the image
+        // to the right, and how much of the bloom it mixes in.
+        constexpr float Opacity = .6f * .99f;
+        const float shift = (rounded(std::lerp(127.f / 255.f, 1.f, Opacity)) - 127.f / 255.f) *
+            .05f * Image::Width;
+        const float mixed = rounded(.8f * Opacity);
+        const auto picture = [&](bool distorts) {
+            Image source = plain, glow, blurred;
+            for (int y = 0; y != Image::Height; ++y)
+            {
+                for (int x = 0; x != Image::Width; ++x)
                 {
-                    const float share = (corner % 2 ? px - left : 1.f - (px - left)) *
-                        (corner / 2 ? py - top : 1.f - (py - top));
-                    const auto& texel = texels[std::clamp(top + corner / 2, 0, size - 1) * size +
-                        std::clamp(left + corner % 2, 0, size - 1)];
-                    for (std::size_t channel = 0; channel != 4; ++channel)
-                        color[channel] += share * texel[channel];
-                }
-                for (std::size_t channel = 0; channel != 3; ++channel)
-                {
-                    glow.at(x, y)[channel] = color[channel] * color[3];
-                    blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    float position = static_cast<float>(x) + .5f;
+                    if (distorts)
+                    {
+                        // The view depth is the same everywhere with this
+                        // camera, so nothing blocks the distortion.
+                        position += shift;
+                        source.at(x, y) = plain.at(
+                            std::min(static_cast<int>(position), Image::Width - 1), y);
+                    }
+                    const auto color = bloom_at(position, static_cast<float>(y) + .5f);
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                    {
+                        glow.at(x, y)[channel] = color[channel] * color[3];
+                        blurred.at(x, y)[channel] = color[channel] * 9.f;
+                    }
                 }
             }
-        }
+            Image result = r4_combine_2(source, settings, &glow);
+            for (std::size_t index = 0; distorts && index != result.pixels.size(); ++index)
+            {
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                    result.pixels[index][channel] = r4::saturate(std::lerp(
+                        result.pixels[index][channel], blurred.pixels[index][channel], mixed));
+            }
+            return result;
+        };
 
         store_r4_corrections(
             settings, static_cast<float>(Image::Width) / Image::Height, device.frame);
         // The brightness of a frame reaches the picture of the same frame.
         const Image actual = device.render_colors();
-        const Image expected = r4_combine_2(plain, settings, &glow);
+        const Image expected = picture(false);
         const float change = difference(expected, plain), error = difference(expected, actual);
-        const std::string text = std::string(wide ? "wide" : "narrow") +
-            " bloom: changes up to " + std::to_string(change) + ", largest error " +
-            std::to_string(error);
+        const std::string text = name + " bloom: changes up to " + std::to_string(change) +
+            ", largest error " + std::to_string(error);
         Log.write(text);
         // Color and alpha each round three times and are then multiplied, so one
         // step more or less at the start becomes up to three.
-        Require(change >= 20.f && error <= 3.1f, text);
+        Require((hidden ? change == 0.f : change >= 20.f) && error <= 3.1f, text);
 
-        // The blue channel of the distortion mask, in 8 bits as well.
         device.add_draw(device.create_material(textures[2]), .3f, 0xffffffff,
             R5GameplayShaderFamily::RigidOpaque,
             r5_distortion_flags({}, R5TransparentKind::Particle));
-        const Image distorted = device.render_colors();
+        Image distorted = device.render_colors();
         device.draws.pop_back();
-        const float share = rounded(.8f * .6f * .99f);
-        Image mixed = expected;
-        for (std::size_t index = 0; index != mixed.pixels.size(); ++index)
+        Image expected_distorted = picture(true);
+        // R5 repeats the last column where R4 reads black.
+        for (int y = 0; y != Image::Height; ++y)
         {
-            for (std::size_t channel = 0; channel != 3; ++channel)
-                mixed.pixels[index][channel] = r4::saturate(std::lerp(
-                    mixed.pixels[index][channel], blurred.pixels[index][channel], share));
+            for (int x = Image::Width - 6; x != Image::Width; ++x)
+                distorted.at(x, y) = expected_distorted.at(x, y) = {};
         }
-        const float mixed_error = difference(mixed, distorted);
-        Log.write("largest error with distortion " + std::to_string(mixed_error));
+        const float distorted_error = difference(expected_distorted, distorted);
+        Log.write("largest error with distortion " + std::to_string(distorted_error));
         // The same three steps as above, which count nine times in the mask.
-        Require(mixed_error <= 3.1f * std::lerp(1.f, 9.f, share),
-            "bloom in the distortion mask is off by " + std::to_string(mixed_error));
+        Require(distorted_error <= 3.1f * std::lerp(1.f, 9.f, mixed),
+            name + " bloom in the distortion mask is off by " + std::to_string(distorted_error));
     }
 
     // R4 reads an unbound texture for r2_ls_bloom_fast.
@@ -4245,6 +4364,28 @@ void SkyAndCloudsMatchR4()
         return result;
     };
     device.expect("clouds", high, clouds());
+
+    // effects_sun.ps, between the sky and the clouds. The sprite covers 32 x 40
+    // pixels around the point, which lies in the second row of the texture.
+    const std::vector<std::array<float, 4>> sun_rows = {
+        {.1f, .1f, .9f, .9f}, {.8f, .4f, .2f, .5f}, {.1f, .9f, .1f, .9f}, {.9f, .1f, .1f, .9f}};
+    device.images.sun_disc = device.create_texture(sun_rows);
+    const r4::Color center = Pixel{160, 139}.position(1.f);
+    device.frame.sun_disc = {center[0], center[1], 16.f / 160.f, 20.f / 90.f};
+    device.frame.sun_disc_color = {.9f, .8f, .7f, .6f};
+    r4::Color with_sun = sky_at(high);
+    for (std::size_t channel = 0; channel != 3; ++channel)
+    {
+        with_sun[channel] = r4::saturate(with_sun[channel] + sun_rows[1][channel] *
+            device.frame.sun_disc_color[channel] * sun_rows[1][3] * .6f);
+        with_sun[channel] = std::lerp(with_sun[channel],
+            device.frame.clouds_color[channel] * cloud[channel] * 2.f, alpha);
+    }
+    device.expect("sun behind clouds", high, with_sun);
+    const std::array<float, 4> clouds_color = std::exchange(device.frame.clouds_color, {});
+    device.expect("beside the sun", low, sky_at(low));
+    device.frame.clouds_color = clouds_color;
+    device.frame.sun_disc_color = {};
 
     // MiddleGray.x / (luminance * 0 + 1), so this is the exposure itself.
     exposure = .5f;
@@ -4510,6 +4651,32 @@ void SwapchainFormatDoesNotChangeColors()
     Require(encoding != 0 && plain != 0, "the surface offers no sRGB and UNORM pair to compare");
 }
 
+void RenderOneFrame(Device& device)
+{
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    device.render(draws);
+}
+
+void ValidationIsOffUnlessRequested()
+{
+    Device device({.request_validation = false, .require_validation = false});
+    Require(!device.core.validation_enabled(), "validation was enabled without a request");
+    Require(device.log.count("Vulkan validation") == 0, "validation reported something without a request");
+    RenderOneFrame(device);
+}
+
+void MissingValidationLayerIsReportedAndNotFatal()
+{
+    ImageViewFault::hide_layers = true;
+    Device device({.require_validation = false});
+    ImageViewFault::hide_layers = false;
+    Require(!device.core.validation_enabled(), "a missing validation layer was reported as enabled");
+    Require(device.log.count("Vulkan validation: Validation was requested but") == 1,
+        "the missing validation layer was not reported once");
+    RenderOneFrame(device);
+}
+
 // The names on the command line, or none to run every test.
 std::vector<std::string_view> selected;
 
@@ -4525,6 +4692,8 @@ void Run(const char* name, void (*test)())
 int main(int argument_count, char** arguments)
 {
     selected.assign(arguments + 1, arguments + argument_count);
+    Run("ValidationIsOffUnlessRequested", ValidationIsOffUnlessRequested);
+    Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
@@ -4555,6 +4724,7 @@ int main(int argument_count, char** arguments)
     Run("ScreenEffectsMatchR4", ScreenEffectsMatchR4);
     Run("PictureSettingsMatchR4", PictureSettingsMatchR4);
     Run("BloomMatchesR4", BloomMatchesR4);
+    Run("SkySpritesMatchR4", SkySpritesMatchR4);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);

@@ -196,6 +196,16 @@ private:
     // Queues a surface of the frame's world queue for the sorted transparent pass.
     void append_transparent_surface(
         std::size_t index, const xray::render::r5::R5GameplayDrawInput& input);
+    // The material of an effect sprite, kept until the level unloads. Null if the
+    // texture cannot be loaded.
+    std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> effect_material(
+        const shared_str& texture);
+    // Loads what the engine announced through r5_request_effect_texture.
+    void load_requested_effect_textures();
+    // R5FixedEnvironmentImages, and the color maps that the game selects.
+    void load_effect_images();
+    // Sun, lens flares, and lightning.
+    void append_sky_effects();
     void append_wallmark_inputs(std::vector<xray::render::r5::R5GameplayDrawInput>& inputs);
     bool collect_skeletal_visual(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,

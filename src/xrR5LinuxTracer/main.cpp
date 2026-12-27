@@ -140,7 +140,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "XRAY_R5_TRACER_FATAL stage=create_surface_provider\n");
         return 1;
     }
-    VulkanCore core(*surface_provider, diagnostic_callback);
+    VulkanCore core(*surface_provider, diagnostic_callback, nullptr, nullptr, true);
 
     int exit_code = 0;
     bool paused = false;

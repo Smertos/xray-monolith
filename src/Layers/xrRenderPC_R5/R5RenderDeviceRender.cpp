@@ -196,7 +196,8 @@ struct R5RenderDeviceRender::Impl
     {
         if (surface_provider)
             core = std::make_unique<VulkanCore>(
-                *surface_provider, log_diagnostic, nullptr, &shader_runtime);
+                *surface_provider, log_diagnostic, nullptr, &shader_runtime,
+                strstr(Core.Params, "-r5-validation") != nullptr);
     }
 
     FrameWindowState window_state() const noexcept
@@ -417,6 +418,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.draw_stream.water", "draw_stream<ordered>"},
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.flares", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -438,6 +440,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.waterNormal", "texture2d<environment>"},
                     {"builtin.environment.waterDistortion", "texture2d<environment>"},
                     {"builtin.environment.waterFoam", "texture2d<environment>"},
+                    {"builtin.environment.sunDisc", "texture2d<environment>"},
                     {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
                     {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
                     {"builtin.environment.reflectionCone", "texture_cube<environment>"},

@@ -4,6 +4,17 @@ This file documents the local smoke-test workflows used for this branch. Keep
 source game installations read-only and do runtime experiments only in disposable
 copies under `_build/runtime`.
 
+## Supported Windows Platforms
+
+Windows builds support Windows 10 x64 and Windows 11 x64, and nothing else.
+Windows on Arm and 32-bit Windows are not supported, and Windows Server is not a
+target.
+
+GitHub offers no Windows 10 or 11 x64 runner, so automatic tests may use its
+Windows Server 2022 and 2025 runners as stand-ins. A pass there does not verify
+a Windows build. A build counts as verified only after it has run on real
+Windows 10 x64 and Windows 11 x64.
+
 ## Anomaly Smoke Test
 
 Use this workflow when validating locally built Anomaly executables against a
@@ -69,8 +80,9 @@ For the native Linux build (`linux-r5-vulkan`):
 
 - GCC with C++20 support. CI uses GCC 16.
 - The development packages of SDL3, OpenAL and OpenSSL.
-- To run the renderer or the test `xray.r5_vulkan_device`: a Vulkan loader, a
-  driver and `VK_LAYER_KHRONOS_validation`. Mesa lavapipe is sufficient for the
+- To run the renderer: a Vulkan loader and a driver. The test
+  `xray.r5_vulkan_device` also needs `VK_LAYER_KHRONOS_validation` and is
+  skipped without it. Mesa lavapipe is sufficient for the
   test, which is skipped without a driver.
 
 On Arch Linux:
@@ -100,6 +112,9 @@ cmake --preset mingw-r5-vulkan \
 If you cannot install the SDL3 package there, set `XRAY_SDL3_DLL` and
 `XRAY_SDL3_INCLUDE_DIR` for every MinGW preset. The build then makes the import
 library itself and needs `gendef` (mingw-w64-tools).
+
+If ccache is installed, GCC and MinGW builds use it. To turn that off, configure
+with `-DXRAY_ENABLE_CCACHE=OFF`.
 
 ### Build an Executable
 
@@ -357,6 +372,13 @@ temporary instrumentation to engine source, rebuild, retest, and then remove
 that instrumentation after the issue is fixed. Do not disable sound, LuaJIT, or
 game scripts just to make a crash disappear unless the task is explicitly to
 test that variable.
+
+### R5 Vulkan Validation
+
+R5 runs without the Vulkan validation layer by default. Add `-r5-validation` to
+the command line to enable it. The layer must be installed; if it is missing, the
+log contains `Validation was requested but ... is not installed` and the game
+continues without it. With validation on, a validation error stops the renderer.
 
 ### Crash and Log Triage
 

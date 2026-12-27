@@ -169,6 +169,7 @@ add_library(xrRenderPC_R5 STATIC
         R5RenderVisual.h
         R5SkeletalVisual.cpp
         R5SkeletalVisual.h
+        R5SkyEffects.h
         R5RenderTarget.cpp
         R5RenderTarget.h
         R5ShaderRuntime.cpp

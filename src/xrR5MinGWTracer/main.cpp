@@ -169,7 +169,7 @@ int run_tracer(const Arguments& arguments, std::uint64_t& completed_frames, char
     if (!surface_provider)
         return 1;
 
-    VulkanCore core(*surface_provider, diagnostic_callback);
+    VulkanCore core(*surface_provider, diagnostic_callback, nullptr, nullptr, true);
     failure_stage = "initialize";
     Status status = core.initialize(frame_window_state(*runtime));
     int exit_code = 0;
