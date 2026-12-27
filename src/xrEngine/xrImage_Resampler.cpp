@@ -555,3 +555,7 @@ void imf_Process(u32* dstI, u32 dstW, u32 dstH, u32* srcI, u32 srcW, u32 srcH, E
 
 	free_image(tmp);
 }
+
+// Other files of a unity build must not see these macros.
+#undef B
+#undef C
