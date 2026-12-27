@@ -26,9 +26,21 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      sanitizers:
+        description: Also run the tests with the sanitizers, as every night
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+env:
+  # GCC 16. The packages below come from the archive of the same day, so
+  # the toolchain changes only when both dates change.
+  ARCH_IMAGE: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
+  ARCH_SNAPSHOT: 2026/12/20
+  PACKAGES: ccache clang cmake git libpng mimalloc mold ninja openal pigz sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
 
 jobs:
   linux-r5-vulkan:
@@ -43,11 +55,6 @@ jobs:
       run:
         shell: sudo --preserve-env tools/ci/run-in-toolchain {0}
     env:
-      # GCC 16. The packages below come from the archive of the same day, so
-      # the toolchain changes only when both dates change.
-      ARCH_IMAGE: archlinux:base-devel-20261220.0.641360@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
-      ARCH_SNAPSHOT: 2026/12/20
-      PACKAGES: ccache clang cmake git libpng mimalloc mold ninja openal pigz sdl3 vulkan-icd-loader vulkan-swrast vulkan-validation-layers
       CCACHE_DIR: /home/runner/ccache
       # The default mode restores a stale precompiled header when only a
       # #define changed, and then stale objects. Depend mode hashes the headers.
@@ -65,12 +72,14 @@ jobs:
     steps:
       # These mostly wait for the network.
       - parallel:
-          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          - &checkout
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
           # The finished Arch Linux system is one file that only has to be mounted.
           # Pulling the container and installing the packages took 20 seconds in every
           # run. Increase the number in the key when tools/ci/build-toolchain changes.
-          - name: Restore toolchain
+          - &restore-toolchain
+            name: Restore toolchain
             id: toolchain
             uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
             with:
@@ -88,14 +97,16 @@ jobs:
               key: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-${{ github.run_id }}-${{ github.run_attempt }}
               restore-keys: ccache-base-${{ env.PRESET }}-${{ env.ARCH_SNAPSHOT }}-
 
-      - name: Build toolchain
+      - &build-toolchain
+        name: Build toolchain
         if: steps.toolchain.outputs.cache-hit != 'true'
         shell: bash
         run: |
           mkdir -p /home/runner/toolchain
           tools/ci/build-toolchain /home/runner/toolchain/arch.squashfs
 
-      - name: Mount toolchain
+      - &mount-toolchain
+        name: Mount toolchain
         shell: bash
         run: sudo tools/ci/mount-toolchain /home/runner/toolchain/arch.squashfs
 
@@ -217,11 +228,48 @@ jobs:
               path: /home/runner/package/symbols
               retention-days: ${{ github.event_name == 'pull_request' && 14 || 30 }}
 
+  # Finds memory errors, undefined behaviour and data races that change no test
+  # result. Too slow for pull requests.
+  sanitizers:
+    if: ${{ github.event_name == 'schedule' || inputs.sanitizers }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, thread]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: sudo --preserve-env tools/ci/run-in-toolchain {0}
+    env:
+      # The engine never frees its globals, and on Linux it pairs its own malloc
+      # with delete on purpose. The lists of known findings are in tests/sanitizers.
+      ASAN_OPTIONS: detect_leaks=0:alloc_dealloc_mismatch=0
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/thread.supp
+    steps:
+      - *checkout
+      - *restore-toolchain
+      - *build-toolchain
+      - *mount-toolchain
+
+      - name: Configure
+        run: |
+          cmake --preset linux-r5-vulkan-clang -DXRAY_UNITY_BUILD=ON -DXRAY_SANITIZER=${{ matrix.sanitizer }} \
+            -DXRAY_ENABLE_CCACHE=OFF -DCMAKE_REQUIRE_FIND_PACKAGE_PNG=ON -DCMAKE_LINKER_TYPE=MOLD \
+            -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
+
+      - name: Build
+        run: cmake --build _build/cmake/linux-r5-vulkan-clang -j4
+
+      - name: Test
+        run: ctest --test-dir _build/cmake/linux-r5-vulkan-clang -j4 --timeout 900 --output-on-failure
+
   # Nobody watches a nightly run, and it is the only one that builds with GCC
   # and optimization. A separate job, so that no build code gets the token.
   report-nightly-failure:
-    needs: linux-r5-vulkan
-    if: ${{ always() && github.event_name == 'schedule' && needs.linux-r5-vulkan.result != 'success' }}
+    needs: [linux-r5-vulkan, sanitizers]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.linux-r5-vulkan.result != 'success' || needs.sanitizers.result != 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -232,7 +280,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: Nightly Linux R5 build failed
-          BODY: "Result: ${{ needs.linux-r5-vulkan.result }}, commit ${{ github.sha }}. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          BODY: "Build: ${{ needs.linux-r5-vulkan.result }}, sanitizers: ${{ needs.sanitizers.result }}, commit ${{ github.sha }}. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
           issue=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
           if [ -n "$issue" ]; then

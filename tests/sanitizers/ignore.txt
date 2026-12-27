@@ -1,0 +1,23 @@
+# Code that AddressSanitizer and UndefinedBehaviorSanitizer leave out in the
+# nightly run. Give a reason for each.
+
+[address]
+# Compares strings four bytes at a time and reads past their end on purpose.
+# It stays inside the page.
+src:*/3rd party/luajit-2/*
+
+[alignment]
+# The engine packs structures (#pragma pack) and reads archives in place.
+# It runs only on x86-64, which allows unaligned access.
+src:*
+
+[undefined]
+# Vendored C code. The libraries shift negative values, ODE calls functions through
+# a pointer of a similar type, and vorbis reads one element past an inner array, which it
+# multiplies by zero.
+# LuaJIT computes the address of a field from a null pointer.
+src:*/3rd party/ode/*
+src:*/3rd party/luajit-2/*
+src:*/sdk/include/jpeg/*
+src:*/sdk/include/ogg/*
+src:*/sdk/include/vorbis/*

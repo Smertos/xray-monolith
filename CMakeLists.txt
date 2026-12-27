@@ -16,6 +16,7 @@ xray_configure_options()
 xray_configure_cxx_standard()
 xray_configure_ccache()
 xray_configure_code_generation()
+xray_configure_sanitizer()
 xray_configure_output_directories()
 xray_create_build_settings_target()
 
@@ -62,8 +63,11 @@ if(BUILD_TESTING)
             if(XRAY_BUILD_NATIVE_LINUX)
                 add_subdirectory(tests/native_r5_contract)
                 add_subdirectory(tests/window_modes)
-                # The Windows toolchain has no AddressSanitizer.
-                add_subdirectory(tests/memory_regressions)
+                # The Windows toolchain has no AddressSanitizer, and it cannot be
+                # combined with ThreadSanitizer.
+                if(NOT XRAY_SANITIZER STREQUAL "thread")
+                    add_subdirectory(tests/memory_regressions)
+                endif()
             endif()
             add_subdirectory(tests/native_allocator)
         endif()
