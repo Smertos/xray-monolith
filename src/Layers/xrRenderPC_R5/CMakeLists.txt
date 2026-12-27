@@ -149,6 +149,7 @@ add_library(xrRenderPC_R5 STATIC
         R5LightAdapters.cpp
         R5LightAdapters.h
         R5LightVolumeGeometry.cpp
+        R5ModelPool.h
         R5ObjectSpecific.cpp
         R5ObjectSpecific.h
         R5ParticleDefinitions.cpp
