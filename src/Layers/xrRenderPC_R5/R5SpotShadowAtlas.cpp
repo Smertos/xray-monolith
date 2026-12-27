@@ -254,6 +254,9 @@ bool keep_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     return true;
 }
 
+constexpr std::uint64_t AtlasTexels =
+    std::uint64_t{R5SpotShadowPageCount} * R5SpotShadowAtlasExtent * R5SpotShadowAtlasExtent;
+
 // Places all maps anew, at the largest common scale that fits.
 bool repack_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     std::vector<SpotShadowTile>& tiles)
@@ -262,12 +265,24 @@ bool repack_spot_shadow_tiles(std::span<const SpotShadowTileRequest> requests,
     for (float scale = 1.f;; scale *= .85f)
     {
         bool smallest = true;
+        std::uint32_t largest = 0;
+        std::uint64_t texels = 0;
         for (std::size_t index = 0; index != scaled.size(); ++index)
         {
             scaled[index].size = std::min(requests[index].size,
                 std::max(R5SpotShadowSmallestSize, static_cast<std::uint32_t>(
                     static_cast<float>(requests[index].size) * scale)));
             smallest = smallest && scaled[index].size <= R5SpotShadowSmallestSize;
+            largest = std::max(largest, scaled[index].size);
+            texels += std::uint64_t{scaled[index].size} * scaled[index].size;
+        }
+        // Packing thousands of maps is slow, so skip a scale at which they cannot
+        // fit. The packer rejects a map that is larger than a page.
+        if (texels > AtlasTexels && largest <= R5SpotShadowAtlasExtent)
+        {
+            if (smallest)
+                break;
+            continue;
         }
         std::uint32_t pages = 0;
         if (!pack_r4_spot_shadow_tiles(scaled, tiles, pages))

@@ -35,7 +35,18 @@ target_compile_definitions(xray_r5_core_tests PRIVATE
 )
 xray_stage_dxc_runtime(xray_r5_core_tests)
 
+# Each process of the device test runs a third of it.
 # Exit code 77: no Vulkan device, for example on a build machine without a driver.
 # The settings file adds synchronization validation to the validation layer.
-set_tests_properties(xray.r5_vulkan_device PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "VK_LAYER_SETTINGS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/vk_layer_settings.txt")
+foreach(_part RANGE 1 3)
+    set(_test xray.r5_vulkan_device)
+    if(_part GREATER 1)
+        string(APPEND _test _${_part})
+        add_test(NAME ${_test} COMMAND xray_r5_core_tests R5VulkanDeviceTests
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    set_property(TEST ${_test} PROPERTY SKIP_RETURN_CODE 77)
+    set_property(TEST ${_test} PROPERTY ENVIRONMENT
+        "VK_LAYER_SETTINGS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/vk_layer_settings.txt"
+        "R5_TEST_PART=${_part}/3")
+endforeach()
