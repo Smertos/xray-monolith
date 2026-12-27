@@ -77,11 +77,6 @@ rpc_info discord_gameinfo;
 rpc_strings discord_strings;
 float discord_update_rate = .5f;
 
-//UTF-8 (ICU)
-#pragma comment(lib, "icuuc.lib")
-//#pragma comment(lib, "sicuuc.lib")
-//#pragma comment(lib, "sicudt.lib")
-
 //Reshade
 #pragma comment(lib, "reshadecompat.lib")
 bool use_reshade = false;

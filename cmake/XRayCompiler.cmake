@@ -43,7 +43,6 @@ function(xray_target_windows_defaults target)
     if(XRAY_BUILD_WINDOWS_DX11)
         target_include_directories(${target} INTERFACE
             "${XRAY_SOURCE_DIR}/3rd party"
-            "${XRAY_SOURCE_DIR}/3rd party/icu/include"
             "${XRAY_SDK_DIR}/include"
             "${XRAY_SDK_DIR}/include/OpenAutomate"
             "${XRAY_SOURCE_DIR}/Include"
