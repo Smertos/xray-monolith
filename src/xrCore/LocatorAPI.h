@@ -75,6 +75,10 @@ private:
 	int m_iLockRescan;
 	void check_pathes();
 
+	// Guards the file index, the archives, the paths and the rescan state. It is
+	// not held while a file is read or unpacked. The renderer reads textures in its
+	// own threads while the main thread writes saves and logs.
+	xrCriticalSection m_index_lock;
 	files_set m_files;
 	BOOL bNoRecurse;
 
@@ -115,6 +119,15 @@ private:
 	template <typename T>
 	void file_from_cache(T*& R, LPSTR fname, const u32& fname_size, const file& desc, LPCSTR& source_name);
 
+	// What reading needs to know about an archive.
+	struct mapped_archive
+	{
+		LPCSTR path;
+		void* hSrcMap;
+		u32 size;
+	};
+
+	mapped_archive find_archive(u32 vfs);
 	void file_from_archive(IReader*& R, LPCSTR fname, const file& desc);
 	void file_from_archive(CStreamReader*& R, LPCSTR fname, const file& desc);
 
@@ -123,7 +136,8 @@ private:
 	template <typename T>
 	void copy_file_to_build(T*& R, LPCSTR source_name);
 
-	bool check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname, const file*& desc);
+	// Copies what reading needs to know about the file. The copy has no names.
+	bool check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname, file& desc);
 
 	template <typename T>
 	IC T* r_open_impl(LPCSTR path, LPCSTR _fname);
@@ -151,6 +165,7 @@ public:
 	IC IWriter* w_open_ex(LPCSTR N) { return w_open_ex(0, N); }
 	void w_close(IWriter*& S);
 
+	// Another thread may remove the entry later, so do not keep the pointer.
 	const file* exist(LPCSTR N);
 	const file* exist(LPCSTR path, LPCSTR name);
 	const file* exist(string_path& fn, LPCSTR path, LPCSTR name);

@@ -22,8 +22,10 @@ static string_path log_file_name = "engine.log";
 static BOOL no_log = TRUE;
 #ifdef PROFILE_CRITICAL_SECTIONS
 static xrCriticalSection logCS(MUTEX_PROFILE_ID(log));
+static xrCriticalSection flushCS(MUTEX_PROFILE_ID(flush_log));
 #else // PROFILE_CRITICAL_SECTIONS
 static xrCriticalSection logCS;
+static xrCriticalSection flushCS;
 #endif // PROFILE_CRITICAL_SECTIONS
 xr_vector<xr_string> LogFile;
 static LogCallback LogCB = 0;
@@ -35,18 +37,20 @@ void FlushLog()
 	if (!no_log)
 	{
 		PROF_EVENT("Flushing");
-		logCS.Enter();
+		xrCriticalSectionGuard guard(flushCS);
 		IWriter* f = FS.w_open(logFName);
 		if (f)
 		{
+			// Not held while the file locator is used, because that writes to the log.
+			logCS.Enter();
 			for (const auto& i : LogFile)
 			{
 				LPCSTR s = i.c_str();
 				f->w_string(s ? s : "");
 			}
+			logCS.Leave();
 			FS.w_close(f);
 		}
-		logCS.Leave();
 	}
 }
 
