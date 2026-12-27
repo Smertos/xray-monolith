@@ -64,7 +64,7 @@ target_link_libraries(xrGame
 # tests/memory_regressions replaces the last two, so each must be able to stay
 # out of a link.
 file(GLOB _xrGame_ik_sources "${CMAKE_CURRENT_SOURCE_DIR}/ik/*.c*")
-xray_target_unity(xrGame 24 SKIP
+xray_target_unity(xrGame 330 SKIP
     ${_xrGame_ik_sources}
     "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
     alife_object.cpp
