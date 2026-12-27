@@ -121,6 +121,60 @@ struct SurfaceFormatFilter
     }
 };
 
+// Makes the window system report errors for the next calls.
+struct SurfaceFault
+{
+    static inline VkResult acquire = VK_SUCCESS;
+    static inline VkResult present = VK_SUCCESS;
+    static inline VkResult swapchain = VK_SUCCESS;
+    // How often there is no surface to be had.
+    static inline int missing_surfaces = 0;
+    static inline int surfaces = 0;
+    static inline PFN_vkAcquireNextImageKHR acquire_image = nullptr;
+    static inline PFN_vkQueuePresentKHR queue_present = nullptr;
+    static inline PFN_vkCreateSwapchainKHR create_swapchain = nullptr;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL get_image(VkDevice device, VkSwapchainKHR chain,
+        std::uint64_t timeout, VkSemaphore semaphore, VkFence fence, std::uint32_t* index)
+    {
+        const VkResult injected = std::exchange(acquire, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected :
+            acquire_image(device, chain, timeout, semaphore, fence, index);
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL show(VkQueue queue, const VkPresentInfoKHR* info)
+    {
+        const VkResult injected = std::exchange(present, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected : queue_present(queue, info);
+    }
+    static VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice device,
+        const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator,
+        VkSwapchainKHR* chain)
+    {
+        const VkResult injected = std::exchange(swapchain, VK_SUCCESS);
+        return injected != VK_SUCCESS ? injected : create_swapchain(device, info, allocator, chain);
+    }
+    static PFN_vkVoidFunction replace(const char* name, PFN_vkVoidFunction function)
+    {
+        const std::string_view wanted = name;
+        if (wanted == "vkAcquireNextImageKHR")
+        {
+            acquire_image = reinterpret_cast<PFN_vkAcquireNextImageKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(get_image);
+        }
+        if (wanted == "vkQueuePresentKHR")
+        {
+            queue_present = reinterpret_cast<PFN_vkQueuePresentKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(show);
+        }
+        if (wanted == "vkCreateSwapchainKHR")
+        {
+            create_swapchain = reinterpret_cast<PFN_vkCreateSwapchainKHR>(function);
+            return reinterpret_cast<PFN_vkVoidFunction>(create);
+        }
+        return function;
+    }
+};
+
 // Makes the driver report an error for image views while an upload runs, or the
 // loader report that no validation layer is installed.
 struct ImageViewFault
@@ -153,7 +207,7 @@ struct ImageViewFault
     {
         const PFN_vkVoidFunction function = get_device_proc_addr(device, name);
         if (std::strcmp(name, "vkCreateImageView") != 0)
-            return function;
+            return function ? SurfaceFault::replace(name, function) : nullptr;
         create_image_view = reinterpret_cast<PFN_vkCreateImageView>(function);
         return reinterpret_cast<PFN_vkVoidFunction>(create);
     }
@@ -211,6 +265,12 @@ public:
     }
     bool create_surface(VkInstance instance, VkSurfaceKHR& surface) noexcept override
     {
+        ++SurfaceFault::surfaces;
+        if (SurfaceFault::missing_surfaces > 0)
+        {
+            --SurfaceFault::missing_surfaces;
+            return false;
+        }
         const auto create = reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(
             get_instance_proc_addr()(instance, "vkCreateHeadlessSurfaceEXT"));
         const VkHeadlessSurfaceCreateInfoEXT info = {
@@ -829,6 +889,85 @@ void ResizeStopsFramesUntilTheGraphIsRestaged()
             graph->extent.height == ResizedWindow.pixel_extent.height,
         "the restaged graph kept the old extent");
     device.render(draws);
+}
+
+void LostSurfaceIsMadeAgain()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    // As the device adapter: a new swapchain may need new graph resources.
+    const auto render_again = [&] {
+        for (int attempt = 0; attempt != 100; ++attempt)
+        {
+            const Status status = device.core.begin_frame(device.window);
+            Require(status != Status::Fatal, "a lost surface was fatal");
+            if (status == Status::Success)
+            {
+                Require(device.publish(draws), "gameplay scene was rejected");
+                return device.core.end_frame();
+            }
+            if (status == Status::SwapchainRecreated)
+                device.publish_graph();
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        Fail("the surface did not come back");
+    };
+    const auto expect_new_surface = [&](const std::string& name, int surfaces) {
+        const int before = SurfaceFault::surfaces;
+        const Status status = render_again();
+        Require(status == Status::Success || status == Status::SwapchainRecreated,
+            name + " lost the frame loop");
+        for (int frame = 0; frame != 3; ++frame)
+            RequireStatus(render_again(), Status::Success, name + ": a later frame failed");
+        Require(SurfaceFault::surfaces - before == surfaces, name + ": wrong number of new surfaces");
+        Require(!device.core.recovering_surface() && !device.core.fatal_failed(),
+            name + " was not recovered");
+        Log.write(name + ": recovered");
+    };
+    device.render(draws);
+
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    expect_new_surface("a surface lost before a frame", 1);
+    SurfaceFault::present = VK_ERROR_SURFACE_LOST_KHR;
+    expect_new_surface("a surface lost after a frame", 1);
+    device.window = ResizedWindow;
+    SurfaceFault::swapchain = VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
+    expect_new_surface("a failed resize", 1);
+    // The compositor needs a moment.
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    SurfaceFault::missing_surfaces = 2;
+    expect_new_surface("a surface that comes back later", 3);
+}
+
+void SurfaceThatStaysLostIsFatal()
+{
+    Device device;
+    SurfaceFault::acquire = VK_ERROR_SURFACE_LOST_KHR;
+    SurfaceFault::missing_surfaces = std::numeric_limits<int>::max();
+    const auto start = std::chrono::steady_clock::now();
+    while (device.core.begin_frame(device.window) == Status::Skipped)
+    {
+        Require(std::chrono::steady_clock::now() - start < std::chrono::seconds(10),
+            "the renderer never gave up on a lost surface");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    SurfaceFault::missing_surfaces = 0;
+    Require(device.core.fatal_failed() && device.core.failure() == VK_ERROR_SURFACE_LOST_KHR,
+        "a surface that stays lost must name the reason");
+    Require(std::chrono::steady_clock::now() - start > std::chrono::seconds(4),
+        "the renderer gave up too early");
+}
+
+void LostDeviceIsFatalAtOnce()
+{
+    Device device;
+    SurfaceFault::acquire = VK_ERROR_DEVICE_LOST;
+    RequireStatus(device.core.begin_frame(device.window), Status::Fatal, "a lost device went unnoticed");
+    // What the game does next must not hide the reason.
+    device.core.recreate_swapchain(device.window);
+    Require(device.core.failure() == VK_ERROR_DEVICE_LOST, "the reason of the failure was lost");
 }
 
 void FailedTextureUploadKeepsTheFallback()
@@ -5803,6 +5942,9 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
+    Run("LostSurfaceIsMadeAgain", LostSurfaceIsMadeAgain);
+    Run("SurfaceThatStaysLostIsFatal", SurfaceThatStaysLostIsFatal);
+    Run("LostDeviceIsFatalAtOnce", LostDeviceIsFatalAtOnce);
     Run("LitSurfacesMatchR4", LitSurfacesMatchR4);
     Run("HighlightsMatchR4", HighlightsMatchR4);
     Run("LightmapAndTerrainMatchR4", LightmapAndTerrainMatchR4);

@@ -18,12 +18,14 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <condition_variable>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -334,6 +336,10 @@ public:
     bool validation_enabled() const noexcept;
     // What the swapchain was created for.
     bool vsync() const noexcept { return vsync_; }
+    // The surface was lost, and begin_frame() tries to make it again.
+    bool recovering_surface() const noexcept { return surface_recovery_.has_value(); }
+    // The first fatal error. VK_ERROR_DEVICE_LOST cannot be recovered from.
+    VkResult failure() const noexcept { return failure_; }
     bool validation_failed() const noexcept;
     bool fatal_failed() const noexcept;
     bool shutdown_failed() const noexcept;
@@ -586,7 +592,9 @@ private:
     Status create_swapchain(const FrameWindowState& state, bool recreation);
     Status begin_frame_impl(const FrameWindowState& state);
     Status end_frame_impl();
-    Status recreate_swapchain_impl(const FrameWindowState& state);
+    Status recreate_swapchain_impl(const FrameWindowState& state, bool surface_lost = false);
+    // Tries again in later frames, and gives up after some seconds.
+    Status recover_surface(const FrameWindowState& state);
     bool render_graph_matches_swapchain() const noexcept;
     VkResult wait_pending_present_fences(const std::vector<VkFence>& fences,
         std::vector<bool>& pending) noexcept;
@@ -889,6 +897,13 @@ private:
     std::size_t saved_pipeline_cache_size_ = 0;
     std::future<void> pipeline_cache_save_;
     bool vsync_ = true;
+    VkResult failure_ = VK_SUCCESS;
+    struct SurfaceRecovery
+    {
+        std::chrono::steady_clock::time_point deadline;
+        std::chrono::steady_clock::time_point next_attempt;
+    };
+    std::optional<SurfaceRecovery> surface_recovery_;
     bool validation_requested_ = false;
     bool validation_enabled_ = false;
     std::atomic<bool> validation_failed_ = false;

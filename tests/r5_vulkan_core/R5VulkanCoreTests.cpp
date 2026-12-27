@@ -748,14 +748,14 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
         Require(classify_acquire_result(result) == ResultClass::Success, "acquire success was misclassified");
         Require(classify_present_result(result) == ResultClass::Success, "present success was misclassified");
     }
-    for (VkResult result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR})
+    for (VkResult result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR})
     {
         Require(classify_acquire_result(result) == ResultClass::Recoverable,
             "recoverable acquire result was misclassified");
         Require(classify_present_result(result) == ResultClass::Recoverable,
             "recoverable present result was misclassified");
     }
-    for (VkResult result : {VK_NOT_READY, VK_TIMEOUT, VK_ERROR_SURFACE_LOST_KHR, VK_ERROR_DEVICE_LOST})
+    for (VkResult result : {VK_NOT_READY, VK_TIMEOUT, VK_ERROR_DEVICE_LOST})
     {
         Require(classify_acquire_result(result) == ResultClass::Fatal, "fatal acquire result was misclassified");
         Require(classify_present_result(result) == ResultClass::Fatal, "fatal present result was misclassified");

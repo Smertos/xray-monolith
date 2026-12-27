@@ -815,6 +815,12 @@ std::unique_ptr<render::r5::VulkanSurfaceProvider> create_sdl_r5_vulkan_surface_
     }
     return std::make_unique<SdlR5VulkanSurfaceProvider>(runtime);
 }
+
+void show_error_window(char const* message)
+{
+    if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "S.T.A.L.K.E.R. Anomaly", message, nullptr))
+        log_error("! Could not show the error window: %s", SDL_GetError());
+}
 #endif
 } // namespace platform
 } // namespace xray
