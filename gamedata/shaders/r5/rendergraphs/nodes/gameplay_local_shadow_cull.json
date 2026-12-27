@@ -1,0 +1,23 @@
+{
+  "id": "gameplay_local_shadow_cull",
+  "kind": "compute",
+  "program": {
+    "compute": {"source": "r5/compute/cull_classify.hlsl", "entry": "cs_cull_local"}
+  },
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "materials": {"source": "builtin.scene.materials", "type": "storage_buffer<R5MaterialRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "sourceDraws": {"source": "builtin.scene.draws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  },
+  "pushConstants": {"type": "R5CullConstants", "visibility": ["compute"], "values": {"drawCount": {"source": "builtin.frame.drawCount", "type": "uint"}, "viewIndex": {"source": "builtin.frame.viewIndex", "type": "uint"}}},
+  "outputs": {
+    "opaqueDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "opaqueIndirectDraws": {"type": "draw_stream<local_opaque>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "opaqueDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "alphaDraws": {"type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "alphaIndirectDraws": {"type": "draw_stream<local_alpha>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "alphaDrawCount": {"type": "storage_buffer<uint>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+  }
+}

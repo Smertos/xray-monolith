@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -41,6 +42,14 @@ struct FrameLight
 bool valid_frame_light(const FrameLight& light) noexcept;
 float frame_light_influence_distance_squared(
     const FrameLight& light, const float camera_position[3]) noexcept;
+
+// spatial.sphere of R4 light::spatial_move, as x, y, z and radius.
+std::array<float, 4> r4_light_sphere(const FrameLight& light) noexcept;
+
+// R4 light::get_LOD: shadowed lights fade out with distance, others never do.
+// The ssa values are r_ssaGLOD_start and r_ssaGLOD_end.
+float r4_light_fade(const FrameLight& light, const float camera_position[3],
+    float slight_fade, float ssa_start, float ssa_end) noexcept;
 
 class FrameLightSet
 {

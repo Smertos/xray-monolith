@@ -107,6 +107,8 @@ struct R5RenderGraphVulkanImageResource
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent = {};
     VkImageUsageFlags usage = 0;
+    // Persistent images repeat one image and view for each frame.
+    bool persistent = false;
     std::vector<VkImage> images;
     std::vector<R5VulkanAllocation> memories;
     std::vector<VkImageView> views;
@@ -219,6 +221,9 @@ public:
     // Persistent buffers that no command has filled yet. The caller must zero
     // them before the next graph execution.
     std::vector<VkBuffer> take_uncleared_buffers();
+    // Persistent depth images in an undefined layout. The caller must clear them
+    // and leave them in the sampled layout before the next graph execution.
+    std::vector<VkImage> take_uncleared_images();
 
     const R5RenderGraphVulkanLayoutGeneration* active() const noexcept;
     const R5RenderGraphVulkanLayoutGeneration* pending() const noexcept;
@@ -288,6 +293,8 @@ private:
     // resizes, and reloads.
     std::vector<R5RenderGraphVulkanBufferResource> persistent_buffers_;
     std::vector<VkBuffer> uncleared_buffers_;
+    std::vector<R5RenderGraphVulkanImageResource> persistent_images_;
+    std::vector<VkImage> uncleared_images_;
     PipelineReload pending_pipeline_reload_;
     std::vector<RetiredPipelines> retired_pipelines_;
 };

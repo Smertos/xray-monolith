@@ -8,7 +8,7 @@
     },
     "fragment": {
       "source": "r5/geometry/rigid_surface.hlsl",
-      "entry": "ps_sun_shadow"
+      "entry": "ps_shadow_caster"
     }
   },
   "work": {

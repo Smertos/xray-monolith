@@ -1308,13 +1308,14 @@ bool VulkanCore::create_device()
         !supported_features.features.drawIndirectFirstInstance ||
         !supported_features.features.shaderInt64 ||
         !supported_features.features.dualSrcBlend ||
+        !supported_features.features.shaderClipDistance ||
         !supported_vulkan11.shaderDrawParameters ||
         !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
+            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderClipDistance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
     const bool descriptor_indexing =
@@ -1380,6 +1381,7 @@ bool VulkanCore::create_device()
             .drawIndirectFirstInstance = VK_TRUE,
             .samplerAnisotropy =
                 base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE,
+            .shaderClipDistance = VK_TRUE,
             .shaderInt64 = VK_TRUE}};
     VkDeviceCreateInfo create_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -8524,6 +8526,11 @@ void VulkanCore::omit_unusable_gameplay_resources()
                 mesh_usable(draw.geometry_index);
             return geometry_usable && material_usable(draw.material_index);
         });
+    for (R5GpuLightRecord& light : gameplay_scene_.lights)
+    {
+        if (!material_usable(light.projected_material))
+            light.projected_material = R5GameplayInvalidIndex;
+    }
     const R5DrawRange distortion =
         r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::Distortion);
     // Without distortion the mask keeps the content of an earlier frame.
@@ -8609,6 +8616,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
         material_generations[draw.material_index] = sampled_opaque_materials_[draw.material_index].generation;
+    }
+    for (const R5GpuLightRecord& light : gameplay_scene_.lights)
+    {
+        if (light.projected_material != R5GameplayInvalidIndex)
+        {
+            material_generations[light.projected_material] =
+                sampled_opaque_materials_[light.projected_material].generation;
+        }
     }
 
     const R5RenderGraphVulkanLayoutGeneration* active_generation =
@@ -8936,6 +8951,14 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     append(frame_segments, frame_capacity, "builtin.scene.lights",
            light_data, light_bytes,
            static_cast<VkDeviceSize>(R5GameplayMaxLights) * sizeof(R5GpuLightRecord), false);
+    static constexpr R5GpuLocalShadowRecord neutral_shadow;
+    const bool no_projection = gameplay_scene_.local_shadows.empty();
+    append(frame_segments, frame_capacity, "builtin.scene.localShadows",
+           no_projection ? &neutral_shadow : gameplay_scene_.local_shadows.data(),
+           (no_projection ? 1 : gameplay_scene_.local_shadows.size()) *
+               sizeof(R5GpuLocalShadowRecord),
+           static_cast<VkDeviceSize>(R5GameplayMaxLightViews) *
+               sizeof(R5GpuLocalShadowRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.skins",
            neutral_skin.data(), neutral_skin.size(), 0, false);
 
@@ -13404,6 +13427,35 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     // The first use of a persistent buffer waits for all earlier commands.
     for (const VkBuffer buffer : render_graph_layouts_->take_uncleared_buffers())
         vkCmdFillBuffer(command, buffer, 0, VK_WHOLE_SIZE, 0);
+    for (const VkImage image : render_graph_layouts_->take_uncleared_images())
+    {
+        constexpr VkImageSubresourceRange range = {
+            VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        VkImageMemoryBarrier2 barrier = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = range};
+        const VkDependencyInfo dependency = {
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &barrier};
+        vkCmdPipelineBarrier2(command, &dependency);
+        constexpr VkClearDepthStencilValue farthest = {1.f, 0};
+        vkCmdClearDepthStencilImage(command, image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &range);
+        barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = r5_render_graph_sampled_layout(true);
+        vkCmdPipelineBarrier2(command, &dependency);
+    }
 
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
@@ -13561,14 +13613,13 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             if (node.operation ==
                 R5RenderGraphGraphicsOperation::DrawIndirect)
             {
-                const std::uint32_t draw_count = static_cast<std::uint32_t>(
-                    std::min<std::size_t>(gameplay_scene_.draws.size(),
-                        node.indirect_max_draw_count));
-                if (draw_count != 0)
+                // A stream can hold a scene draw once for each shadow map, so
+                // only its capacity limits the count that culling wrote.
+                if (!gameplay_scene_.draws.empty())
                 {
                     vkCmdDrawIndirectCount(command, node.indirect_buffer,
                         node.indirect_offset, node.indirect_count_buffer,
-                        node.indirect_count_offset, draw_count,
+                        node.indirect_count_offset, node.indirect_max_draw_count,
                         sizeof(VkDrawIndirectCommand));
                 }
             }
@@ -13690,11 +13741,12 @@ Status VulkanCore::end_frame_impl()
     }
     // Without a world this frame, the frame slot still holds an earlier scene
     // whose meshes and materials may be gone, or nothing at all.
-    if (!frame_aborted_ && !gameplay_published_ &&
+    const bool graph_reads_scene = !frame_aborted_ &&
         std::ranges::any_of(render_graph_layouts_->active()->resource_plan.buffers,
             [](const auto& buffer) {
                 return buffer.lifetime == R5RenderGraphBufferLifetime::External;
-            }))
+            });
+    if (graph_reads_scene && !gameplay_published_)
     {
         frame_aborted_ = !upload_empty_gameplay_scene();
     }
@@ -13919,6 +13971,8 @@ Status VulkanCore::end_frame_impl()
             std::chrono::steady_clock::now() - profile_begin).count());
     last_graphics_timeline_value_ = frame_timeline_value;
     streaming_submission_lock.unlock();
+    if (graph_reads_scene && gameplay_published_)
+        ++gameplay_frames_drawn_;
     frame_profiles_[frame_index_].submitted = true;
     image_in_flight_[image_index_] = frame.in_flight;
     if (render_graph_layouts_ && render_graph_layouts_->active())

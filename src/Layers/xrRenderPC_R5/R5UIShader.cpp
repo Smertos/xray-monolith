@@ -2,6 +2,7 @@
 #include "R5UIShader.h"
 
 #include "R5DdsImage.h"
+#include "R5SkyEffects.h"
 #include "R5VulkanCore.h"
 
 #include <algorithm>
@@ -481,6 +482,10 @@ void R5UIShader::create(LPCSTR shader_name, LPCSTR texture_name, bool)
             requested_texture ? requested_texture : "(null)");
         return;
     }
+
+    // R5UIRender hands tracers to the scene, which has its own textures.
+    if (canonical_shader == "effects\\bullet_tracer")
+        r5_request_effect_texture(canonical_texture.c_str());
 
     SequenceDescriptor descriptor;
     const SequenceProbeResult sequence_result = read_sequence_descriptor(canonical_texture, descriptor);
