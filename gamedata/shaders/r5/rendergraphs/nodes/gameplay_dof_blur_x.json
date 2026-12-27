@@ -1,0 +1,23 @@
+{
+  "id": "gameplay_dof_blur_x",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/post/depth_of_field.hlsl", "entry": "vs_half"},
+    "fragment": {"source": "r5/post/depth_of_field.hlsl", "entry": "ps_blur_x"}
+  },
+  "work": {
+    "source": "builtin.draw_stream.depth_of_field",
+    "type": "draw_stream<ordered>",
+    "operation": "draw_procedural",
+    "vertexCount": 6
+  },
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
+    "source": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "blur": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

@@ -757,6 +757,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
             {"builtin.draw_stream.flares", "draw_stream<ordered>"},
+            {"builtin.draw_stream.depth_of_field", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -4226,6 +4227,128 @@ void PointLightsCastShadowsToAllSides()
     device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
 }
 
+// depth_of_field.ps with the blur of pp_blur.ps, but with the filtering of R5: each tap
+// of the first pass is the mean of four pixels, and the result has no blocks.
+void DepthOfFieldMatchesR4()
+{
+    Device device;
+    constexpr double Sky = 30;
+    std::array<float, 4> distances = {};
+    device.frame_setup = [&](R5GpuFrameData& frame) {
+        look_along_z(frame);
+        frame.environment_ambient = {.5f, .5f, .5f, 1};
+        frame.depth_of_field = distances;
+    };
+    const std::vector<std::uint32_t> materials = device.create_color_materials(
+        {{250, 40, 40, 255}, {40, 250, 40, 255}, {40, 40, 250, 255}, {240, 240, 240, 255}});
+    // Columns of 7 pixels at different distances. The first one is a weapon in the
+    // hands, and nothing covers the last ones.
+    constexpr std::array<double, 5> Depths = {.4, 2, 5, 14, 60};
+    constexpr int Width = 7, Columns = 38;
+    const auto column_depth = [&](int x) {
+        return x / Width < Columns ? Depths[x / Width % Depths.size()] : Sky;
+    };
+    std::vector<Quad> quads;
+    quads.reserve(Columns);
+    std::vector<R5GameplayDrawInput> draws;
+    for (int column = 0; column != Columns; ++column)
+    {
+        quads.push_back(quad(column * Width / 160. - 1, -1, (column + 1) * Width / 160. - 1, 1,
+            column_depth(column * Width), PackedTowardCamera, 0));
+        draws.push_back(opaque(quads.back(), materials[column % materials.size()]));
+        if (column % Depths.size() == 0)
+        {
+            draws.back().flags = static_cast<std::uint32_t>(RenderDomain::Hud);
+            draws.back().family = R5GameplayShaderFamily::Hud;
+        }
+    }
+    for (int frame = 0; frame != 8; ++frame)
+        device.render(draws);
+    const ScreenshotImage dry = device.capture(draws);
+
+    using Picture = std::vector<Color>;
+    const auto weight = [](int tap) { return std::exp(-.5 * tap * tap / (2.5 * 2.5)); };
+    constexpr int HalfWidth = 160, HalfHeight = 90;
+    Picture across(HalfWidth * HalfHeight), blur(HalfWidth * HalfHeight);
+    const auto filter = [&](Picture& picture, const auto& read) {
+        for (int y = 0; y != HalfHeight; ++y)
+        {
+            for (int x = 0; x != HalfWidth; ++x)
+            {
+                double total = 0;
+                Color sum = {};
+                for (int tap = -3; tap <= 3; ++tap)
+                {
+                    const Color color = read(x, y, tap);
+                    total += weight(tap);
+                    for (std::size_t channel = 0; channel != 3; ++channel)
+                        sum[channel] += weight(tap) * color[channel];
+                }
+                for (double& channel : sum)
+                    channel /= total;
+                picture[y * HalfWidth + x] = sum;
+            }
+        }
+    };
+    filter(across, [&](int x, int y, int tap) {
+        // Beyond the edge only the last pixel counts.
+        const double place = std::clamp(2. * (x + tap) + 1, .5, 319.5) - .5;
+        const auto left = static_cast<std::uint32_t>(place);
+        const double share = place - left;
+        Color mean = {};
+        for (const std::uint32_t row : {2U * y, 2U * y + 1})
+        {
+            const Color first = PixelColor(dry, left, row);
+            const Color second = PixelColor(dry, std::min(left + 1, 319U), row);
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                mean[channel] += std::lerp(first[channel], second[channel], share) / 2;
+        }
+        return mean;
+    });
+    filter(blur, [&](int x, int y, int tap) {
+        return across[std::clamp(y + tap, 0, HalfHeight - 1) * HalfWidth + x];
+    });
+
+    for (const auto& [name, near_blur, focus, far_blur] :
+        {std::tuple{"usual", -1.f, 0.f, 800.f}, {"reload", 0.f, .5f, 5.f},
+            {"aim", 6.f - 1500.f, 6.f, 16.f}, {"near", 1.f, 3.f, 100.f}})
+    {
+        distances = r4_depth_of_field(near_blur, focus, far_blur, static_cast<float>(Sky));
+        const ScreenshotImage image = device.capture(draws);
+        int blurred = 0;
+        for (std::uint32_t y = 1; y < 180; y += 59)
+        {
+            for (std::uint32_t x = 0; x != 320; ++x)
+            {
+                const double distance = column_depth(static_cast<int>(x)) - focus;
+                double amount = std::clamp(distance / (far_blur - focus), 0., 1.) +
+                    std::clamp(distance / (near_blur - focus), 0., 1.);
+                amount *= 12 * amount;
+                amount /= 1 + amount;
+                blurred += amount > .5;
+                const double place = std::min((x + .5) / 2, HalfWidth - .5) - .5;
+                const double low = std::floor(place);
+                // All rows are equal.
+                const Color first = blur[HalfWidth + std::max(static_cast<int>(low), 0)];
+                const Color second =
+                    blur[HalfWidth + std::min(static_cast<int>(low) + 1, HalfWidth - 1)];
+                Color expected = PixelColor(dry, x, y);
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    expected[channel] = std::lerp(expected[channel],
+                        std::lerp(first[channel], second[channel], place - low), amount);
+                }
+                RequirePixel(image, x, y, expected, std::string("depth of field, ") + name);
+            }
+        }
+        Require((blurred > 100) == (std::string_view(name) != "usual"),
+            std::string("wrong amount of blur: ") + name + ", " + std::to_string(blurred));
+    }
+    distances = {};
+    Require(device.capture(draws).pixels == dry.pixels, "depth of field does not switch off");
+    Require(!device.core.fatal_failed(), "depth of field was fatal");
+}
+
 // accum_volumetric_sun.ps and combine_volumetric.ps.
 void SunShaftsMatchR4()
 {
@@ -7017,6 +7140,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
+    Run("DepthOfFieldMatchesR4", DepthOfFieldMatchesR4);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
     Run("CastersBehindTheCameraShadowVisibleGround",
         CastersBehindTheCameraShadowVisibleGround);

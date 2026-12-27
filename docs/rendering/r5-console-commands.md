@@ -9,9 +9,9 @@ have run these; nobody has compared each option in the game.
 
 | State in R5 | Commands |
 |---|---:|
-| Registered, and the value is used | 136 |
-| Registered without effect | 7 |
-| Missing, R4 has it | 35 |
+| Registered, and the value is used | 142 |
+| Registered without effect | 2 |
+| Missing, R4 has it | 34 |
 | Missing in R4 as well, or only in debug builds | 10 |
 
 The menu shows an option on R5 if and only if the command exists
@@ -40,7 +40,6 @@ them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the m
 
 | Command | In stock | What a player notices | What should happen |
 |---|---|---|---|
-| `r2_dof`, `_near`, `_focus`, `_far`, `_sky` | Presets, controls | No blur of near and far things while aiming or in dialogs | Port depth of field, together with `r2_dof_enable` |
 | `r3_dynamic_wet_surfaces_near` | Controls | Nothing at the stock value | Read it where wetness fades with the distance |
 | `r__supersample` | Presets, menu of R1 and R2 | Nothing. R4 ignores it too | Leave it |
 
@@ -53,9 +52,8 @@ applies them at once.
 |---|---|---|---|
 | `r__detail_radius` | Menu, presets: 50 to 150 m, 100 by default | Grass ends at 48 m, half as far as in R4 | Comes with the grass work |
 | `r3_msaa` | Menu, presets: 2x by default | Edges a little less smooth than in R4 | Left out on purpose; SMAA stays |
-| `r2_volumetric_lights` | Menu, presets: on by default | No faint halo around 21 lamps | Low priority; see the roadmap |
+| `r2_volumetric_lights` | Menu, presets: on by default | No faint haze around 21 green lamps in one lab, at most 2 to 6 of 255 | Left out on purpose; see the roadmap |
 | `r4_enable_tessellation` | Menu, presets: on for high and extreme | Surfaces that R4 tessellates look flatter from near | Decide whether to port it |
-| `r2_dof_enable` | Menu, presets: off | Depth of field cannot be switched on | See `r2_dof` |
 | `r2_mblur_enabled`, `r2_mblur` | Menu | No motion blur | Port it with the other image effects |
 | `r2_ssao`, `r2_ssao_mode`, `r2_ssao_hbao`, `r2_ssao_hdao` | Menu, presets: off | Ambient occlusion cannot be switched on | Owner's decision; see the roadmap |
 
@@ -82,7 +80,8 @@ itself. `g_god` exists only in debug builds.
 
 ## Registered, and the value is used
 
-Renderer: `r2_detail_bump`, `r2_gloss_factor`, `r2_gloss_min`, `r2_ls_bloom_fast`,
+Renderer: `r2_detail_bump`, `r2_dof`, `r2_dof_enable`,
+`r2_dof_far`, `r2_dof_focus`, `r2_dof_near`, `r2_dof_sky`, `r2_gloss_factor`, `r2_gloss_min`, `r2_ls_bloom_fast`,
 `r2_ls_bloom_kernel_g`, `r2_ls_bloom_kernel_scale`, `r2_ls_bloom_threshold`,
 `r2_ls_squality`, `r2_mask_control`, `r2_drops_control`, `r2_slight_fade`, `r2_smaa`, `r2_soft_particles`, `r2_soft_water`,
 `r2_ssa_lod_a`, `r2_ssa_lod_b`, `r2_steep_parallax`, `r2_sun`, `r2_sun_lumscale`,

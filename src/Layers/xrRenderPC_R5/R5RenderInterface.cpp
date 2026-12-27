@@ -7067,6 +7067,14 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.visor = {1.f, ps_r2_drops_control.x, ps_r2_drops_control.z,
                 ps_r2_mask_control.z == 1.f ? 1.f : 0.f};
         }
+        gameplay_scene.frame.depth_of_field = {};
+        if (ps_r2_ls_flags.test(R2FLAG_DOF))
+        {
+            Fvector distances;
+            g_pGamePersistent->GetCurrentDof(distances);
+            gameplay_scene.frame.depth_of_field = xray::render::r5::r4_depth_of_field(
+                distances.x, distances.y, distances.z, ps_r2_dof_sky);
+        }
         gameplay_scene.frame.environment_hemi[3] = m_impl->frame_environment.environment_weight;
         const float sun_color[4] = {gameplay_scene.frame.sun_color[0],
             gameplay_scene.frame.sun_color[1], gameplay_scene.frame.sun_color[2]};

@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -124,7 +125,7 @@ void require(bool condition, const std::string& message)
 // command from here when R5 gets it: the option then appears.
 const std::set<std::string_view> Missing = {"r__detail_radius", "r3_msaa",
     "r4_enable_tessellation", "r2_ssao_mode", "r2_ssao", "r2_volumetric_lights",
-    "r2_dof_enable", "r2_mblur_enabled", "r2_mblur", "r3_volumetric_smoke"};
+    "r2_mblur_enabled", "r2_mblur", "r3_volumetric_smoke"};
 
 // The parts of the game's scripts that the menu needs.
 constexpr char Engine[] = R"lua(
@@ -312,6 +313,21 @@ int OptionsMenuTests(int, char**)
         }
     }
     check(r5, luaL_dostring(r5, "return ui_options.read_all(ui_options.options)"));
+
+    // near < focus < far, for r2_dof and for its parts.
+    const auto distances = [](const char* name, const char* value) {
+        Console->GetCommand(name)->Execute(value);
+        const Fvector& all = *Console->GetFVectorPtr("r2_dof");
+        return std::array<float, 3>{all.x, all.y, all.z};
+    };
+    using Distances = std::array<float, 3>;
+    require(!Console->GetBool("r2_dof_enable"), "depth of field is off in stock Anomaly");
+    require(distances("r2_dof", "-1,0,800") == Distances{-1, 0, 800} &&
+            distances("r2_dof_far", "500") == Distances{-1, 0, 500} &&
+            distances("r2_dof_focus", "2") == Distances{-1, 2, 500} &&
+            distances("r2_dof_near", "3") == Distances{-1, 2, 500} &&
+            distances("r2_dof", "5,4,3") == Distances{-1, 2, 500},
+        "wrong distances of the depth of field");
     std::printf("options menu: R5 shows %d options\n", static_cast<int>(lua_tointeger(r5, -1)));
     std::fflush(stdout);
     // Without a level, the engine cannot shut down in order.

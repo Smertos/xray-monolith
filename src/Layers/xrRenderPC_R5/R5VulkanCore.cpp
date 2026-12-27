@@ -6501,6 +6501,20 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdPipelineBarrier2(command, &dependency);
     }
 
+    // A full-screen draw can depend on a stream or on a setting.
+    const auto node_draws = [this](const R5RenderGraphFrameGraphicsNode& node) {
+        if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
+            node.ordered_stream == R5OrderedStream::None)
+            return true;
+        if (node.ordered_stream == R5OrderedStream::DepthOfField)
+            return gameplay_scene_.frame.depth_of_field[1] > 0.f;
+        const R5DrawRange range = r5_stream_draws(gameplay_scene_.draws, node.ordered_stream);
+        // The pass that moves the image also draws the visor.
+        return range.first != range.end ||
+            (node.ordered_stream == R5OrderedStream::Distortion &&
+                gameplay_scene_.frame.visor[0] > 0.f);
+    };
+
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
         const auto node_cpu_begin = std::chrono::steady_clock::now();
@@ -6590,6 +6604,14 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
+        if (!node_draws(node) && std::ranges::none_of(node.color_attachments,
+                [](const R5RenderGraphFrameColorAttachment& attachment) {
+                    return attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR;
+                }))
+        {
+            finish_profile_node();
+            continue;
+        }
         std::vector<VkRenderingAttachmentInfo> colors;
         colors.reserve(node.color_attachments.size());
         for (const R5RenderGraphFrameColorAttachment& attachment :
@@ -6689,18 +6711,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                         gameplay_scene_.draws[draw].index_count, 1, 0, draw);
                 }
             }
-            else
+            else if (node_draws(node))
             {
-                const R5DrawRange range = r5_stream_draws(
-                    gameplay_scene_.draws, node.ordered_stream);
-                // The pass that moves the image also draws the visor.
-                const bool visor = node.ordered_stream == R5OrderedStream::Distortion &&
-                    gameplay_scene_.frame.visor[0] > 0.f;
-                if (node.ordered_stream == R5OrderedStream::None ||
-                    range.first != range.end || visor)
-                {
-                    vkCmdDraw(command, node.vertex_count, 1, 0, 0);
-                }
+                vkCmdDraw(command, node.vertex_count, 1, 0, 0);
             }
         }
         vkCmdEndRendering(command);

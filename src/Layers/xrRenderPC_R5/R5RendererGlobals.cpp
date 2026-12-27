@@ -1,4 +1,5 @@
 #include "../../xrEngine/stdafx.h"
+#include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "../xrRender/xrRender_console.h"
@@ -98,7 +99,6 @@ Flags32 ps_r2_ls_flags = {
     R3FLAG_DYN_WET_SURF |
     R3FLAG_VOLUMETRIC_SMOKE |
     R2FLAG_DETAIL_BUMP |
-    R2FLAG_DOF |
     R2FLAG_SOFT_PARTICLES |
     R2FLAG_SOFT_WATER |
     R2FLAG_STEEP_PARALLAX |
@@ -169,6 +169,33 @@ xray::render::r5::R5SunQualitySettings r5_selected_sun_quality()
         static_cast<xray::render::r5::R5SunQuality>(ps_r_sun_quality), map_size);
 }
 
+namespace
+{
+// R4 CCC_Dof and the commands for its parts: near < focus < far, and the game, which
+// moves these distances while the player aims or reloads, learns the new ones.
+template <class Command>
+class DepthOfFieldCommand : public Command
+{
+public:
+    using Command::Command;
+
+    void Execute(LPCSTR args) override
+    {
+        const Fvector3 previous = ps_r2_dof;
+        Command::Execute(args);
+        if (ps_r2_dof.x > ps_r2_dof.y - .1f || ps_r2_dof.z < ps_r2_dof.y + .1f)
+        {
+            ps_r2_dof = previous;
+            Msg("~ %s: near, focus, and far must grow by 0.1 or more", this->cName);
+        }
+        else if (g_pGamePersistent)
+            g_pGamePersistent->SetBaseDof(ps_r2_dof);
+    }
+};
+using DofDistances = DepthOfFieldCommand<CCC_Vector3>;
+using DofDistance = DepthOfFieldCommand<CCC_Float>;
+}
+
 void xrRender_initconsole()
 {
     Fvector minimum;
@@ -197,10 +224,11 @@ void xrRender_initconsole()
     CMD4(CCC_Vector4, "ssfx_grass_shadows", &ps_ssfx_grass_shadows,
         Fvector4().set(0.f, 0.f, 0.f, 0.f), Fvector4().set(3.f, 1.f, 100.f, 100.f));
 
-    CMD4(CCC_Vector3, "r2_dof", &ps_r2_dof, minimum, maximum);
-    CMD4(CCC_Float, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);
-    CMD4(CCC_Float, "r2_dof_focus", &ps_r2_dof.y, minimum.y, maximum.y);
-    CMD4(CCC_Float, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
+    CMD4(DofDistances, "r2_dof", &ps_r2_dof, minimum, maximum);
+    CMD4(DofDistance, "r2_dof_near", &ps_r2_dof.x, minimum.x, maximum.x);
+    CMD4(DofDistance, "r2_dof_focus", &ps_r2_dof.y, minimum.y, maximum.y);
+    CMD4(DofDistance, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
+    CMD3(CCC_Mask, "r2_dof_enable", &ps_r2_ls_flags, R2FLAG_DOF);
     CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
     CMD3(CCC_Token, "r2_smaa", &ps_smaa_quality, smaa_quality_token);

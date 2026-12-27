@@ -53,6 +53,8 @@ enum class R5OrderedStream : std::uint32_t
     Transparent,
     Distortion,
     Flares,
+    // Without draws. R5GpuFrameData::depth_of_field switches its passes on.
+    DepthOfField,
 };
 
 // Per-frame draw sources, in the order they keep their slots when a frame
@@ -224,7 +226,20 @@ struct R5GpuFrameData
     std::array<float, 16> wet_view_projection = {};
     std::array<float, 4> wet_surfaces = {};
     std::array<float, 4> visor = {};
+    // See r4_depth_of_field.
+    std::array<float, 4> depth_of_field = {};
 };
+
+// The distances of r2_dof and r2_dof_sky for the GPU, as DOFFactor of R4
+// depth_of_field.ps uses them.
+constexpr std::array<float, 4> r4_depth_of_field(
+    float near_blur, float focus, float far_blur, float sky) noexcept
+{
+    if (!(far_blur > focus))
+        return {};
+    return {focus, 1.f / (far_blur - focus), near_blur < focus ? 1.f / (near_blur - focus) : 0.f,
+        sky};
+}
 
 struct R5GpuSunShadowData
 {
@@ -654,7 +669,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1376);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1392);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);
