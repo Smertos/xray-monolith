@@ -12,20 +12,9 @@
 #include <string>
 #include <string_view>
 
-#include "../../src/xrGame/Actor_Flags.h"
-
 extern LPCSTR log_name();
 
-// xrCore refers to these symbols of the engine executable and of the game.
-enum Console_mark : int;
-Flags32 psActorFlags = {};
-XRCORE_API u32 build_id = 0;
-XRCORE_API LPCSTR build_date = "";
-bool is_console_mark(Console_mark) { return false; }
-xr_string get_modded_exes_version_string() { return "0"; }
-LPCSTR get_modded_exes_name() { return "xrCore tests"; }
-
-namespace
+namespace core_path_tests
 {
 namespace fs = std::filesystem;
 
@@ -170,10 +159,12 @@ void AttributesAndAgeUseThePhysicalFile(const fs::path& root)
     Require(stat((root / "appdata/user.ltx").string().c_str(), &info) == 0 && info.st_mtime == 1000,
         "the file age was not changed");
 }
-} // namespace
+} // namespace core_path_tests
 
-int main()
+int CorePathTests(int, char**)
 {
+    using namespace core_path_tests;
+
     const fs::path root = fs::temp_directory_path() /
         ("Xray Core Paths " + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
     Require(fs::create_directory(root), "cannot create a temporary directory");

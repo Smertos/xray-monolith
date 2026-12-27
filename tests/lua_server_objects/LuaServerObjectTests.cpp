@@ -35,7 +35,7 @@ struct Reveal
 auto simulator_of_the_game();
 template struct Reveal<&CAI_Space::m_alife_simulator>;
 
-namespace
+namespace lua_server_object_tests
 {
 lua_State* L = nullptr;
 
@@ -432,11 +432,12 @@ void closing_lua_deletes_the_rest()
     close_lua(L);
     require(section.living_objects() == 0, "a squad outlived the script engine");
 }
-} // namespace
+} // namespace lua_server_object_tests
 
-// The linker sends the startup code here instead of to the engine's main().
-extern "C" int __wrap_main()
+int LuaServerObjectTests(int, char**)
 {
+    using namespace lua_server_object_tests;
+
     Core._initialize("lua_server_objects", nullptr, FALSE);
     char settings[] =
         "[script]\r\ncurrent_server_entity_version = 1\r\n"

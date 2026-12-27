@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace
+namespace r5_sampled_image_streaming_tests
 {
 using namespace xray::render::r5;
 
@@ -174,10 +174,12 @@ void images_shrink_to_fit_the_memory_budget()
     require(r5_mips_over_budget(image_with_mips(1024, 1), 200 * mb, 100 * mb) == 0,
         "an image without smaller mips cannot shrink");
 }
-}
+} // namespace r5_sampled_image_streaming_tests
 
-int main()
+int R5SampledImageStreamingTests(int, char**)
 {
+    using namespace r5_sampled_image_streaming_tests;
+
     texture_lod_skips_the_mips_that_r4_skips();
     dropping_mips_keeps_the_smaller_ones();
     images_shrink_to_fit_the_memory_budget();

@@ -1,0 +1,33 @@
+# These tests run game and engine code that needs the engine globals. So they
+# link the objects of the engine executable and replace its main().
+xray_add_test_group(xray_engine_tests
+    OBJECT_LIBRARY xray_engine_test_objects
+    DRIVER_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/EngineTestMain.h"
+    TESTS
+        xray.lua_server_objects ../lua_server_objects/LuaServerObjectTests.cpp
+        xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
+        xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
+)
+
+xray_apply_target_defaults(xray_engine_test_objects)
+target_compile_features(xray_engine_test_objects PRIVATE cxx_std_20)
+target_compile_definitions(xray_engine_test_objects PRIVATE
+    $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
+)
+target_include_directories(xray_engine_test_objects PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    $<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:xrRenderPC_R5,INTERFACE_INCLUDE_DIRECTORIES>
+)
+
+target_sources(xray_engine_tests PRIVATE $<TARGET_OBJECTS:xrEngine>)
+target_link_libraries(xray_engine_tests PRIVATE
+    $<TARGET_PROPERTY:xrEngine,LINK_LIBRARIES>
+)
+target_link_options(xray_engine_tests PRIVATE -Wl,--wrap=main)
+xray_stage_dxc_runtime(xray_engine_tests)
+
+# Without its fast lists, glibc checks a freed block when it is next used.
+set_tests_properties(xray.lua_server_objects xray.space_restrictions PROPERTIES
+    ENVIRONMENT "GLIBC_TUNABLES=glibc.malloc.tcache_count=0:glibc.malloc.mxfast=0"
+)

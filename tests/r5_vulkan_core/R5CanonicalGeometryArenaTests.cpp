@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace
+namespace r5_canonical_geometry_arena_tests
 {
 using namespace xray::render::r5;
 
@@ -112,10 +112,12 @@ void repeated_levels_reuse_released_chunks()
     require(layout.statistics() == R5CanonicalGeometryArenaStatistics{},
         "an empty arena still reports memory");
 }
-}
+} // namespace r5_canonical_geometry_arena_tests
 
-int main()
+int R5CanonicalGeometryArenaTests(int, char**)
 {
+    using namespace r5_canonical_geometry_arena_tests;
+
     small_geometry_packs_into_one_regular_chunk();
     a_range_never_crosses_a_regular_chunk_boundary();
     an_oversize_range_gets_one_dedicated_chunk();

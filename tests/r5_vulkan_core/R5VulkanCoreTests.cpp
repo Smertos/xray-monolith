@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace
+namespace r5_vulkan_core_tests
 {
 using namespace xray::render::r5;
 using namespace xray::render::r5::detail;
@@ -868,10 +868,12 @@ void OldDdsPixelsBecome32Bit()
     expand_dds_pixels(other);
     Require(other == before, "a 32-bit file changed");
 }
-} // namespace
+} // namespace r5_vulkan_core_tests
 
-int main()
+int R5VulkanCoreTests(int, char**)
 {
+    using namespace r5_vulkan_core_tests;
+
     RenderGraphLayoutPublicationRequiresADeviceFrameBoundary();
     PipelineCacheFileIsAcceptedOnlyByItsDriver();
     DeferredStaticContractMatchesReflectedR4Abi();

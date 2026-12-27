@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace
+namespace r5_render_graph_shader_compiler_tests
 {
 using namespace xray::render::r5;
 
@@ -687,10 +687,12 @@ bool production_bootstrap_assets_compile_and_lower()
                     R5RenderGraphImageFormat::ExternalPresent,
             "the production bootstrap graph must lower dynamic-rendering plans");
 }
-} // namespace
+} // namespace r5_render_graph_shader_compiler_tests
 
-int main()
+int R5RenderGraphShaderCompilerTests(int, char**)
 {
+    using namespace r5_render_graph_shader_compiler_tests;
+
     const bool passed = compiles_reflects_and_validates_real_spirv() &&
                         compiles_again_only_after_a_change() &&
                         compiles_and_validates_real_graphics_stage_outputs() &&
