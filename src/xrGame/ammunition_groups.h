@@ -10,7 +10,7 @@ namespace award_system
 	class ammunition_group
 	{
 	public:
-		enum enum_group_id
+		enum enum_group_id : u16
 		{
 			gid_knife = 0x00,
 			gid_pistols,

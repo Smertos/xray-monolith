@@ -150,18 +150,10 @@ bool CEatableItem::UseBy(CEntityAlive* entity_alive)
 		Level().Send(tmp_packet);
 	}
 
-	// If uses 255, then skip the decrement for infinite usages
-	if (m_iRemainingUses != (-1))
-	{
-		if (m_iRemainingUses > 0)
-		{
-			--m_iRemainingUses;
-		}
-		else
-		{
-			m_iRemainingUses = 0;
-		}
-	}
+	// 255 uses are not infinite: the old check for that compared a u8 with -1
+	// and never matched.
+	if (m_iRemainingUses > 0)
+		--m_iRemainingUses;
 
 	if (IsUsingCondition())
 	{

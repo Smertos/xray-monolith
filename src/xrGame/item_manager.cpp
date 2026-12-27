@@ -41,7 +41,7 @@ bool CItemManager::useful(const CGameObject* object) const
 	if (!object->getEnabled())
 		return false;
 
-	if (!&object->ai_location())
+	if (!object->has_ai_location())
 		return false;
 
 	if (!inherited::is_useful(object))

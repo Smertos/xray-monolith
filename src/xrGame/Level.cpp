@@ -1282,7 +1282,7 @@ void CLevel::LuaGCDebug()
 {
     static int mem_kb = 0;
     mem_kb = lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0);
-    Msg("[Lua] CLevel::LuaGCDebug mem_kb %llu, times performed %d", mem_kb, Device.LuaGCCount);
+    Msg("[Lua] CLevel::LuaGCDebug mem_kb %d, times performed %d", mem_kb, Device.LuaGCCount);
 }
 
 #ifdef DEBUG_PRECISE_PATH
@@ -1304,7 +1304,7 @@ extern int ps_r4_hdr10_pda; // NOTE: this is a hack to avoid double HDR tonemapp
 void CLevel::OnRender()
 {
 	// PDA
-	if (game && CurrentGameUI() && &CurrentGameUI()->GetPdaMenu() != nullptr)
+	if (game && CurrentGameUI() && CurrentGameUI()->HasPdaMenu())
 	{
 		CUIPdaWnd* pda = &CurrentGameUI()->GetPdaMenu();
 		if (psActorFlags.test(AF_3D_PDA) && pda->IsShown())

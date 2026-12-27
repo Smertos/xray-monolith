@@ -708,7 +708,7 @@ public:
 		{
 			TInfo tmp_info;
 			Info(tmp_info);
-			Msg(tmp_info);
+			Msg("%s", tmp_info);
 			return;
 		}
 		demoplay_control* dp_control = Level().GetDemoPlayControl();
@@ -764,7 +764,7 @@ public:
 		{
 			TInfo tmp_info;
 			Info(tmp_info);
-			Msg(tmp_info);
+			Msg("%s", tmp_info);
 			return;
 		}
 		demoplay_control* dp_control = Level().GetDemoPlayControl();
@@ -1081,7 +1081,7 @@ public:
 		else
 		{
 			size_t player_index = 0;
-			if (sscanf(args_, "%u", &player_index) != 1)
+			if (sscanf(args_, "%zu", &player_index) != 1)
 			{
 				Msg("! ERROR: bad command parameters.");
 				Msg(
@@ -1288,13 +1288,13 @@ public:
 				{
 					if (strstr(tmp_string, filter_string))
 					{
-						Msg(tmp_string);
+						Msg("%s", tmp_string);
 						last_printed_player = client->ID;
 					}
 				}
 				else
 				{
-					Msg(tmp_string);
+					Msg("%s", tmp_string);
 					last_printed_player = client->ID;
 				}
 			}
@@ -1331,8 +1331,8 @@ public:
 	{
 		S[0] = 0;
 		if (IsGameTypeSingle()) return;
-		if (!(&Level())) return;
-		if (!(&Game())) return;
+		if (!g_pGameLevel) return;
+		if (!Level().game) return;
 		game_PlayerState* tmp_player = Game().local_player;
 		if (!tmp_player) return;
 		xr_sprintf(S, "is \"%s\" ", tmp_player->getName());
@@ -1345,8 +1345,8 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		if (IsGameTypeSingle()) return;
-		if (!(&Level())) return;
-		if (!(&Game())) return;
+		if (!g_pGameLevel) return;
+		if (!Level().game) return;
 
 		game_PlayerState* tmp_player = Game().local_player;
 		if (!tmp_player) return;

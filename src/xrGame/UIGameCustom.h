@@ -106,6 +106,7 @@ public:
 	virtual void Render();
 	virtual void _BCL OnFrame() override;
 	IC CUIActorMenu& GetActorMenu() const { return *ActorMenu; }
+	bool HasPdaMenu() const { return PdaMenu != nullptr; }
 	IC CUIPdaWnd& GetPdaMenu() const { return *PdaMenu; }
 	bool ShowActorMenu();
 	void HideActorMenu();
