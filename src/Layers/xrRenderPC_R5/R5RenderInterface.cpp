@@ -2122,6 +2122,7 @@ struct R5RenderInterface::Impl
             if (read_world_texture_bytes(job.path.c_str(), bytes))
             {
                 result.read_success = true;
+                xray::render::r5::expand_dds_pixels(bytes);
                 const auto parsed = xray::render::r5::parse_dds(
                     bytes.data(), bytes.size());
                 if (parsed && parsed.info.cube == job.cube &&
@@ -6302,6 +6303,10 @@ void R5RenderInterface::Calculate()
         "water\\water_dudv", m_impl->rain_name_scratch, false);
     m_impl->frame_environment_images.water_foam = m_impl->environment_texture(
         "water\\water_foam", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.smaa_area = m_impl->environment_texture(
+        "shaders\\smaa\\area_tex_dx11", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.smaa_search = m_impl->environment_texture(
+        "shaders\\smaa\\search_tex", m_impl->rain_name_scratch, false);
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -7155,6 +7160,9 @@ void R5RenderInterface::Render()
             ps_r2_ls_flags.test(R2FLAG_SOFT_PARTICLES) ? 1u : 0u;
         gameplay_scene.frame.renderer_settings0[2] =
             ps_r2_ls_flags.test(R2FLAG_SOFT_WATER) ? 1u : 0u;
+        gameplay_scene.frame.renderer_settings1[0] =
+            m_impl->device.sampled_image_ready(images.smaa_area) &&
+                m_impl->device.sampled_image_ready(images.smaa_search) ? ps_smaa_quality : 0u;
         std::copy_n(m_impl->frame_environment.ambient, 3,
             gameplay_scene.frame.forward_ambient_and_water.begin());
         gameplay_scene.frame.forward_ambient_and_water[3] =

@@ -107,6 +107,9 @@ struct R5GameplayEnvironmentImages
     TextureHandle sun_disc = {};
     // By R5Reflection, without its first element.
     std::array<TextureHandle, 3> reflections = {};
+    // Lookup tables of the antialiasing.
+    TextureHandle smaa_area = {};
+    TextureHandle smaa_search = {};
 };
 
 struct R5GpuFrameData

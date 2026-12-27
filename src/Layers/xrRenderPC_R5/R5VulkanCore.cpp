@@ -13179,6 +13179,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.reflections[1], true),
         environment_external("builtin.environment.reflectionCone",
             gameplay_environment_images_.reflections[2], true),
+        environment_external("builtin.environment.smaaArea",
+            gameplay_environment_images_.smaa_area, false),
+        environment_external("builtin.environment.smaaSearch",
+            gameplay_environment_images_.smaa_search, false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;

@@ -1,6 +1,7 @@
 #include "R5DdsImage.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -21,6 +22,7 @@ constexpr std::uint32_t DdpfAlphaPixels = 0x1;
 constexpr std::uint32_t DdpfAlpha = 0x2;
 constexpr std::uint32_t DdpfFourCc = 0x4;
 constexpr std::uint32_t DdpfRgb = 0x40;
+constexpr std::uint32_t DdpfLuminance = 0x20000;
 constexpr std::uint32_t DdsCaps2Cubemap = 0x00000200;
 constexpr std::uint32_t DdsCaps2CubemapAllFaces = 0x0000fc00;
 constexpr std::uint32_t DdsCaps2Volume = 0x00200000;
@@ -90,6 +92,35 @@ TextureImageDescription DdsParseResult::image_description() const noexcept
 {
     return { info.format, info.width, info.height, info.mip_levels, info.array_layers, info.cube,
         payload, payload_size, subresources.data(), subresources.size() };
+}
+
+void expand_dds_pixels(std::vector<std::byte>& file)
+{
+    constexpr std::size_t header_size = 128;
+    if (file.size() < header_size || read_u32(file.data()) != DdsMagic)
+        return;
+    const std::uint32_t flags = read_u32(file.data() + 80);
+    const std::uint32_t bits = read_u32(file.data() + 88);
+    const std::uint32_t red_mask = read_u32(file.data() + 92);
+    const bool rgb = flags == DdpfRgb && bits == 24 && red_mask == 0x00ff0000 &&
+        read_u32(file.data() + 96) == 0x0000ff00 && read_u32(file.data() + 100) == 0x000000ff;
+    const bool gray = flags == DdpfLuminance && bits == 8 && red_mask == 0x000000ff;
+    const std::size_t pixel_size = rgb ? 3 : 1;
+    if ((!rgb && !gray) || (file.size() - header_size) % pixel_size != 0)
+        return;
+
+    std::vector<std::byte> expanded(file.begin(), file.begin() + header_size);
+    constexpr std::array<std::uint32_t, 7> format = {DdpfRgb | DdpfAlphaPixels, 0, 32,
+        0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000};
+    std::memcpy(expanded.data() + 80, format.data(), sizeof(format));
+    expanded.reserve(header_size + (file.size() - header_size) / pixel_size * 4);
+    for (std::size_t offset = header_size; offset != file.size(); offset += pixel_size)
+    {
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            expanded.push_back(file[offset + (rgb ? channel : 0)]);
+        expanded.push_back(std::byte{0xff});
+    }
+    file = std::move(expanded);
 }
 
 DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
