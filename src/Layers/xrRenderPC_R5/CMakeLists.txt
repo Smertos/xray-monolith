@@ -62,6 +62,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5RenderGraphSynchronization.cpp
     R5RenderGraphSynchronization.h
     R5SampledImageStreaming.cpp
+    R5SavePicture.cpp
+    R5SavePicture.h
     R5SampledImageStreaming.h
     R5RenderGraphShaderCompiler.cpp
     R5RenderGraphShaderCompiler.h
