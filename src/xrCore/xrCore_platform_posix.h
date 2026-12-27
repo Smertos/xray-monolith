@@ -25,6 +25,7 @@
 #include <locale.h>
 #include <pthread.h>
 #include <sched.h>
+#include <string>
 #include <strings.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -396,9 +397,23 @@ inline BOOL SwitchToThread()
     return sched_yield() == 0;
 }
 
+inline void convert_path_separators(char* path);
+
+// The engine separates path components with '\\'. POSIX treats that as an
+// ordinary file name character, so every system call needs a converted copy.
+class native_path
+{
+public:
+    explicit native_path(const char* path) : m_path(path ? path : "") { convert_path_separators(m_path.data()); }
+    operator const char*() const { return m_path.c_str(); }
+
+private:
+    std::string m_path;
+};
+
 inline int _mkdir(const char* path)
 {
-    return mkdir(path, S_IRWXU);
+    return mkdir(native_path(path), S_IRWXU);
 }
 
 inline int _filelength(int descriptor)
@@ -850,22 +865,23 @@ inline BOOL GetProcessAffinityMask(HANDLE, DWORD_PTR* process_mask, DWORD_PTR* s
 inline DWORD GetFileAttributes(LPCSTR path)
 {
     struct stat info{};
-    if (!path || stat(path, &info) != 0)
+    if (!path || stat(native_path(path), &info) != 0)
         return INVALID_FILE_ATTRIBUTES;
     return (info.st_mode & S_IWUSR) ? FILE_ATTRIBUTE_NORMAL : FILE_ATTRIBUTE_READONLY;
 }
 
 inline BOOL SetFileAttributes(LPCSTR path, DWORD attributes)
 {
+    const native_path native(path);
     struct stat info{};
-    if (!path || stat(path, &info) != 0)
+    if (!path || stat(native, &info) != 0)
         return FALSE;
     mode_t mode = info.st_mode;
     if (attributes & FILE_ATTRIBUTE_READONLY)
         mode &= ~(S_IWUSR | S_IWGRP | S_IWOTH);
     else
         mode |= S_IWUSR;
-    return chmod(path, mode) == 0;
+    return chmod(native, mode) == 0;
 }
 
 inline BOOL IsBadReadPtr(LPCVOID pointer, UINT_PTR size)

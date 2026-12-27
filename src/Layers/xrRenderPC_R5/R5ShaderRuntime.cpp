@@ -177,6 +177,11 @@ public:
         IWriter* writer = FS.w_open("$app_data_root$", temporary.c_str());
         if (!writer)
             return false;
+        if (!writer->valid())
+        {
+            FS.w_close(writer);
+            return false;
+        }
         if (!bytes.empty())
             writer->w(bytes.data(), static_cast<u32>(bytes.size()));
         FS.w_close(writer);
@@ -193,9 +198,11 @@ public:
         }
         DeleteFileA(source);
 #else
-        if (std::rename(source, destination) == 0)
+        // The locator knows the name on disk and registers the new entry, so
+        // later reads in this session find it.
+        if (FS.file_rename(source, destination, true))
             return true;
-        std::remove(source);
+        FS.file_delete(destination);
 #endif
         return false;
     }

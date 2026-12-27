@@ -56,6 +56,17 @@ static void canonicalize_locator_key(char* path)
 #endif
 }
 
+// The path a registered loose file has on disk. Locator keys are lower case, so
+// on a case-sensitive file system they are not usable as file names.
+static LPCSTR physical_path(const CLocatorAPI::file& entry)
+{
+#if defined(XR_PLATFORM_POSIX)
+	if (entry.physical_name.size())
+		return entry.physical_name.c_str();
+#endif
+	return entry.name;
+}
+
 struct _open_file
 {
 	union
@@ -243,7 +254,7 @@ CLocatorAPI::~CLocatorAPI()
 void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real, u32 size_compressed, u32 modif)
 {
 	//Msg("Register[%d] [%s]",vfs,name);
-	string256 temp_file_name;
+	string_path temp_file_name;
 	xr_strcpy(temp_file_name, sizeof(temp_file_name), name);
 	canonicalize_locator_key(temp_file_name);
 
@@ -635,7 +646,7 @@ bool CLocatorAPI::Recurse(const char* path)
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, ".xrignore");
 	struct stat buffer;
-	if (!stat(scanPath, &buffer))
+	if (!stat(native_path(scanPath), &buffer))
 		return true;
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, "*.*");
@@ -1481,7 +1492,7 @@ void CLocatorAPI::w_close(IWriter*& S)
 		if (bReg)
 		{
 			struct _stat st;
-			_stat(fname, &st);
+			_stat(native_path(fname), &st);
 			Register(fname, 0xffffffff, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
 		}
 	}
@@ -1509,6 +1520,9 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 	string_path fpath;
 	if (path && path[0]) update_path(fpath, path, nm);
 	else xr_strcpy(fpath, sizeof(fpath), nm);
+#if !defined(_WIN32)
+	canonicalize_locator_key(fpath);
+#endif
 
 	files_set folders;
 	files_it I;
@@ -1529,7 +1543,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 			{
 				// const char* entry_begin = entry.name+base_len;
 				if (!remove_files) return FALSE;
-				unlink(entry.name);
+				unlink(native_path(physical_path(entry)));
 				m_files.erase(cur_item);
 			}
 			else
@@ -1545,7 +1559,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 		const char* end_symbol = r_it->name + xr_strlen(r_it->name) - 1;
 		if ((*end_symbol) == '\\')
 		{
-			_rmdir(r_it->name);
+			_rmdir(physical_path(*r_it));
 			m_files.erase(*r_it);
 		}
 	}
@@ -1562,7 +1576,7 @@ void CLocatorAPI::file_delete(LPCSTR path, LPCSTR nm)
 	if (I != m_files.end())
 	{
 		// remove file
-		unlink(I->name);
+		unlink(native_path(physical_path(*I)));
 		char* str = LPSTR(I->name);
 		xr_free(str);
 		m_files.erase(I);
@@ -1587,7 +1601,7 @@ void CLocatorAPI::file_copy(LPCSTR src, LPCSTR dest)
 	}
 }
 
-void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
+bool CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 {
 	files_it S = file_find_it(src);
 	if (S != m_files.end())
@@ -1595,14 +1609,17 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		files_it D = file_find_it(dest);
 		if (D != m_files.end())
 		{
-			if (!bOwerwrite) return;
-			unlink(D->name);
+			if (!bOwerwrite) return false;
+			unlink(native_path(physical_path(*D)));
 			char* str = LPSTR(D->name);
 			xr_free(str);
 			m_files.erase(D);
 		}
 
 		file new_desc = *S;
+#if defined(XR_PLATFORM_POSIX)
+		const shared_str source = physical_path(*S);
+#endif
 		// remove existing item
 		char* str = LPSTR(S->name);
 		xr_free(str);
@@ -1610,12 +1627,19 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		// insert updated item
 		new_desc.name = xr_strdup(dest);
 		canonicalize_locator_key(LPSTR(new_desc.name));
+#if defined(XR_PLATFORM_POSIX)
+		// Same name as w_open() gives to a new file.
+		new_desc.physical_name = new_desc.name;
+		src = source.c_str();
+		dest = new_desc.name;
+#endif
 		m_files.insert(new_desc);
 
 		// physically rename file
 		VerifyPath(dest);
-		rename(src, dest);
+		return rename(native_path(src), native_path(dest)) == 0;
 	}
+	return false;
 }
 
 int CLocatorAPI::file_length(LPCSTR src)
@@ -1677,7 +1701,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 	_utimbuf tm;
 	tm.actime = age;
 	tm.modtime = age;
-	int res = _utime(nm, &tm);
+	int res = _utime(native_path(nm), &tm);
 	if (0 != res)
 	{
 		Msg("!Can't set file age: '%s'. Error: '%s'", nm, strerror(errno));
@@ -1765,12 +1789,12 @@ BOOL CLocatorAPI::can_write_to_folder(LPCSTR path)
 		string_path temp;
 		LPCSTR fn = "$!#%TEMP%#!$.$$$";
 		strconcat(sizeof(temp), temp, path, path[xr_strlen(path) - 1] != '\\' ? "\\" : "", fn);
-		FILE* hf = fopen(temp, "wb");
+		FILE* hf = fopen(native_path(temp), "wb");
 		if (hf == 0) return FALSE;
 		else
 		{
 			fclose(hf);
-			unlink(temp);
+			unlink(native_path(temp));
 			return TRUE;
 		}
 	}
@@ -1789,7 +1813,7 @@ BOOL CLocatorAPI::can_write_to_alias(LPCSTR path)
 
 BOOL CLocatorAPI::can_modify_file(LPCSTR fname)
 {
-	FILE* hf = fopen(fname, "r+b");
+	FILE* hf = fopen(native_path(fname), "r+b");
 	if (hf)
 	{
 		fclose(hf);
