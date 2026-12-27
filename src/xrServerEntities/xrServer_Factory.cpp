@@ -14,7 +14,6 @@
 #include <luabind/wrapper_base.hpp>
 
 #include <deque>
-#include <thread>
 
 CSE_Abstract* F_entity_Create(LPCSTR section)
 {
@@ -39,6 +38,11 @@ void update_released_server_objects()
 void delete_released_server_objects()
 {
 }
+
+void close_lua(lua_State* L)
+{
+	lua_close(L);
+}
 #else
 #if defined(__SANITIZE_ADDRESS__)
 #	define SERVER_OBJECTS_SANITIZED
@@ -61,16 +65,13 @@ constexpr size_t max_released_objects = 1024;
 
 // Objects of script classes that Lua owns again, by the address that Lua knows.
 xr_map<void*, CSE_Abstract*> lua_objects;
-// Those that Lua has collected on another thread
+// Those that Lua has collected
 xr_vector<CSE_Abstract*> collected_objects;
+bool lua_closes = false;
 
 // Guards the three lists. While the main thread renders, the second one updates
 // ALife, where scripts release objects, and collects the garbage of Lua.
 xrCriticalSection released_objects_lock;
-
-// Only this thread deletes: the counters of shared_str are not atomic, and an
-// object with a script class refers to Lua. The program starts on it.
-const std::thread::id main_thread = std::this_thread::get_id();
 
 bool keep_released_objects()
 {
@@ -79,6 +80,9 @@ bool keep_released_objects()
 	return keep;
 }
 
+// Any thread collects garbage, also in the middle of an update of the object. So
+// the object waits for the main thread, unless this is the end of Lua, which the
+// object refers to.
 void on_collected_by_lua(void* address)
 {
 	CSE_Abstract* object;
@@ -87,13 +91,12 @@ void on_collected_by_lua(void* address)
 		const auto entry = lua_objects.find(address);
 		object = entry->second;
 		lua_objects.erase(entry);
-		if (std::this_thread::get_id() != main_thread)
+		if (!lua_closes)
 		{
 			collected_objects.push_back(object);
 			return;
 		}
 	}
-	// At once, because Lua may be closing.
 	xr_delete(object);
 }
 
@@ -147,5 +150,13 @@ void update_released_server_objects()
 void delete_released_server_objects()
 {
 	delete_released_objects(0);
+}
+
+void close_lua(lua_State* L)
+{
+	delete_released_server_objects();
+	lua_closes = true;
+	lua_close(L);
+	lua_closes = false;
 }
 #endif
