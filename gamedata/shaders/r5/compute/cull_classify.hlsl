@@ -21,11 +21,75 @@ XRAY_R5_BINDING_alphaIndirectDraws RWStructuredBuffer<R5IndirectDraw> alphaIndir
 XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 #endif
 
+#ifdef XRAY_R5_BINDING_localShadows
+XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+#endif
+
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
 {
     uint drawCount;
     uint viewIndex;
 } cullConstants;
+
+// Grass casts only where the caller allows it.
+bool r5_casts_light_shadow(R5DrawRecord draw)
+{
+    return (draw.flags & (XRAY_R5_DRAW_DOMAIN_MASK |
+            XRAY_R5_DRAW_CAMERA_ONLY)) == XRAY_R5_DRAW_DOMAIN_WORLD &&
+        (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
+            draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
+            draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
+            draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST ||
+            draw.familyIndex == XRAY_R5_FAMILY_TREE ||
+            draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
+            draw.familyIndex == XRAY_R5_FAMILY_LOD);
+}
+
+bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
+{
+    float4 clipCenter = mul(viewProjection,
+        float4(sphere.xyz, 1.0));
+    float4 clipExtent =
+        abs(mul(viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
+        abs(mul(viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
+        abs(mul(viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
+    float3 homogeneousExtent = clipExtent.xyz + clipExtent.www;
+    return sphere.w < 0.0 ||
+        (clipCenter.w + clipExtent.w > 0.0 &&
+            all(abs(clipCenter.xyz) <=
+                clipCenter.www + homogeneousExtent));
+}
+
+#ifdef XRAY_R5_BINDING_opaqueDraws
+void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
+{
+    R5IndirectDraw command;
+    command.vertexCount = draw.indexCount;
+    command.instanceCount = 1u;
+    command.firstVertex = 0u;
+    // The draw family describes geometry, not coverage. Only the material knows
+    // whether the opaque stream, which has no fragment stage, may draw it.
+    uint streamIndex;
+    if (materials[materialIndex].alphaMode != 0u)
+    {
+        InterlockedAdd(alphaDrawCount[0], 1u, streamIndex);
+        if (streamIndex >= XRAY_R5_MAX_DRAWS)
+            return;
+        alphaDraws[streamIndex] = draw;
+        command.firstInstance = streamIndex;
+        alphaIndirectDraws[streamIndex] = command;
+    }
+    else
+    {
+        InterlockedAdd(opaqueDrawCount[0], 1u, streamIndex);
+        if (streamIndex >= XRAY_R5_MAX_DRAWS)
+            return;
+        opaqueDraws[streamIndex] = draw;
+        command.firstInstance = streamIndex;
+        opaqueIndirectDraws[streamIndex] = command;
+    }
+}
+#endif
 
 [numthreads(64, 1, 1)]
 void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
@@ -35,6 +99,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         return;
 
     R5DrawRecord draw = sourceDraws[drawIndex];
+    if (cullConstants.viewIndex == 0u &&
+        (draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u)
+        return;
     if (cullConstants.viewIndex >= 1u)
     {
         bool staticBlocker =
@@ -52,18 +119,8 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
             grassShadow = (sunShadowData[0].settings.y &
                 (1u << (cullConstants.viewIndex - 2u))) != 0u;
 #endif
-        bool sunCaster =
-            (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
-                XRAY_R5_DRAW_DOMAIN_WORLD &&
-            (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
-                draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
-                draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
-                draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST ||
-                draw.familyIndex == XRAY_R5_FAMILY_TREE ||
-                draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
-                draw.familyIndex == XRAY_R5_FAMILY_LOD ||
-                (draw.familyIndex == XRAY_R5_FAMILY_DETAIL &&
-                    grassShadow));
+        bool sunCaster = r5_casts_light_shadow(draw) ||
+            (draw.familyIndex == XRAY_R5_FAMILY_DETAIL && grassShadow);
         if ((cullConstants.viewIndex == 1u && !staticBlocker) ||
             (cullConstants.viewIndex >= 2u && !sunCaster))
             return;
@@ -81,20 +138,13 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     else if (cullConstants.viewIndex == 4u)
         viewProjection = sunShadowData[0].viewProjection2;
 #endif
-    float4 clipCenter = mul(viewProjection,
-        float4(sphere.xyz, 1.0));
-    float4 clipExtent =
-        abs(mul(viewProjection, float4(sphere.w, 0.0, 0.0, 0.0))) +
-        abs(mul(viewProjection, float4(0.0, sphere.w, 0.0, 0.0))) +
-        abs(mul(viewProjection, float4(0.0, 0.0, sphere.w, 0.0)));
-    float3 homogeneousExtent = clipExtent.xyz + clipExtent.www;
-    bool visible = sphere.w < 0.0 ||
-        (clipCenter.w + clipExtent.w > 0.0 &&
-            all(abs(clipCenter.xyz) <=
-                clipCenter.www + homogeneousExtent));
-    if (!visible)
+    if (!r5_sphere_visible(viewProjection, sphere))
         return;
 
+#ifdef XRAY_R5_BINDING_opaqueDraws
+    r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?
+        instance.materialIndex : draw.materialIndex);
+#else
     R5IndirectDraw command;
     command.vertexCount = draw.indexCount;
     command.instanceCount = 1u;
@@ -102,28 +152,6 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     // index-command ordinal. firstInstance carries the compacted draw index to
     // SV_InstanceID; the signed base vertex is resolved after pulling.
     command.firstVertex = 0u;
-#ifdef XRAY_R5_BINDING_opaqueDraws
-    // The draw family describes geometry, not coverage. Only the material knows
-    // whether the opaque stream, which has no fragment stage, may draw it.
-    uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
-    bool alphaTested = materials[materialIndex].alphaMode != 0u;
-    uint streamIndex;
-    if (alphaTested)
-    {
-        InterlockedAdd(alphaDrawCount[0], 1u, streamIndex);
-        alphaDraws[streamIndex] = draw;
-        command.firstInstance = streamIndex;
-        alphaIndirectDraws[streamIndex] = command;
-    }
-    else
-    {
-        InterlockedAdd(opaqueDrawCount[0], 1u, streamIndex);
-        opaqueDraws[streamIndex] = draw;
-        command.firstInstance = streamIndex;
-        opaqueIndirectDraws[streamIndex] = command;
-    }
-#else
     uint visibleIndex;
     InterlockedAdd(visibleDrawCount[0], 1u, visibleIndex);
     visibleDraws[visibleIndex] = draw;
@@ -131,3 +159,33 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     indirectDraws[visibleIndex] = command;
 #endif
 }
+
+#ifdef XRAY_R5_BINDING_localShadows
+// Emits a draw once for each local shadow map that it can cast into.
+[numthreads(64, 1, 1)]
+void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
+{
+    uint drawIndex = dispatchThread.x;
+    if (drawIndex >= cullConstants.drawCount)
+        return;
+    R5DrawRecord draw = sourceDraws[drawIndex];
+    if (!r5_casts_light_shadow(draw))
+        return;
+    R5InstanceRecord instance = instances[draw.instanceIndex];
+    uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
+        instance.materialIndex : draw.materialIndex;
+    uint flags = draw.flags;
+    uint shadowCount = frameData[0].rendererSettings1.w;
+    [loop]
+    for (uint shadow = 0u; shadow < shadowCount; ++shadow)
+    {
+        // A face of a point light that lights nothing in view has no map.
+        if (localShadows[shadow].axisAndTexel.w <= 0.0 ||
+            !r5_sphere_visible(localShadows[shadow].viewProjection,
+                instance.boundingSphere))
+            continue;
+        draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
+        r5_emit_caster(draw, materialIndex);
+    }
+}
+#endif

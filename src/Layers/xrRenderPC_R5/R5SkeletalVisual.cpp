@@ -462,26 +462,53 @@ std::unique_ptr<R5SkeletalVisual> R5SkeletalVisual::Clone(
         clone->motions_ = source.motions_;
         clone->partition_ = source.partition_;
         clone->user_data_ = source.user_data_;
-        clone->root_bone_ = source.root_bone_;
         clone->has_skeleton_ = source.has_skeleton_;
         if (clone->has_skeleton_)
-        {
-            clone->bone_instances_.resize(clone->bones_.size());
-            clone->bone_blends_.resize(clone->bones_.size());
-            for (CBoneInstance& instance : clone->bone_instances_)
-                instance.construct();
-            clone->visible_bones_ = clone->bones_.size() == 64
-                                        ? std::numeric_limits<u64>::max()
-                                        : ((u64(1) << clone->bones_.size()) - 1);
-            clone->CalculateBones_Invalidate();
-            clone->CalculateBones(TRUE);
-        }
+            clone->reset_skeleton();
         return clone;
     }
     catch (...)
     {
         return {};
     }
+}
+
+void R5SkeletalVisual::reset_skeleton()
+{
+    bone_instances_.resize(bones_.size());
+    for (CBoneInstance& instance : bone_instances_)
+        instance.construct();
+    bone_blends_.assign(bones_.size(), {});
+    for (CBlend& blend : blend_pool_)
+        blend.set_free_state();
+    for (BlendSVec& cycles : blend_cycles_)
+        cycles.clear();
+    blend_fx_.clear();
+    wallmarks_.clear();
+    channel_factors_.fill(1.f);
+    update_callback_ = nullptr;
+    update_callback_parameter_ = nullptr;
+    blend_destroy_callback_ = nullptr;
+    update_tracks_callback_ = nullptr;
+#ifdef OPTIMIZE_CALCULATE_BONES
+    spatialParent = nullptr;
+#endif
+    visible_bones_ =
+        bones_.size() == 64 ? std::numeric_limits<u64>::max() : ((u64(1) << bones_.size()) - 1);
+    const auto root = std::find_if(bones_.begin(), bones_.end(),
+        [](const CBoneData* bone) { return bone->GetParentID() == BI_NONE; });
+    root_bone_ = static_cast<u16>(root - bones_.begin());
+    last_update_time_ = 0;
+    bones_valid_ = false;
+    calculating_ = false;
+    CalculateBones(TRUE);
+}
+
+void R5SkeletalVisual::restore_spawn_state()
+{
+    R5RenderVisual::restore_spawn_state();
+    if (has_skeleton_)
+        reset_skeleton();
 }
 
 bool R5SkeletalVisual::load(LPCSTR name, IReader& reader)
@@ -508,14 +535,7 @@ bool R5SkeletalVisual::load(LPCSTR name, IReader& reader)
     if (getType() == MT_SKELETON_ANIM && !load_motions(name, reader))
         return false;
 
-    bone_instances_.resize(bones_.size());
-    bone_blends_.resize(bones_.size());
-    for (CBoneInstance& instance : bone_instances_)
-        instance.construct();
-    visible_bones_ =
-        bones_.size() == 64 ? std::numeric_limits<u64>::max() : ((u64(1) << bones_.size()) - 1);
-    CalculateBones_Invalidate();
-    CalculateBones(TRUE);
+    reset_skeleton();
     return true;
 }
 
@@ -650,7 +670,6 @@ bool R5SkeletalVisual::load_bones(IReader& reader)
     *bone_storage_ = std::move(storage);
     bones_ = std::move(bones);
     bone_map_ = std::move(bone_map);
-    root_bone_ = root;
 
     if (IReader* user_data = reader.open_chunk(OGF_S_USERDATA))
     {
