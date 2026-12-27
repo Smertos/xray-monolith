@@ -196,7 +196,8 @@ struct R5RenderDeviceRender::Impl
     {
         if (surface_provider)
             core = std::make_unique<VulkanCore>(
-                *surface_provider, log_diagnostic, nullptr, &shader_runtime);
+                *surface_provider, log_diagnostic, nullptr, &shader_runtime,
+                strstr(Core.Params, "-r5-validation") != nullptr);
     }
 
     FrameWindowState window_state() const noexcept

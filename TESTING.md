@@ -80,8 +80,9 @@ For the native Linux build (`linux-r5-vulkan`):
 
 - GCC with C++20 support. CI uses GCC 16.
 - The development packages of SDL3, OpenAL and OpenSSL.
-- To run the renderer or the test `xray.r5_vulkan_device`: a Vulkan loader, a
-  driver and `VK_LAYER_KHRONOS_validation`. Mesa lavapipe is sufficient for the
+- To run the renderer: a Vulkan loader and a driver. The test
+  `xray.r5_vulkan_device` also needs `VK_LAYER_KHRONOS_validation` and is
+  skipped without it. Mesa lavapipe is sufficient for the
   test, which is skipped without a driver.
 
 On Arch Linux:
@@ -371,6 +372,13 @@ temporary instrumentation to engine source, rebuild, retest, and then remove
 that instrumentation after the issue is fixed. Do not disable sound, LuaJIT, or
 game scripts just to make a crash disappear unless the task is explicitly to
 test that variable.
+
+### R5 Vulkan Validation
+
+R5 runs without the Vulkan validation layer by default. Add `-r5-validation` to
+the command line to enable it. The layer must be installed; if it is missing, the
+log contains `Validation was requested but ... is not installed` and the game
+continues without it. With validation on, a validation error stops the renderer.
 
 ### Crash and Log Triage
 

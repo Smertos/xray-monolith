@@ -218,7 +218,8 @@ public:
 
     explicit VulkanCore(VulkanSurfaceProvider& surface_provider,
         DiagnosticCallback diagnostic_callback = nullptr, void* diagnostic_user = nullptr,
-        R5ShaderProgramProvider* shader_program_provider = nullptr) noexcept;
+        R5ShaderProgramProvider* shader_program_provider = nullptr,
+        bool request_validation = false) noexcept;
     ~VulkanCore();
     VulkanCore(const VulkanCore&) = delete;
     VulkanCore& operator=(const VulkanCore&) = delete;
@@ -842,6 +843,7 @@ private:
     bool lighting_subpass_active_ = false;
     bool forward_subpass_active_ = false;
     bool recreate_after_present_ = false;
+    bool validation_requested_ = false;
     bool validation_enabled_ = false;
     std::atomic<bool> validation_failed_ = false;
     std::uint64_t resource_owner_ = 0;
