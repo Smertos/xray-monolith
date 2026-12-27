@@ -34,9 +34,8 @@ R5SkyOutput ps_sky(R5FullscreenOutput input)
         R5FrameData frame = frameData[0];
         float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
         float2 ndc = uv * 2.0 - 1.0;
-        float4 world = mul(frame.inverseViewProjection,
-            float4(ndc, 1.0, 1.0));
-        float3 direction = normalize(world.xyz / world.w -
+        float3 direction = normalize(
+            r5_unproject(frame.inverseViewProjection, ndc, 1.0) -
             frame.cameraPosition.xyz);
         float angle = -frame.skyRotationAndPadding.x;
         float sine;

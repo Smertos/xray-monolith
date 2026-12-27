@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 
@@ -111,6 +112,174 @@ bool transposes_row_vector_frame_matrices_for_hlsl()
     store_r5_gameplay_matrix(source, shader_matrix);
     return expect(shader_matrix == expected,
         "row-vector frame matrices must be transposed for mul(matrix, vector)");
+}
+
+using Vec3 = std::array<double, 3>;
+
+struct TestCamera
+{
+    Vec3 position;
+    Vec3 right;
+    Vec3 up;
+    Vec3 forward;
+
+    Vec3 world(double x, double y, double z) const
+    {
+        Vec3 result = position;
+        for (std::size_t axis = 0; axis != 3; ++axis)
+            result[axis] += right[axis] * x + up[axis] * y + forward[axis] * z;
+        return result;
+    }
+};
+
+// Level-scale coordinates: translation is what exposes a badly conditioned
+// float inverse.
+TestCamera reference_camera()
+{
+    const double yaw = 0.7;
+    const double pitch = -0.3;
+    const double cy = std::cos(yaw), sy = std::sin(yaw);
+    const double cp = std::cos(pitch), sp = std::sin(pitch);
+    return {{250., 20., -430.}, {cy, 0., -sy}, {-sy * sp, cp, -cy * sp},
+        {sy * cp, sp, cy * cp}};
+}
+
+// Row-vector view-projection with the engine's near plane and the clip-space Y
+// flip that R5RenderInterface applies for Vulkan.
+std::array<float, 16> test_view_projection(
+    const TestCamera& camera, double vertical_fov_degrees)
+{
+    constexpr double near_plane = .005;
+    constexpr double far_plane = 500.;
+    const double cotangent =
+        1. / std::tan(vertical_fov_degrees * 3.14159265358979323846 / 360.);
+    const double q = far_plane / (far_plane - near_plane);
+    const auto offset = [&](const Vec3& axis) {
+        return -(axis[0] * camera.position[0] + axis[1] * camera.position[1] +
+            axis[2] * camera.position[2]);
+    };
+    std::array<float, 16> result = {};
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        const auto component = [&](const Vec3& axis) {
+            return row == 3 ? offset(axis) : axis[row];
+        };
+        const double w = component(camera.forward);
+        result[row * 4 + 0] = static_cast<float>(
+            component(camera.right) * cotangent * 9. / 16.);
+        result[row * 4 + 1] = static_cast<float>(component(camera.up) * -cotangent);
+        result[row * 4 + 2] = static_cast<float>(
+            w * q - (row == 3 ? near_plane * q : 0.));
+        result[row * 4 + 3] = static_cast<float>(w);
+    }
+    return result;
+}
+
+// Mirrors r5_unproject in common/abi_types.hlsl.
+Vec3 unproject(const std::array<float, 16>& inverse, float x, float y, float depth)
+{
+    const float input[] = {x, y, 1.f - depth, 1.f};
+    std::array<float, 4> world = {};
+    for (std::size_t row = 0; row != 4; ++row)
+    {
+        for (std::size_t column = 0; column != 4; ++column)
+            world[row] += inverse[row * 4 + column] * input[column];
+    }
+    return {world[0] / world[3], world[1] / world[3], world[2] / world[3]};
+}
+
+double distance(const Vec3& left, const Vec3& right)
+{
+    return std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+}
+
+bool round_trips_depth(double vertical_fov_degrees, float depth_scale,
+    std::initializer_list<double> view_depths)
+{
+    const TestCamera camera = reference_camera();
+    const std::array<float, 16> matrix =
+        test_view_projection(camera, vertical_fov_degrees);
+    std::array<float, 16> inverse = {};
+    if (!expect(store_r5_gameplay_inverse_matrix(matrix.data(), inverse),
+            "a perspective view-projection must be invertible"))
+    {
+        return false;
+    }
+    bool passed = true;
+    for (double view_depth : view_depths)
+    {
+        for (double side : {-.3, 0., .3})
+        {
+            const Vec3 world = camera.world(
+                side * view_depth, -side * .5 * view_depth, view_depth);
+            std::array<double, 4> clip = {};
+            for (std::size_t column = 0; column != 4; ++column)
+            {
+                clip[column] = matrix[12 + column];
+                for (std::size_t row = 0; row != 3; ++row)
+                    clip[column] += world[row] * matrix[row * 4 + column];
+            }
+            const float stored_depth =
+                static_cast<float>(clip[2] / clip[3] * depth_scale);
+            const Vec3 reconstructed = unproject(inverse,
+                static_cast<float>(clip[0] / clip[3]),
+                static_cast<float>(clip[1] / clip[3]), stored_depth / depth_scale);
+            // One D32 step spans view_depth^2 / near * 2^-24 metres here.
+            const double tolerance =
+                .002 + view_depth * view_depth / .005 * 0x1p-24 * 2.;
+            const double error = distance(world, reconstructed);
+            if (error > tolerance)
+            {
+                std::cerr << "view depth " << view_depth << ": error " << error
+                          << " m, tolerance " << tolerance << " m\n";
+                passed = false;
+            }
+        }
+    }
+    return passed;
+}
+
+bool reconstructs_world_positions_from_depth()
+{
+    return expect(round_trips_depth(67., 1.f, {.2, 1., 5., 20., 40., 100., 160., 400.}),
+               "world pixels must round-trip through depth at every distance") &&
+        // XRAY_R5_HUD_DEPTH_SCALE, with the default HUD and camera HUD FOVs.
+        expect(round_trips_depth(83. * .45, .02f, {.05, .2, .5, 1.}),
+            "HUD pixels must round-trip through their compressed depth range") &&
+        expect(round_trips_depth(83., .02f, {.05, .2, .5, 1.}),
+            "camera-attached HUD pixels must round-trip through their own projection");
+}
+
+bool reconstructs_far_plane_directions()
+{
+    const TestCamera camera = reference_camera();
+    const std::array<float, 16> matrix = test_view_projection(camera, 67.);
+    std::array<float, 16> inverse = {};
+    if (!expect(store_r5_gameplay_inverse_matrix(matrix.data(), inverse),
+            "a perspective view-projection must be invertible"))
+    {
+        return false;
+    }
+    const double tangent = std::tan(67. * 3.14159265358979323846 / 360.);
+    const Vec3 expected = camera.world(.6 * tangent * 16. / 9., -.4 * tangent, 1.);
+    const Vec3 far_point = unproject(inverse, .6f, .4f, 1.f);
+    const double scale = distance(expected, camera.position) /
+        distance(far_point, camera.position);
+    Vec3 on_ray = camera.position;
+    for (std::size_t axis = 0; axis != 3; ++axis)
+        on_ray[axis] += (far_point[axis] - camera.position[axis]) * scale;
+    // Half a pixel at 1080p; more makes the sky crawl as the camera moves.
+    return expect(distance(on_ray, expected) < .0006,
+        "far-plane pixels must yield stable sky directions");
+}
+
+bool rejects_singular_view_projections()
+{
+    const std::array<float, 16> singular = {};
+    std::array<float, 16> inverse = {42.f};
+    return expect(!store_r5_gameplay_inverse_matrix(singular.data(), inverse) &&
+            inverse[0] == 42.f,
+        "a singular matrix must be rejected without touching the output");
 }
 
 bool canonicalizes_r4_static_vertices()
@@ -344,6 +513,9 @@ int main()
     return builds_dense_gpu_records_without_backend_handles() &&
             rejects_invalid_draws_transactionally() &&
             transposes_row_vector_frame_matrices_for_hlsl() &&
+            reconstructs_world_positions_from_depth() &&
+            reconstructs_far_plane_directions() &&
+            rejects_singular_view_projections() &&
             canonicalizes_r4_static_vertices() &&
             preserves_r4_tree_vertex_and_instance_semantics() &&
             preserves_detail_wind_bucket_parameters() &&

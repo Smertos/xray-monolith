@@ -6271,13 +6271,6 @@ void R5RenderInterface::Render()
         // frame matrix must be transposed at the upload boundary.
         xray::render::r5::store_r5_gameplay_matrix(view_projection.elements,
             gameplay_scene.frame.view_projection);
-        Fmatrix inverse_view_projection;
-        inverse_view_projection.invert(restore_matrix(view_projection));
-        const Matrix4x4 inverse_view_projection_snapshot =
-            snapshot_matrix(inverse_view_projection);
-        xray::render::r5::store_r5_gameplay_matrix(
-            inverse_view_projection_snapshot.elements,
-            gameplay_scene.frame.inverse_view_projection);
         gameplay_scene.frame.previous_view_projection = gameplay_scene.frame.view_projection;
         const Matrix4x4 hud_view_projection =
             to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_hud_projection);
@@ -6287,6 +6280,14 @@ void R5RenderInterface::Render()
             to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_camera_projection);
         xray::render::r5::store_r5_gameplay_matrix(camera_hud_view_projection.elements,
             gameplay_scene.frame.camera_hud_view_projection);
+        // Fmatrix::invert is affine-only and cannot invert these. A singular
+        // projection rasterizes no pixels, so leaving its inverse zeroed is safe.
+        xray::render::r5::store_r5_gameplay_inverse_matrix(view_projection.elements,
+            gameplay_scene.frame.inverse_view_projection);
+        xray::render::r5::store_r5_gameplay_inverse_matrix(hud_view_projection.elements,
+            gameplay_scene.frame.inverse_hud_view_projection);
+        xray::render::r5::store_r5_gameplay_inverse_matrix(camera_hud_view_projection.elements,
+            gameplay_scene.frame.inverse_camera_hud_view_projection);
         gameplay_scene.frame.camera_position = {Device.vCameraPosition.x, Device.vCameraPosition.y,
             Device.vCameraPosition.z, 1.f};
         gameplay_scene.lights.clear();

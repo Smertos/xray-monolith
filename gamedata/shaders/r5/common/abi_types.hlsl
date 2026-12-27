@@ -10,6 +10,9 @@ static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
+// HUD domains render into the first 2% of the depth range so that they never
+// intersect the world. Reconstruction must undo this before unprojecting.
+static const float XRAY_R5_HUD_DEPTH_SCALE = 0.02;
 static const uint XRAY_R5_FAMILY_RIGID_OPAQUE = 0u;
 static const uint XRAY_R5_FAMILY_RIGID_ALPHA_TEST = 1u;
 static const uint XRAY_R5_FAMILY_SKINNED_OPAQUE = 2u;
@@ -24,10 +27,14 @@ static const uint XRAY_R5_FAMILY_PARTICLE = 9u;
 struct R5FrameData
 {
     row_major float4x4 viewProjection;
+    // Clip-to-world matrices take (ndc.xy, 1 - depth, 1), not raw depth.
+    // Use r5_world_position instead of multiplying by them directly.
     row_major float4x4 inverseViewProjection;
     row_major float4x4 previousViewProjection;
     row_major float4x4 hudViewProjection;
     row_major float4x4 cameraHudViewProjection;
+    row_major float4x4 inverseHudViewProjection;
+    row_major float4x4 inverseCameraHudViewProjection;
     float4 cameraPosition;
     float4 resolutionAndInvResolution;
     float4 timeAndFrame;
@@ -100,8 +107,27 @@ float4x4 r5_draw_view_projection(R5FrameData frame, uint flags)
 float4 r5_apply_draw_depth_range(float4 clipPosition, uint flags)
 {
     if ((flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
-        clipPosition.z *= 0.02;
+        clipPosition.z *= XRAY_R5_HUD_DEPTH_SCALE;
     return clipPosition;
+}
+
+float3 r5_unproject(float4x4 inverseViewProjection, float2 ndc, float depth)
+{
+    float4 world = mul(inverseViewProjection, float4(ndc, 1.0 - depth, 1.0));
+    return world.xyz / world.w;
+}
+
+// Inverse of r5_draw_view_projection followed by r5_apply_draw_depth_range.
+float3 r5_world_position(R5FrameData frame, uint domain, float2 ndc,
+    float depth)
+{
+    if (domain == XRAY_R5_DRAW_DOMAIN_HUD)
+        return r5_unproject(frame.inverseHudViewProjection, ndc,
+            depth / XRAY_R5_HUD_DEPTH_SCALE);
+    if (domain == XRAY_R5_DRAW_DOMAIN_CAMERA_HUD)
+        return r5_unproject(frame.inverseCameraHudViewProjection, ndc,
+            depth / XRAY_R5_HUD_DEPTH_SCALE);
+    return r5_unproject(frame.inverseViewProjection, ndc, depth);
 }
 
 struct R5GeometryRecord

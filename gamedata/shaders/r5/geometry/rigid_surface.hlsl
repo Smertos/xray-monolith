@@ -43,6 +43,7 @@ struct R5RigidVertexOutput
     float2 lodUv1 : TEXCOORD5;
     float3 lodParameters : TEXCOORD6;
     nointerpolation uint familyIndex : TEXCOORD7;
+    nointerpolation uint drawDomain : TEXCOORD8;
 };
 
 float r5_tree_cyclic(float phase)
@@ -157,6 +158,7 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
     output.lodUv1 = lodUv1;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;
+    output.drawDomain = draw.flags & XRAY_R5_DRAW_DOMAIN_MASK;
     if (lod)
     {
         output.lodParameters = lodParameters;
@@ -210,6 +212,7 @@ R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
     output.lodUv1 = output.uv0;
     output.lodParameters = float3(0.0, 1.0, 1.0);
     output.familyIndex = draw.familyIndex;
+    output.drawDomain = draw.flags & XRAY_R5_DRAW_DOMAIN_MASK;
     return output;
 }
 #endif
@@ -408,7 +411,6 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
 
     R5SurfaceData surface;
     surface.albedo = base.rgb;
-    surface.opacity = base.a;
     surface.worldNormal = worldNormal;
     surface.gloss = gloss;
     surface.hemi = hemi;
@@ -417,7 +419,8 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     surface.materialClass = material.flags & 0xffu;
 
     R5GBufferOutput output;
-    output.albedo = float4(surface.albedo, surface.opacity);
+    output.albedo = float4(surface.albedo,
+        r5_encode_draw_domain(input.drawDomain));
     output.normalGloss = float4(r5_encode_normal_octahedron(surface.worldNormal),
         surface.gloss, surface.hemi);
     output.material = float4(surface.ao, surface.emissive.r,
