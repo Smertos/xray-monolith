@@ -2054,10 +2054,12 @@ struct R5RenderInterface::Impl
         std::vector<xray::render::r5::R5CanonicalVertex> vertices;
         std::vector<std::uint32_t> indices;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
-        xray::render::r5::R5DrawBlend blend = {};
+        // Empty for an effect that only distorts the image.
+        std::optional<xray::render::r5::R5DrawBlend> blend;
+        bool distorts = false;
         xray::render::r5::R5OrderedDrawKey order;
     };
-    struct TransparentDraw
+    struct OrderedDraw
     {
         xray::render::r5::R5OrderedDrawKey order;
         xray::render::r5::R5GameplayDrawInput input;
@@ -2689,7 +2691,8 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> water_inputs_scratch;
-    std::vector<TransparentDraw> transparent_draws_scratch;
+    std::vector<OrderedDraw> transparent_draws_scratch;
+    std::vector<OrderedDraw> distortion_draws_scratch;
     std::mutex wallmark_mutex;
     xray::render::r5::R5WallmarkProjector wallmark_projector;
     // About 2 MiB of vertices at most.
@@ -6441,9 +6444,24 @@ void R5RenderInterface::append_transparent_surface(
         bounds.getcenter(center);
         restore_matrix(submission.model).transform_tiny(center);
     }
-    m_impl->transparent_draws_scratch.push_back({
-        {submission.domain != RenderDomain::World, (input.flags & R5GameplayDrawSorted) != 0,
-            Device.vCameraPosition.distance_to_sqr(center)}, input});
+    const auto& material = m_impl->world_queue_material[index];
+    const R5OrderedDrawKey order = {submission.domain != RenderDomain::World,
+        (input.flags & R5GameplayDrawSorted) != 0,
+        Device.vCameraPosition.distance_to_sqr(center)};
+    m_impl->transparent_draws_scratch.push_back({order, input});
+
+    const auto distortion =
+        r5_distortion(m_impl->materials[material->registry_index()].shader_identity);
+    if (!distortion)
+        return;
+    const auto shape = distortion->texture.empty() ? material :
+        acquire_world_material("models\\xdistort", std::string(distortion->texture).c_str());
+    if (!shape || !m_impl->device.sampled_image_ready(shape->texture()))
+        return;
+    auto& draw = m_impl->distortion_draws_scratch.emplace_back(order, input);
+    draw.input.material_index = shape->handle().slot;
+    draw.input.flags = (input.flags & (R5GameplayDrawDomainMask | R5GameplayDrawDynamicGeometry)) |
+        r5_distortion_flags(*distortion, R5TransparentKind::Faded);
 }
 
 void R5RenderInterface::append_wallmark_inputs(
@@ -6544,11 +6562,13 @@ void R5RenderInterface::Render()
         m_impl->level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput>& water_inputs =
         m_impl->water_inputs_scratch;
-    std::vector<Impl::TransparentDraw>& transparent_draws =
+    std::vector<Impl::OrderedDraw>& transparent_draws =
         m_impl->transparent_draws_scratch;
+    std::vector<Impl::OrderedDraw>& distortion_draws = m_impl->distortion_draws_scratch;
     level_decals.clear();
     water_inputs.clear();
     transparent_draws.clear();
+    distortion_draws.clear();
     const auto& images = m_impl->frame_environment_images;
     const bool water_ready = m_impl->device.sampled_image_ready(images.water_normal) &&
         m_impl->device.sampled_image_ready(images.water_distortion) &&
@@ -6754,21 +6774,39 @@ void R5RenderInterface::Render()
         input.bounding_sphere[3] = -1.f;
         input.index_count = static_cast<std::uint32_t>(source.indices.size());
         input.family = xray::render::r5::R5GameplayShaderFamily::Particle;
-        input.flags = static_cast<std::uint32_t>(
-            source.order.hud ? RenderDomain::Hud : RenderDomain::World) |
-            xray::render::r5::r5_ordered_draw_flags(
-                xray::render::r5::R5OrderedStream::Transparent, source.blend);
+        const std::uint32_t domain = static_cast<std::uint32_t>(
+            source.order.hud ? RenderDomain::Hud : RenderDomain::World);
         input.dynamic_canonical_vertices = source.vertices;
         input.dynamic_indices = source.indices;
-        transparent_draws.push_back({source.order, input});
+        if (source.blend)
+        {
+            input.flags = domain | xray::render::r5::r5_ordered_draw_flags(
+                xray::render::r5::R5OrderedStream::Transparent, *source.blend);
+            transparent_draws.push_back({source.order, input});
+        }
+        if (source.distorts)
+        {
+            input.flags = domain | xray::render::r5::r5_distortion_flags(
+                {}, xray::render::r5::R5TransparentKind::Particle);
+            distortion_draws.push_back({source.order, input});
+        }
     }
-    std::ranges::stable_sort(transparent_draws,
-        xray::render::r5::r5_draws_before, &Impl::TransparentDraw::order);
+    for (auto* ordered : {&transparent_draws, &distortion_draws})
+    {
+        std::ranges::stable_sort(
+            *ordered, xray::render::r5::r5_draws_before, &Impl::OrderedDraw::order);
+    }
     // When the scene is full, the draws at the back give way.
     const std::size_t dropped = std::min(
         requested_draws.particles - draws.particles, transparent_draws.size());
-    for (const Impl::TransparentDraw& draw : std::span(transparent_draws).subspan(dropped))
+    for (const Impl::OrderedDraw& draw : std::span(transparent_draws).subspan(dropped))
         gameplay_inputs.push_back(draw.input);
+    if (!strstr(Core.Params, "-nodistort") &&
+        gameplay_inputs.size() + distortion_draws.size() <= xray::render::r5::R5GameplayMaxDraws)
+    {
+        for (const Impl::OrderedDraw& draw : distortion_draws)
+            gameplay_inputs.push_back(draw.input);
+    }
     xray::render::r5::R5GameplaySceneSnapshot& gameplay_scene = m_impl->gameplay_scene_scratch;
     std::string gameplay_diagnostics;
     const bool gameplay_built = xray::render::r5::rebuild_r5_gameplay_scene_snapshot(
@@ -9213,7 +9251,9 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         const auto particle_blend = xray::render::r5::r5_particle_blend(
             visual.particle_definition_->shader_name.c_str());
-        if (!particle_blend)
+        const bool distorts = xray::render::r5::r5_distortion(
+            visual.particle_definition_->shader_name.c_str()).has_value();
+        if (!particle_blend && !distorts)
             return true;
         auto material = acquire_world_material("models\\selflight",
             visual.particle_definition_->texture_name.c_str());
@@ -9221,7 +9261,9 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
             return true;
         Impl::ParticleSubmission submission;
         submission.material = std::move(material);
-        submission.blend = particle_blend->blend;
+        if (particle_blend)
+            submission.blend = particle_blend->blend;
+        submission.distorts = distorts;
         Fbox particle_bounds;
         particle_bounds.invalidate();
         if (particle_count > std::numeric_limits<u32>::max() / 4u)
@@ -9396,7 +9438,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
         // the particles of one effect in simulation order.
         Fvector particle_center;
         particle_bounds.getcenter(particle_center);
-        submission.order = {visual.particle_hud_ != FALSE, particle_blend->sorted,
+        submission.order = {visual.particle_hud_ != FALSE, particle_blend && particle_blend->sorted,
             Device.vCameraPosition.distance_to_sqr(particle_center)};
         try
         {

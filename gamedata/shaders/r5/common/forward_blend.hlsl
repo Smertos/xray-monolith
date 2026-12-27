@@ -10,7 +10,7 @@ static const uint XRAY_R5_DRAW_BLEND_MASK = 7u;
 // R5WaterKind or R5TransparentKind, by stream.
 static const uint XRAY_R5_DRAW_KIND_SHIFT = 9u;
 static const uint XRAY_R5_DRAW_KIND_MASK = 15u;
-static const uint XRAY_R5_DRAW_REFLECTION_SHIFT = 13u;
+static const uint XRAY_R5_DRAW_VARIANT_SHIFT = 13u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA = 0u;
 static const uint XRAY_R5_DRAW_BLEND_ADD = 1u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA_ADD = 2u;

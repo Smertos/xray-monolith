@@ -752,9 +752,17 @@ bool orders_and_blends_particles_like_r4()
                 !r5_needs_baked_light(r5_ordered_shader_flags("models\\transparent")) &&
                 r5_ordered_shader_flags("def_shaders\\def_aref") == 0,
             "forward surfaces must reach the transparent stream with their shaders.xr sorting") ||
+        !expect(r5_distortion("models\\pautina")->texture == "pfx\\pfx_dist_glass" &&
+                r5_distortion("models\\xdistort")->blend == R5DrawBlend::SourceColor &&
+                r5_distortion("particles\\xdistort") && r5_distortion("particles\\xadd") &&
+                !r5_distortion("particles\\add") && !r5_distortion("models\\window") &&
+                r5_draw_stream(r5_distortion_flags({}, R5TransparentKind::Faded)) ==
+                    R5OrderedStream::Distortion &&
+                !r5_needs_baked_light(r5_distortion_flags({}, R5TransparentKind::Faded)),
+            "shaders with an l_special element must reach the distortion mask") ||
         !expect(r5_forward_only_shader("glass", 2) &&
                 !r5_forward_only_shader("models\\window", 2) &&
-                r5_forward_only_shader("models\\xdistort", 3) &&
+                !r5_forward_only_shader("models\\xdistort", 3) &&
                 !r5_forward_only_shader("models\\model", 1) &&
                 !r5_forward_only_shader("effects\\water", 2) &&
                 !r5_forward_only_shader("effects\\wallmarkmult", 2) &&

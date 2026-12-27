@@ -1,0 +1,22 @@
+{
+  "id": "gameplay_distortion_scene",
+  "kind": "graphics",
+  "program": {
+    "vertex": {"source": "r5/post/distortion.hlsl", "entry": "vs_fullscreen"},
+    "fragment": {"source": "r5/post/distortion.hlsl", "entry": "ps_prepare"}
+  },
+  "work": {
+    "source": "builtin.draw_stream.distortion",
+    "type": "draw_stream<ordered>",
+    "operation": "draw_procedural",
+    "vertexCount": 3
+  },
+  "inputs": {
+    "sceneColor": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+  },
+  "outputs": {
+    "sceneCopy": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}},
+    "mask": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "discard", "store": "store"}}
+  },
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+}

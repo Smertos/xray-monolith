@@ -17,15 +17,17 @@ inline constexpr std::uint32_t R5GameplayMaxLights = 64U;
 inline constexpr std::uint32_t R5GameplayDrawDomainMask = 3U;
 inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
-inline constexpr std::uint32_t R5GameplayDrawStreamShift = 4U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
 // Four bits: R5WaterKind or R5TransparentKind, by stream.
 inline constexpr std::uint32_t R5GameplayDrawKindShift = 9U;
-inline constexpr std::uint32_t R5GameplayDrawReflectionShift = 13U;
+// Two bits: R5Reflection or R5Fade, by kind.
+inline constexpr std::uint32_t R5GameplayDrawVariantShift = 13U;
 // R4 "strict sorting". The shaders do not read it.
 inline constexpr std::uint32_t R5GameplayDrawSorted = 1U << 15U;
 // Within the range where R4 selects its HQ shaders, which add detail textures.
 inline constexpr std::uint32_t R5GameplayDrawNear = 1U << 16U;
+// Three bits: R5OrderedStream.
+inline constexpr std::uint32_t R5GameplayDrawStreamShift = 17U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 
@@ -38,6 +40,7 @@ enum class R5OrderedStream : std::uint32_t
     Wallmarks,
     Water,
     Transparent,
+    Distortion,
 };
 
 // Per-frame draw sources, in the order they keep their slots when a frame
@@ -315,7 +318,7 @@ struct R5GameplaySceneSnapshot
 constexpr R5OrderedStream r5_draw_stream(std::uint32_t draw_flags) noexcept
 {
     return static_cast<R5OrderedStream>(
-        (draw_flags >> R5GameplayDrawStreamShift) & 3U);
+        (draw_flags >> R5GameplayDrawStreamShift) & 7U);
 }
 
 struct R5DrawRange

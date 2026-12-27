@@ -416,6 +416,7 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
                     {"builtin.draw_stream.water", "draw_stream<ordered>"},
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},

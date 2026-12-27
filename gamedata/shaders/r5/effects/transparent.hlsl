@@ -5,7 +5,7 @@
 
 // Everything that R4 blends over the finished scene: particles, glass, and the
 // other forward surfaces. One pass draws them all, because they are sorted
-// together.
+// together. A second pass draws those that distort the image into a mask.
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
@@ -17,11 +17,13 @@ XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
+#ifdef XRAY_R5_BINDING_environment0
 XRAY_R5_BINDING_environment0 TextureCube<float4> environment0;
 XRAY_R5_BINDING_reflectionWeapon TextureCube<float4> reflectionWeapon;
 XRAY_R5_BINDING_reflectionWindow TextureCube<float4> reflectionWindow;
 XRAY_R5_BINDING_reflectionCone TextureCube<float4> reflectionCone;
 XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
+#endif
 
 // R5TransparentKind in R5OrderedDraws.h.
 static const uint R5_TRANSPARENT_PARTICLE = 0u;
@@ -30,8 +32,9 @@ static const uint R5_TRANSPARENT_MODEL_REFLECTION = 2u;
 static const uint R5_TRANSPARENT_LEVEL = 3u;
 static const uint R5_TRANSPARENT_LEVEL_REFLECTION = 4u;
 static const uint R5_TRANSPARENT_LIGHT_PLANE = 5u;
-static const uint R5_TRANSPARENT_WEB = 6u;
-static const uint R5_TRANSPARENT_SIGHT_DOT = 7u;
+static const uint R5_TRANSPARENT_FADED = 6u;
+static const uint R5_TRANSPARENT_FADED_ALPHA = 7u;
+static const uint R5_TRANSPARENT_SIGHT_DOT = 8u;
 
 struct R5TransparentVertexOutput
 {
@@ -53,6 +56,18 @@ struct R5TransparentVertexOutput
 uint r5_transparent_kind(uint drawFlags)
 {
     return (drawFlags >> XRAY_R5_DRAW_KIND_SHIFT) & XRAY_R5_DRAW_KIND_MASK;
+}
+
+// R5Fade in R5OrderedDraws.h.
+float r5_surface_fade(uint drawFlags, float facing)
+{
+    switch ((drawFlags >> XRAY_R5_DRAW_VARIANT_SHIFT) & 3u)
+    {
+    case 1u: return 1.0 - facing;
+    case 2u: return 1.3 * (1.0 - facing);
+    case 3u: return 0.9 * facing;
+    }
+    return facing;
 }
 
 R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
@@ -120,10 +135,8 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     if (kind == R5_TRANSPARENT_LEVEL || kind == R5_TRANSPARENT_LEVEL_REFLECTION)
         normal = normal.zyx;
     float3 direction = normalize(worldPosition - frame.cameraPosition.xyz);
-    float facing = abs(dot(direction, normal));
     output.reflection = reflect(direction, normal);
-    // model_def_lplanes.vs and model_distort4ghost.vs.
-    output.color = kind == R5_TRANSPARENT_WEB ? 1.3 * (1.0 - facing) : facing;
+    output.color = r5_surface_fade(draw.flags, abs(dot(direction, normal)));
     if (kind == R5_TRANSPARENT_MODEL || kind == R5_TRANSPARENT_MODEL_REFLECTION)
         output.color.rgb = r5_forward_model_light(frame, normal);
     else if (kind == R5_TRANSPARENT_LEVEL)
@@ -139,6 +152,7 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     return output;
 }
 
+#ifdef XRAY_R5_COLOR_OUTPUT_sceneColor
 // particle.ps.
 float4 r5_shade_particle(R5FrameData frame, R5TransparentVertexOutput input,
     Texture2D<float4> baseTexture)
@@ -160,7 +174,7 @@ float3 r5_reflected_color(R5TransparentVertexOutput input)
 {
     // R4 samples these with smp_rtlinear, which reads the first mip only.
     SamplerState linearSampler = materialSamplers[XRAY_R5_SAMPLER_CLAMP];
-    switch ((input.drawFlags >> XRAY_R5_DRAW_REFLECTION_SHIFT) & 3u)
+    switch ((input.drawFlags >> XRAY_R5_DRAW_VARIANT_SHIFT) & 3u)
     {
     case 1u: return reflectionWeapon.SampleLevel(linearSampler, input.reflection, 0.0).rgb;
     case 2u: return reflectionWindow.SampleLevel(linearSampler, input.reflection, 0.0).rgb;
@@ -217,8 +231,10 @@ float4 r5_shade_surface(R5FrameData frame, R5TransparentVertexOutput input,
     if (kind == R5_TRANSPARENT_LIGHT_PLANE)
         return float4(source.rgb, source.a * input.color.a);
     float fogSquared = input.fog * input.fog;
-    // particle_hard.ps.
-    if (kind == R5_TRANSPARENT_WEB)
+    // particle_hard.ps and particle_alphaonly.ps.
+    if (kind == R5_TRANSPARENT_FADED_ALPHA)
+        return source.a * input.color.a * fogSquared;
+    if (kind == R5_TRANSPARENT_FADED)
     {
         source *= input.color.a;
         clip(source.a - (0.01 / 255.0));
@@ -268,3 +284,32 @@ R5TransparentOutput ps_transparent(R5TransparentVertexOutput input,
     output.destinationFactor = float4(blended.destinationFactor, 1.0);
     return output;
 }
+#endif
+
+#ifdef XRAY_R5_COLOR_OUTPUT_mask
+struct R5DistortionOutput
+{
+    XRAY_R5_COLOR_OUTPUT_mask float4 mask : SV_Target0;
+    XRAY_R5_DESTINATION_FACTOR_mask float4 destinationFactor : SV_Target1;
+};
+
+// particle_distort.ps. Red and green move the image, blue adds blurred bloom.
+R5DistortionOutput ps_distortion(R5TransparentVertexOutput input,
+    bool frontFace : SV_IsFrontFace)
+{
+    bool particle =
+        r5_transparent_kind(input.drawFlags) == R5_TRANSPARENT_PARTICLE;
+    if (!frontFace && !particle)
+        discard;
+    float4 source = materialTextures[NonUniformResourceIndex(
+        materials[input.materialIndex].baseTexture)].Sample(
+            materialSamplers[0], input.uv);
+    source.a *= dot(input.color.rgb, 0.33) * input.fog * input.fog;
+
+    R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
+    R5DistortionOutput output;
+    output.mask = float4(blended.color, 0.0);
+    output.destinationFactor = float4(blended.destinationFactor, 1.0);
+    return output;
+}
+#endif
