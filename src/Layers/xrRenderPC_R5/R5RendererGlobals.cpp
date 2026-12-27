@@ -83,6 +83,15 @@ Flags32 ps_r2_ls_flags = {
     R2FLAG_TONEMAP |
     R2FLAG_VOLUMETRIC_LIGHTS
 };
+u32 ps_smaa_quality = 3;
+xr_token smaa_quality_token[] = {
+    { "off", 0 },
+    { "low", 1 },
+    { "medium", 2 },
+    { "high", 3 },
+    { "ultra", 4 },
+    { 0, 0 }
+};
 int ps_r2_GI_depth = 1;
 int ps_r2_GI_photons = 16;
 float ps_r2_GI_clip = EPS_L;
@@ -140,6 +149,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_dof_far", &ps_r2_dof.z, minimum.z, maximum.z);
     CMD4(CCC_Float, "r2_dof_radius", &ps_r2_dof_kernel_size, .05f, 1.f);
     CMD4(CCC_Float, "r2_dof_sky", &ps_r2_dof_sky, -10000.f, 10000.f);
+    CMD3(CCC_Token, "r2_smaa", &ps_smaa_quality, smaa_quality_token);
     CMD3(CCC_Mask, "r2_detail_bump", &ps_r2_ls_flags, R2FLAG_DETAIL_BUMP);
     CMD3(CCC_Mask, "r2_gi", &ps_r2_ls_flags, R2FLAG_GI);
     CMD4(CCC_Float, "r2_gi_clip", &ps_r2_GI_clip, EPS, 0.1f);

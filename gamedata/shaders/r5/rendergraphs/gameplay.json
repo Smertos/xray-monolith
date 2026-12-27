@@ -33,6 +33,8 @@
     "r5/rendergraphs/nodes/gameplay_distortion_scene.json",
     "r5/rendergraphs/nodes/gameplay_distortion_mask.json",
     "r5/rendergraphs/nodes/gameplay_distortion.json",
+    "r5/rendergraphs/nodes/gameplay_smaa_edges.json",
+    "r5/rendergraphs/nodes/gameplay_smaa_weights.json",
     "r5/rendergraphs/nodes/gameplay_ui.json",
     "r5/rendergraphs/nodes/gameplay_fullscreen.json"
   ],

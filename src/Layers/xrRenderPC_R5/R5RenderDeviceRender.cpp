@@ -441,6 +441,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
                     {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
                     {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+                    {"builtin.environment.smaaArea", "texture2d<environment>"},
+                    {"builtin.environment.smaaSearch", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},

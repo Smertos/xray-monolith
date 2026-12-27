@@ -38,6 +38,10 @@ struct DdsParseResult
     TextureImageDescription image_description() const noexcept;
 };
 
+// Vulkan devices need not sample 24-bit RGB, and R5 has no format for 8-bit gray.
+// Turns either into 32-bit BGRA, as D3DX does, and leaves other files alone.
+void expand_dds_pixels(std::vector<std::byte>& file);
+
 DdsParseResult parse_dds(const void* bytes, std::size_t size) noexcept;
 const char* dds_failure_string(DdsFailure failure) noexcept;
 } // namespace xray::render::r5

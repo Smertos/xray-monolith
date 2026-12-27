@@ -498,6 +498,8 @@ const R5LoadedRenderGraph& LoadGraph(const char* path)
             {"builtin.environment.reflectionWeapon", "texture_cube<environment>"},
             {"builtin.environment.reflectionWindow", "texture_cube<environment>"},
             {"builtin.environment.reflectionCone", "texture_cube<environment>"},
+            {"builtin.environment.smaaArea", "texture2d<environment>"},
+            {"builtin.environment.smaaSearch", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
@@ -1756,8 +1758,7 @@ struct ColorDevice : Device
             R5GameplayShaderFamily::RigidOpaque);
     }
 
-    // Renders one frame and returns the color of a pixel.
-    std::array<int, 3> render_pixel(const Pixel& pixel)
+    ScreenshotImage render_image()
     {
         RequireStatus(core.begin_frame(window), Status::Success, "frame did not begin");
         Require(core.request_screenshot(), "screenshot was not queued");
@@ -1778,6 +1779,13 @@ struct ColorDevice : Device
         ScreenshotImage image;
         Require(core.take_screenshot_result(image) == ScreenshotReadbackResult::Captured,
             "the frame was not captured");
+        return image;
+    }
+
+    // Renders one frame and returns the color of a pixel.
+    std::array<int, 3> render_pixel(const Pixel& pixel)
+    {
+        const ScreenshotImage image = render_image();
         const std::uint8_t* bytes =
             image.pixels.data() + (std::size_t{pixel.y} * image.extent.width + pixel.x) * 4;
         const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
@@ -2804,6 +2812,388 @@ void GrassMatchesR4()
     device.expect("grass normal", pixel, r4::surface(scene, position));
 }
 
+// SMAA as its paper describes it, for r5/post/smaa.hlsl: whole pixels instead of
+// bilinear reads between them, and counted lines instead of a search table.
+namespace smaa
+{
+constexpr int Width = 320, Height = 180;
+
+struct Image
+{
+    std::vector<std::array<float, 4>> pixels =
+        std::vector<std::array<float, 4>>(std::size_t{Width} * Height);
+    std::array<float, 4>& at(int x, int y)
+    {
+        return pixels[std::clamp(y, 0, Height - 1) * Width + std::clamp(x, 0, Width - 1)];
+    }
+    const std::array<float, 4>& at(int x, int y) const
+    {
+        return const_cast<Image*>(this)->at(x, y);
+    }
+};
+
+struct Preset
+{
+    float threshold;
+    int steps;
+    int diagonal;
+};
+constexpr std::array<Preset, 5> Presets = {
+    {{}, {.15f, 4, 0}, {.1f, 8, 0}, {.1f, 16, 8}, {.05f, 32, 16}}};
+
+// Stands in for area_tex_dx11.dds. The values grow evenly within each pattern,
+// so that a wrong length or pattern gives a wrong pixel.
+std::array<float, 2> area(int x, int y)
+{
+    if (x >= 80)
+        return {static_cast<float>(x - 80 + y + 20), static_cast<float>((x - 80) / 2 + y + 40)};
+    const int i = x % 16, j = y % 16, first = x / 16, second = y / 16;
+    return {static_cast<float>(2 * i + 3 * j + 5 * first + 11 * second + 10),
+        static_cast<float>(3 * i + 2 * j + 7 * first + 6 * second + 5)};
+}
+
+// Red and green: an edge at the left and at the top of the pixel.
+Image find_edges(const Image& color, const Preset& preset)
+{
+    const auto delta = [&color](int x0, int y0, int x1, int y1) {
+        float result = 0.f;
+        for (std::size_t channel = 0; channel != 3; ++channel)
+            result = std::max(result,
+                std::abs(color.at(x0, y0)[channel] - color.at(x1, y1)[channel]));
+        return result;
+    };
+    Image edges;
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            const float left = delta(x, y, x - 1, y), top = delta(x, y, x, y - 1);
+            const float strongest = std::max({left, top, delta(x, y, x + 1, y),
+                delta(x, y, x, y + 1), delta(x - 1, y, x - 2, y), delta(x, y - 1, x, y - 2)});
+            edges.at(x, y) = {
+                left >= preset.threshold && strongest <= 2.f * left ? 1.f : 0.f,
+                top >= preset.threshold && strongest <= 2.f * top ? 1.f : 0.f};
+        }
+    }
+    return edges;
+}
+
+// Weights of a straight line. along(u, v) is an edge of the line, across(u, v) one
+// that crosses it, and u runs along the line.
+template <class Edge>
+std::array<float, 2> line_weights(
+    int u, int v, const Preset& preset, const Edge& along, const Edge& across)
+{
+    const auto crossed = [&](int at) { return across(at, v) + across(at, v - 1) > 0.f; };
+    int before = 0, after = 0;
+    while (before != 2 * preset.steps - 1 && !crossed(u - before) && along(u - before - 1, v) > 0.f)
+        ++before;
+    while (after != 2 * preset.steps && !crossed(u + after + 1) && along(u + after + 1, v) > 0.f)
+        ++after;
+    const int start = u - before, stop = u + after + 1;
+    // 3 below, 1 above, 4 for both.
+    const auto pattern = [&](int at) {
+        return static_cast<int>(3.f * across(at, v) + across(at, v - 1)) * 16;
+    };
+    // The table holds square roots, and is read between two of its entries.
+    const float x = std::sqrt(static_cast<float>(before)), y = std::sqrt(static_cast<float>(after));
+    const auto origin = area(pattern(start), pattern(stop));
+    const auto right = area(pattern(start) + 1, pattern(stop));
+    const auto down = area(pattern(start), pattern(stop) + 1);
+    std::array<float, 2> weights;
+    for (std::size_t side = 0; side != 2; ++side)
+        weights[side] = origin[side] + (right[side] - origin[side]) * x +
+            (down[side] - origin[side]) * y;
+    if (preset.diagonal != 0)
+    {
+        // Keeps three quarters of a corner, at the nearer end of the line.
+        const float share = before == after ? .375f : .75f;
+        const float first = before <= after ? share : 0.f, second = after <= before ? share : 0.f;
+        weights[0] *= std::max(
+            1.f - first * across(start, v + 1) - second * across(stop, v + 1), 0.f);
+        weights[1] *= std::max(
+            1.f - first * across(start, v - 2) - second * across(stop, v - 2), 0.f);
+    }
+    return weights;
+}
+
+std::array<float, 2> diagonal_weights(const Image& edges, int x, int y, int limit)
+{
+    const auto left = [&edges](int px, int py) { return edges.at(px, py)[0]; };
+    const auto top = [&edges](int px, int py) { return edges.at(px, py)[1]; };
+    struct End
+    {
+        int distance = 0;
+        bool open = false;
+        bool top = false;
+    };
+    // shift: where the left edge of a step lies.
+    const auto search = [&](int dx, int dy, int shift) {
+        End end{-1, true, false};
+        while (end.distance < limit - 1 && end.open)
+        {
+            ++end.distance;
+            const int px = x + dx * (end.distance + 1), py = y + dy * (end.distance + 1);
+            end.top = top(px, py) > 0.f;
+            end.open = end.top && left(px + shift, py) > 0.f;
+        }
+        return end;
+    };
+    const auto lookup = [](const End& first, const End& second, float a, float b, float c,
+                            float d) {
+        const int start = first.open ? 0 : static_cast<int>(2.f * a + b);
+        const int stop = second.open ? 0 : static_cast<int>(2.f * c + d);
+        return area(80 + 20 * start + first.distance, 20 * stop + second.distance);
+    };
+    std::array<float, 2> weights = {};
+    End first, second = search(1, -1, 0);
+    if (left(x, y) > 0.f)
+    {
+        first = search(-1, 1, 0);
+        first.distance += first.top;
+    }
+    if (first.distance + second.distance > 2)
+    {
+        const int d = first.distance, e = second.distance;
+        weights = lookup(first, second, top(x - d - 1, y + d), left(x - d, y + d),
+            top(x + e + 1, y - e), left(x + e + 1, y - e - 1));
+    }
+    first = search(-1, -1, 1);
+    second = {};
+    if (left(x + 1, y) > 0.f)
+    {
+        second = search(1, 1, 1);
+        second.distance += second.top;
+    }
+    if (first.distance + second.distance > 2)
+    {
+        const int d = first.distance, e = second.distance;
+        const auto more = lookup(first, second, top(x - d - 1, y - d), left(x - d, y - d - 1),
+            top(x + e + 1, y + e), left(x + e + 1, y + e));
+        weights = {weights[0] + more[1], weights[1] + more[0]};
+    }
+    return weights;
+}
+
+Image find_weights(const Image& edges, const Preset& preset)
+{
+    Image result;
+    using Edge = std::function<float(int, int)>;
+    const Edge left = [&](int x, int y) { return edges.at(x, y)[0]; };
+    const Edge top = [&](int x, int y) { return edges.at(x, y)[1]; };
+    const Edge left_by_row = [&](int y, int x) { return edges.at(x, y)[0]; };
+    const Edge top_by_row = [&](int y, int x) { return edges.at(x, y)[1]; };
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            std::array<float, 2> horizontal = {}, vertical = {};
+            bool diagonal = false;
+            if (top(x, y) > 0.f)
+            {
+                if (preset.diagonal != 0)
+                    horizontal = diagonal_weights(edges, x, y, preset.diagonal);
+                diagonal = horizontal[0] + horizontal[1] > 0.f;
+                if (!diagonal)
+                    horizontal = line_weights(x, y, preset, top, left);
+            }
+            if (left(x, y) > 0.f && !diagonal)
+                vertical = line_weights(y, x, preset, left_by_row, top_by_row);
+            const std::array<float, 4> weights = {
+                horizontal[0], horizontal[1], vertical[0], vertical[1]};
+            for (std::size_t side = 0; side != 4; ++side)
+                result.at(x, y)[side] = std::min(std::round(weights[side]), 255.f) / 255.f;
+        }
+    }
+    return result;
+}
+
+Image blend(const Image& color, const Image& weights)
+{
+    Image result = color;
+    for (int y = 0; y != Height; ++y)
+    {
+        for (int x = 0; x != Width; ++x)
+        {
+            const float right = weights.at(x + 1, y)[3], bottom = weights.at(x, y + 1)[1];
+            const float left = weights.at(x, y)[2], top = weights.at(x, y)[0];
+            if (right + bottom + left + top == 0.f)
+                continue;
+            const bool horizontal = std::max(right, left) > std::max(bottom, top);
+            const float forward = horizontal ? right : bottom, back = horizontal ? left : top;
+            const int dx = horizontal, dy = !horizontal;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+            {
+                const float own = color.at(x, y)[channel];
+                result.at(x, y)[channel] =
+                    (forward * std::lerp(own, color.at(x + dx, y + dy)[channel], forward) +
+                        back * std::lerp(own, color.at(x - dx, y - dy)[channel], back)) /
+                    (forward + back);
+            }
+        }
+    }
+    return result;
+}
+
+// SearchTex.py of SMAA. The result equals the search_tex.dds of the game.
+std::vector<std::byte> search_table()
+{
+    constexpr auto bit = [](int value, int index) { return (value >> index) & 1; };
+    // The 16 patterns of four edges, by their bilinear value in units of 1/32.
+    std::array<int, 33> patterns;
+    patterns.fill(-1);
+    for (int value = 0; value != 16; ++value)
+        patterns[bit(value, 0) + 3 * bit(value, 1) + 7 * bit(value, 2) + 21 * bit(value, 3)] =
+            value;
+    std::vector<std::byte> pixels(64 * 16 * 4);
+    for (int y = 0; y != 16; ++y)
+    {
+        for (int x = 0; x != 64; ++x)
+        {
+            const int left = patterns[x % 33], top = patterns[32 - y];
+            int length = 0;
+            if (left >= 0 && top >= 0 && bit(top, 3))
+            {
+                const bool passes = !bit(left, 1) && !bit(left, 3);
+                if (x < 33)
+                    length = 1 + (bit(top, 2) && passes);
+                else if (passes)
+                    length = 1 + (bit(top, 2) && !bit(left, 0) && !bit(left, 2));
+            }
+            for (int channel = 0; channel != 4; ++channel)
+                pixels[(y * 64 + x) * 4 + channel] = static_cast<std::byte>(127 * length);
+        }
+    }
+    return pixels;
+}
+} // namespace smaa
+
+void AntialiasingMatchesSmaa()
+{
+    ColorDevice device;
+    const auto upload = [&device](std::uint32_t width, std::uint32_t height,
+                            std::vector<std::byte> data) {
+        const TextureHandle texture = device.core.reserve_sampled_image({
+            .format = TextureFormat::Rgba8Unorm, .width = width, .height = height,
+            .mip_levels = 1, .array_layers = 1});
+        R5PreparedSampledImage image;
+        image.width = width;
+        image.height = height;
+        image.mip_levels = image.array_layers = 1;
+        image.subresources.push_back(
+            {.width = width, .height = height, .data_size = data.size()});
+        image.data = std::move(data);
+        Require(device.core.enqueue_sampled_image(texture, std::move(image)),
+            "texture upload was not queued");
+        return texture;
+    };
+    std::vector<std::byte> area(160 * 560 * 4);
+    for (int y = 0; y != 80; ++y)
+    {
+        for (int x = 0; x != 160; ++x)
+        {
+            const auto value = smaa::area(x, y);
+            for (std::size_t side = 0; side != 2; ++side)
+                area[(y * 160 + x) * 4 + side] = static_cast<std::byte>(value[side]);
+        }
+    }
+
+    // Even light, so that every shape has one color.
+    r4::Scene scene = DaylightScene();
+    scene.sun_color = {};
+    device.set_environment(scene);
+    device.images.smaa_area = upload(160, 560, std::move(area));
+    device.images.smaa_search = upload(64, 16, smaa::search_table());
+    std::vector<TextureHandle> textures = {device.images.smaa_area, device.images.smaa_search};
+    using Corners = std::array<std::array<float, 2>, 3>;
+    const auto shape = [&](const r4::Color& color, float depth, const Corners& corners) {
+        textures.push_back(device.create_solid(color));
+        device.add_draw(device.create_material(textures.back()), depth,
+            ColorDevice::normal_hemi(1.f), R5GameplayShaderFamily::RigidOpaque, 0, corners);
+    };
+    shape({.2f, .2f, .3f}, .9f, {{{-1, -1}, {3, -1}, {-1, 3}}});
+    // Nearly level and nearly upright lines, longer than the shortest search.
+    shape({.9f, .5f, .2f}, .8f, {{{-.95f, -.9f}, {-.1f, -.83f}, {-.9f, -.2f}}});
+    shape({.3f, .8f, .4f}, .7f, {{{.05f, -.9f}, {.09f, .3f}, {.45f, -.88f}}});
+    // Diagonals in both directions, in square pixels.
+    shape({.9f, .9f, .8f}, .6f, {{{.5f, -.9f}, {.95f, -.1f}, {.5f, -.1f}}});
+    shape({.1f, .6f, .9f}, .5f, {{{-.9f, .8f}, {-.4f, -.09f}, {-.4f, .8f}}});
+    // Corners, and thin shapes that give short lines.
+    shape({.8f, .1f, .1f}, .4f, {{{-.2f, .1f}, {.3f, .1f}, {-.2f, .9f}}});
+    shape({.95f, .95f, .1f}, .3f, {{{.3f, .3f}, {.95f, .52f}, {.3f, .33f}}});
+    shape({.6f, .2f, .7f}, .2f, {{{.5f, .6f}, {.9f, .62f}, {.7f, .95f}}});
+    // A rim of about one pixel in a similar shade, on black: its inner edge is
+    // weak beside the outer one, and SMAA leaves it out.
+    shape({.02f, .02f, .02f}, .196f, {{{.52f, -.075f}, {.98f, .025f}, {.585f, .33f}}});
+    shape({.7f, .7f, .7f}, .195f, {{{.55f, -.04f}, {.93f, .03f}, {.6f, .27f}}});
+    shape({1.f, 1.f, 1.f}, .194f, {{{.5575f, -.024f}, {.905f, .036f}, {.605f, .24f}}});
+    // Slivers in rising shades, for contrast near the thresholds.
+    for (int index = 0; index != 24; ++index)
+    {
+        const float step = static_cast<float>(index);
+        const float left = -.96f + .036f * step, shade = .06f + .035f * step;
+        shape({shade, shade, shade}, .19f - .005f * step,
+            {{{left, .82f}, {left + .05f, .83f}, {left + .012f, .99f}}});
+    }
+
+    const auto capture = [&](std::uint32_t quality) {
+        device.frame.renderer_settings1[0] = quality;
+        const ScreenshotImage image = device.render_image();
+        const bool bgra = image.format == ScreenshotPixelFormat::Bgra8;
+        smaa::Image result;
+        for (std::size_t index = 0; index != result.pixels.size(); ++index)
+        {
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                result.pixels[index][channel] =
+                    image.pixels[index * 4 + (bgra ? 2 - channel : channel)] / 255.f;
+        }
+        return result;
+    };
+    const auto ready = [&] {
+        return std::ranges::all_of(textures,
+            [&device](TextureHandle texture) { return device.core.sampled_image_ready(texture); });
+    };
+    for (int frame = 0; frame != 500 && (frame < 4 || !ready()); ++frame)
+        capture(0);
+    Require(ready(), "the textures did not arrive");
+
+    const smaa::Image plain = capture(0);
+    for (std::uint32_t quality = 1; quality != 5; ++quality)
+    {
+        const smaa::Preset& preset = smaa::Presets[quality];
+        const smaa::Image expected = smaa::blend(
+            plain, smaa::find_weights(smaa::find_edges(plain, preset), preset));
+        const smaa::Image actual = capture(quality);
+        int smoothed = 0, wrong = 0;
+        std::string first;
+        for (int y = 0; y != smaa::Height; ++y)
+        {
+            for (int x = 0; x != smaa::Width; ++x)
+            {
+                float change = 0.f, error = 0.f;
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    change = std::max(change,
+                        std::abs(expected.at(x, y)[channel] - plain.at(x, y)[channel]));
+                    error = std::max(error,
+                        std::abs(expected.at(x, y)[channel] - actual.at(x, y)[channel]));
+                }
+                smoothed += change > 8 / 255.f;
+                // A blend weight can round either way, and filtering is exact to
+                // 1/256 of a pixel. That is up to three steps on these shapes.
+                if (error > 3.1f / 255.f && ++wrong == 1)
+                    first = " at " + std::to_string(x) + "," + std::to_string(y) + " by " +
+                        std::to_string(error * 255.f);
+            }
+        }
+        const std::string name = "SMAA quality " + std::to_string(quality) + ": " +
+            std::to_string(smoothed) + " smoothed pixels, " + std::to_string(wrong) + " wrong";
+        Log.write(name);
+        Require(smoothed > 200 && wrong == 0, name + first);
+    }
+    Require(!device.core.fatal_failed(), "antialiasing was fatal");
+}
+
 // R4 blends each particle into an 8-bit target, so a bright stack stops at white
 // before the next sprite covers it.
 void ParticlesClampOverTheToneMappedScene()
@@ -3172,6 +3562,7 @@ int main()
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
+    Run("AntialiasingMatchesSmaa", AntialiasingMatchesSmaa);
     Run("ParticlesClampOverTheToneMappedScene", ParticlesClampOverTheToneMappedScene);
     Run("SkyAndCloudsMatchR4", SkyAndCloudsMatchR4);
     Run("ExposureAdaptsLikeR4", ExposureAdaptsLikeR4);
