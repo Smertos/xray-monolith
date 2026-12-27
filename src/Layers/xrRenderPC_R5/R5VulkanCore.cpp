@@ -13104,6 +13104,12 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             gameplay_environment_images_.environment_textures[1], true),
         environment_external("builtin.environment.rain",
             gameplay_environment_images_.rain_texture, false),
+        environment_external("builtin.environment.waterNormal",
+            gameplay_environment_images_.water_normal, false),
+        environment_external("builtin.environment.waterDistortion",
+            gameplay_environment_images_.water_distortion, false),
+        environment_external("builtin.environment.waterFoam",
+            gameplay_environment_images_.water_foam, false),
     };
 
     std::vector<R5RenderGraphVulkanDescriptorWrite> external_writes;
@@ -13395,7 +13401,15 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 }
             }
             else
-                vkCmdDraw(command, node.vertex_count, 1, 0, 0);
+            {
+                const R5DrawRange range = r5_stream_draws(
+                    gameplay_scene_.draws, node.ordered_stream);
+                if (node.ordered_stream == R5OrderedStream::None ||
+                    range.first != range.end)
+                {
+                    vkCmdDraw(command, node.vertex_count, 1, 0, 0);
+                }
+            }
         }
         vkCmdEndRendering(command);
         finish_profile_node();

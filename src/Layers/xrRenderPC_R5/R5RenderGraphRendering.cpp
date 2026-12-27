@@ -28,6 +28,8 @@ R5OrderedStream ordered_stream(std::string_view source)
 {
     if (source == "builtin.draw_stream.wallmarks")
         return R5OrderedStream::Wallmarks;
+    if (source == "builtin.draw_stream.water")
+        return R5OrderedStream::Water;
     if (source == "builtin.draw_stream.transparent")
         return R5OrderedStream::Transparent;
     return R5OrderedStream::None;
@@ -473,11 +475,17 @@ bool build_r5_render_graph_rendering_plan(
         else if (node.work)
         {
             if (node.work->operation == "draw_procedural" &&
-                node.work->source == "builtin.draw.procedural" &&
-                node.work->type == "draw<procedural>" &&
+                ((node.work->source == "builtin.draw.procedural" &&
+                     node.work->type == "draw<procedural>") ||
+                    (ordered_stream(node.work->source) !=
+                            R5OrderedStream::None &&
+                        node.work->type == "draw_stream<ordered>")) &&
                 node.work->count_source.empty() &&
                 node.work->vertex_count)
             {
+                // A stream as source: the draw prepares an input of the pass
+                // that draws the stream, and is skipped when it is empty.
+                node_plan.ordered_stream = ordered_stream(node.work->source);
                 node_plan.operation =
                     R5RenderGraphGraphicsOperation::DrawProcedural;
                 node_plan.vertex_count = *node.work->vertex_count;

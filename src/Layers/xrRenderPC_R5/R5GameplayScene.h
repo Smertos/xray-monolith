@@ -18,6 +18,7 @@ inline constexpr std::uint32_t R5GameplayDrawDynamicGeometry = 4U;
 inline constexpr std::uint32_t R5GameplayDrawTreeStatic = 8U;
 inline constexpr std::uint32_t R5GameplayDrawStreamShift = 4U;
 inline constexpr std::uint32_t R5GameplayDrawBlendShift = 6U;
+inline constexpr std::uint32_t R5GameplayDrawWaterShift = 9U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 
@@ -28,6 +29,7 @@ enum class R5OrderedStream : std::uint32_t
 {
     None,
     Wallmarks,
+    Water,
     Transparent,
 };
 
@@ -86,6 +88,9 @@ struct R5GameplayEnvironmentImages
     // Low-resolution "#small" sky cubes that light the hemisphere.
     std::array<TextureHandle, 2> environment_textures = {};
     TextureHandle rain_texture = {};
+    TextureHandle water_normal = {};
+    TextureHandle water_distortion = {};
+    TextureHandle water_foam = {};
 };
 
 struct R5GpuFrameData
@@ -122,6 +127,9 @@ struct R5GpuFrameData
     std::array<float, 4> display_parameters = {1, 0.4f, 0.7f, 1};
     std::array<std::uint32_t, 4> renderer_settings0 = {};
     std::array<std::uint32_t, 4> renderer_settings1 = {};
+    std::array<float, 4> forward_ambient_and_water = {};
+    std::array<float, 4> forward_hemi = {};
+    std::array<float, 4> forward_sun = {};
 };
 
 struct R5GpuSunShadowData
@@ -377,7 +385,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 928);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 976);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

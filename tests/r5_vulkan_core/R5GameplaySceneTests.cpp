@@ -684,6 +684,7 @@ bool orders_and_blends_particles_like_r4()
         return found && found->blend == blend && found->sorted == sorted;
     };
     if (!expect(is("particles\\blend", R5DrawBlend::Alpha, true) &&
+                is("ufp_shaders\\ufp_blend", R5DrawBlend::Alpha, true) &&
                 is("particles\\add", R5DrawBlend::Add, false) &&
                 is("particles\\xadd", R5DrawBlend::Add, false) &&
                 is("particles\\alpha_add", R5DrawBlend::AlphaAdd, false) &&
@@ -693,6 +694,25 @@ bool orders_and_blends_particles_like_r4()
                 !r5_particle_blend("particles\\xdistort") &&
                 !r5_particle_blend(""),
             "particles that are not blended into the scene must not be drawn"))
+    {
+        return false;
+    }
+    if (!expect(r5_level_draw_flags("effects\\water") ==
+                    r5_ordered_draw_flags(R5OrderedStream::Water, {}) &&
+                r5_is_water(r5_level_draw_flags("effects\\waterstuden")) &&
+                r5_draw_stream(r5_level_draw_flags("effects\\wallmarkblend")) ==
+                    R5OrderedStream::Wallmarks &&
+                r5_level_draw_flags("effects\\wallmark") == 0 &&
+                r5_level_draw_flags("default") == 0,
+            "level shaders must reach the stream that draws them") ||
+        !expect(r5_forward_only_shader("glass", 2) &&
+                r5_forward_only_shader("models\\window", 2) &&
+                r5_forward_only_shader("models\\xdistort", 3) &&
+                !r5_forward_only_shader("models\\model", 1) &&
+                !r5_forward_only_shader("effects\\water", 2) &&
+                !r5_forward_only_shader("effects\\wallmarkmult", 2) &&
+                !r5_forward_only_shader("hud\\p3d", 2),
+            "a forward shader must not become opaque unless R5 draws it elsewhere"))
     {
         return false;
     }

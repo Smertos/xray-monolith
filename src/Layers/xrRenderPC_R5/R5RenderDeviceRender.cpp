@@ -414,6 +414,7 @@ struct R5RenderDeviceRender::Impl
                 std::vector<xray::render::r5::R5RenderGraphBuiltin>{
                     {"builtin.draw_stream.ui", "draw_stream<ui>"},
                     {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
+                    {"builtin.draw_stream.water", "draw_stream<ordered>"},
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
@@ -432,6 +433,9 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.environment0", "texture_cube<environment>"},
                     {"builtin.environment.environment1", "texture_cube<environment>"},
                     {"builtin.environment.rain", "texture2d<environment>"},
+                    {"builtin.environment.waterNormal", "texture2d<environment>"},
+                    {"builtin.environment.waterDistortion", "texture2d<environment>"},
+                    {"builtin.environment.waterFoam", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.dynamicIndexData", "byte_address_buffer"},

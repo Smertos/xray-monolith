@@ -7,6 +7,7 @@
 
 static const uint XRAY_R5_DRAW_BLEND_SHIFT = 6u;
 static const uint XRAY_R5_DRAW_BLEND_MASK = 7u;
+static const uint XRAY_R5_DRAW_WATER_SHIFT = 9u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA = 0u;
 static const uint XRAY_R5_DRAW_BLEND_ADD = 1u;
 static const uint XRAY_R5_DRAW_BLEND_ALPHA_ADD = 2u;
@@ -72,6 +73,18 @@ float r5_contrast_square(float value)
     return aboveHalf ? 1.0 - result : result;
 }
 
+// The view depth of the opaque scene at a pixel.
+float r5_scene_view_depth(R5FrameData frame, float2 pixel, float sceneDepth)
+{
+    float2 ndc = pixel * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
+    // Both HUD projections share the near and far planes of the world, so the
+    // view depth does not depend on which of them drew the pixel.
+    uint domain = sceneDepth < XRAY_R5_HUD_DEPTH_SCALE ?
+        XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
+    return dot(frame.viewProjection[3],
+        float4(r5_world_position(frame, domain, ndc, sceneDepth), 1.0));
+}
+
 // R4 soft particles: 0 where the draw touches the opaque scene behind it, 1
 // from about 0.87 m in front. clipDepth is clip-space z before the HUD depth
 // range, which R4 compares with the view depth of the scene.
@@ -81,13 +94,7 @@ float r5_soft_fade(R5FrameData frame, float2 pixel, float sceneDepth,
     // The sky has no surface to touch.
     if (sceneDepth >= 1.0)
         return 1.0;
-    float2 ndc = pixel * frame.resolutionAndInvResolution.zw * 2.0 - 1.0;
-    // Both HUD projections share the near and far planes of the world, so the
-    // view depth does not depend on which of them drew the pixel.
-    uint domain = sceneDepth < XRAY_R5_HUD_DEPTH_SCALE ?
-        XRAY_R5_DRAW_DOMAIN_HUD : XRAY_R5_DRAW_DOMAIN_WORLD;
-    float3 scenePosition = r5_world_position(frame, domain, ndc, sceneDepth);
-    float viewDepth = dot(frame.viewProjection[3], float4(scenePosition, 1.0));
+    float viewDepth = r5_scene_view_depth(frame, pixel, sceneDepth);
     const float depthEpsilon = 0.1;
     float separation = viewDepth - clipDepth - depthEpsilon;
     // A HUD draw can pass the depth test behind the scene, and stays visible.
