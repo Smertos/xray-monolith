@@ -1,15 +1,30 @@
 #include "R5ShaderCache.h"
+#include "R5ShaderCacheDirectory.h"
 #include "R5LightingShaderCorpus.h"
 #include "R5ShaderProgram.h"
 #include "R5ShaderProgramProvider.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
 
+#if !defined(_WIN32)
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <random>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -19,6 +34,7 @@ namespace
 {
 using xray::render::r5::R5ShaderSourceProvider;
 using xray::render::r5::R5ShaderCache;
+using xray::render::r5::R5ShaderCacheDirectory;
 using xray::render::r5::R5ShaderCacheKey;
 using xray::render::r5::R5ShaderCacheLookup;
 using xray::render::r5::R5ShaderCacheStorage;
@@ -117,15 +133,6 @@ struct CensusProgramProvider final : R5ShaderProgramProvider
     std::vector<std::string> requested;
 };
 
-std::uint32_t test_crc32(const void* data, std::uint32_t size, std::uint32_t initial)
-{
-    std::uint32_t value = initial ? initial : 2166136261u;
-    const auto* bytes = static_cast<const unsigned char*>(data);
-    for (std::uint32_t index = 0; index < size; ++index)
-        value = (value ^ bytes[index]) * 16777619u;
-    return value;
-}
-
 bool expect(bool condition, const char* message)
 {
     if (!condition)
@@ -203,7 +210,7 @@ bool preserves_r4_program_identity()
 bool separates_program_permutations_in_cache()
 {
     MemoryCacheStorage storage;
-    R5ShaderCache cache(storage, test_crc32);
+    R5ShaderCache cache(storage);
 
     R5ShaderProgramKey base;
     base.source_identity = "accum_sun";
@@ -229,11 +236,11 @@ bool separates_program_permutations_in_cache()
     const R5ShaderCacheKey changed_recipe_key =
         cache.key(changed_recipe, base_request, "DXC test");
 
-    return expect(base_key.configuration_crc != changed_define_key.configuration_crc,
+    return expect(base_key.configuration_hash != changed_define_key.configuration_hash,
                "ordered shader defines must participate in cache identity") &&
         expect(base_key.storage_identity != changed_define_key.storage_identity,
             "define permutations must coexist in cache storage") &&
-        expect(base_key.configuration_crc != changed_recipe_key.configuration_crc,
+        expect(base_key.configuration_hash != changed_recipe_key.configuration_hash,
             "R4 recipe identity must participate in cache identity") &&
         expect(base_key.storage_identity != changed_recipe_key.storage_identity,
             "R4 recipes must coexist in cache storage");
@@ -423,7 +430,7 @@ bool reports_all_missing_include_attempts()
 bool saves_and_restores_validated_spirv()
 {
     MemoryCacheStorage storage;
-    R5ShaderCache cache(storage, test_crc32);
+    R5ShaderCache cache(storage);
     MemoryFiles files;
     files.files.emplace("r5/shared.h", "current include");
     R5ShaderSourceProvider provider(MemoryFiles::read, &files);
@@ -452,7 +459,7 @@ bool saves_and_restores_validated_spirv()
 bool rejects_configuration_and_include_drift()
 {
     MemoryCacheStorage storage;
-    R5ShaderCache cache(storage, test_crc32);
+    R5ShaderCache cache(storage);
     MemoryFiles files;
     files.files.emplace("r5/shared.h", "original include");
     R5ShaderSourceProvider provider(MemoryFiles::read, &files);
@@ -489,7 +496,7 @@ bool rejects_configuration_and_include_drift()
 bool rejects_corrupt_and_truncated_entries()
 {
     MemoryCacheStorage storage;
-    R5ShaderCache cache(storage, test_crc32);
+    R5ShaderCache cache(storage);
     MemoryFiles files;
     R5ShaderSourceProvider provider(MemoryFiles::read, &files);
     CompileRequest request;
@@ -516,10 +523,166 @@ bool rejects_corrupt_and_truncated_entries()
         expect(restored.empty(), "corrupt cache entries must clear output");
 }
 
+struct TemporaryDirectory
+{
+    TemporaryDirectory()
+        : path(std::filesystem::temp_directory_path() /
+              ("xray r5 cache " + std::to_string(std::random_device{}())))
+    {
+        std::filesystem::create_directories(path);
+    }
+    ~TemporaryDirectory()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+    std::size_t files() const
+    {
+        return static_cast<std::size_t>(std::distance(
+            std::filesystem::directory_iterator(path), std::filesystem::directory_iterator()));
+    }
+    void write(const char* name, std::size_t size) const
+    {
+        std::ofstream(path / name, std::ios::binary) << std::string(size, 'x');
+    }
+    std::filesystem::path path;
+};
+
+R5ShaderCacheDirectory::Locate at(std::filesystem::path path)
+{
+    return [path = std::move(path)] { return path; };
+}
+
+unsigned cache_reports = 0;
+void count_report(const char*) { ++cache_reports; }
+
+bool stores_entries_on_disk()
+{
+    const TemporaryDirectory root;
+    const std::filesystem::path directory = root.path / "new" / "r5";
+    cache_reports = 0;
+    R5ShaderCacheDirectory cache(at(directory), count_report);
+    std::vector<std::byte> restored;
+    return expect(!cache.read("r5/a.hlsl.ps.1", restored) && cache_reports == 0,
+               "a missing entry must miss without a report") &&
+        expect(cache.replace("r5/a.hlsl.ps.1", as_bytes("first")) &&
+                cache.replace("r5/a.hlsl.ps.1", as_bytes("second")) &&
+                cache.read("r5/a.hlsl.ps.1", restored) && restored == as_bytes("second"),
+            "a new entry must replace the old one in the same session") &&
+        expect(R5ShaderCacheDirectory(at(directory)).read("r5/a.hlsl.ps.1", restored) &&
+                restored == as_bytes("second"),
+            "an entry must be found after a restart") &&
+        expect(std::distance(std::filesystem::directory_iterator(directory), {}) == 1,
+            "a write must not leave temporary files");
+}
+
+bool turns_disk_failures_into_misses()
+{
+    const TemporaryDirectory root;
+    std::vector<std::byte> restored;
+
+    root.write("file", 1);
+    cache_reports = 0;
+    R5ShaderCacheDirectory unusable(at(root.path / "file"), count_report);
+    if (!expect(!unusable.replace("a", as_bytes("a")) && !unusable.replace("b", as_bytes("b")) &&
+                !unusable.read("a", restored) && cache_reports == 1,
+            "an unusable directory must be reported once and give misses"))
+        return false;
+
+    // The engine can run without file paths, for example in tests.
+    cache_reports = 0;
+    unsigned located = 0;
+    R5ShaderCacheDirectory missing(
+        [&located] { ++located; return std::filesystem::path(); }, count_report);
+    if (!expect(located == 0 && !missing.read("a", restored) &&
+                !missing.replace("a", as_bytes("a")) && located == 1 && cache_reports == 1,
+            "an unknown directory must be looked up once, on first use, and give misses"))
+        return false;
+
+    // A rename that fails must delete only the file of this instance.
+    const std::filesystem::path directory = root.path / "r5";
+    std::filesystem::create_directories(directory / "taken.spv-cache" / "content");
+    std::ofstream(directory / "taken.spv-cache.other-1.cache-tmp") << "other instance";
+    R5ShaderCacheDirectory cache(at(directory), count_report);
+    if (!expect(!cache.replace("taken", as_bytes("a")) &&
+                std::distance(std::filesystem::directory_iterator(directory), {}) == 2 &&
+                std::filesystem::exists(directory / "taken.spv-cache.other-1.cache-tmp"),
+            "a failed rename must delete only its own temporary file"))
+        return false;
+
+#if !defined(_WIN32)
+    // A write beyond the limit fails like one on a full disk.
+    if (!cache.replace("full", as_bytes("old")))
+        return expect(false, "the full-disk fixture must save");
+    rlimit previous{};
+    getrlimit(RLIMIT_FSIZE, &previous);
+    const rlimit small{ 4096, previous.rlim_max };
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    setrlimit(RLIMIT_FSIZE, &small);
+    const bool stored = cache.replace("full", std::vector<std::byte>(1 << 20));
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    return expect(!stored && cache.read("full", restored) && restored == as_bytes("old") &&
+               std::distance(std::filesystem::directory_iterator(directory), {}) == 3,
+        "a full disk must keep the old entry and leave no temporary file");
+#else
+    return true;
+#endif
+}
+
+bool lets_instances_write_the_same_entry()
+{
+    const TemporaryDirectory root;
+    cache_reports = 0;
+    std::array<R5ShaderCacheDirectory, 2> instances = {
+        R5ShaderCacheDirectory(at(root.path)), R5ShaderCacheDirectory(at(root.path)) };
+    std::atomic<unsigned> failures = 0;
+    std::vector<std::thread> threads;
+    for (std::size_t index = 0; index != 4; ++index)
+    {
+        threads.emplace_back([&, index] {
+            const std::vector<std::byte> content(5000 + index, std::byte(index));
+            for (int count = 0; count != 100; ++count)
+                failures += !instances[index % 2].replace("same", content);
+        });
+    }
+    for (std::thread& thread : threads)
+        thread.join();
+    std::vector<std::byte> restored;
+    return expect(failures == 0 && root.files() == 1 && instances[0].read("same", restored) &&
+               restored.size() >= 5000 && restored.size() == 5000 +
+                   std::to_integer<std::size_t>(restored[0]) &&
+               std::ranges::count(restored, restored[0]) ==
+                   static_cast<std::ptrdiff_t>(restored.size()),
+        "concurrent writers must leave one complete entry");
+}
+
+bool starts_empty_above_the_size_limit()
+{
+    const TemporaryDirectory root;
+    root.write("a.spv-cache", 600);
+    root.write("b.spv-cache", 600);
+    root.write("crashed.1.cache-tmp", 10);
+    root.write("running.1.cache-tmp", 10);
+    root.write("user.txt", 5000);
+    std::filesystem::last_write_time(root.path / "crashed.1.cache-tmp",
+        std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
+    std::vector<std::byte> restored;
+    R5ShaderCacheDirectory below(at(root.path), nullptr, 2000);
+    below.read("a", restored);
+    if (!expect(root.files() == 5, "a cache below the limit must stay"))
+        return false;
+    R5ShaderCacheDirectory above(at(root.path), nullptr, 1000);
+    above.read("a", restored);
+    return expect(root.files() == 2 && std::filesystem::exists(root.path / "user.txt") &&
+               std::filesystem::exists(root.path / "running.1.cache-tmp"),
+        "a cache above the limit must lose its entries and nothing else");
+}
+
 bool replaces_entry_after_a_miss()
 {
     MemoryCacheStorage storage;
-    R5ShaderCache cache(storage, test_crc32);
+    R5ShaderCache cache(storage);
     MemoryFiles files;
     R5ShaderSourceProvider provider(MemoryFiles::read, &files);
     CompileRequest request;
@@ -565,6 +728,10 @@ int main()
         saves_and_restores_validated_spirv() &&
         rejects_configuration_and_include_drift() &&
         rejects_corrupt_and_truncated_entries() &&
+        stores_entries_on_disk() &&
+        turns_disk_failures_into_misses() &&
+        lets_instances_write_the_same_entry() &&
+        starts_empty_above_the_size_limit() &&
         replaces_entry_after_a_miss();
     if (!passed)
         return EXIT_FAILURE;

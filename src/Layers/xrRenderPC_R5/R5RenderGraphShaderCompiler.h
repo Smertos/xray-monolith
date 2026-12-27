@@ -28,16 +28,27 @@ struct R5RenderGraphShaderArtifact
     std::vector<R5RenderGraphShaderStageArtifact> stages;
 };
 
+class R5ShaderCache;
+
+struct R5RenderGraphShaderStatistics
+{
+    std::size_t compiled = 0;
+    std::size_t cached = 0;
+};
+
 class R5RenderGraphShaderCompiler
 {
 public:
-    R5RenderGraphShaderCompiler(R5RenderGraphShaderReadCallback read, void* context);
+    R5RenderGraphShaderCompiler(R5RenderGraphShaderReadCallback read, void* context,
+                                R5ShaderCache* cache = nullptr);
     ~R5RenderGraphShaderCompiler();
 
     R5RenderGraphShaderCompiler(const R5RenderGraphShaderCompiler&) = delete;
     R5RenderGraphShaderCompiler& operator=(const R5RenderGraphShaderCompiler&) = delete;
 
     bool available() const noexcept;
+    // Counts since construction.
+    const R5RenderGraphShaderStatistics& statistics() const noexcept;
     bool compile(const R5RenderGraphNode& node, const R5RenderGraphShaderContract& contract,
                  R5RenderGraphShaderArtifact& artifact, std::string& diagnostics);
 

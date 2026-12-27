@@ -1477,7 +1477,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
             .renderPass = VK_NULL_HANDLE,
         };
         const VkResult result = api_.create_graphics_pipelines(device_,
-            VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+            api_.pipeline_cache, 1, &pipeline_info, nullptr,
             &handles->graphics_pipeline);
         destroy_modules();
         if (result != VK_SUCCESS)
@@ -1556,7 +1556,7 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_compute_pipelines(
             .stage = stage,
             .layout = handles->pipeline,
         };
-        result = api_.create_compute_pipelines(device_, VK_NULL_HANDLE, 1,
+        result = api_.create_compute_pipelines(device_, api_.pipeline_cache, 1,
             &pipeline_info, nullptr, &handles->compute_pipeline);
         api_.destroy_shader_module(device_, module, nullptr);
         if (result != VK_SUCCESS)
