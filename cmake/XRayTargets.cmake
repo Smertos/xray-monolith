@@ -135,6 +135,34 @@ function(xray_target_pch target header create_source)
     endif()
 endfunction()
 
+# Precompiles xrCore.h once for all targets that call xray_target_core_pch().
+function(xray_create_core_pch_target)
+    if(NOT XRAY_UNITY_BUILD OR XRAY_DISABLE_PCH OR NOT XRAY_COMPILER_FAMILY STREQUAL "clang")
+        return()
+    endif()
+
+    set(_source "${CMAKE_CURRENT_BINARY_DIR}/xrCorePch.cpp")
+    file(CONFIGURE OUTPUT "${_source}" CONTENT "")
+    add_library(xrCorePch OBJECT "${_source}")
+    xray_apply_target_defaults(xrCorePch)
+    target_include_directories(xrCorePch PRIVATE "${XRAY_SOURCE_DIR}/xrCore")
+    xray_target_pch(xrCorePch "${XRAY_SOURCE_DIR}/xrCore/xrCore.h" "")
+endfunction()
+
+# xray_target_core_pch(<target>)
+# Only for targets with the default C++ standard. Clang reports an error if a
+# target defines a macro differently than the precompiled header. A macro that
+# only the target defines must not matter to xrCore.h.
+function(xray_target_core_pch target)
+    if(NOT TARGET xrCorePch)
+        return()
+    endif()
+
+    set_property(TARGET ${target} PROPERTY PRECOMPILE_HEADERS)
+    set_target_properties(${target} PROPERTIES DISABLE_PRECOMPILE_HEADERS OFF)
+    target_precompile_headers(${target} REUSE_FROM xrCorePch)
+endfunction()
+
 # xray_target_unity(<target> <batch size> [PREFIX_HEADER <header>] [SKIP <source>...])
 # PREFIX_HEADER includes the header directly instead of precompiling it, which
 # is faster when the target has only one or two unity files. A skipped source

@@ -41,3 +41,4 @@ target_link_libraries(xrSound
 )
 
 xray_target_unity(xrSound 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h")
+xray_target_core_pch(xrSound)

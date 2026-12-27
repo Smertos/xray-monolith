@@ -31,10 +31,11 @@ target_link_libraries(xrPhysics
 )
 
 file(GLOB _xrPhysics_collider_sources "${CMAKE_CURRENT_SOURCE_DIR}/tri-colliderknoopc/*.cpp")
-xray_target_unity(xrPhysics 30 SKIP
+xray_target_unity(xrPhysics 0 PREFIX_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h" SKIP
     "${XRAY_SOURCE_DIR}/xrServerEntities/PHNetState.cpp"
     PHAICharacter.cpp
     PHCharacter.cpp
     PHSimpleCharacter.cpp
     ${_xrPhysics_collider_sources}
 )
+xray_target_core_pch(xrPhysics)
