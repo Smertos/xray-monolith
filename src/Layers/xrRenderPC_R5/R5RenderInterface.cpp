@@ -15,6 +15,7 @@
 #include "R5OrderedDraws.h"
 #include "R5ParticleDefinitions.h"
 #include "R5RenderDeviceRender.h"
+#include "R5RenderTarget.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
 #include "R5UIShader.h"
@@ -2719,6 +2720,7 @@ struct R5RenderInterface::Impl
     std::array<TextureHandle, 2> frame_environment_textures = {};
     xray::render::r5::R5GameplayEnvironmentImages frame_environment_images;
     xray::render::r5::R5ExposureFeedback exposure_feedback;
+    xray::render::r5::R5NoiseShift noise_shift;
     std::vector<std::pair<std::string, std::string>> material_fallbacks;
     std::unordered_map<std::string, R4MaterialRecipeData> r4_material_recipes;
     std::unordered_set<std::string> reported_materials;
@@ -6307,6 +6309,15 @@ void R5RenderInterface::Calculate()
         "shaders\\smaa\\area_tex_dx11", m_impl->rain_name_scratch, false);
     m_impl->frame_environment_images.smaa_search = m_impl->environment_texture(
         "shaders\\smaa\\search_tex", m_impl->rain_name_scratch, false);
+    m_impl->frame_environment_images.noise = m_impl->environment_texture(
+        "fx\\fx_noise2", m_impl->rain_name_scratch, false);
+    const auto& render_target = static_cast<const R5RenderTarget&>(*m_impl->device.render_target());
+    for (std::size_t index = 0; index != 2; ++index)
+    {
+        const shared_str& name = render_target.color_map(index);
+        m_impl->frame_environment_images.color_maps[index] = name.size() ?
+            m_impl->environment_texture(*name, m_impl->rain_name_scratch, false) : TextureHandle{};
+    }
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -7163,6 +7174,49 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.renderer_settings1[0] =
             m_impl->device.sampled_image_ready(images.smaa_area) &&
                 m_impl->device.sampled_image_ready(images.smaa_search) ? ps_smaa_quality : 0u;
+        xray::render::r5::store_r4_corrections({
+            .exposure = ps_r2_img_exposure,
+            .gamma = ps_r2_img_gamma,
+            .saturation = ps_r2_img_saturation,
+            .color_grading = {ps_r2_img_cg.x, ps_r2_img_cg.y, ps_r2_img_cg.z},
+            .vignette = {ps_vignette_control.x, ps_vignette_control.y, ps_vignette_control.z},
+            .film_curve = ps_r2_tnmp_onoff == 1.f,
+            .film = {ps_r2_tnmp_a, ps_r2_tnmp_b, ps_r2_tnmp_c, ps_r2_tnmp_d, ps_r2_tnmp_e,
+                ps_r2_tnmp_f},
+            .film_white = ps_r2_tnmp_w,
+            .film_exposure = ps_r2_tnmp_exposure,
+            .film_gamma = ps_r2_tnmp_gamma,
+            .fast_bloom = ps_r2_ls_flags.test(R2FLAG_FASTBLOOM) != 0,
+            .bloom_threshold = ps_r2_ls_bloom_threshold,
+            .bloom_kernel = ps_r2_ls_bloom_kernel_g,
+            .bloom_scale = ps_r2_ls_bloom_kernel_scale},
+            static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) /
+                static_cast<float>(std::max<u32>(Device.dwHeight, 1u)),
+            gameplay_scene.frame);
+        xray::render::r5::R5ScreenEffects effects =
+            static_cast<const R5RenderTarget&>(*m_impl->device.render_target()).effects();
+        SampledImageInfo noise;
+        if (!m_impl->device.sampled_image_ready(images.noise) ||
+            !m_impl->device.sampled_image_info(images.noise, noise))
+        {
+            noise.width = noise.height = 1;
+            effects.noise = 0.f;
+        }
+        if ((effects.color_map_interpolate < 1.f &&
+                !m_impl->device.sampled_image_ready(images.color_maps[0])) ||
+            (effects.color_map_interpolate > 0.f &&
+                !m_impl->device.sampled_image_ready(images.color_maps[1])))
+        {
+            effects.color_map_influence = 0.f;
+        }
+        const std::array<std::uint32_t, 2> noise_tile =
+            xray::render::r5::r4_noise_tile(effects, noise.width, noise.height);
+        const auto noise_shift = m_impl->noise_shift.advance(effects, Device.fTimeDelta, noise_tile,
+            [](std::uint32_t count)
+            { return static_cast<std::uint32_t>(::Random.randI(static_cast<int>(count))); });
+        xray::render::r5::store_r4_screen_effects(effects,
+            {std::max<u32>(Device.dwWidth, 1u), std::max<u32>(Device.dwHeight, 1u)},
+            noise_tile, noise_shift, gameplay_scene.frame);
         std::copy_n(m_impl->frame_environment.ambient, 3,
             gameplay_scene.frame.forward_ambient_and_water.begin());
         gameplay_scene.frame.forward_ambient_and_water[3] =

@@ -775,7 +775,7 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
         "arbitrary DDS trailing data was accepted as a valid mip tail");
 }
 
-// The lookup tables of SMAA use these two formats.
+// The lookup tables of SMAA and the color maps of the screen effects use these.
 void OldDdsPixelsBecome32Bit()
 {
     const auto file = [](std::uint32_t flags, std::array<std::uint32_t, 4> bits_and_masks,
@@ -808,6 +808,10 @@ void OldDdsPixelsBecome32Bit()
         "24-bit RGB was not expanded");
     Require(expands_to(file(0x20000u, {8, 0xff, 0, 0}, {7, 8}), {7, 7, 7, 255, 8, 8, 8, 255}),
         "8-bit gray was not expanded");
+    // Pure red, then half green with full blue.
+    Require(expands_to(file(0x40u, {16, 0xf800, 0x07e0, 0x001f}, {0x00, 0xf8, 0x1f, 0x04}),
+                {0, 0, 255, 255, 255, 130, 0, 255}),
+        "16-bit RGB was not expanded");
     std::vector<std::byte> other =
         file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8});
     const std::vector<std::byte> before = other;
