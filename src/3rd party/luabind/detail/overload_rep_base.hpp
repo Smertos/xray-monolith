@@ -27,7 +27,7 @@ extern "C"
 }
 
 #include <luabind/config.hpp>
-#include <functional>
+#include <luabind/detail/lua_callback.hpp>
 
 namespace luabind::detail
 {
@@ -48,7 +48,7 @@ namespace luabind::detail
         overload_rep_base& operator= (const overload_rep_base&) = default;
         overload_rep_base& operator= (overload_rep_base&&) = default;
 
-        using match_fun_t = std::function<int(lua_State*)>;
+        using match_fun_t = int(*)(lua_State*);
 		typedef void(*get_sig_ptr)(lua_State*, string_class&);
 
 		int match(lua_State* L, const int num_params) const
@@ -57,10 +57,9 @@ namespace luabind::detail
 			return m_match_fun(L);
 		}
 
-        template <typename T>
-		void set_match_fun(T&& fn) 
+		void set_match_fun(match_fun_t fn)
 		{
-			m_match_fun = std::forward<T>(fn);
+			m_match_fun = fn;
 		}
 
 #ifndef LUABIND_NO_ERROR_CHECKING
