@@ -291,6 +291,26 @@ R5SkyEffects& r5_sky_effects()
     return effects;
 }
 
+namespace
+{
+std::vector<R5SpriteMesh> tracers;
+u32 tracers_frame = 0;
+}
+
+void r5_add_tracers(R5SpriteMesh mesh)
+{
+    // A frame that drew no scene left its tracers.
+    if (tracers_frame != Device.dwFrame)
+        tracers.clear();
+    tracers_frame = Device.dwFrame;
+    tracers.push_back(std::move(mesh));
+}
+
+std::vector<R5SpriteMesh> r5_take_tracers()
+{
+    return std::exchange(tracers, {});
+}
+
 R5SpriteMesh r5_sky_sprite_mesh(const R5SkySprite& sprite)
 {
     R5SpriteMesh mesh;

@@ -6599,7 +6599,9 @@ void R5RenderInterface::append_sky_effects()
         environment.eff_Thunderbolt->Render();
 
     // The draws point into the meshes, so these must not move.
-    m_impl->sky_meshes.reserve(1 + effects.lightning_glows.size() + effects.flares.size());
+    std::vector<R5SpriteMesh> tracers = r5_take_tracers();
+    m_impl->sky_meshes.reserve(
+        1 + effects.lightning_glows.size() + effects.flares.size() + tracers.size());
     const auto draw = [&](R5SpriteMesh mesh, R5OrderedStream stream,
                           R5TransparentKind kind) -> std::optional<R5GameplayDrawInput> {
         if (mesh.indices.empty() || !mesh.texture.size())
@@ -6633,6 +6635,16 @@ void R5RenderInterface::append_sky_effects()
     for (const R5SkySprite& sprite : effects.lightning_glows)
         behind(draw(r5_sky_sprite_mesh(sprite), R5OrderedStream::Transparent,
             R5TransparentKind::PlainSky));
+    // R4 draws tracers over the finished image, but still behind what hides them.
+    for (R5SpriteMesh& mesh : tracers)
+    {
+        if (const auto input = draw(std::move(mesh), R5OrderedStream::Transparent,
+                R5TransparentKind::Plain))
+        {
+            m_impl->transparent_draws_scratch.push_back(
+                {{.hud = true, .sorted = true, .distance_squared = -1.f}, *input});
+        }
+    }
     for (const R5SkySprite& sprite : effects.flares)
     {
         if (const auto input = draw(r5_sky_sprite_mesh(sprite), R5OrderedStream::Flares,
