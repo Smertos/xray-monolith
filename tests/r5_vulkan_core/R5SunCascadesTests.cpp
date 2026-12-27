@@ -221,6 +221,96 @@ bool biases_every_slope_without_losing_contact()
         expect(keeps_contact, "a nearby occluder must still cast a full shadow");
 }
 
+// Compares the caster volume with its definition: a point belongs to it if its
+// shadow falls on something in the camera frustum.
+bool holds_exactly_the_casters_of_visible_receivers()
+{
+    using Vector = std::array<float, 3>;
+    const auto along = [](const Vector& origin, const Vector& direction, float distance) {
+        return Vector{origin[0] + direction[0] * distance, origin[1] + direction[1] * distance,
+            origin[2] + direction[2] * distance};
+    };
+    const auto dot = [](const Vector& left, const Vector& right) {
+        return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+    };
+    const R5SunCascadeSettings settings = default_r5_sun_cascade_settings();
+    std::uint32_t state = 1;
+    const auto random = [&state](float low, float high) {
+        state = state * 1664525u + 1013904223u;
+        return low + (high - low) * static_cast<float>(state >> 8) / 16777216.f;
+    };
+    std::size_t casters = 0;
+    std::size_t others = 0;
+    for (int view = 0; view != 40; ++view)
+    {
+        const float yaw = random(-3.1f, 3.1f), pitch = random(-1.4f, 1.4f);
+        R5SunCascadeInput input = reference_input();
+        input.camera_position = {random(-300, 300), random(-20, 20), random(-300, 300)};
+        input.camera_forward = {std::sin(yaw) * std::cos(pitch), std::sin(pitch),
+            std::cos(yaw) * std::cos(pitch)};
+        input.camera_right = {std::cos(yaw), 0.f, -std::sin(yaw)};
+        input.camera_up = {-std::sin(yaw) * std::sin(pitch), std::cos(pitch),
+            -std::cos(yaw) * std::sin(pitch)};
+        const float azimuth = random(-3.1f, 3.1f), height = random(.1f, 1.5f);
+        const Vector light = {std::cos(height) * std::sin(azimuth), -std::sin(height),
+            std::cos(height) * std::cos(azimuth)};
+        input.sun_direction = light;
+        R5SunCasterVolume volume;
+        if (!expect(build_r5_sun_caster_volume(input, settings, volume),
+                "a finite camera and sun must have a caster volume"))
+        {
+            return false;
+        }
+        const auto inside = [&](const Vector& point) {
+            return std::all_of(volume.planes.begin(), volume.planes.begin() + volume.plane_count,
+                [&](const std::array<float, 4>& plane) {
+                    return dot({plane[0], plane[1], plane[2]}, point) + plane[3] <= 0.f;
+                });
+        };
+        const auto visible = [&](const Vector& point, float margin) {
+            const Vector offset = {point[0] - input.camera_position[0],
+                point[1] - input.camera_position[1], point[2] - input.camera_position[2]};
+            const float distance = dot(offset, input.camera_forward);
+            const float half_height = distance * input.tangent_half_vertical_fov;
+            return distance >= -margin && distance <= 160.f + margin &&
+                std::abs(dot(offset, input.camera_up)) <= half_height + margin &&
+                std::abs(dot(offset, input.camera_right)) <=
+                    half_height * input.aspect_ratio + margin;
+        };
+        for (int sample = 0; sample != 50; ++sample)
+        {
+            const float distance = random(.2f, 159.f);
+            const float half_height = distance * input.tangent_half_vertical_fov;
+            const Vector receiver = along(along(along(input.camera_position,
+                                                    input.camera_forward, distance),
+                                              input.camera_up,
+                                              random(-half_height, half_height)),
+                input.camera_right, random(-half_height, half_height) * input.aspect_ratio);
+            if (!expect(inside(along(receiver, light, -random(0.f, 250.f))),
+                    "what shadows a visible point must be in the caster volume"))
+            {
+                return false;
+            }
+        }
+        for (int sample = 0; sample != 200; ++sample)
+        {
+            const Vector point = along(input.camera_position,
+                {random(-1, 1), random(-1, 1), random(-1, 1)}, 300.f);
+            bool shadows = false;
+            for (float distance = 0.f; !shadows && distance < 800.f; distance += .5f)
+                shadows = visible(along(point, light, distance), 12.f);
+            casters += inside(point);
+            others += !shadows;
+            if (!expect(shadows || !inside(point),
+                    "the caster volume must not hold what shadows nothing visible"))
+            {
+                return false;
+            }
+        }
+    }
+    return expect(casters > 200 && others > 200, "the samples must cover both sides");
+}
+
 bool rejects_invalid_basis_or_settings()
 {
     R5SunCascadeInput input = reference_input();
@@ -243,6 +333,7 @@ int main()
             remains_stable_below_one_shadow_texel() &&
             moves_after_crossing_a_shadow_texel() &&
             biases_every_slope_without_losing_contact() &&
+            holds_exactly_the_casters_of_visible_receivers() &&
             rejects_invalid_basis_or_settings() ?
         0 :
         1;

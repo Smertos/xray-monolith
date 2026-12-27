@@ -2791,7 +2791,7 @@ void TerrainBumpMatchesR4AtEveryDistance()
     check("mirrored terrain bump at the feet", .003f, true);
 }
 
-R5GpuSunShadowData SunShadow(const r4::Scene& scene)
+R5SunCascadeInput SunView(const r4::Scene& scene)
 {
     R5SunCascadeInput input;
     input.camera_position = {0.f, 0.f, 0.f};
@@ -2802,8 +2802,13 @@ R5GpuSunShadowData SunShadow(const r4::Scene& scene)
     input.tangent_half_vertical_fov = .66f;
     input.aspect_ratio = 16.f / 9.f;
     input.near_distance = .1f;
+    return input;
+}
+
+R5GpuSunShadowData SunShadow(const r4::Scene& scene)
+{
     R5SunCascadeSet cascades;
-    Require(build_r5_sun_cascades(input, default_r5_sun_cascade_settings(), cascades),
+    Require(build_r5_sun_cascades(SunView(scene), default_r5_sun_cascade_settings(), cascades),
         "sun cascades were not built");
     R5GpuSunShadowData shadow;
     shadow.settings[0] = cascades.valid_mask;
@@ -3186,6 +3191,61 @@ void TerrainBumpDoesNotShadowItself()
     AddBumpedTerrain(device, scene, bumps, .1f, .1f);
     device.expect("sunlit terrain bump", pixel,
         r4::surface(scene, pixel.position(scene.depth)));
+}
+
+// The renderer collects casters by volume, because most of them can be outside the
+// camera view. This one is behind the camera.
+void CastersBehindTheCameraShadowVisibleGround()
+{
+    ColorDevice device;
+    const Pixel pixel;
+    r4::Scene scene = DaylightScene();
+    scene.sun_direction = {0.f, -.6f, .8f};
+    scene.normal = TowardCamera;
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.add_draw(device.core.create_sampled_opaque_material(
+            device.create_solid(scene.albedo)),
+        scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    device.sun_shadow = SunShadow(scene);
+    const r4::Color receiver = pixel.position(scene.depth);
+    device.expect("sunlit ground", pixel, r4::surface(scene, receiver));
+
+    // Two meters back toward the sun.
+    const std::array<float, 3> center = {
+        receiver[0], receiver[1] + 1.2f, receiver[2] - 1.6f};
+    Require(center[2] < 0.f, "the caster is not behind the camera");
+    R5SunCasterVolume volume;
+    Require(build_r5_sun_caster_volume(
+                SunView(scene), default_r5_sun_cascade_settings(), volume),
+        "the caster volume was not built");
+    const auto collected = [&volume](const std::array<float, 3>& point) {
+        return std::all_of(volume.planes.begin(), volume.planes.begin() + volume.plane_count,
+            [&point](const std::array<float, 4>& plane) {
+                return plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2] +
+                    plane[3] <= 0.f;
+            });
+    };
+    Require(collected(center), "the caster behind the camera was not collected");
+    Require(!collected({receiver[0], receiver[1] - 60.f, receiver[2] + 80.f - 100.f}),
+        "geometry that shadows nothing visible was collected");
+
+    std::array<R5CanonicalVertex, 3>& triangle = device.triangles.emplace_back();
+    triangle[0].position = {center[0] - 1.f, center[1], center[2] - 1.f};
+    triangle[1].position = {center[0] + 1.f, center[1], center[2] - 1.f};
+    triangle[2].position = {center[0], center[1], center[2] + 1.f};
+    static constexpr std::array<std::uint32_t, 3> indices = {0, 1, 2};
+    R5GameplayDrawInput caster = device.draws.front();
+    caster.dynamic_canonical_vertices = triangle;
+    caster.dynamic_indices = indices;
+    caster.index_count = 3;
+    caster.flags = R5GameplayDrawShadowOnly;
+    caster.bounding_sphere = {center[0], center[1], center[2], 1.5f};
+    device.draws.push_back(caster);
+    r4::Scene shaded = scene;
+    shaded.sun_color = {};
+    device.expect("ground in the shadow of a caster behind the camera", pixel,
+        r4::surface(shaded, receiver));
 }
 
 void GrassMatchesR4()
@@ -4482,6 +4542,8 @@ int main(int argument_count, char** arguments)
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);
+    Run("CastersBehindTheCameraShadowVisibleGround",
+        CastersBehindTheCameraShadowVisibleGround);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);

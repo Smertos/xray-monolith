@@ -53,4 +53,17 @@ R5SunCascadeSettings default_r5_sun_cascade_settings();
 
 bool build_r5_sun_cascades(const R5SunCascadeInput& input,
     const R5SunCascadeSettings& settings, R5SunCascadeSet& output);
+
+// The space from which something can shadow what the camera sees. A point p is
+// inside if normal * p + distance <= 0 for the four values of every plane.
+struct R5SunCasterVolume
+{
+    std::array<std::array<float, 4>, 12> planes{};
+    std::size_t plane_count = 0;
+};
+
+// Sweeps the camera frustum, up to the last cascade, toward the sun. It holds the
+// casters of all cascades, as cull_frustum of R4 render_sun_cascade does for one.
+bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
+    const R5SunCascadeSettings& settings, R5SunCasterVolume& output);
 } // namespace xray::render::r5

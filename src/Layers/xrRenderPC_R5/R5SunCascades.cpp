@@ -187,4 +187,99 @@ bool build_r5_sun_cascades(const R5SunCascadeInput& input,
     }
     return true;
 }
+
+bool build_r5_sun_caster_volume(const R5SunCascadeInput& input,
+    const R5SunCascadeSettings& settings, R5SunCasterVolume& output)
+{
+    output = {};
+    R5SunCascadeSet cascades;
+    Vec3 forward;
+    Vec3 right;
+    Vec3 up;
+    Vec3 light;
+    if (!build_r5_sun_cascades(input, settings, cascades) ||
+        !normalize(input.camera_forward, forward) || !normalize(input.camera_right, right) ||
+        !normalize(input.camera_up, up) || !normalize(input.sun_direction, light))
+    {
+        return false;
+    }
+    const Vec3 toward_sun = scale(light, -1.f);
+    const float far_distance = settings.split_distances.back();
+    const float half_height = input.tangent_half_vertical_fov;
+    const float half_width = half_height * input.aspect_ratio;
+
+    // Bit 0 selects right, bit 1 up, and bit 2 the far end.
+    std::array<Vec3, 8> corners;
+    Vec3 center = {};
+    for (std::size_t index = 0; index != corners.size(); ++index)
+    {
+        const float distance = index & 4 ? far_distance : input.near_distance;
+        corners[index] = add(add(add(input.camera_position, scale(forward, distance)),
+                                 scale(right, (index & 1 ? half_width : -half_width) * distance)),
+            scale(up, (index & 2 ? half_height : -half_height) * distance));
+        center = add(center, scale(corners[index], 1.f / static_cast<float>(corners.size())));
+    }
+    // A receiver samples the last map up to this far beside itself.
+    const float margin = 2.f * cascades.cascades.back().normal_offset;
+    const auto add_plane = [&](const Vec3& normal, const Vec3& point) {
+        Vec3 unit;
+        // An edge along the light has no plane. Without it the volume only grows.
+        if (!normalize(normal, unit))
+            return;
+        if (dot(unit, center) > dot(unit, point))
+            unit = scale(unit, -1.f);
+        output.planes[output.plane_count++] = {
+            unit[0], unit[1], unit[2], -dot(unit, point) - margin};
+    };
+
+    // A face that looks toward the sun opens. Where it met a closed one, a plane
+    // along the light takes over.
+    struct Face
+    {
+        std::size_t axis;
+        std::size_t side;
+        bool open;
+    };
+    std::array<Face, 6> faces;
+    for (std::size_t index = 0; index != faces.size(); ++index)
+    {
+        Face& face = faces[index];
+        face.axis = index / 2;
+        face.side = index % 2;
+        const std::size_t origin = face.side << face.axis;
+        const std::size_t first = 1U << ((face.axis + 1) % 3);
+        const std::size_t second = 1U << ((face.axis + 2) % 3);
+        Vec3 normal = cross(add(corners[origin | first], scale(corners[origin], -1.f)),
+            add(corners[origin | second], scale(corners[origin], -1.f)));
+        if (dot(normal, center) > dot(normal, corners[origin]))
+            normal = scale(normal, -1.f);
+        if (!normalize(normal, normal))
+            return false;
+        face.open = dot(normal, toward_sun) > 0.f;
+        if (!face.open)
+            add_plane(normal, corners[origin]);
+    }
+    for (std::size_t left = 0; left != faces.size(); ++left)
+    {
+        for (std::size_t other = left + 1; other != faces.size(); ++other)
+        {
+            if (faces[left].axis == faces[other].axis || faces[left].open == faces[other].open)
+                continue;
+            const std::size_t first = faces[left].side << faces[left].axis |
+                faces[other].side << faces[other].axis;
+            const std::size_t second =
+                first | 1U << (3 - faces[left].axis - faces[other].axis);
+            add_plane(cross(add(corners[second], scale(corners[first], -1.f)), toward_sun),
+                corners[first]);
+        }
+    }
+
+    // The maps end here.
+    float highest = dot(input.camera_position, toward_sun);
+    for (const Vec3& corner : corners)
+        highest = std::max(highest, dot(corner, toward_sun));
+    output.planes[output.plane_count++] = {toward_sun[0], toward_sun[1], toward_sun[2],
+        -highest - settings.depth_extent};
+    return true;
+}
 } // namespace xray::render::r5
