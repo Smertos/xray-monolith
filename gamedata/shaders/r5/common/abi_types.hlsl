@@ -47,6 +47,7 @@ struct R5FrameData
     // rgb: ambient light, w: PDA display factor.
     float4 environmentAmbient;
     float4 environmentHemi;
+    // a: specular strength, as in R5LightRecord.
     float4 sunColor;
     float4 sunDirection;
     float4 skyColorAndWeight;
@@ -248,7 +249,8 @@ struct R5LightRecord
 {
     float4 positionAndRange;
     float4 directionAndCone;
-    float4 colorAndIntensity;
+    // a: R4 u_diffuse2s, the strength of the specular response.
+    float4 colorAndSpecular;
     uint type;
     uint shadowIndex;
     uint flags;
