@@ -34,7 +34,7 @@
 
 ALDeviceList::ALDeviceList()
 {
-
+	m_defaultDeviceName[0] = 0;
 	Enumerate();
 }
 

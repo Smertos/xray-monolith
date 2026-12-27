@@ -3,6 +3,7 @@
 #include "SoundRender_Core.h"
 #include "OpenALDeviceList.h"
 #include <AL/efx.h>
+#include <AL/alext.h>
 
 
 #ifdef DEBUG
@@ -23,6 +24,19 @@ class CSoundRender_CoreA : public CSoundRender_Core
 	ALCdevice* pDevice;
 	ALCcontext* pContext;
 	ALDeviceList* pDeviceList;
+
+	// Without a usable device, a loopback device takes its place. It is mixed as
+	// usual, so that sounds end in time and the AI hears them, but nobody plays it.
+	bool bSilent = false;
+	LPALCRENDERSAMPLESSOFT alcRenderSamplesSOFT{};
+	float fNextDeviceCheck = 0.f;
+	xr_string sTriedDevices;
+
+	bool open_silent_device(ALCdevice*& device, ALCcontext*& context);
+	void use_device(ALCdevice* device, ALCcontext* context);
+	void use_silent_device();
+	bool is_device_connected() const;
+	void check_device();
 
 	struct SListener
 	{
@@ -77,6 +91,7 @@ public:
 	ALuint effectfv{};
 	ALuint slot{};
 
+	virtual void update(const Fvector& P, const Fvector& D, const Fvector& N) override;
 	virtual void update_listener(const Fvector& P, const Fvector& D, const Fvector& N, float dt) override;
 
 	// EFX Slots
@@ -92,6 +107,7 @@ public:
 	virtual void _initialize(int stage) override;
 	virtual void _clear() override;
 	virtual void _restart() override;
+	bool is_silent() const { return bSilent; }
 	virtual void refresh_devices() override;
 	virtual void default_device_changed() override;
 	virtual void switch_device(LPCSTR device_name) override;
