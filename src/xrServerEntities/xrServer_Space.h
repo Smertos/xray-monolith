@@ -70,7 +70,9 @@ DEFINE_VECTOR(Fvector, FVECTOR_VECTOR, FVECTOR_IT);
 #ifdef DECLARE_ENTITY_DESTROY
 class CSE_Abstract;
 void release_server_object(CSE_Abstract* object);
-// Deletes the released objects that only the engine still holds.
+// Both delete released objects that only the engine still holds, and must run on
+// the main thread. The first one runs in every frame and keeps the last objects.
+void update_released_server_objects();
 void delete_released_server_objects();
 
 template <class T>

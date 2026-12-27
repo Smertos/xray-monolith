@@ -67,6 +67,21 @@ void collect_garbage()
     lua_gc(L, LUA_GCCOLLECT, 0);
 }
 
+void open_lua()
+{
+    L = luaL_newstate();
+    luaL_openlibs(L);
+    ::luabind::open(L);
+    export_classes(L);
+    run("updates = 0\n"
+        "class 'test_squad' (cse_alife_online_offline_group)\n"
+        "function test_squad:__init(section) super(section)  self.script_field = 'kept' end\n"
+        "function test_squad:update()\n"
+        "  updates = updates + 1\n"
+        "  cse_alife_online_offline_group.update(self)\n"
+        "end");
+}
+
 // Every object holds its section name, so the references count living objects.
 struct Section
 {
@@ -167,6 +182,7 @@ void plain_objects_are_kept_for_a_while()
         CSE_Abstract* other = create_plain();
         F_entity_Destroy(other);
     }
+    update_released_server_objects();
     require(section.living_objects() <= 1024, "released objects pile up");
     delete_released_server_objects();
     require(section.living_objects() == 0, "a released object was not deleted");
@@ -319,21 +335,51 @@ void an_object_that_lua_owns_is_not_deleted()
     require(section.living_objects() == 0, "Lua did not delete its object");
 }
 
-// The game collects garbage on its second thread while the main thread renders.
-void the_main_thread_deletes_what_another_one_collects()
+// While the main thread renders, the second thread of the game updates squads and
+// collects garbage.
+void only_the_main_thread_deletes()
 {
-    const Section section("test_squad");
-    for (int index = 0; index != 100; ++index)
+    const Section squads("test_squad");
+    const Section restrictors("test_restrictor");
+    lua_gc(L, LUA_GCSTOP, 0);
+    for (int index = 0; index != 2000; ++index)
     {
         CSE_Abstract* squad = create("test_squad", "test_squad");
-        F_entity_Destroy(squad);
+        CSE_Abstract* restrictor = xr_new<CSE_ALifeSpaceRestrictor>("test_restrictor");
+        std::thread([&] {
+            F_entity_Destroy(squad);
+            F_entity_Destroy(restrictor);
+        }).join();
     }
     std::thread(collect_garbage).join();
-    require(section.living_objects() == 100, "a destructor ran on another thread");
+    lua_gc(L, LUA_GCRESTART, 0);
+    require(squads.living_objects() == 2000 && restrictors.living_objects() == 2000,
+        "a destructor ran on another thread");
+    update_released_server_objects();
+    require(squads.living_objects() == 0, "the main thread did not delete the collected objects");
+    require(restrictors.living_objects() <= 1024, "released objects pile up");
+    delete_released_server_objects();
+    require(restrictors.living_objects() == 0, "a released object was not deleted");
+}
+
+// A squad update on the second thread releases a squad, a script keeps it, and
+// then the player loads another game.
+void lua_restarts_after_a_release_on_another_thread()
+{
+    const Section section("test_squad");
     CSE_Abstract* squad = create("test_squad", "test_squad");
-    F_entity_Destroy(squad);
-    require(section.living_objects() == 1, "the main thread did not delete the collected objects");
+    ::luabind::get_globals(L)["kept"] = squad;
+    std::thread([&] { F_entity_Destroy(squad); }).join();
+    delete_released_server_objects();
+    require(section.living_objects() == 1, "the squad was deleted while a script held it");
+    lua_close(L);
+    require(section.living_objects() == 0, "a squad outlived its script engine");
+
+    open_lua();
+    CSE_Abstract* other = create("test_squad", "test_squad");
+    F_entity_Destroy(other);
     collect_garbage();
+    update_released_server_objects();
     require(section.living_objects() == 0, "released objects pile up");
 }
 
@@ -372,17 +418,7 @@ extern "C" int __wrap_main()
     FS.append_path("$game_config$", "./", nullptr, FALSE);
 
     setup_luabind_allocator();
-    L = luaL_newstate();
-    luaL_openlibs(L);
-    ::luabind::open(L);
-    export_classes(L);
-    run("updates = 0\n"
-        "class 'test_squad' (cse_alife_online_offline_group)\n"
-        "function test_squad:__init(section) super(section)  self.script_field = 'kept' end\n"
-        "function test_squad:update()\n"
-        "  updates = updates + 1\n"
-        "  cse_alife_online_offline_group.update(self)\n"
-        "end");
+    open_lua();
 
     // Assigned here, because ai() would load the files of the game.
     g_ai_space = xr_new<CAI_Space>();
@@ -393,7 +429,8 @@ extern "C" int __wrap_main()
     a_released_squad_returns_its_members();
     a_released_object_does_not_return_to_the_game();
     an_object_that_lua_owns_is_not_deleted();
-    the_main_thread_deletes_what_another_one_collects();
+    only_the_main_thread_deletes();
+    lua_restarts_after_a_release_on_another_thread();
     objects_without_references_are_collected();
     plain_objects_are_kept_for_a_while();
     closing_lua_deletes_the_rest();
