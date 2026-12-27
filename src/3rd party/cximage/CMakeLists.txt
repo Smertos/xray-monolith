@@ -25,3 +25,5 @@ target_link_libraries(CxImage
         xrCore
         libjpeg_static
 )
+
+xray_target_unity(CxImage 0)

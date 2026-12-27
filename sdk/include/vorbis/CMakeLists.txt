@@ -25,6 +25,14 @@ target_link_libraries(libvorbis_static
         libogg_static
 )
 
+xray_target_unity(libvorbis_static 0 SKIP
+    lib/floor1.c
+    lib/info.c
+    lib/res0.c
+    lib/sharedbook.c
+    lib/window.c
+)
+
 xray_collect_vcxproj_sources(libvorbisfile_static_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/libvorbisfile_static.vcxproj"
     "${CMAKE_CURRENT_SOURCE_DIR}"

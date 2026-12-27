@@ -40,3 +40,5 @@ target_link_libraries(luabind
     PUBLIC
         lua51
 )
+
+xray_target_unity(luabind 0 SKIP luabind/src/class_rep.cpp)
