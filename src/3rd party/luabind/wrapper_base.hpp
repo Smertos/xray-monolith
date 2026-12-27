@@ -42,6 +42,13 @@ namespace luabind
 		LUABIND_API void do_call_member_selection(lua_State* L, char const* name);
 	}
 
+	struct wrap_base;
+
+	// Undoes the adoption by C++ of an object that Lua has created. When nothing
+	// refers to it any more, Lua calls destroy with the address that is returned
+	// here. Returns null if Lua owns the object already.
+	LUABIND_API void* return_to_lua(wrap_base& object, void (*destroy)(void*));
+
 	struct wrapped_self_t: weak_ref
 	{
 		detail::lua_reference m_strong_ref;

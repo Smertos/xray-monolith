@@ -53,6 +53,7 @@ void CSE_ALifeMonsterAbstract::on_unregister()
 
 void CSE_ALifeMonsterAbstract::update()
 {
+	if (m_released) return;
 	if (!bfActive())
 		return;
 

@@ -57,6 +57,7 @@ void CSE_ALifeDynamicObject::on_unregister()
 
 void CSE_ALifeDynamicObject::switch_online()
 {
+	if (m_released) return;
 	R_ASSERT(!m_bOnline);
 	m_bOnline = true;
 	alife().add_online(this);
@@ -64,6 +65,7 @@ void CSE_ALifeDynamicObject::switch_online()
 
 void CSE_ALifeDynamicObject::switch_offline()
 {
+	if (m_released) return;
 	R_ASSERT(m_bOnline);
 	m_bOnline = false;
 	alife().remove_online(this);

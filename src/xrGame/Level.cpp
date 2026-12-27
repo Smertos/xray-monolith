@@ -1227,6 +1227,8 @@ void CLevel::OnFrame()
 			m_level_sound_manager->Update();
 	}
 
+	update_released_server_objects();
+
 	// defer LUA-GC-STEP
 	if (!g_dedicated_server)
 	{
