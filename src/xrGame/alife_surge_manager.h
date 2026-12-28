@@ -9,7 +9,9 @@
 #pragma once
 
 #include "alife_simulator_base.h"
+#ifndef XR_MODULES
 #include "xrServer_Space.h"
+#endif
 
 class CSE_ALifeTrader;
 

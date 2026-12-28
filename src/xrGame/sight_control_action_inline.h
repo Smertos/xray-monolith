@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSightControlAction::CSightControlAction(float weight, u32 inertia_time, const CSightAction& sight_action) :
 	m_weight(weight),
 	m_inertia_time(inertia_time)
@@ -45,3 +48,6 @@ IC const CGameObject& CSightControlAction::object() const
 	VERIFY(m_object_to_look);
 	return (*m_object_to_look);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

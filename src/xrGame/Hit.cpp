@@ -1,7 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main73;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_space.h"
 #include "Hit.h"
+#endif
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../xrEngine/bone.h"
 #include "xrMessages.h"
 #include "Level.h"
@@ -9,6 +29,7 @@
 #include "script_hit.h"
 #include "script_game_object.h"
 #include "GameObject.h"
+#endif
 
 SHit::SHit(float powerA, Fvector& dirA, CObject* whoA, u16 elementA, Fvector p_in_bone_spaceA,
            float impulseA, ALife::EHitType hit_typeA, float armor_piercingA, bool AimBullet)

@@ -8,9 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "enemy_manager.h"
 #include "visual_memory_manager.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T, typename _predicate>
 IC void CMemoryManager::fill_enemies(const xr_vector<T>& objects, const _predicate& predicate) const
 {
@@ -83,3 +88,6 @@ IC CAI_Stalker& CMemoryManager::stalker() const
 	VERIFY(m_stalker);
 	return (*m_stalker);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

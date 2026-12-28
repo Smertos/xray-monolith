@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine18;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "WeaponKnife.h"
@@ -14,6 +36,7 @@
 #include "../xrEngine/SkeletonMotions.h"
 #include "player_hud.h"
 #include "ActorEffector.h"
+#endif
 
 #define KNIFE_MATERIAL_NAME "objects\\knife"
 

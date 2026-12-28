@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "magic_minimize_1d.h"
+#endif
 
 template <int m_iDimensions>
 class MinimizeND

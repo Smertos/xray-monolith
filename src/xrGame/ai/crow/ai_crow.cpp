@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : AI Behaviour for monster "Crow"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main.leaf14;
+import xr.physics10;
+import xr.physics2;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "../../../xrPhysics/PhysicsShell.h"
 #include "../../../xrPhysics/phvalide.h"
@@ -19,6 +39,7 @@
 #include "game_object_space.h"
 #include "script_game_object.h"
 #include "Hit.h"
+#endif
 #ifdef	DEBUG
 //#include "../xrPhysics/phvalide.h"
 #endif

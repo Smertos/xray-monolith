@@ -1,16 +1,32 @@
 // CDemoPlay.cpp: implementation of the CDemoPlay class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine10;
+import xr.engine19;
+import xr.engine22;
+import xr.engine5;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
+#endif
 #include "FDemoPlay.h"
+#ifndef XR_MODULES
 #include "XR_IOConsole.h"
 #include "motion.h"
 #include "Render.h"
 #include "CameraManager.h"
 
 #include "xrSASH.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction

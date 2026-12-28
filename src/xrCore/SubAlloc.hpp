@@ -17,7 +17,13 @@ enum
 	N_INDEXES=N1 + N2 + N3 + N4
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static const DWORD FREE_STAMP = ~DWORD(0); // marks a free block
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #pragma pack(1)
 struct BLK_NODE
@@ -51,9 +57,15 @@ struct MEM_BLK : public BLK_NODE
 } _PACK_ATTR;
 #pragma pack()
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static BYTE Indx2Units[N_INDEXES], Units2Indx[128]; // constants
 static DWORD GlueCount, SubAllocatorSize = 0;
 static BYTE *HeapStart, *pText, *UnitsStart, *LoUnit, *HiUnit;
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 inline void PrefetchData(void* Addr)
 {
@@ -66,6 +78,9 @@ inline UINT U2B(UINT NU) { return UNIT_SIZE * NU; }
 
 inline MEM_BLK* NextBlock(MEM_BLK* p, UINT NU) { return (MEM_BLK*)((BYTE*)p + U2B(NU)); }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline void BLK_NODE::insert(void* pv, int NU)
 {
 	MEM_BLK* p = (MEM_BLK*)pv;
@@ -74,6 +89,9 @@ inline void BLK_NODE::insert(void* pv, int NU)
 	p->NU = NU;
 	Stamp++;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 inline void SplitBlock(void* pv, UINT OldIndx, UINT NewIndx)
 {
@@ -118,6 +136,9 @@ BOOL _STDCALL StartSubAllocator(UINT SASize)
 	return TRUE;
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static inline void InitSubAllocator()
 {
 	memset(BList, 0, sizeof(BList));
@@ -184,6 +205,9 @@ static void* _STDCALL AllocUnitsRare(UINT indx)
 	SplitBlock(RetVal, i, indx);
 	return RetVal;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 inline void* AllocUnits(UINT NU)
 {
@@ -268,6 +292,9 @@ inline void* MoveUnitsUp(void* OldPtr, UINT NU)
 	return ptr;
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static inline void ExpandTextArea()
 {
 	BLK_NODE* p;
@@ -289,3 +316,6 @@ static inline void ExpandTextArea()
 				if (!--Count[i]) break;
 			}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

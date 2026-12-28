@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.common10;
+import xr.game.common8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "melee_checker.h"
 #include "basemonster/base_monster.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 #include "../../../xrEngine/xr_collide_form.h"
+#endif
 
 #define MAX_TRACE_ENEMY_RANGE	6.f
 

@@ -10,6 +10,9 @@
 
 #define cover			smart_cover::cover
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC smart_cover::object const&cover::object() const
 {
 	return (m_object);
@@ -77,6 +80,9 @@ IC bool cover::can_fire() const
 {
 	return (m_is_combat_cover || m_can_fire);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef cover
 

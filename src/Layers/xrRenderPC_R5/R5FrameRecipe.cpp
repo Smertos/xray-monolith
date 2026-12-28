@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure;
+#endif
+#ifndef XR_MODULES
 #include "R5FrameRecipe.h"
+#endif
 
 #include <array>
 #include <optional>

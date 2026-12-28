@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.engine.pure2;
+#endif
+#ifndef XR_MODULES
 #include "PlatformRuntimeBackend.h"
+#endif
 
 #include <algorithm>
 #include <cmath>

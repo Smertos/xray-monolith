@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 #define AI_MAX_EVALUATION_FUNCTION_COUNT	128
 
@@ -210,4 +212,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "ef_storage_inline.h"
+#endif

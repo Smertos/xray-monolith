@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "script_game_object.h"
+#endif
 
 struct ScriptWallmarksArray
 {
@@ -34,5 +36,11 @@ public:
 };
 
 typedef class_exporter<ScriptWallmarksManager> CScriptWallmarksManager;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <>
 void CScriptWallmarksManager::script_register(lua_State* L);
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

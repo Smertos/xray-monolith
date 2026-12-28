@@ -1,11 +1,15 @@
 // Do NOT build this file seperately. It is included in dTriList.cpp automatically.
 
 
+#ifndef XR_MODULES
 #include "../../xrEngine/cl_intersect.h"
+#endif
 #include "dTriCollideK.h"
 #include "dSortTriPrimitive.h"
+#ifndef XR_MODULES
 #include "../dcylinder/dCylinder.h"
 #include "../MathUtils.h"
+#endif
 //#include "../level.h"
 #ifdef	DEBUG
 #include "../debug_output.h"

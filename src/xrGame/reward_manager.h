@@ -1,7 +1,9 @@
 #ifndef REWARD_MANAGER_INCLUDED
 #define REWARD_MANAGER_INCLUDED
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 class game_cl_mp;
 

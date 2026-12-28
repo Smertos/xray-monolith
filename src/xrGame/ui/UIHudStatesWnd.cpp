@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common6;
+import xr.game.main.leaf2;
+import xr.game.main.leaf8;
+import xr.game.main13;
+import xr.game.main2;
+import xr.game.ui.leaf5;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIHudStatesWnd.h"
 
@@ -20,6 +44,7 @@
 #include "../ai/monsters/basemonster/base_monster.h"
 #include "../PDA.h"
 #include "WeaponMagazinedWGrenade.h"
+#endif
 
 CUIHudStatesWnd::CUIHudStatesWnd()
 	: m_b_force_update(true),
@@ -496,7 +521,9 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
 }
 
 // ------------------------------------------------------------------------------------------------
+#ifndef XR_MODULES
 #include <script_game_object.h>
+#endif
 
 static float dwLastFrame;
 

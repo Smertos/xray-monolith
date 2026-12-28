@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSoundMemoryManager::CSoundMemoryManager(CCustomMonster* object, CAI_Stalker* stalker,
                                             CSound_UserDataVisitor* visitor)
 {
@@ -58,3 +61,6 @@ IC void CSoundMemoryManager::restore_threshold()
 	m_sound_threshold = m_min_sound_threshold;
 	VERIFY(_valid(m_sound_threshold));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

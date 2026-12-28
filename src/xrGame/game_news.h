@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "string_table_defs.h"
 #include "object_interfaces.h"
+#endif
 
 #define DEFAULT_NEWS_SHOW_TIME	5000
 

@@ -9,8 +9,10 @@
 #pragma once
 
 #include "script_abstract_action.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "ai_monster_space.h"
+#endif
 
 class CScriptAnimationAction : public CScriptAbstractAction
 {

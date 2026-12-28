@@ -9,16 +9,22 @@
 #pragma once
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "../xrEngine/xrLevel.h"
+#endif
 #else
+#ifndef XR_MODULES
 #	include "../../xrEngine/xrLevel.h"
 #endif
+#endif
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "level_graph_space.h"
 #include "game_graph_space.h"
 
 #include "../Include/xrRender/DebugShader.h"
+#endif
 
 namespace LevelGraph
 {

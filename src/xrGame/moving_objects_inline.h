@@ -9,9 +9,15 @@
 #ifndef MOVING_OBJECTS_INLINE_H
 #define MOVING_OBJECTS_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const moving_objects::COLLISIONS& moving_objects::collisions() const
 {
 	return (m_previous_collisions);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // MOVING_OBJECTS_INLINE_H

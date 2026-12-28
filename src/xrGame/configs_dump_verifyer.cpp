@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main15;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "configs_dump_verifyer.h"
 #include "configs_common.h"
 #include "configs_dumper.h"
+#endif
 
 namespace mp_anticheat
 {

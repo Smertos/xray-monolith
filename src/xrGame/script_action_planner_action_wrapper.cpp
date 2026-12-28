@@ -5,10 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script action planner action wrapper
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main.leaf20;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_action_planner_action_wrapper.h"
 #include "script_game_object.h"
+#endif
 
 void CScriptActionPlannerActionWrapper::setup(CScriptGameObject* object, CPropertyStorage* storage)
 {

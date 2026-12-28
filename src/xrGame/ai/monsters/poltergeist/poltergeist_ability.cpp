@@ -1,10 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.main69;
+import xr.game.monsters.leaf4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "poltergeist.h"
 #include "../../../../xrPhysics/PhysicsShell.h"
 #include "../../../Level.h"
 #include "../../../material_manager.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "inventory_item.h"
+#endif
 
 
 CPolterSpecialAbility::CPolterSpecialAbility(CPoltergeist* polter)

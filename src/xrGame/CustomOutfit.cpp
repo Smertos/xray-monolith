@@ -2,7 +2,26 @@
 //	Modified by Axel DominatoR
 //	Last updated: 13/08/2015
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf3;
+import xr.game.main16;
+import xr.physics2;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "CustomOutfit.h"
@@ -16,6 +35,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "player_hud.h"
 #include "ActorHelmet.h"
+#endif
 
 
 CCustomOutfit::CCustomOutfit()
@@ -270,7 +290,9 @@ BOOL CCustomOutfit::BonePassBullet(int boneID)
 	return m_boneProtection->getBonePassBullet(s16(boneID));
 }
 
+#ifndef XR_MODULES
 #include "Torch.h"
+#endif
 
 void CCustomOutfit::OnMoveToSlot(const SInvItemPlace& prev)
 {

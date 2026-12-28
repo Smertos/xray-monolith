@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_broker.h"
+#endif
 
 template <
 	typename _data_type_,

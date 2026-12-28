@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Physic item
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base30;
+import xr.physics2;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "physic_item.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -13,6 +29,7 @@
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #define CHOOSE_MAX(x,inst_x,y,inst_y,z,inst_z)\
 	if(x>y)\
 	if(x>z){inst_x;}\

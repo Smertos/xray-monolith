@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CScriptEngine::add_script_process(const EScriptProcessors& process_id, CScriptProcess* script_process)
 {
 	//	CScriptProcessStorage::const_iterator	I = m_script_processes.find(process_id);
@@ -55,6 +58,9 @@ IC bool CScriptEngine::functor(LPCSTR function_to_call, ::luabind::functor<_resu
 
 	return (true);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef USE_DEBUGGER
 #	ifndef USE_LUA_STUDIO

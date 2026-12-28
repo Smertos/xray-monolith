@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "state_arguments_functions.h"
 #include "player_state_param.h"
@@ -9,6 +10,7 @@
 #include "hits_store.h"
 #include "kills_store.h"
 #include "accumulative_states.h"
+#endif
 
 class CWeapon;
 

@@ -1,6 +1,24 @@
 // XR_IOConsole.cpp: implementation of the CConsole class.
 // modify 15.05.2008 sea
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine22;
+import xr.engine25;
+import xr.engine8;
+import xr.engine9;
+import xr.r55;
+import xr.r56;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "XR_IOConsole.h"
 #include "line_editor.h"
@@ -15,6 +33,7 @@
 #include "Platform/EnginePlatformMouse.h"
 
 #include "../Include/xrRender/UIRender.h"
+#endif
 
 //#include "securom_api.h"
 

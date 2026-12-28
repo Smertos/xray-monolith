@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CDangerLocation::operator==(const Fvector& position) const
 {
 	return (!!this->position().similar(position));
@@ -22,3 +25,6 @@ IC const CDangerLocation::flags& CDangerLocation::mask() const
 {
 	return (m_mask);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

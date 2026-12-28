@@ -8,11 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_abstract_action.h"
 #include "script_export_space.h"
 #include "detail_path_manager_space.h"
 #include "ai_monster_space.h"
 #include "patrol_path_manager_space.h"
+#endif
 
 class CPatrolPath;
 class CScriptGameObject;
@@ -117,4 +119,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "script_movement_action_inline.h"
+#endif

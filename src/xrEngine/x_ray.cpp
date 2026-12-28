@@ -5,23 +5,53 @@
 // Oles - Oles Shishkovtsov
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include <ctype.h>
+#include <locale.h>
+#include <math.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#define CHK_DX(a) a
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine14;
+import xr.engine18;
+import xr.engine22;
+import xr.engine25;
+import xr.engine5;
+import xr.engine9;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
+#endif
 
 #include "dedicated_server_only.h"
 #include "no_single.h"
+#ifndef XR_MODULES
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "xr_input.h"
 #include "../xrGame/xr_level_controller.h"
 #include "XR_IOConsole.h"
 #include "x_ray.h"
+#endif
 #include "std_classes.h"
+#ifndef XR_MODULES
 #include "GameFont.h"
+#endif
 #include "resource.h"
+#ifndef XR_MODULES
 #include "LightAnimLibrary.h"
 #include "../xrCDB/ISpatial.h"
+#endif
 #if defined(DEDICATED_SERVER) && defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "Text_Console.h"
 #endif
@@ -37,8 +67,10 @@
 #endif
 #include "../xrCore/profiler.h"
 
+#ifndef XR_MODULES
 #include "xrSASH.h"
 #include "MonitorList.h"
+#endif
 
 extern "C" void XR_EARLY_INIT();
 
@@ -1016,7 +1048,9 @@ struct damn_keys_filter
 };
 #endif
 
+#ifndef XR_MODULES
 #include "xr_ioc_cmd.h"
+#endif
 
 //typedef void DUMMY_STUFF (const void*,const u32&,void*);
 //XRCORE_API DUMMY_STUFF *g_temporary_stuff;

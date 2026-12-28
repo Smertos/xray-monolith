@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ui/UIStatic.h"
 #include "HudSound.h"
+#endif
 
 class CObject;
 

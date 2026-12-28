@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
 #include "../states/monster_state_attack.h"
+#endif
 
 template <typename _Object>
 class CStateBurerAttackMelee : public CStateMonsterAttack<_Object>

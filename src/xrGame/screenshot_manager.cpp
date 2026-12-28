@@ -1,9 +1,33 @@
+#ifdef XR_MODULES
+#include <assert.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main50;
+import xr.game.main60;
+import xr.game.main61;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "screenshot_manager.h"
 #include "Level.h"
 #include "game_cl_mp.h"
+#endif
 #include "xrCore/ppmd_compressor.h"
+#ifndef XR_MODULES
 #include "screenshots_writer.h"
+#endif
 
 #ifdef DEBUG
 	#define CXIMAGE_AS_SHARED_LIBRARY

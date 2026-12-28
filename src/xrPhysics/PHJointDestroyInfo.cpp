@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+import xr.physics13;
+import xr.physics6;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHJointDestroyInfo.h"
 #include "PhysicsCommon.h"
 #include "MathUtilsOde.h"
 #include "console_vars.h"
+#endif
 
 CPHJointDestroyInfo::CPHJointDestroyInfo(float break_force, float break_torque)
 {

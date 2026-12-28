@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics11;
+import xr.physics6;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "dcylinder/dCylinder.h"
+#endif
 struct dContactGeom;
 int dCollideCylRay(dxGeom* o1, dxGeom* o2, int flags, dContactGeom* contact, int skip);
 //#pragma warning(disable:4995)
@@ -10,7 +21,9 @@ int dCollideCylRay(dxGeom* o1, dxGeom* o2, int flags, dContactGeom* contact, int
 
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/collision_std.h"
+#endif
 #pragma warning(default:4995)
 #pragma warning(default:4267)
 struct dxRayMotions

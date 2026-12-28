@@ -1,11 +1,15 @@
 #ifndef MIXED_DELEGATE_INCLUDED
 #define MIXED_DELEGATE_INCLUDED
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
 #include "pch_script.h"
 #include "script_export_space.h"
+#endif
 #include "script_callback_ex.h"
+#ifndef XR_MODULES
 #include "mixed_delegate_unique_tags.h"
+#endif
 
 template <typename Signature, int UniqueTag = mdut_no_unique_tag>
 class mixed_delegate;

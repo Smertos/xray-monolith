@@ -1,7 +1,39 @@
 ////////////////////////////////////////////////////////////////////////////
 // script_game_object_trader.сpp :	функции для торговли и торговцев
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.main;
+import xr.game.main.leaf23;
+import xr.game.main.leaf26;
+import xr.game.main.leaf7;
+import xr.game.main16;
+import xr.game.main41;
+import xr.game.main54;
+import xr.game.main58;
+import xr.game.main63;
+import xr.game.main73;
+import xr.game.main8;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -44,13 +76,16 @@
 #include "Torch.h"
 #include "GrenadeLauncher.h"
 #include "searchlight.h"
+#endif
 //#include "grenade.h"
+#ifndef XR_MODULES
 #include "eatable_item.h"
 #include "FoodItem.h"
 #include "medkit.h"
 #include "antirad.h"
 #include "BottleItem.h"
 #include "WeaponKnife.h"
+#endif
 
 class CWeapon;
 
@@ -379,7 +414,9 @@ CPhysicObject* CScriptGameObject::get_physics_object()
 	return smart_cast<CPhysicObject*>(&object());
 }
 
+#ifndef XR_MODULES
 #include "level_changer.h"
+#endif
 
 void CScriptGameObject::enable_level_changer(bool b)
 {

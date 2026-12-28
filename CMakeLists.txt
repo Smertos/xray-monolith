@@ -46,6 +46,13 @@ add_custom_target(
 
 add_subdirectory(src)
 
+# For tests that link the objects of xrEngine. CMake adds an entry for
+# "import std" that other targets cannot use.
+if(TARGET xrEngine)
+    get_target_property(XRAY_ENGINE_LIBRARIES xrEngine LINK_LIBRARIES)
+    list(FILTER XRAY_ENGINE_LIBRARIES EXCLUDE REGEX "cmake_cxx_std")
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(tests/platform_runtime)
 
@@ -61,7 +68,10 @@ if(BUILD_TESTING)
             add_subdirectory(tests/r5_vulkan_core)
             add_subdirectory(tests/engine)
             if(XRAY_BUILD_NATIVE_LINUX)
-                add_subdirectory(tests/native_r5_contract)
+                if(NOT XRAY_MODULES)
+                    # It checks include directories, and one target holds all modules.
+                    add_subdirectory(tests/native_r5_contract)
+                endif()
                 add_subdirectory(tests/window_modes)
                 # The Windows toolchain has no AddressSanitizer, and it cannot be
                 # combined with ThreadSanitizer.

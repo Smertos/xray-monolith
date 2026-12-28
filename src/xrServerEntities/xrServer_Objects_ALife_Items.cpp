@@ -5,17 +5,37 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server objects items for ALife simulator
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base8;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_Items.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "object_broker.h"
+#endif
 
 #ifndef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "bone.h"
+#endif
 #else
+#ifndef XR_MODULES
 #	include "../xrEngine/bone.h"
+#endif
 #	ifdef DEBUG
 #		define PHPH_DEBUG
 #	endif

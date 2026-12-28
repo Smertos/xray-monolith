@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "restriction_space.h"
 #include "script_export_space.h"
+#endif
 
 class CSpaceRestrictor : public CGameObject
 {

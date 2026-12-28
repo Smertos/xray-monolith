@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.main62;
+import xr.game.ui.leaf2;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ChangeWeatherDialog.hpp"
 #include "UIXmlInit.h"
@@ -9,6 +27,7 @@
 #include "xrEngine/XR_IOConsole.h"
 #include "UIMapList.h"
 #include "../UIGameCustom.h"
+#endif
 
 ButtonListDialog::ButtonListDialog()
 {

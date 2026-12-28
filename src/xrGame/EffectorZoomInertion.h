@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "CameraEffector.h"
 #include "../xrEngine/CameraManager.h"
 #include "WeaponMagazined.h"
+#endif
 
 class CEffectorZoomInertion : public CEffectorCam
 {

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine14;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main.leaf31;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "zone_effector.h"
 #include "Level.h"
@@ -7,6 +24,7 @@
 #include "ActorEffector.h"
 #include "PostprocessAnimator.h"
 #include "CustomOutfit.h"
+#endif
 
 CZoneEffector::CZoneEffector()
 {

@@ -6,16 +6,22 @@
 #define RainH
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrCDB/xr_collide_defs.h"
+#endif
 
 //refs
 class ENGINE_API IRender_DetailModel;
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RainRender.h"
+#endif
 
 // SSS
+#ifndef XR_MODULES
 #include "../../xrEngine/perlin.h"
+#endif
 
 //
 class ENGINE_API CEffect_Rain

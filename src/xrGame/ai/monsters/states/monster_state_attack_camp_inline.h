@@ -3,8 +3,10 @@
 #include "state_move_to_point.h"
 #include "state_look_point.h"
 #include "monster_state_attack_camp_stealout.h"
+#ifndef XR_MODULES
 #include "../../../cover_point.h"
 #include "../monster_cover_manager.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -13,6 +15,9 @@
 
 #define CStateMonsterAttackCampAbstract CStateMonsterAttackCamp<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterAttackCampAbstract::CStateMonsterAttackCamp(_Object* obj) : inherited(obj)
 {
@@ -170,6 +175,9 @@ TEMPLATE_SPECIALIZATION
 void CStateMonsterAttackCampAbstract::check_force_state()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterAttackCampAbstract

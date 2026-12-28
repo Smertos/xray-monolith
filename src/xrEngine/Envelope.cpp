@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine14;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "envelope.h"
+#endif
 
 CEnvelope::~CEnvelope()
 {

@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics7;
+import xr.physics9;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHFracture.h"
 #include "Physics.h"
@@ -8,10 +22,13 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "ph_valid_ode.h"
 #include "../xrEngine/bone.h"
+#endif
 
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/joint.h"
+#endif
 #pragma warning(default:4995)
 #pragma warning(default:4267)
 extern class CPHWorld* ph_world;

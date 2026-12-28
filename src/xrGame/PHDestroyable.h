@@ -1,7 +1,9 @@
 #ifndef PH_DESTROYABLE
 #define PH_DESTROYABLE
 
+#ifndef XR_MODULES
 #include "Hit.h"
+#endif
 
 class CPhysicsShellHolder;
 class CSE_Abstract;

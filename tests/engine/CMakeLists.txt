@@ -25,13 +25,13 @@ xray_add_test_group(xray_engine_tests
 
 xray_apply_target_defaults(xray_engine_test_objects)
 target_compile_definitions(xray_engine_test_objects PRIVATE
-    $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
+    $<FILTER:$<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>,EXCLUDE,^XR_MODULES$>
     XRAY_TEST_SCRIPTS="${CMAKE_SOURCE_DIR}/gamedata/scripts"
     XRAY_TEST_SHADERS="${CMAKE_SOURCE_DIR}/gamedata/shaders"
 )
 target_include_directories(xray_engine_test_objects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    $<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>
+    $<FILTER:$<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>,EXCLUDE,src/modules>
     $<TARGET_PROPERTY:xrRenderPC_R5,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
@@ -39,7 +39,7 @@ target_link_libraries(xray_engine_test_objects PRIVATE xray::volk)
 
 target_sources(xray_engine_tests PRIVATE $<TARGET_OBJECTS:xrEngine>)
 target_link_libraries(xray_engine_tests PRIVATE
-    $<TARGET_PROPERTY:xrEngine,LINK_LIBRARIES>
+    ${XRAY_ENGINE_LIBRARIES}
 )
 target_link_options(xray_engine_tests PRIVATE -Wl,--wrap=main)
 xray_stage_dxc_runtime(xray_engine_tests)

@@ -7,9 +7,14 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "Hit.h"
 #include "GameObject.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptHit::CScriptHit()
 {
 	m_fPower = 100;
@@ -47,3 +52,6 @@ IC void CScriptHit::set_bone_name(LPCSTR bone_name)
 {
 	m_caBoneName = bone_name;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,19 +1,40 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.ik;
+import xr.game.ik2;
+import xr.game.main69;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "IKLimb.h"
+#endif
 
 
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/Kinematics.h"
 
 #include "GameObject.h"
 
 #include "../game_object_space.h"
 #include "../ik_anim_state.h"
+#endif
 
 //#include "../ode_include.h"
+#ifndef XR_MODULES
 #include "../../xrPhysics/MathUtils.h"
 #include "../../xrPhysics/matrix_utils.h"
 #include "../pose_extrapolation.h"
+#endif
 #ifdef DEBUG
 #include "../PHDebug.h"
 #endif

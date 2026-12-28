@@ -10,7 +10,9 @@
 #pragma once
 
 class CUIStaticItem;
+#ifndef XR_MODULES
 #include "ui_defs.h"
+#endif
 
 struct TEX_INFO
 {

@@ -1,6 +1,19 @@
+#ifdef XR_MODULES
+#include <theora/theora.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.r54;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "xrTheora_Surface.h"
+#ifndef XR_MODULES
 #include "xrTheora_Stream.h"
+#endif
 
 CTheoraSurface::CTheoraSurface()
 {

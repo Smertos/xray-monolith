@@ -51,6 +51,9 @@ protected:
 	T* m_states [S_Total];
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class T>
 CUIInteractiveBackground<T>::CUIInteractiveBackground()
 {
@@ -123,5 +126,8 @@ void CUIInteractiveBackground<T>::SetHeight(float height)
 		if (m_states[i])
 			m_states[i]->SetHeight(height);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 typedef CUIInteractiveBackground<CUIFrameLineWnd> CUI_IB_FrameLineWnd;

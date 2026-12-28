@@ -2,9 +2,13 @@
 #define SoundRender_EmitterH
 #pragma once
 
+#ifndef XR_MODULES
 #include "SoundRender.h"
+#endif
 #include "SoundRender_Core.h"
+#ifndef XR_MODULES
 #include "SoundRender_Environment.h"
+#endif
 
 class CSoundRender_Emitter : public CSound_emitter
 {

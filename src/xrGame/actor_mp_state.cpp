@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main28;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_state.h"
+#endif
 
 #define USE_LOGIC_ACCELERATION
 

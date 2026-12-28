@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class Object>
 CStateBurerShield<Object>::CStateBurerShield(Object* obj) : inherited(obj)
 {
@@ -99,3 +102,6 @@ bool CStateBurerShield<Object>::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

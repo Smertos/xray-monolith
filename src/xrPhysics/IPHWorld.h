@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "PhysicsExternalCommon.h"
 #include "iphysics_scripted.h"
+#endif
 class CPhysicsShell;
 
 class IPHWorldUpdateCallbck

@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define MAP_ROTATION_LIST "maprot_list.ltx"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base40;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.ui.leaf3;
+import xr.game.ui13;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapList.h"
 #include "UIListBox.h"
@@ -16,6 +39,7 @@
 #include "game_base.h"
 
 #include "ui/UICDkey.h"
+#endif
 
 extern ENGINE_API string512 g_sLaunchOnExit_app;
 extern ENGINE_API string512 g_sLaunchOnExit_params;
@@ -249,7 +273,9 @@ const char* CUIMapList::GetCommandLine(LPCSTR player_name)
 	return m_command.c_str();
 }
 
+#ifndef XR_MODULES
 #include "../UIGameCustom.h"
+#endif
 
 void CUIMapList::LoadMapList()
 {
@@ -318,7 +344,9 @@ void CUIMapList::SetServerParams(LPCSTR params)
 	m_srv_params = params;
 }
 
+#ifndef XR_MODULES
 #include "UIListBoxItem.h"
+#endif
 
 void CUIMapList::AddWeather(const shared_str& WeatherType, const shared_str& WeatherTime, u32 _id)
 {

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIScrollView.h"
+#endif
 #include "UIStatsPlayerInfo.h"
 
 class CUIXml;

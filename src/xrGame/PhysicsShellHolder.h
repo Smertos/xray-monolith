@@ -1,13 +1,17 @@
 #ifndef PHYSICSSHELL_HOLDER_H
 #define PHYSICSSHELL_HOLDER_H
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "ParticlesPlayer.h"
 #include "../xrEngine/IObjectPhysicsCollision.h"
 #include "../xrPhysics/IPhysicsShellHolder.h"
+#endif
 
 #if 1
+#ifndef XR_MODULES
 #include "../xrPhysics/ExtendedGeom.h"
+#endif
 #endif
 
 class CPHDestroyable;

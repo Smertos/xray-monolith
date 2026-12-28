@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "space_restrictor.h"
 #include "script_export_space.h"
+#endif
 
 class CSmartZone : public CSpaceRestrictor
 {

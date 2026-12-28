@@ -1,9 +1,22 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "Inventory.h"
 #include "Weapon.h"
 #include "Actor.h"
 #include "../xrCore/xr_ini.h"
 #include "Grenade.h"
+#endif
 
 static u32 const ammo_to_cost_map_koef = 3;
 

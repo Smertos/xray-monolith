@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC u32 const& default_behaviour_planner::idle_time() const
 	{
 		return (m_idle_time);
@@ -29,6 +32,9 @@ namespace smart_cover
 	{
 		m_lookout_time = value;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif // SMART_COVER_DEFAULT_BEHAVIOUR_PLANNER_INLINE_HPP_INCLUDED

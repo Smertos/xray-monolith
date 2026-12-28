@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentMemoryManager::CAgentMemoryManager(CAgentManager* object)
 {
 	VERIFY(object);
@@ -58,3 +61,6 @@ IC void CAgentMemoryManager::update_memory_mask(const squad_mask_type& mask, squ
 	// this function removes specified bit and shifts all the others
 	current = (((mask ^ squad_mask_type(-1) ^ (mask - 1)) & current) >> 1) | (current & (mask - 1));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

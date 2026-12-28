@@ -1,3 +1,30 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main.leaf21;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.ui12;
+import xr.game.ui3;
+import xr.game.ui6;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIInventoryUtilities.h"
@@ -14,13 +41,16 @@
 
 #include "UIStatic.h"
 #include "UIScrollView.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "../alife_simulator.h"
 #include "../ai_space.h"
 #include "../alife_object_registry.h"
 #include "../xrServer.h"
 #include "../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
+#endif
 
 using namespace InventoryUtilities;
 

@@ -8,6 +8,9 @@
 
 #define CStatePsyDogPsyAttackAbstract CStatePsyDogPsyAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStatePsyDogPsyAttackAbstract::CStatePsyDogPsyAttack(_Object* obj) : inherited(obj)
 {
@@ -19,6 +22,9 @@ void CStatePsyDogPsyAttackAbstract::reselect_state()
 {
 	this->select_state(eStateAttack_HideInCover);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

@@ -1,6 +1,65 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define NOTE(x) message( x )
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine13;
+import xr.engine14;
+import xr.engine2;
+import xr.engine20;
+import xr.engine22;
+import xr.engine24;
+import xr.engine4;
+import xr.game.base12;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base30;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.main;
+import xr.game.main.leaf2;
+import xr.game.main.leaf23;
+import xr.game.main.leaf30;
+import xr.game.main.leaf5;
+import xr.game.main10;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main37;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main49;
+import xr.game.main53;
+import xr.game.main55;
+import xr.game.main6;
+import xr.game.main60;
+import xr.game.main64;
+import xr.game.main67;
+import xr.game.main68;
+import xr.game.main7;
+import xr.game.main70;
+import xr.game.main75;
+import xr.game.ui.leaf10;
+import xr.game.ui10;
+import xr.physics5;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrEngine/FDemoRecord.h"
+#endif
 #include "xrEngine/FDemoPlay.h"
+#ifndef XR_MODULES
 #include "xrEngine/Environment.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
@@ -11,7 +70,9 @@
 #include "game_cl_base.h"
 #include "entity_alive.h"
 #include "ai_space.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "ShootingObject.h"
 #include "GametaskManager.h"
 #include "Level_Bullet_Manager.h"
@@ -61,6 +122,7 @@
 
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
+#endif
 
 #ifdef DEBUG
 #include "level_debug.h"

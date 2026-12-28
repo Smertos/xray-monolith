@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "encyclopedia_article_defs.h"
 #include "GameTaskDefs.h"
 #include "script_export_space.h"
 #include <luabind/functor.hpp>
+#endif
 
 class CGameTaskManager;
 class CMapLocation;

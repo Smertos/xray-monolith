@@ -1,6 +1,7 @@
 #ifndef UIPLAYERITEM
 #define UIPLAYERITEM
 
+#ifndef XR_MODULES
 #include "ui/UIWindow.h"
 #include "ui/xrUIXmlParser.h"
 #include "ui/UIXmlInit.h"
@@ -9,6 +10,7 @@
 #include "string_table.h"
 #include "Level.h"
 #include "associative_vector.h"
+#endif
 
 class UITeamState;
 class UITeamPanels; //for switching teams

@@ -3,12 +3,16 @@
 
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/objects.h"
 #include "../3rd party/ode/ode/src/joint.h"
+#endif
 #pragma warning(default:4995)
 #pragma warning(default:4267)
 
+#ifndef XR_MODULES
 #include "../3rd party/ode/include/ode/objects.h"
+#endif
 
 #include "PhysicsCommon.h"
 

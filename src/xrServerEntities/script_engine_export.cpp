@@ -5,12 +5,91 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay Script Engine export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.common11;
+import xr.game.common2;
+import xr.game.common7;
+import xr.game.main;
+import xr.game.main.leaf10;
+import xr.game.main.leaf14;
+import xr.game.main.leaf19;
+import xr.game.main.leaf22;
+import xr.game.main.leaf23;
+import xr.game.main.leaf3;
+import xr.game.main.leaf7;
+import xr.game.main.leaf8;
+import xr.game.main.leaf9;
+import xr.game.main10;
+import xr.game.main13;
+import xr.game.main16;
+import xr.game.main20;
+import xr.game.main21;
+import xr.game.main23;
+import xr.game.main24;
+import xr.game.main25;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.main50;
+import xr.game.main53;
+import xr.game.main57;
+import xr.game.main59;
+import xr.game.main63;
+import xr.game.main67;
+import xr.game.main68;
+import xr.game.main7;
+import xr.game.main71;
+import xr.game.main72;
+import xr.game.main73;
+import xr.game.main8;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf2;
+import xr.game.monsters.leaf3;
+import xr.game.monsters.leaf4;
+import xr.game.monsters.leaf5;
+import xr.game.monsters.leaf7;
+import xr.game.monsters3;
+import xr.game.server;
+import xr.game.server2;
+import xr.game.server3;
+import xr.game.trader;
+import xr.game.ui.leaf10;
+import xr.game.ui13;
+import xr.game.ui4;
+import xr.game.ui6;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "pch_script.h"
+#endif
 
 #include "script_engine_export.h"
 
+#ifndef XR_MODULES
 #include "PHSimpleCalls.h"
 #include "eatable_item.h"
 #include "RadioactiveZone.h"
@@ -22,6 +101,7 @@
 #include "ui/UIActorMenu.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UIPdaWnd.h"
+#endif
 
 void export_classes	(lua_State *L)
 {

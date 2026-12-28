@@ -1,23 +1,45 @@
 // DetailManager.cpp: implementation of the CDetailManager class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <xmmintrin.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine2;
+import xr.r5;
+#endif
 
 #ifdef XRAY_R5_V1
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
+#endif
 #else
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#endif
 #ifdef XRAY_R5_V1
+#ifndef XR_MODULES
 #include "../../xrCDB/Frustum.h"
 #include "xrRender_console.h"
 #endif
+#endif
 
+#ifndef XR_MODULES
 #	include "../../xrEngine/IGame_Persistent.h"
 #	include "../../xrEngine/Environment.h"
+#endif
 #   include <xmmintrin.h>
 
 

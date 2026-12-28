@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.main4;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 
 #include	"death_anims.h"
@@ -5,6 +18,7 @@
 #include "../Include/xrRender/KinematicsAnimated.h"
 
 #include "entity_alive.h"
+#endif
 
 #ifdef	DEBUG
 	BOOL death_anim_debug	 = FALSE;

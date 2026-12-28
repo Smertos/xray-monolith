@@ -1,10 +1,21 @@
 // xrPhysics.cpp : Defines the entry point for the DLL application.
 //
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics;
+import xr.physics11;
+import xr.third.ode;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "xrPhysics.h"
 
 #include "../3rd party/ode/include/ode/memory.h"
+#endif
 
 #pragma comment(lib,"ode.lib")
 #pragma comment(lib,"xrCDB.lib")

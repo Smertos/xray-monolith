@@ -1,7 +1,9 @@
 #pragma once
 struct SHit;
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/animation_motion.h"
+#endif
 struct MotionID;
 
 class CInifile;

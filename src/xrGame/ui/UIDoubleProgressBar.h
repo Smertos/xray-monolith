@@ -1,8 +1,10 @@
 // sea 08.01.2008
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIProgressBar.h"
+#endif
 
 class CUIDoubleProgressBar : public CUIWindow
 {

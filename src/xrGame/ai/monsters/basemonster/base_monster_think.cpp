@@ -1,14 +1,34 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.common10;
+import xr.game.main33;
+import xr.game.main39;
+import xr.game.monsters.leaf;
+import xr.game.monsters4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "base_monster.h"
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "../state_manager.h"
 #include "../../../../xrPhysics/PhysicsShell.h"
 #include "../../../detail_path_manager.h"
 #include "../monster_velocity_space.h"
 #include "../../../Level.h"
 #include "../control_animation_base.h"
+#endif
 
 void CBaseMonster::Think()
 {

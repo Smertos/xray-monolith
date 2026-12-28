@@ -5,14 +5,33 @@
 // Mail:		narrator@gsc-game.kiev.ua
 //
 // Copyright 2005 GSC Game World
+#ifdef XR_MODULES
+#include <stdio.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define BEGIN "%c["
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.main.leaf25;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #include <cstdio>
 
+#ifndef XR_MODULES
 #include "UILines.h"
 #include "UIXmlInit.h"
 #include "uilinestd.h"
 #include "../string_table.h"
+#endif
 
 
 CUILines::CUILines()

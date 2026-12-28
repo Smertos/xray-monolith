@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main62;
+import xr.game.ui.leaf9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIStatsPlayerList.h"
 #include "../game_cl_base.h"
@@ -8,6 +25,7 @@
 #include "../Level.h"
 #include "UIStatic.h"
 #include "UIXmlInit.h"
+#endif
 
 bool DM_Compare_Players(game_PlayerState* p1, game_PlayerState* p2);
 

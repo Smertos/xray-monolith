@@ -11,9 +11,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 #include "object_item_abstract.h"
+#ifndef XR_MODULES
 #include "xrServer_Objects.h"
+#endif
 
 class CObjectFactory
 {

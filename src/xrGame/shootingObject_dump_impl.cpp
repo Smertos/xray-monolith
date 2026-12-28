@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.base30;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ShootingObject.h"
 #include "GameObject.h"
+#endif
 
 void CShootingObject::DumpActiveParams(shared_str const& section_name, CInifile& dst_ini) const
 {

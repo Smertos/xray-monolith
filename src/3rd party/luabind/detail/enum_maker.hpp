@@ -63,6 +63,9 @@ namespace luabind
 		value_vector& operator,(const value& rhs);
 	};
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace luabind {
+#endif
 	inline value_vector value::operator,(const value& rhs) const
 	{
 		value_vector v;
@@ -90,6 +93,9 @@ namespace luabind
 		push_back(rhs);
 		return *this;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace luabind {
+#endif
 
 	namespace detail
 	{

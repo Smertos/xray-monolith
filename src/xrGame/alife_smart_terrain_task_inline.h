@@ -7,9 +7,14 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "game_graph.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeSmartTerrainTask::CALifeSmartTerrainTask(LPCSTR patrol_path_name)
 {
 	init(patrol_path_name, 0);
@@ -68,3 +73,6 @@ IC const CPatrolPoint& CALifeSmartTerrainTask::patrol_point() const
 	VERIFY(m_patrol_point);
 	return (*m_patrol_point);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

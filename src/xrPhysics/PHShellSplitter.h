@@ -1,9 +1,13 @@
 #ifndef PHSHELL_SPLITTER_H
 #define PHSHELL_SPLITTER_H
+#ifndef XR_MODULES
 #include "PHDefs.h"
+#endif
 //#include "PHObject.h"
+#ifndef XR_MODULES
 #include "PHFracture.h"
 #include "PHUpdateObject.h"
+#endif
 class CPHShellSplitter;
 
 class CPHShell;

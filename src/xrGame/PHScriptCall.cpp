@@ -1,11 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.main.leaf9;
+import xr.game.main14;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "PHScriptCall.h"
 #include "PHCommander.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "../xrEngine/xr_object.h"
+#endif
 
 
 /*

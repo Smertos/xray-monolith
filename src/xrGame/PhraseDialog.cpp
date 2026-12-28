@@ -1,12 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.base6;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "PhraseDialog.h"
 #include "PhraseDialogManager.h"
 #include "GameObject.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "script_engine.h"
 #include "script_game_object.h"
 #include "Actor.h"
+#endif
 
 
 //предикат для сортировки вектора фраз

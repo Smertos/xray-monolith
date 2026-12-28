@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptActionCondition::CScriptActionCondition()
 {
 	m_dwFlags = 0;
@@ -26,3 +29,6 @@ IC void CScriptActionCondition::initialize()
 {
 	m_tStartTime = Device.dwTimeGlobal;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

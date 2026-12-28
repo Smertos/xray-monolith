@@ -1,6 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #include "xrGameSpyServer.h"
+#ifndef XR_MODULES
 #include "xrMessages.h"
+#endif
 /////////////////////// QR2 ///////////////////////////////////////
 //void			xrGameSpyServer::QR2_Init			(u32 PortID)
 void xrGameSpyServer::QR2_Init(int PortID)

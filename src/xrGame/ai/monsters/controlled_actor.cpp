@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common8;
+import xr.game.monsters3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controlled_actor.h"
 #include "../../Actor.h"
@@ -6,6 +23,7 @@
 #include "../../Level.h"
 #include "ai_monster_utils.h"
 #include "../../Inventory.h"
+#endif
 
 #define SPEED_MIN		0.5f
 #define SPEED_MAX		4.f

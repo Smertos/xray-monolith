@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "ai_sounds.h"
+#endif
 
 xr_token anomaly_type_token[] = {
 	{"undefined", sg_Undefined},

@@ -9,7 +9,9 @@
 #pragma once
 
 #include "abstract_path_manager.h"
+#ifndef XR_MODULES
 #include "game_graph.h"
+#endif
 
 template <
 	typename _VertexEvaluator,

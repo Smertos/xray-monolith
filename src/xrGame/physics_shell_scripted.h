@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrPhysics/iphysics_scripted.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "script_export_space.h"
+#endif
 
 class CPhysicsShell;
 class cphysics_element_scripted;

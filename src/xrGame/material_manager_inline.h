@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC u16 CMaterialManager::last_material_idx() const
 {
 	return (m_last_material_idx);
@@ -23,3 +26,6 @@ IC SGameMtlPair* CMaterialManager::get_current_pair()
 	m_movement_control->update_last_material();
 	return GMLib.GetMaterialPair(m_my_material_idx, m_last_material_idx);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

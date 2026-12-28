@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base15;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base32;
+import xr.game.base33;
+import xr.game.main36;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PHSkeleton.h"
 #include "PhysicsShellHolder.h"
@@ -8,12 +30,15 @@
 #include "PHSynchronize.h"
 #include "../xrPhysics/MathUtils.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 //#include "PHObject.h"
 //#include "../xrPhysics/PHCollideValidator.h"
+#ifndef XR_MODULES
 #include "ai_object_location.h"
 #include "ai_space.h"
 #include "game_graph.h"
 #include "PHDestroyable.h"
+#endif
 
 #define F_MAX         3.402823466e+38F
 

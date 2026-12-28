@@ -1,10 +1,22 @@
 /* coherent noise function over 1, 2 or 3 dimensions */
 /* (copyright Ken CPerlinNoise) */
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.cpu_pipe;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "perlin.h"
+#endif
 
 #define B SAMPLE_SIZE
 #define BM (SAMPLE_SIZE-1)

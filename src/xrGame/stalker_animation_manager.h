@@ -8,10 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "stalker_animation_pair.h"
+#endif
 #include "stalker_animation_script.h"
+#ifndef XR_MODULES
 #include "ai_monster_space.h"
 #include "graph_engine_space.h"
+#endif
 
 class CMotionDef;
 class CBlend;

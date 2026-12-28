@@ -4,7 +4,9 @@
 ///////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "Artefact.h"
+#endif
 
 class CGalantineArtefact : public CArtefact
 {

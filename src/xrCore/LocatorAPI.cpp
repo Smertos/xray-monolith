@@ -1,8 +1,20 @@
 // LocatorAPI.cpp: implementation of the CLocatorAPI class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <fcntl.h>
+#include <malloc.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #pragma warning(disable:4995)
@@ -14,9 +26,11 @@
 #include <filesystem>
 #pragma warning(default:4995)
 
+#ifndef XR_MODULES
 #include "FS_internal.h"
 #include "stream_reader.h"
 #include "file_stream_reader.h"
+#endif
 
 const u32 BIG_FILE_READER_WINDOW_SIZE = 1024 * 1024;
 
@@ -1437,7 +1451,9 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 	return (true);
 }
 
+#ifndef XR_MODULES
 #include "../xrGame/Actor_Flags.h"
+#endif
 
 template <typename T>
 T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)

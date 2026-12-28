@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine20;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "icollisiondamagereceiver.h"
@@ -7,6 +19,7 @@
 #include "MathUtilsOde.h"
 
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 
 void DamageReceiverCollisionCallback(bool& do_colide, bool bo1, dContact& c, SGameMtl* material_1, SGameMtl* material_2)

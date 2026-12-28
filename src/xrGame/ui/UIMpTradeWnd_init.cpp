@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf8;
+import xr.game.ui11;
+import xr.game.ui7;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 
@@ -11,6 +27,7 @@
 #include "UIBuyWeaponTab.h"
 
 #include "object_broker.h"
+#endif
 
 
 LPCSTR _list_names[] = {

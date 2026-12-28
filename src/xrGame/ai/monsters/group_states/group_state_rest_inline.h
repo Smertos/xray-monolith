@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/monster_state_rest_sleep.h"
 #include "../states/state_move_to_restrictor.h"
 #include "../ai_monster_squad.h"
@@ -8,6 +9,7 @@
 #include "../anomaly_detector.h"
 #include "../states/monster_state_home_point_rest.h"
 #include "../states/monster_state_smart_terrain_task.h"
+#endif
 #include "group_state_rest_idle.h"
 #include "group_state_custom.h"
 
@@ -17,6 +19,9 @@
 
 #define CStateGroupRestAbstract CStateGroupRest<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupRestAbstract::CStateGroupRest(_Object* obj) : inherited(obj)
 {
@@ -201,6 +206,9 @@ void CStateGroupRestAbstract::execute()
 	this->get_state_current()->execute();
 	this->prev_substate = this->current_substate;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupRestAbstract

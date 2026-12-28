@@ -11,9 +11,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_factory_space.h"
 #include "object_item_abstract.h"
 #include "object_factory.h"
+#endif
 
 template <typename _client_type, typename _server_type>
 class CObjectItemClientServer : public CObjectItemAbstract

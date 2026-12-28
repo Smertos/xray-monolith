@@ -8,12 +8,14 @@
 #ifndef UI_PDA_LOGS_WND_H_INCLUDED
 #define UI_PDA_LOGS_WND_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIWndCallback.h"
 
 #include "../ai_space.h"
 #include "../../xrServerEntities/alife_space.h"
 #include "xrUIXmlParser.h"
+#endif
 
 class CUIStatic;
 class CUITextWnd;

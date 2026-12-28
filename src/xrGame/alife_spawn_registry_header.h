@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/xrLevel.h"
+#endif
 
 class CALifeSpawnHeader
 {

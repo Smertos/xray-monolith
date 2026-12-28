@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "restricted_object.h"
 #include "game_graph_space.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CCoverEvaluatorBase

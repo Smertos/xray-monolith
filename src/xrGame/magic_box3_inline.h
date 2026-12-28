@@ -1,6 +1,9 @@
 #pragma once
 
 //----------------------------------------------------------------------------
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC MagicBox3::MagicBox3()
 {
 	// no initialization for efficiency
@@ -80,5 +83,8 @@ IC const float* MagicBox3::Extents() const
 {
 	return m_afExtent;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 //----------------------------------------------------------------------------

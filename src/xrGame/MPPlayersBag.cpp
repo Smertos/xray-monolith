@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.main9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "MPPlayersBag.h"
 #include "Level.h"
+#endif
 //#include "xrMessages.h"
+#ifndef XR_MODULES
 #include "game_base_space.h"
+#endif
 
 #define BAG_REMOVE_TIME		60000
 

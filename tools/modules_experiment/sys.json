@@ -1,0 +1,344 @@
+{
+"src/xrCore/FS.cpp": [
+"unistd.h"
+],
+"src/xrCore/LzHuf.cpp": [
+"unistd.h",
+"stdio.h"
+],
+"src/3rd party/dxc/include/dxc/WinAdapter.h": [
+"locale.h"
+],
+"src/xrCPU_Pipe/PLC.cpp": [
+"xmmintrin.h"
+],
+"src/xrCore/LocatorAPI.cpp": [
+"unistd.h",
+"utime.h"
+],
+"src/xrGame/xrGameSpyServer.cpp": [
+"unistd.h"
+],
+"src/xrGame/saved_game_wrapper.cpp": [
+"unistd.h"
+],
+"src/xrCore/log.cpp": [
+"stdlib.h"
+],
+"src/xrCore/string_concatenations.cpp": [
+"stdlib.h"
+],
+"src/xrCore/stream_reader.cpp": [
+"stdlib.h"
+],
+"src/xrCore/compression_ppmd_stream_inline.h": [
+"stdio.h"
+],
+"src/xrCore/xr_trims.cpp": [],
+"src/xrCore/Xr_ini.cpp": [],
+"src/xrSound/OpenALDeviceList.cpp": [],
+"src/xrSound/SoundRender_CoreA.cpp": [],
+"src/xrSound/SoundRender_Environment.cpp": [],
+"src/xrPhysics/dcylinder/dCylinder.cpp": [
+"math.h"
+],
+"src/xrPhysics/MathUtils.cpp": [
+"math.h"
+],
+"src/xrPhysics/PHJoint.cpp": [
+"math.h"
+],
+"src/xrPhysics/PHObject.cpp": [
+"math.h"
+],
+"src/xrPhysics/PHSimpleCharacter.cpp": [
+"math.h"
+],
+"src/xrPhysics/PHShell.cpp": [
+"math.h"
+],
+"src/xrPhysics/tri-colliderknoopc/dTriBox.h": [
+"math.h"
+],
+"src/xrPhysics/tri-colliderknoopc/dSortTriPrimitive.h": [
+"math.h"
+],
+"src/xrServerEntities/script_ini_file_script.cpp": [],
+"src/xrServerEntities/script_process.cpp": [
+"stdio.h"
+],
+"src/xrServerEntities/script_storage.cpp": [
+"stdlib.h"
+],
+"src/xrGame/account_manager_console.cpp": [
+"time.h"
+],
+"src/xrServerEntities/xrServer_Object_Base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/agent_enemy_manager.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ai/monsters/bloodsucker/bloodsucker.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ai/monsters/control_animation_base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ai/monsters/dog/../group_states/group_state_eat_drag_inline.h": [
+"stdlib.h"
+],
+"src/xrGame/ai/monsters/monster_aura.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ai/weighted_random.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ai_space.cpp": [
+"stdio.h"
+],
+"src/xrGame/ai_obstacle.cpp": [
+"stdlib.h"
+],
+"src/xrGame/alife_online_offline_group.cpp": [
+"stdlib.h"
+],
+"src/xrGame/alife_simulator_base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/configs_dumper.cpp": [
+"stdlib.h"
+],
+"src/xrGame/configs_dump_verifyer.cpp": [
+"stdlib.h"
+],
+"src/xrGame/console_commands.cpp": [
+"stdlib.h"
+],
+"src/xrGame/console_commands_mp.cpp": [
+"stdlib.h"
+],
+"src/xrGame/CustomRocket.cpp": [
+"math.h"
+],
+"src/xrGame/doors_actor.cpp": [
+"stdlib.h"
+],
+"src/xrGame/encyclopedia_article.cpp": [],
+"src/xrGame/event_conditions_collection.cpp": [
+"stdlib.h"
+],
+"src/xrGame/filetransfer_node.cpp": [
+"stdlib.h"
+],
+"src/xrGame/file_transfer.cpp": [
+"stdlib.h"
+],
+"src/xrGame/GamePersistent.cpp": [],
+"src/xrGame/GametaskManager.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_base_weapon_usage_statistic.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_capture_the_artefact_captions_manager.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_capture_the_artefact.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_deathmatch_buywnd.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_cl_mp.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_sv_base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_sv_capture_the_artefact.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_sv_teamdeathmatch.cpp": [
+"stdlib.h"
+],
+"src/xrGame/gsc_dsigned_ltx.cpp": [
+"stdlib.h"
+],
+"src/xrGame/game_sv_mp.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ik/eulersolver.cxx": [
+"stdio.h"
+],
+"src/xrGame/ik/limb.cxx": [
+"stdio.h"
+],
+"src/xrGame/ik/IKLimb.cpp": [
+"stdlib.h"
+],
+"src/xrGame/imotion_position.cpp": [
+"stdlib.h"
+],
+"src/xrGame/inventory_upgrade_group.cpp": [
+"stdlib.h"
+],
+"src/xrGame/inventory_upgrade_base.cpp": [
+"stdlib.h"
+],
+"src/xrGame/inventory_upgrade_property.cpp": [
+"stdlib.h"
+],
+"src/xrGame/inventory_upgrade_manager.cpp": [
+"stdlib.h"
+],
+"src/xrGame/Level_network_map_sync.cpp": [
+"stdlib.h"
+],
+"src/xrGame/Level_start.cpp": [
+"stdlib.h"
+],
+"src/xrGame/moving_objects_dynamic.cpp": [
+"stdlib.h"
+],
+"src/xrGame/mp_config_sections.cpp": [
+"stdlib.h"
+],
+"src/xrGame/obstacles_query.cpp": [
+"stdlib.h"
+],
+"src/xrGame/reward_manager.cpp": [
+"stdlib.h"
+],
+"src/xrGame/screenshot_server.cpp": [
+"stdlib.h"
+],
+"src/xrGame/space_restriction_composition.cpp": [
+"stdlib.h"
+],
+"src/xrGame/stalker_animation_pair.cpp": [
+"stdlib.h"
+],
+"src/xrGame/stalker_movement_manager_smart_cover_loopholes.cpp": [
+"stdlib.h"
+],
+"src/xrGame/steering_behaviour.cpp": [
+"stdlib.h"
+],
+"src/xrGame/UIGameCTA.cpp": [
+"stdlib.h"
+],
+"src/xrGame/UIPlayerItem.cpp": [
+"stdlib.h"
+],
+"src/xrGame/UITeamHeader.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIBoosterInfo.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIChangeMap.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UICharacterInfo.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIDemoPlayControl.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIGameLog.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIGameTutorialVideoItem.cpp": [],
+"src/xrGame/ui/UIGameTutorial.cpp": [],
+"src/xrGame/ui/UIGameTutorialSimpleItem.cpp": [],
+"src/xrGame/ui/UIInventoryUtilities.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIKickPlayer.cpp": [],
+"src/xrGame/ui/UILines.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIMapList.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIMainIngameWnd.cpp": [],
+"src/xrGame/ui/UIMessageBox.cpp": [],
+"src/xrGame/ui/UIMPChangeMapAdm.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UINewsItemWnd.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/ui_af_params.cpp": [
+"stdlib.h"
+],
+"src/xrGame/ui/UIXmlInit.cpp": [],
+"src/xrGame/WeaponKnife.cpp": [
+"stdlib.h"
+],
+"src/xrGame/xrServer_Connect.cpp": [
+"stdlib.h"
+],
+"src/xrGame/xrServer.cpp": [
+"stdlib.h"
+],
+"src/xrGame/xrServer_info.cpp": [
+"stdlib.h"
+],
+"src/xrGame/xr_level_controller.cpp": [],
+"src/xrEngine/EventAPI.cpp": [],
+"src/xrEngine/IGame_Persistent.cpp": [
+"stdlib.h"
+],
+"src/xrEngine/line_edit_control.cpp": [
+"stdlib.h"
+],
+"src/xrEngine/xrTheora_Stream.cpp": [
+"stdio.h"
+],
+"src/xrEngine/XR_IOConsole_callback.cpp": [
+"stdlib.h"
+],
+"src/xrEngine/XR_IOConsole.cpp": [
+"stdlib.h"
+],
+"src/xrEngine/xr_ioc_cmd.cpp": [],
+"src/xrEngine/xr_object_list.cpp": [
+"stdlib.h"
+],
+"src/xrEngine/x_ray.cpp": [
+"stdlib.h"
+],
+"src/xrCore/xrCore.cpp": [
+"stdio.h"
+],
+"src/xrPhysics/tri-colliderknoopc/dTriBox.cpp": [
+"math.h"
+],
+"src/xrPhysics/tri-colliderknoopc/dTriCallideK.cpp": [
+"math.h"
+],
+"src/xrPhysics/tri-colliderknoopc/dTriList.cpp": [
+"math.h"
+],
+"src/xrGame/screenshot_manager.cpp": [
+"assert.h",
+"ctype.h",
+"math.h",
+"stdio.h",
+"stdlib.h",
+"string.h"
+],
+"src/xrGame/ui/UIServerInfo.cpp": [
+"assert.h",
+"ctype.h",
+"math.h",
+"stdio.h",
+"stdlib.h",
+"string.h"
+]
+}

@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "xrServer_Objects.h"
+#endif
 
 void xrServer::Process_event_activate(NET_Packet& P, const ClientID sender, const u32 time, const u16 id_parent,
                                       const u16 id_entity, bool send_message)

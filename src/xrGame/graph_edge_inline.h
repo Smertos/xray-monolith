@@ -15,6 +15,9 @@
 
 #define CSGraphEdge CEdgeBase<_edge_weight_type,_vertex_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSGraphEdge::CEdgeBase(const _edge_weight_type& weight, _vertex_type* vertex)
 {
@@ -123,6 +126,9 @@ IC bool CSGraphEdge::operator==(const CEdge& obj) const
 
 	return (this->vertex()->vertex_id() == obj.vertex()->vertex_id());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSGraphEdge

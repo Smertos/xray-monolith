@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script objects binder
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_space.h"
 #include "script_engine.h"
@@ -15,6 +31,7 @@
 #include "script_game_object.h"
 #include "GameObject.h"
 #include "Level.h"
+#endif
 
 // comment next string when commiting
 //#define DBG_DISABLE_SCRIPTS

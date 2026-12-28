@@ -8,9 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_entity_space.h"
+#endif
 //#include "../Include/xrRender/Kinematics.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 class CSE_Abstract;
 class CGameObject;

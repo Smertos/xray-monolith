@@ -5,11 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : moving objects
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main.leaf19;
+import xr.game.main44;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "moving_object.h"
 #include "ai_space.h"
 #include "moving_objects.h"
+#endif
 
 moving_object::moving_object(const CEntityAlive* object)
 {

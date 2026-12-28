@@ -6,6 +6,9 @@
 
 #define CStateMonsterAttackMeleeAbstract CStateMonsterAttackMelee<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterAttackMeleeAbstract::CStateMonsterAttackMelee(_Object* obj) : inherited(obj)
 {
@@ -43,3 +46,6 @@ bool CStateMonsterAttackMeleeAbstract::check_completion()
 {
 	return (this->object->MeleeChecker.should_stop_melee(this->object->EnemyMan.get_enemy()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

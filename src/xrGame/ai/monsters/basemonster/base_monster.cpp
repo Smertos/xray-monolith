@@ -1,3 +1,43 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main33;
+import xr.game.main34;
+import xr.game.main36;
+import xr.game.main37;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main73;
+import xr.game.monsters.leaf;
+import xr.game.monsters2;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "base_monster.h"
 #include "../../../../xrPhysics/PhysicsShell.h"
@@ -46,11 +86,14 @@
 #include "script_hit.h"
 #include "../../xrServerEntities/script_engine.h"
 #include "script_game_object.h"
+#endif
 
 // Lain: added 
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../../../xrEngine/xrLevel.h"
 #include "../../../level_graph.h"
+#endif
 #ifdef DEBUG
 #include "debug_text_tree.h"
 #endif

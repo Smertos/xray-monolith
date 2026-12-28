@@ -10,6 +10,9 @@
 
 #define CStateMonsterFindEnemyLookAbstract CStateMonsterFindEnemyLook<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterFindEnemyLookAbstract::CStateMonsterFindEnemyLook(_Object* obj) : inherited(obj)
 {
@@ -115,3 +118,6 @@ void CStateMonsterFindEnemyLookAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

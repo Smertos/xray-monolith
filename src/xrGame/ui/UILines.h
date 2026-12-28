@@ -1,7 +1,9 @@
 #pragma once
 
 #include "UILine.h"
+#ifndef XR_MODULES
 #include "uiabstract.h"
+#endif
 
 class CUILines : public CDeviceResetNotifier
 {

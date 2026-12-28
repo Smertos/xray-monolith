@@ -1,7 +1,42 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine18;
+import xr.engine20;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common11;
+import xr.game.common6;
+import xr.game.main.leaf7;
+import xr.game.main18;
+import xr.game.main21;
+import xr.game.main3;
+import xr.game.main9;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "WeaponSSRS.h"
+#endif
 
 extern BOOL g_launcher_dynamic_range_zoom;
+#ifndef XR_MODULES
 #include "Entity.h"
 #include "ExplosiveRocket.h"
 #include "Level.h"
@@ -33,6 +68,7 @@ extern BOOL g_launcher_dynamic_range_zoom;
 #include "WeaponSSRS.h"
 
 #include "ai/stalker/ai_stalker.h"
+#endif
 
 #ifdef DEBUG
 #	include "PHDebug.h"

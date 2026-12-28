@@ -5,11 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : rat state manager class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "rat_state_manager.h"
 #include "object_broker.h"
 #include "rat_state_base.h"
+#endif
 
 rat_state_manager::rat_state_manager() :
 	m_object(0),

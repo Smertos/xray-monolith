@@ -5,7 +5,38 @@
 //	Author		: Evgeniy Sokolov, Prishchepa Sergey
 //	Description : inventory upgrade UI window class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine8;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main.leaf;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.main41;
+import xr.game.main64;
+import xr.game.main66;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui6;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "object_broker.h"
 #include "UIInventoryUpgradeWnd.h"
@@ -37,6 +68,7 @@
 #include "../ActorHelmet.h"
 #include "script_game_object.h" //Alundaio
 #include "ActorBackpack.h"
+#endif
 
  //Alundaio
 // -----
@@ -220,7 +252,9 @@ void CUIInventoryUpgradeWnd::SetCurScheme(const shared_str& id)
 	VERIFY2(0, make_string( "Scheme <%s> does not loaded !", id.c_str() ));
 }
 
+#ifndef XR_MODULES
 #include "UIGameCustom.h"
+#endif
 
 bool CUIInventoryUpgradeWnd::install_item(CInventoryItem& inv_item, bool can_upgrade)
 {

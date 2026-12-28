@@ -5,7 +5,23 @@
 //	Author		: Evgeniy Sokolov
 //	Description : inventory upgrade property class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base40;
+import xr.game.main66;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_space.h"
 #include "../xrServerEntities/script_engine.h"
@@ -13,6 +29,7 @@
 
 #include "inventory_upgrade_property.h"
 #include "inventory_upgrade_manager.h"
+#endif
 
 namespace inventory
 {

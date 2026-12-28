@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script sound type script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+import xr.game.monsters.leaf3;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_sound_type.h"
 #include "ai_sounds.h"
+#endif
 
 using namespace luabind;
 

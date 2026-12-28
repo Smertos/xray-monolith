@@ -9,12 +9,18 @@
 #pragma once
 
 #ifdef AI_COMPILER
+#ifndef XR_MODULES
 #	include "../../xrEngine/xrLevel.h"
+#endif
 #else // AI_COMPILER
+#ifndef XR_MODULES
 #	include "../xrEngine/xrLevel.h"
+#endif
 #endif // AI_COMPILER
 
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 #include "game_graph_space.h"
 
 #define CROSS_TABLE_NAME					"level.gct"

@@ -5,12 +5,24 @@
 //	Author		: Dmitriy Iassenev, Oles Shishkovtsov, Aleksandr Maksimchuk
 //	Description : Team hierarchy holder
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.main37;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "team_hierarchy_holder.h"
 #include "squad_hierarchy_holder.h"
 #include "object_broker.h"
 #include "seniority_hierarchy_space.h"
+#endif
 
 CTeamHierarchyHolder::~CTeamHierarchyHolder()
 {

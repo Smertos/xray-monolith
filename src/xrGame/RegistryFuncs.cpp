@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main14;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "RegistryFuncs.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #define REGISTRY_BASE	HKEY_LOCAL_MACHINE

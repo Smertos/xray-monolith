@@ -1,10 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_sv_mp.h"
 #include "actor_mp_server.h"
 #include "xrServer.h"
 #include "xrServer_Object_Base.h"
 #include "CustomZone.h"
+#endif
 
 
 class game_sv_CaptureTheArtefact : public game_sv_mp

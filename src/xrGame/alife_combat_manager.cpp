@@ -5,12 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife combat manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main45;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_combat_manager.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_graph_registry.h"
 #include "alife_schedule_registry.h"
+#endif
 
 /**
 #include "ef_storage.h"

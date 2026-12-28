@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIBtnHint.h"
 #include "UIFrameWindow.h"
 #include "UIStatic.h"
 #include "UIXmlInit.h"
+#endif
 
 CUIButtonHint* g_btnHint = NULL;
 CUIButtonHint* g_statHint = NULL;

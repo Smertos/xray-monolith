@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics13;
+import xr.physics2;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "Physics.h"
 #include "PHObject.h"
@@ -6,6 +20,7 @@
 #include "dRayMotions.h"
 #include "PHCollideValidator.h"
 #include "console_vars.h"
+#endif
 #ifdef DEBUG
 #include "debug_output.h"
 #endif
@@ -129,7 +144,9 @@ void CPHObject::Collide()
 	m_flags.set(st_dirty,FALSE);
 }
 
+#ifndef XR_MODULES
 #include "PHCharacter.h"
+#endif
 extern u32 g_dead_body_collision;
 
 void CPHObject::CollideDynamics()

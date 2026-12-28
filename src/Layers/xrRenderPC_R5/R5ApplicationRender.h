@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/ApplicationRender.h"
+#endif
 #include "R5UIShader.h"
 
 #include <string>

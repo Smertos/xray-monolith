@@ -1,7 +1,11 @@
 #pragma once
+#ifndef XR_MODULES
 #include "WeaponMagazined.h"
+#endif
 #include "WeaponShotgun.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CWeaponAutomaticShotgun : public CWeaponMagazined
 {

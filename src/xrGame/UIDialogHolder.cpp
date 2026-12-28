@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine12;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.common3;
+import xr.game.common5;
+import xr.game.main17;
+import xr.game.main18;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIDialogHolder.h"
 #include "ui/UIDialogWnd.h"
@@ -7,6 +26,7 @@
 #include "Actor.h"
 #include "xr_level_controller.h"
 #include "../xrEngine/CustomHUD.h"
+#endif
 
 dlgItem::dlgItem(CUIWindow* pWnd)
 {
@@ -44,7 +64,9 @@ CDialogHolder::~CDialogHolder()
 {
 }
 
+#ifndef XR_MODULES
 #include "player_hud.h"
+#endif
 
 CDialogHolder* CurrentDialogHolder();
 

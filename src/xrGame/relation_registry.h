@@ -5,7 +5,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "character_info_defs.h"
+#endif
 
 class CRelationRegistryWrapper;
 

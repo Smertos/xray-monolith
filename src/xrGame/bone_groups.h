@@ -1,7 +1,9 @@
 #ifndef BONE_GROUP_INCLUDED
 #define BONE_GROUP_INCLUDED
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
+#endif
 
 class CActor;
 

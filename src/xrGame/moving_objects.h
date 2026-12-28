@@ -9,8 +9,10 @@
 #ifndef MOVING_OBJECTS_H
 #define MOVING_OBJECTS_H
 
+#ifndef XR_MODULES
 #include "quadtree.h"
 #include "obstacles_query.h"
+#endif
 
 class moving_object;
 class CObject;

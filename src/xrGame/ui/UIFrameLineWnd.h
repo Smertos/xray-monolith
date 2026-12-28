@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 
 class CUIFrameLineWnd : public CUIWindow
 {

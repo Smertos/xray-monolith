@@ -8,10 +8,12 @@
 #ifndef SMART_COVER_PLANNER_ACTIONS_H_INCLUDED
 #define SMART_COVER_PLANNER_ACTIONS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
 
 #include "stalker_combat_action_base.h"
 #include "debug_make_final.hpp"
+#endif
 
 class CAI_Stalker;
 

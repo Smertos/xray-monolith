@@ -1,13 +1,39 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main10;
+import xr.game.main2;
+import xr.game.main20;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf11;
+import xr.game.ui11;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIGameSP.h"
 #include "Actor.h"
 #include "Level.h"
 #include "../xrEngine/xr_input.h"
+#endif
 
 #ifdef DEBUG
 #include "attachable_item.h"
 #endif
 
+#ifndef XR_MODULES
 #include "game_cl_single.h"
 #include "xr_level_controller.h"
 #include "ActorCondition.h"
@@ -22,6 +48,7 @@
 #include "ui/UIMessageBox.h"
 
 #include "Inventory.h"
+#endif
 
 
 CUIGameSP::CUIGameSP()

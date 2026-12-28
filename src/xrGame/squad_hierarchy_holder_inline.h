@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSquadHierarchyHolder::CSquadHierarchyHolder(CTeamHierarchyHolder* team)
 {
 	VERIFY(team);
@@ -42,3 +45,6 @@ IC const SquadHierarchyHolder::GROUP_REGISTRY& CSquadHierarchyHolder::groups() c
 {
 	return (m_groups);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

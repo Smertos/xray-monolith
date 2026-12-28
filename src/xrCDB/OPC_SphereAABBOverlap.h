@@ -7,6 +7,9 @@
  *	\return		TRUE on overlap
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL SphereCollider::SphereAABBOverlap(const Point& center, const Point& extents)
 {
 	// Stats
@@ -127,3 +130,6 @@ float Max = center[i] + extents[i];
 #endif
 	return d <= mRadius2;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

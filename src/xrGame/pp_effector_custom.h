@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../xrEngine/EffectorPP.h"
 #include "../xrEngine/CameraManager.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -40,6 +42,9 @@ protected:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class _Effector>
 CPPEffectorCustomController<_Effector>::CPPEffectorCustomController()
 {
@@ -65,6 +70,9 @@ void CPPEffectorCustomController<_Effector>::load(LPCSTR section)
 	sscanf(pSettings->r_string(section, "color_add"), "%f,%f,%f", &m_state.color_add.r, &m_state.color_add.g,
 	       &m_state.color_add.b);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 

@@ -1,9 +1,11 @@
 #ifndef __XR_INPUT__
 #define __XR_INPUT__
 
+#ifndef XR_MODULES
 #include "../xrInputSystem/InputDispatcher.h"
 #include "../xrInputContract/InputCodes.h"
 #include "../xrPlatformRuntime/PlatformRuntime.h"
+#endif
 #include <deque>
 
 class ENGINE_API IInputReceiver;

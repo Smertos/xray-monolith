@@ -21,9 +21,22 @@
  * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
+#ifdef XR_MODULES
+#include <AL/al.h>
+#include <AL/alc.h>
+#include <AL/efx.h>
+#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.server4;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "OpenALDeviceList.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)

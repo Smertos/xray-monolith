@@ -5,9 +5,20 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife communication manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_interaction_manager.h"
+#endif
 
 /**
 #include "xrServer_Objects_ALife_Monsters.h"

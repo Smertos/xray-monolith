@@ -5,12 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife trader class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main40;
+import xr.game.main41;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
+#endif
 
 void CSE_ALifeTrader::spawn_supplies()
 {

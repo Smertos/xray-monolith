@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.main3;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main73;
+import xr.game.monsters2;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "pseudo_gigant.h"
 #include "pseudo_gigant_step_effector.h"
@@ -20,6 +45,7 @@
 #include "script_hit.h"
 #include "pch_script.h"
 #include "../../../script_game_object.h"
+#endif
 
 // demonized: Flag for damaging NPCs and other objects by the stomp attack
 BOOL pseudogiantCanDamageObjects = 1;

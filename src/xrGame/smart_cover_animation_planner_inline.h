@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC u32 const& animation_planner::time_object_hit() const
 	{
 		return (m_time_object_hit);
@@ -124,6 +127,9 @@ namespace smart_cover
 	{
 		m_last_lookout_time = value;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif // SMART_COVER_ANIMATION_PLANNER_INLINE_H_INCLUDED

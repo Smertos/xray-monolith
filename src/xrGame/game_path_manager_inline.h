@@ -16,6 +16,9 @@
 
 #define CGameManagerTemplate CBasePathManager<CGameGraph,_VertexEvaluator,_vertex_id_type,_index_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CGameManagerTemplate::CBasePathManager(CRestrictedObject* object) :
 	inherited(object)
@@ -63,6 +66,9 @@ IC void CGameManagerTemplate::select_intermediate_vertex()
 	else
 		this->m_intermediate_index = 1;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CGameManagerTemplate

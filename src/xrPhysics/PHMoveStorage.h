@@ -1,6 +1,8 @@
 #ifndef PHMOVESTORAGE_H
 #define PHMOVESTORAGE_H
+#ifndef XR_MODULES
 #include "PHGeometryOwner.h"
+#endif
 
 //DEFINE_VECTOR(dReal *&,POSITIONS_STORAGE,POSITIONS_I);
 

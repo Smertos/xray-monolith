@@ -6,6 +6,9 @@
 
 #define CStateMonsterRestWalkGraphAbstract CStateMonsterRestWalkGraph<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterRestWalkGraphAbstract::CStateMonsterRestWalkGraph(_Object* obj) : inherited(obj)
 {
@@ -23,3 +26,6 @@ void CStateMonsterRestWalkGraphAbstract::execute()
 	this->object->set_action(ACT_WALK_FWD);
 	this->object->set_state_sound(MonsterSound::eMonsterSoundIdle);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

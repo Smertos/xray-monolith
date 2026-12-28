@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.base41;
+import xr.game.main.leaf9;
+import xr.game.main14;
+import xr.game.main5;
+import xr.game.main6;
+import xr.physics2;
+import xr.physics5;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "PhysicsShellHolder.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -10,16 +36,21 @@
 #include "PHScriptCall.h"
 #include "CustomRocket.h"
 #include "Grenade.h"
+#endif
 
 //#include "phactivationshape.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
 #include "../xrPhysics/IActivationShape.h"
+#endif
 //#include "../xrPhysics/phvalide.h"
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
 #include "physics_shell_animated.h"
 #include "PHCollisionDamageReceiver.h"
 #include "../xrEngine/IPhysicsShell.h"
+#endif
 #ifdef	DEBUG
 #include "../xrEngine/ObjectDump.h"
 #endif

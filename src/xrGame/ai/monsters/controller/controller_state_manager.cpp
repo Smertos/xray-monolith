@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.common7;
+import xr.game.main35;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf3;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controller.h"
 #include "controller_state_manager.h"
@@ -11,7 +35,9 @@
 #include "../controlled_entity.h"
 
 #include "../states/monster_state_rest.h"
+#endif
 #include "controller_state_attack.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_attack_melee.h"
 #include "../states/monster_state_attack_run.h"
 #include "../states/monster_state_eat.h"
@@ -24,6 +50,7 @@
 #include "../../../EntityCondition.h"
 
 #include "../states/state_test_state.h"
+#endif
 
 CStateManagerController::CStateManagerController(CController* obj) : inherited(obj)
 {

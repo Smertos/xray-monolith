@@ -1,0 +1,36 @@
+module;
+#include "xrModules.h"
+#include "macros/opcode.h"
+export module xr.opcode;
+import std.compat;
+import xr.core;
+export extern "C++"
+{
+#include "xrCDB/Opcode.h"
+#include "xrCDB/OPC_Preprocessor.h"
+#include "xrCDB/OPC_Types.h"
+#include "xrCDB/OPC_FPU.h"
+#include "xrCDB/OPC_Container.h"
+#include "xrCDB/OPC_Point.h"
+#include "xrCDB/OPC_Matrix3x3.h"
+#include "xrCDB/OPC_Matrix4x4.h"
+#include "xrCDB/OPC_Plane.h"
+#include "xrCDB/OPC_Ray.h"
+#include "xrCDB/OPC_Triangle.h"
+#include "xrCDB/OPC_AABB.h"
+#include "xrCDB/OPC_OBB.h"
+#include "xrCDB/OPC_BoundingSphere.h"
+#include "xrCDB/OPC_Common.h"
+#include "xrCDB/OPC_AABBTree.h"
+#include "xrCDB/OPC_OptimizedTree.h"
+#include "xrCDB/OPC_Model.h"
+#include "xrCDB/OPC_BVTCache.h"
+#include "xrCDB/OPC_Collider.h"
+#include "xrCDB/OPC_VolumeCollider.h"
+#include "xrCDB/OPC_TreeCollider.h"
+#include "xrCDB/OPC_RayCollider.h"
+#include "xrCDB/OPC_SphereCollider.h"
+#include "xrCDB/OPC_OBBCollider.h"
+#include "xrCDB/OPC_AABBCollider.h"
+#include "xrCDB/OPC_PlanesCollider.h"
+}

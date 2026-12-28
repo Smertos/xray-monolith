@@ -2,7 +2,9 @@
 #define IGame_PersistentH
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/gametype_chooser.h"
+#endif
 #include "Environment.h"
 #include "IGame_ObjectPool.h"
 

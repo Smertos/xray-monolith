@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../sound_player.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -8,6 +10,9 @@
 
 #define CStateZombieAttackRunAbstract CStateZombieAttackRun<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateZombieAttackRunAbstract::CStateZombieAttackRun(_Object* obj) : inherited(obj), action()
 {
@@ -119,6 +124,9 @@ void CStateZombieAttackRunAbstract::choose_action()
 
 	//m_time_action_change = time();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateZombieAttackRunAbstract

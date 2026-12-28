@@ -1,4 +1,13 @@
+#ifdef XR_MODULES
+#include <locale.h>
+#include <string.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5ShaderCache.h"
+#endif
 
 #include <cstring>
 #include <limits>

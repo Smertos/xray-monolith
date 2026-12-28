@@ -8,10 +8,14 @@
 #ifndef SMART_COVER_H_INCLUDED
 #define SMART_COVER_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "_noncopyable.h"
+#endif
 #include "smart_cover_description.h"
+#ifndef XR_MODULES
 #include "cover_point.h"
 #include "smart_cover_loophole.h"
+#endif
 #include "smart_cover_object.h"
 
 namespace smart_cover

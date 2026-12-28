@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common5;
+import xr.game.common6;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf6;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMPServerAdm.h"
 #include "UIXmlInit.h"
@@ -7,6 +24,7 @@
 #include "UICheckButton.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "UIDialogWnd.h"
+#endif
 
 CUIMpServerAdm::CUIMpServerAdm()
 {

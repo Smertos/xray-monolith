@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "level_graph.h"
+#endif
 
 template <
 	typename _DataStorage,

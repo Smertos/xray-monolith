@@ -1,10 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_sv_mp.h"
 #include "inventory_space.h"
 #include "../xrCore/client_id.h"
 #include "Hit.h"
 #include "../xrEngine/pure_relcase.h"
+#endif
 
 class IClient;
 

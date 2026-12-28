@@ -1,7 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "console_vars.h"
 
 #include "PhysicsCommon.h"
+#endif
 
 BOOL ph_console::g_bDebugDumpPhysicsStep = 0;
 float ph_console::ph_tri_query_ex_aabb_rate = 1.3f;

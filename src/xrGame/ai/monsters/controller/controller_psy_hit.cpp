@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main2;
+import xr.game.main3;
+import xr.game.main5;
+import xr.game.monsters.leaf3;
+import xr.game.monsters3;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controller_psy_hit.h"
 #include "../basemonster/base_monster.h"
@@ -10,9 +30,12 @@
 #include "../../../ActorEffector.h"
 #include "../../../../xrEngine/CameraBase.h"
 #include "../../../CharacterPhysicsSupport.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../../ActorCondition.h"
 #include "../../../HUDManager.h"
+#endif
 
 void CControllerPsyHit::load(LPCSTR section)
 {

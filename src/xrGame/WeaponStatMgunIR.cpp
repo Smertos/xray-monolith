@@ -1,11 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponStatMgun.h"
 #include "xr_level_controller.h"
+#endif
 
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "Actor.h"
 #include "Level.h"
 #include "CameraFirstEye.h"
+#endif
 #endif
 
 void CWeaponStatMgun::OnMouseMove(int dx, int dy)
@@ -109,8 +127,10 @@ void CWeaponStatMgun::OnKeyboardHold(int dik)
 }
 
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_space.h"
+#endif
 
 using namespace luabind;
 

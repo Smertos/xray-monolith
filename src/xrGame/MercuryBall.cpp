@@ -3,10 +3,23 @@
 // MercuryBall - переливающийся и колыхающийся шар
 // перекатывается с места на место
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf7;
+import xr.physics2;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "MercuryBall.h"
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 
 
 CMercuryBall::CMercuryBall(void)

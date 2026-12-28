@@ -1,7 +1,9 @@
 #ifndef AMMUNITION_GROUPS_INCLUDED
 #define AMMUNITION_GROUPS_INCLUDED
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
+#endif
 
 class CItemMgr;
 

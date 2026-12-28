@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../actor_input_handler.h"
+#endif
 
 class CControlledActor : public CActorInputHandler
 {

@@ -1,9 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.main.leaf5;
+import xr.game.main22;
+import xr.game.main73;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 #ifdef DEBUG
 
 #include "PHDebug.h"
 #endif
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
@@ -17,6 +41,7 @@
 #include "Level.h"
 #include "CarWeapon.h"
 #include "HUDManager.h"
+#endif
 
 void CCar::OnMouseMove(int dx, int dy)
 {
@@ -328,9 +353,11 @@ float CCar::FireDirDiff()
 	return 0.0f;
 }
 
+#ifndef XR_MODULES
 #include "script_game_object.h"
 #include "car_memory.h"
 #include "visual_memory_manager.h"
+#endif
 
 bool CCar::isObjectVisible(CScriptGameObject* O_)
 {

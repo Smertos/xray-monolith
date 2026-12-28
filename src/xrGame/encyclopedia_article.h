@@ -5,11 +5,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "encyclopedia_article_defs.h"
 #include "xml_str_id_loader.h"
 #include "shared_data.h"
 
 #include "ui/UIStatic.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // SInfoPortionData: данные для InfoProtion

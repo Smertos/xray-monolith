@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.ui3;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIListBoxItem.h"
 #include "UIScrollView.h"
 #include "object_broker.h"
 #include "UIStatic.h"
+#endif
 
 CUIListBoxItem::CUIListBoxItem(float height)
 	: m_text(NULL), tag(u32(-1))

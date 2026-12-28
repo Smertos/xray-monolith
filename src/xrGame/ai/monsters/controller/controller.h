@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../anim_triple.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 #include "../controlled_actor.h"
 
 class CControllerAnimation;

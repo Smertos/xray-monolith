@@ -1,4 +1,6 @@
+#ifndef XR_MODULES
 #include "../xrCore/buffer_vector.h"
+#endif
 
 template <typename T, unsigned int MaxCount>
 class obsolete_queue<buffer_vector<T>, MaxCount>

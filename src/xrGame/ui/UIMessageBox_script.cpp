@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ui.leaf7;
+import xr.game.ui11;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIMessageBox.h"
 #include "UIMessageBoxEx.h"
+#endif
 
 using namespace luabind;
 

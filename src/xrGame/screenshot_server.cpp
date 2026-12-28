@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.main60;
+import xr.game.main61;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "screenshot_server.h"
 #include "xrMessages.h"
@@ -6,6 +23,7 @@
 #include "game_sv_base.h"
 #include "game_cl_mp.h"
 #include <fastdelegate/fastdelegate.h>
+#endif
 
 extern BOOL g_sv_mp_save_proxy_screenshots;
 extern BOOL g_sv_mp_save_proxy_configs;

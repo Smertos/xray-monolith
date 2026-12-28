@@ -1,5 +1,8 @@
 #pragma once
 // Original code by David Eberly in Magic.
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 BOOL SphereCollider::SphereTriOverlap(const Point& vert0, const Point& vert1, const Point& vert2)
 {
 	// Stats
@@ -233,3 +236,6 @@ BOOL SphereCollider::SphereTriOverlap(const Point& vert0, const Point& vert1, co
 
 	return _abs(SqrDist) < mRadius2;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

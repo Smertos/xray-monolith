@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../ai_monster_bones.h"
 #include "../controlled_entity.h"
@@ -7,6 +8,7 @@
 #include "../anim_triple.h"
 #include "../../../../xrServerEntities/script_export_space.h"
 #include "bloodsucker_alien.h"
+#endif
 
 
 class CAI_Bloodsucker : public CBaseMonster,

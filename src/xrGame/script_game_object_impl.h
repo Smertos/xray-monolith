@@ -8,6 +8,8 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#endif

@@ -1,10 +1,20 @@
 //---------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.r53;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #include "particle_manager.h"
+#ifndef XR_MODULES
 #include "particle_effect.h"
 #include "particle_actions_collection.h"
+#endif
 
 using namespace PAPI;
 

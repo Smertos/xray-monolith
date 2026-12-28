@@ -1,8 +1,10 @@
 #ifndef DEMO_INFO_LOADER
 #define DEMO_INFO_LOADER
 
+#ifndef XR_MODULES
 #include "DemoInfo.h"
 #include "../xrServerEntities/associative_vector.h"
+#endif
 
 class demo_info_loader
 {

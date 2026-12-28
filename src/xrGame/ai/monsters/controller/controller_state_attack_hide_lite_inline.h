@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../ai_space.h"
 #include "../monster_cover_manager.h"
 #include "../../../cover_point.h"
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -11,6 +13,9 @@
 >
 #define CStateControllerHideLiteAbstract CStateControlHideLite<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControllerHideLiteAbstract::initialize()
 {
@@ -89,6 +94,9 @@ void CStateControllerHideLiteAbstract::select_target_point()
 		target.position = ai().level_graph().vertex_position(target.node);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControllerHideLiteAbstract

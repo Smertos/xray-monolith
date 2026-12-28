@@ -1,7 +1,9 @@
 #ifndef XRSERVER_UPDATES_COMPRESSOR_INCLUDED
 #define XRSERVER_UPDATES_COMPRESSOR_INCLUDED
 
+#ifndef XR_MODULES
 #include "traffic_optimization.h"
+#endif
 
 class last_updates_cache : private xray::noncopyable
 {

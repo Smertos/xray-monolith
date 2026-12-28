@@ -27,6 +27,9 @@
 
 #define CSolverPathManager CPathManager<CProblemSolver<T1,T2,T3,T4,T5,T6,T7,T8>,_DataStorage,_Parameters,_dist_type,_index_type,_iteration_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSolverPathManager::~CPathManager()
 {
@@ -111,6 +114,9 @@ IC void CSolverPathManager::create_path(T& vertex)
 	if (m_edge_path)
 		this->data_storage->get_edge_path(*m_edge_path, &vertex, _Graph::reverse_search);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSolverPathManager

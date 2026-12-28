@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main10;
+import xr.game.main20;
+import xr.game.main47;
+import xr.game.main54;
+import xr.game.main68;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf6;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "GametaskManager.h"
 #include "alife_registry_wrappers.h"
@@ -13,6 +37,7 @@
 #include "ui/UIMapWnd.h"
 #include "../../xrEngine/x_ray.h"
 #include "string_table.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)

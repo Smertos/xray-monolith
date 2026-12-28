@@ -9,7 +9,9 @@
 		#pragma comment(lib,	"xrNetServer"	)
 #endif
 
+#ifndef XR_MODULES
 #include "../xrCore/net_utils.h"
+#endif
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <DPlay/dplay8.h>
 #else

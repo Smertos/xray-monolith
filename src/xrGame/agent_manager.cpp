@@ -5,7 +5,21 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf13;
+import xr.game.main.leaf14;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main31;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_manager.h"
 #include "agent_corpse_manager.h"
@@ -15,6 +29,7 @@
 #include "agent_member_manager.h"
 #include "agent_memory_manager.h"
 #include "agent_manager_planner.h"
+#endif
 #include "profiler.h"
 
 CAgentManager::CAgentManager()

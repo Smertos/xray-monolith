@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf16;
+import xr.game.main12;
+import xr.game.main15;
+import xr.game.main19;
+import xr.game.main2;
+import xr.game.main28;
+import xr.game.main62;
+import xr.game.main68;
+import xr.game.main72;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf7;
+import xr.game.ui.leaf8;
+import xr.game.ui13;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_deathmatch.h"
 #include "xrMessages.h"
@@ -17,7 +48,9 @@
 #include "string_table.h"
 #include "map_manager.h"
 #include "map_location.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "ui/UIActorMenu.h"
 #include "Weapon.h"
 
@@ -26,12 +59,17 @@
 
 #include "game_cl_deathmatch_snd_messages.h"
 #include "game_base_menu_events.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "ActorCondition.h"
+#endif
 
 #ifdef _new_buy_wnd
+#ifndef XR_MODULES
 #include "ui/UIMpTradeWnd.h"
+#endif
 #else
 	#include "ui/UIBuyWnd.h"
 #endif

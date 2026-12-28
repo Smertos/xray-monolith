@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include <assert.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main61;
+import xr.game.ui.leaf7;
+import xr.game.ui3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIServerInfo.h"
 
@@ -10,6 +36,7 @@
 #include "../Level.h"
 #include "../game_cl_mp.h"
 #include "xrInputContract/InputCodes.h"
+#endif
 #define CXIMAGE_XRAY_PLATFORM_TYPES
 #include "ximage.h"
 #include "xmemfile.h"

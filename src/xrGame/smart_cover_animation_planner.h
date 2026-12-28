@@ -8,11 +8,13 @@
 #ifndef SMART_COVER_ANIMATION_PLANNER_H_INCLUDED
 #define SMART_COVER_ANIMATION_PLANNER_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "_noncopyable.h"
 #include "smart_cover_detail.h"
 #include "action_planner_script.h"
 #include "stalker_decision_space.h"
 #include "debug_make_final.hpp"
+#endif
 
 class CAI_Stalker;
 struct SHit;

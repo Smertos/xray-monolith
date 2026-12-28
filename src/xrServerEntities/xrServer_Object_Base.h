@@ -9,10 +9,14 @@
 #pragma once
 
 #include "xrServer_Objects_Abstract.h"
+#ifndef XR_MODULES
 #include "object_interfaces.h"
+#endif
 #include "script_value_container.h"
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "../xrCore/client_id.h"
+#endif
 
 class NET_Packet;
 class xrClientData;

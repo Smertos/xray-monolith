@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.main67;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrInputContract/InputCodes.h"
 #include "key_binding_registrator.h"
 #include "xr_level_controller.h"
 #include "xrEngine/xr_input.h"
+#endif
 
 using namespace luabind;
 

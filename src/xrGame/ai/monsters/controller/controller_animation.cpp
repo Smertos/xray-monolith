@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main39;
+import xr.game.monsters.leaf3;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controller_animation.h"
 #include "controller.h"
@@ -7,6 +23,7 @@
 #include "../control_path_builder_base.h"
 #include "controller_direction.h"
 #include "../monster_velocity_space.h"
+#endif
 
 const float _pmt_psy_attack_time = 0.5f;
 

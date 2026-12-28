@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC u32 CScriptSound::Length()
 {
 	VERIFY(m_sound._handle());
@@ -123,3 +126,6 @@ IC void CScriptSound::SetParams(CSound_params* sound_params)
 	VERIFY(m_sound._handle());
 	m_sound.set_params(sound_params);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

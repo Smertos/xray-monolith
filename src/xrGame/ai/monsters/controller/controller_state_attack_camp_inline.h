@@ -12,6 +12,9 @@
 #define TIME_POINT_CHANGE_MAX		5000
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControlCampAbstract::initialize()
 {
@@ -107,6 +110,9 @@ void CStateControlCampAbstract::update_target_angle()
 	else
 		m_target_angle = m_angle_from;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControlCampAbstract

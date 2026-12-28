@@ -14,6 +14,9 @@
 	>
 #define CEvaluator	CPropertyEvaluatorConst<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CEvaluator::CPropertyEvaluatorConst(typename CEvaluator::_value_type value, LPCSTR evaluator_name) :
 	m_value(value)
@@ -29,6 +32,9 @@ typename CEvaluator::_value_type CEvaluator::evaluate()
 {
 	return (m_value);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CEvaluator

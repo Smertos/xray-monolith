@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "HudSound.h"
+#endif
 
 class CNightVisionEffector
 {

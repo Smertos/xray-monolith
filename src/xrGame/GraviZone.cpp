@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base25;
+import xr.game.base31;
+import xr.game.main5;
+import xr.game.monsters;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "GraviZone.h"
@@ -9,6 +27,7 @@
 #include "PhysicsShellHolder.h"
 #include "Level.h"
 #include "CharacterPhysicsSupport.h"
+#endif
 
 CBaseGraviZone::CBaseGraviZone(void)
 {

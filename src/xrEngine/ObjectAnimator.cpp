@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine19;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "ObjectAnimator.h"
 #include "motion.h"
+#endif
 
 bool motion_sort_pred(COMotion* a, COMotion* b) { return a->name < b->name; }
 bool motion_find_pred(COMotion* a, shared_str b) { return a->name < b; }

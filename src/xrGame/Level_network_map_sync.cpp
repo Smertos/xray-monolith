@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main.leaf27;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level.h"
 #include "xrServerMapSync.h"
@@ -5,6 +20,7 @@
 #include "MainMenu.h"
 #include "string_table.h"
 #include "../xrEngine/XR_IOConsole.h"
+#endif
 
 static const u32 r_buffer_size = 131072; //128 Kb
 void CLevel::CalculateLevelCrc32()

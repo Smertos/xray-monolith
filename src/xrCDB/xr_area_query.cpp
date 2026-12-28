@@ -1,8 +1,19 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+import std.compat;
+import xr.cdb3;
+import xr.cdb4;
+import xr.core;
+import xr.engine2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "xr_area.h"
 #include "Frustum.h"
 
 #include "../xrCore/_vector3d_ext.h"
+#endif
 
 using namespace collide;
 

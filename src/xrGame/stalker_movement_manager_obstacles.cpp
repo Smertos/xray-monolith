@@ -5,7 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker movement manager: dynamic obstacles avoidance
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf17;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main58;
+import xr.game.main76;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_movement_manager_obstacles.h"
 #include "stalker_movement_manager_space.h"
@@ -19,6 +40,7 @@
 #include "doors_actor.h"
 #include "doors_manager.h"
 #include "level_path_builder.h"
+#endif
 
 #ifndef MASTER_GOLD
 #	include "ai_debug.h"

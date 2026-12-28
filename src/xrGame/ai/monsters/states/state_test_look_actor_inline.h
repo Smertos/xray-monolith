@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../Level.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -8,6 +10,9 @@
 
 #define CStateMonsterLookActorAbstract CStateMonsterLookActor<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterLookActorAbstract::execute()
 {
@@ -39,6 +44,9 @@ void CStateMonstertTestIdleAbstract::execute()
 {
 	this->object->set_action(ACT_STAND_IDLE);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterLookActorAbstract

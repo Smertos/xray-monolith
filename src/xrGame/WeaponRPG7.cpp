@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf7;
+import xr.game.main13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponRPG7.h"
 #include "xrServer_Objects_ALife_Items.h"
@@ -6,6 +26,7 @@
 #include "Level.h"
 #include "player_hud.h"
 #include "HUDManager.h"
+#endif
 
 CWeaponRPG7::CWeaponRPG7()
 {
@@ -99,8 +120,10 @@ void CWeaponRPG7::FireStart()
 	inherited::FireStart();
 }
 
+#ifndef XR_MODULES
 #include "Inventory.h"
 #include "InventoryOwner.h"
+#endif
 
 void CWeaponRPG7::switch2_Fire()
 {

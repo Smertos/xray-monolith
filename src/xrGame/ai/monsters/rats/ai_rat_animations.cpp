@@ -5,12 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Animations, Bone transformations and Sounds for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_rat.h"
 #include "../../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "../../../ai_debug.h"
+#ifndef XR_MODULES
 #include "../../../movement_manager.h"
+#endif
 
 #define MIN_TURN_ANGLE PI_DIV_6*.5f
 

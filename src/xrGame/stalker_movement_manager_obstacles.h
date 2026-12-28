@@ -10,7 +10,9 @@
 #define STALKER_MOVEMENT_MANAGER_OBSTACLES_H_INCLUDED
 
 #include "stalker_movement_manager_base.h"
+#ifndef XR_MODULES
 #include "static_obstacles_avoider.h"
+#endif
 #include "dynamic_obstacles_avoider.h"
 
 namespace doors

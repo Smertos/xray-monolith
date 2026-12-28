@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "FS_internal.h"
+#endif
 
 #pragma warning(disable:4995)
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
@@ -367,7 +379,9 @@ void IReader::close()
 	xr_delete(self);
 }
 
+#ifndef XR_MODULES
 #include "FS_impl.h"
+#endif
 
 #ifdef TESTING_IREADER
 IReaderTestPolicy::~IReaderTestPolicy()

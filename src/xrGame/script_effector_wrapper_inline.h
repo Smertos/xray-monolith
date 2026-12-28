@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptEffectorWrapper::CScriptEffectorWrapper(int iType, float fTime) :
 	CScriptEffector(iType, fTime)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

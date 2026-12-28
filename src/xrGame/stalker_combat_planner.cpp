@@ -5,7 +5,40 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker combat planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf24;
+import xr.game.main.leaf29;
+import xr.game.main26;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main38;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.main56;
+import xr.game.main58;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_combat_planner.h"
 #include "stalker_combat_actions.h"
@@ -39,6 +72,7 @@
 #include "smart_cover_evaluators.h"
 #include "Inventory.h"
 #include "WeaponMagazined.h"
+#endif
 
 using namespace StalkerSpace;
 using namespace StalkerDecisionSpace;

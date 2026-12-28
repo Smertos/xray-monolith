@@ -1,6 +1,8 @@
 #pragma	once
 
+#ifndef XR_MODULES
 #include "physics_shell_animated.h"
+#endif
 
 class CGameObject;
 class CBlend;

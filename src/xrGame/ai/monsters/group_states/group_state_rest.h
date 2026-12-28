@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
 #include "../../../EntityCondition.h"
 #include "../states/state_data.h"
+#endif
 
 template <typename _Object>
 class CStateGroupRest : public CState<_Object>

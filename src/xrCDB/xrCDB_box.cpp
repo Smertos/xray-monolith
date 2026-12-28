@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+#define Point icePoint
+#define null 0
+import std.compat;
+import xr.cdb;
+import xr.cdb3;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrCDB.h"
+#endif
 
 using namespace CDB;
 using namespace Opcode;

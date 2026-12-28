@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main18;
+import xr.game.main61;
+import xr.game.main68;
+import xr.game.ui.leaf7;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_mp.h"
 #include "ui/UISpeechMenu.h"
@@ -8,6 +26,7 @@
 #include "map_manager.h"
 #include "map_location.h"
 #include "UIGameCustom.h"
+#endif
 
 void game_cl_mp::AddMessageMenu(LPCSTR menu_section, LPCSTR snd_path, LPCSTR team_prefix)
 {

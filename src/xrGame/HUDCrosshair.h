@@ -6,7 +6,9 @@
 
 #define HUD_CURSOR_SECTION "hud_cursor"
 
+#ifndef XR_MODULES
 #include "ui_defs.h"
+#endif
 
 class CHUDCrosshair
 {

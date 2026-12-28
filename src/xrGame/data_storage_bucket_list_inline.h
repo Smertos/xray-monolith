@@ -22,6 +22,9 @@
 
 #define CBucketList CDataStorageBucketList<_path_id_type,_bucket_id_type,bucket_count,clear_buckets>::CDataStorage<_data_storage,_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CBucketList::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count)
@@ -240,6 +243,9 @@ IC void CBucketList::set_max_bucket_value(const _dist_type max_bucket_value)
 {
 	m_max_bucket_value = max_bucket_value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CBucketList

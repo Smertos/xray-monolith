@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.main60;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrMessages.h"
 #include "file_transfer.h"
 #include "Level.h"
 #include "xrServer.h"
 #include "ui_base.h"
+#endif
 
 
 #define MAX_FT_WAIT_TIME (2000 * 3)		/*3 max pings*/

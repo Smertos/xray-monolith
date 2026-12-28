@@ -1,9 +1,13 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 //#include "UIListWnd.h"
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
 #include "UIFrameLineWnd.h"
 #include "UIEditBox.h"
+#endif
 
 class CUIXml;
 class CUIScrollView;

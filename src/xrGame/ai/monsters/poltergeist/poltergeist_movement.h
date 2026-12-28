@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../control_path_builder.h"
+#endif
 
 class CPoltergeist;
 class CCustomMonster;

@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script float vector script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.game.base16;
+import xr.game.main.leaf19;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_fvector.h"
 #include "../xrEngine/device.h"
+#endif
 
 using namespace luabind;
 

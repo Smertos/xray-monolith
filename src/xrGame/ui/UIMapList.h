@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "gametype_chooser.h"
 #include "../UIGameCustom.h"
+#endif
 
 class CUIListBox;
 class CUIListBoxItem;

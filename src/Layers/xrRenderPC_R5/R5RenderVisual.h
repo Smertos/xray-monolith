@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/ParticleCustom.h"
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/vis_common.h"
 #include "R5DrawPacket.h"
+#endif
 
 #include <array>
 #include <cstdint>

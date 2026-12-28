@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC CPropertyStorage* animation_selector::property_storage()
 	{
 		return (m_storage);
@@ -19,6 +22,9 @@ namespace smart_cover
 	{
 		return (*m_planner);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif // SMART_COVER_ANIMATION_SELECTOR_INLINE_H_INCLUDED

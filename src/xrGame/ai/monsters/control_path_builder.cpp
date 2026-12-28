@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_path_builder.h"
 #include "control_manager.h"
@@ -12,6 +33,7 @@
 #include "../../Actor.h"
 #include "../../actor_memory.h"
 #include "../../visual_memory_manager.h"
+#endif
 
 #ifdef DEBUG
 extern bool show_restrictions(CRestrictedObject *object);

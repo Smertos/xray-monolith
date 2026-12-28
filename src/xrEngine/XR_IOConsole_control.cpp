@@ -4,9 +4,19 @@
 // Author : Evgeniy Sokolov
 // Description : Console`s control-functions class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine22;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "XR_IOConsole.h"
+#endif
 
 
 void CConsole::add_cmd_history(shared_str const& str)

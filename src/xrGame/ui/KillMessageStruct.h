@@ -7,7 +7,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ui_defs.h"
+#endif
 
 struct PlayerInfo
 {

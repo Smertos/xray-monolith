@@ -1,10 +1,18 @@
 // xrAPI.cpp : Defines the entry point for the DLL application.
 //
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+#define XRAPI_API 
+import std.compat;
+import xr.engine.pure;
+#endif
 
 #include "stdafx.h"
+#ifndef XR_MODULES
 #include "../../Include/xrAPI/xrAPI.h"
 
 #include "../../Include/xrRender/RenderFactory.h"
+#endif
 
 XRAPI_API IRender_interface* Render = NULL;
 XRAPI_API IRenderFactory* RenderFactory = NULL;

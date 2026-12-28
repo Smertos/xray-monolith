@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics13;
+import xr.physics2;
+import xr.physics4;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PhysicsShell.h"
 #include "PHObject.h"
@@ -9,6 +22,7 @@
 #include "PHSplitedShell.h"
 #include "Physics.h"
 #include "SpaceUtils.h"
+#endif
 
 void CPHSplitedShell::Collide()
 {

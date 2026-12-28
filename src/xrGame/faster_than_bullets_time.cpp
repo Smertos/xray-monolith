@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main51;
+import xr.game.main52;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "faster_than_bullets_time.h"
 #include "hits_store.h"
 #include "game_state_accumulator.h"
 #include "Level.h"
+#endif
 
 namespace award_system
 {

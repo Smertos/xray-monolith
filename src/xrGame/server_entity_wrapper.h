@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_interfaces.h"
+#endif
 
 class CSE_Abstract;
 

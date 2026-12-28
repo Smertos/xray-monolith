@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC u32 CAutosaveManager::autosave_interval() const
 {
 	return (m_autosave_interval);
@@ -48,3 +51,6 @@ IC bool CAutosaveManager::ready_for_autosave()
 {
 	return (!m_not_ready_count);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

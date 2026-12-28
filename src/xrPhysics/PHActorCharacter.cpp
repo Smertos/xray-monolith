@@ -1,12 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHActorCharacter.h"
 #include "ExtendedGeom.h"
 #include "PhysicsCommon.h"
+#endif
 //#include "GameObject.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
+#endif
 //#include "ai/stalker/ai_stalker.h"
 //#include "Actor.h"
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "level.h"
 
 //const float JUMP_HIGHT=0.5;

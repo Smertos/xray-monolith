@@ -1,9 +1,11 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIGameLog.h"
 
 #include "../HudSound.h"
 #include "../../xrServerEntities/alife_space.h"
 #include "../EntityCondition.h"
+#endif
 
 class CUIPdaMsgListItem;
 class CLAItem;

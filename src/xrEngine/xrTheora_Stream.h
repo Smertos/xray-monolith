@@ -3,7 +3,9 @@
 #pragma once
 
 #include <theora/theora.h>
+#ifndef XR_MODULES
 #include "../xrCore/stream_reader.h"
+#endif
 
 class ENGINE_API CTheoraStream
 {

@@ -1,3 +1,30 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine24;
+import xr.engine8;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main10;
+import xr.game.main55;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIInventoryUtilities.h"
 #include "../WeaponAmmo.h"
@@ -18,6 +45,7 @@
 #include "../../xrServerEntities/script_engine.h"
 
 #include "../Include/xrRender/UIShader.h"
+#endif
 
 #define BUY_MENU_TEXTURE "ui\\ui_mp_buy_menu"
 #define CHAR_ICONS		 "ui\\ui_icons_npc"

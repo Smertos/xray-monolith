@@ -1,7 +1,9 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "ui/UIStatic.h"
+#endif
 
 class CActor;
 class CUIMiniMap;

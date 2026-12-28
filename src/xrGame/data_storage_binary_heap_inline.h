@@ -16,6 +16,9 @@
 
 #define CBinaryHeap				CDataStorageBinaryHeap::CDataStorage<_data_storage,_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CBinaryHeap::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count)
@@ -95,6 +98,9 @@ IC typename CBinaryHeap::CGraphVertex&CBinaryHeap::get_best() const
 	VERIFY(!is_opened_empty());
 	return (**m_heap_head);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CBinaryHeap

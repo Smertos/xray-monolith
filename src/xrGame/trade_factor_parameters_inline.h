@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CTradeFactorParameters::CTradeFactorParameters()
 {
 }
@@ -36,3 +39,6 @@ IC const CTradeFactors& CTradeFactorParameters::factors(const shared_str& sectio
 	VERIFY(I != m_factors.end());
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

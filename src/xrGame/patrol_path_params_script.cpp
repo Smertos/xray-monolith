@@ -5,9 +5,20 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Patrol path parameters class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main71;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "patrol_path_params.h"
+#endif
 
 using namespace luabind;
 

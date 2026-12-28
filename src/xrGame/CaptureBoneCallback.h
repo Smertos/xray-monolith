@@ -1,7 +1,9 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 
 struct CPHCaptureBoneCallback :
 	public NearestToPointCallback

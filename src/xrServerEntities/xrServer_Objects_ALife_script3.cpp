@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Server objects for ALife simulator, script export, the third part
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.server4;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrServer_script_macroses.h"
+#endif
 
 //#ifdef XRGAME_EXPORTS
 //#	include "alife_smart_terrain_task.h"

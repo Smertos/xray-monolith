@@ -20,6 +20,9 @@
 	_graph_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSGraphVertex::CVertex(const _data_type& data, const _vertex_id_type& vertex_id, size_t* edge_count)
 {
@@ -143,6 +146,9 @@ IC bool CSGraphVertex::operator==(const CVertex& obj) const
 
 	return (equal(data(), obj.data()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSGraphVertex

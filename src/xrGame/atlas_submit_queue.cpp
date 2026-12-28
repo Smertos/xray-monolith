@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf30;
+import xr.game.main23;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "atlas_submit_queue.h"
 #include "stats_submitter.h"
 #include "login_manager.h"
 #include "profile_store.h"
 #include "MainMenu.h"
+#endif
 
 atlas_submit_queue::atlas_submit_queue(gamespy_profile::stats_submitter* stats_submitter) :
 	m_stats_submitter(stats_submitter),

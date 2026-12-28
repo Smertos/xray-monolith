@@ -5,9 +5,21 @@
 //	Author		: Lain
 //	Description : steering behaviour classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main33;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "steering_behaviour.h"
+#endif
 
 //----------------------------------------------------------
 // Steering Behaviour Namespace

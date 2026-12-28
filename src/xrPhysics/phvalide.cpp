@@ -1,8 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "phvalide.h"
 #include "MathUtils.h"
 #include "IPhysicsShellHolder.h"
+#endif
 //#include "objectdump.h"
 
 

@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "member_corpse.h"
+#endif
 
 class CAgentManager;
 class CMemberOrder;

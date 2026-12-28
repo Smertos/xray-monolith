@@ -1,6 +1,26 @@
 // Actor_Weapon.cpp:	 для работы с оружием
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main3;
+import xr.game.main5;
+import xr.game.main68;
+import xr.game.main9;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "Actor.h"
@@ -20,6 +40,7 @@
 #include "player_hud.h"
 #include "HUDManager.h"
 #include "WeaponKnife.h"
+#endif
 
 static const float VEL_MAX = 10.f;
 static const float VEL_A_MAX = 10.f;

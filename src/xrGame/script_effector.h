@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/EffectorPP.h"
 #include "script_export_space.h"
 #include "../xrEngine/CameraManager.h"
+#endif
 
 class CScriptEffector : public CEffectorPP
 {

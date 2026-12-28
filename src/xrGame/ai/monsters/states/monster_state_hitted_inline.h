@@ -10,6 +10,9 @@
 
 #define CStateMonsterHittedAbstract CStateMonsterHitted<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterHittedAbstract::CStateMonsterHitted(_Object* obj) : inherited(obj)
 {
@@ -46,6 +49,9 @@ void CStateMonsterHittedAbstract::reselect_state()
 
 	this->select_state(eStateHitted_Hide);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterHittedAbstract

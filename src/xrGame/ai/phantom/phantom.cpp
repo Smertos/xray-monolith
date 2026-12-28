@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine19;
+import xr.engine5;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.monsters.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "phantom.h"
 #include "../../Level.h"
@@ -5,6 +21,7 @@
 #include "../../../xrEngine/motion.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 CPhantom::CPhantom()
 {

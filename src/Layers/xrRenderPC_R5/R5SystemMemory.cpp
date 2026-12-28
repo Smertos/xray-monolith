@@ -1,5 +1,13 @@
 // windows.h conflicts with the engine's headers, so this file stays on its own.
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "R5SampledImageStreaming.h"
+#endif
 
 #include <cstdio>
 

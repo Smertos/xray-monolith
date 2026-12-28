@@ -5,12 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script object binder script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base5;
+import xr.game.monsters.leaf6;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_binder_object.h"
 #include "script_export_space.h"
 #include "script_binder_object_wrapper.h"
 #include "xrServer_Objects_ALife.h"
+#endif
 
 using namespace luabind;
 

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "UIWindow.h"
+#ifndef XR_MODULES
 #include "../../xrEngine/LightAnimLibrary.h"
+#endif
 
 class CLAItem;
 

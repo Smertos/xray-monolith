@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main18;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "InventoryBox.h"
 #include "Level.h"
@@ -9,6 +26,7 @@
 #include "ui/UIActorMenu.h"
 #include "UIGameCustom.h"
 #include "inventory_item.h"
+#endif
 
 CInventoryBox::CInventoryBox()
 {
@@ -89,7 +107,9 @@ void CInventoryBox::net_Destroy()
 	inherited::net_Destroy();
 }
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/xrServer_Objects_ALife.h"
+#endif
 
 BOOL CInventoryBox::net_Spawn(CSE_Abstract* DC)
 {
@@ -115,7 +135,9 @@ void CInventoryBox::net_Relcase(CObject* O)
 	inherited::net_Relcase(O);
 }
 
+#ifndef XR_MODULES
 #include "inventory_item.h"
+#endif
 
 void CInventoryBox::AddAvailableItems(TIItemContainer& items_container) const
 {

@@ -1,11 +1,38 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main37;
+import xr.game.main69;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "helicopter.h"
+#endif
 //#include "level.h"
+#ifndef XR_MODULES
 #include "script_game_object.h"
+#endif
 //#include "game_object_space.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#endif
 //#include "../xrPhysics/PhysicsShell.h"
+#ifndef XR_MODULES
 #include "script_callback_ex.h"
 #include "ai/stalker/ai_stalker.h"
 #include "CustomZone.h"
@@ -13,6 +40,7 @@
 
 #include "Actor.h"
 #include "physics_game.h"
+#endif
 
 bool CHelicopter::isObjectVisible(CObject* O)
 {
@@ -264,12 +292,14 @@ void CHelicopter::PHHit(SHit& H)
 }
 
 
+#ifndef XR_MODULES
 #include "group_hierarchy_holder.h"
 #include "seniority_hierarchy_holder.h"
 #include "team_hierarchy_holder.h"
 #include "squad_hierarchy_holder.h"
 
 #include "../xrPhysics/ExtendedGeom.h"
+#endif
 
 void CollisionCallbackDead(bool& do_colide, bool bo1, dContact& c, SGameMtl* material_1, SGameMtl* material_2)
 {

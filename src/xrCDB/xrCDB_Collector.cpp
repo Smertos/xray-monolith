@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include <malloc.h>
+#include "xrModules.h"
+import std.compat;
+import xr.cdb;
+import xr.cdb3;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 //.#include "../xrCore/xrCore.h"
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrCDB.h"
+#endif
 
 namespace CDB
 {

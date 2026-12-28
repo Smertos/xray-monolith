@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics4;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PhysicsShell.h"
 #include "PHInterpolation.h"
@@ -5,6 +17,7 @@
 #include "PHObject.h"
 #include "PHWorld.h"
 #include "PHShell.h"
+#endif
 
 void CPHElement::get_State(SPHNetState& state)
 {

@@ -5,7 +5,54 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Fire and enemy parameters for monster "Stalker"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf13;
+import xr.game.main.leaf16;
+import xr.game.main.leaf18;
+import xr.game.main.leaf20;
+import xr.game.main.leaf29;
+import xr.game.main.leaf3;
+import xr.game.main.leaf8;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main5;
+import xr.game.main58;
+import xr.game.main59;
+import xr.game.main64;
+import xr.game.main65;
+import xr.game.main67;
+import xr.game.main73;
+import xr.game.main76;
+import xr.game.main9;
+import xr.physics5;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_stalker.h"
 #include "ai_stalker_impl.h"
@@ -54,6 +101,7 @@
 #include "../../trajectories.h"
 #include "script_hit.h"
 #include "../../xrServerEntities/script_engine.h"
+#endif
 
 using namespace StalkerSpace;
 

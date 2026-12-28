@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CInventoryItem::useful_for_NPC() const
 {
 	return (Useful() && m_flags.test(Fuseful_for_NPC));
@@ -59,3 +62,6 @@ IC bool CInventoryItem::process_if_exists_set(LPCSTR section, LPCSTR name, T (CI
 	}
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

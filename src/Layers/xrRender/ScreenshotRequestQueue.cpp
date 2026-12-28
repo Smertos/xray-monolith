@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure;
+#endif
+#ifndef XR_MODULES
 #include "ScreenshotRequestQueue.h"
+#endif
 
 #include <iterator>
 #include <utility>

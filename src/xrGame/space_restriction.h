@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "restriction_space.h"
+#endif
 #include "space_restriction_holder.h"
 #include "space_restriction_bridge.h"
 #include "space_restriction_abstract.h"

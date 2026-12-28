@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../monster_home.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -8,6 +10,9 @@
 
 #define CStateMonsterRestMoveToHomePointAbstract CStateMonsterRestMoveToHomePoint<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterRestMoveToHomePointAbstract::initialize()
 {
@@ -43,6 +48,9 @@ bool CStateMonsterRestMoveToHomePointAbstract::check_completion()
 	return ((this->object->ai_location().level_vertex_id() == m_target_node) && !this->object->control().path_builder().
 	                                                                       is_moving_on_path());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterRestMoveToHomePointAbstract

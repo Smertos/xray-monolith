@@ -1,17 +1,25 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/monster_state_attack_melee.h"
 #include "../states/monster_state_attack_run_attack.h"
 #include "../states/state_hide_from_point.h"
 #include "../states/monster_state_find_enemy.h"
+#endif
 #include "group_state_squad_move_to_radius.h"
+#ifndef XR_MODULES
 #include "group_state_home_point_attack.h"
+#endif
 #include "group_state_custom.h"
+#ifndef XR_MODULES
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 #include "group_state_attack_run.h"
+#ifndef XR_MODULES
 #include "../../../entity_alive.h"
 #include "../../../Actor.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -19,6 +27,9 @@
 
 #define CStateGroupAttackAbstract CStateGroupAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupAttackAbstract::CStateGroupAttack(_Object* obj) : inherited(obj)
 {
@@ -525,6 +536,9 @@ void CStateGroupAttackAbstract::remove_links(CObject* object)
 		m_enemy = 0;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupAttackAbstract

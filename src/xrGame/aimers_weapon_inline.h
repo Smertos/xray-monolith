@@ -9,10 +9,16 @@
 #ifndef AIMERS_WEAPON_INLINE_H_INCLUDED
 #define AIMERS_WEAPON_INLINE_H_INCLUDED
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline Fmatrix const& aimers::weapon::get_bone(u32 const& bone_id) const
 {
 	VERIFY(bone_id < 2);
 	return (m_result[bone_id]);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef AIMERS_WEAPON_INLINE_H_INCLUDED

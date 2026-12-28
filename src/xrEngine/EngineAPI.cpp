@@ -1,10 +1,20 @@
 // EngineAPI.cpp: implementation of the CEngineAPI class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine2;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "EngineAPI.h"
 #include "../xrCDB/xrXRC.h"
+#endif
 
 //#include "securom_api.h"
 

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptWatchAction::CScriptWatchAction(SightManager::ESightType tWatchType)
 {
 	SetWatchType(tWatchType);
@@ -69,3 +72,6 @@ IC void CScriptWatchAction::SetWatchBone(LPCSTR bone_to_watch)
 IC void CScriptWatchAction::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

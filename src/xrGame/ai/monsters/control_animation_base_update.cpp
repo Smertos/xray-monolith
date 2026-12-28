@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base31;
+import xr.game.common10;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_animation_base.h"
 #include "control_direction_base.h"
@@ -8,6 +25,7 @@
 #include "../../detail_path_manager.h"
 #include "monster_velocity_space.h"
 #include "control_path_builder_base.h"
+#endif
 
 // DEBUG purpose only
 LPCSTR const dbg_anim_name_table[] = {

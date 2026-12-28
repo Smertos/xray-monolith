@@ -5,13 +5,38 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife human brain class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base37;
+import xr.game.base8;
+import xr.game.common;
+import xr.game.main.leaf15;
+import xr.game.main23;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.main49;
+import xr.game.main55;
+import xr.game.main59;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_human_brain.h"
 #include "object_broker.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#endif
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "alife_human_object_handler.h"
 #	include "alife_monster_movement_manager.h"
 #	include "alife_monster_detail_path_manager.h"
@@ -25,6 +50,7 @@
 #	include "alife_smart_terrain_registry.h"
 #	include "alife_time_manager.h"
 #	include "date_time.h"
+#endif
 #	ifdef DEBUG
 #		include "Level.h"
 #		include "map_location.h"

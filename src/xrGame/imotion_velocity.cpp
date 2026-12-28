@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik2;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "imotion_velocity.h"
 
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 
 void imotion_velocity::state_start()
 {

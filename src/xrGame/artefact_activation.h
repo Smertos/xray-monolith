@@ -8,7 +8,9 @@
 #ifndef ARTEFACT_ACTIVATION
 #define ARTEFACT_ACTIVATION
 
+#ifndef XR_MODULES
 #include "Artefact.h"
+#endif
 
 class SArtefactActivation
 {

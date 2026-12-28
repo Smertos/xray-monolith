@@ -1,10 +1,12 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../controlled_entity.h"
 #include "../ai_monster_bones.h"
 #include "../anim_triple.h"
 #include "../Layers/xrRender/xrRender_console.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 #define FAKE_DEATH_TYPES_COUNT	4
 

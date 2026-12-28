@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #include "ai/ai_monsters_anims.h"
 
 class CBlend;
@@ -111,4 +113,6 @@ public:
 	bool use_animation_movement_control(IKinematicsAnimated* skeleton_animated, MotionID const& motion_id) const;
 };
 
+#ifndef XR_MODULES
 #include "stalker_animation_pair_inline.h"
+#endif

@@ -1,11 +1,22 @@
 // CameraBase.cpp: implementation of the CCameraBase class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine11;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 
 #include "CameraBase.h"
+#endif
 
 CCameraBase::CCameraBase(CObject* p, u32 flags)
 {

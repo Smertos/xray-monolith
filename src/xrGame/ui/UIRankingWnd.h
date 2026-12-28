@@ -7,8 +7,10 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIWndCallback.h"
+#endif
 #include "UIAchievements.h"
 #include "UIRankingsCoC.h"
 

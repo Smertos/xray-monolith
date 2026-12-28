@@ -4,10 +4,12 @@
 ///////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "Artefact.h"
 #include "../xrEngine/Feel_Touch.h"
 
 #include "entity_alive.h"
+#endif
 
 struct SGameMtl;
 struct dContact;

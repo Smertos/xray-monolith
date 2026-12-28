@@ -4,9 +4,20 @@
 //	Author		: Alexander Dudin
 //	Description : detail namespace functions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main30;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_detail.h"
+#endif
 
 float smart_cover::detail::parse_float(
 	::luabind::object const& table,

@@ -1,11 +1,22 @@
 //----------------------------------------------------
 // file: FileSystem.cpp
 //----------------------------------------------------
+#ifdef XR_MODULES
+#include <fcntl.h>
+#include <sys/stat.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "FileSystem.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <io.h>

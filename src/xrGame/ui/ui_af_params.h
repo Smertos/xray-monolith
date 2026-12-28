@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "../../xrServerEntities/alife_space.h"
+#endif
 
 class CInventoryItem;
 class CUIXml;

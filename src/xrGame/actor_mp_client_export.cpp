@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.main.leaf12;
+import xr.game.main5;
+import xr.physics10;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_client.h"
 #include "CharacterPhysicsSupport.h"
 #include "Inventory.h"
 #include "../xrPhysics/phvalide.h"
+#endif
 //#include "Physics.h"
 
 ///	DONE (111 bytes cut from 138 bytes = 27 bytes, total 511.11% or 19.56%)

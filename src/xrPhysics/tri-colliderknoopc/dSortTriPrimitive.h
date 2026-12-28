@@ -2,13 +2,19 @@
 #define D_SORT_TRI_PRIMITIVE_H
 #include "dTriCollideK.h"
 #include "dTriColliderCommon.h"
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "dTriColliderMath.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "__aabb_tri.h"
+#endif
+#ifndef XR_MODULES
 #include "../MathUtils.h"
 #include "../console_vars.h"
 #include "../PHWorld.h"
 #include "../../xrCDB/xr_area.h"
 #include "../../xrEngine/GameMtlLib.h"
+#endif
 #ifdef DEBUG
 #include "../debug_output.h"
 #endif
@@ -71,6 +77,9 @@ int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg_tr
 	return 1;
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class T>
 IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	T primitive,
@@ -455,4 +464,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		dVectorSet(last_pos, p);
 	return ret;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #endif

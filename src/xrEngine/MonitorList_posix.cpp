@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine14;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "MonitorList.h"
+#endif
 
 #include <SDL3/SDL.h>
 

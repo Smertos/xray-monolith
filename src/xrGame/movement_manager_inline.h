@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "restricted_object.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CMovementManager::actual() const
 {
 	return (m_path_actuality);
@@ -152,3 +157,6 @@ IC bool CMovementManager::wait_for_distributed_computation() const
 {
 	return (m_wait_for_distributed_computation);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

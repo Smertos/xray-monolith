@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "InventoryOwner.h"
 #include "ai_monster_space.h"
 #include "graph_engine_space.h"
+#endif
 
 class CAI_Stalker;
 class CWeapon;

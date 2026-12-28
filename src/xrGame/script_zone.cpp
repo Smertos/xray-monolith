@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script zone object
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main.leaf23;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_zone.h"
 #include "script_game_object.h"
@@ -13,6 +29,7 @@
 #include "../xrEngine/xr_collide_form.h"
 #include "script_callback_ex.h"
 #include "game_object_space.h"
+#endif
 
 #ifdef DEBUG
 #	include "Level.h"

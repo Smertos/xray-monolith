@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC refreshable_obstacles_query::refreshable_obstacles_query()
 {
 	m_last_update_time = 0;
@@ -24,3 +27,6 @@ IC const float& refreshable_obstacles_query::refresh_radius()
 	m_last_update_time = Device.dwTimeGlobal;
 	return (m_large_update_objects_radius);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <time.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 
 #ifdef USE_MEMORY_MONITOR
 # include <time.h>

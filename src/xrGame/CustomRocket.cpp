@@ -2,22 +2,51 @@
 // CustomRocket.cpp:	ракета, которой стреляет RocketLauncher 
 //						(умеет лететь, светиться и отыгрывать партиклы)
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine20;
+import xr.engine24;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main6;
+import xr.physics2;
+import xr.physics8;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "CustomRocket.h"
 #include "ParticlesObject.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/ExtendedGeom.h"
 #include "../xrPhysics/CalculateTriangle.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "../xrPhysics/tri-colliderknoopc/dcTriangle.h"
+#endif
 
+#ifndef XR_MODULES
 #include "Level.h"
 #include "xrMessages.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/RenderVisual.h"
+#endif
 //#include "CalculateTriangle.h"
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #include "game_base_space.h"

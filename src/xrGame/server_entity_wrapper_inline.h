@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CServerEntityWrapper::CServerEntityWrapper(CSE_Abstract* object)
 {
 	m_object = object;
@@ -18,3 +21,6 @@ IC CSE_Abstract& CServerEntityWrapper::object() const
 	VERIFY(m_object);
 	return (*m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

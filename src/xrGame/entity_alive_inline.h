@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CEntityCondition& CEntityAlive::conditions() const
 {
 	VERIFY(m_entity_condition);
@@ -25,3 +28,6 @@ IC void CEntityAlive::is_start_attack(bool const& value)
 {
 	m_is_start_attack = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

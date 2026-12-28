@@ -1,10 +1,39 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common10;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.main3;
+import xr.game.main49;
+import xr.game.main5;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ActorCondition.h"
 #include "Actor.h"
 #include "ActorEffector.h"
 #include "Inventory.h"
 #include "Level.h"
+#endif
 //#include "sleepeffector.h"
+#ifndef XR_MODULES
 #include "game_base_space.h"
 #include "autosave_manager.h"
 #include "xrServer.h"
@@ -21,6 +50,7 @@
 #include "UIGameCustom.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UIStatic.h"
+#endif
 
 #define MAX_SATIETY					1.0f
 #define START_SATIETY				0.5f
@@ -439,7 +469,9 @@ void CActorCondition::AffectDamage_InjuriousMaterialAndMonstersInfluence()
 	} //while
 }
 
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
+#endif
 
 float CActorCondition::GetInjuriousMaterialDamage()
 {

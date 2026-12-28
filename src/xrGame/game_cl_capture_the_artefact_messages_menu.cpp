@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main19;
+import xr.game.main68;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "string_table.h"
 #include "Level.h"
@@ -5,6 +20,7 @@
 #include "map_manager.h"
 #include "map_location.h"
 #include "game_cl_capture_the_artefact.h"
+#endif
 
 #define FRIEND_RADION_LOCATION	"mp_friend_radio_location"
 

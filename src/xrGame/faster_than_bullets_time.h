@@ -1,8 +1,10 @@
 #ifndef FASTER_THAN_BULLETS_INCLUDED
 #define FASTER_THAN_BULLETS_INCLUDED
 
+#ifndef XR_MODULES
 #include "player_state_param.h"
 #include "accumulative_states.h"
+#endif
 
 namespace award_system
 {

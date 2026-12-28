@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 
 #ifdef DEBUG_MEMORY_MANAGER
 # pragma warning(push)

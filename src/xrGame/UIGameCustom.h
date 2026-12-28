@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "object_interfaces.h"
 #include "inventory_space.h"
@@ -7,6 +8,7 @@
 #include "UIDialogHolder.h"
 #include "xrEngine/CustomHUD.h"
 #include "script_game_object.h"
+#endif
 
 // refs
 class CUI;

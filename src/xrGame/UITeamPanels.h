@@ -1,10 +1,14 @@
 #ifndef UITEAMPANELS
 #define UITEAMPANELS
 
+#ifndef XR_MODULES
 #include "ui/UIWindow.h"
+#endif
 #include "UIPanelsClassFactory.h"
+#ifndef XR_MODULES
 #include "ui/xrUIXmlParser.h"
 #include "ui/UIXmlInit.h"
+#endif
 
 class UITeamState;
 

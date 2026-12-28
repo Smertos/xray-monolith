@@ -5,9 +5,11 @@ class NET_Packet;
 class CEntityAlive;
 class CLevel;
 
+#ifndef XR_MODULES
 #include "hit_immunity.h"
 #include "Hit.h"
 #include "Level.h"
+#endif
 
 enum EBoostParams
 {
@@ -31,7 +33,7 @@ enum EBoostParams
 	eBoostMaxCount,
 };
 
-static const LPCSTR ef_boosters_section_names[] =
+inline const LPCSTR ef_boosters_section_names[] =
 {
 	"boost_health_restore",
 	"boost_power_restore",

@@ -2,8 +2,10 @@
 #define _EFFECTOR_BOBBING_H
 #pragma once
 
+#ifndef XR_MODULES
 #include "CameraEffector.h"
 #include "../xrEngine/CameraManager.h"
+#endif
 
 class CEffectorBobbing : public CEffectorCam
 {

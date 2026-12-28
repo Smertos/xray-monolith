@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife group abstract class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife.h"
 #include "ai_space.h"
@@ -16,6 +32,7 @@
 #include "alife_graph_registry.h"
 #include "game_level_cross_table.h"
 #include "level_graph.h"
+#endif
 
 void CSE_ALifeGroupAbstract::switch_online()
 {

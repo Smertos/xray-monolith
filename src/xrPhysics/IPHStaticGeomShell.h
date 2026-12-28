@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "PhysicsExternalCommon.h"
+#endif
 
 class IPHStaticGeomShell
 {

@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine18;
+import xr.engine22;
+import xr.engine23;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.base8;
+import xr.game.common5;
+import xr.game.common6;
+import xr.game.main.leaf30;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main23;
+import xr.game.main6;
+import xr.game.main7;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf7;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "MainMenu.h"
 #include "ui/UIDialogWnd.h"
@@ -13,7 +44,9 @@
 #include "ui/UIBtnHint.h"
 #include "UICursor.h"
 #include "UIGameCustom.h"
+#endif
 #include "gamespy/CdkeyDecode/cdkeydecode.h"
+#ifndef XR_MODULES
 #include "string_table.h"
 #include "../xrCore/os_clipboard.h"
 
@@ -21,6 +54,7 @@
 #include "DemoInfo_Loader.h"
 
 #include "ui/UICDkey.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <shellapi.h>
@@ -29,6 +63,7 @@
 #endif
 #pragma comment(lib, "shell32.lib")
 
+#ifndef XR_MODULES
 #include "object_broker.h"
 
 #include "account_manager.h"
@@ -36,6 +71,7 @@
 #include "profile_store.h"
 #include "stats_submitter.h"
 #include "atlas_submit_queue.h"
+#endif
 
 //#define DEMO_BUILD
 
@@ -176,7 +212,9 @@ void CMainMenu::ReadTextureInfo()
 extern ENGINE_API BOOL bShowPauseString;
 extern bool IsGameTypeSingle();
 
+#ifndef XR_MODULES
 #include "../../xrEngine/x_ray.h"
+#endif
 
 void CMainMenu::Activate(bool bActivate)
 {

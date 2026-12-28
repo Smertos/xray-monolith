@@ -1,3 +1,13 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.r52;
+import xr.r56;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderFactory.h"
 
@@ -6,6 +16,7 @@
 #include "R5StatsRender.h"
 #include "R5UIShader.h"
 #include "R5UIState.h"
+#endif
 
 namespace
 {

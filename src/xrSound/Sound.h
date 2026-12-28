@@ -429,6 +429,9 @@ public:
 extern XRSOUND_API CSound_manager_interface* Sound;
 
 /// ********* Sound ********* (utils, accessors, helpers)
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC ref_sound_data::ref_sound_data()
 {
 	handle = 0;
@@ -549,4 +552,7 @@ IC void ref_sound::set_params(CSound_params* p)
 		_feedback()->set_volume(p->volume);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #endif

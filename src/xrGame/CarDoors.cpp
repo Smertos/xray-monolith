@@ -1,8 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #ifdef DEBUG
 
 #include "PHDebug.h"
 #endif
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
@@ -10,6 +28,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/MathUtils.h"
 #include "game_object_space.h"
+#endif
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 bool CCar::DoorHit(float P, s16 element, ALife::EHitType hit_type)
 {

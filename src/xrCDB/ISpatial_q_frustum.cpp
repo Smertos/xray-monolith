@@ -1,6 +1,17 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+import std.compat;
+import xr.cdb3;
+import xr.core;
+import xr.engine2;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "ISpatial.h"
 #include "Frustum.h"
+#endif
 
 extern Fvector c_spatial_offset[8];
 

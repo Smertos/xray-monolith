@@ -106,8 +106,12 @@ namespace luabind
 
 namespace luabind
 {
+#ifdef XR_MODULE_UNIT
+	inline namespace unnamed {
+#else
 	namespace
 	{
-		detail::policy_cons<detail::iterator_policy> return_stl_iterator;
+#endif
+		inline detail::policy_cons<detail::iterator_policy> return_stl_iterator;
 	}
 }

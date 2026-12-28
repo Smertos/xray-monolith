@@ -1,9 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics7;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "GeometryBits.h"
 
 #include "PHWorld.h"
 #include "Geometry.h"
+#endif
 
 enum geom_category
 {

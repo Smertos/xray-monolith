@@ -9,7 +9,9 @@
 #pragma once
 
 #include "member_order.h"
+#ifndef XR_MODULES
 #include "memory_space.h"
+#endif
 
 class CAgentManager;
 class CEntity;

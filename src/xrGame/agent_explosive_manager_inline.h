@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentExplosiveManager::CAgentExplosiveManager(CAgentManager* object)
 {
 	VERIFY(object);
@@ -24,3 +27,6 @@ IC CAgentExplosiveManager::EXPLOSIVES& CAgentExplosiveManager::explosives()
 {
 	return (m_explosives);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

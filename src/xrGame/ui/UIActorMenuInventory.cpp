@@ -1,3 +1,36 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define fixme(x) message( __FILE__LINE__" FIXME: " #x "\n" )
+import std.compat;
+import xr.core;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf;
+import xr.game.main.leaf2;
+import xr.game.main.leaf7;
+import xr.game.main13;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main9;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf4;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.game.ui4;
+import xr.game.ui6;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIActorMenu.h"
 #include "../Inventory.h"
@@ -35,6 +68,7 @@
 #include "../PDA.h"
 #include "../ActorBackpack.h"
 #include "../actor_defs.h"
+#endif
 
  //Alundaio
 
@@ -510,7 +544,9 @@ void CUIActorMenu::InitInventoryContents(CUIDragDropListEx* pBagList)
 	m_pQuickSlot->ReloadReferences(m_pActorInvOwner);
 }
 
+#ifndef XR_MODULES
 #include "ui/UI3tButton.h"
+#endif
 
 void CUIActorMenu::FilterActorBagList(int mode)
 {
@@ -1290,7 +1326,9 @@ void CUIActorMenu::PropertiesBoxForWeapon(CUICellItem* cell_item, PIItem item, b
 	}
 }
 
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 
 void CUIActorMenu::PropertiesBoxForAddon(PIItem item, bool& b_show)
 {

@@ -5,15 +5,43 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay base client classes script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine12;
+import xr.engine2;
+import xr.engine24;
+import xr.engine3;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.base41;
+import xr.game.base5;
+import xr.game.common11;
+import xr.game.main50;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "base_client_classes.h"
+#endif
 #include "base_client_classes_wrappers.h"
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Sound.h"
+#endif
 //#include "../Include/xrRender/RenderVisual.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ai/stalker/ai_stalker.h"
+#endif
 
 using namespace luabind;
 

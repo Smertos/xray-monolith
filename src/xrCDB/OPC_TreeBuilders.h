@@ -20,8 +20,10 @@
 #ifndef __OPC_TREEBUILDERS_H__
 #define __OPC_TREEBUILDERS_H__
 
+#ifndef XR_MODULES
 #include "OPC_AABBTree.h"
 #include "../xrCore/xrPool.h"
+#endif
 
 //! Tree splitting rules
 enum SplittingRules

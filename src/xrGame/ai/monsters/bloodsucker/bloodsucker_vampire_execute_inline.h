@@ -1,12 +1,16 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../../Include/xrRender/KinematicsAnimated.h"
 #include "../../../Actor.h"
 #include "../../../../xrEngine/CameraBase.h"
+#endif
 
 // #include "../../../../xrEngine/CameraBase.h"
 //#include "../../../ActorCondition.h"
+#ifndef XR_MODULES
 #include "../../../HUDManager.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -19,6 +23,9 @@
 #define VAMPIRE_MIN_DIST		0.5f
 #define VAMPIRE_MAX_DIST		1.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateBloodsuckerVampireExecuteAbstract::initialize()
 {
@@ -258,6 +265,9 @@ void CStateBloodsuckerVampireExecuteAbstract::look_head()
 
 	this->object->CControlledActor::look_point(global_transform.c);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBloodsuckerVampireExecuteAbstract

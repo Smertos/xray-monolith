@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base26;
+import xr.game.main.leaf6;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "EffectorFall.h"
 #include "CameraEffector.h"
 #include "GamePersistent.h"
+#endif
 
 #define FALL_SPEED 3.5f
 #define FALL_MAXDIST 0.15f

@@ -1,4 +1,13 @@
+#ifdef XR_MODULES
+#include <fenv.h>
+#include <xmmintrin.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)

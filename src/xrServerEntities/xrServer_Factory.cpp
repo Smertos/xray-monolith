@@ -5,13 +5,27 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server objects factory
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.server2;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "object_factory.h"
 #include "xrServer_Objects.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
 #include <luabind/wrapper_base.hpp>
+#endif
 
 #include <deque>
 

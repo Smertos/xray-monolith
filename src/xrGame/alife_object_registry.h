@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrServer_Objects_ALife.h"
+#endif
 #include "profiler.h"
 
 #pragma warning(push)

@@ -5,7 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife mnster abstract class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.common;
+import xr.game.main.leaf21;
+import xr.game.main.leaf9;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.main49;
+import xr.game.main59;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "ai_space.h"
@@ -21,6 +43,7 @@
 #include "alife_monster_brain.h"
 #include "alife_monster_movement_manager.h"
 #include "alife_monster_detail_path_manager.h"
+#endif
 
 void CSE_ALifeMonsterAbstract::add_online(const bool& update_registries)
 {

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "state_defs.h"
+#ifndef XR_MODULES
 #include "control_com_defs.h"
+#endif
 
 // Lain: added
 #ifdef DEBUG

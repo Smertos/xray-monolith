@@ -1,10 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5ShaderCache.h"
 #include "R5ShaderCacheDirectory.h"
 #include "R5ShaderProgramProvider.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
+#endif
 
 namespace xray::render::r5
 {

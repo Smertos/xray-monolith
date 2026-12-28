@@ -3,7 +3,9 @@
 
 #include "NET_Shared.h"
 #include "NET_Common.h"
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
+#endif
 
 class IClient;
 

@@ -1,7 +1,9 @@
 #ifndef PH_GEOMETRY_OWNER_H
 #define PH_GEOMETRY_OWNER_H
 #include "Geometry.h"
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 DEFINE_VECTOR(CODEGeom*, GEOM_STORAGE, GEOM_I)
 typedef xr_vector<CODEGeom*>::const_iterator GEOM_CI;

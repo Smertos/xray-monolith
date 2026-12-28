@@ -5,13 +5,29 @@
 //	Author		: Oles Shihkovtsov, Dmitriy Iassenev
 //	Description : Level graph vertex functions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "level_graph.h"
 #include "game_level_cross_table.h"
+#endif
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "ai_space.h"
+#endif
 #endif
 
 float CLevelGraph::distance(const Fvector& position, const CLevelGraph::CVertex* vertex) const

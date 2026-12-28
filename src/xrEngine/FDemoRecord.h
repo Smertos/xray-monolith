@@ -3,8 +3,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "IInputReceiver.h"
 #include "Effector.h"
+#endif
 
 class ENGINE_API CDemoRecord :
 	public CEffectorCam,

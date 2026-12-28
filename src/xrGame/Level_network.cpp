@@ -1,3 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.game.base12;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf27;
+import xr.game.main.leaf31;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main18;
+import xr.game.main37;
+import xr.game.main53;
+import xr.game.main60;
+import xr.game.main7;
+import xr.game.main75;
+import xr.game.ui.leaf10;
+import xr.game.ui10;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
@@ -21,6 +51,7 @@
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "../xrPhysics/PhysicsCommon.h"
+#endif
 extern ENGINE_API bool g_dedicated_server;
 
 const int max_objects_size = 2 * 1024;

@@ -5,10 +5,21 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Visual memory parameters
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "visual_memory_params.h"
 #include "memory_space.h"
+#endif
 
 void CVisionParameters::Load(LPCSTR section, bool not_a_stalker)
 {

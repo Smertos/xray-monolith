@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 //#include "resourcemanager.h"
+#ifndef XR_MODULES
 #include "IGame_Level.h"
+#endif
 
 void IGame_Level::LL_CheckTextures()
 {

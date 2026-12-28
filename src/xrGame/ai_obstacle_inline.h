@@ -9,6 +9,9 @@
 #ifndef AI_OBSTACLE_INLINE_H
 #define AI_OBSTACLE_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC ai_obstacle::ai_obstacle(CGameObject* object)
 {
 	m_crc = 0;
@@ -51,5 +54,8 @@ IC const MagicBox3 ai_obstacle::min_box()
 	//	compute					();
 	return (m_min_box);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // AI_OBSTACLE_INLINE_H

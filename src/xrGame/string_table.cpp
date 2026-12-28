@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.main18;
+import xr.game.main7;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "string_table.h"
 
@@ -6,6 +22,7 @@
 #include "../../xrEngine/x_ray.h"
 #include "MainMenu.h"
 #include "UIGameCustom.h"
+#endif
 
 STRING_TABLE_DATA* CStringTable::pData = NULL;
 BOOL CStringTable::m_bWriteErrorsToLog = FALSE;

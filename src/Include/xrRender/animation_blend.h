@@ -134,6 +134,9 @@ u32 weakest_blend(const Blends& blends)
 	return weakest;
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CBlend::update_play(float dt, PlayCallback _Callback)
 {
 	float pow_dt = dt;
@@ -236,6 +239,9 @@ IC bool CBlend::update(float dt, PlayCallback _Callback)
 	}
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 class IBlendDestroyCallback
 {

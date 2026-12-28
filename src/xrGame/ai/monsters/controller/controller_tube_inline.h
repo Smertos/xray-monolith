@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "controller_psy_hit.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -8,6 +10,9 @@
 
 #define CStateControllerTubeAbstract CStateControllerTube<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControllerTubeAbstract::execute()
 {
@@ -31,6 +36,9 @@ bool CStateControllerTubeAbstract::check_completion()
 {
 	return (!this->object->m_psy_hit->is_active());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControllerTubeAbstract

@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Property evaluator script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main.leaf14;
+import xr.game.main32;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_property_evaluator_wrapper.h"
 #include "script_game_object.h"
 #include "property_evaluator_const.h"
+#endif
 
 using namespace luabind;
 

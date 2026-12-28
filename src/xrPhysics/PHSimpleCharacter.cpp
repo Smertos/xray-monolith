@@ -1,34 +1,76 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.engine17;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base26;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.physics4;
+import xr.physics7;
+import xr.physics8;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "PHDynamicData.h"
 #include "ExtendedGeom.h"
 #include "../xrEngine/cl_intersect.h"
 #include "../xrEngine/xr_object_list.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "tri-colliderknoopc/__aabb_tri.h"
+#endif
+#ifndef XR_MODULES
 #include "PHSimpleCharacter.h"
 #include "PHContactBodyEffector.h"
+#endif
 //#include "ui/uistatic.h"
+#ifndef XR_MODULES
 #include "SpaceUtils.h"
+#endif
 //#include "PhysicsGamePars.h"
+#ifndef XR_MODULES
 #include "params.h"
 #include "MathUtils.h"
+#endif
 //#include "level.h"
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "gameobject.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #include "PHSimpleCharacterInline.h"
+#ifndef XR_MODULES
 #include "DamageSource.h"
 #include "PHCollideValidator.h"
 #include "CalculateTriangle.h"
+#endif
 //#include "game_base_space.h"
+#ifndef XR_MODULES
 #include "Geometry.h"
+#endif
 
 //#include "phvalide.h"
 
+#ifndef XR_MODULES
 #include "../xrEngine/bone.h"
 #include "../xrEngine/xr_object.h"
 #include "ph_valid_ode.h"
+#endif
 
 BOOL fun_allowed = FALSE;
 

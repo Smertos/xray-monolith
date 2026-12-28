@@ -6,7 +6,9 @@
 #define ECORE_API
 //#include "../xrEngine/stdafx.h"
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
+#endif
 
 #include "../xrServerEntities/smart_cast.h"
 //#include "../xrEngine/pure.h"
@@ -14,15 +16,19 @@
 //#include "../xrEngine/EventAPI.h"
 
 
+#ifndef XR_MODULES
 #include "../xrCDB/xrCDB.h"
 #include "../xrSound/Sound.h"
+#endif
 //#include "../xrEngine/IGame_Level.h"
 
 #pragma comment( lib, "xrCore.lib"	)
 
+#ifndef XR_MODULES
 #include "xrPhysics.h"
 
 #include "../Include/xrAPI/xrAPI.h"
+#endif
 #ifdef	DEBUG
 #include "d3d9types.h"
 #endif

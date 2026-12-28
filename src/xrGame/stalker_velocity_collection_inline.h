@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline float CStalkerVelocityCollection::velocity(
 	const MonsterSpace::EMentalState& mental_state,
 	const MonsterSpace::EBodyState& body_state,
@@ -70,3 +73,6 @@ inline float CStalkerVelocityCollection::velocity(
 	return				(a/b);
 #endif
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main55;
+import xr.game.ui.leaf9;
+import xr.game.ui11;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UINewsItemWnd.h"
 #include "UIXmlInit.h"
@@ -6,6 +23,7 @@
 #include "../date_time.h"
 #include "UIInventoryUtilities.h"
 #include "UIHelper.h"
+#endif
 
 CUINewsItemWnd::CUINewsItemWnd()
 {

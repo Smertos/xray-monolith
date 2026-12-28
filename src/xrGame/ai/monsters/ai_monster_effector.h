@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../ActorEffector.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CMonsterEffector

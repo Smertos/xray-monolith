@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.game.main19;
+import xr.game.main52;
+import xr.game.main62;
+import xr.game.ui;
+import xr.game.ui.leaf8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_state_accumulator.h"
 #include "Level.h"
@@ -8,6 +26,7 @@
 #include "UIGameCTA.h"
 #include "ui/UIMpTradeWnd.h"
 #include "ui/UIBuyWndShared.h"
+#endif
 
 namespace award_system
 {

@@ -18,4 +18,10 @@ public:
     virtual void OnDeviceResetEnd() = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline IImGuiRender::~IImGuiRender() = default;
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

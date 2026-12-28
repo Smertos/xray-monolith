@@ -4,7 +4,34 @@
 //	Author		: Evgeniy Sokolov
 //	Description : UI ActorMenu script implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main18;
+import xr.game.main20;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf8;
+import xr.game.ui13;
+import xr.game.ui6;
+import xr.game.ui7;
+import xr.game.ui8;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIActorMenu.h"
 #include "../UIGameCustom.h"
@@ -30,6 +57,7 @@
 #include "UIMotionIcon.h"
 #include "UIHudStatesWnd.h"
 #include "UIMessagesWindow.h"
+#endif
 
 using namespace luabind;
 

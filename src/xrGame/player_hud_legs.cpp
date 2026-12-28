@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine14;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "player_hud_legs.h"
 #include "player_hud.h"
@@ -8,6 +25,7 @@
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../xrEngine/FDemoRecord.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 
 BOOL g_legs_enabled = FALSE;
 

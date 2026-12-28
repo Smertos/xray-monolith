@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main23;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "account_manager.h"
 
 #include "MainMenu.h"	   //for accesssing to login_manager, if there's deleting profile
 #include "login_manager.h" //for deleting profile (verifying) and deleting profile class instance
+#endif
 
 #define GP_UNIQUENICK_MIN_LEN 3
 

@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.base30;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PHShellCreator.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "GameObject.h"
 #include "PhysicsShellHolder.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 void CPHShellSimpleCreator::CreatePhysicsShell()
 {

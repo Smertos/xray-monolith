@@ -17,7 +17,9 @@
 //#define LUABIND_NO_EXCEPTIONS
 
 //AVO: lua re-org
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 /*extern "C" {
     //#define BOOST_NO_TEMPLATE_PARTIAL_SPECIALIZATION
 
@@ -29,8 +31,10 @@
 //-AVO
 
 // Lua-bind
+#ifndef XR_MODULES
 #include <luabind/luabind.hpp>
 #include <luabind/object.hpp>
+#endif
 
 #pragma warning(default:4244)
 #pragma warning(default:4995)

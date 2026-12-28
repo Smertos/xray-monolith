@@ -1,7 +1,33 @@
 // xrServer.cpp: implementation of the xrServer class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine22;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf12;
+import xr.game.main.leaf31;
+import xr.game.main12;
+import xr.game.main45;
+import xr.game.main60;
+import xr.game.ui12;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer.h"
 #include "xrMessages.h"
@@ -20,6 +46,7 @@
 #include "file_transfer.h"
 #include "screenshot_server.h"
 #include "xrServer_info.h"
+#endif
 #include <functional>
 
 #pragma warning(push)

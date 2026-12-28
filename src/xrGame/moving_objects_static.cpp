@@ -5,13 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : moving objects with static objects, i.e stable dynamic objects  
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main.leaf19;
+import xr.game.main44;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "moving_objects.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "moving_object.h"
 #include "moving_objects_impl.h"
+#endif
 
 bool moving_objects::collided_static(const Fvector& position, const float& radius)
 {

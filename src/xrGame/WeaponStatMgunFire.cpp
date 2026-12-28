@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base26;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main27;
+import xr.game.main3;
+import xr.game.main36;
+import xr.game.main5;
+import xr.game.main54;
+import xr.game.main76;
+import xr.game.main9;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponStatMgun.h"
 #include "Level.h"
@@ -7,8 +32,10 @@
 #include "ActorEffector.h"
 #include "EffectorShot.h"
 #include "Weapon.h"
+#endif
 
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "ai_object_location.h"
 #include "ai/stalker/ai_stalker.h"
 #include "CharacterPhysicsSupport.h"
@@ -20,6 +47,7 @@
 
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 #endif
 
 const Fvector& CWeaponStatMgun::get_CurrentFirePoint()

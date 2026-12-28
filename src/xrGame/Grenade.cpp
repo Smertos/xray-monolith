@@ -1,7 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine18;
+import xr.engine20;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base41;
+import xr.physics2;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Grenade.h"
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 //.#include "WeaponHUD.h"
+#ifndef XR_MODULES
 #include "Entity.h"
 #include "ParticlesObject.h"
 #include "Actor.h"
@@ -12,12 +35,17 @@
 #include "game_cl_base.h"
 #include "xrServer_Objects_ALife.h"
 #include "script_game_object.h"
+#endif
 
 #ifdef EXPLOSIVE_CHANGE
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
 #include "../xrPhysics/ExtendedGeom.h"
 #include "../xrPhysics/CalculateTriangle.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "../xrPhysics/tri-colliderknoopc/dcTriangle.h"
+#endif
 #endif
 
 #define GRENADE_REMOVE_TIME		30000

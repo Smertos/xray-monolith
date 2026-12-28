@@ -4,7 +4,9 @@
 #endif
 
 #include "PHValideValues.h"
+#ifndef XR_MODULES
 #include "PHObject.h"
+#endif
 class IPhysicsShellHolder;
 
 class CPHActivationShape : public CPHObject

@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
 
 #include "../../../alife_smart_terrain_task.h"
+#endif
 
 template <typename _Object>
 class CStateMonsterSmartTerrainTask : public CState<_Object>

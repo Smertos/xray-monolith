@@ -1,7 +1,9 @@
 #pragma once
 #include "UIScrollBar.h"
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIWndCallback.h"
+#endif
 
 class CUIScrollBar;
 class CUIFixedScrollBar;

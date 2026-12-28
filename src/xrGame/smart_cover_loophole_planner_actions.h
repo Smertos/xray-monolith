@@ -8,11 +8,15 @@
 #ifndef SMART_COVER_LOOPHOLE_PLANNER_ACTIONS_H_INCLUDED
 #define SMART_COVER_LOOPHOLE_PLANNER_ACTIONS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
+#endif
 #include "smart_cover_planner_actions.h"
+#ifndef XR_MODULES
 #include "stalker_decision_space.h"
 
 #include "xrServer_Space.h"
+#endif
 
 class CAI_Stalker;
 class CPropertyStorage;

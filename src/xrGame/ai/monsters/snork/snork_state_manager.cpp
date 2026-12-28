@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.monsters.leaf5;
+import xr.game.monsters.leaf6;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "snork.h"
 #include "snork_state_manager.h"
@@ -8,7 +25,9 @@
 #include "../control_path_builder_base.h"
 
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_rest.h"
 #include "../states/monster_state_attack.h"
 #include "../states/monster_state_panic.h"
@@ -22,6 +41,7 @@
 #include "../states/monster_state_help_sound.h"
 
 #include "../../../EntityCondition.h"
+#endif
 
 CStateManagerSnork::CStateManagerSnork(CSnork* obj) : inherited(obj)
 {

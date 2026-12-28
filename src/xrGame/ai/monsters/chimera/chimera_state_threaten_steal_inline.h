@@ -5,6 +5,9 @@
 >
 #define CStateChimeraThreatenStealAbstract CStateChimeraThreatenSteal<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateChimeraThreatenStealAbstract::initialize()
 {
@@ -58,6 +61,9 @@ bool CStateChimeraThreatenStealAbstract::check_start_conditions()
 	if (dist_to_enemy > MIN_DISTANCE_TO_ENEMY) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateChimeraThreatenStealAbstract

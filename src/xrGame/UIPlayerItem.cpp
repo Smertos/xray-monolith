@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.main.leaf10;
+import xr.game.main19;
+import xr.game.main62;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIPlayerItem.h"
 #include "UITeamState.h"
@@ -8,6 +23,7 @@
 
 #include "game_cl_capture_the_artefact.h"
 #include "game_cl_artefacthunt.h"
+#endif
 
 
 UIPlayerItem::UIPlayerItem()

@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Movement manager : physic character movement
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base31;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.main33;
+import xr.game.main39;
+import xr.physics8;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "movement_manager.h"
 #include "PHMovementControl.h"
@@ -13,11 +30,14 @@
 #include "Level.h"
 #include "CustomMonster.h"
 #include "../xrPhysics/IColisiondamageInfo.h"
+#endif
 
 #include "profiler.h"
 
 // Lain: added 
+#ifndef XR_MODULES
 #include "steering_behaviour.h"
+#endif
 
 #ifdef DEBUG
 #	include "PHDebug.h"

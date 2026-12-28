@@ -9,13 +9,17 @@
 #pragma once
 
 #include "script_storage.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "script_space_forward.h"
 #include "associative_vector.h"
+#endif
 #include "script_storage.h"
 
 //AVO: lua re-org
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 /*extern "C" {
 #include <lua/lua.h>
 }*/

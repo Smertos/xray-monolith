@@ -11,6 +11,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CObjectItemAbstract::CObjectItemAbstract(const CLASS_ID& clsid, LPCSTR script_clsid) :
 	m_clsid(clsid),
 	m_script_clsid(script_clsid)
@@ -26,5 +29,8 @@ IC shared_str CObjectItemAbstract::script_clsid() const
 {
 	return (m_script_clsid);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif

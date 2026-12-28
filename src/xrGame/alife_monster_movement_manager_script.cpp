@@ -5,12 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife monster movement manager class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base37;
+import xr.game.main46;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_monster_movement_manager.h"
 #include "alife_monster_detail_path_manager.h"
 #include "alife_monster_patrol_path_manager.h"
 #include "movement_manager_space.h"
+#endif
 
 using namespace luabind;
 

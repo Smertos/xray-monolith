@@ -7,13 +7,19 @@
 #define AFX_XRSERVER_H__65728A25_16FC_4A7B_8CCE_D798CA5EC64E__INCLUDED_
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrNetServer/NET_Server.h"
+#endif
 #include "game_sv_base.h"
+#ifndef XR_MODULES
 #include "id_generator.h"
+#endif
 #include "../xrEngine/mp_logging.h"
+#ifndef XR_MODULES
 #include "secure_messaging.h"
 #include "xrServer_updates_compressor.h"
 #include "xrClientsPool.h"
+#endif
 
 #ifdef DEBUG
 //. #define SLOW_VERIFY_ENTITIES
@@ -22,7 +28,7 @@
 
 class CSE_Abstract;
 
-const u32 NET_Latency = 50; // time in (ms)
+inline const u32 NET_Latency = 50; // time in (ms)
 
 // t-defs
 typedef xr_hash_map<u16, CSE_Abstract*> xrS_entities;

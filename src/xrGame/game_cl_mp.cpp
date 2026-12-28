@@ -1,3 +1,47 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base36;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf30;
+import xr.game.main.leaf31;
+import xr.game.main11;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main15;
+import xr.game.main16;
+import xr.game.main18;
+import xr.game.main19;
+import xr.game.main23;
+import xr.game.main28;
+import xr.game.main50;
+import xr.game.main60;
+import xr.game.main61;
+import xr.game.main7;
+import xr.game.main72;
+import xr.game.main8;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf6;
+import xr.game.ui.leaf7;
+import xr.game.ui10;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_mp.h"
 #include "xr_level_controller.h"
@@ -26,16 +70,24 @@
 #include "UIGameMP.h"
 
 #include "string_table.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "MainMenu.h"
 #include "WeaponKnife.h"
 #include "RegistryFuncs.h"
 #include "screenshot_server.h"
+#endif
 #include "../xrCore/ppmd_compressor.h"
 #include "../xrCore/rt_compressor.h"
+#ifndef XR_MODULES
 #include "game_cl_mp_snd_messages.h"
+#endif
+#ifndef XR_MODULES
 #include "../3rd party/crypto/crypto.h"
+#endif
 
+#ifndef XR_MODULES
 #include "reward_event_generator.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "reward_manager.h"
@@ -43,6 +95,7 @@
 #include "stats_submitter.h"
 
 #include "xrServer_info.h" //for enum_server_info_type
+#endif
 
 #define KILLEVENT_ICONS "ui\\ui_hud_mp_icon_death"
 #define RADIATION_ICONS "ui\\ui_mn_radiations_hard"

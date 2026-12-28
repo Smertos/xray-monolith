@@ -1,7 +1,9 @@
 #ifndef XRSHEDULER_H_INCLUDED
 #define XRSHEDULER_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "ISheduled.h"
+#endif
 
 class ENGINE_API CSheduler
 {

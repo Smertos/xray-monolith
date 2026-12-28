@@ -2,7 +2,33 @@
 //	Modified by Axel DominatoR
 //	Last updated: 13/08/2015
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf30;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.ui12;
+import xr.game.ui6;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Inventory.h"
 #include "Actor.h"
@@ -22,14 +48,19 @@
 #include "EntityCondition.h"
 #include "game_base_space.h"
 #include "UIGameCustom.h"
+#endif
 #include "clsid_game.h"
 #include "static_cast_checked.hpp"
+#ifndef XR_MODULES
 #include "player_hud.h"
 #include "PDA.h"
+#endif
 
 using namespace InventoryUtilities;
 //Alundaio
+#ifndef XR_MODULES
 #include "../../xrServerEntities/script_engine.h"
+#endif
 
 //-Alundaio
 
@@ -1096,9 +1127,11 @@ CInventoryItem* CInventory::get_object_by_id(ALife::_OBJECT_ID tObjectID)
 }
 
 //скушать предмет 
+#ifndef XR_MODULES
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "script_game_object.h"
+#endif
 
 bool CInventory::Eat(PIItem pIItem)
 {

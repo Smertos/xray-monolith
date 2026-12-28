@@ -1,16 +1,20 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5CanonicalGeometryArena.h"
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
+#endif
 #include "R5RenderGraphExecution.h"
 #include "R5SampledImageStreaming.h"
 #include "R5SavePicture.h"
+#ifndef XR_MODULES
 #include "R5ShaderProgramProvider.h"
 #include "R5VulkanMemory.h"
 
 #include <vulkan/vulkan.h>
+#endif
 
 #if !defined(VK_VERSION_1_4) || !defined(VK_HEADER_VERSION) || VK_HEADER_VERSION < 321
 #error "XRAY R5 requires Vulkan headers 1.4.321 or newer"

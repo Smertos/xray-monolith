@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC BOOL CAI_Stalker::UsedAI_Locations()
 {
 	return (TRUE);
@@ -565,3 +568,6 @@ IC float CAI_Stalker::auto_queue_fire_dist_far() const
 {
 	return (m_auto_queue_fire_dist_far);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

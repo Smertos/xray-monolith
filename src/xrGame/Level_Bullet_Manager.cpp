@@ -1,7 +1,27 @@
 // Level_Bullet_Manager.cpp:	для обеспечения полета пули по траектории
 //								все пули и осколки передаются сюда
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main61;
+import xr.game.main67;
+import xr.game.main69;
+import xr.game.main72;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
@@ -17,6 +37,7 @@
 
 #include "../Include/xrRender/UIRender.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 #ifdef DEBUG
 #	include "debug_renderer.h"

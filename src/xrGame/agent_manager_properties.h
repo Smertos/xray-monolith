@@ -59,4 +59,6 @@ public:
 	virtual _value_type evaluate();
 };
 
+#ifndef XR_MODULES
 #include "agent_manager_properties_inline.h"
+#endif

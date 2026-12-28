@@ -1,9 +1,59 @@
 // CustomMonster.cpp: implementation of the CCustomMonster class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+#define mtAiVision (1<<4)
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base26;
+import xr.game.base31;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.common9;
+import xr.game.main.leaf19;
+import xr.game.main.leaf26;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main37;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main5;
+import xr.game.main53;
+import xr.game.main55;
+import xr.game.main56;
+import xr.game.main67;
+import xr.game.main69;
+import xr.game.monsters.leaf2;
+import xr.game.monsters.leaf5;
+import xr.physics5;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "CustomMonster.h"
 #include "ai_space.h"
 #include "ai/monsters/basemonster/base_monster.h"
@@ -29,12 +79,16 @@
 #include "EntityCondition.h"
 #include "sound_player.h"
 #include "Level.h"
+#endif
 #include "level_debug.h"
+#ifndef XR_MODULES
 #include "material_manager.h"
 #include "sound_user_data_visitor.h"
 #include "mt_config.h"
 #include "PHMovementControl.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "date_time.h"
 #include "CharacterPhysicsSupport.h"
 #include "ai/monsters/snork/snork.h"
@@ -46,12 +100,15 @@
 #include "client_spawn_manager.h"
 #include "moving_object.h"
 #include "level_path_manager.h"
+#endif
 
 // Lain: added
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Level.h"
 #include "../xrCore/_vector3d_ext.h"
 #include "debug_text_tree.h"
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 #ifdef DEBUG
 #	include "debug_renderer.h"
@@ -59,7 +116,9 @@
 #endif // DEBUG
 
 #ifdef HOLDERCUSTOM_NEW
+#ifndef XR_MODULES
 #include "ai/stalker/ai_stalker.h"
+#endif
 #endif
 
 void SetActorVisibility(u16 who, float value);

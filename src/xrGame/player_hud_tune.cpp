@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine14;
+import xr.engine25;
+import xr.engine4;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base30;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "player_hud.h"
 #include "Level.h"
@@ -10,6 +27,7 @@
 #include "../xrEngine/FDemoRecord.h"
 #include "ui_base.h"
 #include "debug_renderer.h"
+#endif
 
 u32 hud_adj_mode = 0;
 u32 hud_adj_item_idx = 0;

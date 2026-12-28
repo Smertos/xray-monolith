@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrUIXmlParser.h"
+#endif
 
 class ITextureOwner;
 class CUIWindow;

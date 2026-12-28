@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine13;
+import xr.engine2;
+import xr.r55;
+import xr.third.imgui;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "imgui_base.h"
 #include <imgui.h>
@@ -5,6 +17,7 @@
 #include "device.h"
 #include "IGame_Persistent.h"
 #include "Platform/EnginePlatformMouse.h"
+#endif
 
 static const char* GetCustomCompressedFontDataTTF(int* out_size);
 static const char* GetIconCompressedFontDataTTF(int* out_size);

@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 XRCORE_API void __stdcall CLSID2TEXT(CLASS_ID id, LPSTR text)

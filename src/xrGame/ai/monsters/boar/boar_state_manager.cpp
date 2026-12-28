@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf6;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "boar.h"
 #include "boar_state_manager.h"
@@ -16,6 +32,7 @@
 #include "../states/monster_state_hitted.h"
 #include "../states/monster_state_controlled.h"
 #include "../states/monster_state_help_sound.h"
+#endif
 
 CStateManagerBoar::CStateManagerBoar(CAI_Boar* monster) : inherited(monster)
 {

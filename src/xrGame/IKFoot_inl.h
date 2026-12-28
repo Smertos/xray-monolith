@@ -1,3 +1,6 @@
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC Fvector& CIKFoot::ToePosition(Fvector& toe_position) const
 {
 	//toe_position.set( m_toe_position );
@@ -47,3 +50,6 @@ IC Fvector& CIKFoot::get_local_vector(u16 bone, Fvector& v, const local_vector& 
 	//	case 1:	
 	//}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

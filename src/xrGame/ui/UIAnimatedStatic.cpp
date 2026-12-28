@@ -5,9 +5,24 @@
 //	---------------------------------------------------------------------------
 //  Статик для отображения анимированной иконки
 //=============================================================================
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine19;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main55;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf12;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIAnimatedStatic.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -100,10 +115,12 @@ void CUIAnimatedStatic::SetAnimPos(float pos)
 //-----------------------------------------------------------------------------------------
 //Static for sleep control-----------------------------------------------------------------
 //-----------------------------------------------------------------------------------------
+#ifndef XR_MODULES
 #include "../Actor_Flags.h"
 #include "../Level.h"
 #include "../date_time.h"
 #include "UITextureMaster.h"
+#endif
 
 CUISleepStatic::CUISleepStatic(): m_cur_time(0)
 {

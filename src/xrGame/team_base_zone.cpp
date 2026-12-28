@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Team base zone object
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main.leaf23;
+import xr.game.main68;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "team_base_zone.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -18,6 +37,7 @@
 #include "map_location.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 #ifdef DEBUG
 #	include "debug_renderer.h"
 #endif

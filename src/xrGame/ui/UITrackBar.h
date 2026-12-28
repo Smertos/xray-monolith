@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIOptionsItem.h"
 #include "UI_IB_Static.h"
+#endif
 
 class CUI3tButton;
 class CUITrackButton;

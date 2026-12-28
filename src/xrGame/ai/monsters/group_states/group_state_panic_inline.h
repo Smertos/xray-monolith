@@ -1,10 +1,14 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/state_data.h"
 #include "../states/state_move_to_point.h"
 #include "../states/state_look_unprotected_area.h"
+#endif
 #include "group_state_panic_run.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_home_point_attack.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -12,6 +16,9 @@
 
 #define CStateGroupPanicAbstract CStateGroupPanic<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupPanicAbstract::CStateGroupPanic(_Object* obj) : inherited(obj)
 {
@@ -84,6 +91,9 @@ void CStateGroupPanicAbstract::check_force_state()
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupPanicAbstract

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CScriptProcess::SCRIPT_REGISTRY& CScriptProcess::scripts() const
 {
 	return (m_scripts);
@@ -17,3 +20,6 @@ IC shared_str CScriptProcess::name() const
 {
 	return (m_name);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

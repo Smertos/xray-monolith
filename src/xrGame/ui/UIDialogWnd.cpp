@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common5;
+import xr.game.main17;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIDialogWnd.h"
 #include "UICursor.h"
+#endif
 
 CUIDialogWnd::CUIDialogWnd()
 {

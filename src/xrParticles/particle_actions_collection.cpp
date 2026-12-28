@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include <xmmintrin.h>
+#include "xrModules.h"
+#define drand48() ::Random.randF()
+import std.compat;
+import xr.core;
+import xr.r5;
+import xr.r53;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "particle_actions_collection.h"
 #include "particle_effect.h"
+#endif
 
 
 using namespace PAPI;
@@ -1667,13 +1680,17 @@ void PAVortex::Transform(const Fmatrix& m)
 //-------------------------------------------------------------------------------------------------
 
 // Turbulence
+#ifndef XR_MODULES
 #include "noise.h"
+#endif
 
 static int noise_start = 1;
 extern void noise3Init();
 
 #include <xmmintrin.h>
+#ifndef XR_MODULES
 #include "../xrCPU_Pipe/ttapi.h"
+#endif
 #pragma comment(lib,"xrCPU_Pipe.lib")
 
 __forceinline __m128 _mm_load_fvector(const Fvector& v)

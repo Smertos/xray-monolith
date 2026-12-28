@@ -9,8 +9,10 @@
 #ifndef STALKER_LOW_COVER_ACTIONS_H_INCLUDED
 #define STALKER_LOW_COVER_ACTIONS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "stalker_combat_action_base.h"
 #include "ai_monster_space.h"
+#endif
 
 class CCoverPoint;
 

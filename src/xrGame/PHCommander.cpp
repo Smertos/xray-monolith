@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf9;
+import xr.game.main14;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PHCommander.h"
 
 #include "PHSimpleCalls.h"
+#endif
 #ifdef DEBUG
 //#include "phworld.h"
 //extern CPHWorld	*ph_world;

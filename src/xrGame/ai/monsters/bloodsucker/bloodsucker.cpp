@@ -1,3 +1,33 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common8;
+import xr.game.main2;
+import xr.game.main3;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main69;
+import xr.game.monsters.leaf;
+import xr.game.monsters2;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "bloodsucker.h"
 #include "bloodsucker_state_manager.h"
@@ -8,7 +38,9 @@
 #include "../../../material_manager.h"
 #include "bloodsucker_vampire_effector.h"
 #include "../../../detail_path_manager.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../monster_velocity_space.h"
 #include "../../../GamePersistent.h"
 #include "../../../game_object_space.h"
@@ -24,6 +56,7 @@
 
 #include "../../../PHDestroyable.h"
 #include "../../../CharacterPhysicsSupport.h"
+#endif
 
 #ifdef DEBUG
 #	include "xrInputContract/InputCodes.h"

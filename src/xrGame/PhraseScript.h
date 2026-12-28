@@ -4,7 +4,9 @@
 ///////////////////////////////////////////////////////////////
 
 
+#ifndef XR_MODULES
 #include "InfoPortionDefs.h"
+#endif
 
 #ifndef DIALOG_UPGRADE
 #define DIALOG_UPGRADE

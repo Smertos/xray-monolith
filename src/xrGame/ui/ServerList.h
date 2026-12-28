@@ -1,7 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 //#include "UIListWnd.h"
+#ifndef XR_MODULES
 #include "UIListBox.h"
 #include "UIListItemServer.h"
 #include "UIFrameWindow.h"
@@ -9,6 +12,7 @@
 #include "UIEditBox.h"
 #include "UI3tButton.h"
 #include "mixed_delegate.h"
+#endif
 
 
 class CUIXml;

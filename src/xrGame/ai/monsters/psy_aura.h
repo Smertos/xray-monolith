@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../../../xrEngine/Feel_Touch.h"
 #include "energy_holder.h"
+#endif
 
 class CBaseMonster;
 

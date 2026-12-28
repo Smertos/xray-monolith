@@ -3,7 +3,9 @@ class CEntityAlive;
 class IKinematics;
 
 //#include "../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 class character_hit_animation_controller
 {

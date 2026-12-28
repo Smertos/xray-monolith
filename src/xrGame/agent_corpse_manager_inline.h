@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentCorpseManager::CAgentCorpseManager(CAgentManager* object)
 {
 	VERIFY(object);
@@ -36,3 +39,6 @@ IC void CAgentCorpseManager::clear()
 {
 	m_corpses.clear();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

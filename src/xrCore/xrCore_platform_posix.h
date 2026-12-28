@@ -711,7 +711,12 @@ struct EventHandle final : HandleBase
 };
 
 inline std::mutex mapped_views_mutex;
-inline std::unordered_map<void*, std::size_t> mapped_views;
+// Built on first use, so that it does not depend on the order of the initializers.
+inline std::unordered_map<void*, std::size_t>& mapped_views()
+{
+    static std::unordered_map<void*, std::size_t> views;
+    return views;
+}
 }
 
 inline HANDLE CreateFile(LPCSTR path, DWORD access, DWORD, void*, DWORD creation, DWORD, HANDLE)
@@ -837,7 +842,7 @@ inline LPVOID MapViewOfFile(HANDLE mapping, DWORD access, DWORD offset_high, DWO
     if (view == MAP_FAILED)
         return nullptr;
     std::scoped_lock lock(xray_posix_detail::mapped_views_mutex);
-    xray_posix_detail::mapped_views.emplace(view, bytes);
+    xray_posix_detail::mapped_views().emplace(view, bytes);
     return view;
 }
 
@@ -846,11 +851,11 @@ inline BOOL UnmapViewOfFile(LPCVOID view)
     if (!view)
         return FALSE;
     std::scoped_lock lock(xray_posix_detail::mapped_views_mutex);
-    const auto found = xray_posix_detail::mapped_views.find(const_cast<void*>(view));
-    if (found == xray_posix_detail::mapped_views.end())
+    const auto found = xray_posix_detail::mapped_views().find(const_cast<void*>(view));
+    if (found == xray_posix_detail::mapped_views().end())
         return FALSE;
     const int result = munmap(const_cast<void*>(view), found->second);
-    xray_posix_detail::mapped_views.erase(found);
+    xray_posix_detail::mapped_views().erase(found);
     return result == 0;
 }
 

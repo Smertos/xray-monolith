@@ -5,7 +5,26 @@
 //	Author		: Serge Zhem
 //	Description : Path finding, curve building, position prediction
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.common10;
+import xr.game.common7;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.monsters4;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "base_monster.h"
 #include "../corpse_cover.h"
@@ -13,6 +32,7 @@
 #include "../../../cover_point.h"
 #include "../../../ai_space.h"
 #include "../control_direction_base.h"
+#endif
 
 // каждый монстр может по-разному реализвать эту функ (e.g. кровосос с поворотом головы и т.п.)
 void CBaseMonster::LookPosition(Fvector to_point, float angular_speed)

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "interactive_motion.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 class imotion_position;
 
 class imotion_position :

@@ -1,7 +1,58 @@
 ////////////////////////////////////////////////////////////////////////////
 // script_game_object_inventory_owner.сpp :	функции для inventory owner
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base27;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.main.leaf;
+import xr.game.main.leaf17;
+import xr.game.main.leaf2;
+import xr.game.main.leaf21;
+import xr.game.main.leaf29;
+import xr.game.main10;
+import xr.game.main13;
+import xr.game.main16;
+import xr.game.main2;
+import xr.game.main20;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main47;
+import xr.game.main5;
+import xr.game.main55;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main62;
+import xr.game.main66;
+import xr.game.main73;
+import xr.game.main76;
+import xr.game.main8;
+import xr.game.ui.leaf11;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -50,7 +101,9 @@
 #include "PhysicObject.h"
 #include "CustomOutfit.h"
 #include "InventoryBox.h"
+#endif
 //Alundaio
+#ifndef XR_MODULES
 #include "inventory_upgrade_manager.h"
 #include "inventory_upgrade_root.h"
 #include "inventory_item.h"
@@ -59,12 +112,15 @@
 #include "./xrServerEntities/inventory_space.h"
 #include "ai_space.h"
 #include "ActorBackpack.h"
+#endif
 
 //
 //-Alundaio
 
+#ifndef XR_MODULES
 #include "Flashlight.h"
 #include "CharacterPhysicsSupport.h"
+#endif
 
 bool CScriptGameObject::GiveInfoPortion(LPCSTR info_id)
 {
@@ -1085,7 +1141,9 @@ LPCSTR CScriptGameObject::sound_voice_prefix() const
 	return pInventoryOwner->SpecificCharacter().sound_voice_prefix();
 }
 
+#ifndef XR_MODULES
 #include "GametaskManager.h"
+#endif
 
 ETaskState CScriptGameObject::GetGameTaskState(LPCSTR task_id)
 {

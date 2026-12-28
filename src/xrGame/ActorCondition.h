@@ -3,10 +3,12 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "EntityCondition.h"
 #include "actor_defs.h"
 #include "script_export_space.h"
 #include "Wound.h"
+#endif
 
 template <typename _return_type>
 class CScriptCallbackEx;

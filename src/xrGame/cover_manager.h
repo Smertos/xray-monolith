@@ -86,4 +86,6 @@ public:
 	Cover* smart_cover(shared_str const& cover_id) const;
 };
 
+#ifndef XR_MODULES
 #include "cover_manager_inline.h"
+#endif

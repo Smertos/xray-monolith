@@ -1,10 +1,12 @@
 #ifndef AWARD_SYSTEM_INCLUDED
 #define AWARD_SYSTEM_INCLUDED
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
 
 #include "profile_data_types.h"
 #include "gsc_dsigned_ltx.h"
+#endif
 
 class CGameSpy_Full;
 class CGameSpy_SAKE;

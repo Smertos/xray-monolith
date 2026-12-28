@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay Script sound class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine19;
+import xr.game.base16;
+import xr.game.main34;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "script_particles.h"
 #include "../xrEngine/ObjectAnimator.h"
+#endif
 
 CScriptParticlesCustom::CScriptParticlesCustom(CScriptParticles* owner, LPCSTR caParticlesName): CParticlesObject(
 	caParticlesName,FALSE, true)

@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CControlPathBuilderBase::set_cover_params(float min, float max, float dev, float radius)
 {
 	m_cover_info.min_dist = min;
@@ -30,3 +33,6 @@ IC void CControlPathBuilderBase::set_generic_parameters()
 	CControlPathBuilderBase::set_use_covers();
 	CControlPathBuilderBase::set_cover_params(5.f, 30.f, 1.f, 30.f);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

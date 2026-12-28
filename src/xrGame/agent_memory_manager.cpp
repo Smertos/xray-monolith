@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent memory manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base24;
+import xr.game.main.leaf14;
+import xr.game.main.leaf18;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main36;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_memory_manager.h"
 #include "agent_manager.h"
@@ -14,6 +31,7 @@
 #include "level_graph.h"
 #include "entity_alive.h"
 #include "memory_space_impl.h"
+#endif
 
 void CAgentMemoryManager::update()
 {

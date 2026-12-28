@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent manager actions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main54;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_manager_actions.h"
 #include "agent_manager.h"
@@ -17,6 +35,7 @@
 #include "ai/stalker/ai_stalker.h"
 #include "sight_action.h"
 #include "Inventory.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CAgentManagerActionNoOrders

@@ -594,6 +594,9 @@ enum EBoneCallbackType
 	bctForceU32 = u32(-1),
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CBoneInstance::construct()
 {
 	mTransform.identity();
@@ -605,5 +608,8 @@ IC void CBoneInstance::construct()
 	Callback_type = 0;
 	ZeroMemory(&param, sizeof(param));		  
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif

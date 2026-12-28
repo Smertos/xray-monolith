@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CDangerCoverLocation::CDangerCoverLocation(const CCoverPoint* cover, u32 level_time, u32 interval, float radius,
                                               const squad_mask_type& mask)
 {
@@ -18,3 +21,6 @@ IC CDangerCoverLocation::CDangerCoverLocation(const CCoverPoint* cover, u32 leve
 	m_radius = radius;
 	m_mask.assign(mask);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

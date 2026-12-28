@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
+#endif
 #include "PHSimpleCharacter.h"
 #include "PHActorCharacterInline.h"
 

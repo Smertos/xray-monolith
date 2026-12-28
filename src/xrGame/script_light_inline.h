@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#endif
 
 class CLAItem;
 

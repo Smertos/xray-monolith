@@ -1,12 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base31;
+import xr.game.main.leaf8;
+import xr.game.main5;
+import xr.physics2;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "NoGravityZone.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "entity_alive.h"
 #include "PHMovementControl.h"
+#endif
 //#include "PhWorld.h"
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
+#endif
 //extern CPHWorld	*ph_world;
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 void CNoGravityZone::enter_Zone(SZoneObjectInfo& io)
 {

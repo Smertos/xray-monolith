@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Events handling for monster "Stalker"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main13;
+import xr.game.main5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_stalker.h"
 #include "../../PDA.h"
@@ -17,6 +37,7 @@
 #include "../../CharacterPhysicsSupport.h"
 #include "CustomZone.h"
 #include "script_game_object.h"
+#endif
 
 using namespace StalkerSpace;
 using namespace MonsterSpace;

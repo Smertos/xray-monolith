@@ -5,6 +5,29 @@
 //	Autor		:	Alexander Maniluk
 //	Description	:	artefact activation class
 ////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.main36;
+import xr.game.monsters7;
+import xr.physics2;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "artefact_activation.h"
 
@@ -22,6 +45,7 @@
 #include "../xrPhysics/IPHWorld.h"
 #include "restriction_space.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 SArtefactActivation::SArtefactActivation(CArtefact* af, u32 owner_id)
 {

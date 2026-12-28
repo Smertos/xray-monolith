@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "movement_manager_space.h"
 #include "script_export_space.h"
+#endif
 
 class CMovementManagerHolder;
 class CALifeMonsterDetailPathManager;

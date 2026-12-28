@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IActivationShape.h"
 #include "PHActivationShape.h"
 #include "Physics.h"
 #include "IPhysicsShellHolder.h"
 #include "PHCollideValidator.h"
+#endif
 
 void ActivateShapeExplosive(IPhysicsShellHolder* self_obj, const Fvector& size, Fvector& out_size, Fvector& in_out_pos)
 {

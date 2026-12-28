@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 class CPhysicsShell;
 
 class interactive_motion

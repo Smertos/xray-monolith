@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../control_combase.h"
 #include "../../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 class CPsyHitEffectorCam;
 class CPsyHitEffectorPP;

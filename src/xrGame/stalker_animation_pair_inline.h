@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStalkerAnimationPair::CStalkerAnimationPair(CAI_Stalker* object) :
 	m_object(object),
 	m_step_dependence(false),
@@ -126,3 +129,6 @@ IC void CStalkerAnimationPair::target_matrix(Fmatrix const& matrix)
 	m_target_matrix_impl = matrix;
 	m_target_matrix = &m_target_matrix_impl;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

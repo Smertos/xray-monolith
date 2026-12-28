@@ -1,7 +1,28 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.game.main15;
+import xr.game.main61;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "configs_dumper.h"
 #include "configs_common.h"
+#endif
 #include "../xrCore/ppmd_compressor.h"
+#ifndef XR_MODULES
 #include "../xrCore/xr_ini.h"
 
 #include "GameObject.h"
@@ -10,6 +31,7 @@
 #include "Inventory.h"
 #include "Weapon.h"
 #include "game_cl_mp.h"
+#endif
 #include "profiler.h"
 
 namespace mp_anticheat

@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "sound_player.h"
+#endif
 
 class CSoundCollectionStorage
 {

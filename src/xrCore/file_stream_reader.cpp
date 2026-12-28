@@ -1,5 +1,12 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "file_stream_reader.h"
+#endif
 
 void CFileStreamReader::construct(LPCSTR file_name, const u32& window_size)
 {

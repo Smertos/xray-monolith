@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CStalkerAnimationManager::SCRIPT_ANIMATIONS& CStalkerAnimationManager::script_animations() const
 {
 	return (m_script_animations);
@@ -119,3 +122,6 @@ IC CStalkerAnimationData const& CStalkerAnimationManager::data_storage() const
 	VERIFY(m_data_storage);
 	return (*m_data_storage);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

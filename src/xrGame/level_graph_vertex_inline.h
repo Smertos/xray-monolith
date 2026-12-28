@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC float CLevelGraph::distance(const Fvector& position, const Fvector& point0, const Fvector& point1) const
 {
 	Fvector c, V;
@@ -446,9 +449,15 @@ IC float CLevelGraph::nearest(Fvector& destination, const Fvector& position, con
 
 	return (best);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
-const float corner_r = 0.05f;
+inline const float corner_r = 0.05f;
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CLevelGraph::intersect(Fvector& dst, const Fvector& v1, const Fvector& v2, const Fvector& v3,
                                const Fvector& v4) const
 {
@@ -739,3 +748,6 @@ float CLevelGraph::vertex_low_cover_angle(u32 vertex_id, float inc_angle, _predi
 
 	return best_angle;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

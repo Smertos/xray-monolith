@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics10;
+import xr.physics11;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHIsland.h"
 #include "Physics.h"
 #include "ph_valid_ode.h"
+#endif
 
 void CPHIsland::Step(dReal step)
 {

@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Entity.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 class CParticlesObject;
 

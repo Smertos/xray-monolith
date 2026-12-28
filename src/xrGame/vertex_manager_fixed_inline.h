@@ -22,6 +22,9 @@
 
 #define CFixedVertexManager	CVertexManagerFixed<_path_id_type,_index_type,mask>::CDataStorage<_vertex,_index_vertex,_data_storage>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CFixedVertexManager::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count)
@@ -111,6 +114,9 @@ IC auto CFixedVertexManager::current_path_id() const -> _path_id_type
 {
 	return (m_current_path_id);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CFixedVertexManager

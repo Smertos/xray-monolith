@@ -5,11 +5,24 @@
 //	Author		: Aleksandr Maksimchuk and Oles' Shyshkovtsov
 //	Description : Defines the entry point for the DLL application.
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.server2;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "object_factory.h"
 #include "ui/xrUIXmlParser.h"
 #include "xr_level_controller.h"
+#endif
 #include "profiler.h"
 
 //AVO: lua re-org

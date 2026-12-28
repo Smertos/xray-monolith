@@ -14,6 +14,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _unknown_type, bool _client_object>
 #define CSObjectItemSingle CObjectItemSingle<_unknown_type,_client_object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSObjectItemSingle::CObjectItemSingle(const CLASS_ID& clsid, LPCSTR script_clsid) :
 	inherited(clsid, script_clsid)
@@ -54,6 +57,9 @@ ObjectFactory::SERVER_BASE_CLASS* CObjectItemSingle<_unknown_type, true>::server
 	FATAL("Cannot instantiate server object, because server class is not declared!");
 	return (0);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #endif
 
 #undef TEMPLATE_SPECIALIZATION

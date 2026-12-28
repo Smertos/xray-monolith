@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine3;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.base32;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PHDestroyableNotificate.h"
 #include "alife_space.h"
@@ -8,6 +26,7 @@
 #include "../xrEngine/xr_object.h"
 #include "PhysicsShellHolder.h"
 #include "xrServer_Objects.h"
+#endif
 
 void CPHDestroyableNotificate::spawn_notificate(CSE_Abstract* so)
 {

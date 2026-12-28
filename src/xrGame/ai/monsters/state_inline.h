@@ -6,6 +6,9 @@
 
 #define CStateAbstract CState<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateAbstract::CState(_Object* obj, void* data)
 {
@@ -231,5 +234,8 @@ bool CStateAbstract::check_control_start_conditions(ControlCom::EControlType typ
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION

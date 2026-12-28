@@ -3,9 +3,11 @@
 #include "state_move_to_point.h"
 #include "state_look_point.h"
 #include "state_custom_action.h"
+#ifndef XR_MODULES
 #include "../../../cover_point.h"
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -18,6 +20,9 @@
 // Construct Substates
 //////////////////////////////////////////////////////////////////////////
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterAttackMoveToHomePointAbstract::CStateMonsterAttackMoveToHomePoint(_Object* obj)
 	: inherited(obj)
@@ -179,6 +184,9 @@ bool CStateMonsterAttackMoveToHomePointAbstract::check_completion()
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

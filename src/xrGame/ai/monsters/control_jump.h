@@ -1,6 +1,8 @@
 #pragma once
 #include "control_combase.h"
+#ifndef XR_MODULES
 #include "../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 struct SControlJumpData : public ControlCom::IComData
 {
@@ -153,7 +155,13 @@ private:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CControlJump::is_flag(SControlJumpData::EFlags flag)
 {
 	return (m_data.flags.is(flag) == TRUE);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

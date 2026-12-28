@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base11;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main47;
+import xr.game.ui.leaf11;
+import xr.game.ui12;
+import xr.game.ui3;
+import xr.game.ui7;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UITalkDialogWnd.h"
 
@@ -14,6 +36,7 @@
 #include "../Actor.h"
 #include "../alife_registry_wrappers.h"
 #include "xrInputContract/InputCodes.h"
+#endif
 
 #define				TALK_XML				"talk.xml"
 

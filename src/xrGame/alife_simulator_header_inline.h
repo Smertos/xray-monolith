@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeSimulatorHeader::CALifeSimulatorHeader(LPCSTR section) :
 	m_version(ALIFE_VERSION)
 {
@@ -17,3 +20,6 @@ IC u32 CALifeSimulatorHeader::version() const
 {
 	return (m_version);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

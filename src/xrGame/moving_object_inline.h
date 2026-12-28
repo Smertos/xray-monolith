@@ -9,6 +9,9 @@
 #ifndef MOVING_OBJECT_INLINE_H
 #define MOVING_OBJECT_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC shared_str moving_object::id() const
 {
 	VERIFY(m_object);
@@ -90,5 +93,8 @@ IC obstacles_query& moving_object::dynamic_query()
 {
 	return (m_dynamic_query);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // MOVING_OBJECT_INLINE_H

@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf21;
+import xr.game.main10;
+import xr.game.main47;
+import xr.game.main68;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "map_manager.h"
 #include "alife_registry_wrappers.h"
@@ -11,6 +31,7 @@
 #include "xrServer.h"
 #include "game_object_space.h"
 #include "script_callback_ex.h"
+#endif
 
 struct FindLocationBySpotID
 {

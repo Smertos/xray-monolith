@@ -1,6 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine24;
+import xr.game.base12;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main14;
+import xr.game.main60;
+import xr.game.main69;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 //#include "PHdynamicdata.h"
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "Level.h"
 #include "../xrEngine/x_ray.h"
 #include "../xrEngine/IGame_Persistent.h"
@@ -12,10 +36,13 @@
 #include "HUDManager.h"
 
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "PHCommander.h"
 #include "physics_game.h"
+#endif
 extern pureFrame* g_pNetProcessor;
 
 bool CLevel::net_Start_client(const char* options)
@@ -23,7 +50,9 @@ bool CLevel::net_Start_client(const char* options)
 	return false;
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
+#endif
 
 bool CLevel::net_start_client1()
 {
@@ -48,7 +77,9 @@ bool CLevel::net_start_client1()
 	return true;
 }
 
+#ifndef XR_MODULES
 #include "xrServer.h"
+#endif
 
 bool CLevel::net_start_client2()
 {

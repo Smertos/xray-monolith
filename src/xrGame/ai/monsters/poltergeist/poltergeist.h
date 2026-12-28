@@ -1,8 +1,10 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../telekinesis.h"
 #include "../energy_holder.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CPhysicsShellHolder;
 class CStateManagerPoltergeist;

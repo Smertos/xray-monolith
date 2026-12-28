@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/alife_space.h"
+#endif
 class CActor;
 class CPostprocessAnimatorLerp;
 

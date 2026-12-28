@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "property_evaluator_const.h"
 #include "property_evaluator_member.h"
+#endif
 
 class CGameObject;
 class CAI_Stalker;

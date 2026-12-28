@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 struct lanim_registrator
 {

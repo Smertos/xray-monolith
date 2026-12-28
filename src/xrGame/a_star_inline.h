@@ -74,6 +74,9 @@
 	_iteration_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSAStar::CAStar(const u32 max_vertex_count) :
 	inherited(max_vertex_count)
@@ -273,6 +276,9 @@ IC bool CSAStar::find(_PathManager& path_manager)
 	this->finalize(path_manager);
 	return (false);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSAStar

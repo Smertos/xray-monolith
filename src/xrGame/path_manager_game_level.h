@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_graph.h"
 #include "path_manager_params_game_level.h"
+#endif
 
 template <
 	typename _DataStorage,

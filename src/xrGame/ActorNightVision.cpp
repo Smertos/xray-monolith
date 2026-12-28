@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base29;
+import xr.game.base41;
+import xr.game.main.leaf2;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "Actor.h"
@@ -6,6 +21,7 @@
 #include "ai_sounds.h"
 
 #include "ActorNightVision.h"
+#endif
 
 CNightVisionEffector::CNightVisionEffector(const shared_str& section)
 {

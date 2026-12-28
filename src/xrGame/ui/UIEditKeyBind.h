@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "UIOptionsItem.h"
+#endif
 
 struct _action;
 struct _keyboard;

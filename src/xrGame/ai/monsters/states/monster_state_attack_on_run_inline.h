@@ -1,11 +1,13 @@
 #ifndef MONSTER_STATE_ATTACK_ON_RUN_INLINE_H
 #define MONSTER_STATE_ATTACK_ON_RUN_INLINE_H
 
+#ifndef XR_MODULES
 #include "../monster_velocity_space.h"
 
 #include "../../../../xrCore/_vector3d_ext.h"
 #include "../../../level_graph.h"
 #include "../../../ai_object_location.h"
+#endif
 
 #define TEMPLATE_SIGNATURE template <typename _Object>
 
@@ -19,11 +21,14 @@ namespace detail
 {
 	namespace monsters
 	{
-		TTime const max_go_far_time = 6000;
-		TTime const update_side_period = 5000;
+		inline TTime const max_go_far_time = 6000;
+		inline TTime const update_side_period = 5000;
 	} // namespace monsters
 } // namespace detail
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SIGNATURE
 ATTACK_ON_RUN_STATE::CStateMonsterAttackOnRun(_Object* obj) : inherited(obj)
 {
@@ -98,7 +103,9 @@ bool ATTACK_ON_RUN_STATE::check_control_start_conditions(ControlCom::EControlTyp
 }
 
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../../debug_text_tree.h"
+#endif
 
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::set_movement_phaze(phaze const new_phaze)
@@ -207,6 +214,9 @@ void ATTACK_ON_RUN_STATE::update_aim_side()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 inline
 bool is_valid_point_to_move(Fvector const& point, u32* out_vertex)
@@ -236,6 +246,9 @@ bool is_valid_point_to_move(Fvector const& point, u32* out_vertex)
 	return false;
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::update_movement_target()
 {
@@ -434,7 +447,9 @@ void ATTACK_ON_RUN_STATE::select_prepare_fallback_target()
 	m_target = ai().level_graph().vertex_position(m_target_vertex);
 }
 
+#ifndef XR_MODULES
 #include "../../../ai_debug_variables.h"
+#endif
 
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::update_try_min_time()
@@ -649,6 +664,9 @@ bool ATTACK_ON_RUN_STATE::check_completion()
 	//	(this->object->m_time_last_attack_success != 0)) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef DEBUG_STATE

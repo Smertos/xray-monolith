@@ -1,10 +1,12 @@
 #pragma once
 #include "CustomDevice.h"
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Touch.h"
 #include "HudSound.h"
 #include "CustomZone.h"
 #include "Artefact.h"
 #include "ai_sounds.h"
+#endif
 //#include "ui/ArtefactDetectorUI.h"
 
 class CCustomZone;

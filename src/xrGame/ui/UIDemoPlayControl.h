@@ -1,8 +1,10 @@
 #ifndef UIDEMOPLAY_CONTROL
 #define UIDEMOPLAY_CONTROL
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "UIWndCallback.h"
+#endif
 
 class CUI3tButton;
 class CUIProgressBar;

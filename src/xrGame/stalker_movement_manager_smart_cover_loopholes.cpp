@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : stalker movement manager class with smart covers loopholes stuff
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base29;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf25;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main54;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main74;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "smart_cover_loophole.h"
@@ -22,6 +47,7 @@
 #include "memory_manager.h"
 #include "enemy_manager.h"
 #include "ai_object_location.h"
+#endif
 
 namespace smart_cover
 {

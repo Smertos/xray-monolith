@@ -2,9 +2,20 @@
 // monster_community.cpp: структура представления группировки для монстров
 //							
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf18;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "monster_community.h"
+#endif
 
 #define MONSTER_RELATIONS_SECT			"monster_communities"
 #define MONSTER_COMMUNITIES				"communities"

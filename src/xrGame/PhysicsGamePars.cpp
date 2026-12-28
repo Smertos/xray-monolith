@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PhysicsGamePars.h"
+#endif
 //float object_damage_factor		=		1.f		; //times increace damage from object collision
 float collide_volume_max = 200.f; //max collide sound level
 float collide_volume_min = 0.f; //min collide sound level

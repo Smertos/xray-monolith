@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common5;
+import xr.game.main12;
+import xr.game.main18;
+import xr.game.main48;
+import xr.game.ui10;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "game_cl_base.h"
 #include "Level.h"
@@ -12,6 +35,7 @@
 #include "string_table.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "game_sv_mp_vote_flags.h"
+#endif
 
 EGameIDs ParseStringToGameType(LPCSTR str);
 LPCSTR GameTypeToString(EGameIDs gt, bool bShort);

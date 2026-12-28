@@ -35,4 +35,6 @@ public:
 	IC bool operator==(const COperatorCondition& condition) const;
 };
 
+#ifndef XR_MODULES
 #include "operator_condition_inline.h"
+#endif

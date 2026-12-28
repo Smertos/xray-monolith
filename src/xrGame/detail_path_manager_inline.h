@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CDetailPathManager::actual() const
 {
 	return (m_actuality);
@@ -306,6 +309,9 @@ IC void CDetailPathManager::last_patrol_point(const u32& last_patrol_point)
 {
 	m_last_patrol_point = last_patrol_point;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 IC	xr_vector<CDetailPathManager::STravelPoint> &CDetailPathManager::key_points	()

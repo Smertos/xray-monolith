@@ -1,3 +1,32 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.base27;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base6;
+import xr.game.common6;
+import xr.game.main.leaf18;
+import xr.game.main.leaf21;
+import xr.game.main.leaf23;
+import xr.game.main10;
+import xr.game.main33;
+import xr.game.main54;
+import xr.game.server2;
+import xr.game.ui.leaf12;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_space.h"
 #include "object_factory.h"
@@ -20,11 +49,14 @@
 #include "monster_community.h"
 #include "character_rank.h"
 #include "character_reputation.h"
+#endif
 
 #include "profiler.h"
 
+#ifndef XR_MODULES
 #include "sound_collection_storage.h"
 #include "relation_registry.h"
+#endif
 
 typedef xr_vector<std::pair<shared_str, int>> STORY_PAIRS;
 extern STORY_PAIRS story_ids;
@@ -42,7 +74,9 @@ extern void CreateUIGeom();
 extern void DestroyUIGeom();
 extern void InitHudSoundSettings();
 
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 void init_game_globals()
 {

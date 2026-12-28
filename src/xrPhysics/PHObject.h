@@ -1,9 +1,11 @@
 #pragma once
 #ifndef CPHOBJECT
 #define CPHOBJECT
+#ifndef XR_MODULES
 #include "../xrCDB/ISpatial.h"
 #include "PHItemList.h"
 #include "PHIsland.h"
+#endif
 typedef u32 CLClassBits;
 typedef u32 CLBits;
 class ISpatial;

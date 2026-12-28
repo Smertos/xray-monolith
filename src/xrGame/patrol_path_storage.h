@@ -13,8 +13,10 @@ class CLevelGraph;
 class CGameLevelCrossTable;
 class CGameGraph;
 
+#ifndef XR_MODULES
 #include "object_interfaces.h"
 #include "associative_vector.h"
+#endif
 
 class CPatrolPathStorage : public IPureSerializeObject<IReader, IWriter>
 {

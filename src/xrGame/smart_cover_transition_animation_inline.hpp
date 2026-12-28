@@ -12,6 +12,9 @@ namespace smart_cover
 {
 	namespace transitions
 	{
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace smart_cover { namespace transitions {
+#endif
 		IC bool animation_action::has_animation() const
 		{
 			return (m_animation_id != "");
@@ -36,6 +39,9 @@ namespace smart_cover
 		{
 			return (m_movement_type);
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace smart_cover { namespace transitions {
+#endif
 	} // namespace transitions
 } // nmaespace smart_cover
 

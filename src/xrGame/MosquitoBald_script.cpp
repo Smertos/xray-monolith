@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base36;
+import xr.game.base37;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "MosquitoBald.h"
 #include "ZoneCampfire.h"
 #include "TorridZone.h"
+#endif
 
 using namespace luabind;
 

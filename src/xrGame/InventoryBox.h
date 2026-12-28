@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "inventory_space.h"
 #include "GameObject.h"
 #include "script_export_space.h"
+#endif
 
 class CInventoryBox : public CGameObject
 {

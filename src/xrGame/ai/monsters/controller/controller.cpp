@@ -1,3 +1,45 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define COLOR_BLUE COLOR(0,0,255)
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base27;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common7;
+import xr.game.main.leaf18;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.main3;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.monsters.leaf3;
+import xr.game.monsters2;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controller.h"
 #include "controller_state_manager.h"
@@ -14,7 +56,9 @@
 #include "../../../ui/UIStatic.h"
 
 #include "../monster_velocity_space.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../../game_object_space.h"
 #include "../../../detail_path_manager.h"
 #include "../../../ai_space.h"
@@ -39,6 +83,7 @@
 
 #include "controller_psy_hit.h"
 #include "../monster_cover_manager.h"
+#endif
 //#include "controller_psy_aura.h"
 
 #ifdef _DEBUG

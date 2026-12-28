@@ -1,6 +1,8 @@
 #pragma once
 #include "inventory_item_object.h"
+#ifndef XR_MODULES
 #include "anticheat_dumpable_object.h"
+#endif
 
 struct SCartridgeParam
 {

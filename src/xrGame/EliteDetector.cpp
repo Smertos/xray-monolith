@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine8;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.common6;
+import xr.game.main.leaf2;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "EliteDetector.h"
 #include "player_hud.h"
@@ -6,6 +22,7 @@
 #include "ui/xrUIXmlParser.h"
 #include "ui/UIStatic.h"
 #include "ui/ArtefactDetectorUI.h"
+#endif
 
 
 CEliteDetector::CEliteDetector()

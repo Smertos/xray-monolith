@@ -12,6 +12,9 @@
 #define TEMPLATE_SPECIALIZATION		template <u32 bone_count>
 #define BONE						aimers::bone<bone_count>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 inline BONE::bone(
 	CGameObject* object,
@@ -100,6 +103,9 @@ void BONE::compute_bone(u32 const bone_id)
 	m_result[bone_id] = Fidentity;
 #endif // #if 0
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef BONE
 #undef TEMPLATE_SPECIALIZATION

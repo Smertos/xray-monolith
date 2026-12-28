@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define ATLAS_RULE_SET_VERSION 1
+#define KEY_PlayerName 70
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf30;
+import xr.game.main23;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stats_submitter.h"
 #include "login_manager.h"
@@ -5,6 +19,7 @@
 #include "profile_store.h"
 #include "awards_store.h"
 #include "best_scores_store.h"
+#endif
 
 namespace gamespy_profile
 {

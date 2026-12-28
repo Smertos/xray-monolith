@@ -5,21 +5,47 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Sound player
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base30;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf23;
+import xr.game.main38;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "sound_player.h"
 #include "script_engine.h"
 #include "script_game_object.h"
+#endif
 //#include "GameObject.h"
+#ifndef XR_MODULES
 #include "script_callback_ex.h"
 #include "ai/stalker/ai_stalker_space.h"
 #include "ai_space.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/bone.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "sound_collection_storage.h"
 #include "object_broker.h"
+#endif
 
 
 CSoundPlayer::CSoundPlayer(CObject* object)

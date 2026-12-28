@@ -1,8 +1,10 @@
 #ifndef ACCOUNT_MANAGER_CONSOLE
 #define ACCOUNT_MANAGER_CONSOLE
 
+#ifndef XR_MODULES
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
+#endif
 
 class CCC_CreateGameSpyAccount : public IConsole_Command
 {

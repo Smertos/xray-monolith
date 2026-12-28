@@ -13,6 +13,9 @@
  *	\return		true on overlap
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL RayCollider::SegmentAABBOverlap(const Point& center, const Point& extents)
 {
 	// Stats
@@ -74,3 +77,6 @@ inline_ BOOL RayCollider::RayAABBOverlap(const Point& center, const Point& exten
 
 	return TRUE;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

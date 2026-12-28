@@ -1,3 +1,31 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf16;
+import xr.game.main12;
+import xr.game.main19;
+import xr.game.main2;
+import xr.game.main28;
+import xr.game.main68;
+import xr.game.main72;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf2;
+import xr.game.ui13;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xr_level_controller.h"
 #include "map_manager.h"
@@ -14,7 +42,9 @@
 #include "game_base_menu_events.h"
 #include "string_table.h"
 #include "game_cl_capture_the_artefact.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "Actor.h"
 #include "Weapon.h"
 #include "game_cl_base_weapon_usage_statistic.h"
@@ -22,13 +52,16 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "ui/UIActorMenu.h"
 #include "ui/UIDemoPlayControl.h"
+#endif
 
 #include "game_cl_capturetheartefact_snd_msg.h"
+#ifndef XR_MODULES
 #include "game_cl_teamdeathmatch_snd_messages.h"
 #include "game_cl_artefacthunt_snd_msg.h"
 #include "game_cl_deathmatch_snd_messages.h"
 
 #include "reward_event_generator.h"
+#endif
 
 
 //#define TEAM0_MENU		"artefacthunt_team0"

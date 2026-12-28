@@ -721,14 +721,14 @@ BOOL _valid(const _vector3<T>& v) { return _valid((T)v.x) && _valid((T)v.y) && _
 //////////////////////////////////////////////////////////////////////////
 #pragma warning(push)
 #pragma warning(disable:4244)
-ICF double rsqrt(double v) { return 1.0 / _sqrt(v); }
+ICF double xr_rsqrt(double v) { return 1.0 / _sqrt(v); }
 IC BOOL exact_normalize(float* a)
 {
 	double sqr_magnitude = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
 	double epsilon = 1.192092896e-05F;
 	if (sqr_magnitude > epsilon)
 	{
-		double l = rsqrt(sqr_magnitude);
+		double l = xr_rsqrt(sqr_magnitude);
 		a[0] *= l;
 		a[1] *= l;
 		a[2] *= l;
@@ -751,7 +751,7 @@ IC BOOL exact_normalize(float* a)
 		{
 			a0 /= aa1;
 			a2 /= aa1;
-			l = rsqrt(a0 * a0 + a2 * a2 + 1);
+			l = xr_rsqrt(a0 * a0 + a2 * a2 + 1);
 			a[0] = a0 * l;
 			a[1] = (double)_copysign(l, a1);
 			a[2] = a2 * l;
@@ -764,7 +764,7 @@ IC BOOL exact_normalize(float* a)
 		aa2_largest: // aa2 is largest
 			a0 /= aa2;
 			a1 /= aa2;
-			l = rsqrt(a0 * a0 + a1 * a1 + 1);
+			l = xr_rsqrt(a0 * a0 + a1 * a1 + 1);
 			a[0] = a0 * l;
 			a[1] = a1 * l;
 			a[2] = (double)_copysign(l, a2);
@@ -781,7 +781,7 @@ IC BOOL exact_normalize(float* a)
 			}
 			a1 /= aa0;
 			a2 /= aa0;
-			l = rsqrt(a1 * a1 + a2 * a2 + 1);
+			l = xr_rsqrt(a1 * a1 + a2 * a2 + 1);
 			a[0] = (double)_copysign(l, a0);
 			a[1] = a1 * l;
 			a[2] = a2 * l;

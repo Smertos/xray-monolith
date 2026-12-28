@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main.leaf27;
+import xr.game.main17;
+import xr.game.main23;
+import xr.game.main7;
+import xr.game.main72;
+import xr.game.ui3;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIMMShniaga.h"
@@ -9,11 +34,14 @@
 #include "game_base_space.h"
 #include "../Level.h"
 #include "object_broker.h"
+#endif
 #include <math.h>
+#ifndef XR_MODULES
 #include "../Actor.h"
 #include "../saved_game_wrapper.h"
 #include "../login_manager.h"
 #include "MainMenu.h"
+#endif
 
 extern string_path g_last_saved_game;
 
@@ -367,7 +395,9 @@ void CUIMMShniaga::OnBtnClick()
 	}
 }
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
+#endif
 
 bool CUIMMShniaga::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

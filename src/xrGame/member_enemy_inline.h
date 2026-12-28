@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CMemberEnemy::CMemberEnemy(const CEntityAlive* object, squad_mask_type mask)
 {
 	m_level_time = 0;
@@ -26,3 +29,6 @@ IC bool CMemberEnemy::operator<(const CMemberEnemy& enemy) const
 {
 	return (m_probability > enemy.m_probability);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

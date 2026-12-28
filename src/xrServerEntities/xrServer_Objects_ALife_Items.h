@@ -9,11 +9,13 @@
 #pragma once
 
 #include "xrServer_Objects_ALife.h"
+#ifndef XR_MODULES
 #include "PHSynchronize.h"
 #include "inventory_space.h"
 
 #include "character_info_defs.h"
 #include "InfoPortionDefs.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4005)

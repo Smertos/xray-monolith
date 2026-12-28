@@ -4,7 +4,28 @@
 //	Author		: Evgeniy Sokolov
 //	Description : UI Map Legend Wnd (PDA : Task) class impl
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui.leaf6;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui3;
+import xr.game.ui5;
+import xr.game.ui9;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapLegend.h"
 
@@ -23,6 +44,7 @@
 #include "UIInventoryUtilities.h"
 #include "../string_table.h"
 #include "../Level.h"
+#endif
 
 
 UIMapLegend::UIMapLegend()

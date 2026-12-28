@@ -1,11 +1,32 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine14;
+import xr.engine2;
+import xr.engine22;
+import xr.engine25;
+import xr.engine5;
+import xr.r52;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "FreezeDetector.h"
+#endif
 #include <atomic>
+#ifndef XR_MODULES
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
 #include "MonitorList.h"
+#endif
 #include "../xrCore/profiler.h"
 
 #pragma warning(disable:4995)
@@ -24,13 +45,19 @@
 #endif
 #pragma warning(default:4995)
 
+#ifndef XR_MODULES
 #include "x_ray.h"
+#endif
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "discord/discord.h"
 #endif
+#ifndef XR_MODULES
 #include "Render.h"
+#endif
 #ifdef STATIC_RENDERER_R5
+#ifndef XR_MODULES
 #include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
+#endif
 #endif
 #include <chrono>
 #if !defined(_WIN32) || defined(XRAY_PORTABLE_WINDOWS)
@@ -61,15 +88,19 @@ long monitor_dirty_exchange(long value) noexcept
 
 // must be defined before include of FS_impl.h
 #define INCLUDE_FROM_ENGINE
+#ifndef XR_MODULES
 #include "../xrCore/FS_impl.h"
+#endif
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"
 # include "engine_impl.hpp"
 #endif // #ifdef INGAME_EDITOR
 
+#ifndef XR_MODULES
 #include "xrSASH.h"
 #include "IGame_Persistent.h"
+#endif
 
 #ifndef STATIC_RENDERER_R5
 #pragma comment( lib, "d3dx9.lib" )
@@ -354,7 +385,9 @@ void mt_Thread(void* ptr)
 	}
 }
 
+#ifndef XR_MODULES
 #include "IGame_Level.h"
+#endif
 
 void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_user_input)
 {
@@ -395,7 +428,9 @@ extern bool IsMainMenuActive(); //ECO_RENDER add
 
 static HMONITOR g_StartupMonitor = NULL;
 
+#ifndef XR_MODULES
 #include "MonitorList.h"
+#endif
 
 static void InitMonitor()
 {
@@ -1003,7 +1038,9 @@ void CRenderDevice::FrameMove()
 }
 
 ENGINE_API BOOL bShowPauseString = TRUE;
+#ifndef XR_MODULES
 #include "IGame_Persistent.h"
+#endif
 
 void CRenderDevice::Pause(BOOL bOn, BOOL bTimer, BOOL bSound, LPCSTR reason)
 {

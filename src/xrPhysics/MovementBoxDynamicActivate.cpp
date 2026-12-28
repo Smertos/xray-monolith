@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.game.base31;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "MovementBoxDynamicActivate.h"
@@ -10,6 +24,7 @@
 #include "IPhysicsShellHolder.h"
 #include "PHCharacter.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 ObjectContactCallbackFun* saved_callback = 0;
 static float max_depth = 0.f;

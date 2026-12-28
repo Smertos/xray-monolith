@@ -1,10 +1,16 @@
 #ifndef D_TRI_COLLIDER_MATH_H
 #define D_TRI_COLLIDER_MATH_H
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "__aabb_tri.h"
+#endif
 //#include "../ode_include.h"
+#ifndef XR_MODULES
 #include "../../3rd party/ode/include/ode/common.h"
 #include "../MathUtilsOde.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "dcTriangle.h"
+#endif
 
 inline bool TriContainPoint(const dReal* v0, const dReal* v1, const dReal* v2,
                             const dReal* triSideAx0, const dReal* triSideAx1, const dReal* triSideAx2,

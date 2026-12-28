@@ -2,7 +2,9 @@
 #define PH_COLLIDE_VALIDATOR
 
 
+#ifndef XR_MODULES
 #include "ICollideValidator.h"
+#endif
 typedef u32 CLClassBits;
 typedef u32 CLBits;
 class CPHObject;

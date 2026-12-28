@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.r53;
+import xr.r54;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderVisual.h"
 
@@ -5,6 +17,7 @@
 #include "../../xrEngine/IGame_Level.h"
 #include "R5Particles.h"
 #include "R5RenderInterface.h"
+#endif
 
 #include <string>
 #include <utility>

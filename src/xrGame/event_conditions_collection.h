@@ -1,7 +1,9 @@
 #ifndef EVENT_CONDITIONS_COLLECTION_INCLUDED
 #define EVENT_CONDITIONS_COLLECTION_INCLUDED
 
+#ifndef XR_MODULES
 #include "state_arguments_functions.h"
+#endif
 
 namespace award_system
 {

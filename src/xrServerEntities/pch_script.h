@@ -13,7 +13,9 @@
 
 
 //AVO: lua re-org
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 /*extern "C" {
 	#include <lua/lua.h>
 	#include <lua/lualib.h>
@@ -23,9 +25,12 @@
 
 #pragma warning(push)
 #pragma warning(disable:4995)
+#ifndef XR_MODULES
 #include <luabind/luabind.hpp>
+#endif
 #pragma warning(pop)
 
+#ifndef XR_MODULES
 #include <luabind/object.hpp>
 #include <luabind/functor.hpp>
 #include <luabind/operator.hpp>
@@ -33,5 +38,6 @@
 #include <luabind/return_reference_to_policy.hpp>
 #include <luabind/out_value_policy.hpp>
 #include <luabind/iterator_policy.hpp>
+#endif
 
 #endif // PCH_SCRIPT_H

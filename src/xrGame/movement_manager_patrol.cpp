@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Movement manager for patrol paths
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.main.leaf17;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main67;
+import xr.game.main71;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "movement_manager.h"
 #include "patrol_path_manager.h"
@@ -16,6 +34,7 @@
 #include "level_path_builder.h"
 #include "detail_path_builder.h"
 #include "mt_config.h"
+#endif
 
 void CMovementManager::process_patrol_path()
 {

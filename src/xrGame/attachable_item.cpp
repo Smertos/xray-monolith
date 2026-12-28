@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Attachable item
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base27;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PhysicsShellHolder.h"
 #include "attachable_item.h"
@@ -13,6 +30,7 @@
 #include "Inventory.h"
 #include "../xrEngine/xr_input.h"
 #include "ui_base.h"
+#endif
 
 #ifdef DEBUG
 	CAttachableItem*	CAttachableItem::m_dbgItem = NULL;

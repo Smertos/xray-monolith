@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "physic_item.h"
 #include "eatable_item.h"
+#endif
 
 class CEatableItemObject :
 	public CEatableItem,

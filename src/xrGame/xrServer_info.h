@@ -2,8 +2,10 @@
 #define SERVER_INFO_UPLOADER
 
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
 #include "file_transfer.h"
+#endif
 
 typedef fastdelegate::FastDelegate<void (ClientID const&)> svinfo_upload_complete_cb;
 

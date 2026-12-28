@@ -10,7 +10,9 @@
 #define STALKER_MOVEMENT_MANAGER_SMART_COVER_H_INCLUDED
 
 #include "stalker_movement_manager_obstacles.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/animation_motion.h"
+#endif
 
 class CCoverPoint;
 class CPropertyStorage;

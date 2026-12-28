@@ -10,8 +10,10 @@
 
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
+#ifndef XR_MODULES
 #include "character_info_defs.h"
 #include "associative_vector.h"
+#endif
 #include "alife_movement_manager_holder.h"
 
 

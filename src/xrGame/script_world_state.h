@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "graph_engine_space.h"
 #include "script_export_space.h"
+#endif
 
 typedef GraphEngineSpace::CWorldState CScriptWorldState;
 

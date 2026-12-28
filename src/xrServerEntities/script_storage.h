@@ -9,7 +9,9 @@
 #pragma once
 
 #include "script_storage_space.h"
+#ifndef XR_MODULES
 #include "script_space_forward.h"
+#endif
 
 struct lua_State;
 class CScriptThread;

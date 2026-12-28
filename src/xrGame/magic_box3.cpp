@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.trader;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "magic_box3.h"
+#endif
 
 bool MagicBox3::intersects(const MagicBox3& rkBox1) const
 {

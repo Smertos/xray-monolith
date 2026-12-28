@@ -9,9 +9,11 @@
 #pragma once
 
 #include "script_token_list.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
 
 #include "pch_script.h"
+#endif
 
 
 

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../detail_path_manager.h"
+#endif
 
 template <typename _Object>
 class CStateMonsterHittedMoveOut : public CState<_Object>

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CEF_Storage::alife_evaluation(bool value)
 {
 	if (value)
@@ -25,3 +28,6 @@ IC CALifeParams& CEF_Storage::alife()
 {
 	return (m_alife_params);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "graph_engine.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Graph,\
@@ -20,6 +22,9 @@
 
 #define CPathManagerTemplate CAbstractPathManager<_Graph,_VertexEvaluator,_vertex_id_type,_index_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CPathManagerTemplate::CAbstractPathManager(CRestrictedObject* object)
 {
@@ -193,6 +198,9 @@ IC void CPathManagerTemplate::invalidate_failed_info()
 	m_failed_start_vertex_id = u32(-1);
 	m_failed_dest_vertex_id = u32(-1);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef CPathManagerTemplate
 #undef TEMPLATE_SPECIALIZATION

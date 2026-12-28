@@ -1,10 +1,12 @@
 #pragma once
+#ifndef XR_MODULES
 #include "PHCharacter.h"
 #include "Physics.h"
 #include "MathUtils.h"
 #include "ElevatorState.h"
 #include "IColisiondamageInfo.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 #ifdef DEBUG
 #include "debug_output.h"
@@ -293,8 +295,8 @@ public:
 #endif
 };
 
-const dReal def_spring_rate = 0.5f;
-const dReal def_dumping_rate = 20.1f;
+inline const dReal def_spring_rate = 0.5f;
+inline const dReal def_dumping_rate = 20.1f;
 
 IC bool ignore_material(u16 material_idx)
 {

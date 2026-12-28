@@ -1,11 +1,24 @@
 // CUIEditBox.cpp: ввод строки с клавиатуры
 // 
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrInputContract/InputCodes.h"
 #include "UIEditBox.h"
 #include "UIFrameLineWnd.h"
+#endif
 
 
 CUIEditBox::CUIEditBox()

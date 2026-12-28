@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.ui.leaf3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UISpinText.h"
 #include "UILines.h"
 #include "../string_table.h"
+#endif
 
 CUISpinText::CUISpinText()
 	: m_curItem(-1)

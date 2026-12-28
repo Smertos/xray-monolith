@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main64;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "game_sv_single.h"
@@ -9,6 +26,7 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#endif
 
 void xrServer::Process_event(NET_Packet& P, ClientID sender)
 {

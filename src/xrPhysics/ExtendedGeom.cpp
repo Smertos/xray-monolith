@@ -1,6 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+#endif
+#ifndef XR_MODULES
 #include	"stdafx.h"
 #include	"ExtendedGeom.h"
 #include	"dcylinder/dCylinder.h"
+#endif
 
 bool IsCyliderContact(const dContact& c)
 {

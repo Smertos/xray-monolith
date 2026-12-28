@@ -1,16 +1,74 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define mtAiVision (1<<4)
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine11;
+import xr.engine12;
+import xr.engine14;
+import xr.engine19;
+import xr.engine22;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.ik2;
+import xr.game.main.leaf31;
+import xr.game.main10;
+import xr.game.main18;
+import xr.game.main20;
+import xr.game.main41;
+import xr.game.main49;
+import xr.game.main55;
+import xr.game.main64;
+import xr.game.main66;
+import xr.game.main67;
+import xr.game.main7;
+import xr.game.main72;
+import xr.game.ui.leaf9;
+import xr.game.ui13;
+import xr.game.ui6;
+import xr.physics5;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/CustomHUD.h"
 #include "../xrEngine/FDemoRecord.h"
+#endif
 #include "../xrEngine/FDemoPlay.h"
+#ifndef XR_MODULES
 #include "xrMessages.h"
 #include "xrServer.h"
 #include "Level.h"
+#endif
 #if defined(USE_DEBUGGER) && !defined(USE_LUA_STUDIO)
 #include "script_debugger.h"
 #endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "alife_simulator.h"
 #include "game_cl_base.h"
 #include "game_cl_single.h"
@@ -25,7 +83,9 @@
 #include "script_process.h"
 #include "xrServer_Objects.h"
 #include "ui/UIMainIngameWnd.h"
+#endif
 //#include "../xrPhysics/PhysicsGamePars.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
 #include "string_table.h"
 #include "autosave_manager.h"
@@ -42,27 +102,36 @@
 #include "MainMenu.h"
 #include "saved_game_wrapper.h"
 #include "level_graph.h"
+#endif
 //#include "../xrEngine/resourcemanager.h"
 //#include "../xrEngine/doug_lea_memory_allocator.h"
+#ifndef XR_MODULES
 #include "cameralook.h"
 #include "character_hit_animations_params.h"
 #include "inventory_upgrade_manager.h"
 
 #include "ai_debug_variables.h"
 #include "../xrPhysics/console_vars.h"
+#endif
 #include <sstream>
+#ifndef XR_MODULES
 #include "../xrCore/LocatorAPI.h"
+#endif
 #ifdef DEBUG
 #	include "PHDebug.h"
 #	include "ui/UIDebugFonts.h"
+#ifndef XR_MODULES
 #	include "game_graph.h"
+#endif
 #	include "CharacterPhysicsSupport.h"
 #endif // DEBUG
 
 
+#ifndef XR_MODULES
 #include "../../xrEngine/x_ray.h"
 
 #include "NewZoomFlag.h"
+#endif
 float n_zoom_step_count = 3.0f;
 
 string_path g_last_saved_game;
@@ -994,7 +1063,9 @@ void get_files_list(xr_vector<shared_str>& files, LPCSTR dir, LPCSTR file_ext, b
 	cache.updated_at = Device.dwTimeGlobal;
 }
 
+#ifndef XR_MODULES
 #include "UIGameCustom.h"
+#endif
 
 class CCC_ALifeSave : public IConsole_Command
 {
@@ -1731,7 +1802,9 @@ actor->character_physics_support()->SetRemoved();
 #endif
 
 //#ifndef MASTER_GOLD
+#ifndef XR_MODULES
 #	include "game_graph.h"
+#endif
 
 struct CCC_JumpToLevel : public IConsole_Command
 {
@@ -1946,7 +2019,9 @@ public:
 
 //#endif // MASTER_GOLD
 
+#ifndef XR_MODULES
 #include "GamePersistent.h"
+#endif
 
 class CCC_MainMenu : public IConsole_Command
 {

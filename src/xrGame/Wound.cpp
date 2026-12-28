@@ -1,10 +1,22 @@
 // Wound.cpp: класс описания раны
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.main.leaf;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Wound.h"
 #include "../xrEngine/bone.h"
+#endif
 
 CWound::CWound(u16 bone_num)
 {

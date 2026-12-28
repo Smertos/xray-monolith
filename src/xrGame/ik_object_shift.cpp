@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.game.base16;
+import xr.game.ik2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ik_object_shift.h"
 #include "pose_extrapolation.h"
 #include "../xrPhysics/MathUtils.h"
+#endif
 #ifdef	DEBUG
 #include "PHDebug.h"
 #endif

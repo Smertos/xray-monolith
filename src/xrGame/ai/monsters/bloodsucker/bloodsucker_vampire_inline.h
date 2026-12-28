@@ -1,7 +1,9 @@
 #pragma once
 
 #include "bloodsucker_vampire_execute.h"
+#ifndef XR_MODULES
 #include "../states/state_hide_from_point.h"
+#endif
 #include "bloodsucker_vampire_approach.h"
 #include "bloodsucker_vampire_hide.h"
 
@@ -13,6 +15,9 @@
 
 #define RUN_AWAY_DISTANCE			50.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBloodsuckerVampireAbstract::CStateBloodsuckerVampire(_Object* obj) : inherited(obj)
 {
@@ -169,6 +174,9 @@ void CStateBloodsuckerVampireAbstract::remove_links(CObject* object)
 	if (enemy == object)
 		enemy = 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBloodsuckerVampireAbstract

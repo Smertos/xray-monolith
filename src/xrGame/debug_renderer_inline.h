@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CDebugRenderer::render()
 {
 	DRender->Render();
@@ -33,3 +36,6 @@ IC void CDebugRenderer::draw_aabb(const Fvector& center, const float& half_radiu
 
 	draw_obb(matrix, half_radius, color, bHud);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

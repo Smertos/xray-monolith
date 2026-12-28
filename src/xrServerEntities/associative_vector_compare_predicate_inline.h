@@ -22,6 +22,9 @@
 		_compare_predicate_type\
 	>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC _associative_vector_compare_predicate::associative_vector_compare_predicate()
 {
@@ -57,6 +60,9 @@ IC bool _associative_vector_compare_predicate::operator()(const _key_type& lhs, 
 {
 	return (operator()(lhs, rhs.first));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef _associative_vector_compare_predicate

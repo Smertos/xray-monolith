@@ -2,7 +2,9 @@
 #ifndef particle_managerH
 #define particle_managerH
 //---------------------------------------------------------------------------
+#ifndef XR_MODULES
 #include "particle_actions.h"
+#endif
 
 namespace PAPI
 {

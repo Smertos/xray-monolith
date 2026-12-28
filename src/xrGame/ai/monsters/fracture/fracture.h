@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CStateManagerFracture;
 

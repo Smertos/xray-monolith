@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base25;
+import xr.game.base31;
+import xr.game.main.leaf3;
+import xr.game.main5;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "HairsZone.h"
 #include "Level.h"
@@ -6,6 +23,7 @@
 #include "PHMovementControl.h"
 #include "CharacterPhysicsSupport.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 bool CHairsZone::BlowoutState()
 {

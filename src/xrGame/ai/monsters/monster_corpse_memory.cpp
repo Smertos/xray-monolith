@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main36;
+import xr.game.main67;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "monster_corpse_memory.h"
 #include "basemonster/base_monster.h"
@@ -5,6 +21,7 @@
 #include "../../visual_memory_manager.h"
 #include "../../item_manager.h"
 #include "../../ai_object_location.h"
+#endif
 
 CMonsterCorpseMemory::CMonsterCorpseMemory()
 {

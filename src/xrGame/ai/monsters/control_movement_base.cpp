@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common10;
+import xr.game.main39;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_movement_base.h"
 #include "control_animation_base.h"
@@ -5,6 +18,7 @@
 #include "basemonster/base_monster.h"
 #include "monster_velocity_space.h"
 #include "../../detail_path_manager.h"
+#endif
 
 using namespace MonsterMovement;
 

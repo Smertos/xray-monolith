@@ -2,7 +2,23 @@
 // RocketLauncher.cpp:	интерфейс для семейства объектов 
 //						стреляющих гранатами и ракетами
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base30;
+import xr.game.main36;
+import xr.game.main6;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "RocketLauncher.h"
 #include "CustomRocket.h"
@@ -10,6 +26,7 @@
 #include "Level.h"
 #include "ai_object_location.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 CRocketLauncher::CRocketLauncher()
 {

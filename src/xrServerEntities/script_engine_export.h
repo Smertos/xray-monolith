@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_fvector.h"
 #include "script_fcolor.h"
 #include "script_fmatrix.h"
@@ -22,11 +23,13 @@
 #include "script_sound_type.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "xrServer_Objects_Alife_Smartcovers.h"
+#endif
 
 
 #ifndef XRGAME_EXPORTS
 #	include "script_properties_list_helper.h"
 #else
+#ifndef XR_MODULES
 #	include "base_client_classes.h"
 #	include "alife_simulator.h"
 #	include "script_hit.h"
@@ -97,9 +100,11 @@
 #	include "ai/monsters/cat/cat.h"
 #	include "ai/monsters/tushkano/tushkano.h"
 #	include "PhraseDialog_script.h"
+#endif
 #	ifdef	DEBUG
 #		include "PHDebug.h"
 #	endif
+#ifndef XR_MODULES
 #	include "Hit.h"
 #	include "PHDestroyable.h"
 #	include "Car.h"
@@ -147,7 +152,9 @@
 #	include "space_restrictor.h"
 #	include "PhysicObject.h"
 #	include "smart_cover_object.h"
+#endif
 //#	include "ui/FactionState.h"
+#ifndef XR_MODULES
 #	include "Actor.h"
 #	include "login_manager.h"
 #	include "account_manager.h"
@@ -158,4 +165,5 @@
 #	include "script_attachment_manager.h"
 #	include "player_hud.h"
 #	include "script_imgui.h"
+#endif
 #endif

@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.main22;
+import xr.game.main3;
+import xr.game.monsters.leaf4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "psy_dog_aura.h"
 #include "psy_dog.h"
@@ -6,6 +22,7 @@
 #include "../../../actor_memory.h"
 #include "../../../visual_memory_manager.h"
 #include "../../../Level.h"
+#endif
 
 CPPEffectorPsyDogAura::CPPEffectorPsyDogAura(const SPPInfo& ppi, u32 time_to_fade)
 	: inherited(ppi)

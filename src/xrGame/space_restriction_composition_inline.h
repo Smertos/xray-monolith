@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictionComposition::CSpaceRestrictionComposition(CSpaceRestrictionHolder* space_restriction_holder,
                                                               shared_str space_restrictors)
 {
@@ -34,3 +37,6 @@ IC bool CSpaceRestrictionComposition::default_restrictor() const
 {
 	return (false);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

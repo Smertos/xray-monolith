@@ -1,3 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf;
+import xr.game.main.leaf18;
+import xr.game.main.leaf21;
+import xr.game.main5;
+import xr.game.main69;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "entity_alive.h"
 #include "InventoryOwner.h"
@@ -20,6 +50,7 @@
 #include "game_object_space.h"
 #include "material_manager.h"
 #include "game_base_space.h"
+#endif
 
 #define SMALL_ENTITY_RADIUS		0.6f
 #define BLOOD_MARKS_SECT		"bloody_marks"
@@ -770,7 +801,9 @@ void CEntityAlive::destroy_anim_mov_ctrl()
 		cs->on_destroy_anim_mov_ctrl();
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 struct element_predicate
 {

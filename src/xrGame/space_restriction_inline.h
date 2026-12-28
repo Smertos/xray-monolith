@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestriction::CSpaceRestriction(CSpaceRestrictionManager* space_restriction_manager,
                                         shared_str out_restrictions, shared_str in_restrictions)
 {
@@ -88,3 +93,6 @@ IC bool CSpaceRestriction::inside(u32 level_vertex_id, bool partially_inside)
 		)
 	);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

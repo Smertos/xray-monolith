@@ -1,9 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main6;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "WeaponStatMgun.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "CustomRocket.h"
+#endif
 
 void CWeaponStatMgun::OnEvent(NET_Packet &P, u16 type)
 {

@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UITrackBar.h"
 #include "UI3tButton.h"
 #include "UITextureMaster.h"
 #include "../../xrEngine/xr_input.h"
+#endif
 
 #define DEF_CONTROL_HEIGHT		16.0f
 

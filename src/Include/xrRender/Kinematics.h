@@ -2,7 +2,9 @@
 #define	Kinematics_included
 #pragma once
 
+#ifndef XR_MODULES
 #include "RenderVisual.h"
+#endif
 
 typedef void (* UpdateCallback)(IKinematics* P);
 

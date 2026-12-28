@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CMeleeChecker::load(LPCSTR section)
 {
 	m_as_min_dist = pSettings->r_float(section, "as_min_dist");
@@ -26,3 +29,6 @@ IC float CMeleeChecker::get_max_distance()
 {
 	return (m_max_attack_distance - (m_min_attack_distance - m_current_min_distance));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

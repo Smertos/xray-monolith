@@ -1,9 +1,11 @@
 #ifndef MONSTER_STATE_ATTACK_ON_RUN_H
 #define MONSTER_STATE_ATTACK_ON_RUN_H
 
+#ifndef XR_MODULES
 #include "../state.h"
 
 #include "../../weighted_random.h"
+#endif
 
 inline
 TTime current_time() { return Device.dwTimeGlobal; }

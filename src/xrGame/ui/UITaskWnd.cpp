@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main10;
+import xr.game.main68;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf6;
+import xr.game.ui.leaf7;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui5;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UITaskWnd.h"
 #include "UIMapWnd.h"
@@ -21,6 +47,7 @@
 #include "../GametaskManager.h"
 #include "../Actor.h"
 #include "UICheckButton.h"
+#endif
 
 CUITaskWnd::CUITaskWnd()
 {

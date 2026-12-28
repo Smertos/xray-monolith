@@ -1,22 +1,56 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine17;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base41;
+import xr.game.ik2;
+import xr.game.main.leaf6;
+import xr.game.main3;
+import xr.game.main5;
+import xr.game.main69;
+import xr.game.main9;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Actor.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif
+#ifndef XR_MODULES
 #include "Hit.h"
 #include "PHDestroyable.h"
 #include "Car.h"
 
 #include "Weapon.h"
 #include "Inventory.h"
+#endif
 
 //#include "SleepEffector.h"
+#ifndef XR_MODULES
 #include "ActorEffector.h"
 #include "Level.h"
 #include "../xrEngine/cl_intersect.h"
+#endif
 
 //#include "elevatorstate.h"
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
 #include "EffectorShot.h"
 
@@ -29,6 +63,7 @@
 #include "Missile.h"
 
 #include "EffectorBobbing.h"
+#endif
 class CFPCamEffector;
 
 ENGINE_API extern float psHUD_FOV;

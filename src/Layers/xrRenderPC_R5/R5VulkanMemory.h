@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include <vulkan/vulkan.h>
+#endif
 
 #include <array>
 #include <cstdint>

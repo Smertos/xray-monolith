@@ -1,13 +1,32 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine7;
+import xr.game.base16;
+import xr.physics2;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
+#endif
 
 #include	"interactive_animation.h"
 
+#ifndef XR_MODULES
 #include	"../xrPhysics/PhysicsShell.h"
 #include	"../xrPhysics/ExtendedGeom.h"
 #include	"../xrPhysics/MathUtils.h"
+#endif
 //#include	"phobject.h"
 
+#ifndef XR_MODULES
 #include	"../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 
 interactive_animation::interactive_animation(CPhysicsShellHolder* O, CBlend* b) :

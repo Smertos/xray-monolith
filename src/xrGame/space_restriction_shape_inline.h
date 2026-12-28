@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC Fvector CSpaceRestrictionShape::position(const CCF_Shape::shape_def& data) const
 {
 	switch (data.type)
@@ -61,3 +64,6 @@ IC bool CSpaceRestrictionShape::default_restrictor() const
 {
 	return (m_default);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,9 +1,13 @@
 #ifndef PHDISABLING_H
 #define PHDISABLING_H
 
+#ifndef XR_MODULES
 #include "DisablingParams.h"
+#endif
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../3rd party/ode/include/ode/common.h"
+#endif
 
 struct SDisableVector
 {

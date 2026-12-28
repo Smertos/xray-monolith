@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Touch.h"
 #include "hud_item_object.h"
 
@@ -7,6 +8,7 @@
 #include "character_info_defs.h"
 
 #include "PdaMsg.h"
+#endif
 
 class CInventoryOwner;
 class CPda;

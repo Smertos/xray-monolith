@@ -1,9 +1,11 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIWndCallback.h"
 #include "../../xrServerEntities/associative_vector.h"
 #include "../GameTaskDefs.h"
 #include "UICheckButton.h"
+#endif
 
 class CUIMapWnd;
 class CUIStatic;

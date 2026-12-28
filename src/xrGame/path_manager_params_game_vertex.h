@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "path_manager_params.h"
 #include "game_graph_space.h"
+#endif
 
 template <
 	typename _dist_type,

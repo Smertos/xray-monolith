@@ -1,6 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common10;
+import xr.game.common8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #include "ai_monster_motion_stats.h"
+#ifndef XR_MODULES
 #include "basemonster/base_monster.h"
+#endif
 
 void CMotionStats::update()
 {

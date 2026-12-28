@@ -13,7 +13,9 @@ class CLevelGraph;
 class CGameLevelCrossTable;
 class CGameGraph;
 
+#ifndef XR_MODULES
 #include "object_interfaces.h"
+#endif
 #include "game_graph_space.h"
 
 class CPatrolPoint : public IPureSerializeObject<IReader, IWriter>
@@ -64,4 +66,6 @@ public:
 #endif
 };
 
+#ifndef XR_MODULES
 #include "patrol_point_inline.h"
+#endif

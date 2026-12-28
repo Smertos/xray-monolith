@@ -2,9 +2,13 @@
 #define __XR_HITMARKER_H__
 #pragma once
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 class IUIShader;
+#ifndef XR_MODULES
 #include "ui_defs.h"
+#endif
 
 class CUIStaticItem;
 class CLAItem;

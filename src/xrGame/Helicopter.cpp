@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine6;
+import xr.engine7;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base41;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "helicopter.h"
 #include "xrServer_Objects_ALife.h"
@@ -10,8 +31,11 @@
 #include "game_object_space.h"
 #include "script_game_object.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#endif
 //#include "physicscommon.h"
+#ifndef XR_MODULES
 #include "ui_base.h"
+#endif
 //50fps fixed
 float STEP = 0.02f;
 

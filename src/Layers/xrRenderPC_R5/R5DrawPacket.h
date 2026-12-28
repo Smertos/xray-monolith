@@ -569,7 +569,7 @@ struct TextureHandle
     std::uint32_t generation = 0;
 };
 
-constexpr std::size_t R4MaterialTextureCount = 9;
+inline constexpr std::size_t R4MaterialTextureCount = 9;
 
 // Places in R4MaterialTextures for every recipe but Terrain, which has its own.
 enum class R4SurfaceTexture : std::size_t

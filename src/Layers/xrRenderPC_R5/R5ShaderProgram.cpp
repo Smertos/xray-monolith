@@ -1,5 +1,13 @@
+#ifdef XR_MODULES
+#include <locale.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5ShaderProgram.h"
 #include "ShaderCompiler.h"
+#endif
 
 #include <utility>
 

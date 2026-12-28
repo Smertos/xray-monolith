@@ -20,6 +20,9 @@
 
 #define CSSafeMapIterator	CSafeMapIterator<_key_type,_data_type,_predicate,use_time_limit,_cycle_type,use_first_update>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPEZIALIZATION
 IC CSSafeMapIterator::CSafeMapIterator()
 {
@@ -159,6 +162,9 @@ IC void CSSafeMapIterator::begin()
 	m_next_iterator = m_objects.begin();
 	m_first_update = true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPEZIALIZATION
 #undef CSSafeMapIterator

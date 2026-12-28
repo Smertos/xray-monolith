@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CEvaluator				CPropertyEvaluatorMember<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CEvaluator::CPropertyEvaluatorMember(CPropertyStorage* storage, _condition_type condition_id, _value_type value,
                                      bool equality, LPCSTR evaluator_name) :
@@ -36,6 +39,9 @@ typename CEvaluator::_value_type CEvaluator::evaluate()
 {
 	return ((this->m_storage->property(m_condition_id) == m_value) == m_equality);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CEvaluator

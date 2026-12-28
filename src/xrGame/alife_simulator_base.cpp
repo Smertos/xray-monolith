@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator base class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.common;
+import xr.game.main.leaf15;
+import xr.game.main.leaf9;
+import xr.game.main40;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.main47;
+import xr.game.main48;
+import xr.game.main49;
+import xr.game.main66;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_simulator_base.h"
 #include "alife_simulator_header.h"
@@ -22,6 +47,7 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T>
 luabind::memory_allocator<T>::memory_allocator										()
 {
@@ -89,6 +92,9 @@ typename luabind::memory_allocator<T>::size_type luabind::memory_allocator<T>::m
 {
 	return ((size_type)(-1)) / sizeof(T);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 namespace luabind {
 

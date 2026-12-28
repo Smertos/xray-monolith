@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
 #include "../../../EntityCondition.h"
+#endif
 
 template <typename _Object>
 class CStateMonsterRest : public CState<_Object>

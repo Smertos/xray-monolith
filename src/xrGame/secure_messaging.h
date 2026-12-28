@@ -2,7 +2,9 @@
 #define SECRET_KEY_GENERATOR_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "../xrCore/_random.h"
+#endif
 
 namespace secure_messaging
 {

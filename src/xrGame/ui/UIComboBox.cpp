@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf3;
+import xr.game.ui3;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIComboBox.h"
 #include "UITextureMaster.h"
 #include "UIScrollBar.h"
 #include "UIListBoxItem.h"
 #include "../string_table.h"
+#endif
 
 #define CB_HEIGHT 20.0f
 

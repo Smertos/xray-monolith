@@ -1,3 +1,32 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf10;
+import xr.game.main16;
+import xr.game.main19;
+import xr.game.main61;
+import xr.game.ui;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf7;
+import xr.game.ui.leaf8;
+import xr.game.ui.leaf9;
+import xr.game.ui11;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIGameCTA.h"
 
@@ -20,11 +49,15 @@
 #include "xr_level_controller.h"
 
 #include "object_broker.h"
+#endif
 //#include "clsid_game.h"
+#ifndef XR_MODULES
 #include "WeaponKnife.h"
 
 #include "ui/UISkinSelector.h"
+#endif
 //.#include "ui/UIInventoryWnd.h"
+#ifndef XR_MODULES
 #include "ui/UIPdaWnd.h"
 #include "ui/UIMapDesc.h"
 #include "ui/UISpawnWnd.h"
@@ -39,6 +72,7 @@
 #include "ui/UIActorMenu.h"
 #include "ui/UISkinSelector.h"
 #include "ui/UIHelper.h"
+#endif
 
 #define CTA_GAME_WND_XML	"ui_game_cta.xml"
 

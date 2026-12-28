@@ -1,9 +1,11 @@
 #ifndef _CPS_Instance_H_
 #define _CPS_Instance_H_
 
+#ifndef XR_MODULES
 #include "../xrCDB/ISpatial.h"
 #include "ISheduled.h"
 #include "IRenderable.h"
+#endif
 
 class ENGINE_API CPS_Instance :
 	public ISpatial,

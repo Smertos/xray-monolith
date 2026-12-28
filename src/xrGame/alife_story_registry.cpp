@@ -5,12 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife story registry
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main48;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_story_registry.h"
 #include "xrServer_Objects_ALife.h"
 #include "ai_space.h"
 #include "game_graph.h"
+#endif
 
 CALifeStoryRegistry::~CALifeStoryRegistry()
 {

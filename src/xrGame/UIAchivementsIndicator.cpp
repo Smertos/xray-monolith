@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.common6;
+import xr.game.main16;
+import xr.game.ui.leaf10;
+import xr.game.ui10;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIAchivementsIndicator.h"
 #include "ui/UIXmlInit.h"
@@ -5,6 +20,7 @@
 #include "ui/xrUIXmlParser.h"
 #include "ui/UIPdaMsgListItem.h"
 #include "profile_data_types.h"
+#endif
 
 CUIAchivementIndicator::CUIAchivementIndicator()
 {

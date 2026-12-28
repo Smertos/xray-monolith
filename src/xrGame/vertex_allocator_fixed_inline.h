@@ -14,6 +14,9 @@
 
 #define CFixedVertexAllocator	CVertexAllocatorFixed<reserved_vertex_count>::CDataStorage<_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CFixedVertexAllocator::CDataStorage()
 {
@@ -51,6 +54,9 @@ IC auto CFixedVertexAllocator::create_vertex() -> CGraphVertex&
 	VERIFY(m_vertex_count < reserved_vertex_count - 1);
 	return (*(m_vertices.begin() + m_vertex_count++));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CFixedVertexAllocator

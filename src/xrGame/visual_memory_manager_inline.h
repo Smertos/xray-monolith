@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CVisualMemoryManager::VISIBLES& CVisualMemoryManager::objects() const
 {
 	return (*m_objects);
@@ -49,3 +52,6 @@ IC void CVisualMemoryManager::enable(bool value)
 {
 	m_enabled = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -11,6 +11,9 @@
 
 #define CStateMonsterHearDangerousSoundAbstract CStateMonsterHearDangerousSound<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterHearDangerousSoundAbstract::CStateMonsterHearDangerousSound(_Object* obj) : inherited(obj)
 {
@@ -100,6 +103,9 @@ void CStateMonsterHearDangerousSoundAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterHearDangerousSoundAbstract

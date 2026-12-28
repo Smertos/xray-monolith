@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "patrol_path_manager_space.h"
 #include "game_graph_space.h"
+#endif
 
 class CPatrolPath;
 

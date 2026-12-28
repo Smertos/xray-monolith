@@ -1,6 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine13;
+import xr.engine21;
+import xr.engine4;
+import xr.game.base8;
+import xr.game.main70;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "Environment.h"
 #include "xr_efflensflare.h"
 #include "thunderbolt.h"
@@ -9,6 +25,7 @@
 #include "IGame_Level.h"
 #include "../xrServerEntities/object_broker.h"
 #include "../xrServerEntities/LevelGameDef.h"
+#endif
 
 //#include "securom_api.h"
 

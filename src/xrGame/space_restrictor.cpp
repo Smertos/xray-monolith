@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Space restrictor
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.common;
+import xr.game.main.leaf8;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "space_restrictor.h"
 #include "xrServer_Objects_ALife.h"
@@ -15,13 +34,16 @@
 #include "ai_space.h"
 #include "CustomZone.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 #ifdef DEBUG
 #	include "debug_renderer.h"
 #endif
 
 //Alundaio
+#ifndef XR_MODULES
 #include "RadioactiveZone.h"
 #include "ZoneCampfire.h"
+#endif
 BOOL g_ai_die_in_anomaly = 0;
 //-Alundaio 
 
@@ -234,7 +256,9 @@ bool CSpaceRestrictor::prepared_inside(const Fsphere& sphere) const
 
 #ifdef DEBUG
 
+#ifndef XR_MODULES
 #include "CustomZone.h"
+#endif
 #include "ui_base.h"
 
 extern	Flags32	dbg_net_Draw_Flags;

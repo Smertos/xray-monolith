@@ -1,6 +1,8 @@
 #pragma once
 #include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#ifndef XR_MODULES
 #include "_thread_types.h"
+#endif
 
 // resource itself, the base class for all derived resources
 class XRCORE_API xr_resource

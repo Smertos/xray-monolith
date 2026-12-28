@@ -19,6 +19,9 @@
 
 #define CGamePathManager CPathManager<CGameGraph,_DataStorage,_Parameters,_dist_type,_index_type,_iteration_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CGamePathManager::~CPathManager()
 {
@@ -73,6 +76,9 @@ IC bool CGamePathManager::is_accessible(const _index_type& vertex_id) const
 	VERIFY(this->graph);
 	return (this->graph->accessible(vertex_id));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CGamePathManager

@@ -1,3 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf10;
+import xr.game.main15;
+import xr.game.main16;
+import xr.game.main19;
+import xr.game.main62;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf9;
+import xr.game.ui11;
+import xr.game.ui6;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIGameDM.h"
@@ -22,6 +50,7 @@
 #include "ui/UIHelper.h"
 #include "UITeamPanels.h"
 #include "object_broker.h"
+#endif
 
 #define MSGS_OFFS 510
 

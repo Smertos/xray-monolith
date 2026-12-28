@@ -15,6 +15,9 @@
 
 #define CAbstractOperator COperatorAbstract<_world_property,_edge_value_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CAbstractOperator::COperatorAbstract()
 {
@@ -444,6 +447,9 @@ IC typename CAbstractOperator::_edge_value_type CAbstractOperator::min_weight() 
 	m_weight_actual = true;
 	return (m_min_weight);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CAbstractOperator

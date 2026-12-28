@@ -10,7 +10,9 @@
 #define INVENTORY_UPGRADE_BASE_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "object_broker.h"
+#endif
 
 class CInventoryItem;
 

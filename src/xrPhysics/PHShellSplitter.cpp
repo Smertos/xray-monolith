@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics7;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "Physics.h"
 #include "PHShell.h"
@@ -9,6 +23,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "PHCollideValidator.h"
 #include "ph_valid_ode.h"
+#endif
 
 CPHShellSplitterHolder::CPHShellSplitterHolder(CPHShell* shell)
 {

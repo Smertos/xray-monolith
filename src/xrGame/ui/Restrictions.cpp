@@ -1,11 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "Restrictions.h"
+#endif
 #ifdef DEBUG
 #	include "../../xrEngine/XR_IOConsole.h"
 #	include "../../xrEngine/xr_ioc_cmd.h"
 #endif //#ifdef DEBUG
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 CRestrictions g_mp_restrictions;
 
 shared_str g_ranks[_RANK_COUNT];

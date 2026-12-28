@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "physic_item.h"
 #include "inventory_item.h"
+#endif
 
 class CInventoryItemObject :
 	public CInventoryItem,

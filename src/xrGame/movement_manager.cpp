@@ -5,7 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Movement manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.main.leaf17;
+import xr.game.main22;
+import xr.game.main33;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main67;
+import xr.game.main71;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "movement_manager.h"
 #include "movement_manager_space.h"
@@ -21,12 +42,17 @@
 #include "location_manager.h"
 #include "level_path_builder.h"
 #include "detail_path_builder.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "mt_config.h"
+#endif
 //#include "custommonster.h"
 
 // Lain: added 
+#ifndef XR_MODULES
 #include "steering_behaviour.h"
+#endif
 
 using namespace MovementManager;
 

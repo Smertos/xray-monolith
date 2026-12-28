@@ -3,11 +3,15 @@
 #ifndef PH_FRACTURE_H
 #define PH_FRACTURE_H
 
+#ifndef XR_MODULES
 #include "PHDefs.h"
 #include "PHImpact.h"
+#endif
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../3rd party/ode/include/ode/common.h"
 #include "../3rd party/ode/include/ode/mass.h"
+#endif
 class CPHFracture;
 class CPHElement;
 

@@ -1,7 +1,9 @@
 #ifndef BEST_SCORES_HELPER_INCLUDED
 #define BEST_SCORES_HELPER_INCLUDED
 
+#ifndef XR_MODULES
 #include "profile_data_types.h"
+#endif
 #include "reward_event_handler.h"
 
 namespace award_system

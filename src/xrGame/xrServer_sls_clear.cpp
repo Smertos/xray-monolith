@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.main41;
+import xr.game.main64;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_single.h"
 #include "alife_simulator.h"
@@ -5,6 +19,7 @@
 #include "xrServer.h"
 #include "xrMessages.h"
 #include "ai_space.h"
+#endif
 
 void xrServer::Perform_destroy(CSE_Abstract* object, u32 mode)
 {

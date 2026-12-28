@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 
 #include "UIDialogWnd.h"
@@ -8,6 +9,7 @@
 #include "UIHint.h"
 
 #include "script_game_object.h" //Alundaio
+#endif
 
 class CUICharacterInfo;
 class CUIDragDropListEx;

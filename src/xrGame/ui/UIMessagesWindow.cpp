@@ -5,9 +5,29 @@
 // Mail:		narrator@gsc-game.kiev.ua
 //
 // Copyright 2005 GSC Game World
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.common6;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf2;
+import xr.game.ui10;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 bool IsGameTypeSingle();
+#ifndef XR_MODULES
 #include "UIMessagesWindow.h"
 #include "UIGameLog.h"
 #include "UIChatWnd.h"
@@ -18,6 +38,7 @@ bool IsGameTypeSingle();
 #include "UIPdaMsgListItem.h"
 
 #include "../../xrServerEntities/script_engine.h"
+#endif
 
 CUIMessagesWindow::CUIMessagesWindow()
 	: m_pChatLog(NULL), m_pChatWnd(NULL), m_pGameLog(NULL)

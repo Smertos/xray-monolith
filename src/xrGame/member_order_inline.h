@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CMemberOrder::CMemberOrder(CAI_Stalker* object) :
 	m_object(object),
 	m_initialized(true)
@@ -95,3 +98,6 @@ IC void CMemberOrder::detour(const bool& value)
 {
 	m_detour = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

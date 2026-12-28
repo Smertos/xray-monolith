@@ -14,6 +14,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _client_type, typename _server_type>
 #define CSObjectItemClientServer CObjectItemClientServer<_client_type,_server_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSObjectItemClientServer::CObjectItemClientServer(const CLASS_ID& clsid, LPCSTR script_clsid) :
 	inherited(clsid, script_clsid)
@@ -68,6 +71,9 @@ ObjectFactory::SERVER_BASE_CLASS*CSObjectItemClientServerSingleMp::server_object
 	R_ASSERT(result);
 	return (result);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #	undef TEMPLATE_SPECIALIZATION
 #	undef CSObjectItemClientServerSingleMp

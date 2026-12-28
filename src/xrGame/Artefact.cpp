@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine18;
+import xr.engine24;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base34;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.main36;
+import xr.game.main70;
+import xr.game.monsters7;
+import xr.physics2;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Artefact.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -21,6 +52,7 @@
 #include "patrol_path.h"
 #include "patrol_path_storage.h"
 #include "player_hud.h"
+#endif
 
 #define	FASTMODE_DISTANCE (50.f)	//distance to camera from sphere, when zone switches to fast update sequence
 
@@ -345,8 +377,10 @@ void CArtefact::MoveTo(Fvector const& position)
 }
 
 
+#ifndef XR_MODULES
 #include "InventoryOwner.h"
 #include "entity_alive.h"
+#endif
 
 void CArtefact::UpdateXForm()
 {
@@ -398,7 +432,9 @@ void CArtefact::UpdateXForm()
 	}
 }
 
+#ifndef XR_MODULES
 #include "xr_level_controller.h"
+#endif
 
 bool CArtefact::Action(u16 cmd, u32 flags)
 {

@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main19;
+import xr.game.main63;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_deathmatch.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -14,11 +36,14 @@
 #include "eatable_item_object.h"
 #include "Missile.h"
 #include "game_cl_base_weapon_usage_statistic.h"
+#endif
 #include "clsid_game.h"
 
 //#define DELAYED_ROUND_TIME	7000
+#ifndef XR_MODULES
 #include "ui/UIBuyWndShared.h"
 #include "../xrEngine/XR_IOConsole.h"
+#endif
 
 #define UNBUYABLESLOT		20
 
@@ -439,7 +464,9 @@ void game_sv_Deathmatch::OnFraglimitExceed()
 	//OnRoundEnd();
 }
 
+#ifndef XR_MODULES
 #include "UIGameDM.h"
+#endif
 
 void game_sv_Deathmatch::Update()
 {

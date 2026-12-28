@@ -25,6 +25,9 @@ public:
 	}
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentMemberManager::CAgentMemberManager(CAgentManager* object) :
 	m_last_throw_time(0),
 	m_throw_time_interval(0)
@@ -97,3 +100,6 @@ IC void CAgentMemberManager::throw_time_interval(const u32& value)
 {
 	m_throw_time_interval = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -5,10 +5,21 @@
 // Author : Dmitriy Iassenev
 // Description : XRay Script debugging system
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine21;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "ai_script_space.h"
 #include "ai_script_lua_extension.h"
+#endif
 
 using namespace Script;
 

@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "Missile.h"
 #include "../xrPhysics/DamageSource.h"
+#endif
 
 class CBolt :
 	public CMissile,

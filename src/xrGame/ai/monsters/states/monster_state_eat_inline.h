@@ -6,9 +6,11 @@
 #include "state_custom_action.h"
 #include "monster_state_eat_eat.h"
 #include "monster_state_eat_drag.h"
+#ifndef XR_MODULES
 #include "../../../../xrPhysics/PhysicsShell.h"
 #include "../../../PHMovementControl.h"
 #include "../../../CharacterPhysicsSupport.h"
+#endif
 #ifdef _DEBUG
 #	include "../../../Level.h"
 #	include "../../../level_debug.h"
@@ -20,6 +22,9 @@
 
 #define CStateMonsterEatAbstract CStateMonsterEat<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterEatAbstract::CStateMonsterEat(_Object* obj) : inherited(obj)
 {
@@ -290,6 +295,9 @@ void CStateMonsterEatAbstract::remove_links(CObject* object)
 	if (corpse == object)
 		corpse = 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterEatAbstract

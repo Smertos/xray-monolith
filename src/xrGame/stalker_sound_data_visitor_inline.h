@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStalkerSoundDataVisitor::CStalkerSoundDataVisitor(CAI_Stalker* object)
 {
 	VERIFY(object);
@@ -19,3 +22,6 @@ IC CAI_Stalker& CStalkerSoundDataVisitor::object() const
 	VERIFY(m_object);
 	return (*m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

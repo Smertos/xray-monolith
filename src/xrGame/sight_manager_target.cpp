@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : sight manager target functions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main39;
+import xr.game.main54;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "sight_manager.h"
 #include "ai/stalker/ai_stalker.h"
@@ -14,6 +33,7 @@
 #include "ai_space.h"
 #include "ai/stalker/ai_stalker_space.h"
 #include "detail_path_manager.h"
+#endif
 
 void CSightManager::SetPointLookAngles(const Fvector& tPosition, float& yaw, float& pitch, Fvector const& look_position,
                                        const CGameObject* object)
@@ -36,7 +56,9 @@ void CSightManager::SetPointLookAngles(const Fvector& tPosition, float& yaw, flo
 	pitch *= -1;
 }
 
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 void aim_target(shared_str const& aim_bone_id, Fvector& result, const CGameObject* object);
 
 bool CSightManager::aim_target(Fvector& my_position, Fvector& aim_target, const CGameObject* object) const

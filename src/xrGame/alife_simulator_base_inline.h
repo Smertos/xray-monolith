@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_registry_container.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CALifeSimulatorBase::initialized() const
 {
 	return (m_initialized);
@@ -207,3 +212,6 @@ IC const bool& CALifeSimulatorBase::can_register_objects() const
 {
 	return (m_can_register_objects);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

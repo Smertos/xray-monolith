@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Weapon.h"
+#ifndef XR_MODULES
 #include "HudSound.h"
 #include "ai_sounds.h"
+#endif
 
 class ENGINE_API CMotionDef;
 class CAnonHudItem;

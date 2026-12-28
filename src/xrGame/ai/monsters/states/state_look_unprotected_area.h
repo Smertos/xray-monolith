@@ -1,9 +1,13 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 #include "state_data.h"
+#ifndef XR_MODULES
 #include "../../../ai_object_location.h"
 #include "../../../ai_space.h"
 #include "../../../level_graph.h"
+#endif
 
 template <typename _Object>
 class CStateMonsterLookToUnprotectedArea : public CState<_Object>

@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../monster_state_manager.h"
+#endif
 
 class CFracture;
 

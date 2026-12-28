@@ -6,6 +6,9 @@
 
 #define CStateMonsterRestSleepAbstract CStateMonsterRestSleep<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterRestSleepAbstract::CStateMonsterRestSleep(_Object* obj) : inherited(obj)
 {
@@ -43,3 +46,6 @@ void CStateMonsterRestSleepAbstract::critical_finalize()
 	inherited::critical_finalize();
 	this->object->wake_up();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

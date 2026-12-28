@@ -1,6 +1,13 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "mezz_stringbuffer.h"
+#endif
 
 MezzStringBuffer::MezzStringBuffer(uint32_t Size)
 {

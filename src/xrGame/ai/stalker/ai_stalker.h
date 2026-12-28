@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../CustomMonster.h"
 #include "../../object_handler.h"
 #include "../../AI_PhraseDialogManager.h"
@@ -16,6 +17,7 @@
 #include "../../ai_monster_space.h"
 #include "ai_stalker_space.h"
 #include "../../stalker_animation_names.h"
+#endif
 
 #ifdef DEBUG
 	template <typename _object_type>
@@ -891,4 +893,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "ai_stalker_inline.h"
+#endif

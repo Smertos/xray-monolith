@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIGameCustom.h"
 #include "ui/UIDialogWnd.h"
 #include "game_graph_space.h"
+#endif
 
 class CUITradeWnd;
 class CUITalkWnd;

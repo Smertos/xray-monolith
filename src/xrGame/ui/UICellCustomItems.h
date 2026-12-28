@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UICellItem.h"
 #include "../Weapon.h"
+#endif
 
 
 struct SIconLayer

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base26;
+import xr.game.main17;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ui_base.h"
 #include "GamePersistent.h"
 #include "UICursor.h"
+#endif
 
 CUICursor& GetUICursor() { return UI().GetUICursor(); };
 ui_core& UI() { return *GamePersistent().m_pUI_core; };

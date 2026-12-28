@@ -1,10 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine;
+#endif
 #ifdef XRAY_R5_V1
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
+#endif
 #else
+#ifndef XR_MODULES
 #include "stdafx.h"
 #endif
+#endif
 #pragma hdrstop
+#ifndef XR_MODULES
 #include "DetailModel.h"
+#endif
 
 CDetail::~CDetail()
 {

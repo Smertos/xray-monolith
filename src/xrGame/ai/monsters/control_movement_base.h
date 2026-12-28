@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "control_combase.h"
 #include "ai_monster_defs.h"
+#endif
 
 class CControlMovementBase : public CControl_ComBase
 {

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CScriptThread::active() const
 {
 	return (m_active);
@@ -27,3 +30,6 @@ IC lua_State* CScriptThread::lua() const
 {
 	return (m_virtual_machine);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

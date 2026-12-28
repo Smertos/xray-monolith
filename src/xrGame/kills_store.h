@@ -2,8 +2,10 @@
 #define KILLS_STORE_INCLUDED
 
 #include "obsolete_queue.h"
+#ifndef XR_MODULES
 #include "game_base_kill_type.h"
 #include "../xrServerEntities/associative_vector.h"
+#endif
 
 namespace award_system
 {

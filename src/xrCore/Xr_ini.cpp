@@ -1,7 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "FS_internal.h"
+#endif
 
 #include <functional>
 #include <regex>
@@ -10,7 +19,9 @@
 #include <vector>
 #include <algorithm>
 #include <sstream>
+#ifndef XR_MODULES
 #include "mezz_stringbuffer.h"
+#endif
 
 XRCORE_API CInifile const* pSettings = NULL;
 XRCORE_API CInifile const* pSettingsAuth = NULL;

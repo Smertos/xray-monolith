@@ -3,7 +3,27 @@
 // BlackGraviArtefact - гравитационный артефакт, 
 // такой же как и обычный, но при получении хита
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base25;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.main.leaf4;
+import xr.game.main5;
+import xr.physics2;
+import xr.physics5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "BlackGraviArtifact.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -15,6 +35,7 @@
 #include "Explosive.h"
 #include "../xrPhysics/IPHWorld.h"
 #include "CharacterPhysicsSupport.h"
+#endif
 //extern CPHWorld*	ph_world;
 CBlackGraviArtefact::CBlackGraviArtefact(void)
 {

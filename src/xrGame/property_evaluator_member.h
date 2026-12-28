@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "property_evaluator.h"
+#endif
 
 template <typename _object_type>
 class CPropertyEvaluatorMember : public CPropertyEvaluator<_object_type>

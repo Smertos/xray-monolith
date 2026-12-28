@@ -9,8 +9,10 @@
 #pragma once
 
 #include "stalker_combat_action_base.h"
+#ifndef XR_MODULES
 #include "ai_monster_space.h"
 #include "random32.h"
+#endif
 
 class CCoverPoint;
 

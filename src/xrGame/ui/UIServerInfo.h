@@ -1,8 +1,10 @@
 #ifndef UISERVER_INFO_INCLUDED
 #define UISERVER_INFO_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "UIWndCallback.h"
+#endif
 
 class CUIStatic;
 class CUIScrollView;

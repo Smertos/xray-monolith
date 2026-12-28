@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "../../xrServerEntities/script_export_space.h"
+#endif
 
 class CUIScrollView;
 

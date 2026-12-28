@@ -1,7 +1,9 @@
 #ifndef UIGAMEMP_H
 #define UIGAMEMP_H
 
+#ifndef XR_MODULES
 #include "UIGameCustom.h"
+#endif
 
 class CUIDemoPlayControl;
 class CUIServerInfo;

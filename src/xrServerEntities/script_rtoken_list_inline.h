@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CScriptRTokenList::add(LPCSTR value)
 {
 	m_values.push_back(shared_str(value));
@@ -41,3 +44,6 @@ IC CScriptRTokenList::RTOKEN_LIST& CScriptRTokenList::tokens()
 {
 	return (m_values);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

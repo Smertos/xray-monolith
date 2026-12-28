@@ -20,13 +20,19 @@
 #define ENGINE_API
 #define ECORE_API
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
 #include "../Layers/xrRender/SkeletonXVertRender.h"
 #include "../xrEngine/bone.h"
+#endif
 #define RENDER 1
+#ifndef XR_MODULES
 #include "../xrEngine/Render.h"
 #include "../xrEngine/device.h"
+#endif
 #include "../Layers/xrRender/light.h"
 
+#ifndef XR_MODULES
 #include "xrCPU_Pipe.h"
 #include "ttapi.h"
+#endif

@@ -5,13 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Space restriction shape
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base36;
+import xr.game.main.leaf27;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "space_restriction_shape.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "space_restrictor.h"
 #include "graph_engine.h"
+#endif
 
 struct CBorderMergePredicate
 {

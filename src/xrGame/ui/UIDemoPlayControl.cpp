@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.main6;
+import xr.game.main7;
+import xr.game.ui.leaf2;
+import xr.game.ui4;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIXmlInit.h"
 #include "UI3tButton.h"
@@ -13,6 +35,7 @@
 #include "Level.h"
 #include "DemoInfo.h"
 #include "DemoPlay_Control.h"
+#endif
 
 CUIDemoPlayControl::CUIDemoPlayControl()
 {

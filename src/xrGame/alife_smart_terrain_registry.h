@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 
 class CSE_ALifeDynamicObject;
 class CSE_ALifeSmartZone;
@@ -29,4 +31,6 @@ public:
 	IC CSE_ALifeSmartZone* object(const ALife::_OBJECT_ID& id) const;
 };
 
+#ifndef XR_MODULES
 #include "alife_smart_terrain_registry_inline.h"
+#endif

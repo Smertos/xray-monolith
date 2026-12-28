@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main63;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_capture_the_artefact.h"
 #include "xrServer.h"
 #include "xrMessages.h"
+#endif
 
 void game_sv_CaptureTheArtefact::OnEvent(NET_Packet& tNetPacket, u16 type, u32 time, ClientID sender)
 {

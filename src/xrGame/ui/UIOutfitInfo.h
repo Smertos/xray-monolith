@@ -1,8 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 #include "UIDoubleProgressBar.h"
+#ifndef XR_MODULES
 #include "../../xrServerEntities/alife_space.h"
+#endif
 
 class CCustomOutfit;
 class CHelmet;

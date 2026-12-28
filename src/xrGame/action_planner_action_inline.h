@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CPlanner				CActionPlannerAction<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CPlanner::CActionPlannerAction(_object_type* object, LPCSTR action_name) :
 	inherited_action(object, action_name)
@@ -76,6 +79,9 @@ IC void CPlanner::add_effect(_world_operator* action, _condition_type condition_
 {
 	inherited_planner::add_effect(action, condition_id, condition_value);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef LOG_ACTION
 TEMPLATE_SPECIALIZATION

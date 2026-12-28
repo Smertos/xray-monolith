@@ -11,8 +11,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_factory_space.h"
 #include "object_item_abstract.h"
+#endif
 
 template <typename _unknown_type, bool _client_type>
 class CObjectItemSingle : public CObjectItemAbstract

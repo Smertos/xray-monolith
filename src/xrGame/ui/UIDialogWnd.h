@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "../UIDialogHolder.h"
+#endif
 class CDialogHolder;
 
 class CUIDialogWnd : public CUIWindow

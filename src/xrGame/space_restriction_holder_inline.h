@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictionHolder::CSpaceRestrictionHolder()
 {
 	m_default_out_restrictions = "";
@@ -23,3 +26,6 @@ IC shared_str CSpaceRestrictionHolder::default_in_restrictions() const
 {
 	return (m_default_in_restrictions);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

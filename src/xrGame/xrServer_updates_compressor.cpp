@@ -1,9 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base22;
+import xr.game.base8;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level.h"
 #include "xrServer_updates_compressor.h"
+#endif
 #include "../xrCore/ppmd_compressor.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/object_broker.h"
 #include "xrMessages.h"
+#endif
 
 BOOL g_sv_write_updates_bin = FALSE;
 

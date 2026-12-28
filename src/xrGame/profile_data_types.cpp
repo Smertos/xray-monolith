@@ -1,5 +1,150 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define KEY_AwardAchillesHeel 24
+#define KEY_AwardAchillesHeelLastRewardDate 25
+#define KEY_AwardAvenger 56
+#define KEY_AwardAvengerLastRewardDate 57
+#define KEY_AwardBlackList 66
+#define KEY_AwardBlackListLastRewardDate 67
+#define KEY_AwardBlitzkrieg 16
+#define KEY_AwardBlitzkriegLastRewardDate 17
+#define KEY_AwardCherub 58
+#define KEY_AwardCherubLastRewardDate 59
+#define KEY_AwardClimber 34
+#define KEY_AwardClimberLastRewardDate 35
+#define KEY_AwardDeadlyAccuracy 52
+#define KEY_AwardDeadlyAccuracyLastRewardDate 53
+#define KEY_AwardDignity 60
+#define KEY_AwardDignityLastRewardDate 61
+#define KEY_AwardDoubleShotDoubleKill 32
+#define KEY_AwardDoubleShotDoubleKillLastRewardDate 33
+#define KEY_AwardDryVictory 18
+#define KEY_AwardDryVictoryLastRewardDate 19
+#define KEY_AwardFasterThanBullets 26
+#define KEY_AwardFasterThanBulletsLastRewardDate 27
+#define KEY_AwardHarvestTime 28
+#define KEY_AwardHarvestTimeLastRewardDate 29
+#define KEY_AwardInvincibleFury 40
+#define KEY_AwardInvincibleFuryLastRewardDate 41
+#define KEY_AwardLightingReflexes 44
+#define KEY_AwardLightingReflexesLastRewardDate 45
+#define KEY_AwardLucky 64
+#define KEY_AwardLuckyLastRewardDate 65
+#define KEY_AwardMad 22
+#define KEY_AwardMadLastRewardDate 23
+#define KEY_AwardMarksMan 48
+#define KEY_AwardMarksManLastRewardDate 49
+#define KEY_AwardMasscare 10
+#define KEY_AwardMasscareLastRewardDate 11
+#define KEY_AwardMultichampion 20
+#define KEY_AwardMultichampionLastRewardDate 21
+#define KEY_AwardOculist 42
+#define KEY_AwardOculistLastRewardDate 43
+#define KEY_AwardOpener 36
+#define KEY_AwardOpenerLastRewardDate 37
+#define KEY_AwardOverwhelmingSuperiority 14
+#define KEY_AwardOverwhelmingSuperiorityLastRewardDate 15
+#define KEY_AwardParanoia 12
+#define KEY_AwardParanoiaLastRewardDate 13
+#define KEY_AwardPeaceAmbassador 50
+#define KEY_AwardPeaceAmbassadorLastRewardDate 51
+#define KEY_AwardRemembrance 54
+#define KEY_AwardRemembranceLastRewardDate 55
+#define KEY_AwardSilentDeath 68
+#define KEY_AwardSilentDeathLastRewardDate 69
+#define KEY_AwardSkewer 30
+#define KEY_AwardSkewerLastRewardDate 31
+#define KEY_AwardSprinterStopper 46
+#define KEY_AwardSprinterStopperLastRewardDate 47
+#define KEY_AwardStalkerFlair 62
+#define KEY_AwardStalkerFlairLastRewardDate 63
+#define KEY_AwardToughy 38
+#define KEY_AwardToughyLastRewardDate 39
+#define KEY_BestScore_BackstabsKillsInRow 5
+#define KEY_BestScore_BleedKillsInRow 8
+#define KEY_BestScore_ExplosiveKillsInRow 9
+#define KEY_BestScore_EyeKillsInRow 7
+#define KEY_BestScore_HeadshotsKillsInRow 6
+#define KEY_BestScore_KillsInRow 3
+#define KEY_BestScore_KnifeKillsInRow 4
+#define STAT_AwardAchillesHeel 1
+#define STAT_AwardAchillesHeelLastRewardDate 2
+#define STAT_AwardAvenger 3
+#define STAT_AwardAvengerLastRewardDate 4
+#define STAT_AwardBlackList 5
+#define STAT_AwardBlackListLastRewardDate 6
+#define STAT_AwardBlitzkrieg 7
+#define STAT_AwardBlitzkriegLastRewardDate 8
+#define STAT_AwardCherub 9
+#define STAT_AwardCherubLastRewardDate 10
+#define STAT_AwardClimber 11
+#define STAT_AwardClimberLastRewardDate 12
+#define STAT_AwardDeadlyAccuracy 13
+#define STAT_AwardDeadlyAccuracyLastRewardDate 14
+#define STAT_AwardDignity 15
+#define STAT_AwardDignityLastRewardDate 16
+#define STAT_AwardDoubleShotDoubleKill 17
+#define STAT_AwardDoubleShotDoubleKillLastRewardDate 18
+#define STAT_AwardDryVictory 19
+#define STAT_AwardDryVictoryLastRewardDate 20
+#define STAT_AwardFasterThanBullets 21
+#define STAT_AwardFasterThanBulletsLastRewardDate 22
+#define STAT_AwardHarvestTime 23
+#define STAT_AwardHarvestTimeLastRewardDate 24
+#define STAT_AwardInvincibleFury 25
+#define STAT_AwardInvincibleFuryLastRewardDate 26
+#define STAT_AwardLightingReflexes 27
+#define STAT_AwardLightingReflexesLastRewardDate 28
+#define STAT_AwardLucky 29
+#define STAT_AwardLuckyLastRewardDate 30
+#define STAT_AwardMad 31
+#define STAT_AwardMadLastRewardDate 32
+#define STAT_AwardMarksman 33
+#define STAT_AwardMarksmanLastRewardDate 34
+#define STAT_AwardMasscare 35
+#define STAT_AwardMasscareLastRewardDate 36
+#define STAT_AwardMultichampion 37
+#define STAT_AwardMultichampionLastRewardDate 38
+#define STAT_AwardOculist 39
+#define STAT_AwardOculistLastRewardDate 40
+#define STAT_AwardOpener 41
+#define STAT_AwardOpenerLastRewardDate 42
+#define STAT_AwardOwerwhelmingSuperiority 43
+#define STAT_AwardOwerwhelmingSuperiorityLastRewardDate 44
+#define STAT_AwardParanoia 45
+#define STAT_AwardParanoiaLastRewardDate 46
+#define STAT_AwardPeaceAmbassador 47
+#define STAT_AwardPeaceAmbassadorLastRewardDate 48
+#define STAT_AwardRemembrance 49
+#define STAT_AwardRemembranceLastRewardDate 50
+#define STAT_AwardSilentDeath 51
+#define STAT_AwardSilentDeathLastRewardDate 52
+#define STAT_AwardSkewer 53
+#define STAT_AwardSkewerLastRewardDate 54
+#define STAT_AwardSprinterStopper 55
+#define STAT_AwardSprinterStopperLastRewardDate 56
+#define STAT_AwardStalkerFlair 57
+#define STAT_AwardStalkerFlairLastRewardDate 58
+#define STAT_AwardToughy 59
+#define STAT_AwardToughyLastRewardDate 60
+#define STAT_BestScore_BackstabsKillsInRow 61
+#define STAT_BestScore_BleedKillsInRow 62
+#define STAT_BestScore_ExplosiveKillsInRow 63
+#define STAT_BestScore_EyeKillsInRow 64
+#define STAT_BestScore_HeadshotsKillsInRow 65
+#define STAT_BestScore_KillsInRow 66
+#define STAT_BestScore_KnifeKillsInRow 67
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "profile_data_types.h"
+#endif
 
 namespace gamespy_profile
 {

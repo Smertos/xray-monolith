@@ -1,6 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine11;
+import xr.engine16;
+import xr.engine18;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main22;
+import xr.game.main6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "cameralook.h"
 #include "../xrEngine/CameraManager.h"
 #include "xr_level_controller.h"
@@ -12,6 +34,7 @@
 #include "CustomRocket.h"
 #include "Missile.h"
 #include "Car.h"
+#endif
 
 CCameraLook::CCameraLook(CObject* p, u32 flags)
 	: CCameraBase(p, flags)
@@ -149,9 +172,11 @@ void CCameraLook::OnActivate(CCameraBase* old_cam)
 	if (yaw < -PI_MUL_2)yaw += PI_MUL_2;
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/xr_input.h"
 #include "visual_memory_manager.h"
 #include "actor_memory.h"
+#endif
 
 //int cam_dik = DIK_LSHIFT;
 

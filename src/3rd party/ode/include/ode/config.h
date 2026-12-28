@@ -101,7 +101,9 @@ static union { unsigned char __c[8]; double __d; } __ode_huge_val =
 
 /* some types. assume `int' >= 32 bits */
 
+#ifndef XR_MODULE_UNIT // glibc has it, and GCC 16 crashes on the second one
 typedef unsigned int    uint;
+#endif
 
 typedef int             int32;
 

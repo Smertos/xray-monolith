@@ -1,7 +1,9 @@
 #ifndef pure_relcaseH
 #define pure_relcaseH
 
+#ifndef XR_MODULES
 #include "IGame_Level.h"
+#endif
 
 class ENGINE_API pure_relcase
 {

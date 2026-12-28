@@ -8,8 +8,10 @@
 #ifndef	UI_ACTOR_STATE_INFO_H_INCLUDED
 #define UI_ACTOR_STATE_INFO_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "UIHint.h"
+#endif
 
 class CUIProgressBar;
 class CUIProgressShape;

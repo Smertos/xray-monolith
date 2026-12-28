@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent corpse manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main29;
+import xr.game.main31;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_corpse_manager.h"
 #include "member_order.h"
@@ -14,6 +30,7 @@
 #include "visual_memory_manager.h"
 #include "agent_manager.h"
 #include "agent_member_manager.h"
+#endif
 
 struct CRemoveMemberCorpsesPredicate
 {

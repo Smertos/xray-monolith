@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 void __stdcall xrMemFill32_x86(LPVOID dest, u32 value, u32 count)

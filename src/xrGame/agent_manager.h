@@ -76,4 +76,6 @@ public:
 	IC CAgentManagerPlanner& brain() const;
 };
 
+#ifndef XR_MODULES
 #include "agent_manager_inline.h"
+#endif

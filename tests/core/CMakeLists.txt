@@ -29,3 +29,8 @@ set_source_files_properties(${_r5_sources}
         INCLUDE_DIRECTORIES "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5;${XRAY_SOURCE_DIR}/xrParticles;${XRAY_SOURCE_DIR}/xrEngine;${XRAY_SOURCE_DIR}/Include;${XRAY_SOURCE_DIR}"
 )
 target_link_libraries(xray_core_tests PRIVATE xrCDB xrCore xrParticles)
+
+if(XRAY_MODULES)
+    # The module library refers to these, also for a program that needs neither.
+    target_link_libraries(xray_core_tests PRIVATE xrSound luabind)
+endif()

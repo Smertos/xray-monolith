@@ -6,7 +6,9 @@
 #pragma once
 
 #include "ParticlesObject.h"
+#ifndef XR_MODULES
 #include "../xrEngine/bone.h"
+#endif
 
 
 DEFINE_VECTOR(CParticlesObject*, PARTICLES_PTR_VECTOR, PARTICLES_PTR_VECTOR_IT);

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/RenderDeviceRender.h"
+#endif
 
 #include <cstdint>
 #include <memory>

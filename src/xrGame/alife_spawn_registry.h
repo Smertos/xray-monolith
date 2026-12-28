@@ -8,11 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_spawn_registry_header.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "game_graph.h"
 #include "graph_abstract.h"
 #include "server_entity_wrapper.h"
+#endif
 #include "ai_debug.h"
 
 class CServerEntityWrapper;

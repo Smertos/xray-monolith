@@ -17,6 +17,9 @@
 
 #define CDoubleLinkedList	CDataStorageDoubleLinkedList<sorted>::CDataStorage<_data_storage,_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CDoubleLinkedList::CDataStorage(const u32 vertex_count, const _dist_type _max_distance) :
     inherited(vertex_count)
@@ -152,6 +155,9 @@ IC void CDoubleLinkedList::set_switch_factor(const _dist_type _switch_factor)
 		NODEFAULT;
 	m_switch_factor = _switch_factor;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common3;
+import xr.game.main62;
+import xr.game.ui.leaf8;
+import xr.game.ui7;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 
@@ -9,6 +26,7 @@
 
 #include "../UIDialogHolder.h"
 #include "../game_cl_deathmatch.h"
+#endif
 
 
 void CUIMpTradeWnd::OnBtnOkClicked(CUIWindow* w, void* d)
@@ -49,7 +67,9 @@ void CUIMpTradeWnd::TryUsePreset(ETradePreset idx)
 	ApplyPreset(idx);
 }
 
+#ifndef XR_MODULES
 #include "../../xrEngine/xr_input.h"
+#endif
 
 void CUIMpTradeWnd::OnBtnPreset1Clicked(CUIWindow* w, void* d)
 {
@@ -220,7 +240,9 @@ void CUIMpTradeWnd::FillUpSubLevelItems()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../Actor.h"
+#endif
 
 void CUIMpTradeWnd::Show(bool status)
 {

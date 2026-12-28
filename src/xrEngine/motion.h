@@ -7,7 +7,9 @@
 #include <lwhost.h>
 #endif
 
+#ifndef XR_MODULES
 #include "bone.h"
+#endif
 
 // refs
 class CEnvelope;

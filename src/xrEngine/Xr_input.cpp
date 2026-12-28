@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_scancode.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine.pure2;
+import xr.engine2;
+import xr.engine25;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xr_input.h"
 #include "IInputReceiver.h"
 #include "Platform/SdlKeyboardTranslation.h"
+#endif
 //#include "../include/editor/ide.hpp"
 
 CInput* pInput = NULL;

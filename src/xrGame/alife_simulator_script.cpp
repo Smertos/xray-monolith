@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.common;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main48;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_simulator.h"
 #include "ai_space.h"
@@ -22,6 +41,7 @@
 
 #include <luabind/iterator_policy.hpp>
 #include <luabind/iterator_pair_policy.hpp>
+#endif
 
 using namespace luabind;
 

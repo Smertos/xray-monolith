@@ -13,6 +13,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CScriptBaseAction		CActionScriptBase<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CScriptBaseAction::CActionScriptBase(const xr_vector<COperatorCondition>& conditions,
                                         const xr_vector<COperatorCondition>& effects, _object_type* object,
@@ -48,6 +51,9 @@ void CScriptBaseAction::setup(CScriptGameObject* object, CPropertyStorage* stora
 	inherited::setup(object, storage);
 	setup(smart_cast<_object_type*>(&script_game_object_object(*object)), storage);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CScriptBaseAction

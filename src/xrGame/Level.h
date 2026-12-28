@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrEngine/IGame_Level.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrNetServer/NET_Client.h"
@@ -14,6 +15,7 @@
 #include "Level_network_map_sync.h"
 #include "secure_messaging.h"
 #include "traffic_optimization.h"
+#endif
 
 class CHUDManager;
 class CParticlesObject;
@@ -40,8 +42,8 @@ class script_attachment;
 
 extern float g_fov;
 
-const int maxRP = 64;
-const int maxTeams = 32;
+inline const int maxRP = 64;
+inline const int maxTeams = 32;
 
 class CFogOfWarMngr;
 class CBulletManager;
@@ -396,6 +398,9 @@ u32 GameID();
 IC CLevelDebug& DBG() { return *(CLevelDebug*)Level().m_level_debug; }
 #endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictionManager& CLevel::space_restriction_manager()
 {
 	VERIFY(m_space_restriction_manager);
@@ -443,6 +448,9 @@ IC CPHCommander& CLevel::ph_commander_physics_worldstep()
 	VERIFY(m_ph_commander_scripts);
 	return *m_ph_commander_physics_worldstep;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC bool OnServer() { return Level().IsServer(); }
 IC bool OnClient() { return Level().IsClient(); }

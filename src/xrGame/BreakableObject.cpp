@@ -1,13 +1,32 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main.leaf4;
+import xr.game.main.leaf5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "BreakableObject.h"
 #include "xrServer_Objects_ALife.h"
 #include "../xrPhysics/IPHStaticGeomShell.h"
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 //#include "../xrPhysics/extendedgeom.h"
 //#include "../xrPhysics/mathutilsode.h"
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "../xrEngine/xr_collide_form.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction

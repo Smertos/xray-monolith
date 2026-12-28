@@ -1,11 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base36;
+import xr.game.main.leaf3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "CustomZone.h"
+#endif
 //#include "../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "ZoneVisual.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#endif
 //#include "../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../Include//xrRender/RenderVisual.h"
+#endif
 
 CVisualZone::CVisualZone()
 {

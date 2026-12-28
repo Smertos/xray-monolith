@@ -9,8 +9,10 @@
 #ifndef MOVING_OBJECT_H
 #define MOVING_OBJECT_H
 
+#ifndef XR_MODULES
 #include "entity_alive.h"
 #include "obstacles_query.h"
+#endif
 
 class moving_object
 {

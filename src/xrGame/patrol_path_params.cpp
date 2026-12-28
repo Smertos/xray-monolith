@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Patrol path parameters class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main71;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "patrol_path_params.h"
 #include "patrol_path_manager.h"
 #include "ai_space.h"
+#endif
 
 CPatrolPathParams::CPatrolPathParams(LPCSTR caPatrolPathToGo,
                                      const PatrolPathManager::EPatrolStartType tPatrolPathStart,

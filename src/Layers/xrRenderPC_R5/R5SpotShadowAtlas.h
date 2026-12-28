@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5GameplayScene.h"
 #include "R5LightWorld.h"
+#endif
 
 #include <array>
 #include <cstdint>

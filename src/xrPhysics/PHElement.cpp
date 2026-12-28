@@ -1,18 +1,42 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.engine7;
+import xr.game.main69;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics4;
+import xr.physics7;
+import xr.physics9;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PHFracture.h"
 #include "PHContactBodyEffector.h"
 #include "MathUtils.h"
 #include "matrix_utils.h"
 #include "IPhysicsShellHolder.h"
 #include "ph_valid_ode.h"
+#endif
 //#include "game_object_space.h"
 //#include "../Include/xrRender/Kinematics.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../3rd party/ode/ode/src/util.h"
+#endif
 
 #ifdef DEBUG
 #	include "debug_output.h"
@@ -23,18 +47,22 @@
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
 
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/collision_kernel.h"
+#endif
 
 
 #pragma warning(default:4267)
 #pragma warning(default:4995)
 ///////////////////////////////////////////////////////////////////
 
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
 
 #include "PHShell.h"
 #include "PHElement.h"
 #include "PHElementInline.h"
+#endif
 extern CPHWorld* ph_world;
 
 

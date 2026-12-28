@@ -12,7 +12,9 @@ typedef CUIMpTradeWnd BUY_WND_TYPE;
 #endif
 
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 #include "Restrictions.h"
 
 struct string_lex_less

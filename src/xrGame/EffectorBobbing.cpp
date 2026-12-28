@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "EffectorBobbing.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "Actor.h"
 #include "actor_defs.h"
+#endif
 
 
 #define BOBBING_SECT "bobbing_effector"

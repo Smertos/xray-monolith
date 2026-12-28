@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIWndCallback.h"
 #include "UI3tButton.h"
+#endif
 
 class CUIXml;
 class CUI3tButton;

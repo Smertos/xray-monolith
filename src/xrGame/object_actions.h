@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "action_base.h"
+#endif
 
 class CAI_Stalker;
 class CInventoryItem;
@@ -392,4 +394,6 @@ public:
 	virtual void execute();
 };
 
+#ifndef XR_MODULES
 #include "object_actions_inline.h"
+#endif

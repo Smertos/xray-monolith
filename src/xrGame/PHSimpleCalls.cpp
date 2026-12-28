@@ -1,10 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf9;
+import xr.physics2;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 #include	"../xrPhysics/PhysicsShell.h"
 #include	"PHSimpleCalls.h"
+#endif
 //#include	"phobject.h"
 //#include	"PHWorld.h"
 //extern		CPHWorld			*ph_world;
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 CPHCallOnStepCondition::CPHCallOnStepCondition()
 {

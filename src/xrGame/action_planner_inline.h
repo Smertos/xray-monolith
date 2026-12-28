@@ -28,6 +28,9 @@
 		_condition_evaluator_ptr\
 	>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CPlanner::CActionPlanner() :
 	m_initialized(false),
@@ -440,6 +443,9 @@ IC void CPlanner::load(IReader& packet)
 	}
 	m_loaded = true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CPlanner

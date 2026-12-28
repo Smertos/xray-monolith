@@ -2,12 +2,26 @@
 // BottleItem.cpp
 // BottleItem - бутылка с напитком, которую можно разбить
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base41;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "BottleItem.h"
 #include "xrMessages.h"
 #include "entity_alive.h"
 #include "EntityCondition.h"
+#endif
 
 #define BREAK_POWER 5.f
 

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CPatrolPathManager::CPatrolPathManager(CRestrictedObject* object, CGameObject* game_object)
 {
 	m_object = object;
@@ -123,3 +126,6 @@ IC CPatrolPathManager::CExtrapolateCallback& CPatrolPathManager::extrapolate_cal
 {
 	return (m_extrapolate_callback);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CCoverPoint::CCoverPoint(Fvector const& point, u32 const& level_vertex_id) :
 	m_position(point),
 	m_level_vertex_id(level_vertex_id),
@@ -29,3 +32,6 @@ IC bool CCoverPoint::operator==(CCoverPoint const& point) const
 {
 	return (!!position().similar(point.position()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

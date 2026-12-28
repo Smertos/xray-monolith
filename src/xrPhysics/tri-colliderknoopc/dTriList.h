@@ -1,7 +1,9 @@
 #pragma once
 //#include "stdafx.h"
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../../3rd party/ode/include/ode/common.h"
+#endif
 
 /* Class ID */
 

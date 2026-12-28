@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../monster_velocity_space.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -7,6 +9,9 @@
 
 #define CStateMonsterAttackRunAttackAbstract CStateMonsterAttackRunAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterAttackRunAttackAbstract::initialize()
 {
@@ -62,6 +67,9 @@ bool CStateMonsterAttackRunAttackAbstract::check_completion()
 	if (!this->object->control().path_builder().is_moving_on_path() || (this->object->m_time_last_attack_success != 0)) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterAttackRunAttackAbstract

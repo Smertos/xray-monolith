@@ -58,8 +58,10 @@
 #else
 DEFINE_VECTOR(ref_sound, SoundVec, SoundIt);
 DEFINE_VECTOR(shared_str, PSVec, PSIt);
+#ifndef XR_MODULES
 #include "../Include/xrRender/WallMarkArray.h"
 #include "../Include/xrRender/RenderFactory.h"
+#endif
 // DEFINE_VECTOR(ref_shader,ShaderVec,ShaderIt);
 #endif
 
@@ -346,7 +348,9 @@ extern MTL_EXPORT_API CGameMtlLibrary GMLib;
 //#ifdef _EDITOR
 //extern MTL_EXPORT_API CGameMtlLibrary* PGMLib;
 //#else
+#ifndef XR_MODULES
 #include "../Include/xrAPI/xrAPI.h"
+#endif
 //#endif
 
 #endif

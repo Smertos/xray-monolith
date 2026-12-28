@@ -4,6 +4,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Render.h"
 #include "../xrEngine/Feel_Touch.h"
 #include "inventory_item.h"
@@ -13,6 +14,7 @@
 #include "wallmark_manager.h"
 #include "ParticlesObject.h"
 #include "HudSound.h"
+#endif
 
 class IRender_Light;
 DEFINE_VECTOR(CPhysicsShellHolder*, BLASTED_OBJECTS_V, BLASTED_OBJECTS_I);

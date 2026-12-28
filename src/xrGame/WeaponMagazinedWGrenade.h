@@ -1,6 +1,8 @@
 #pragma once
 #include "WeaponMagazined.h"
+#ifndef XR_MODULES
 #include "RocketLauncher.h"
+#endif
 
 
 class CWeaponFakeGrenade;

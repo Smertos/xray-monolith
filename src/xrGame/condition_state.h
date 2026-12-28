@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "operator_condition.h"
+#endif
 
 template <typename _world_property>
 class CConditionState

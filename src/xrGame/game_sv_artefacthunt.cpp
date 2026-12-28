@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main63;
+import xr.game.main70;
+import xr.game.main9;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_artefacthunt.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -12,6 +31,7 @@
 #include "WeaponKnife.h"
 #include "ui/UIBuyWndShared.h"
 #include "game_cl_base_weapon_usage_statistic.h"
+#endif
 
 BOOL g_SV_Force_Artefact_Spawn = FALSE;
 

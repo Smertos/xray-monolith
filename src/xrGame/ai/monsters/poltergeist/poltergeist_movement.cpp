@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main39;
+import xr.game.monsters.leaf4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "poltergeist_movement.h"
 #include "poltergeist.h"
 #include "../../../detail_path_manager.h"
+#endif
 
 void CPoltergeisMovementManager::move_along_path(CPHMovementControl* movement_control, Fvector& dest_position,
                                                  float time_delta)

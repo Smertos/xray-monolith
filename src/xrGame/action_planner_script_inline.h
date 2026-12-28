@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define _CActionPlannerScript	CActionPlannerScript<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC _CActionPlannerScript::CActionPlannerScript()
 {
@@ -30,6 +33,9 @@ IC _object_type&_CActionPlannerScript::object() const
 {
 	return (*m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef _CActionPlannerScript

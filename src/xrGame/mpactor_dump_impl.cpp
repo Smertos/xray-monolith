@@ -1,5 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_client.h"
+#endif
 
 void CActorMP::DumpActiveParams(shared_str const& section_name,
                                 CInifile& dst_ini) const

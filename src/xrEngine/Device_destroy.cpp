@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine12;
+import xr.engine13;
+import xr.engine14;
+import xr.engine22;
+import xr.engine3;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "../Include/xrRender/DrawUtils.h"
@@ -5,8 +20,11 @@
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
 #include "MonitorList.h"
+#endif
 #ifdef STATIC_RENDERER_R5
+#ifndef XR_MODULES
 #include "../xrCDB/ISpatial.h"
+#endif
 #endif
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
@@ -77,8 +95,10 @@ void CRenderDevice::Destroy(void)
 #endif
 }
 
+#ifndef XR_MODULES
 #include "IGame_Level.h"
 #include "CustomHUD.h"
+#endif
 extern bool use_reshade;
 extern bool init_reshade();
 extern void unregister_reshade();

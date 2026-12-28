@@ -70,4 +70,6 @@ public:
 #endif
 };
 
+#ifndef XR_MODULES
 #include "attachable_item_inline.h"
+#endif

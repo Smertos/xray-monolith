@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "xrUIXmlParser.h"
 #include "../alife_time_manager.h"
+#endif
 class CUIStatic;
 class CUITextWnd;
 struct GAME_NEWS_DATA;

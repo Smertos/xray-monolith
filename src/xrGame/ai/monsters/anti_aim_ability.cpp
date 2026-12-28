@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main3;
+import xr.game.monsters.leaf5;
+import xr.game.monsters2;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "anti_aim_ability.h"
 #include "basemonster/base_monster.h"
@@ -7,6 +24,7 @@
 #include "control_animation_base.h"
 #include "../../Inventory.h"
 #include "../../Weapon.h"
+#endif
 
 namespace detail
 {
@@ -256,7 +274,9 @@ float anti_aim_ability::calculate_angle() const
 }
 
 #include "../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../debug_text_tree.h"
+#endif
 
 extern CActor* g_actor;
 

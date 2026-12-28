@@ -1,3 +1,39 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base6;
+import xr.game.base8;
+import xr.game.common;
+import xr.game.common10;
+import xr.game.main.leaf2;
+import xr.game.main.leaf21;
+import xr.game.main10;
+import xr.game.main13;
+import xr.game.main20;
+import xr.game.main41;
+import xr.game.main47;
+import xr.game.main54;
+import xr.game.main68;
+import xr.game.trader;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf11;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Actor.h"
 #include "UIGameSP.h"
@@ -30,6 +66,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/trader/ai_trader.h"
 #include "Flashlight.h"
+#endif
 
 void CActor::AddGameNews(GAME_NEWS_DATA& news_data)
 {

@@ -5,13 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Space restriction
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "space_restriction.h"
 #include "space_restriction_manager.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "space_restriction_base.h"
+#endif
 #include "profiler.h"
 
 const float dependent_distance = 100.f;

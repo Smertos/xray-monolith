@@ -1,8 +1,10 @@
 #ifndef FILETRANSFER
 #define FILETRANSFER
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
 #include "../xrEngine/StatGraph.h"
+#endif
 #include "filetransfer_node.h"
 #include "filereceiver_node.h"
 

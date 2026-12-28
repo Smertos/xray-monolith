@@ -5,7 +5,9 @@
 /////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 #include "pda_space.h"
 
 //структура для описания сообщения PDA,

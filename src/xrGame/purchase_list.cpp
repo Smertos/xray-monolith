@@ -5,13 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : purchase list class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.main.leaf20;
+import xr.game.main36;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "purchase_list.h"
 #include "InventoryOwner.h"
 #include "GameObject.h"
 #include "ai_object_location.h"
 #include "Level.h"
+#endif
 
 static float min_deficit_factor = .3f;
 

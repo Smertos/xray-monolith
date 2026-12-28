@@ -1,3 +1,30 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.engine3;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf11;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main18;
+import xr.game.main55;
+import xr.game.main6;
+import xr.game.main61;
+import xr.game.main63;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
@@ -19,6 +46,7 @@
 #include "string_table.h"
 #include "DemoPlay_Control.h"
 #include "account_manager_console.h"
+#endif
 
 EGameIDs ParseStringToGameType(LPCSTR str);
 LPCSTR GameTypeToString(EGameIDs gt, bool bShort);

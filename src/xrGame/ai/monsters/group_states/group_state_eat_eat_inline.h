@@ -7,6 +7,9 @@
 
 #define TIME_TO_EAT 20000
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupEatingAbstract::CStateGroupEating(_Object* obj) : inherited(obj)
 {
@@ -101,6 +104,9 @@ void CStateGroupEatingAbstract::remove_links(CObject* object)
 	if (corpse == object)
 		corpse = 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupEatingAbstract

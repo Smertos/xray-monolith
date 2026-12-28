@@ -8,14 +8,19 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_handler.h"
 #include "object_handler_space.h"
 #include "HudItem.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CObjectActionBase
 //////////////////////////////////////////////////////////////////////////
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _item_type>
 IC CObjectActionBase<_item_type>::CObjectActionBase(_item_type* item, CAI_Stalker* owner, CPropertyStorage* storage,
                                                     LPCSTR action_name) :
@@ -89,3 +94,6 @@ void CObjectActionMember<_item_type>::execute()
 	if (this->completed())
 		this->set_property(m_condition_id, m_value);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -8,9 +8,15 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CClientSpawnManager::CClientSpawnManager()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 IC	const CClientSpawnManager::REQUEST_REGISTRY &CClientSpawnManager::registry	() const

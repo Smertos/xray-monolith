@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.main.leaf27;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "spectator_camera_first_eye.h"
 #include "xr_level_controller.h"
 #include "../xrEngine/xr_object.h"
+#endif
 
 CSpectrCameraFirstEye::CSpectrCameraFirstEye(float const& fTimeDelta,
                                              CObject* p,

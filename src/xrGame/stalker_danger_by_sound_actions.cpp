@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker danger by sound actions classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common2;
+import xr.game.main.leaf28;
+import xr.game.main54;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_danger_by_sound_actions.h"
 #include "ai/stalker/ai_stalker.h"
@@ -15,6 +33,7 @@
 #include "object_handler.h"
 #include "movement_manager_space.h"
 #include "detail_path_manager_space.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CStalkerActionDangerBySoundListenTo

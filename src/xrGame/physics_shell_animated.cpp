@@ -1,12 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.physics2;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "physics_shell_animated.h"
 
 #include	"../xrPhysics/PhysicsShell.h"
+#endif
 
 //Hrust: fix volumetric fog
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 
 #include	"../Include/xrRender/Kinematics.h"
+#endif
 
 physics_shell_animated::physics_shell_animated(CPhysicsShellHolder* O, bool _update_velocity):
 	update_velocity(_update_velocity)

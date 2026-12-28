@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrInputContract/InputEvent.h"
+#endif
 
 #include <array>
 #include <vector>

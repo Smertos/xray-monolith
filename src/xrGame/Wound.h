@@ -4,8 +4,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "hit_immunity.h"
+#endif
 
 class NET_Packet;
 

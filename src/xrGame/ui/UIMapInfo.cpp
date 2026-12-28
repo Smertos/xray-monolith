@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui.leaf3;
+import xr.game.ui3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapInfo.h"
 #include "UIScrollView.h"
 #include "UIXmlInit.h"
 #include "UIStatic.h"
 #include "../string_table.h"
+#endif
 
 CUIMapInfo::CUIMapInfo()
 {

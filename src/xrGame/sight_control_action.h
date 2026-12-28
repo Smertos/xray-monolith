@@ -9,7 +9,9 @@
 #pragma once
 
 #include "sight_action.h"
+#ifndef XR_MODULES
 #include "ai_monster_space.h"
+#endif
 
 class CSightControlAction : public CSightAction
 {

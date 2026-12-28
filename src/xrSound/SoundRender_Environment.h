@@ -2,7 +2,7 @@
 
 #include <AL/efx-presets.h>
 
-constexpr EFXEAXREVERBPROPERTIES reverbs[] =
+inline constexpr EFXEAXREVERBPROPERTIES reverbs[] =
 {
     // Default presets
     EFX_REVERB_PRESET_GENERIC,

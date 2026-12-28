@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <time.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #include <time.h>

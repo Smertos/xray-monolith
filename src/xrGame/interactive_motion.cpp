@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.ik2;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "interactive_motion.h"
@@ -8,6 +23,7 @@
 #include "../Include/xrRender/Kinematics.h"
 
 #include "game_object_space.h"
+#endif
 
 void interactive_motion_diagnostic(LPCSTR message, const MotionID& m, CPhysicsShell* s)
 {

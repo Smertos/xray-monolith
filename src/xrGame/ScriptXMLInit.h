@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "ui/xrUIXmlParser.h"
+#endif
 
 class CUIWindow;
 class CUIFrameWindow;

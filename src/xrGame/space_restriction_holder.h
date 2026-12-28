@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/restriction_space.h"
+#endif
 
 class CSpaceRestrictionBridge;
 class CSpaceRestrictor;

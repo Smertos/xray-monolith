@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "script_export_space.h"
+#endif
 
 struct SHit;
 class CScriptGameObject;

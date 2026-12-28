@@ -5,8 +5,10 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "WeaponAmmo.h"
 #include "Tracer.h"
+#endif
 
 //коэфициенты и параметры патрона
 struct SBullet_Hit

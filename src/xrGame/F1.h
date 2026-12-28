@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "Grenade.h"
 #include "script_export_space.h"
+#endif
 
 class CF1 :
 	public CGrenade

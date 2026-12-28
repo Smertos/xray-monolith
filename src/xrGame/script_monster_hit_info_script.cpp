@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.main;
+import xr.game.main.leaf22;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_monster_hit_info.h"
 #include "script_game_object.h"
 #include "ai_monster_space.h"
 #include "ai/monsters/monster_sound_defs.h"
+#endif
 
 using namespace luabind;
 

@@ -3,12 +3,14 @@
 #include "state_move_to_point.h"
 #include "state_look_point.h"
 #include "state_custom_action.h"
+#ifndef XR_MODULES
 #include "../../../cover_point.h"
 #include "../../../level_graph.h"
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -21,6 +23,9 @@
 // Construct Substates
 //////////////////////////////////////////////////////////////////////////
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterDangerMoveToHomePointAbstract::CStateMonsterDangerMoveToHomePoint(_Object* obj) : inherited(obj)
 {
@@ -190,6 +195,9 @@ Fvector&CStateMonsterDangerMoveToHomePointAbstract::get_most_danger_pos()
 
 	return m_danger_pos;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterDangerMoveToHomePointAbstract

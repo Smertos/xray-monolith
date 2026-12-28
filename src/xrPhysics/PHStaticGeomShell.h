@@ -1,9 +1,11 @@
 #ifndef PH_STATIC_GEOM_SHELL_H
 #define PH_STATIC_GEOM_SHELL_H
+#ifndef XR_MODULES
 #include "PHGeometryOwner.h"
 #include "PHObject.h"
 #include "PHUpdateObject.h"
 #include "IPHStaticGeomShell.h"
+#endif
 
 class CPHStaticGeomShell :
 	public CPHGeometryOwner,

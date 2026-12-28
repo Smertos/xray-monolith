@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common10;
+import xr.game.main.leaf2;
+import xr.game.main.leaf30;
+import xr.game.main.leaf7;
+import xr.game.main17;
+import xr.game.main20;
+import xr.game.main21;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf7;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.game.ui4;
+import xr.game.ui6;
+import xr.game.ui7;
+import xr.game.ui8;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIActorMenu.h"
 #include "UIActorStateInfo.h"
@@ -40,6 +71,7 @@
 #include "UIPropertiesBox.h"
 #include "UIMainIngameWnd.h"
 #include "../trade.h"
+#endif
 
 void CUIActorMenu::SetActor(CInventoryOwner* io)
 {

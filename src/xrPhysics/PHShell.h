@@ -7,10 +7,14 @@ class CPHShell;
 class CPHShellSplitterHolder;
 #include "PHJoint.h"
 #include "PHElement.h"
+#ifndef XR_MODULES
 #include "PHDefs.h"
+#endif
 #include "PHShellSplitter.h"
 #include "PHMoveStorage.h"
+#ifndef XR_MODULES
 #include "physics_scripted.h"
+#endif
 
 
 class CPhysicsShellAnimator;
@@ -345,12 +349,18 @@ public:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CPHShell::SetObjVsShellTransform(const Fmatrix& root_transform)
 {
 	m_object_in_root.set(root_transform);
 	m_object_in_root.invert();
 	SetNotActivating();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #endif

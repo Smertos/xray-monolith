@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../Level.h"
+#endif
 #include "state_move_to_point.h"
 #include "state_custom_action.h"
 
@@ -10,6 +12,9 @@
 
 #define CStateMonsterTestStateAbstract CStateMonsterTestState<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterTestStateAbstract::CStateMonsterTestState(_Object* obj) : inherited(obj)
 {
@@ -138,6 +143,9 @@ void CStateMonsterTestCoverAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

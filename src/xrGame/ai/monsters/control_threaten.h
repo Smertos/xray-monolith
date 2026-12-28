@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "control_combase.h"
+#endif
 
 struct SControlThreatenData : public ControlCom::IComData
 {

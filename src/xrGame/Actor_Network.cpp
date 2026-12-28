@@ -1,3 +1,44 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine12;
+import xr.engine18;
+import xr.engine19;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base41;
+import xr.game.main10;
+import xr.game.main11;
+import xr.game.main12;
+import xr.game.main18;
+import xr.game.main22;
+import xr.game.main23;
+import xr.game.main27;
+import xr.game.main3;
+import xr.game.main47;
+import xr.game.main5;
+import xr.game.main53;
+import xr.game.main68;
+import xr.game.main69;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf12;
+import xr.game.ui13;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Actor.h"
 #include "HUDManager.h"
@@ -46,6 +87,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 #ifdef DEBUG
 #	include "debug_renderer.h"
 #	include "../xrPhysics/phvalide.h"

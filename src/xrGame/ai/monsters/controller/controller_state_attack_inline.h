@@ -6,9 +6,11 @@
 #include "controller_state_attack_camp.h"
 #include "controller_state_attack_fire.h"
 #include "controller_tube.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_attack_melee.h"
 #include "../states/monster_state_attack_run.h"
 #include "../states/monster_state_home_point_attack.h"
+#endif
 
 #define CONTROL_FIRE_PERC 80
 #define CONTROL_TUBE_PERC 20
@@ -20,6 +22,9 @@
 
 #define CStateControllerAttackAbstract CStateControllerAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateControllerAttackAbstract::CStateControllerAttack(_Object* obj) : inherited(obj)
 {
@@ -131,6 +136,9 @@ void CStateControllerAttackAbstract::critical_finalize()
 	inherited::critical_finalize();
 	//this->object->set_mental_state(CController::eStateIdle);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControllerAttackAbstract

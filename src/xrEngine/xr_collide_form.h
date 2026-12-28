@@ -8,14 +8,14 @@ class ENGINE_API CObject;
 class ENGINE_API CInifile;
 
 // t-defs
-const u32 clGET_TRIS = (1 << 0);
-const u32 clGET_BOXES = (1 << 1);
-const u32 clGET_SPHERES = (1 << 2);
-const u32 clQUERY_ONLYFIRST = (1 << 3); // stop if was any collision
-const u32 clQUERY_TOPLEVEL = (1 << 4); // get only top level of model box/sphere
-const u32 clQUERY_STATIC = (1 << 5); // static
-const u32 clQUERY_DYNAMIC = (1 << 6); // dynamic
-const u32 clCOARSE = (1 << 7); // coarse test (triangles vs obb)
+inline const u32 clGET_TRIS = (1 << 0);
+inline const u32 clGET_BOXES = (1 << 1);
+inline const u32 clGET_SPHERES = (1 << 2);
+inline const u32 clQUERY_ONLYFIRST = (1 << 3); // stop if was any collision
+inline const u32 clQUERY_TOPLEVEL = (1 << 4); // get only top level of model box/sphere
+inline const u32 clQUERY_STATIC = (1 << 5); // static
+inline const u32 clQUERY_DYNAMIC = (1 << 6); // dynamic
+inline const u32 clCOARSE = (1 << 7); // coarse test (triangles vs obb)
 
 struct clQueryTri
 {

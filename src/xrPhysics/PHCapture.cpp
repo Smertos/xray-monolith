@@ -1,19 +1,39 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine6;
+import xr.game.monsters.leaf6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics6;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "PHCapture.h"
 #include "PHCharacter.h"
 #include "Physics.h"
 #include "ExtendedGeom.h"
+#endif
 
 //#include "entity_alive.h"
 //#include "phmovementcontrol.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
 #include "IPhysicsShellHolder.h"
 #include "../xrEngine/bone.h"
 #include "../xrEngine/device.h"
 #include "MathUtilsOde.h"
 #include "PHElement.h"
+#endif
 
 //#include "characterphysicssupport.h"
 ///////////////////////////////////////////////////////////////////////////////////

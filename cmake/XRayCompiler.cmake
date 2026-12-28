@@ -77,6 +77,30 @@ function(xray_configure_code_generation)
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>)
     endif()
 
+    if(XRAY_MODULES AND XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # For all targets: CMake compiles the interface of a module again for
+        # each importer with different options.
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-include-angled-in-module-purview>)
+        if(XRAY_MODULE_CACHE)
+            # src/modules compiles std itself. CMake insists on a target for
+            # it, so this gives it an empty module of another name.
+            set(XRAY_STDLIB_MODULES_JSON "${CMAKE_CXX_STDLIB_MODULES_JSON}" PARENT_SCOPE)
+            set(CMAKE_CXX_STDLIB_MODULES_JSON "${CMAKE_BINARY_DIR}/no_std.modules.json" PARENT_SCOPE)
+            file(WRITE "${CMAKE_BINARY_DIR}/no_std.modules.json" 
+                [[{"version": 1, "revision": 1, "modules": [{"logical-name": "xr.no_std", "source-path": "no_std.cppm", "is-std-library": true}]}]])
+            file(WRITE "${CMAKE_BINARY_DIR}/no_std.cppm" "export module xr.no_std;\n")
+        endif()
+        if(XRAY_MODULES_COMMON_TEMPLATES)
+            add_compile_definitions($<$<COMPILE_LANGUAGE:CXX>:XR_COMMON_TEMPLATES>)
+        endif()
+    endif()
+
+    if(XRAY_MODULES AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 16 fails to load parts of a module on demand ("recursive lazy
+        # load", "Bad file data"). Loading each module at once works.
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-module-lazy>)
+    endif()
+
     if(XRAY_COMPILER_FAMILY STREQUAL "clang")
         # The engine marks unused parameters as /**name/**/, which Clang reports
         # as a nested comment in each file that includes the header.

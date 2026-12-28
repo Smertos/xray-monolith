@@ -5,13 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Object item script class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base27;
+import xr.game.base28;
+import xr.game.server2;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "object_item_script.h"
 #include "object_factory.h"
+#endif
 
 #ifndef NO_XR_GAME
+#ifndef XR_MODULES
 #	include "attachable_item.h"
+#endif
 
 ObjectFactory::CLIENT_BASE_CLASS* CObjectItemScript::client_object() const
 {

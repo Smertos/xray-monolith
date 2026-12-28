@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 #include "state_custom_action.h"
 #include "state_move_to_point.h"
 
@@ -17,6 +19,9 @@
 #define MIN_TIME_OUT	2000
 #define MAX_TIME_OUT	3000
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterSquadRestFollowAbstract::CStateMonsterSquadRestFollow(_Object* obj) : inherited(obj)
 {
@@ -104,6 +109,9 @@ void CStateMonsterSquadRestFollowAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef  STOP_DISTANCE
 #undef  STAY_DISTANCE

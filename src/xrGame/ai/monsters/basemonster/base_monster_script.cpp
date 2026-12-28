@@ -1,3 +1,35 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base31;
+import xr.game.base34;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main.leaf9;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main54;
+import xr.game.main71;
+import xr.game.main73;
+import xr.game.monsters.leaf;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "base_monster.h"
 #include "../../../script_entity_action.h"
@@ -8,19 +40,25 @@
 #include "../../../sound_player.h"
 #include "../../../ai_monster_space.h"
 #include "../state_manager.h"
+#endif
 
 #include "../../../ai_debug.h"
+#ifndef XR_MODULES
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
 
+#ifndef XR_MODULES
 #include "../control_animation_base.h"
 #include "../control_path_builder_base.h"
 
 #include "../../../patrol_path_manager.h"
 #include "../../../patrol_path_manager_space.h"
+#endif
 
 // #include "ai/monsters/ai_monster_squad.h"
 // #include "ai/monsters/ai_monster_squad_manager.h"
+#ifndef XR_MODULES
 #include "../../../level_graph.h"
 #include "../../../game_path_manager.h"
 #include "../../../alife_simulator.h"
@@ -28,6 +66,7 @@
 #include "../../../alife_object_registry.h"
 #include "../../../../xrCore/_vector3d_ext.h"
 #include "../../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
+#endif
 
 using namespace MonsterSpace;
 using namespace MonsterSound;

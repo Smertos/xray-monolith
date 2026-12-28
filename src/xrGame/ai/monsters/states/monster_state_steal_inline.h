@@ -11,6 +11,9 @@
 #define STEAL_MAX_PATH_ANGLE	PI_DIV_6
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterStealAbstract::CStateMonsterSteal(_Object* obj) : inherited(obj)
 {
@@ -83,3 +86,6 @@ bool CStateMonsterStealAbstract::check_conditions()
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

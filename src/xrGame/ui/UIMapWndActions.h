@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../action_planner.h"
 #include "../property_evaluator_const.h"
+#endif
 
 class CUIMapWnd;
 class CUICustomMap;

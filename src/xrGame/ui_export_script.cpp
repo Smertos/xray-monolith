@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.main23;
+import xr.game.main50;
+import xr.game.main7;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf9;
+import xr.game.ui11;
+import xr.game.ui4;
+import xr.game.ui6;
+import xr.game.ui7;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 
 #include "script_ui_registrator.h"
@@ -20,6 +45,7 @@
 #include "login_manager.h"
 #include "account_manager.h"
 #include "profile_store.h"
+#endif
 
 using namespace luabind;
 

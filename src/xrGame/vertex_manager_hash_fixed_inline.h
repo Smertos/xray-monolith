@@ -23,6 +23,9 @@
 
 #define CHashFixedVertexManager	CVertexManagerHashFixed<_path_id_type,_index_type,hash_size,fix_size>::CDataStorage<_vertex,_index_vertex,_data_storage>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CHashFixedVertexManager::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count),
@@ -167,6 +170,9 @@ IC auto CHashFixedVertexManager::create_vertex(
 	index_vertex->m_hash = index;
 	return (vertex);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CHashFixedVertexManager

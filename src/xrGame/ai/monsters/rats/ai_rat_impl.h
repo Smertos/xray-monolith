@@ -8,13 +8,18 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../Level.h"
 #include "../../../seniority_hierarchy_holder.h"
 #include "../../../team_hierarchy_holder.h"
 #include "../../../squad_hierarchy_holder.h"
 #include "../../../group_hierarchy_holder.h"
 #include "../../../../xrServerEntities/ai_sounds.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CAI_Rat::vfRemoveActiveMember()
 {
 	CGroupHierarchyHolder& Group = Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group());
@@ -64,3 +69,6 @@ IC void CAI_Rat::update_morale_broadcast(float const& fValue, float const&/**fRa
 		if (Group.members()[i]->g_Alive())
 			Group.members()[i]->m_fMorale += fValue;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

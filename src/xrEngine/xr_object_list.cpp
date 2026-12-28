@@ -1,15 +1,31 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine12;
+import xr.engine13;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
 
 #include "xrSheduler.h"
 #include "xr_object_list.h"
+#endif
 #include "std_classes.h"
 
+#ifndef XR_MODULES
 #include "xr_object.h"
 #include "../xrCore/net_utils.h"
 
 #include "CustomHUD.h"
+#endif
 
 class fClassEQ
 {

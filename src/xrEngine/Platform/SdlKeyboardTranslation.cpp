@@ -1,4 +1,14 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_scancode.h>
+#include <string.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.engine.pure2;
+#endif
+#ifndef XR_MODULES
 #include "SdlKeyboardTranslation.h"
+#endif
 
 #include <SDL3/SDL_keyboard.h>
 

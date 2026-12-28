@@ -32,6 +32,9 @@
 		_builder_allocator_constructor\
 	>::CDataStorage<_vertex,_index_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CConstructorManagerBuilderAllocator::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count)
@@ -55,6 +58,9 @@ IC auto CConstructorManagerBuilderAllocator::create_vertex(
 {
 	return (inherited::create_vertex(inherited_allocator::create_vertex(), vertex_id));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CConstructorManagerBuilderAllocator

@@ -6,9 +6,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "Explosive.h"
 #include "inventory_item_object.h"
 #include "DelayedActionFuse.h"
+#endif
 
 class CExplosiveItem :
 	public CInventoryItemObject,

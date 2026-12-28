@@ -1,13 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine13;
+import xr.engine3;
+import xr.engine5;
+import xr.engine9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "GameFont.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "../xrCDB/ISpatial.h"
 #include "IGame_Persistent.h"
 #include "Render.h"
 #include "xr_object.h"
 
 #include "../Include/xrRender/DrawUtils.h"
+#endif
 
 int g_ErrorLineCount = 15;
 Flags32 g_stats_flags = {0};

@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_base_space.h"
 #include "alife_space.h"
 #include "gametype_chooser.h"
+#endif
 #include "player_account.h"
 
 #pragma pack(push,1)

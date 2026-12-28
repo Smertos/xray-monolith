@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "UIWndCallback.h"
+#endif
 
 class CUIGlobalMapSpot;
 class CUIMapWnd;

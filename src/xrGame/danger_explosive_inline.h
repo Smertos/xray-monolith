@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CDangerExplosive::CDangerExplosive(const CExplosive* grenade, const CGameObject* game_object, CAI_Stalker* reactor,
                                       u32 time)
 {
@@ -22,3 +25,6 @@ IC bool CDangerExplosive::operator==(const CExplosive* grenade) const
 {
 	return (m_grenade == grenade);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,8 +1,12 @@
 #pragma once
+#ifndef XR_MODULES
 #include "game_sv_base.h"
+#endif
 #include "game_sv_mp_team.h"
+#ifndef XR_MODULES
 #include "game_base_kill_type.h"
 #include "game_base_menu_events.h"
+#endif
 #include "actor_mp_server.h"
 #include "cdkey_ban_list.h"
 

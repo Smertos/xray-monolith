@@ -1,12 +1,26 @@
 ////////////////////////////////////////////////////////////////////////////
 // script_game_object_trader.сpp :	функции для торговли и торговцев
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main73;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
 #include "ai/trader/ai_trader.h"
 #include "ai/trader/trader_animation.h"
+#endif
 
 void CScriptGameObject::set_trader_global_anim(LPCSTR anim)
 {

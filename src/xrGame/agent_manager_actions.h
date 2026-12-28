@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "action_base.h"
+#endif
 
 class CAgentManager;
 

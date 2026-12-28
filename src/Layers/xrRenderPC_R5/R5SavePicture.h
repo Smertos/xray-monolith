@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5VulkanMemory.h"
+#endif
 
 #include <cstddef>
 #include <cstdint>

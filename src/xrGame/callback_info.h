@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_callback_ex.h"
+#endif
 
 class CUIWindow;
 

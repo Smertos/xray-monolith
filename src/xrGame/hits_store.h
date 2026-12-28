@@ -2,7 +2,9 @@
 #define HITS_STORE_INCLUDED
 
 #include "obsolete_queue.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
+#endif
 
 namespace award_system
 {

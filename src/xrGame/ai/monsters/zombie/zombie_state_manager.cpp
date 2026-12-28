@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base38;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf6;
+import xr.game.monsters.leaf7;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "zombie.h"
 #include "zombie_state_manager.h"
@@ -11,11 +32,14 @@
 #include "../states/monster_state_attack.h"
 #include "../states/monster_state_eat.h"
 #include "../states/monster_state_hear_int_sound.h"
+#endif
 #include "zombie_state_attack_run.h"
+#ifndef XR_MODULES
 #include "../../../EntityCondition.h"
 #include "../../../detail_path_manager.h"
 #include "../states/monster_state_controlled.h"
 #include "../states/monster_state_help_sound.h"
+#endif
 
 CStateManagerZombie::CStateManagerZombie(CZombie* obj) : inherited(obj)
 {

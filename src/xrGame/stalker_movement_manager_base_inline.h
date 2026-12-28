@@ -10,6 +10,9 @@
 #ifndef STALKER_MOVEMENT_MANAGER_BASE_INLINE_H_INCLUDED
 #define STALKER_MOVEMENT_MANAGER_BASE_INLINE_H_INCLUDED
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const MonsterSpace::SBoneRotation& stalker_movement_manager_base::head_orientation() const
 {
 	return (m_head);
@@ -152,5 +155,8 @@ IC stalker_movement_params& stalker_movement_manager_base::target_params()
 {
 	return (m_target);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef STALKER_MOVEMENT_MANAGER_BASE_INLINE_H_INCLUDED

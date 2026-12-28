@@ -1,6 +1,13 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5RenderGraphLayout.h"
 
 #include "R5ProgramLayout.h"
+#endif
 
 #include <algorithm>
 #include <iterator>

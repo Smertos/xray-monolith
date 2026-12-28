@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker get distance planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf28;
+import xr.game.main27;
+import xr.game.main30;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_get_distance_planner.h"
 #include "ai/stalker/ai_stalker_space.h"
@@ -14,6 +31,7 @@
 #include "stalker_get_distance_actions.h"
 #include "script_game_object.h"
 #include "ai/stalker/ai_stalker.h"
+#endif
 
 using namespace StalkerSpace;
 using namespace StalkerDecisionSpace;

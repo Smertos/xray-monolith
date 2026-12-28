@@ -2,7 +2,23 @@
 // ShootingObject.cpp:  интерфейс для семейства стреляющих объектов 
 //						(оружие и осколочные гранаты) 	
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main15;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "ShootingObject.h"
@@ -16,6 +32,7 @@
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
 #include "game_cl_single.h"
+#endif
 
 #define HIT_POWER_EPSILON 0.05f
 #define WALLMARK_SIZE 0.04f

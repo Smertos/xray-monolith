@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CEvaluator				CPropertyEvaluator<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CEvaluator::CPropertyEvaluator(_object_type* object, LPCSTR evaluator_name)
 {
@@ -57,6 +60,9 @@ IC const typename CEvaluator::_value_type&CEvaluator::property(const _condition_
 	VERIFY(m_storage);
 	return (m_storage->property(condition_id));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CEvaluator

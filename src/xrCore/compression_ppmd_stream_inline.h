@@ -5,6 +5,9 @@ namespace compression
 {
 	namespace ppmd
 	{
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace compression { namespace ppmd {
+#endif
 		inline stream::stream(const void* buffer, const u32& buffer_size)
 		{
 			m_buffer_size = buffer_size;
@@ -45,6 +48,9 @@ namespace compression
 			        make_string("0x%08x <= 0x%08x + %d", m_pointer, m_buffer, m_buffer_size));
 			return (u32(m_pointer - m_buffer));
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace compression { namespace ppmd {
+#endif
 	} // namespace ppmd
 } // namespace compression
 

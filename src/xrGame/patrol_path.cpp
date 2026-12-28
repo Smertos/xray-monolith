@@ -5,11 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Patrol path
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base34;
+import xr.game.main70;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "patrol_path.h"
 #include "LevelGameDef.h"
 #include "../xrCore/mezz_stringbuffer.h"
+#endif
 
 LPCSTR TEST_PATROL_PATH_NAME = "val_dogs_nest4_centre";
 

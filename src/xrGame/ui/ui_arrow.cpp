@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui.leaf5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "ui_arrow.h"
 #include "UIXmlInit.h"
+#endif
 
 
 UI_Arrow::UI_Arrow()

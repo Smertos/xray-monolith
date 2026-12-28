@@ -5,13 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Space restriction manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.common;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "space_restriction.h"
 #include "restriction_space.h"
 #include "space_restriction_manager.h"
 #include "space_restriction_bridge.h"
 #include "object_broker.h"
+#endif
 
 const u32 restriction_time_to_delete = 300000;
 

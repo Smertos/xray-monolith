@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC static_obstacles_avoider::static_obstacles_avoider() :
 	m_need_path_to_rebuild(false)
 {
@@ -57,3 +60,6 @@ IC void static_obstacles_avoider::clear()
 	m_inactive_query.clear();
 	m_active_query.clear();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -2,8 +2,10 @@
 #ifndef StatGraphH
 #define StatGraphH
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/StatGraphRender.h"
+#endif
 
 //---------------------------------------------------------------------------
 class ENGINE_API CStatGraph : public pureRender

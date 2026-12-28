@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/monster_state_rest.h"
+#endif
 
 template <typename _Object>
 class CPoltergeistStateRest : public CStateMonsterRest<_Object>
@@ -15,6 +17,9 @@ public:
 	virtual void execute();
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _Object>
 void CPoltergeistStateRest<_Object>::execute()
 {
@@ -65,3 +70,6 @@ void CPoltergeistStateRest<_Object>::execute()
 	this->get_state_current()->execute();
 	this->prev_substate = this->current_substate;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

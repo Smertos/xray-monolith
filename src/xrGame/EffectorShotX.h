@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "EffectorShot.h"
+#endif
 /*
 class CCameraShotEffectorX : public CCameraShotEffector
 {	

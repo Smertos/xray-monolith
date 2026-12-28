@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine;
+import xr.engine.pure;
+import xr.engine.pure2;
+import xr.engine22;
+import xr.engine4;
+import xr.r5;
+import xr.r5.pure2;
+import xr.r5.pure3;
+import xr.r52;
+import xr.r54;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderDeviceRender.h"
 
@@ -22,6 +42,7 @@
 #include "../../xrImageCodec/ImageCodec.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
 #include "../xrRender/xrRender_console.h"
+#endif
 
 #include <algorithm>
 #include <chrono>

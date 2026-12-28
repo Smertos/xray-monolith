@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC u32 CALifeSpawnHeader::version() const
 {
 	return (m_version);
@@ -32,3 +35,6 @@ IC u32 CALifeSpawnHeader::level_count() const
 {
 	return (m_level_count);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

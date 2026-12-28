@@ -1,6 +1,7 @@
 #ifndef CHARACTER_PHYSICS_SUPPORT
 #define CHARACTER_PHYSICS_SUPPORT
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "PHSkeleton.h"
 #include "entity_alive.h"
@@ -8,8 +9,11 @@
 #include "PHDestroyable.h"
 #include "character_hit_animations.h"
 #include "death_anims.h"
+#endif
 #include "character_shell_control.h"
+#ifndef XR_MODULES
 #include "animation_utils.h"
+#endif
 class CPhysicsShell;
 class CPHMovementControl;
 class CIKLimbsController;

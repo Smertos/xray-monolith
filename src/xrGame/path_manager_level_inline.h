@@ -29,6 +29,9 @@
 	_iteration_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CLevelPathManager::~CPathManager()
 {
@@ -137,6 +140,9 @@ IC const _index_type CLevelPathManager::get_value(_Graph::const_iterator& i) con
 {
 	return (this->graph->value(best_node, i));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CLevelPathManager

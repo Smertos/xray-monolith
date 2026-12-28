@@ -1,13 +1,17 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../ai_space.h"
 #include "../../../level_graph.h"
 #include "../../../ai_object_location.h"
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 #include "state_custom_action.h"
 #include "state_move_to_point.h"
+#ifndef XR_MODULES
 #include "../../../restricted_object.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -22,6 +26,9 @@
 #define FIND_POINT_ATTEMPTS		5
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterSquadRestAbstract::CStateMonsterSquadRest(_Object* obj) : inherited(obj)
 {
@@ -96,3 +103,6 @@ void CStateMonsterSquadRestAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

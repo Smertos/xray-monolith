@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIBuyWndShared.h"
 #include "UIBuyWndBase.h"
 #include "UIWndCallback.h"
 #include "Restrictions.h"
+#endif
 #include "UIMpItemsStoreWnd.h"
 
 class CUIDragDropListEx;
@@ -283,7 +285,9 @@ private:
 u8 GetItemAddonsState_ext(SBuyItemInfo* item);
 void SetItemAddonsState_ext(SBuyItemInfo* item, u8 addons);
 
+#ifndef XR_MODULES
 #include "UICellItem.h"
+#endif
 
 class CUICellItemTradeMenuDraw : public ICustomDrawCellItem
 {

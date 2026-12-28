@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "CarWeapon.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -10,6 +30,7 @@
 #include "game_object_space.h"
 #include "holder_custom.h"
 #include "script_game_object.h"
+#endif
 
 void CCarWeapon::BoneCallbackX(CBoneInstance* B)
 {

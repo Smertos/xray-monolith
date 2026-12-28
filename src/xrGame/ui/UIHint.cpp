@@ -4,7 +4,22 @@
 //	Author		: Evgeniy Sokolov
 //	Description : UI Hint (for UIHintWindow) window class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui11;
+import xr.game.ui5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIHint.h"
 
@@ -13,6 +28,7 @@
 #include "UIXmlInit.h"
 #include "UIHelper.h"
 #include "../string_table.h"
+#endif
 
 UIHint::UIHint()
 {

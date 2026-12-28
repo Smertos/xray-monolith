@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.main4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "animation_utils.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/bone.h"
 #include "game_object_space.h"
+#endif
 
 anim_bone_fix::anim_bone_fix()
 	: bone(NULL), parent(NULL), matrix(Fmatrix().identity())

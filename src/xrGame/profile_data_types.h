@@ -1,10 +1,14 @@
 #ifndef PLAYER_AWARDS
 #define PLAYER_AWARDS
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
+#endif
 #include "mixed_delegate.h"
 #include "atlas_stalkercoppc_v1.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 namespace gamespy_profile
 {
@@ -110,7 +114,13 @@ namespace gamespy_profile
 
 
 typedef gamespy_profile::store_operation_cb gamespy_profile_store_operation_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_profile_store_operation_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 struct profile_data_script_registrator
 {

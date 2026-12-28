@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CTradeFactors::CTradeFactors(const float& friend_factor, const float& enemy_factor)
 {
 	VERIFY(_valid(friend_factor));
@@ -28,3 +31,6 @@ IC const float& CTradeFactors::enemy_factor() const
 	VERIFY(_valid(m_enemy_factor));
 	return (m_enemy_factor);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

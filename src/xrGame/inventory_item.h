@@ -11,12 +11,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "inventory_space.h"
 #include "hit_immunity.h"
 #include "attachable_item.h"
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "script_export_space.h"
+#endif
 
 enum EHandDependence
 {

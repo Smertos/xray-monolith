@@ -1,7 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf19;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 
 #include "physics_joint_scripted.h"
 #include "physics_element_scripted.h"
+#endif
 using namespace luabind;
 
 

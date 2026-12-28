@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 #include "../../../ai_debug.h"
 
 template <typename _Object>

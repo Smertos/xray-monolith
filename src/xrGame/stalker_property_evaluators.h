@@ -8,11 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "wrapper_abstract.h"
 #include "property_evaluator_const.h"
 #include "property_evaluator_member.h"
 #include "danger_object.h"
 #include "smart_cover.h"
+#endif
 
 class CAI_Stalker;
 

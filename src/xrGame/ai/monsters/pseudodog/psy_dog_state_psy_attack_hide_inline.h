@@ -1,14 +1,19 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../ai_space.h"
 #include "../monster_cover_manager.h"
 #include "../../../cover_point.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
 >
 #define CStatePsyDogHideAbstract CStatePsyDogHide<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStatePsyDogHideAbstract::initialize()
 {
@@ -70,6 +75,9 @@ void CStatePsyDogHideAbstract::select_target_point()
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStatePsyDogHideAbstract

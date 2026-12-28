@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "hud_item_object.h"
+#endif
 #include "ui/ArtefactDetectorUI.h"
 
 class CCustomDevice : public CHudItemObject

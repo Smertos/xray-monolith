@@ -1,5 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main65;
+import xr.game.trader;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "magic_box3.h"
+#endif
 #include "magic_minimize_nd.h"
 
 class PointArray

@@ -1,9 +1,13 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIGameCustom.h"
+#endif
 #include "UIGameDM.h"
 
+#ifndef XR_MODULES
 #include "ui/UIDialogWnd.h"
+#endif
 #include "ui/UISpawnWnd.h"
 
 // refs 

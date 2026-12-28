@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeMonsterDetailPathManager::object_type& CALifeMonsterDetailPathManager::object() const
 {
 	VERIFY(m_object);
@@ -36,3 +39,6 @@ IC const float& CALifeMonsterDetailPathManager::walked_distance() const
 	VERIFY(path().size() > 1);
 	return (m_walked_distance);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "pseudo_gigant_step_effector.h"
+#endif
 
 CPseudogigantStepEffector::CPseudogigantStepEffector(float time, float amp, float periods, float power)
 	: CEffectorCam(eCEPseudoGigantStep, time)

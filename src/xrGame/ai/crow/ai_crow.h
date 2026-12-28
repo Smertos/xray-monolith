@@ -6,8 +6,10 @@
 #ifndef __XRAY_AI_CROW__
 #define __XRAY_AI_CROW__
 
+#ifndef XR_MODULES
 #include "../../entity_alive.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 class CMotionDef;
 class CBlend;

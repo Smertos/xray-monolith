@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 
 template <typename _Object>
 class CStateMonsterControlled : public CState<_Object>
@@ -13,4 +15,6 @@ public:
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
 };
 
+#ifndef XR_MODULES
 #include "monster_state_controlled_inline.h"
+#endif

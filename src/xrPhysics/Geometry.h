@@ -1,9 +1,11 @@
 #ifndef GEOMETRY_H
 #define GEOMETRY_H 
+#ifndef XR_MODULES
 #include "PhysicsCommon.h"
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"
 #include "../xrEngine/IPhysicsGeometry.h"
+#endif
 
 //this is equivalent dMULTIPLYOP0_333 whith consequent transposion of A
 #define dMULTIPLYOP3_333(A,op,B,C)  \

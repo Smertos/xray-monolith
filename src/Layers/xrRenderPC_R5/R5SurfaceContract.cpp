@@ -1,4 +1,13 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "R5SurfaceContract.h"
+#endif
 
 #include <algorithm>
 #include <bit>

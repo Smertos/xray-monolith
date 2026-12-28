@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
 #include <imgui.h>
+#endif
 
 namespace xr_imgui
 {

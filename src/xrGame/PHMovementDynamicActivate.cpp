@@ -1,6 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base31;
+import xr.physics2;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "PHMovementControl.h"
+#endif
 
 //#include "ExtendedGeom.h"
 //#include "MathUtils.h"
@@ -10,8 +24,10 @@
 //#include "IPhysicsShellHolder.h"
 //#include "../xrPhysics/IPHWorld.h"
 //extern	class CPHWorld	*ph_world;
+#ifndef XR_MODULES
 #include "../xrPhysics/PHCharacter.h"
 #include "../xrPhysics/IPhysicsShellHolder.h"
+#endif
 
 bool CPHMovementControl::ActivateBoxDynamic(DWORD id, int num_it/*=8*/, int num_steps/*5*/,
                                             float resolve_depth/*=0.01f*/)

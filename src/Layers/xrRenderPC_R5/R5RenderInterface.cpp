@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include <ctype.h>
+#include <math.h>
+#include <string.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine12;
+import xr.engine13;
+import xr.engine2;
+import xr.engine24;
+import xr.engine4;
+import xr.engine5;
+import xr.engine7;
+import xr.engine9;
+import xr.r5;
+import xr.r5.pure;
+import xr.r5.pure2;
+import xr.r5.pure3;
+import xr.r52;
+import xr.r53;
+import xr.r54;
+import xr.r55;
+import xr.r56;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderInterface.h"
 #include "R5SunCascades.h"
@@ -45,8 +76,11 @@
 #include "../../xrParticles/psystem.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/DetailModel.h"
+#endif
 #include "../xrRender/ETextureParams.h"
+#ifndef XR_MODULES
 #include "../xrRender/xrRender_console.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -488,9 +522,9 @@ constexpr GeometrySlice sampled_quad_slice = {0, 4, 0, 6};
 constexpr xray::render::r5::GeometryBounds sampled_quad_bounds = {
     {0.f, 0.f, 0.f}, 0.7071068f, {-0.5f, -0.5f, 0.f}, {0.5f, 0.5f, 0.f}};
 
-Matrix4x4 snapshot_matrix(const Fmatrix& matrix) noexcept
+xray::render::r5::Matrix4x4 snapshot_matrix(const Fmatrix& matrix) noexcept
 {
-    Matrix4x4 result;
+    xray::render::r5::Matrix4x4 result;
     for (u32 row = 0; row != 4; ++row)
     {
         for (u32 column = 0; column != 4; ++column)
@@ -499,7 +533,7 @@ Matrix4x4 snapshot_matrix(const Fmatrix& matrix) noexcept
     return result;
 }
 
-Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
+Fmatrix restore_matrix(const xray::render::r5::Matrix4x4& matrix) noexcept
 {
     Fmatrix result;
     for (u32 row = 0; row != 4; ++row)
@@ -511,7 +545,7 @@ Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
 }
 
 xray::render::r5::R5GeometryUse geometry_use(
-    R5RenderVisual& visual, const Matrix4x4& model, bool is_static) noexcept
+    R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model, bool is_static) noexcept
 {
     xray::render::r5::R5GeometryUse use;
     if (!visual.flags.is(IRenderVisualFlags::eIgnoreOptimization))
@@ -535,7 +569,7 @@ xray::render::r5::R5GeometryUse geometry_use(
     return use;
 }
 
-Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
+Fmatrix engine_mvp(const xray::render::r5::Matrix4x4& model, const Fmatrix& view, const Fmatrix& projection) noexcept
 {
     Fmatrix model_view;
     model_view.mul(view, restore_matrix(model));
@@ -545,7 +579,7 @@ Fmatrix engine_mvp(const Matrix4x4& model, const Fmatrix& view, const Fmatrix& p
     return result;
 }
 
-Matrix4x4 to_vulkan_glsl_mvp(const Matrix4x4& model, const Fmatrix& view,
+xray::render::r5::Matrix4x4 to_vulkan_glsl_mvp(const xray::render::r5::Matrix4x4& model, const Fmatrix& view,
     const Fmatrix& projection) noexcept
 {
     Fmatrix result = engine_mvp(model, view, projection);
@@ -1372,7 +1406,7 @@ struct R5RenderInterface::Impl
     struct GrassShadow
     {
         std::uint32_t resource_index = 0;
-        Matrix4x4 world;
+        xray::render::r5::Matrix4x4 world;
         std::array<float, 4> bounding_sphere = {};
         std::array<float, 4> wind = {};
         std::array<float, 4> wave = {};
@@ -5802,7 +5836,7 @@ void R5RenderInterface::Calculate()
     }
     m_impl->queued_camera_projection.build_projection(deg2rad(83.f), aspect, R_VIEWPORT_NEAR,
         far_plane);
-    Matrix4x4 identity = {};
+    xray::render::r5::Matrix4x4 identity = {};
     identity.elements[0] = 1.f;
     identity.elements[5] = 1.f;
     identity.elements[10] = 1.f;
@@ -6181,7 +6215,7 @@ void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool
     }
 }
 
-std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
+std::size_t R5RenderInterface::collect_unseen_casters(const xray::render::r5::Matrix4x4& identity)
 {
     m_impl->light_view_spatials.clear();
     const Impl::WorldQueue::UseScope only_shadows(m_impl->world_queue, {.camera = false});
@@ -6245,7 +6279,7 @@ static CFrustum caster_frustum(const xray::render::r5::R5SunCasterVolume& volume
     return frustum;
 }
 
-void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
+void R5RenderInterface::collect_sun_casters(const xray::render::r5::Matrix4x4& identity)
 {
     m_impl->sun_has_casters = false;
     xray::render::r5::R5SunCasterVolume volume;
@@ -6262,7 +6296,7 @@ void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
 
 // What stands above the visible ground keeps it dry, and stops the drops. R4
 // render_rain collects no objects either.
-void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
+void R5RenderInterface::collect_rain_blockers(const xray::render::r5::Matrix4x4& identity)
 {
     constexpr float straight_down[3] = {0.f, -1.f, 0.f};
     xray::render::r5::R5SunCascadeSettings settings;
@@ -6281,7 +6315,7 @@ void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
 }
 
 void R5RenderInterface::collect_level_geometry(
-    const CFrustum& frustum, const Matrix4x4& identity)
+    const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity)
 {
     m_impl->static_collection_active = true;
     for (const auto& sector : m_impl->level_sectors)
@@ -6296,7 +6330,7 @@ void R5RenderInterface::collect_level_geometry(
 }
 
 void R5RenderInterface::collect_casters(
-    const CFrustum& frustum, const Matrix4x4& identity)
+    const CFrustum& frustum, const xray::render::r5::Matrix4x4& identity)
 {
     collect_level_geometry(frustum, identity);
     if (!g_SpatialSpace)
@@ -6945,12 +6979,12 @@ void R5RenderInterface::Render()
     }
     const bool gameplay_published = gameplay_built && [&]()
     {
-        Matrix4x4 identity = {};
+        xray::render::r5::Matrix4x4 identity = {};
         identity.elements[0] = 1.f;
         identity.elements[5] = 1.f;
         identity.elements[10] = 1.f;
         identity.elements[15] = 1.f;
-        const Matrix4x4 view_projection =
+        const xray::render::r5::Matrix4x4 view_projection =
             to_vulkan_glsl_mvp(identity, m_impl->queued_view, m_impl->queued_projection);
         // Render-graph HLSL is compiled with DXC -Zpr. X-Ray transforms
         // row vectors, while the shader executes matrix * vector, so the
@@ -6960,11 +6994,11 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.previous_view_projection = gameplay_scene.frame.view_projection;
         Fmatrix view_from_camera = m_impl->queued_view;
         view_from_camera.c.set(0.f, 0.f, 0.f);
-        const Matrix4x4 hud_view_projection =
+        const xray::render::r5::Matrix4x4 hud_view_projection =
             to_vulkan_glsl_mvp(identity, view_from_camera, m_impl->queued_hud_projection);
         xray::render::r5::store_r5_gameplay_matrix(hud_view_projection.elements,
             gameplay_scene.frame.hud_view_projection);
-        const Matrix4x4 camera_hud_view_projection =
+        const xray::render::r5::Matrix4x4 camera_hud_view_projection =
             to_vulkan_glsl_mvp(identity, view_from_camera, m_impl->queued_camera_projection);
         xray::render::r5::store_r5_gameplay_matrix(camera_hud_view_projection.elements,
             gameplay_scene.frame.camera_hud_view_projection);
@@ -7283,7 +7317,7 @@ void R5RenderInterface::Render()
         Fmatrix rain_projection;
         rain_projection.build_projection_ortho(
             rain_map_extent, rain_map_extent, .1f, 128.f);
-        const Matrix4x4 rain_view_projection =
+        const xray::render::r5::Matrix4x4 rain_view_projection =
             to_vulkan_glsl_mvp(identity, rain_view, rain_projection);
         xray::render::r5::store_r5_gameplay_matrix(
             rain_view_projection.elements,
@@ -7291,7 +7325,7 @@ void R5RenderInterface::Render()
         Fmatrix inverse_rain_view_projection;
         inverse_rain_view_projection.invert(
             restore_matrix(rain_view_projection));
-        const Matrix4x4 inverse_rain_snapshot =
+        const xray::render::r5::Matrix4x4 inverse_rain_snapshot =
             snapshot_matrix(inverse_rain_view_projection);
         xray::render::r5::store_r5_gameplay_matrix(
             inverse_rain_snapshot.elements,
@@ -8524,7 +8558,7 @@ bool R5RenderInterface::reset_world_queue() noexcept
     return true;
 }
 
-void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Matrix4x4& model,
+void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const xray::render::r5::Matrix4x4& model,
     RenderDomain domain, u32 depth) noexcept
 {
     if (visual && collect_visual_tree(*visual, model, domain, depth))
@@ -8746,7 +8780,7 @@ void R5RenderInterface::collect_particles(const xray::render::r5::ParticleEffect
     }
 }
 
-bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix4x4& model,
+bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model,
     RenderDomain domain, u32 depth) noexcept
 {
     if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
@@ -8760,7 +8794,7 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     return (!use.camera && !use.shadows) || collect_visual_parts(visual, model, domain, depth);
 }
 
-bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matrix4x4& model,
+bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model,
     RenderDomain domain, u32 depth) noexcept
 {
     EFC_Visible frustum_visibility = fcvFully;
@@ -9028,7 +9062,7 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
     return true;
 }
 
-bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Matrix4x4& model,
+bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model,
     RenderDomain domain) noexcept
 {
     R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
@@ -9245,7 +9279,7 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
 
 bool R5RenderInterface::collect_dynamic_world_submission(
     std::vector<VertexPositionColor>&& vertices, std::vector<std::uint32_t>&& indices,
-    const Matrix4x4& model, RenderDomain domain) noexcept
+    const xray::render::r5::Matrix4x4& model, RenderDomain domain) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
         m_impl->world_queue.full())
@@ -9275,7 +9309,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
 
 bool R5RenderInterface::collect_dynamic_world_submission(
     std::vector<VertexPositionTexcoord>&& vertices, std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model,
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const xray::render::r5::Matrix4x4& model,
     RenderDomain domain) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
@@ -9316,7 +9350,7 @@ bool R5RenderInterface::collect_dynamic_world_submission(
 
 bool R5RenderInterface::collect_deferred_dynamic_world_submission(
     std::vector<VertexDeferredModel>&& vertices, std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model) noexcept
+    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const xray::render::r5::Matrix4x4& model) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
         m_impl->world_queue.full() || !material || vertices.empty() ||
@@ -9349,7 +9383,7 @@ bool R5RenderInterface::collect_deferred_dynamic_world_submission(
 }
 
 bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,
-    const Matrix4x4& model) noexcept
+    const xray::render::r5::Matrix4x4& model) noexcept
 {
     if (m_impl->world_queue_phase != WorldQueuePhase::Collecting)
         return false;

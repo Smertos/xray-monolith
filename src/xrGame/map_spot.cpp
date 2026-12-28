@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main10;
+import xr.game.main17;
+import xr.game.main68;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf6;
+import xr.game.ui11;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "map_spot.h"
 #include "map_location.h"
@@ -15,6 +36,7 @@
 #include "../Include/xrRender/UIShader.h"
 #include "GametaskManager.h"
 #include "GameTask.h"
+#endif
 
 CMapSpot::CMapSpot(CMapLocation* ml)
 	: m_map_location(ml)

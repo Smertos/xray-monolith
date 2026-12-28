@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script particle action class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.main;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "script_particle_action.h"
 #include "ParticlesObject.h"
+#endif
 
 CScriptParticleAction::~CScriptParticleAction()
 {

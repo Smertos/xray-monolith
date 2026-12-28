@@ -1,8 +1,10 @@
 #pragma once
 
 #include "UILanimController.h"
+#ifndef XR_MODULES
 #include "../UIStaticItem.h"
 #include "../../xrServerEntities/script_export_space.h"
+#endif
 #include "UILines.h"
 
 class CUIFrameWindow;

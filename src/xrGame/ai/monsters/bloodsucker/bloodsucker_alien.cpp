@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine12;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main3;
+import xr.game.monsters.leaf;
+import xr.game.monsters2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "bloodsucker_alien.h"
 #include "bloodsucker.h"
@@ -7,6 +24,7 @@
 #include "../../../Inventory.h"
 #include "../../../HudItem.h"
 #include "../../../../xrEngine/CustomHUD.h"
+#endif
 
 #define EFFECTOR_ID_GEN(type) (type( u32(u64(this) & u32(-1)) ))
 

@@ -7,7 +7,9 @@
 #define stdafxH
 //#pragma once
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
+#endif
 
 #ifdef USE_ARENA_ALLOCATOR
 //	extern doug_lea_allocator	g_collision_allocator;
@@ -59,7 +61,9 @@ IC void cdelete(T* & ptr)
 }
 
 #define ENGINE_API
+#ifndef XR_MODULES
 #include "Opcode.h"
+#endif
 
 // TODO: reference additional headers your program requires here
 

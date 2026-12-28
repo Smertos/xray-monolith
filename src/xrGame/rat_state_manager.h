@@ -10,7 +10,9 @@
 #define RAT_STATE_MANAGER_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 class rat_state_base;
 class CAI_Rat;

@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base26;
+import xr.game.base37;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ZoneCampfire.h"
 #include "ParticlesObject.h"
 #include "GamePersistent.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#endif
 
 /*
 CZoneCampfire* g_zone = NULL;

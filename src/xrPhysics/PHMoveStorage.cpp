@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics11;
+import xr.physics13;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHMoveStorage.h"
+#endif
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/collision_kernel.h"
+#endif
 #pragma warning(default:4995)
 #pragma warning(default:4267)
 struct dxGeomTransform : public dxGeom

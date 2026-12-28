@@ -4,7 +4,9 @@
 ///////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "Artefact.h"
+#endif
 
 class CRustyHairArtefact : public CArtefact
 {

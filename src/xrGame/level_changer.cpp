@@ -5,7 +5,30 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Level change object
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base34;
+import xr.game.base41;
+import xr.game.main20;
+import xr.game.main36;
+import xr.game.main63;
+import xr.game.main70;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "level_changer.h"
 #include "Hit.h"
@@ -19,6 +42,7 @@
 
 #include "UIGameSP.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 xr_vector<CLevelChanger*> g_lchangers;
 
@@ -115,8 +139,10 @@ void CLevelChanger::shedule_Update(u32 dt)
 	update_actor_invitation();
 }
 
+#ifndef XR_MODULES
 #include "patrol_path.h"
 #include "patrol_path_storage.h"
+#endif
 
 void CLevelChanger::feel_touch_new(CObject* tpObject)
 {

@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptBinderObject* CScriptBinder::object()
 {
 	return (m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -177,6 +177,9 @@ BOOL CoplanarTriTri(const Point& n, const Point& v0, const Point& v1, const Poin
  *	\return		true if triangles overlap
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL AABBTreeCollider::TriTriOverlap(const Point& V0, const Point& V1, const Point& V2, const Point& U0,
                                              const Point& U1, const Point& U2)
 {
@@ -279,3 +282,6 @@ inline_ BOOL AABBTreeCollider::TriTriOverlap(const Point& V0, const Point& V1, c
 	if (isect1[1] < isect2[0] || isect2[1] < isect1[0]) return FALSE;
 	return TRUE;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

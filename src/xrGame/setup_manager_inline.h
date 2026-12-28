@@ -17,6 +17,9 @@
 
 #define CSSetupManager CSetupManager<_action_type,_object_type,_action_id_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSSetupManager::CSetupManager(_object_type* object)
 {
@@ -157,6 +160,9 @@ IC typename CSSetupManager::setup_actions&CSSetupManager::actions()
 {
 	return (m_actions);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSSetupManager

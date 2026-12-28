@@ -5,13 +5,28 @@
 //	Author		: Evgeniy Sokolov, Prishchepa Sergey
 //	Description : inventory upgrade UI window (additional) class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.ui.leaf5;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "object_broker.h"
 #include "UIInventoryUpgradeWnd.h"
 #include "xrUIXmlParser.h"
 #include "UIXmlInit.h"
 #include "../string_table.h"
+#endif
 
 void CUIInventoryUpgradeWnd::LoadCellsBacks(CUIXml& uiXml)
 {

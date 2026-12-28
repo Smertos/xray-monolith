@@ -5,7 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator update manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.common;
+import xr.game.main40;
+import xr.game.main45;
+import xr.game.main47;
+import xr.game.main48;
+import xr.game.main49;
+import xr.game.main59;
+import xr.game.main67;
+import xr.game.main7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
@@ -21,8 +43,11 @@
 #include "graph_engine.h"
 #include "../xrEngine/x_ray.h"
 #include "restriction_space.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "mt_config.h"
+#endif
 
 using namespace ALife;
 #ifdef	ENGINE_LUA_ALIFE_UPDAGE_MANAGER_CALLBACKS
@@ -251,7 +276,9 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	return (saved);
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 void CALifeUpdateManager::new_game(LPCSTR save_name)
 {

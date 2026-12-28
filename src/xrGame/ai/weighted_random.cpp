@@ -1,5 +1,18 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "weighted_random.h"
+#endif
 #include <math.h>
 
 //------------------------------------------------------------

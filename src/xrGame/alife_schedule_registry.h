@@ -9,7 +9,9 @@
 #pragma once
 
 #include "safe_map_iterator.h"
+#ifndef XR_MODULES
 #include "xrServer_Objects_ALife.h"
+#endif
 #include "ai_debug.h"
 #include "profiler.h"
 

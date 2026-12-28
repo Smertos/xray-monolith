@@ -18,6 +18,9 @@
 
 #define CLevelManagerTemplate CBasePathManager<CLevelGraph,_VertexEvaluator,_vertex_id_type,_index_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CLevelManagerTemplate::CBasePathManager(CRestrictedObject* object) :
 	inherited(object)
@@ -87,6 +90,9 @@ IC void CLevelManagerTemplate::on_restrictions_change()
 	this->m_failed_start_vertex_id = _vertex_id_type(-1);
 	this->m_failed_dest_vertex_id = _vertex_id_type(-1);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CLevelManagerTemplate

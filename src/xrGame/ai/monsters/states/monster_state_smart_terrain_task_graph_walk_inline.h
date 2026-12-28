@@ -6,6 +6,9 @@
 
 #define CStateMonsterSmartTerrainTaskGraphWalkAbstract CStateMonsterSmartTerrainTaskGraphWalk<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterSmartTerrainTaskGraphWalkAbstract::initialize()
 {
@@ -55,6 +58,9 @@ void CStateMonsterSmartTerrainTaskGraphWalkAbstract::execute()
 
 	this->object->path().detour_graph_points(m_task->game_vertex_id());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterSmartTerrainTaskGraphWalkAbstract

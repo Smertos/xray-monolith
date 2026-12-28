@@ -1,13 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "xrMessages.h"
+#endif
 
 #if 1//def DEBUG
 #	define USE_DESIGNER_KEY
 #endif
 
 #ifdef USE_DESIGNER_KEY
+#ifndef XR_MODULES
 #	include "xrServer_Objects_ALife_Monsters.h"
+#endif
 #endif
 
 void xrServer::SLS_Default()

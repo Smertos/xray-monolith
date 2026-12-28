@@ -1,10 +1,25 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf2;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "CustomDevice.h"
 #include "Inventory.h"
 #include "Actor.h"
 #include "player_hud.h"
 #include "Weapon.h"
 #include "Missile.h"
+#endif
 
 CCustomDevice::CCustomDevice()
 {

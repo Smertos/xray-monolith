@@ -8,8 +8,14 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptEffector::CScriptEffector(int iType, float time) :
 	CEffectorPP(EEffectorPPType(iType), time, false)
 {
 	m_tEffectorType = EEffectorPPType(iType);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

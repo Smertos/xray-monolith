@@ -5,7 +5,36 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker danger property evaluators classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf24;
+import xr.game.main.leaf29;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.main56;
+import xr.game.main58;
+import xr.game.main76;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_danger_property_evaluators.h"
 #include "ai/stalker/ai_stalker.h"
@@ -23,6 +52,7 @@
 #include "stalker_movement_restriction.h"
 #include "enemy_manager.h"
 #include "stalker_animation_manager.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 

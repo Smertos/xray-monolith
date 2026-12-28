@@ -3,7 +3,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 
 class CUIAnimatedStatic : public CUIStatic
 {

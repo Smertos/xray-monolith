@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAI_ObjectLocation::CAI_ObjectLocation()
 {
 	init();
@@ -27,3 +30,6 @@ IC const u32 CAI_ObjectLocation::level_vertex_id() const
 {
 	return (m_level_vertex_id);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

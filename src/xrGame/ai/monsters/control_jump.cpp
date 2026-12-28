@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base31;
+import xr.game.base35;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.physics5;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_jump.h"
 #include "basemonster/base_monster.h"
@@ -15,14 +41,17 @@
 #include "../../level_graph.h"
 #include "../../ai_object_location.h"
 #include "../../CharacterPhysicsSupport.h"
+#endif
 #ifdef DEBUG
 #include "../../level_debug.h"
 #endif
 
+#ifndef XR_MODULES
 #include "../../trajectories.h"
 #include "../../../xrPhysics/IPHWorld.h"
 #include "../../../xrPhysics/PHCharacter.h"
 #include "../../../xrCore/_vector3d_ext.h"
+#endif
 
 void CControlJump::reinit()
 {

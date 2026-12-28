@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "cover_point.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CCoverManager::CPointQuadTree& CCoverManager::covers() const
 {
 	VERIFY(m_covers);
@@ -133,3 +138,6 @@ IC float CCoverManager::weight(const CCoverPoint*) const
 IC void CCoverManager::finalize(const CCoverPoint*) const
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

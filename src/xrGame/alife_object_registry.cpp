@@ -5,9 +5,20 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife object registry
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main40;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_object_registry.h"
+#endif
 #include "ai_debug.h"
 
 CALifeObjectRegistry::CALifeObjectRegistry(LPCSTR section)

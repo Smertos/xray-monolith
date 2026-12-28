@@ -1,7 +1,21 @@
 // HUDCrosshair.cpp:  крестик прицела, отображающий текущую дисперсию
 // 
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine12;
+import xr.engine13;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base31;
+import xr.game.base6;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "HUDCrosshair.h"
 #include "HUDTarget.h"
@@ -9,6 +23,7 @@
 #include "../xrEngine/CustomHUD.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "ui_base.h"
+#endif
 
 string32 crosshair_shader = "hud\\cursor";
 string32 crosshair_texture = "ui\\cursor";

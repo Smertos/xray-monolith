@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "lzo_compressor.h"
 
 int lzo_compress_dict(const lzo_bytep in, lzo_uint in_len,

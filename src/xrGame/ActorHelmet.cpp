@@ -2,7 +2,22 @@
 //	Modified by Axel DominatoR
 //	Last updated: 13/08/2015
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main.leaf3;
+import xr.game.main16;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ActorHelmet.h"
 #include "Actor.h"
@@ -10,6 +25,7 @@
 #include "Torch.h"
 #include "BoneProtections.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 //#include "CustomOutfit.h"
 
 CHelmet::CHelmet()

@@ -1,14 +1,47 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf11;
+import xr.game.main.leaf2;
+import xr.game.main.leaf30;
+import xr.game.main16;
+import xr.game.main2;
+import xr.game.main20;
+import xr.game.main5;
+import xr.game.ui.leaf4;
+import xr.game.ui6;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrInputContract/InputCodes.h"
 #include "Actor.h"
 #include "Torch.h"
 #include "trade.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 
 #ifdef DEBUG
 #	include "PHDebug.h"
 #endif
 
+#ifndef XR_MODULES
 #include "Hit.h"
 #include "PHDestroyable.h"
 #include "UIGameSP.h"
@@ -29,7 +62,9 @@
 #include "../xrEngine/xr_input.h"
 #include "flare.h"
 #include "CustomDetector.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "HUDManager.h"
 #include "Weapon.h"
 #include "Flashlight.h"
@@ -37,6 +72,7 @@
 #include "holder_custom.h"
 #include "Weapon.h"
 #include "CustomOutfit.h"
+#endif
 
 extern u32 hud_adj_mode;
 
@@ -468,7 +504,9 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 	}
 }
 
+#ifndef XR_MODULES
 #include "HudItem.h"
+#endif
 
 bool CActor::use_Holder(CHolderCustom* holder)
 {

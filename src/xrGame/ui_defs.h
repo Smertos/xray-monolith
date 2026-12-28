@@ -1,8 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 #include "../Include/xrRender/UIRender.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/UIShader.h"
+#endif
 typedef FactoryPtr<IUIShader> ui_shader;
 
 #define UI_BASE_WIDTH	1024.0f

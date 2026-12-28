@@ -1,6 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.base18;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "NET_Common.h"
+#endif
 
 /*#ifdef DEBUG
 void PrintParsedPacket(const char* message, u16 message_type, const void* packet_data, u32 packet_size)

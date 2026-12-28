@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CALifeObjectRegistry::add(CSE_ALifeDynamicObject* object)
 {
 	if (objects().find(object->ID) != objects().end())
@@ -61,3 +64,6 @@ IC CALifeObjectRegistry::OBJECT_REGISTRY& CALifeObjectRegistry::objects()
 {
 	return (m_objects);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

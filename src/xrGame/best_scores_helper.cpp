@@ -1,6 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main52;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "best_scores_helper.h"
 #include "game_base.h"
+#endif
 
 namespace award_system
 {

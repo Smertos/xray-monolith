@@ -5,7 +5,35 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker kill wounded action classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main.leaf28;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main38;
+import xr.game.main54;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_kill_wounded_actions.h"
 #include "ai/stalker/ai_stalker.h"
@@ -27,6 +55,7 @@
 #include "stalker_decision_space.h"
 #include "agent_manager.h"
 #include "agent_enemy_manager.h"
+#endif
 
 const u32 MIN_QUEUE = 0;
 const u32 MAX_QUEUE = 1;

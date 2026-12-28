@@ -1,9 +1,20 @@
+#ifdef XR_MODULES
+#include <string.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure;
+import xr.r5.pure3;
+import xr.third.vulkan;
+#endif
+#ifndef XR_MODULES
 #include "R5SavePicture.h"
 
 #include <volk.h>
 
 #include "R5DdsImage.h"
 #include "R5VulkanCore.h"
+#endif
 
 #include <array>
 #include <cstring>

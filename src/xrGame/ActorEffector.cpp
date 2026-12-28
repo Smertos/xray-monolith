@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine14;
+import xr.engine19;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "ActorEffector.h"
@@ -6,6 +22,7 @@
 #include "../xrEngine/ObjectAnimator.h"
 #include "object_broker.h"
 #include "Actor.h"
+#endif
 
 void AddEffector(CActor* A, int type, const shared_str& sect_name)
 {

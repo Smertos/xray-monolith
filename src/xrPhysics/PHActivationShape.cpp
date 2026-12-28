@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.game.base15;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHActivationShape.h"
 
@@ -9,17 +23,22 @@
 #include "SpaceUtils.h"
 #include "MathUtils.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "Level.h"
+#ifndef XR_MODULES
 #include "PHWorld.h"
 #include "../3rd party/ode/ode/src/util.h"
+#endif
 
 #ifdef DEBUG
 #	include "debug_output.h"
 #endif // DEBUG
 
+#ifndef XR_MODULES
 #include "PHDynamicData.h"
 #include "../xrServerEntities/PHSynchronize.h"
 #include "../xrServerEntities/PHNetState.h"
+#endif
 static float activation_max_depth = 0.f;
 static float friction_factor = 0.f;
 static const float cfm = 1.e-10f;

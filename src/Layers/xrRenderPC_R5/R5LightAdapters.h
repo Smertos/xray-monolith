@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5LightWorld.h"
 
 #include "../../xrCDB/ISpatial.h"
 #include "../../xrEngine/Render.h"
+#endif
 
 #include <cstdint>
 

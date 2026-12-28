@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeMonsterBrain::object_type& CALifeMonsterBrain::object() const
 {
 	VERIFY(m_object);
@@ -29,3 +32,6 @@ IC void CALifeMonsterBrain::can_choose_alife_tasks(bool value)
 {
 	m_can_choose_alife_tasks = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -5,10 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : car memory
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main22;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "car_memory.h"
 #include "Car.h"
+#endif
 
 car_memory::car_memory(CCar* object) :
 	inherited(
@@ -32,7 +45,9 @@ void car_memory::reload(LPCSTR section)
 	m_far_plane = pSettings->r_float(section, "view_far_plane");
 }
 
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 
 bool car_memory::feel_vision_isRelevant(CObject* object)
 {

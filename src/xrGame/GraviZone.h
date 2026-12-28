@@ -9,7 +9,9 @@
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "CustomZone.h"
+#endif
 #include "ai/monsters/telekinesis.h"
 
 

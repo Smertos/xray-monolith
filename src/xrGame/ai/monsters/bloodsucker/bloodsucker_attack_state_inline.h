@@ -1,7 +1,9 @@
 #pragma once
 
 //#include "bloodsucker_attack_state_hide.h"
+#ifndef XR_MODULES
 #include "../states/state_move_to_point.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -9,6 +11,9 @@
 
 #define CBloodsuckerStateAttackAbstract CBloodsuckerStateAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CBloodsuckerStateAttackAbstract::CBloodsuckerStateAttack(_Object* obj) : inherited_attack(obj)
 {
@@ -42,6 +47,9 @@ void CBloodsuckerStateAttackAbstract::critical_finalize()
 	inherited_attack::critical_finalize();
 	this->object->start_invisible_predator();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 namespace detail
 {
@@ -53,6 +61,9 @@ namespace detail
 	} // namespace bloodsucker
 } // namespace detail
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CBloodsuckerStateAttackAbstract::execute()
 {
@@ -329,3 +340,6 @@ bool CStateMonsterBackstubEnemy<_Object>::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -15,6 +15,9 @@ namespace inventory
 {
 	namespace upgrade
 	{
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace inventory { namespace upgrade {
+#endif
 		IC LPCSTR Upgrade::section() const
 		{
 			return m_section.c_str();
@@ -60,6 +63,9 @@ namespace inventory
 		{
 			return m_scheme_index;
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace inventory { namespace upgrade {
+#endif
 	} // namespace upgrade
 } // namespace inventory
 

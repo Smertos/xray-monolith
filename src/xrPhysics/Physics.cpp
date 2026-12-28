@@ -1,28 +1,50 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+import xr.physics4;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PHContactBodyEffector.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "gameobject.h"
 //#include "PhysicsShellHolder.h"
+#ifndef XR_MODULES
 #include "PHCollideValidator.h"
+#endif
 #ifdef DEBUG
 #include "debug_output.h"
 #endif
 ///////////////////////////////////////////////////////////////
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/collision_kernel.h"
 #include "../3rd party/ode/ode/src/joint.h"
 #include "../3rd party/ode/ode/src/objects.h"
+#endif
 #pragma warning(default:4267)
 #pragma warning(default:4995)
 
 extern CPHWorld* ph_world;
 ///////////////////////////////////////////////////////////////////
 
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
+#endif
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 

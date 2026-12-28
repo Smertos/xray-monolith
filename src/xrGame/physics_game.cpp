@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine2;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base26;
+import xr.game.main.leaf9;
+import xr.game.main14;
+import xr.physics2;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ParticlesObject.h"
 #include "../xrEngine/GameMtlLib.h"
@@ -5,19 +25,24 @@
 #include "GamePersistent.h"
 #include "../xrPhysics/ExtendedGeom.h"
 #include "PhysicsGamePars.h"
+#endif
 //#include "PhysicsCommon.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "PHSoundPlayer.h"
 #include "PhysicsShellHolder.h"
 #include "PHCommander.h"
 #include "../xrPhysics/MathUtils.h"
 #include "../xrPhysics/IPHWorld.h"
+#endif
 //#include "../xrPhysics/physicsshell.h"
 
+#ifndef XR_MODULES
 #include "PHReqComparer.h"
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/WallMarkArray.h"
+#endif
 //#ifdef	DEBUG
 //#include "phdebug.h"
 //#endif

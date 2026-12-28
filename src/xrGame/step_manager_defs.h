@@ -1,11 +1,15 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 #define MIN_LEGS_COUNT	1
 #define MAX_LEGS_COUNT	4
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/animation_motion.h"
+#endif
 
 struct SStepParam
 {

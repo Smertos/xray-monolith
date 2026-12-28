@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UI3tButton.h"
+#endif
 
 class CUITabButton : public CUI3tButton
 {

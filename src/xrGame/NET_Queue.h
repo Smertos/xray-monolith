@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrMessages.h"
+#endif
 
 extern BOOL g_bCheckTime;
 extern int g_dwEventDelay;

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base8;
+import xr.game.main17;
+import xr.game.ui3;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIDragDropListEx.h"
 #include "UIScrollBar.h"
@@ -5,9 +22,12 @@
 #include "UICellItem.h"
 #include "UICursor.h"
 #include "../Level.h"
+#endif
 //Alundaio
+#ifndef XR_MODULES
 #include "../Inventory.h"
 #include "xrInputContract/InputCodes.h"
+#endif
 //-Alundaio
 
 CUIDragItem* CUIDragDropListEx::m_drag_item = NULL;

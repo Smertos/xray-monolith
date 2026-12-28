@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.engine9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 
@@ -5,15 +19,20 @@
 #include "../xrCDB/xr_area.h"
 #include "Render.h"
 #include "xrLevel.h"
+#endif
 //#include "fbasicvisual.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/Kinematics.h"
 
 #include "x_ray.h"
 #include "GameFont.h"
+#endif
 
 #include "mp_logging.h"
+#ifndef XR_MODULES
 #include "xr_collide_form.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)

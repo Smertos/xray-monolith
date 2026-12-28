@@ -1,7 +1,9 @@
 #pragma once
 #include "game_base.h"
+#ifndef XR_MODULES
 #include "xrServer_Object_Base.h"
 #include "associative_vector.h"
+#endif
 
 class xrServer;
 

@@ -5,14 +5,33 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker animation manager update cycle
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main58;
+import xr.game.main76;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_animation_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "game_object_space.h"
 #include "script_callback_ex.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "stalker_movement_manager_smart_cover.h"
+#endif
 
 void CStalkerAnimationManager::play_delayed_callbacks()
 {

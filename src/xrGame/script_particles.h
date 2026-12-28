@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "ParticlesObject.h"
+#endif
 
 // refs
 class CObjectAnimator;

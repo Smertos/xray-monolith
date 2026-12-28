@@ -5,7 +5,30 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Cover evaluators
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main57;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "cover_evaluators.h"
 #include "cover_point.h"
@@ -15,12 +38,15 @@
 #include "game_level_cross_table.h"
 #include "smart_cover.h"
 #include "smart_cover_loophole.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "ai/stalker/ai_stalker.h"
 #include "agent_manager.h"
 #include "agent_member_manager.h"
 #include "member_order.h"
 #include "stalker_movement_manager_smart_cover.h"
+#endif
 
 float g_smart_cover_factor = 1.f;
 

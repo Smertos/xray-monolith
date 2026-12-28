@@ -10,7 +10,9 @@
 #pragma once
 
 #include "UIInteractiveBackground.h"
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 
 class CUI_IB_Static : public CUIInteractiveBackground<CUIStatic>
 {

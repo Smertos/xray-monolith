@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "random32.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template<\
 	typename _condition_type,\
@@ -17,6 +19,9 @@
 
 #define CAbstractOperatorCondition COperatorConditionAbstract<_condition_type,_value_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CAbstractOperatorCondition::COperatorConditionAbstract(const _condition_type condition, const _value_type value) :
 	m_condition(condition),
@@ -67,6 +72,9 @@ IC bool CAbstractOperatorCondition::operator==(const COperatorCondition& _condit
 		return (true);
 	return (false);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CAbstractOperatorCondition

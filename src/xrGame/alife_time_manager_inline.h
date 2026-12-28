@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CALifeTimeManager::set_time_factor(float time_factor)
 {
 	m_game_time = game_time();
@@ -39,3 +42,6 @@ IC void CALifeTimeManager::change_game_time(u32 value)
 {
 	m_game_time += value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

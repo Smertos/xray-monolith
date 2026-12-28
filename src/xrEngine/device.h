@@ -1,4 +1,4 @@
-﻿#ifndef xr_device
+#ifndef xr_device
 #define xr_device
 #pragma once
 
@@ -11,7 +11,9 @@
 
 #include "pure.h"
 //#include "hw.h"
+#ifndef XR_MODULES
 #include "../xrCore/FTimer.h"
+#endif
 #include "Stats.h"
 //#include "shader.h"
 //#include "R_Backend.h"
@@ -28,7 +30,9 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
+#ifndef XR_MODULES
 #include "../xrPlatformRuntime/PlatformRuntime.h"
+#endif
 #include "QuitLifecycle.h"
 #include "imgui_base.h"
 

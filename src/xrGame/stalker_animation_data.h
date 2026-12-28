@@ -9,7 +9,9 @@
 #pragma once
 
 #include "stalker_animation_state.h"
+#ifndef XR_MODULES
 #include "stalker_animation_names.h"
+#endif
 
 class CStalkerAnimationData
 {

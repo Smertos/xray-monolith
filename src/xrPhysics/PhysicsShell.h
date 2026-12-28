@@ -1,12 +1,18 @@
 #pragma once
 
 #include "PHDefs.h"
+#ifndef XR_MODULES
 #include "PhysicsCommon.h"
+#endif
 #include "ICollideValidator.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/alife_space.h"
+#endif
 //#include "script_export_space.h"
+#ifndef XR_MODULES
 #include "../xrEngine/IPhysicsShell.h"
 #include "iphysics_scripted.h"
+#endif
 class CPhysicsJoint;
 class CPhysicsElement;
 class CPhysicsShell;

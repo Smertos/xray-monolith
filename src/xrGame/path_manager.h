@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "path_manager_generic.h"
+#endif
 
 template <
 	typename _Graph,
@@ -31,11 +33,15 @@ class CPathManager :
 };
 
 //		path manager parameters
+#ifndef XR_MODULES
 #include "path_manager_params.h"
 #include "path_manager_params_flooder.h"
 #include "path_manager_params_straight_line.h"
+#endif
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "path_manager_params_nearest_vertex.h"
+#endif
 #endif
 
 //		path manager specializations

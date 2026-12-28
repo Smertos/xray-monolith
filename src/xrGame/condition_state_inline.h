@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template<typename _world_property>
 #define CConditionStateAbstract CConditionState<_world_property>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CConditionStateAbstract::CConditionState()
 {
@@ -211,6 +214,9 @@ IC const typename CConditionStateAbstract::COperatorCondition*CConditionStateAbs
 	else
 		return (&*I);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CConditionStateAbstract

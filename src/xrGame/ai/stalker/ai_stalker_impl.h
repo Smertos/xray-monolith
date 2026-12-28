@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Level.h"
 #include "../../seniority_hierarchy_holder.h"
 #include "../../team_hierarchy_holder.h"
@@ -17,7 +18,11 @@
 #include "stalker_movement_manager_smart_cover.h"
 #include "smart_cover_animation_selector.h"
 #include "smart_cover_animation_planner.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC Fvector CAI_Stalker::weapon_shot_effector_direction(const Fvector& current) const
 {
 #if 1
@@ -35,3 +40,6 @@ IC Fvector CAI_Stalker::weapon_shot_effector_direction(const Fvector& current) c
 	return			(result);
 #endif // #if 1
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

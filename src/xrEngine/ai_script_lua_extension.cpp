@@ -5,11 +5,22 @@
 // Author : Dmitriy Iassenev
 // Description : XRay Script extensions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine21;
+#endif
 
 #include <stdarg.h>
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "ai_script_lua_extension.h"
 #include "ai_script_space.h"
+#endif
 
 #ifdef XRRENDER_R4_EXPORTS
 #define ENGINE_BUILD

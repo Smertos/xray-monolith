@@ -6,8 +6,10 @@
 #define AFX_CAMERABASE_H__B11F8AE1_1213_11D4_B4E3_4854E82A090D__INCLUDED_
 #pragma once
 
+#ifndef XR_MODULES
 #include "CameraDefs.h"
 #include "device.h"
+#endif
 // refs
 class CObject;
 

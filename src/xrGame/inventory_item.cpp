@@ -10,11 +10,35 @@
 ////////////////////////////////////////////////////////////////////////////
 
 //#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main36;
+import xr.game.main62;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "inventory_item.h"
 #include "inventory_item_impl.h"
 #include "Inventory.h"
+#endif
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 #include "entity_alive.h"
 #include "Level.h"
@@ -25,6 +49,7 @@
 #include "ai_object_location.h"
 #include "object_broker.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 
 #ifdef DEBUG

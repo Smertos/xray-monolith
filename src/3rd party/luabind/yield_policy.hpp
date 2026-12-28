@@ -61,8 +61,12 @@ namespace luabind::detail
 
 namespace luabind
 {
+#ifdef XR_MODULE_UNIT
+	inline namespace unnamed {
+#else
 	namespace 
 	{
-		detail::policy_cons<detail::yield_policy> yield;
+#endif
+		inline detail::policy_cons<detail::yield_policy> yield;
 	}
 }

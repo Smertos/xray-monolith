@@ -9,6 +9,9 @@
 #define MIN_UNSEEN_TIME			15000
 #define MIN_DIST_TO_ENEMY		15.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterPanicRunAbstract::initialize()
 {
@@ -39,6 +42,9 @@ bool CStateMonsterPanicRunAbstract::check_completion()
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef DIST_TO_PATH_END
 #undef MIN_DIST_TO_ENEMY

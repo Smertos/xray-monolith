@@ -1,7 +1,9 @@
 #pragma once
 
 #include "HUDRecon.h"
+#ifndef XR_MODULES
 #include "HUDCrosshair.h"
+#endif
 
 #define C_TRANSPARENT	D3DCOLOR_RGBA(0xff, 0xff, 0xff, 0x00)
 #define C_WHITE			D3DCOLOR_RGBA(0xff, 0xff, 0xff, 0xff)
@@ -13,14 +15,14 @@ struct SPickParam;
 
 ENGINE_API extern Flags32 psCrosshair_Flags;
 
-constexpr int CROSSHAIR_SHOW_ALWAYS = (1<<0);
-constexpr int CROSSHAIR_INDEPENDENT = (1<<1);
+inline constexpr int CROSSHAIR_SHOW_ALWAYS = (1<<0);
+inline constexpr int CROSSHAIR_INDEPENDENT = (1<<1);
 
-constexpr int CROSSHAIR_SHOW = (1<<0);
-constexpr int CROSSHAIR_USE_SHADER = (1<<1);
-constexpr int CROSSHAIR_DISTANCE_LERP = (1<<2);
-constexpr int CROSSHAIR_RECON = (1<<3);
-constexpr int CROSSHAIR_LINE = (1<<4);
+inline constexpr int CROSSHAIR_SHOW = (1<<0);
+inline constexpr int CROSSHAIR_USE_SHADER = (1<<1);
+inline constexpr int CROSSHAIR_DISTANCE_LERP = (1<<2);
+inline constexpr int CROSSHAIR_RECON = (1<<3);
+inline constexpr int CROSSHAIR_LINE = (1<<4);
 
 struct CrosshairSettings
 {

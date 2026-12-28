@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife dynamic object class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main68;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife.h"
 #include "alife_simulator.h"
@@ -18,6 +35,7 @@
 #include "xrServer.h"
 #include "Level.h"
 #include "map_manager.h"
+#endif
 
 void CSE_ALifeDynamicObject::on_spawn()
 {

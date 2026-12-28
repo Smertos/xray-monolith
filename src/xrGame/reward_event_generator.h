@@ -1,8 +1,10 @@
 #ifndef REWARD_EVENT_GENERATOR_INCLUDED
 #define REWARD_EVENT_GENERATOR_INCLUDED
 
+#ifndef XR_MODULES
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "profile_data_types.h"
+#endif
 
 
 class atlas_submit_queue;

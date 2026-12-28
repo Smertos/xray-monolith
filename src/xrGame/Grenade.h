@@ -1,7 +1,9 @@
 #pragma once
 #include "Missile.h"
+#ifndef XR_MODULES
 #include "Explosive.h"
 #include "../xrEngine/Feel_Touch.h"
+#endif
 
 #ifdef EXPLOSIVE_CHANGE
 struct SGrenadeContact

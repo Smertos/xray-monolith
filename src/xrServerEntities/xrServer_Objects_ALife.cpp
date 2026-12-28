@@ -5,26 +5,51 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server objects for ALife simulator
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base8;
+import xr.game.common;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "game_base_space.h"
 #include "object_broker.h"
 #include "restriction_space.h"
+#endif
 
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "character_info.h"
+#endif
 #endif // AI_COMPILER
 
 #ifndef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "bone.h"
+#endif
 #	include "defines.h"
 	LPCSTR GAME_CONFIG = "game.ltx";
 #else // XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "../xrEngine/bone.h"
 #	include "../xrEngine/Render.h"
+#endif
 #endif // XRGAME_EXPORTS
 
 #ifdef XRSE_FACTORY_EXPORTS
@@ -32,7 +57,9 @@
 #	include "script_engine.h"
 #	pragma warning(push)
 #	pragma warning(disable:4995)
+#ifndef XR_MODULES
 #		include <luabind/luabind.hpp>
+#endif
 #		include <shlwapi.h>
 #	pragma warning(pop)
 

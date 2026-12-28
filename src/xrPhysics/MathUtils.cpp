@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "MathUtils.h"
 #include "../3rd party/ode/include/ode/common.h"
+#endif
 XRPHYSICS_API const float phInfinity = dInfinity;
 /*
+#ifndef XR_MODULES
 #include "MathUtils.h"
+#endif
 enum EBoxSideNearestPointCode
 {
 	box_inside		,

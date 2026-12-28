@@ -6,10 +6,22 @@
 //
 // Copyright 2004 GSC Game World
 //
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ui.leaf3;
+import xr.game.ui4;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIComboBox.h"
 #include "UIListBoxItem.h"
+#endif
 
 using namespace luabind;
 

@@ -7,7 +7,9 @@
 #pragma once
 
 #include "FoodItem.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CBottleItem : public CFoodItem
 {

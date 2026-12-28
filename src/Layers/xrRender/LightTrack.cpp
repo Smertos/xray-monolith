@@ -2,13 +2,17 @@
 //
 //////////////////////////////////////////////////////////////////////
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "LightTrack.h"
+#ifndef XR_MODULES
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/xr_object.h"
 
 #	include "../../xrEngine/IGame_Persistent.h"
 #	include "../../xrEngine/Environment.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction

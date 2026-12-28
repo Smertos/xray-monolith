@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_abstract_action.h"
 #include "script_export_space.h"
 #include "ai_monster_space.h"
+#endif
 
 class CScriptGameObject;
 
@@ -38,4 +40,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "script_object_action_inline.h"
+#endif

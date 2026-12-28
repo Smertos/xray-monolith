@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 
 #ifdef PROJECTOR_NEW
+#ifndef XR_MODULES
 #include "searchlight.h"
 #include "pch_script.h"
 #include "alife_space.h"
+#endif
 
 using namespace luabind;
 

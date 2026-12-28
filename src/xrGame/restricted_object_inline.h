@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CRestrictedObject::CRestrictedObject(CCustomMonster* object)
 {
 	VERIFY(object);
@@ -29,6 +32,9 @@ IC bool CRestrictedObject::actual() const
 {
 	return (m_actual);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 IC	void CRestrictedObject::initialize			()

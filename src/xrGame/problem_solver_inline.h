@@ -31,6 +31,9 @@
 		_condition_evaluator_ptr\
 	>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CProblemSolverAbstract::CProblemSolver()
 {
@@ -465,6 +468,9 @@ IC typename CProblemSolverAbstract::_edge_value_type CProblemSolverAbstract::est
 	}
 	return (result);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CProblemSolverAbstract

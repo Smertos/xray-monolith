@@ -10,7 +10,9 @@
 
 #include "alife_interaction_manager.h"
 #include "alife_update_manager.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4005)
@@ -43,4 +45,6 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 #pragma warning(pop)
 
 
+#ifndef XR_MODULES
 #include "alife_simulator_inline.h"
+#endif

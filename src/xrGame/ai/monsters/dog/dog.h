@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../controlled_entity.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CAI_Dog : public CBaseMonster,
                 public CControlledEntity<CAI_Dog>

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "PlatformRuntime.h"
+#endif
 
 #include <cstddef>
 #include <memory>

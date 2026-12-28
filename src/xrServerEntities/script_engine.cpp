@@ -5,14 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay Script Engine
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.main64;
+import xr.game.server2;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_engine.h"
 #include "ai_space.h"
 #include "object_factory.h"
 #include "script_process.h"
+#endif
 #include "../build_config_defines.h"
+#ifndef XR_MODULES
 #include "script_storage.h"
+#endif
 #include <unordered_map>
 #include <set>
 
@@ -37,7 +55,9 @@ static LogCallback					s_old_log_callback			= 0;
 extern Flags32 psAI_Flags;
 #	endif //-DEBUG
 #endif //!XRSE_FACTORY_EXPORTS
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 
 #ifdef USE_LUAJIT_ONE
 void jit_command(lua_State*, LPCSTR);

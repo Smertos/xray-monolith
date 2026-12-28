@@ -5,13 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent manager planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf14;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main32;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_manager.h"
 #include "agent_manager_space.h"
 #include "agent_manager_actions.h"
 #include "agent_manager_properties.h"
 #include "agent_manager_planner.h"
+#endif
 
 using namespace AgentManager;
 

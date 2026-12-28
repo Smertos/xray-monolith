@@ -83,7 +83,7 @@ enum OGF_SkeletonVertType
 	OGF_VERTEXFORMAT_FVF_NL = 3 * 0x12071980,
 };
 
-const u16 xrOGF_SMParamsVersion = 4;
+inline const u16 xrOGF_SMParamsVersion = 4;
 
 // OGF_DESC
 struct ECORE_API ogf_desc
@@ -119,7 +119,7 @@ struct ogf_bsphere
 };
 
 // OGF_HEADER
-const u8 xrOGF_FormatVersion = 4;
+inline const u8 xrOGF_FormatVersion = 4;
 
 struct ogf_header
 {

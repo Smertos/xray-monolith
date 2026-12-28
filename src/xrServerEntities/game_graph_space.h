@@ -8,12 +8,18 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "../xrEngine/xrLevel.h"
+#endif
 #else
+#ifndef XR_MODULES
 #	include "../../xrEngine/xrLevel.h"
+#endif
 #endif
 
 namespace GameGraph

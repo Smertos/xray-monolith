@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "MosquitoBald.h"
 #include "ParticlesObject.h"
 #include "Level.h"
 #include "PhysicsShellHolder.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 CMosquitoBald::CMosquitoBald(void)
 {

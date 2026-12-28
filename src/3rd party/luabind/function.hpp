@@ -208,7 +208,7 @@ namespace luabind
             }
 
             template<typename R, typename... Args, typename... Policies>
-            static int match(R(*)(Args...), lua_State* L, const policy_cons<Policies...> policies)
+            inline int match(R(*)(Args...), lua_State* L, const policy_cons<Policies...> policies)
             {
                 return match_params<Args...>(L, 1, policies);
             }

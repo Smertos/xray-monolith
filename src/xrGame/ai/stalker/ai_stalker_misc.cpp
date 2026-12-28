@@ -5,7 +5,38 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Miscellaneous functions for monster "Stalker"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main.leaf16;
+import xr.game.main.leaf21;
+import xr.game.main.leaf4;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main38;
+import xr.game.main56;
+import xr.game.main58;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_stalker.h"
 #include "ai_stalker_space.h"
@@ -31,6 +62,7 @@
 #include "../../agent_enemy_manager.h"
 #include "../../script_game_object.h"
 #include "../../ai_space.h"
+#endif
 
 const u32 TOLLS_INTERVAL = 2000;
 const u32 GRENADE_INTERVAL = 0 * 1000;

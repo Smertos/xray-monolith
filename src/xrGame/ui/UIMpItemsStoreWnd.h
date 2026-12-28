@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../../xrServerEntities/object_interfaces.h"
 #include "UIBuyWndShared.h"
+#endif
 
 class CUIXml;
 class CUITabButtonMP;

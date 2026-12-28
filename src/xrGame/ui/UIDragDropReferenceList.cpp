@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main17;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf4;
+import xr.game.ui12;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIDragDropReferenceList.h"
 #include "UICellItem.h"
@@ -11,6 +33,7 @@
 #include "../../xrEngine/xr_input.h"
 #include "../UICursor.h"
 #include "UICellItemFactory.h"
+#endif
 
 CUIDragDropReferenceList::CUIDragDropReferenceList()
 {

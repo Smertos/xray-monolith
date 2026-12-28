@@ -1,8 +1,10 @@
 #ifndef TELE_WHIRLWIND
 #define TELE_WHIRLWIND
+#ifndef XR_MODULES
 #include "ai/monsters/telekinesis.h"
 #include "ai/monsters/telekinetic_object.h"
 #include "../xrPhysics/PHImpact.h"
+#endif
 
 class CTeleWhirlwind;
 class CGameObject;

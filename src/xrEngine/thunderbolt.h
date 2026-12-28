@@ -10,7 +10,9 @@
 class ENGINE_API IRender_DetailModel;
 class ENGINE_API CLAItem;
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 #include "../Include/xrRender/LensFlareRender.h"
 #include "../Include/xrRender/ThunderboltDescRender.h"
 #include "../Include/xrRender/ThunderboltRender.h"

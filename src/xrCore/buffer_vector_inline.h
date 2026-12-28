@@ -12,6 +12,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename T>
 #define buffer_vector_specialized buffer_vector<T>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 inline buffer_vector_specialized::buffer_vector(void* buffer, size_type const& max_count) :
 	m_begin((T*)buffer),
@@ -390,6 +393,9 @@ inline void buffer_vector_specialized::destroy(iterator begin, iterator const& e
 	for (; begin != end; ++begin)
 		destroy(begin);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 TEMPLATE_SPECIALIZATION
 inline void swap(buffer_vector_specialized& left, buffer_vector_specialized& right)

@@ -1,4 +1,14 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdio.h>
+#include <unistd.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include <malloc.h>
 #include <errno.h>
 

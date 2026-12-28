@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main12;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ammunition_groups.h"
 #include "ui/UIBuyWndShared.h"
 #include "../xrCore/xr_ini.h"
+#endif
 
 namespace award_system
 {

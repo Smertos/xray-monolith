@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.main.leaf31;
+import xr.game.main60;
+import xr.game.main62;
+import xr.game.main63;
+import xr.game.main64;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "game_sv_single.h"
@@ -12,6 +34,7 @@
 #include "file_transfer.h"
 #include "screenshot_server.h"
 #include "../xrNetServer/NET_AuthCheck.h"
+#endif
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <malloc.h>

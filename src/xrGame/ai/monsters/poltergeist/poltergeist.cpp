@@ -1,15 +1,43 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base31;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.main2;
+import xr.game.main22;
+import xr.game.main3;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.monsters.leaf4;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "poltergeist.h"
 #include "poltergeist_state_manager.h"
 #include "../../../CharacterPhysicsSupport.h"
 #include "../../../PHMovementControl.h"
 #include "../../../PhysicsShellHolder.h"
+#endif
 #include "../../../ai_debug.h"
+#ifndef XR_MODULES
 #include "poltergeist_movement.h"
 #include "../../../detail_path_manager.h"
 #include "../monster_velocity_space.h"
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../control_animation_base.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder_base.h"
@@ -19,6 +47,7 @@
 #include "../../../visual_memory_manager.h"
 #include "ActorEffector.h"
 #include "../../../ActorCondition.h"
+#endif
 
 void SetActorVisibility(u16 who, float value);
 

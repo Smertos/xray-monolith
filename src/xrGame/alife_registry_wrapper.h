@@ -5,8 +5,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "alife_simulator.h"
+#endif
 
 
 template <typename _registry_type>
@@ -33,6 +35,9 @@ private:
 	typename _registry_type::OBJECT_REGISTRY local_registry;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _registry_type>
 const typename _registry_type::_data* CALifeRegistryWrapper<_registry_type>::objects_ptr(u16 id)
 {
@@ -98,3 +103,6 @@ typename _registry_type::_data& CALifeRegistryWrapper<_registry_type>::objects()
 {
 	return objects(holder_id);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

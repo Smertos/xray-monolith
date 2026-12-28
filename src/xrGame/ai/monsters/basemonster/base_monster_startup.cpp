@@ -1,3 +1,37 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base38;
+import xr.game.common10;
+import xr.game.main33;
+import xr.game.main34;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main5;
+import xr.game.monsters.leaf;
+import xr.game.monsters2;
+import xr.game.monsters3;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "base_monster.h"
 #include "../../../ai_space.h"
@@ -32,6 +66,7 @@
 #include "../control_animation_base.h"
 #include "../monster_velocity_space.h"
 #include "../anti_aim_ability.h"
+#endif
 
 namespace detail
 {

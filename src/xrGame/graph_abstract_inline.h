@@ -22,6 +22,9 @@
 	_edge_data_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CAbstractGraph::CGraphAbstract()
 {
@@ -327,6 +330,9 @@ IC void CAbstractGraph::load(IReader& stream)
 	}
 	chunk0->close();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CAbstractGraph

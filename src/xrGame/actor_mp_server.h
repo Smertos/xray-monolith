@@ -1,8 +1,10 @@
 #ifndef ACTOR_MP_SERVER_H
 #define ACTOR_MP_SERVER_H
 
+#ifndef XR_MODULES
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "actor_mp_state.h"
+#endif
 
 class CSE_ActorMP : public CSE_ALifeCreatureActor
 {

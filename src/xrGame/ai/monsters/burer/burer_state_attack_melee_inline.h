@@ -9,6 +9,9 @@
 #define MIN_DIST_MELEE_ATTACK	5.f
 #define MAX_DIST_MELEE_ATTACK	9.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBurerAttackMeleeAbstract::CStateBurerAttackMelee(_Object* obj) : inherited(obj)
 {
@@ -31,6 +34,9 @@ bool CStateBurerAttackMeleeAbstract::check_completion()
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBurerAttackMeleeAbstract

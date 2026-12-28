@@ -2,7 +2,22 @@
 // relation_registry.cpp:	реестр для хранения данных об отношении персонажа к 
 //							другим персонажам
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base27;
+import xr.game.main.leaf21;
+import xr.game.main40;
+import xr.game.main47;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "relation_registry.h"
 #include "alife_registry_wrappers.h"
@@ -14,6 +29,7 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "script_engine.h"
+#endif
 
 
 //////////////////////////////////////////////////////////////////////////

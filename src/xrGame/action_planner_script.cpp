@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Action planner script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main.leaf20;
+import xr.game.main24;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_action_planner_wrapper.h"
 #include "script_game_object.h"
 #include "action_base.h"
+#endif
 
 using namespace luabind;
 

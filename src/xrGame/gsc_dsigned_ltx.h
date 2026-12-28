@@ -1,9 +1,11 @@
 #ifndef GSC_DSINGNED_LTX_INCLUDED
 #define GSC_DSINGNED_LTX_INCLUDED
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
 #include "xr_dsa_signer.h"
 #include "xr_dsa_verifyer.h"
+#endif
 
 class gsc_dsigned_ltx_writer : private xr_dsa_signer
 {

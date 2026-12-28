@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.ui.leaf3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIEditKeyBind.h"
 #include "../xr_level_controller.h"
 #include "object_broker.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#endif
 
 CUIEditKeyBind::CUIEditKeyBind(bool bPrim)
 {

@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine24;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.main20;
+import xr.game.main7;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf11;
+import xr.game.ui10;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIGameTutorial.h"
 #include "UIStatic.h"
@@ -14,6 +40,7 @@
 #include "../MainMenu.h"
 #include "../../xrServerEntities/script_engine.h"
 #include "../ai_space.h"
+#endif
 
 extern ENGINE_API BOOL bShowPauseString;
 

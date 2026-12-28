@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_base.h"
 #include "../xrCore/client_id.h"
+#endif
 #include "WeaponAmmo.h"
 
 class NET_Packet;

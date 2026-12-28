@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "iphysics_scripted.h"
+#endif
 
 class cphysics_scripted :
 	public iphysics_scripted

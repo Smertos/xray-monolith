@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_binder_object.h"
 #include "script_game_object.h"
+#endif
 
 class CScriptGameObject;
 

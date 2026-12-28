@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script ini file class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.main.leaf22;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_lanim.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#endif
 
 
 using namespace luabind;

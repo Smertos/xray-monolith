@@ -1,9 +1,28 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics13;
+import xr.physics2;
+import xr.physics7;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PHShellSplitter.h"
 #include "PHFracture.h"
 #include "PHJointDestroyInfo.h"
@@ -13,6 +32,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "PHCollideValidator.h"
 #include "../xrEngine/bone.h"
+#endif
 //#include "game_object_space.h"
 //#pragma warning(disable:4995)
 //#pragma warning(disable:4267)
@@ -28,12 +48,14 @@
 //#pragma warning(default:4995)
 ///////////////////////////////////////////////////////////////////
 
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
 #include "PHElement.h"
 #include "PHShell.h"
 #include "PHCollideValidator.h"
 #include "PHElementInline.h"
 #include "PhysicsShellAnimator.h"
+#endif
 #include "PHShellBuildJoint.h"
 
 #ifdef DEBUG

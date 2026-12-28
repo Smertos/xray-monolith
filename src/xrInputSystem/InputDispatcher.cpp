@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.inputsystem.pure;
+#endif
+#ifndef XR_MODULES
 #include "InputDispatcher.h"
+#endif
 
 #include <cassert>
 #include <cmath>

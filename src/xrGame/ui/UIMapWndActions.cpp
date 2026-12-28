@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ui.leaf6;
+import xr.game.ui.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapWndActions.h"
 #include "UIMapWndActionsSpace.h"
 #include "UIMap.h"
 #include "UIMapWnd.h"
+#endif
 
 typedef CActionBase<CUIMapWnd> WORLD_OPERATOR;
 static const float map_resize_speed = 350.f; // y.e./sec

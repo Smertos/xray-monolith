@@ -6,8 +6,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "inventory_item_object.h"
 #include "InfoPortionDefs.h"
+#endif
 
 class CInfoDocument : public CInventoryItemObject
 {

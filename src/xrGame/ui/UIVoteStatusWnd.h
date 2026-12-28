@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
+#endif
 
 class CUIXml;
 class CUITextWnd;

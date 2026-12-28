@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
+#endif
 //#include "UIFrameWindow.h"
 //#include "UIButton.h"
 

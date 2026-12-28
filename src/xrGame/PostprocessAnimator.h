@@ -4,14 +4,18 @@
 
 #ifndef _PP_EDITOR_
 #include "../xrEngine/envelope.h"
+#ifndef XR_MODULES
 #include "../xrEngine/EffectorPP.h"
 #include "../xrEngine/CameraManager.h"
+#endif
 
 class CEffectorController;
 #else
     #include "envelope.h"
+#ifndef XR_MODULES
     #include "EffectorPP.h"
     #include "CameraManager.h"
+#endif
 #endif /*_PP_EDITOR_*/
 
 #define POSTPROCESS_PARAMS_COUNT    11

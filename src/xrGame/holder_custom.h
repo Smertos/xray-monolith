@@ -2,7 +2,9 @@
 
 //#include "gameobject.h"
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CInventory;
 class CGameObject;

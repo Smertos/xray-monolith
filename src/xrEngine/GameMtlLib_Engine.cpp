@@ -1,8 +1,20 @@
 //---------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine16;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 void DestroySounds(SoundVec& lst)
 {

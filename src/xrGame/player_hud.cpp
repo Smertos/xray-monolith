@@ -1,16 +1,38 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine13;
+import xr.engine19;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "player_hud.h"
 #include "HudItem.h"
 #include "ui_base.h"
 #include "Actor.h"
 #include "physic_item.h"
+#endif
 #include "static_cast_checked.hpp"
+#ifndef XR_MODULES
 #include "ActorEffector.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "inventory_item.h"
 #include "Weapon.h"
 #include "script_attachment_manager.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 
 extern int g_nearwall;
 
@@ -983,7 +1005,9 @@ void player_hud::render_hud()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/motion.h"
+#endif
 
 u32 player_hud::motion_length_script(LPCSTR section, LPCSTR anm_name, float speed)
 {
@@ -1054,7 +1078,9 @@ const Fvector player_hud::attach_pos(u8 part) const
 	return { 0.f, 0.f, 0.f };
 }
 
+#ifndef XR_MODULES
 #include "Inventory.h"
+#endif
 extern float g_freelook_z_offset;
 extern float psHUD_FOV;
 

@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine14;
+import xr.game.base16;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "PostprocessAnimator.h"
+#endif
 #ifndef _PP_EDITOR_
+#ifndef XR_MODULES
 #include "ActorEffector.h"
+#endif
 #endif
 
 // postprocess value LOAD method implementation

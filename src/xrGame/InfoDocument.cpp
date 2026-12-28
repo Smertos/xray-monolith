@@ -2,12 +2,29 @@
 // InfoDocument.cpp
 // InfoDocument - документ, содержащий сюжетную информацию
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.main.leaf4;
+import xr.game.main13;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "InfoDocument.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "PDA.h"
 #include "InventoryOwner.h"
 #include "xrServer_Objects_ALife_Items.h"
+#endif
 
 CInfoDocument::CInfoDocument(void)
 {

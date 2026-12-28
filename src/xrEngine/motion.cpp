@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine14;
+import xr.engine19;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "motion.h"
 #include "envelope.h"
+#endif
 
 #define EOBJ_OMOTION 0x1100
 #define EOBJ_SMOTION 0x1200

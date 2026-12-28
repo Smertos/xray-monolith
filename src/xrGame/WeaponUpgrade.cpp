@@ -1,5 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Weapon.h"
+#endif
 
 static bool process_if_exists_deg2rad(LPCSTR section, LPCSTR name, float& value, bool test)
 {
@@ -141,7 +154,9 @@ bool CWeapon::install_upgrade_disp(LPCSTR section, bool test)
 	return result;
 }
 
+#ifndef XR_MODULES
 #include "player_hud.h"
+#endif
 
 bool CWeapon::install_upgrade_hud(LPCSTR section, bool test)
 {

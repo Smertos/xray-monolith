@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Object handler action planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf18;
+import xr.game.main.leaf20;
+import xr.game.main32;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "object_handler_planner.h"
 #include "object_property_evaluators.h"
@@ -18,6 +35,7 @@
 #include "WeaponMagazined.h"
 #include "Missile.h"
 #include "ai_monster_space.h"
+#endif
 
 using namespace ObjectHandlerSpace;
 

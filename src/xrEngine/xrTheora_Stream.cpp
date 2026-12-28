@@ -1,5 +1,17 @@
+#ifdef XR_MODULES
+#include <stdio.h>
+#include <theora/theora.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.r54;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "xrTheora_Stream.h"
+#endif
 
 CTheoraStream::CTheoraStream()
 {

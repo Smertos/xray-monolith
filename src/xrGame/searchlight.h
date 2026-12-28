@@ -1,11 +1,15 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_object.h"
+#endif
 
 #ifdef PROJECTOR_NEW
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 #include "PHSkeleton.h"
 #include "../xrPhysics/PHUpdateObject.h"
+#endif
 #include "script_game_object.h"
 
 struct SProjectorLight;

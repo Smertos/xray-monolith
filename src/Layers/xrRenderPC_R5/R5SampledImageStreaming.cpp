@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "R5SampledImageStreaming.h"
+#endif
 
 #include <algorithm>
 

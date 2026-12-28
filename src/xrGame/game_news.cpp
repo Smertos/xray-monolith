@@ -2,7 +2,25 @@
 // game_news.cpp
 // реестр новостей: новости симуляции + сюжетные
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base8;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main55;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_news.h"
 #include "object_broker.h"
@@ -16,6 +34,7 @@
 #include "xrServer_Objects_ALife_Monsters.h"
 
 #include "specific_character.h"
+#endif
 
 GAME_NEWS_DATA::GAME_NEWS_DATA()
 {

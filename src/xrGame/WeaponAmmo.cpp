@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine19;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main12;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponAmmo.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -10,6 +30,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "Level.h"
 #include "string_table.h"
+#endif
 
 #define BULLET_MANAGER_SECTION "bullet_manager"
 

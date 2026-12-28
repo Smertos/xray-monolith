@@ -35,8 +35,14 @@ namespace luabind { namespace detail
 		static by_value<T>& get() { return /*by_value<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_value<T> decorated_type<T>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	template<class T>
 	struct decorated_type<T*>
@@ -46,8 +52,14 @@ namespace luabind { namespace detail
 		static by_pointer<T>& get() { return /*by_pointer<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_pointer<T> decorated_type<T*>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	template<class T>
 	struct decorated_type<const T*>
@@ -57,8 +69,14 @@ namespace luabind { namespace detail
 		static by_const_pointer<T> get() { return /*by_const_pointer<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_const_pointer<T> decorated_type<const T*>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	template<class T>
 	struct decorated_type<const T* const>
@@ -68,8 +86,14 @@ namespace luabind { namespace detail
 		static by_const_pointer<T>& get() { return /*by_const_pointer<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_const_pointer<T> decorated_type<const T* const>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	template<class T>
 	struct decorated_type<T&>
@@ -79,8 +103,14 @@ namespace luabind { namespace detail
 		static by_reference<T>& get() { return /*by_reference<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_reference<T> decorated_type<T&>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	template<class T>
 	struct decorated_type<const T&>
@@ -90,8 +120,14 @@ namespace luabind { namespace detail
 		static by_const_reference<T>& get() { return /*by_const_reference<T>()*/t; }
 	};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 	template<class T>
 	by_const_reference<T> decorated_type<const T&>::t;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	#define LUABIND_DECORATE_TYPE(t) luabind::detail::decorated_type<t>::get()
 }}

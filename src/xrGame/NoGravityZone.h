@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "CustomZone.h"
+#endif
 
 class CNoGravityZone :
 	public CCustomZone

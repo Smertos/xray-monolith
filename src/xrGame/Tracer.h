@@ -2,7 +2,9 @@
 
 class CBulletManager;
 
+#ifndef XR_MODULES
 #include "ui_defs.h"
+#endif
 
 class CTracer
 {

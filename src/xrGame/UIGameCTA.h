@@ -2,8 +2,10 @@
 #define UIGAMECTA
 
 #include "UIGameMP.h"
+#ifndef XR_MODULES
 #include "game_base.h"
 #include "Inventory.h"
+#endif
 
 
 class UITeamPanels;

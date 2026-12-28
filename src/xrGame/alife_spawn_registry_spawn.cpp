@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife spawn registry spawn routines
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base13;
+import xr.game.base16;
+import xr.game.main48;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_spawn_registry.h"
 #include "random32.h"
+#endif
 
 IC bool CALifeSpawnRegistry::enabled_spawn(CSE_Abstract& abstract) const
 {

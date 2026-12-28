@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptActionPlannerActionWrapper::CScriptActionPlannerActionWrapper(
 	CScriptGameObject* object,
 	LPCSTR action_name
@@ -18,3 +21,6 @@ IC CScriptActionPlannerActionWrapper::CScriptActionPlannerActionWrapper(
 	)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

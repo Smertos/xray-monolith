@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife monster patrol path manager class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base33;
+import xr.game.base34;
+import xr.game.main46;
+import xr.game.main70;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_monster_patrol_path_manager.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -15,6 +31,7 @@
 #include "patrol_point.h"
 #include "patrol_path_manager_space.h"
 #include "game_graph.h"
+#endif
 
 CALifeMonsterPatrolPathManager::CALifeMonsterPatrolPathManager(object_type* object)
 {

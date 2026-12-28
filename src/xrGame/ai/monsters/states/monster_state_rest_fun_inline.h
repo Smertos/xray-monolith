@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../../xrPhysics/PhysicsShell.h"
+#endif
 //#include "../../../PHInterpolation.h"
 //#include "../../../PHElement.h"
 
@@ -14,6 +16,9 @@
 #define MIN_DELAY			100
 #define TIME_IN_STATE		8000
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterRestFunAbstract::CStateMonsterRestFun(_Object* obj) : inherited(obj)
 {
@@ -93,6 +98,9 @@ bool CStateMonsterRestFunAbstract::check_completion()
 	if (this->time_state_started + TIME_IN_STATE < Device.dwTimeGlobal) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TIME_IN_STATE
 #undef MIN_DELAY

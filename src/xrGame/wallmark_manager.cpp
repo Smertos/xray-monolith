@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "wallmark_manager.h"
 #include "Level.h"
 #include "../xrEngine/GameMtlLib.h"
 #include "../xrPhysics/CalculateTriangle.h"
+#endif
 #include "profiler.h"
 #ifdef DEBUG
 #include "PHDebug.h"

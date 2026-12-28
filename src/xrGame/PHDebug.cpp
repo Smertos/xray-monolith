@@ -1,4 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define CHK_DX(a) a
+import std.compat;
+import xr.core;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #ifdef DEBUG
 //#include "physics.h"
 //#include "MathUtils.h"

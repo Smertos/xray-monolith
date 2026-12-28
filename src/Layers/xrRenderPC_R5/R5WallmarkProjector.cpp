@@ -1,7 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.r54;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5WallmarkProjector.h"
 
 #include "../../xrEngine/IGame_Level.h"
+#endif
 
 namespace xray::render::r5
 {

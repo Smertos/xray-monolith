@@ -6,9 +6,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "../xrEngine/Render.h"
 #include "anticheat_dumpable_object.h"
+#endif
 
 class CCartridge;
 class CParticlesObject;

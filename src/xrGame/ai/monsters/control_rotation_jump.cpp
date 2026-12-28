@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_rotation_jump.h"
 #include "basemonster/base_monster.h"
@@ -6,6 +19,7 @@
 #include "control_direction_base.h"
 #include "control_movement_base.h"
 #include "control_animation_base.h"
+#endif
 
 #define ROTATION_JUMP_DELAY_MIN		3000
 #define ROTATION_JUMP_DELAY_MAX		5000

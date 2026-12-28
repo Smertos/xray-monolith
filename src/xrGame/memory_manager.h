@@ -87,4 +87,6 @@ public:
 	void xr_stdcall on_requested_spawn(CObject* object);
 };
 
+#ifndef XR_MODULES
 #include "memory_manager_inline.h"
+#endif

@@ -5,7 +5,37 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Enemy manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.common11;
+import xr.game.common9;
+import xr.game.main.leaf13;
+import xr.game.main22;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main36;
+import xr.game.main49;
+import xr.game.main59;
+import xr.game.main64;
+import xr.game.main65;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "enemy_manager.h"
 #include "memory_manager.h"
@@ -19,13 +49,16 @@
 #include "Level.h"
 #include "script_game_object.h"
 #include "ai_space.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "Actor.h"
 #include "actor_memory.h"
 #include "ai/stalker/ai_stalker.h"
 #include "movement_manager.h"
 #include "agent_manager.h"
 #include "agent_enemy_manager.h"
+#endif
 
 u32 ENEMY_INERTIA_TIME_TO_SOMEBODY = 3000;
 u32 ENEMY_INERTIA_TIME_TO_ACTOR = 0;

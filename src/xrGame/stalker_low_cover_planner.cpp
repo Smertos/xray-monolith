@@ -5,7 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker low cover planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main27;
+import xr.game.main30;
+import xr.game.main58;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_low_cover_planner.h"
 #include "script_game_object.h"
@@ -23,6 +44,7 @@
 #include "memory_space.h"
 #include "memory_manager.h"
 #include "enemy_manager.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 using namespace MonsterSpace;

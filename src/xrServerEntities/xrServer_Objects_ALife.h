@@ -8,12 +8,16 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer_Objects.h"
 #include "alife_space.h"
 #include "game_graph_space.h"
+#endif
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #include "alife_smart_terrain_task.h"
+#endif
 #endif //#ifdef XRGAME_EXPORTS
 #include "../../build_config_defines.h"
 

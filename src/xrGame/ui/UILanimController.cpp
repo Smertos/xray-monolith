@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base10;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UILanimController.h"
 #include "../../xrEngine/LightAnimLibrary.h"
+#endif
 
 color_animation::color_animation()
 	: m_lanim(NULL), m_lanim_start_time(-1.0f), m_lanim_delay_time(0.0f)

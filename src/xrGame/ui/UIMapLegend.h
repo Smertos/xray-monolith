@@ -8,7 +8,9 @@
 #ifndef UI_MAP_LEGEND_WND_H_INCLUDED
 #define UI_MAP_LEGEND_WND_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 
 class CUIXml;
 class CUIFrameWindow;

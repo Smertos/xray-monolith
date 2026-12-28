@@ -1,8 +1,38 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine16;
+import xr.engine20;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base41;
+import xr.game.main.leaf5;
+import xr.game.main22;
+import xr.game.main3;
+import xr.game.main5;
+import xr.game.main73;
+import xr.game.ui13;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Car.h"
+#endif
 //#if 0
 
+#ifndef XR_MODULES
 #include "ParticlesObject.h"
+#endif
 //#include "Physics.h"
 
 #ifdef DEBUG
@@ -11,34 +41,44 @@
 #endif // DEBUG
 
 //#include "hit.h"
+#ifndef XR_MODULES
 #include "PHDestroyable.h"
 
 #include "cameralook.h"
 #include "CameraFirstEye.h"
 #include "Actor.h"
 #include "ActorEffector.h"
+#endif
 #include "math.h"
+#ifndef XR_MODULES
 #include "script_entity_action.h"
 #include "Inventory.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Level.h"
 #include "ui/UIMainIngameWnd.h"
+#endif
 //#include "UIGameCustom.h"
+#ifndef XR_MODULES
 #include "CarWeapon.h"
 #include "game_object_space.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "PHActivationShape.h"
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
 #include "car_memory.h"
 #include "../xrPhysics/IPHWorld.h"
+#endif
 BONE_P_MAP CCar::bone_map = BONE_P_MAP();
 
 //extern CPHWorld*	ph_world;
 
 #ifdef CAR_NEW
+#ifndef XR_MODULES
 #include "script_game_object.h"
 #include "script_hit.h"
+#endif
 #endif
 
 CCar::CCar()

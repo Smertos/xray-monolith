@@ -8,9 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
+#endif
 #include "space_restriction_base.h"
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictionBridge::CSpaceRestrictionBridge(CSpaceRestrictionBase* object)
 {
 	VERIFY(object);
@@ -145,3 +150,6 @@ IC const xr_vector<u32>& CSpaceRestrictionBridge::accessible_neighbour_border(T&
 {
 	return (object().accessible_neighbour_border(restriction, out_restriction));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

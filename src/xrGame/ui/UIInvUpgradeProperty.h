@@ -9,8 +9,10 @@
 #ifndef UI_INVENTORY_UPGRADE_PROPERTY_H_INCLUDED
 #define UI_INVENTORY_UPGRADE_PROPERTY_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "inventory_item.h"
+#endif
 #include "inventory_upgrade_property.h"
 
 namespace inventory

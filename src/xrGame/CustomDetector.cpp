@@ -1,4 +1,23 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf2;
+import xr.game.main3;
+import xr.game.main68;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "CustomDetector.h"
 #include "ui/ArtefactDetectorUI.h"
 #include "HUDManager.h"
@@ -10,6 +29,7 @@
 #include "ui/UIWindow.h"
 #include "player_hud.h"
 #include "Weapon.h"
+#endif
 
 ITEM_INFO::ITEM_INFO()
 {
@@ -68,7 +88,9 @@ void CCustomDetector::OnH_B_Independent(bool just_before_destroy)
 	m_artefacts.clear();
 }
 
+#ifndef XR_MODULES
 #include "game_base_space.h"
+#endif
 bool CAfList::feel_touch_contact(CObject* O)
 {
 	TypesMapIt it = m_TypesMap.find(O->cNameSect());

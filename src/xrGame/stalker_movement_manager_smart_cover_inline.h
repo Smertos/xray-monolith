@@ -9,6 +9,9 @@
 #ifndef STALKER_MOVEMENT_MANAGER_SMART_COVER_INLINE_H_INCLUDED
 #define STALKER_MOVEMENT_MANAGER_SMART_COVER_INLINE_H_INCLUDED
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC stalker_movement_manager_smart_cover::animation_selector_type& stalker_movement_manager_smart_cover::
 animation_selector() const
 {
@@ -73,5 +76,8 @@ IC bool stalker_movement_manager_smart_cover::combat_behaviour() const
 {
 	return (m_combat_behaviour);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef STALKER_MOVEMENT_MANAGER_SMART_COVER_INLINE_H_INCLUDED

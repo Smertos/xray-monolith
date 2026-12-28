@@ -55,4 +55,6 @@ public:
 	IC const const_iterator& edge(const_iterator& i) const;
 };
 
+#ifndef XR_MODULES
 #include "path_manager_generic_inline.h"
+#endif

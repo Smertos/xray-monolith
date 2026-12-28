@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "action_planner_script.h"
 #include "action_script_base.h"
 #include "action_planner_action_script.h"
+#endif
 
 class CAI_Stalker;
 

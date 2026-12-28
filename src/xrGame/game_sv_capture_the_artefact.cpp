@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine13;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base36;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main19;
+import xr.game.main63;
+import xr.game.main70;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_capture_the_artefact.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -17,11 +43,14 @@
 #include "Missile.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "LevelGameDef.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "ui/UIBuyWndShared.h"
 #include "UIGameCTA.h"
 #include "string_table.h"
 #include "../xrEngine/XR_IOConsole.h"
+#endif
 
 //-------------------------------------------------------------
 u32 g_sv_cta_dwInvincibleTime = 5; //5 seconds

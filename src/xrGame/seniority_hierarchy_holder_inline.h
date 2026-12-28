@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSeniorityHierarchyHolder::CSeniorityHierarchyHolder()
 {
 	SeniorityHierarchy::assign_svector(m_teams, max_team_count, 0);
@@ -17,3 +20,6 @@ IC const CSeniorityHierarchyHolder::TEAM_REGISTRY& CSeniorityHierarchyHolder::te
 {
 	return (m_teams);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

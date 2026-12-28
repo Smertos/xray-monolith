@@ -11,6 +11,9 @@
 
 #define CStateChimeraThreatenAbstract CStateChimeraThreaten<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateChimeraThreatenAbstract::CStateChimeraThreaten(_Object* obj) : inherited(obj)
 {
@@ -111,6 +114,9 @@ void CStateChimeraThreatenAbstract::critical_finalize()
 	inherited::critical_finalize();
 	m_last_time_threaten = Device.dwTimeGlobal;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

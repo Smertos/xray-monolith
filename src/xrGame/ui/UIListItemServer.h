@@ -1,7 +1,9 @@
 #pragma once
 
 //#include "UIListItem.h"
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 #include "UIListBoxItem.h"
 
 

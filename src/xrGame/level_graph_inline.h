@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CLevelGraph::const_vertex_iterator CLevelGraph::begin() const
 {
 	return (m_nodes);
@@ -307,17 +310,17 @@ ICF const CLevelGraph::CPosition& CLevelGraph::CVertex::position() const
 	return (p);
 }
 
-ICF bool CLevelGraph::CVertex::operator<(const CLevelGraph::CVertex& vertex) const
+ICF bool CLevelGraph::CVertex::operator<(const CVertex& vertex) const
 {
 	return (position().xz() < vertex.position().xz());
 }
 
-ICF bool CLevelGraph::CVertex::operator>(const CLevelGraph::CVertex& vertex) const
+ICF bool CLevelGraph::CVertex::operator>(const CVertex& vertex) const
 {
 	return (position().xz() > vertex.position().xz());
 }
 
-ICF bool CLevelGraph::CVertex::operator==(const CLevelGraph::CVertex& vertex) const
+ICF bool CLevelGraph::CVertex::operator==(const CVertex& vertex) const
 {
 	return (position().xz() == vertex.position().xz());
 }
@@ -694,6 +697,9 @@ IC u32 CLevelGraph::max_z() const
 {
 	return (m_max_z);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC bool operator<(const CLevelGraph::CVertex& vertex, const u32& vertex_xz)
 {

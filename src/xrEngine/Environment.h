@@ -20,8 +20,10 @@ class CLensFlareDescriptor;
 
 #define DAY_LENGTH 86400.f
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/EnvironmentRender.h"
+#endif
 
 #include "../build_config_defines.h"
 
