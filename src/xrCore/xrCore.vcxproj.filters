@@ -458,6 +458,9 @@
     <ClInclude Include="xrDebug.h">
       <Filter>Debug core</Filter>
     </ClInclude>
+    <ClInclude Include="xrCore_macros.h">
+      <Filter>Debug core</Filter>
+    </ClInclude>
     <ClInclude Include="xrDebug_macros.h">
       <Filter>Debug core</Filter>
     </ClInclude>
