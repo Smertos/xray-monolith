@@ -9,7 +9,9 @@
 #ifndef xrServer_SpaceH
 #define xrServer_SpaceH
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 #ifndef XRGAME_EXPORTS
 #	define SERVER_ENTITY_EDITOR_METHODS					virtual void FillProps(LPCSTR pref, PropItemVec& values);

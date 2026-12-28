@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main13;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf3;
+import xr.game.ui11;
+import xr.game.ui13;
+import xr.game.ui3;
+import xr.game.ui5;
+import xr.game.ui7;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ScriptXMLInit.h"
 #include "ui/UIXmlInit.h"
@@ -8,7 +32,9 @@
 #include "ui/UIComboBox.h"
 #include "ui/UITabControl.h"
 #include "ui/UIFrameWindow.h"
+#endif
 //#include "ui/UILabel.h"
+#ifndef XR_MODULES
 #include "ui/ServerList.h"
 #include "ui/UIMapList.h"
 #include "ui/UIKeyBinding.h"
@@ -22,6 +48,7 @@
 #include "ui/UIProgressBar.h"
 #include "ui/UIHint.h"
 #include "ui/UIHelper.h"
+#endif
 
 using namespace luabind;
 

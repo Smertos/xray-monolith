@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeMonsterPatrolPathManager::object_type& CALifeMonsterPatrolPathManager::object() const
 {
 	VERIFY(m_object);
@@ -75,3 +78,6 @@ IC void CALifeMonsterPatrolPathManager::use_randomness(const bool& use_randomnes
 {
 	m_use_randomness = use_randomness;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

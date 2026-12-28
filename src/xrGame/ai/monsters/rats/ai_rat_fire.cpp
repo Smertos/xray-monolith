@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Fire and enemy parameters for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main38;
+import xr.game.main67;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_rat.h"
 #include "ai_rat_impl.h"
@@ -14,6 +31,7 @@
 #include "../../../enemy_manager.h"
 #include "../../../item_manager.h"
 #include "../../../sound_player.h"
+#endif
 
 using namespace RatSpace;
 

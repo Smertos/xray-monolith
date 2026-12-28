@@ -2,7 +2,9 @@
 #define XR_DSA_INCLUDED
 
 #include "crypto_api_def.h"
+#ifndef XR_MODULES
 #include "../../xrCore/xrCore.h"
+#endif
 
 struct dsa_st;
 

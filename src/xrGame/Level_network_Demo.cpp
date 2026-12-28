@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.game.main15;
+import xr.game.main19;
+import xr.game.main6;
+import xr.game.main61;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level.h"
 #include "UIGameDM.h"
@@ -12,6 +32,7 @@
 #include "DemoPlay_Control.h"
 #include "DemoInfo.h"
 #include "../xrEngine/CameraManager.h"
+#endif
 
 void CLevel::PrepareToSaveDemo()
 {

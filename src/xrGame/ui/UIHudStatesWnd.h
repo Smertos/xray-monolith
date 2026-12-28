@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "../../xrServerEntities/alife_space.h"
 #include "../../xrServerEntities/inventory_space.h"
 #include "../actor_defs.h"
+#endif
 
 class CUIStatic;
 class CUITextWnd;
@@ -13,7 +15,7 @@ class CUIXml;
 class UI_Arrow;
 class CActor;
 
-int const it_max = ALife::infl_max_count - 1;
+inline int const it_max = ALife::infl_max_count - 1;
 
 class CUIHudStatesWnd : public CUIWindow
 {

@@ -2,7 +2,9 @@
 #define	_IPHYSICS_SCRIPTED_
 
 #pragma once
+#ifndef XR_MODULES
 #include "../xrCore/_noncopyable.h"
+#endif
 
 class iphysics_scripted;
 

@@ -4,7 +4,20 @@
 // Author : Evgeniy Sokolov
 // Description : line edit control class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine23;
+import xr.engine25;
+import xr.game.base8;
+import xr.r56;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "line_edit_control.h"
 
@@ -13,6 +26,7 @@
 #include "xr_input.h"
 
 #include "edit_actions.h"
+#endif
 
 ENGINE_API float g_console_sensitive = 0.15f;
 

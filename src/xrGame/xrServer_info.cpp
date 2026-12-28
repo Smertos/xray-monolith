@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_info.h"
 #include "Level.h"
 #include "xrServer.h"
+#endif
 
 #define SERVER_LOGO_FN	"server_logo.jpg"
 #define SERVER_RULES_FN "server_rules.txt"

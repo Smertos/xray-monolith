@@ -6,7 +6,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "CustomOutfit.h"
+#endif
 
 class CMilitaryOutfit : public CCustomOutfit
 {

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine19;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "TorridZone.h"
 #include "../xrEngine/ObjectAnimator.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#endif
 
 CTorridZone::CTorridZone()
 {

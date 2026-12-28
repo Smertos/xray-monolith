@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.common10;
+import xr.game.main47;
+import xr.game.ui.leaf2;
+import xr.game.ui12;
+import xr.game.ui6;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIActorMenu.h"
 #include "UIDragDropListEx.h"
@@ -17,6 +40,7 @@
 #include "../InventoryBox.h"
 #include "../string_table.h"
 #include "../ai/monsters/basemonster/base_monster.h"
+#endif
 
 void move_item_from_to(u16 from_id, u16 to_id, u16 what_id)
 {

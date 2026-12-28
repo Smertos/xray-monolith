@@ -2,7 +2,32 @@
 //								все пули и осколки передаются сюда
 //								(для просчета столкновений и их визуализации)
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define DOT(u,v) (u[0]*v[0] + u[1]*v[1] + u[2]*v[2])
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base26;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.ik;
+import xr.game.main12;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level_Bullet_Manager.h"
 #include "Entity.h"
@@ -23,6 +48,7 @@
 #include "Actor.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "script_game_object.h"
+#endif
 
 //константы ShootFactor, определяющие 
 //поведение пули при столкновении с объектом

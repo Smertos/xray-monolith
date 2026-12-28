@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrMessages.h"
 #include "xrServer_Object_Base.h"
 #include "PHNetState.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4005)

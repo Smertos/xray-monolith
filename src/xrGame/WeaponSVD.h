@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "WeaponCustomPistol.h"
 #include "script_export_space.h"
+#endif
 
 class CWeaponSVD :
 	public CWeaponCustomPistol

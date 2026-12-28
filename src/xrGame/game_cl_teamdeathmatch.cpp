@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf16;
+import xr.game.main19;
+import xr.game.main28;
+import xr.game.main62;
+import xr.game.main68;
+import xr.game.main72;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf10;
+import xr.game.ui13;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_teamdeathmatch.h"
 #include "xrMessages.h"
@@ -14,13 +39,18 @@
 #include "game_base_menu_events.h"
 #include "ui/TeamInfo.h"
 #include "string_table.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "ui/UIActorMenu.h"
+#endif
 
 #define MESSAGE_MENUS	"tdm_messages_menu"
 
+#ifndef XR_MODULES
 #include "game_cl_teamdeathmatch_snd_messages.h"
 #include "reward_event_generator.h"
+#endif
 
 const shared_str game_cl_TeamDeathmatch::GetTeamMenu(s16 team)
 {
@@ -407,8 +437,10 @@ LPCSTR game_cl_TeamDeathmatch::getTeamSection(int Team)
 	};
 };
 
+#ifndef XR_MODULES
 #include "string_table.h"
 #include "ui/TeamInfo.h"
+#endif
 
 void game_cl_TeamDeathmatch::shedule_Update(u32 dt)
 {

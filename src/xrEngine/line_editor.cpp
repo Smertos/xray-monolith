@@ -4,11 +4,22 @@
 // Author : Evgeniy Sokolov
 // Description : line editor class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine.pure2;
+import xr.r56;
+#endif
 
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "line_editor.h"
 #include "../xrInputSystem/LegacyTextEncoding.h"
+#endif
 
 namespace text_editor
 {

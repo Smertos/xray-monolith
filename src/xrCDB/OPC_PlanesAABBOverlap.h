@@ -12,6 +12,9 @@
  *	\return		TRUE if boxes overlap planes
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL PlanesCollider::PlanesAABBOverlap(const Point& center, const Point& extents, udword& out_clip_mask,
                                                udword in_clip_mask)
 {
@@ -51,3 +54,6 @@ inline_ BOOL PlanesCollider::PlanesAABBOverlap(const Point& center, const Point&
 	out_clip_mask = TmpOutClipMask; // copy output value (temp used to resolve aliasing!)
 	return TRUE; // indicate that AABB intersects frustum
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

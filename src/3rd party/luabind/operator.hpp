@@ -303,10 +303,14 @@ namespace luabind {
 
 #undef LUABIND_BINARY_OPERATOR
 
+#ifdef XR_MODULE_UNIT
+    inline namespace unnamed {
+#else
     namespace {
+#endif
 
-        detail::self_type self;
-        detail::const_self_type const_self;
+        inline detail::self_type self;
+        inline detail::const_self_type const_self;
 
     } // namespace unnamed
     

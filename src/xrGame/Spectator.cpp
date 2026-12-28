@@ -1,7 +1,32 @@
 // Actor.cpp: implementation of the CSpectator class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine11;
+import xr.engine13;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf27;
+import xr.game.main.leaf6;
+import xr.game.main15;
+import xr.game.main37;
+import xr.game.main61;
+import xr.game.main68;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Spectator.h"
 #include "EffectorFall.h"
@@ -22,6 +47,7 @@
 #include "game_cl_mp.h"
 #include "string_table.h"
 #include "map_manager.h"
+#endif
 
 
 const float CSpectator::cam_inert_value = 0.7f;
@@ -535,7 +561,9 @@ BOOL CSpectator::net_Spawn(CSE_Abstract* DC)
 	return TRUE;
 };
 
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 void CSpectator::net_Destroy()
 {

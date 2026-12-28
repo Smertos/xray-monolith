@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../../xrServerEntities/script_export_space.h"
 #include "UIOptionsItem.h"
+#endif
 #include "UICustomEdit.h"
 class CUIFrameLineWnd;
 

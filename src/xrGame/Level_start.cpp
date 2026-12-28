@@ -1,10 +1,36 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine2;
+import xr.engine22;
+import xr.engine23;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main18;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
 #include "xrServer.h"
 #include "game_cl_base.h"
 #include "xrMessages.h"
+#endif
 #include "xrGameSpyServer.h"
+#ifndef XR_MODULES
 #include "../xrEngine/x_ray.h"
 #include "../xrEngine/device.h"
 #include "../xrEngine/IGame_Persistent.h"
@@ -13,6 +39,7 @@
 #include "string_table.h"
 #include "UIGameCustom.h"
 #include "ui/UICDkey.h"
+#endif
 
 int g_cl_save_demo = 0;
 extern XRCORE_API bool g_allow_heap_min;

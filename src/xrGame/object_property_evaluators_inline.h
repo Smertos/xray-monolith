@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _item_type>
 IC CObjectPropertyEvaluatorBase<_item_type>::CObjectPropertyEvaluatorBase(_item_type* item, CAI_Stalker* owner)
 {
@@ -27,3 +30,6 @@ IC CAI_Stalker& CObjectPropertyEvaluatorNoItems::object() const
 	VERIFY(m_object);
 	return (*m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

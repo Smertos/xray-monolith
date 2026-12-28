@@ -21,9 +21,19 @@ must not be misrepresented as being the original software.
 3. This notice may not be removed or altered from any source
 distribution.
 */
+#ifdef XR_MODULES
+#include <ctype.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.xmlparser;
+import xr.xmlparser2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "tinyxml.h"
+#endif
 
 // The goal of the seperate error file is to make the first
 // step towards localization. tinyxml (currently) only supports

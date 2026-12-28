@@ -108,6 +108,9 @@ struct IReaderBase_Test
 };
 #pragma warning (disable:4701)
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T>
 IC u32 IReaderBase<T>::find_chunk(u32 ID, BOOL* bCompressed)
 {
@@ -204,6 +207,9 @@ IC u32 IReaderBase<T>::find_chunk(u32 ID, BOOL* bCompressed)
 
 	return dwSize;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #pragma warning (default:4701)
 

@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "UIWndCallback.h"
 #include "UIMessageBox.h"
+#endif
 
 class CUIStatic;
 class CUITabControl;

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include <ctype.h>
+#include <math.h>
+#include <string.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.cpu_pipe;
+import xr.engine17;
+import xr.engine7;
+import xr.r54;
+import xr.r55;
+import xr.r56;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5SkeletalVisual.h"
 
@@ -5,10 +22,13 @@
 #include "../../xrEngine/EnnumerateVertices.h"
 #include "../../xrEngine/Fmesh.h"
 #include "../../xrEngine/cl_intersect.h"
+#endif
 #include "../xrRender/Animation.h"
 #include "../xrRender/AnimationKeyCalculate.h"
+#ifndef XR_MODULES
 #include "R5RenderInterface.h"
 #include "R5WallmarkProjector.h"
+#endif
 
 #include <algorithm>
 #include <cctype>

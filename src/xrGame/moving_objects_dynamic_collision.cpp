@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : moving objects with dynamic objects collision, i.e. objects with predictable behaviour
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main.leaf19;
+import xr.game.main44;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "moving_objects.h"
 #include "ai_space.h"
@@ -14,6 +31,7 @@
 #include "moving_objects_impl.h"
 #include "magic_box3.h"
 #include "ai_obstacle.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "entity_alive.h"
 #include "script_entity.h"
 #include "../xrEngine/Feel_Vision.h"
@@ -12,6 +13,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "associative_vector.h"
 #include "trajectories.h"
+#endif
 
 
 namespace MonsterSpace

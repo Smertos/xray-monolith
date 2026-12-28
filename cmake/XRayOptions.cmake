@@ -15,6 +15,7 @@ function(xray_configure_options)
     option(XRAY_ENABLE_OPTIONAL_INTEGRATIONS "Enable optional third-party integrations when available." ON)
     option(XRAY_DISABLE_PCH "Disable CMake precompiled-header helpers." OFF)
     option(XRAY_UNITY_BUILD "Compile many sources of a target as one translation unit." OFF)
+    option(XRAY_MODULES "Experiment: compile the project from C++ modules instead of headers." OFF)
     set(XRAY_SANITIZER "" CACHE STRING "Clang on Linux: 'address' also finds undefined behaviour, 'thread' finds data races.")
     set_property(CACHE XRAY_SANITIZER PROPERTY STRINGS "" address thread)
 

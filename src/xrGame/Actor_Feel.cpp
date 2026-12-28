@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine16;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf7;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.ui.leaf10;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Actor.h"
 #include "Weapon.h"
@@ -15,9 +40,12 @@
 #include "ExplosiveRocket.h"
 #include "game_cl_base.h"
 #include "Level.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "HUDManager.h"
 #include "ui/UIPdaWnd.h"
+#endif
 
 #define PICKUP_INFO_COLOR 0xFFDDDDDD
 
@@ -166,7 +194,9 @@ void CActor::DrawPickupItems()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/CameraBase.h"
+#endif
 
 void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 {

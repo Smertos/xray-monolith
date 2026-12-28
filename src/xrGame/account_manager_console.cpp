@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include <time.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf11;
+import xr.game.main.leaf30;
+import xr.game.main23;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "account_manager_console.h"
 #include "account_manager.h"
@@ -5,6 +19,7 @@
 #include "profile_store.h"
 #include "stats_submitter.h"
 #include "MainMenu.h"
+#endif
 
 void CCC_CreateGameSpyAccount::Execute(LPCSTR args)
 {

@@ -5,7 +5,36 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Visual memory manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine16;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base26;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.main.leaf18;
+import xr.game.main22;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main36;
+import xr.game.main53;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "visual_memory_manager.h"
 #include "ai/stalker/ai_stalker.h"
@@ -18,7 +47,9 @@
 #include "agent_manager.h"
 #include "agent_member_manager.h"
 #include "ai_space.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "Actor.h"
 #include "../xrEngine/CameraBase.h"
 #include "GamePersistent.h"
@@ -27,17 +58,22 @@
 #include "client_spawn_manager.h"
 #include "memory_manager.h"
 #include "ai/monsters/basemonster/base_monster.h"
+#endif
 
 float g_ai_vision_speed_boost = 1.0f;
 
 #ifndef MASTER_GOLD
+#ifndef XR_MODULES
 #	include "Actor.h"
+#endif
 #	include "ai_debug.h"
 #endif // MASTER_GOLD
 
 //Alundaio
+#ifndef XR_MODULES
 #include "../../xrServerEntities/script_engine.h"
 #include "script_game_object.h"
+#endif
  //Alundaio
 //-Alundaio
 

@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Flashlight.h"
 #include "Inventory.h"
@@ -10,6 +30,7 @@
 #include "../xrEngine/xr_collide_form.h"
 #include "Level.h"
 #include "Actor.h"
+#endif
 
 CFlashlight::CFlashlight()
 {

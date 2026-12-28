@@ -2,8 +2,10 @@
 
 #include "control_combase.h"
 //#include "../../../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../../../Include/xrRender/RenderVisual.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 struct SAnimationPart
 {
@@ -115,6 +117,9 @@ public:
 };
 
 // get motion time, when just MotionID available
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC float CControlAnimation::motion_time(MotionID motion_id, IRenderVisual* visual)
 {
 	IKinematicsAnimated* skeleton_animated = smart_cast<IKinematicsAnimated*>(visual);
@@ -125,3 +130,6 @@ IC float CControlAnimation::motion_time(MotionID motion_id, IRenderVisual* visua
 	VERIFY(motion);
 	return (motion->GetLength() / motion_def->Speed());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

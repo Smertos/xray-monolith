@@ -1,16 +1,55 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base31;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main.leaf26;
+import xr.game.main22;
+import xr.game.main33;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main64;
+import xr.game.main65;
+import xr.game.main71;
+import xr.game.main73;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf5;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "base_monster.h"
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../../EntityCondition.h"
+#endif
 #include "../../../ai_debug.h"
+#ifndef XR_MODULES
 #include "../state_defs.h"
 #include "../state_manager.h"
 #include "../../../PHMovementControl.h"
 #include "../../../CharacterPhysicsSupport.h"
 #include "../../../Actor.h"
+#endif
 
 // Lain: added
+#ifndef XR_MODULES
 #include "../../../debug_text_tree.h"
 #include "../../../memory_manager.h"
 #include "../../../visual_memory_manager.h"
@@ -31,6 +70,7 @@
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
 #include "../monster_home.h"
+#endif
 
 #ifdef DEBUG
 CBaseMonster::SDebugInfo CBaseMonster::show_debug_info()

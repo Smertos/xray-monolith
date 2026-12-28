@@ -4,7 +4,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 #include "hit_immunity_space.h"
 
 class CHitImmunity

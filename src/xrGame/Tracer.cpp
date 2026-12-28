@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine5;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.main11;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Tracer.h"
 #include "../xrEngine/Render.h"
 
 #include "../Include/xrRender/UIShader.h"
 #include "../Include/xrRender/UIRender.h"
+#endif
 
 const u32 MAX_TRACERS = (1024 * 5);
 const float TRACER_SIZE = 0.13f;

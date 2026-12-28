@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script watch action class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_watch_action.h"
 #include "script_game_object.h"
 #include "sight_manager_space.h"
+#endif
 
 using namespace luabind;
 

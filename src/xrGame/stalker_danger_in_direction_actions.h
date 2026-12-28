@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "stalker_combat_actions.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CStalkerActionDangerInDirectionTakeCover

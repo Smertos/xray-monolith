@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictor::CSpaceRestrictor()
 {
 	m_space_restrictor_type = RestrictionSpace::eRestrictorTypeNone;
@@ -27,3 +30,6 @@ IC RestrictionSpace::ERestrictorTypes CSpaceRestrictor::restrictor_type() const
 {
 	return RestrictionSpace::ERestrictorTypes(m_space_restrictor_type);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

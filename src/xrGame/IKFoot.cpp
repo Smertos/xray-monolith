@@ -1,16 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.cpu_pipe;
+import xr.engine16;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.main.leaf6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "IKFoot.h"
 
 #include "ik_collide_data.h"
 #include "GameObject.h"
+#endif
 
 
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/MathUtils.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/bone.h"
 #include "../xrEngine/EnnumerateVertices.h"
+#endif
 
 
 

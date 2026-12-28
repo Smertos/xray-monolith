@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf12;
+import xr.physics10;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_server.h"
+#endif
 //#include "Physics.h"
 //#include "mathutils.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/phvalide.h"
+#endif
 
 void CSE_ActorMP::UPDATE_Read(NET_Packet& packet)
 {

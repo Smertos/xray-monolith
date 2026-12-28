@@ -9,23 +9,31 @@
 #ifndef STALKER_MOVEMENT_MANAGER_BASE_H_INCLUDED
 #define STALKER_MOVEMENT_MANAGER_BASE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "movement_manager.h"
 #include "ai_monster_space.h"
 #include "stalker_movement_params.h"
+#endif
 
 #ifdef DEBUG
 #	include "detail_path_manager.h"
+#ifndef XR_MODULES
 #	include "ai/stalker/ai_stalker.h"
+#endif
 #else // #ifdef DEBUG
+#ifndef XR_MODULES
 #	include "detail_path_manager_space.h"
+#endif
 #endif // #ifdef DEBUG
 
 #ifndef COMBAT_BODY_STATE_OVERRIDE
 #define COMBAT_BODY_STATE_OVERRIDE
 
+#ifndef XR_MODULES
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_decision_space.h"
 #include "script_game_object.h"
+#endif
 using namespace StalkerDecisionSpace;
 #endif
 

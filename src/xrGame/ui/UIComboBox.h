@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIEditBox.h"
 #include "UIListBox.h"
 #include "UIInteractiveBackground.h"
 #include "UIOptionsItem.h"
+#endif
 
 class CUIListBoxItem;
 

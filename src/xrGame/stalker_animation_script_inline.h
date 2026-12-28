@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStalkerAnimationScript::CStalkerAnimationScript(
 	const MotionID& animation,
 	bool hand_usage,
@@ -76,3 +79,6 @@ IC bool CStalkerAnimationScript::has_transform() const
 {
 	return (!!m_transform_ptr);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

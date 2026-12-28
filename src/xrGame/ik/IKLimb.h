@@ -1,15 +1,19 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "limb.h"
 #include "IKFoot.h"
 
 #include "../../Include/xrRender/KinematicsAnimated.h"
 #include "../ik_anim_state.h"
 #include "../ik_calculate_data.h"
+#endif
 #include "../ik_limb_state.h"
+#ifndef XR_MODULES
 #include "../ik_collide_data.h"
 #include "../ik_limb_state_predict.h"
+#endif
 
 class IKinematics;
 namespace CDB

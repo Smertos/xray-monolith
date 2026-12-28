@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include <fcntl.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #include <time.h>
 #include "resource.h"
+#ifndef XR_MODULES
 #include "log.h"
+#endif
 
 #include <atomic>
 #include <chrono>

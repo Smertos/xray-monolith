@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Danger explosive class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.main.leaf13;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "danger_explosive.h"
 #include "GameObject.h"
 #include "Explosive.h"
+#endif
 
 bool CDangerExplosive::operator==(const u16& object_id) const
 {

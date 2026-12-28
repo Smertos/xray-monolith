@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -9,6 +11,9 @@
 
 #define CStateGroupAttackRunAbstract CStateGroupAttackRun<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupAttackRunAbstract::CStateGroupAttackRun(_Object* obj) : inherited(obj)
 {
@@ -258,3 +263,6 @@ bool CStateGroupAttackRunAbstract::check_start_conditions()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

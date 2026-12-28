@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CPatrolPath::CVertex* CPatrolPath::point(shared_str name) const
 {
 	const_vertex_iterator I = vertices().begin();
@@ -43,6 +46,9 @@ IC const CPatrolPath::CVertex* CPatrolPath::point(const Fvector& position) const
 {
 	return (point(position, CAlwaysTrueEvaluator()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 IC	void CPatrolPath::name							(const shared_str &name)

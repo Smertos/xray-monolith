@@ -1,5 +1,13 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "NET_AuthCheck.h"
+#endif
 
 void XRNETSERVER_API fill_auth_check_params(xr_auth_strings_t& ignore,
                                             xr_auth_strings_t& check)

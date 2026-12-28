@@ -5,12 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : aimers base class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.monsters.leaf7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "aimers_base.h"
 #include "GameObject.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "animation_movement_controller.h"
+#endif
 
 using aimers::base;
 

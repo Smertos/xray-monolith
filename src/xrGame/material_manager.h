@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
 #include "PHMovementControl.h"
+#endif
 class CPHMovementControl;
 
 class CMaterialManager

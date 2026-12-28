@@ -6,6 +6,9 @@
 
 #define CStateBloodsuckerVampireApproachAbstract CStateBloodsuckerVampireApproach<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBloodsuckerVampireApproachAbstract::CStateBloodsuckerVampireApproach(_Object* obj) : inherited(obj)
 {
@@ -40,3 +43,6 @@ void CStateBloodsuckerVampireApproachAbstract::execute()
 	this->object->path().set_distance_to_end(0.1f);
 	this->object->set_state_sound(MonsterSound::eMonsterSoundAggressive);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

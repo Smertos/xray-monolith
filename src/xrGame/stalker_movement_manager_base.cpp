@@ -5,7 +5,33 @@
 //	Author		: Dmitriy Iassenev
 //	Description : stalker movement manager base class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf17;
+import xr.game.main.leaf29;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main54;
+import xr.game.main58;
+import xr.game.main73;
+import xr.game.main74;
+import xr.game.main76;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_movement_manager_base.h"
 #include "stalker_movement_manager_space.h"
@@ -23,6 +49,7 @@
 #include "stalker_velocity_collection.h"
 #include "stalker_animation_manager.h"
 #include "smart_cover_animation_selector.h"
+#endif
 
 #ifdef DEBUG
 #	include "stalker_decision_space.h"

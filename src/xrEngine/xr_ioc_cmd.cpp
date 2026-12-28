@@ -1,11 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine12;
+import xr.engine13;
+import xr.engine14;
+import xr.engine2;
+import xr.engine22;
+import xr.engine25;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
+#endif
 
 //#include "xr_effgamma.h"
+#ifndef XR_MODULES
 #include "x_ray.h"
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
+#endif
 //#include "fbasicvisual.h"
+#ifndef XR_MODULES
 #include "CameraManager.h"
 #include "Environment.h"
 #include "xr_input.h"
@@ -15,6 +37,7 @@
 
 #include "xr_object.h"
 #include "MonitorList.h"
+#endif
 
 xr_token* vid_quality_token = NULL;
 

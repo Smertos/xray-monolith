@@ -5,6 +5,9 @@
 >
 #define CStateChimeraThreatenRoarAbstract CStateChimeraThreatenRoar<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateChimeraThreatenRoarAbstract::initialize()
 {
@@ -28,6 +31,9 @@ bool CStateChimeraThreatenRoarAbstract::check_completion()
 	if (this->time_state_started + STATE_TIME_OUT < Device.dwTimeGlobal) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateChimeraThreatenRoarAbstract

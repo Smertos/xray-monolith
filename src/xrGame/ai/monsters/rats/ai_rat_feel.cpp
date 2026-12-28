@@ -5,12 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Visibility and look for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_rat.h"
 #include "../../../memory_manager.h"
 #include "../../../enemy_manager.h"
 #include "../../../../xrServerEntities/ai_sounds.h"
+#endif
 
 bool CAI_Rat::feel_vision_isRelevant(CObject* O)
 {

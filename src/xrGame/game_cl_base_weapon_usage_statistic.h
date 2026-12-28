@@ -1,6 +1,8 @@
 #pragma once
 #include "Level_Bullet_Manager.h"
+#ifndef XR_MODULES
 #include "game_base_kill_type.h"
+#endif
 
 #define STAT_TEAM_COUNT 3
 

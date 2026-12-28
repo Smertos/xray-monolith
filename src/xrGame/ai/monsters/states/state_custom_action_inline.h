@@ -6,6 +6,9 @@
 
 #define CStateMonsterCustomActionAbstract CStateMonsterCustomAction<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterCustomActionAbstract::CStateMonsterCustomAction(_Object* obj) : inherited(obj, &data)
 {
@@ -42,6 +45,9 @@ bool CStateMonsterCustomActionAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterCustomActionAbstract

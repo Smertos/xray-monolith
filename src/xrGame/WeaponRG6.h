@@ -1,8 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "RocketLauncher.h"
+#endif
 #include "WeaponShotgun.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CWeaponRG6 : public CRocketLauncher,
                    public CWeaponShotgun

@@ -30,6 +30,9 @@
 >
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CLevelFlooderPathManager::~CPathManager()
 {
@@ -109,6 +112,9 @@ template <typename T>
 IC void CLevelFlooderPathManager::create_path(T& vertex)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CLevelFlooderPathManager

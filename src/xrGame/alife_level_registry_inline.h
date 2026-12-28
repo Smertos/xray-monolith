@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeLevelRegistry::CALifeLevelRegistry(const GameGraph::_LEVEL_ID& level_id)
 {
 	m_level_id = level_id;
@@ -68,3 +73,6 @@ IC CSE_ALifeDynamicObject* CALifeLevelRegistry::object(const ALife::_OBJECT_ID& 
 	}
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

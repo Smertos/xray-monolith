@@ -68,4 +68,6 @@ public:
 	IC _object_type& object() const;
 };
 
+#ifndef XR_MODULES
 #include "wrapper_abstract_inline.h"
+#endif

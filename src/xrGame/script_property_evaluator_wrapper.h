@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "property_evaluator.h"
+#endif
 
 class CScriptGameObject;
 
@@ -24,4 +26,6 @@ public:
 	static bool evaluate_static(CScriptPropertyEvaluator* evaluator);
 };
 
+#ifndef XR_MODULES
 #include "script_property_evaluator_wrapper_inline.h"
+#endif

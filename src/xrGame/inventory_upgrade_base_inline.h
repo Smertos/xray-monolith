@@ -13,6 +13,9 @@ namespace inventory
 {
 	namespace upgrade
 	{
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace inventory { namespace upgrade {
+#endif
 		IC const shared_str& UpgradeBase::id() const
 		{
 			return (m_id);
@@ -27,6 +30,9 @@ namespace inventory
 		{
 			return (m_known);
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace inventory { namespace upgrade {
+#endif
 	} // namespace upgrade
 } // namespace inventory
 

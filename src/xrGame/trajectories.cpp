@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.common8;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "trajectories.h"
 #include "Level.h"
@@ -5,6 +18,7 @@
 #include "../xrGame/ai_debug_variables.h"
 
 #include "../xrCore/_vector3d_ext.h"
+#endif
 
 
 static void trajectory_get_position(Fvector& result, const Fvector& start_position, const Fvector& velocity,

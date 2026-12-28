@@ -1,5 +1,7 @@
+#ifndef XR_MODULES
 #include "PHSynchronize.h"
 #include "xrServer_Space.h"
+#endif
 
 #pragma once
 

@@ -5,7 +5,21 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Object property evaluators
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf20;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "object_property_evaluators.h"
 #include "Weapon.h"
@@ -14,6 +28,7 @@
 #include "Missile.h"
 #include "FoodItem.h"
 #include "WeaponMagazined.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CObjectPropertyEvaluatorState

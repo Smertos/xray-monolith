@@ -1,5 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
+#ifndef XR_MODULES
 #include "PhysicsShell.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
@@ -8,16 +24,21 @@
 #include "PHJoint.h"
 #include "PHJointDestroyInfo.h"
 #include "PHSplitedShell.h"
+#endif
 
 //#include "gameobject.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
+#endif
 
 //#include "objectdump.h"
+#ifndef XR_MODULES
 #include "phvalide.h"
 
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/bone.h"
+#endif
 
 extern CPHWorld* ph_world;
 

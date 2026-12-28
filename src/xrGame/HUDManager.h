@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/CustomHUD.h"
 #include "HitMarker.h"
 #include "HUDTarget.h"
 #include "GamePersistent.h"
+#endif
 
 class CHUDTarget;
 class CUIGameCustom;

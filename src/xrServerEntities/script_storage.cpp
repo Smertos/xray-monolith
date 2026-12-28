@@ -5,11 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay Script Storage
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define LUAJIT_MODE_ON 0x0100
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.r54;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_storage.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
+#endif
 #include <stdarg.h>
 #include <unordered_map>
 #include <set>
@@ -20,12 +37,16 @@
 #	include "opt_inline.lua.h"
 #endif //!DEBUG && USE_LUAJIT_ONE
 #ifndef USE_LUAJIT_ONE
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 #endif
 
 extern "C"
 {
+#ifndef XR_MODULES
 #include <lua.h>
+#endif
 	int luaopen_marshal(lua_State* L);
 
 }
@@ -64,8 +85,10 @@ LPCSTR file_header_new =
 LPCSTR file_header = 0;
 
 #ifndef ENGINE_BUILD
+#ifndef XR_MODULES
 #	include "script_engine.h"
 #	include "ai_space.h"
+#endif
 #else //ENGINE_BUILD
 #	define NO_XRGAME_SCRIPT_ENGINE
 #endif //!ENGINE_BUILD

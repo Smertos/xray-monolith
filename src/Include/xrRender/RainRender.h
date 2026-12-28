@@ -5,7 +5,9 @@
 class CEffect_Rain;
 //struct Fsphere;
 
+#ifndef XR_MODULES
 #include "../../xrCore/_sphere.h"
+#endif
 
 class IRainRender
 {

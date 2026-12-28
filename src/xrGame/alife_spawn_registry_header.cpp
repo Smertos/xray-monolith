@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife spawn registry header
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.main.leaf15;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_spawn_registry_header.h"
 #include "alife_space.h"
 #include "../xrEngine/xrLevel.h"
+#endif
 
 CALifeSpawnHeader::~CALifeSpawnHeader()
 {

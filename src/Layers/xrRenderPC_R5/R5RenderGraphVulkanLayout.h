@@ -2,9 +2,11 @@
 
 #include "R5RenderGraphRendering.h"
 #include "R5RenderGraphSynchronization.h"
+#ifndef XR_MODULES
 #include "R5VulkanMemory.h"
 
 #include <vulkan/vulkan.h>
+#endif
 
 #include <array>
 #include <cstdint>

@@ -1,3 +1,33 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine13;
+import xr.engine22;
+import xr.engine24;
+import xr.engine3;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main15;
+import xr.game.main48;
+import xr.game.main55;
+import xr.game.main9;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_mp.h"
 #include "xrServer.h"
@@ -18,10 +48,13 @@
 #include "MPPlayersBag.h"
 #include "WeaponKnife.h"
 #include "game_cl_base_weapon_usage_statistic.h"
+#endif
 #include "xrGameSpyServer.h"
 
+#ifndef XR_MODULES
 #include "game_sv_mp_vote_flags.h"
 #include "player_name_modifyer.h"
+#endif
 
 u32 g_dwMaxCorpses = 10;
 //-----------------------------------------------------------------
@@ -44,7 +77,9 @@ int g_sv_adm_menu_ping_limit = 25;
 
 extern xr_token round_end_result_str[];
 
+#ifndef XR_MODULES
 #include "ui/UIBuyWndShared.h"
+#endif
 
 game_sv_mp::game_sv_mp() : inherited()
 {
@@ -703,7 +738,9 @@ void game_sv_mp::SetSkin(CSE_Abstract* E, u16 Team, u16 ID)
 	//-------------------------------------------
 };
 
+#ifndef XR_MODULES
 #include "../xrEngine/CameraBase.h"
+#endif
 
 bool game_sv_mp::GetPosAngleFromActor(ClientID id, Fvector& Pos, Fvector& Angle)
 {
@@ -1917,7 +1954,9 @@ void game_sv_mp::RejectGameItem(CSE_Abstract* entity)
 	Level().Send(P, net_flags(TRUE,TRUE));
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
+#endif
 
 void game_sv_mp::DumpOnlineStatistic()
 {

@@ -1,6 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.physics11;
+import xr.physics12;
+#endif
+#ifndef XR_MODULES
 #include	"stdafx.h"
 
 #include	"params.h"
+#endif
 float object_damage_factor = 1.f; //times increace damage from object collision
 void LoadParams()
 {

@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base41;
+import xr.game.main16;
+import xr.game.main18;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Torch.h"
 #include "Entity.h"
@@ -17,6 +41,7 @@
 #include "UIGameCustom.h"
 #include "CustomOutfit.h"
 #include "ActorHelmet.h"
+#endif
 
 static const float TORCH_INERTION_CLAMP = PI_DIV_6;
 static const float TORCH_INERTION_SPEED_MAX = 7.5f;

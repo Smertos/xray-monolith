@@ -1,8 +1,10 @@
 #ifndef PH_VALIDE_VALUES
 #define PH_VALIDE_VALUES
 
+#ifndef XR_MODULES
 #include "MathUtilsOde.h"
 #include "ph_valid_ode.h"
+#endif
 
 class CSafeValue
 {

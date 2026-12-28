@@ -5,10 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script object action class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "script_object_action.h"
 #include "script_game_object.h"
+#endif
 
 CScriptObjectAction::~CScriptObjectAction()
 {

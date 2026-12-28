@@ -5,12 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script property evaluator wrapper
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.main.leaf14;
+import xr.game.main32;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_property_evaluator_wrapper.h"
 #include "script_game_object.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#endif
 
 void CScriptPropertyEvaluatorWrapper::setup(CScriptGameObject* object, CPropertyStorage* storage)
 {

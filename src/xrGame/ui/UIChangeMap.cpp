@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base8;
+import xr.game.common3;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.main62;
+import xr.game.ui.leaf2;
+import xr.game.ui13;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIChangeMap.h"
 #include "UIVotingCategory.h"
@@ -13,6 +37,7 @@
 #include "object_broker.h"
 #include "../UIGameCustom.h"
 #include "../UIDialogHolder.h"
+#endif
 
 extern xr_token game_types[];
 
@@ -82,7 +107,9 @@ void CUIChangeMap::InitChangeMap(CUIXml& xml_doc)
 	FillUpList();
 }
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
+#endif
 
 bool CUIChangeMap::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {
@@ -152,7 +179,9 @@ void CUIChangeMap::OnBtnOk()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 
 void CUIChangeMap::FillUpList()
 {

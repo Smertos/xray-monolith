@@ -1,7 +1,9 @@
 #ifndef LAYERS_XRRENDER_LIGHT_H_INCLUDED
 #define LAYERS_XRRENDER_LIGHT_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "../../xrCDB/ISpatial.h"
+#endif
 
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 #	include "Light_Package.h"

@@ -1,10 +1,29 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main19;
+import xr.game.main61;
+import xr.game.main72;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "reward_manager.h"
 #include "game_cl_mp.h"
 #include "UIGameMP.h"
+#endif
 #include "reward_snd_messages.h"
+#ifndef XR_MODULES
 #include "HUDManager.h"
 #include "../xrServerEntities/object_broker.h"
+#endif
 
 namespace award_system
 {

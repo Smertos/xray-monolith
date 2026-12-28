@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Server entity wrapper
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.main.leaf15;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "server_entity_wrapper.h"
 #include "xrServer_Objects.h"
 #include "xrMessages.h"
+#endif
 
 #ifdef AI_COMPILER
 #	include "factory_api.h"

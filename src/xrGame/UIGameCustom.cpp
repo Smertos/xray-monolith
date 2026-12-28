@@ -1,3 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf5;
+import xr.game.ui10;
+import xr.game.ui13;
+import xr.game.ui6;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIGameCustom.h"
 #include "Level.h"
@@ -19,6 +46,7 @@
 #include "xrEngine/x_ray.h"
 
 #include "ui/UICellItem.h" //Alundaio
+#endif
 //#include "script_game_object.h" //Alundaio
 
 EGameIDs ParseStringToGameType(const char* str);
@@ -153,7 +181,9 @@ void CUIGameCustom::OnInventoryAction(PIItem item, u16 actionType)
 		ActorMenu->OnInventoryAction(item, actionType);
 }
 
+#ifndef XR_MODULES
 #include "ui/UIGameTutorial.h"
+#endif
 // XXX nitrocaster: move to appropriate header
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;

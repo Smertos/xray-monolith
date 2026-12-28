@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base26;
+import xr.game.base8;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main49;
+import xr.game.main64;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_single.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -9,6 +27,7 @@
 #include "GamePersistent.h"
 #include "xrServer.h"
 #include "../xrEngine/x_ray.h"
+#endif
 #include "../xrEngine/dedicated_server_only.h"
 #include "../xrEngine/no_single.h"
 

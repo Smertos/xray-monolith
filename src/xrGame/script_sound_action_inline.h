@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptSoundAction::CScriptSoundAction()
 {
 	m_monster_sound_delay = 0;
@@ -147,3 +150,6 @@ IC void CScriptSoundAction::initialize()
 {
 	m_bStartedToPlay = false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "xr_level_controller.h"
+#endif
 
 class CUIWindow;
 class CUIStatic;

@@ -1,4 +1,20 @@
 // exxZERO Time Stamp AddIn. Document modified at : Thursday, March 07, 2002 14:12:50 , by user : Oles , from computer : OLES
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine2;
+import xr.engine5;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base31;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "HitMarker.h"
 #include "../xrEngine/Render.h"
@@ -9,6 +25,7 @@
 
 #include "../Include/xrRender/UIRender.h"
 #include "../Include/xrRender/UIShader.h"
+#endif
 
 
 //--------------------------------------------------------------------

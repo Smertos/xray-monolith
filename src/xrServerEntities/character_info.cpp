@@ -1,17 +1,36 @@
-﻿//////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////
 // character_info.cpp			игровая информация для персонажей в игре
 // 
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base6;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "character_info.h"
+#endif
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "ui/xrUIXmlParser.h"
 #	include "PhraseDialog.h"
 #	include "xrServer_Objects_ALife_Monsters.h"
+#endif
 #else // XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "xrUIXmlParser.h"
+#endif
 #endif // XRGAME_EXPORTS
 
 //////////////////////////////////////////////////////////////////////////

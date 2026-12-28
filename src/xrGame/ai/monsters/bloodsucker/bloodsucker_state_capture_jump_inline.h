@@ -1,7 +1,9 @@
 #pragma once
 
 //#include "../states/monster_state_rest_idle.h"
+#ifndef XR_MODULES
 #include "../states/state_custom_action.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -10,6 +12,9 @@
 #define CStateCaptureJumpBloodsuckerAbstract CStateCaptureJumpBloodsucker<_Object>
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateCaptureJumpBloodsuckerAbstract::CStateCaptureJumpBloodsucker(_Object* obj) : inherited(obj)
 {
@@ -49,5 +54,8 @@ void CStateCaptureJumpBloodsuckerAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateCaptureJumpBloodsuckerAbstract

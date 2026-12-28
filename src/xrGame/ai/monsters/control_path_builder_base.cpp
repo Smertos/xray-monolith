@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base31;
+import xr.game.common10;
+import xr.game.main22;
+import xr.game.main34;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_path_builder_base.h"
 #include "basemonster/base_monster.h"
@@ -7,6 +24,7 @@
 #include "../../detail_path_manager.h"
 #include "../../level_location_selector.h"
 #include "../../ai_object_location.h"
+#endif
 
 const u32 pmt_global_failed_duration = 3000;
 

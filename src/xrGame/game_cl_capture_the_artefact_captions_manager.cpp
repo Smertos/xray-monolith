@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main19;
+import xr.game.ui.leaf;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "string_table.h"
 #include "Level.h"
@@ -5,6 +21,7 @@
 #include "game_cl_capture_the_artefact.h"
 #include "game_cl_capture_the_artefact_captions_manager.h"
 #include "Actor.h"
+#endif
 
 CTAGameClCaptionsManager::CTAGameClCaptionsManager()
 {

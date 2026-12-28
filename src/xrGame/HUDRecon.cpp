@@ -1,6 +1,31 @@
 // HUDRecon.cpp: Distance and identification readout
 // 
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine12;
+import xr.engine13;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf21;
+import xr.game.main.leaf8;
+import xr.game.monsters.leaf4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "HUDRecon.h"
 
@@ -30,6 +55,7 @@
 #include "Inventory.h"
 
 #include <ai/monsters/poltergeist/poltergeist.h>
+#endif
 
 u32 C_DEFAULT D3DCOLOR_RGBA(0xff, 0xff, 0xff, 0x80);
 u32 C_ON_ENEMY D3DCOLOR_RGBA(0xff, 0, 0, 0x80);

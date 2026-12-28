@@ -23,6 +23,9 @@ struct CRemoveDangerObject
 	}
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentLocationManager::CAgentLocationManager(CAgentManager* object)
 {
 	VERIFY(object);
@@ -53,3 +56,6 @@ const CAgentLocationManager::LOCATIONS& CAgentLocationManager::locations() const
 {
 	return (m_danger_locations);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

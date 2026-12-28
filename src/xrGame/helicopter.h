@@ -1,7 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "ShootingObject.h"
+#endif
 #include "WeaponAmmo.h"
+#ifndef XR_MODULES
 #include "RocketLauncher.h"
 #include "Entity.h"
 #include "PHSkeleton.h"
@@ -13,6 +16,7 @@
 #include "patrol_path.h"
 #include "PHDestroyable.h"
 #include "Explosive.h"
+#endif
 
 class CScriptGameObject;
 class CLAItem;

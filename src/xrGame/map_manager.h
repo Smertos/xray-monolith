@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "object_interfaces.h"
 #include "map_location_defs.h"
+#endif
 
 class CMapLocationWrapper;
 class CInventoryOwner;

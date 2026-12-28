@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_server.h"
+#endif
 
 CSE_ActorMP::CSE_ActorMP(LPCSTR section) :
 	inherited(section)

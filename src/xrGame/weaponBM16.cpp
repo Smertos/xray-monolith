@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base41;
+import xr.game.main21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "weaponBM16.h"
 #include "Entity.h"
 #include "Actor.h"
+#endif
 
 CWeaponBM16::~CWeaponBM16()
 {

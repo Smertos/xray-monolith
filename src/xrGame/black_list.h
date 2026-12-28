@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "player_state_param.h"
 #include "accumulative_states.h"
+#endif
 
 namespace award_system
 {

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CHitMemoryManager::CHitMemoryManager(CCustomMonster* object, CAI_Stalker* stalker)
 {
 	VERIFY(object);
@@ -51,3 +54,6 @@ IC u32 const& CHitMemoryManager::last_hit_time() const
 {
 	return (m_last_hit_time);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

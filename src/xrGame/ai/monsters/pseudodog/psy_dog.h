@@ -1,6 +1,8 @@
 #pragma once
 #include "pseudodog.h"
+#ifndef XR_MODULES
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CPsyDogPhantom;
 class CPsyDogAura;

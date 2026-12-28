@@ -5,8 +5,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "physic_item.h"
 #include "../xrPhysics/PHUpdateObject.h"
+#endif
 
 class CRocketLauncher;
 struct dContact;

@@ -5,8 +5,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ini_id_loader.h"
 #include "ini_table_loader.h"
+#endif
 
 typedef int MONSTER_COMMUNITY_INDEX;
 typedef shared_str MONSTER_COMMUNITY_ID;

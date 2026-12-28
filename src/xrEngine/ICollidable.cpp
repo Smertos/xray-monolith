@@ -1,7 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "../xrCDB/ISpatial.h"
 #include "ICollidable.h"
 #include "xr_collide_form.h"
+#endif
 
 ICollidable::ICollidable()
 {

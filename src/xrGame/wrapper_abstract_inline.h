@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_game_object_bridge.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION \
 	template <\
@@ -19,6 +21,9 @@
 #define CWrapper CWrapperAbstract<_object_type,ancestor,_base_object_type>
 #define CWrapper2 CWrapperAbstract2<_object_type,ancestor,_base_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CWrapper::CWrapperAbstract()
 {
@@ -148,6 +153,9 @@ void CWrapper2::setup(CScriptGameObject* object, CPropertyStorage* storage)
 	m_object = smart_cast<_object_type*>(&script_game_object_object(*object));
 	VERIFY(m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CWrapper

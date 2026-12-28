@@ -1,7 +1,9 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "poses_blending.h"
 
 //class IKinematicsAnimated;

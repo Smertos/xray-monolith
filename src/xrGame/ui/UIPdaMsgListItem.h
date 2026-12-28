@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "../alife_registry_wrappers.h"
+#endif
 
 struct GAME_NEWS_DATA;
 

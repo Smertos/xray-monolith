@@ -1,0 +1,1 @@
+G="g++ -std=c++26 -fmodules $1"; rm -rf gcm.cache *.o; for f in m0 m; do $G -c -x c++ $f.cppm -o $f.o; done; $G -c a.cpp -o a.o; $G -c u.cpp -o u.o; $G *.o -o u && ./u; echo $?;  for f in m0 m a u; do echo $f: $(nm -C $f.o | grep -E "vtable for .$" | cut -c18- | tr "\n" ";"); done

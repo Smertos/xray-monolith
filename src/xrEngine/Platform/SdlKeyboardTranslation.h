@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrInputContract/InputEvent.h"
+#endif
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>

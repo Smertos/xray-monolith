@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CObjectHandlerPlanner::object_action(u32 action_id, CObject* object)
 {
 	return ((action_id >> 16) == object->ID());
@@ -34,3 +37,6 @@ IC void CObjectHandlerPlanner::add_effect(CActionBase<CAI_Stalker>* action, u16 
 {
 	action->add_effect(CWorldProperty(uid(id, property), value));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

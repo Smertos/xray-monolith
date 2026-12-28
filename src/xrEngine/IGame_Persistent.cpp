@@ -1,6 +1,25 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.cpu_pipe;
+import xr.engine;
+import xr.engine12;
+import xr.engine13;
+import xr.engine20;
+import xr.engine22;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "IGame_Persistent.h"
 
 #include "Environment.h"
@@ -11,6 +30,7 @@
 # include "PS_instance.h"
 # include "CustomHUD.h"
 # include "perlin.h"
+#endif
 
 #ifdef INGAME_EDITOR
 # include "editor_environment_manager.hpp"

@@ -3,9 +3,11 @@
 //////////////////////////////////////////////////////////////////////
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "../../xrServerEntities/alife_space.h"
 #include "character_info_defs.h"
+#endif
 
 class CUIStatic;
 class CCharacterInfo;

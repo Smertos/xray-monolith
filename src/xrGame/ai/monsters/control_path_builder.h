@@ -1,7 +1,9 @@
 #pragma once
 
 #include "control_combase.h"
+#ifndef XR_MODULES
 #include "../../movement_manager.h"
+#endif
 
 class CCustomMonster;
 class CControl_Manager;

@@ -1,7 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.game.main.leaf5;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.physics3;
+import xr.physics7;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "PHStaticGeomShell.h"
+#ifndef XR_MODULES
 #include "SpaceUtils.h"
+#endif
 //#include "GameObject.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
 #include "PHCharacter.h"
 #include "iclimableobject.h"
@@ -10,6 +32,7 @@
 #include "PHCollideValidator.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/bone.h"
+#endif
 
 //#include "game_object_space.h"
 

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentManagerPropertyEvaluatorItem::
 CAgentManagerPropertyEvaluatorItem(CAgentManager* object, LPCSTR evaluator_name) :
 	inherited(object, evaluator_name)
@@ -25,3 +28,6 @@ IC CAgentManagerPropertyEvaluatorDanger::CAgentManagerPropertyEvaluatorDanger(
 	inherited(object, evaluator_name)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

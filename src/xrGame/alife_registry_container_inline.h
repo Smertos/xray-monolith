@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T>
 T& CALifeRegistryContainer::get()
 {
@@ -55,3 +58,6 @@ const T& CALifeRegistryContainer::get() const
         return {};//static_assert(false, "Unsupported registry type");
     }
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

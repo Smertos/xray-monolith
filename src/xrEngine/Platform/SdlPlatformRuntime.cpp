@@ -1,18 +1,33 @@
+#ifdef XR_MODULES
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_scancode.h>
+#include <stdio.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.engine.pure2;
+import xr.r5.pure3;
+#endif
 #if defined(_MSC_VER) && !defined(XRAY_SDL_PLATFORM_RUNTIME_STANDALONE)
 #include "stdafx.h"
 #endif
 
+#ifndef XR_MODULES
 #include "SdlPlatformRuntime.h"
 #include "SdlCursorPolicy.h"
 #include "SdlKeyboardTranslation.h"
 #include "SdlMouseTranslation.h"
 
 #include "../../xrPlatformRuntime/PlatformRuntimeBackend.h"
+#endif
 
 #include <SDL3/SDL.h>
 #ifdef STATIC_RENDERER_R5
+#ifndef XR_MODULES
 #include "SdlVulkanBridge.h"
 #include "../../Layers/xrRenderPC_R5/R5VulkanCore.h"
+#endif
 #include <SDL3/SDL_vulkan.h>
 #endif
 

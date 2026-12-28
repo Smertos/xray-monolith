@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf22;
+import xr.third.imgui;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_imgui.h"
+#endif
 #include "script_imgui_inline.h"
+#ifndef XR_MODULES
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#endif
 
 using namespace luabind;
 #pragma optimize("s",on)

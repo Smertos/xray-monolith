@@ -8,10 +8,12 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "space_restrictor.h"
 #include "../xrEngine/Feel_Touch.h"
 #include "script_space_forward.h"
 #include "script_export_space.h"
+#endif
 
 class CScriptGameObject;
 

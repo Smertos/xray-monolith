@@ -9,7 +9,9 @@
 #pragma once
 
 #include <queue>
+#ifndef XR_MODULES
 #include "object_interfaces.h"
+#endif
 #include "object_type_traits.h"
 #include "object_comparer.h"
 #include "object_cloner.h"

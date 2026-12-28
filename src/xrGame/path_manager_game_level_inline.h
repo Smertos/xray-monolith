@@ -29,6 +29,9 @@
 	_iteration_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CGameVertexTypePathManager::~CPathManager()
 {
@@ -81,6 +84,9 @@ IC void CGameVertexTypePathManager::create_path(T& vertex)
 	if (this->path)
 		inherited::create_path(vertex);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CGameVertexTypePathManager

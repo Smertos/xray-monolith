@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : AI space class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.common;
+import xr.game.common7;
+import xr.game.main.leaf17;
+import xr.game.main35;
+import xr.game.main41;
+import xr.game.main43;
+import xr.game.main44;
+import xr.game.main55;
+import xr.game.main59;
+import xr.game.main70;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_graph.h"
 #include "game_level_cross_table.h"
@@ -20,6 +45,7 @@
 #include "alife_simulator.h"
 #include "moving_objects.h"
 #include "doors_manager.h"
+#endif
 #include "../xrEngine/dedicated_server_only.h"
 #include "../xrEngine/no_single.h"
 

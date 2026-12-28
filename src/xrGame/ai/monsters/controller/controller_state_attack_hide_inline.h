@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../ai_space.h"
 #include "../monster_cover_manager.h"
 #include "../../../cover_point.h"
 #include "../../../Level.h"
+#endif
 #include "../../../level_debug.h"
 
 
@@ -12,6 +14,9 @@
 >
 #define CStateControllerHideAbstract CStateControlHide<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControllerHideAbstract::initialize()
 {
@@ -109,6 +114,9 @@ void CStateControllerHideAbstract::select_target_point()
 	if (m_state_fast_run && (Random.randI(100) < 50))
 		this->object->set_mental_state(CController::eStateIdle);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControllerHideAbstract

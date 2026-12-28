@@ -5,9 +5,20 @@
 //	Author		: Dmitriy Iassenev
 //	Description : debug renderer
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine4;
+import xr.game.base16;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "debug_renderer.h"
+#endif
 
 void CDebugRenderer::add_lines		(Fvector const *vertices, u32 const &vertex_count, u16 const *pairs, u32 const &pair_count, u32 const &color, bool bHud)
 {

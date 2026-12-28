@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC u32 CEnemyManager::last_enemy_time() const
 {
 	return (m_last_enemy_time);
@@ -53,3 +56,6 @@ IC void CEnemyManager::invalidate_enemy()
 {
 	m_smart_cover_enemy = 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

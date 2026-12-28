@@ -7,6 +7,9 @@
 
 
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T>
 ALife::ERelationType RELATION_REGISTRY::GetRelationBetween(T char1, T char2) const
 {
@@ -91,3 +94,6 @@ CHARACTER_GOODWILL RELATION_REGISTRY::GetAttitude(T from, T to) const
 
 	return attitude;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

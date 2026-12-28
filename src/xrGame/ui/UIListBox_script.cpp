@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf3;
+import xr.game.ui13;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIListBox.h"
 #include "UIListBoxItem.h"
@@ -7,6 +21,7 @@
 #include "UISpinText.h"
 #include "UIMapInfo.h"
 #include "UIComboBox.h"
+#endif
 
 using namespace luabind;
 

@@ -8,7 +8,26 @@
 //	Modified by Axel DominatoR
 //	Last updated: 13/08/2015
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.main18;
+import xr.game.ui6;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "eatable_item.h"
 #include "xrMessages.h"
@@ -19,6 +38,7 @@
 #include "InventoryOwner.h"
 #include "UIGameCustom.h"
 #include "ui/UIActorMenu.h"
+#endif
 
 CEatableItem::CEatableItem()
 {

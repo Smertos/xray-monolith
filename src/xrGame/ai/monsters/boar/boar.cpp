@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.monsters.leaf;
+import xr.game.monsters3;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "boar.h"
 #include "boar_state_manager.h"
@@ -6,6 +21,7 @@
 #include "../../../game_object_space.h"
 #include "../control_animation_base.h"
 #include "../control_movement_base.h"
+#endif
 
 
 CAI_Boar::CAI_Boar()

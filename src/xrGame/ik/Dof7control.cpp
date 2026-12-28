@@ -29,9 +29,22 @@
   MODIFICATIONS.
 
  */
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define DOT(u,v) (u[0]*v[0] + u[1]*v[1] + u[2]*v[2])
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik;
+import xr.game.main65;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Dof7control.h"
 #include "mathTrig.h"
+#endif
 
 
 // #define SRSDEBUG

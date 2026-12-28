@@ -6,13 +6,27 @@
 // mail:		narrator@gsc-game.kiev.ua
 //
 // copyright 2005 GSC Game World
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.ui.leaf12;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UITextureMaster.h"
 #include "UIStaticItem.h"
 #include "uiabstract.h"
 #include "xrUIXmlParser.h"
 #include "../Include/xrRender/UIShader.h"
+#endif
 #include <iostream>
 
 xr_map<shared_str, TEX_INFO> CUITextureMaster::m_textures;

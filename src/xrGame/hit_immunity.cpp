@@ -1,9 +1,20 @@
 // hit_immunity.cpp:	класс для тех объектов, которые поддерживают
 //						коэффициенты иммунитета для разных типов хитов
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base23;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "hit_immunity.h"
+#endif
 
 
 CHitImmunity::CHitImmunity()

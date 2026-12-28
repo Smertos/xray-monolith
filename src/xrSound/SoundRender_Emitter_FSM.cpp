@@ -1,10 +1,27 @@
+#ifdef XR_MODULES
+#include <AL/al.h>
+#include <AL/alc.h>
+#include <AL/efx.h>
+#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.base29;
+import xr.game.server4;
+import xr.sound;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "SoundRender_Emitter.h"
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
 #include "SoundRender_Target.h"
+#endif
 
 //#define MEASURE_PROCESSING_TIME
 
@@ -336,7 +353,9 @@ IC void volume_lerp(float& c, float t, float s, float dt)
 	c += (diff / diff_a) * mot;
 }
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/ai_sounds.h"
+#endif
 
 BOOL CSoundRender_Emitter::update_culling(float dt)
 {

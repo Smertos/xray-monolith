@@ -6,6 +6,9 @@
 
 #define CStateMonsterMoveToRestrictorAbstract CStateMonsterMoveToRestrictor<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterMoveToRestrictorAbstract::initialize()
 {
@@ -39,6 +42,9 @@ bool CStateMonsterMoveToRestrictorAbstract::check_completion()
 {
 	return (this->object->control().path_builder().accessible(this->object->Position()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterMoveToRestrictorAbstract

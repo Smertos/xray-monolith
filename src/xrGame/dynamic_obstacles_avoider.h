@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "static_obstacles_avoider.h"
+#endif
 
 class dynamic_obstacles_avoider : public static_obstacles_avoider
 {

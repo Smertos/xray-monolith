@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIProgressBar.h"
 #include "UIProgressShape.h"
+#endif
 
 class CUIMotionIcon : public CUIWindow
 {

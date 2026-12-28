@@ -2,7 +2,9 @@
 #define CAR_LIGHTS_H
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Render.h"
+#endif
 
 class CCarLights;
 class CCar;

@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../CustomMonster.h"
 
 #include "../monster_enemy_memory.h"
@@ -25,6 +26,7 @@
 #include "../monster_sound_defs.h"
 
 #include "../monster_aura.h"
+#endif
 
 class CCharacterPhysicsSupport;
 class CMonsterCorpseCoverEvaluator;
@@ -660,7 +662,9 @@ public:
 // CBaseMonster's  debug template functions
 //-------------------------------------------------------------------
 
+#ifndef XR_MODULES
 #include "../../../ai_debug_variables.h"
+#endif
 
 #ifdef DEBUG
 template <class Type>
@@ -672,6 +676,9 @@ bool   CBaseMonster::get_debug_var (pcstr var_name, OUT Type& result)
 }
 #endif // DEBUG
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class Type>
 Type CBaseMonster::override_if_debug(pcstr var_name, Type value)
 {
@@ -682,5 +689,8 @@ Type CBaseMonster::override_if_debug(pcstr var_name, Type value)
 	return value;
 #endif // DEBUG
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #include "base_monster_inline.h"

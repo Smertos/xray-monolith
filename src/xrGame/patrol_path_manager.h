@@ -8,12 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "Level.h"
 #include "script_engine.h"
 #include "patrol_path_storage.h"
 #include "patrol_path.h"
 #include "patrol_path_manager_space.h"
 #include "script_callback_ex.h"
+#endif
 
 template <typename _return_type>
 class CScriptCallbackEx;

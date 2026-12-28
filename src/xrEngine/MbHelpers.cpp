@@ -1,6 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "MbHelpers.h"
+#endif
 
 #define BITS1_MASK 0x80 // 10000000b
 #define BITS2_MASK 0xC0 // 11000000b

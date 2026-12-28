@@ -1,7 +1,9 @@
 #ifndef SCREENSHOTS_COMMON_INCLUDED
 #define SCREENSHOTS_COMMON_INCLUDED
 
+#ifndef XR_MODULES
 #include "../3rd party/crypto/crypto.h"
+#endif
 
 namespace screenshots
 {

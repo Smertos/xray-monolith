@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/UIShader.h"
 #include "R5DrawPacket.h"
+#endif
 
 #include <vector>
 

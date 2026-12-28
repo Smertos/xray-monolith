@@ -6,15 +6,19 @@
 #pragma		once
 
 
+#ifndef XR_MODULES
 #include "character_info_defs.h"
 #include "shared_data.h"
 #include "xml_str_id_loader.h"
+#endif
 
 
 #ifdef XRGAME_EXPORTS
 
+#ifndef XR_MODULES
 #include "PhraseDialogDefs.h"
 #include "character_community.h"
+#endif
 
 #endif
 

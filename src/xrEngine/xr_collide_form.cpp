@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine2;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "xr_collide_form.h"
@@ -7,10 +22,13 @@
 #include "xrLevel.h"
 #include "Fmesh.h"
 #include "../xrCDB/Frustum.h"
+#endif
 
 //#include "skeletoncustom.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
 #include "bone.h"
+#endif
 #ifdef DEBUG
 IC float DET(const Fmatrix& a)
 {

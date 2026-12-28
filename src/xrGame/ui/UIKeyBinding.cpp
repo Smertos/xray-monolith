@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf3;
+import xr.game.ui3;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIKeyBinding.h"
 #include "UIXmlInit.h"
@@ -6,6 +22,7 @@
 #include "UIScrollView.h"
 #include "../xr_level_controller.h"
 #include "../string_table.h"
+#endif
 
 CUIKeyBinding::CUIKeyBinding()
 {

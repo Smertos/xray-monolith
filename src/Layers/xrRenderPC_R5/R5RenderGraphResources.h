@@ -2,7 +2,9 @@
 
 #include "R5RenderGraphLayout.h"
 
+#ifndef XR_MODULES
 #include <vulkan/vulkan.h>
+#endif
 
 #include <cstdint>
 #include <limits>

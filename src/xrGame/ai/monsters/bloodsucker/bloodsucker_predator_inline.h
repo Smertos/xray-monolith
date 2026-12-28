@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/state_move_to_point.h"
 #include "../states/state_look_point.h"
 #include "../states/state_custom_action.h"
@@ -10,6 +11,7 @@
 #include "../../../Actor.h"
 #include "../../../actor_memory.h"
 #include "../../../visual_memory_manager.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -18,6 +20,9 @@
 
 #define CStateBloodsuckerPredatorAbstract CStateBloodsuckerPredator<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBloodsuckerPredatorAbstract::CStateBloodsuckerPredator(_Object* obj) : inherited(obj)
 {
@@ -227,6 +232,9 @@ void CStateBloodsuckerPredatorAbstract::select_camp_point()
 	CMonsterSquad* squad = monster_squad().get_squad(this->object);
 	squad->lock_cover(m_target_node);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBloodsuckerPredatorAbstract

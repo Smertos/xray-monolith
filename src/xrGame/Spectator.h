@@ -3,11 +3,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Touch.h"
 #include "../xrEngine/IInputReceiver.h"
 
 #include "Entity.h"
 #include "Actor_Flags.h"
+#endif
 
 // refs
 class CActor;

@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "graph_engine.h"
+#endif
 #include "profiler.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -20,6 +22,9 @@
 
 #define CSelectorTemplate CAbstractLocationSelector<_Graph,_VertexEvaluator,_vertex_id_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSelectorTemplate::CAbstractLocationSelector(CRestrictedObject* object)
 {
@@ -149,6 +154,9 @@ TEMPLATE_SPECIALIZATION
 IC void CSelectorTemplate::after_search()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef CSelectorTemplate

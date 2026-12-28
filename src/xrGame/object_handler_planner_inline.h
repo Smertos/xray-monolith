@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAI_Stalker& CObjectHandlerPlanner::object() const
 {
 	VERIFY(m_object);
@@ -23,3 +26,6 @@ IC u32 CObjectHandlerPlanner::current_action_state_id() const
 {
 	return (action_state_id(current_action_id()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

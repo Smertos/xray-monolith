@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "pp_effector_custom.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CPPEffectorDistance

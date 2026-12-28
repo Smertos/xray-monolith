@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : vision client
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base35;
+import xr.game.main22;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "vision_client.h"
 #include "Entity.h"
 #include "visual_memory_manager.h"
+#endif
 
 IC const CEntity& vision_client::object() const
 {

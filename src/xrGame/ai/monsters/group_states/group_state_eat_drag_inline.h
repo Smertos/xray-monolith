@@ -1,9 +1,11 @@
 #pragma once
 
 //#include "../../../PHCharacter.h"
+#ifndef XR_MODULES
 #include "../../../../xrPhysics/IPHCapture.h"
 #include "../../../CaptureBoneCallback.h"
 #include "../../../../Include/xrRender/Kinematics.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -12,6 +14,9 @@
 
 #define CStateGroupDragAbstract CStateGroupDrag<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupDragAbstract::CStateGroupDrag(_Object* obj) : inherited(obj)
 {
@@ -197,6 +202,9 @@ bool CStateGroupDragAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupDragAbstract

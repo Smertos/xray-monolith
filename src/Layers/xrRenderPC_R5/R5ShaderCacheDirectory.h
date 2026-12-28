@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5ShaderCache.h"
+#endif
 
 #include <atomic>
 #include <cstdint>

@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure;
+#endif
+#ifndef XR_MODULES
 #include "R5GameplayScene.h"
+#endif
 
 #include <algorithm>
 #include <bit>

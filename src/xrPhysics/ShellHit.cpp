@@ -1,7 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics7;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PHShellSplitter.h"
 #include "PHFracture.h"
 #include "PHJointDestroyInfo.h"
@@ -9,6 +24,7 @@
 
 #include "PHElement.h"
 #include "PHShell.h"
+#endif
 
 
 void CPHShell::applyHit(const Fvector& pos, const Fvector& dir, float val, const u16 id, ALife::EHitType hit_type)

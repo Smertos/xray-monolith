@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.common10;
+import xr.game.main36;
+import xr.game.main5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "base_monster.h"
 
@@ -7,6 +25,7 @@
 #include "../../../Hit.h"
 #include "../../../PHDestroyable.h"
 #include "../../../CharacterPhysicsSupport.h"
+#endif
 
 void CBaseMonster::net_Save(NET_Packet& P)
 {

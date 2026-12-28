@@ -9,11 +9,13 @@
 #define SMART_COVER_LOOPHOLE_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
 #include "script_space_forward.h"
 #include "associative_vector.h"
 #include "graph_abstract.h"
 #include "smart_cover_action.h"
+#endif
 
 namespace smart_cover
 {
@@ -87,6 +89,8 @@ namespace smart_cover
 	};
 } // namespace smart_cover
 
+#ifndef XR_MODULES
 #include "smart_cover_loophole_inline.h"
+#endif
 
 #endif // SMART_COVER_LOOPHOLE_H_INCLUDED

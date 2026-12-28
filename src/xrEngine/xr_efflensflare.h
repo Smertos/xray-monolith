@@ -1,9 +1,11 @@
 #ifndef xr_efflensflareH
 #define xr_efflensflareH
 
+#ifndef XR_MODULES
 #include "../xrCDB/xr_collide_defs.h"
 
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 #include "../Include/xrRender/LensFlareRender.h"
 
 class ENGINE_API CInifile;

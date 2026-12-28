@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CGraphEngine::CGraphEngine(u32 max_vertex_count)
 {
 	m_algorithm = xr_new<CAlgorithm>(max_vertex_count);
@@ -275,5 +278,8 @@ IC bool CGraphEngine::search(
 	STOP_PROFILE
 #endif
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // AI_COMPILER

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_svclient_validation.h"
 #include "GameObject.h"
 #include "Level.h"
+#endif
 
 bool is_object_valid_on_svclient(u16 id_entity)
 {

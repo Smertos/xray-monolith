@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine4;
+import xr.r54;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5ControlledRenderable.h"
 
 #include "R5RenderInterface.h"
 #include "R5RenderVisual.h"
+#endif
 
 #include <algorithm>
 #include <cmath>

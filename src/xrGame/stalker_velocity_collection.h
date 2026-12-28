@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_monster_space.h"
+#endif
 
 class CStalkerVelocityCollection
 {

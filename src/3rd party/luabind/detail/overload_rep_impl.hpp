@@ -23,6 +23,9 @@
 #pragma once
 namespace luabind::detail
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace luabind::detail {
+#endif
 	inline int overload_rep::call(lua_State* L, bool force_static_call) const
 	{
 		if (force_static_call)
@@ -30,5 +33,8 @@ namespace luabind::detail
 		else
 			return call_fun(L);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace luabind::detail {
+#endif
 
 }

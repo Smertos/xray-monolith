@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptMonsterAction::CScriptMonsterAction()
 {
 	m_tObject = NULL;
@@ -28,3 +31,6 @@ IC CScriptMonsterAction::CScriptMonsterAction(MonsterSpace::EScriptMonsterGlobal
 	m_bCompleted = false;
 	SetObject(tObj);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

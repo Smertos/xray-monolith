@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.engine.pure2;
+#endif
+#ifndef XR_MODULES
 #include "LegacyTextEncoding.h"
+#endif
 
 #include <cstdint>
 #include <utility>

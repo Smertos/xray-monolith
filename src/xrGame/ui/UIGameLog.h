@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIScrollView.h"
+#endif
 
 class CUIXml;
 class CUIPdaKillMessage;

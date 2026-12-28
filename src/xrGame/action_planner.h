@@ -8,11 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "problem_solver.h"
 #include "action_base.h"
 #include "property_evaluator.h"
 #include "property_storage.h"
 #include "script_export_space.h"
+#endif
 #include "ai_debug.h"
 
 class CScriptGameObject;
@@ -121,7 +123,13 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 typedef CActionPlanner<CScriptGameObject> CScriptActionPlanner;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <>
 void CScriptActionPlanner::script_register(lua_State* L);
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #include "action_planner_inline.h"

@@ -14,6 +14,9 @@
 
 #define CConstructorBuilderAllocator CBuilderAllocatorConstructor<_1,_2>::CDataStorage<_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CConstructorBuilderAllocator::CDataStorage(const u32 vertex_count) :
 	CDataStorageBase(vertex_count),
@@ -32,6 +35,9 @@ IC void CConstructorBuilderAllocator::init()
 	CDataStorageBase::init();
 	CDataStorageAllocator::init();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CConstructorBuilderAllocator

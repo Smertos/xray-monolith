@@ -5,12 +5,28 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Detail path manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.main36;
+import xr.game.main39;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "detail_path_manager.h"
 #include "ai_space.h"
 #include "ai_object_location.h"
 #include "level_graph.h"
+#endif
 
 #ifdef DEBUG
 #	include "CustomMonster.h"
@@ -169,7 +185,9 @@ void CDetailPathManager::on_travel_point_change(const u32& previous_travel_point
 	m_distance_to_target_actual = false;
 }
 
+#ifndef XR_MODULES
 #include "GameObject.h"
+#endif
 
 u32 CDetailPathManager::location_on_path(const CGameObject* object, float distance, Fvector& result) const
 {

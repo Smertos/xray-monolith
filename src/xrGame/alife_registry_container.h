@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "alife_abstract_registry.h"
 
 #include "InfoPortionDefs.h"
@@ -15,13 +16,16 @@
 #include "alife_abstract_registry.h"
 #include "character_info_defs.h"
 #include "relation_registry_defs.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "GameTaskDefs.h"
 #include "game_news.h"
 #include "map_location_defs.h"
 
 #include "actor_statistic_defs.h"
+#endif
 
 using CInfoPortionRegistry = CALifeAbstractRegistry<u16, KNOWN_INFO_VECTOR>;
 using CRelationRegistry = CALifeAbstractRegistry<u16, RELATION_DATA>;

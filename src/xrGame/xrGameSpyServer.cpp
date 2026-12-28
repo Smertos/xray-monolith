@@ -1,7 +1,23 @@
+#ifdef XR_MODULES
+#include <unistd.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrMessages.h"
+#endif
 #include "xrGameSpyServer.h"
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 //#define DEMO_BUILD
 

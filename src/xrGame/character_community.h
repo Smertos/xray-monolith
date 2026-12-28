@@ -8,7 +8,9 @@
 #include "ini_id_loader.h"
 #include "ini_table_loader.h"
 
+#ifndef XR_MODULES
 #include "character_info_defs.h"
+#endif
 
 
 struct COMMUNITY_DATA

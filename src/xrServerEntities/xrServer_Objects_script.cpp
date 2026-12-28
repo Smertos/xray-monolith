@@ -5,12 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Server objects script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base15;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.server3;
+import xr.game.server4;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer_Objects.h"
 #include "PHNetState.h"
 #include "xrServer_script_macroses.h"
 #include "script_ini_file.h"
+#endif
 
 using namespace luabind;
 

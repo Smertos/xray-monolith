@@ -5,11 +5,30 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server base object
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine3;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base8;
+import xr.game.main41;
+import xr.game.server2;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects.h"
 #include "xrMessages.h"
 #include "game_base_space.h"
+#endif
 #include "script_value_container_impl.h"
 #include "clsid_game.h"
 
@@ -19,11 +38,15 @@
 #pragma warning(pop)
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "object_factory.h"
+#endif
 #endif
 
 #ifndef XRSE_FACTORY_EXPORTS
+#ifndef XR_MODULES
 #	include "xrEProps.h"
+#endif
 
 IPropHelper& PHelper()
 {
@@ -34,8 +57,10 @@ IPropHelper& PHelper()
 }
 
 #	ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #		include "ai_space.h"
 #		include "alife_simulator.h"
+#endif
 #	endif // #ifdef XRGAME_EXPORTS
 #endif
 

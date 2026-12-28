@@ -56,3 +56,13 @@ add_subdirectory(xrSound)
 add_subdirectory(xrPhysics)
 add_subdirectory(xrGame)
 add_subdirectory(xrEngine)
+
+if(XRAY_MODULES)
+    add_subdirectory(modules)
+    xray_import_modules(
+        xrPlatformRuntime xrShaderCompiler xrInputSystem xrAPI
+        xrRenderPC_R5ShaderRuntime xrRenderPC_R5Core xrRenderPC_R5 xrSdlPlatformRuntime
+        xrCore xrCDB xrCPU_Pipe xrXMLParser xrNetServer xrParticles xrSound xrPhysics
+        xrGame xrEngine
+    )
+endif()

@@ -1,12 +1,17 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../Level.h"
+#endif
 
 #define GOOD_DISTANCE_FOR_TELE	15.f
 #define MAX_TIME_CHECK_FAILURE	6000
 
 BOOL g_telekinetic_objects_include_corpses = 0;
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename Object>
 CStateBurerAttackTele<Object>::CStateBurerAttackTele(Object* obj) : inherited(obj), m_action()
 {
@@ -390,6 +395,9 @@ bool CStateBurerAttackTele<Object>::CheckTeleStart()
 	// всё ок можно начинать телекинез
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // Выбор подходящих объектов для телекинеза
@@ -436,6 +444,9 @@ public:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename Object>
 void CStateBurerAttackTele<Object>::SelectObjects()
 {
@@ -525,3 +536,6 @@ void CStateBurerAttackTele<Object>::HandleGrenades()
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

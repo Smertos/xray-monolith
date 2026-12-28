@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : script game object class smart covers stuff
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main73;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -13,6 +29,7 @@
 #include "stalker_movement_manager_smart_cover.h"
 #include "script_callback_ex.h"
 #include "smart_cover.h"
+#endif
 
 bool CScriptGameObject::use_smart_covers_only() const
 {

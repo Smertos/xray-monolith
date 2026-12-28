@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main68;
+import xr.game.ui.leaf6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../Level.h"
 #include "../map_location.h"
@@ -8,6 +23,7 @@
 #include "UIStatic.h"
 #include "../string_table.h"
 #include "../../xrEngine/xr_input.h"		//remove me !!!
+#endif
 
 const u32 activeLocalMapColor = 0xffffffff; //0xffc80000;
 const u32 inactiveLocalMapColor = 0xffffffff; //0xff438cd1;

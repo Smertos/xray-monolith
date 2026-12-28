@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.physics10;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_client.h"
 #include "Inventory.h"
@@ -5,8 +22,11 @@
 #include "GamePersistent.h"
 #include "game_cl_base.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/phvalide.h"
+#endif
 
 void CActorMP::net_Import(NET_Packet& P)
 {

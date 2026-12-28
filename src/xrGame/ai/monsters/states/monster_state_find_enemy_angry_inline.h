@@ -6,6 +6,9 @@
 
 #define CStateMonsterFindEnemyAngryAbstract CStateMonsterFindEnemyAngry<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterFindEnemyAngryAbstract::CStateMonsterFindEnemyAngry(_Object* obj) : inherited(obj)
 {
@@ -30,3 +33,6 @@ bool CStateMonsterFindEnemyAngryAbstract::check_completion()
 	if (this->time_state_started + 4000 > Device.dwTimeGlobal) return false;
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

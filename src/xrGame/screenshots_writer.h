@@ -1,7 +1,9 @@
 #ifndef SCREENSHOT_WRITER_INCLUDED
 #define SCREENSHOT_WRITER_INCLUDED
 
+#ifndef XR_MODULES
 #include "xr_dsa_signer.h"
+#endif
 
 namespace screenshots
 {

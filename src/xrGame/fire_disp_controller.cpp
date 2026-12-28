@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "fire_disp_controller.h"
 #include "Actor.h"
 #include "Inventory.h"
 #include "Weapon.h"
 #include "Level.h"
+#endif
 
 float const CFireDispertionController::default_inertion = 5.91f; //time to pass value of dispertion = 1
 

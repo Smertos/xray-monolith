@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_monster_utils.h"
 #include "../../Entity.h"
@@ -6,6 +24,7 @@
 #include "../../level_graph.h"
 #include "../../../Include/xrRender/Kinematics.h"
 #include "basemonster/base_monster.h"
+#endif
 // проверить, находится ли объект entity на ноде
 // возвращает позицию объекта, если он находится на ноде, или центр его ноды
 Fvector get_valid_position(const CEntity* entity, const Fvector& actual_position)

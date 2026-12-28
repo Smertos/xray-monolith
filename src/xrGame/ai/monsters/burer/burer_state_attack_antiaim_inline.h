@@ -1,7 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../anti_aim_ability.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class Object>
 CStateBurerAntiAim<Object>::CStateBurerAntiAim(Object* obj) : inherited(obj)
 {
@@ -54,3 +59,6 @@ bool CStateBurerAntiAim<Object>::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

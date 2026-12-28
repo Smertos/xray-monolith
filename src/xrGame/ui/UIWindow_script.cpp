@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base26;
+import xr.game.common3;
+import xr.game.common5;
+import xr.game.main13;
+import xr.game.main17;
+import xr.game.ui.leaf12;
+import xr.game.ui3;
+import xr.game.ui5;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIWindow.h"
 #include "UIFrameWindow.h"
@@ -5,13 +25,16 @@
 #include "UIDialogWnd.h"
 #include "UIDialogHolder.h"
 #include "../GamePersistent.h"
+#endif
 //#include "UILabel.h"
+#ifndef XR_MODULES
 #include "UIMMShniaga.h"
 #include "UITextureMaster.h"
 #include "UIScrollView.h"
 #include "UIHint.h"
 #include "../ScriptXMLInit.h"
 #include "../UICursor.h"
+#endif
 
 CFontManager& mngr()
 {

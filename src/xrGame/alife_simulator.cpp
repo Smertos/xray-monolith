@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine22;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main7;
+import xr.game.server2;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_simulator.h"
 #include "xrServer_Objects_ALife.h"
@@ -16,6 +34,7 @@
 #include "object_factory.h"
 #include "alife_object_registry.h"
 #include "../xrEngine/XR_IOConsole.h"
+#endif
 
 #ifdef DEBUG
 #	include "moving_objects.h"

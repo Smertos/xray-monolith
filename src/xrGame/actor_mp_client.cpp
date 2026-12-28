@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine10;
+import xr.engine11;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main.leaf12;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.ui.leaf4;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_mp_client.h"
 #include "ActorCondition.h"
@@ -9,6 +28,7 @@
 #include "ui/UIDragDropReferenceList.h"
 #include "UIGameCustom.h"
 #include "eatable_item.h"
+#endif
 
 //if we are not current control entity we use this value
 const float CActorMP::cam_inert_value = 0.7f;

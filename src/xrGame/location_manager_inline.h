@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CLocationManager::CLocationManager(CGameObject* object)
 {
 	VERIFY(object);
@@ -19,3 +22,6 @@ IC const GameGraph::TERRAIN_VECTOR& CLocationManager::vertex_types() const
 {
 	return (m_vertex_types);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

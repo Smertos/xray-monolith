@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CCustomMonster::angle_lerp_bounds(float& a, float b, float c, float d)
 {
 	if (c * d >= angle_difference(a, b))
@@ -29,12 +32,18 @@ IC void CCustomMonster::vfNormalizeSafe(Fvector& Vector)
 		Vector.z = 0.f;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 ICF bool left_angle(float y1, float y2)
 {
 	return (_sin(y1) * _cos(y2) - _sin(y2) * _cos(y1) <= 0.f);
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CMemoryManager& CCustomMonster::memory() const
 {
 	VERIFY(m_memory_manager);
@@ -109,3 +118,6 @@ IC moving_object* CCustomMonster::get_moving_object() const
 	VERIFY2(m_moving_object, make_string("object [%d][%s]",ID(),*cName()));
 	return (m_moving_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

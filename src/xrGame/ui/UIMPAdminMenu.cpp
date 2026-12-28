@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.ui.leaf6;
+import xr.game.ui.leaf7;
+import xr.game.ui11;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMPAdminMenu.h"
 #include "UIMPPlayersAdm.h"
@@ -12,6 +31,7 @@
 #include "UIMessageBoxEx.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "xrInputContract/InputCodes.h"
+#endif
 
 CUIMpAdminMenu::CUIMpAdminMenu()
 {

@@ -5,7 +5,70 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Level script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine14;
+import xr.engine16;
+import xr.engine18;
+import xr.engine19;
+import xr.engine21;
+import xr.engine24;
+import xr.engine25;
+import xr.engine4;
+import xr.engine5;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common5;
+import xr.game.common7;
+import xr.game.main.leaf19;
+import xr.game.main.leaf21;
+import xr.game.main.leaf5;
+import xr.game.main.leaf6;
+import xr.game.main.leaf9;
+import xr.game.main10;
+import xr.game.main12;
+import xr.game.main14;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.main23;
+import xr.game.main3;
+import xr.game.main35;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main43;
+import xr.game.main47;
+import xr.game.main49;
+import xr.game.main53;
+import xr.game.main55;
+import xr.game.main64;
+import xr.game.main68;
+import xr.game.main70;
+import xr.game.server3;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf6;
+import xr.game.ui10;
+import xr.game.ui12;
+import xr.game.ui13;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Level.h"
 #include "Actor.h"
@@ -64,6 +127,7 @@
 #include "cover_manager.h"
 #include "cover_point.h"
 #include "ActorCondition.h"
+#endif
 
 using namespace luabind;
 
@@ -756,7 +820,9 @@ void iterate_sounds2(LPCSTR prefix, u32 max_count, ::luabind::object object, ::l
 	iterate_sounds(prefix, max_count, temp);
 }
 
+#ifndef XR_MODULES
 #include "ActorEffector.h"
+#endif
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
 {
@@ -820,8 +886,10 @@ float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam
 }
 
 // demonized: Get cam effector transform data from "*.anm" file
+#ifndef XR_MODULES
 #include "../xrEngine/motion.h"
 #include "../xrEngine/envelope.h"
+#endif
 bool getCamEffectorTransformData(::luabind::object& t, LPCSTR animationFile)
 {
 	string_path full_path;
@@ -985,7 +1053,9 @@ void set_music_volume(float v) {
 	clamp(psSoundVMusicFactor, 0.0f, 1.0f);
 }
 
+#ifndef XR_MODULES
 #include "actor_statistic_mgr.h"
+#endif
 
 void add_actor_points(LPCSTR sect, LPCSTR detail_key, int cnt, int pts)
 {
@@ -1003,7 +1073,9 @@ int get_actor_points(LPCSTR sect)
 }
 
 
+#ifndef XR_MODULES
 #include "ActorEffector.h"
+#endif
 
 void add_complex_effector(LPCSTR section, int id)
 {
@@ -1015,7 +1087,9 @@ void remove_complex_effector(int id)
 	RemoveEffector(Actor(), id);
 }
 
+#ifndef XR_MODULES
 #include "PostprocessAnimator.h"
+#endif
 
 void add_pp_effector(LPCSTR fn, int id, bool cyclic)
 {
@@ -1045,7 +1119,9 @@ void set_pp_effector_factor2(int id, float f)
 	if (pp) pp->SetCurrentFactor(f);
 }
 
+#ifndef XR_MODULES
 #include "relation_registry.h"
+#endif
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
 {
@@ -1512,7 +1588,9 @@ void reload_language()
 	CStringTable().ReloadLanguage();
 }
 
+#ifndef XR_MODULES
 #include "player_hud.h"
+#endif
 
 void hud_adj_offs(int off, int idx, float x, float y, float z)
 {
@@ -1542,8 +1620,10 @@ void hud_adj_offs(int off, int idx, float x, float y, float z)
 		g_player_hud->m_adjust_offset[off][idx].set(x, y, z);
 }
 
+#ifndef XR_MODULES
 #include "Inventory.h"
 #include "Weapon.h"
+#endif
 
 void hud_adj_value(LPCSTR name, float val)
 {

@@ -1,9 +1,13 @@
 #ifndef UI_ACHIVEMENTS_INDICATOR_INCLUDED
 #define UI_ACHIVEMENTS_INDICATOR_INCLUDED
 
+#ifndef XR_MODULES
 #include "ui/UIStatic.h"
+#endif
 #include "ui/KillMessageStruct.h"
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 class CUIXml;
 class CUIGameLog;

@@ -1,7 +1,24 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/opcode.h"
+import std.compat;
+import xr.cdb3;
+import xr.core;
+import xr.game.base15;
+import xr.game.base16;
+import xr.physics11;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "PHNetState.h"
+#endif
 
 //////////////////////////////////////8/////////////////////////////////////////////////////
 

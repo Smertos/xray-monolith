@@ -5,7 +5,31 @@
 //	Author		: Dmitriy Iassenev
 //	Description : stalker movement manager class with smart covers
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf25;
+import xr.game.main22;
+import xr.game.main35;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main54;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main74;
+import xr.game.main76;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "movement_manager_space.h"
@@ -25,6 +49,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "Inventory.h"
 #include "Weapon.h"
+#endif
 
 namespace smart_cover
 {

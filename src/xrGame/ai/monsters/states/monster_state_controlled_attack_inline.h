@@ -6,6 +6,9 @@
 
 #define CStateMonsterControlledAttackAbstract CStateMonsterControlledAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterControlledAttackAbstract::CStateMonsterControlledAttack(_Object* obj) : inherited(obj)
 {
@@ -46,6 +49,9 @@ const CEntityAlive*CStateMonsterControlledAttackAbstract::get_enemy()
 	VERIFY(entity);
 	return smart_cast<const CEntityAlive*>(entity->get_data().m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterControlledAttackAbstract

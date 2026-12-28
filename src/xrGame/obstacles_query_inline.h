@@ -9,6 +9,9 @@
 #ifndef OBSTACLES_QUERY_INLINE_H
 #define OBSTACLES_QUERY_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC obstacles_query::obstacles_query()
 {
 	init();
@@ -111,5 +114,8 @@ IC const bool& obstacles_query::actual() const
 {
 	return (m_actual);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // OBSTACLES_QUERY_INLINE_H

@@ -1,3 +1,36 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main.leaf21;
+import xr.game.main10;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main63;
+import xr.game.main68;
+import xr.game.ui.leaf6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "map_location.h"
 #include "map_spot.h"
@@ -29,6 +62,7 @@
 #include "ActorHelmet.h"
 #include "Inventory.h"
 #include "HUDManager.h"
+#endif
 //#include "CustomMonster.h"
 
 CMapLocation::CMapLocation(LPCSTR type, u16 object_id)

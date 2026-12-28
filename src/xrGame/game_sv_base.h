@@ -1,13 +1,19 @@
 #pragma once
 
 #include "game_base.h"
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "script_export_space.h"
 #include "../xrCore/client_id.h"
+#endif
 #include "game_sv_base_console_vars.h"
+#ifndef XR_MODULES
 #include "game_sv_event_queue.h"
+#endif
 #include "game_sv_item_respawner.h"
+#ifndef XR_MODULES
 #include "../xrNetServer/NET_Server.h"
+#endif
 
 #define MAX_PLAYERS_COUNT 32
 

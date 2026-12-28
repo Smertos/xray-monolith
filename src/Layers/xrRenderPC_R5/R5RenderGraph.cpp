@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <ctype.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5RenderGraph.h"
+#endif
 
 #include <algorithm>
 #include <cctype>

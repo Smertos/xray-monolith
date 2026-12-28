@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../states/state_hide_from_point.h"
+#endif
 #include "bloodsucker_predator.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -8,6 +10,9 @@
 
 #define CStateBloodsuckerVampireHideAbstract CStateBloodsuckerVampireHide<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBloodsuckerVampireHideAbstract::CStateBloodsuckerVampireHide(_Object* obj) : inherited(obj)
 {
@@ -63,6 +68,9 @@ bool CStateBloodsuckerVampireHideAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBloodsuckerVampireHideAbstract

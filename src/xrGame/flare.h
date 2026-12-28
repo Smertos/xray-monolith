@@ -3,7 +3,9 @@
 class CLAItem;
 class CParticlesObject;
 
+#ifndef XR_MODULES
 #include "hud_item_object.h"
+#endif
 
 class CFlare : public CHudItemObject
 {

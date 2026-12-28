@@ -5,13 +5,28 @@
 //	Autor		:	Alexander Maniluk
 //	Description	:	Artefact object for Capture The Artefact game mode
 ////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main19;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "cta_game_artefact.h"
 #include "cta_game_artefact_activation.h"
 #include "game_cl_capture_the_artefact.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xr_level_controller.h"
+#endif
 
 CtaGameArtefact::CtaGameArtefact()
 {

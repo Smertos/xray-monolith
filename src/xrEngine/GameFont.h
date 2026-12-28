@@ -4,7 +4,9 @@
 
 #include "MbHelpers.h"
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FontRender.h"
+#endif
 
 class ENGINE_API CGameFont
 {

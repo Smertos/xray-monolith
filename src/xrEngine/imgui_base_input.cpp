@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine18;
+import xr.engine2;
+import xr.engine21;
+import xr.engine25;
+import xr.engine5;
+import xr.game.main17;
+import xr.third.imgui;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "imgui_base.h"
@@ -11,6 +26,7 @@
 
 #include "Render.h"
 #include "../xrGame/UICursor.h"
+#endif
 
 namespace xr_imgui
 {

@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
 class CPhysicsShellHolder;
 

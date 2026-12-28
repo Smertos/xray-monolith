@@ -221,6 +221,9 @@ lzo_swd_t;
 //
 ************************************************************************/
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static
 void swd_initdict(lzo_swd_p s, const lzo_bytep dict, lzo_uint dict_len)
 {
@@ -690,6 +693,9 @@ void swd_findbest(lzo_swd_p s)
     s_head2(s)[key] = SWD_UINT(s->bp);
 #endif
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef HEAD3

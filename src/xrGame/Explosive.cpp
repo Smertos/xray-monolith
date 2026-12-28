@@ -1,17 +1,46 @@
 // Explosive.cpp: интерфейс для взврывающихся объектов
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine20;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base26;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main3;
+import xr.physics2;
+import xr.physics5;
+import xr.r55;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "Explosive.h"
 
 #include "../xrPhysics/PhysicsShell.h"
 #include "Entity.h"
+#endif
 //#include "PSObject.h"
+#ifndef XR_MODULES
 #include "ParticlesObject.h"
+#endif
 
 //для вызова статических функций поражения осколками
+#ifndef XR_MODULES
 #include "Weapon.h"
 
 #include "Actor.h"
@@ -22,6 +51,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "HudSound.h"
 #include "script_game_object.h"
+#endif
 
 #ifdef DEBUG
 #	include "../xrEngine/StatGraph.h"
@@ -29,14 +59,20 @@
 #endif
 
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/MathUtils.h"
+#endif
 //#include "../xrPhysics/phvalidevalues.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/IActivationShape.h"
 #include "../xrPhysics/IPHWorld.h"
 #include "game_base_space.h"
+#endif
 #include "profiler.h"
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #define EFFECTOR_RADIUS 30.f
 const u16 TEST_RAYS_PER_OBJECT = 5;
 const u16 BLASTED_OBJ_PROCESSED_PER_FRAME = 3;

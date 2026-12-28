@@ -1,6 +1,17 @@
 // xrCore.cpp : Defines the entry point for the DLL application.
 //
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdio.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
@@ -11,7 +22,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 #endif
+#ifndef XR_MODULES
 #include "xrCore.h"
+#endif
 
 #pragma comment(lib,"winmm.lib")
 

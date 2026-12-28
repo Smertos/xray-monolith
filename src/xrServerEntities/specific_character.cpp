@@ -1,12 +1,32 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base6;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "specific_character.h"
+#endif
 
 #ifdef  XRGAME_EXPORTS
+#ifndef XR_MODULES
 #include "PhraseDialog.h"
 #include "string_table.h"
 
 #include "ai_space.h"
 #include "script_game_object.h"
+#endif
 
 SSpecificCharacterData::SSpecificCharacterData()
 {

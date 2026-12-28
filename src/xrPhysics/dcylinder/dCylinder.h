@@ -2,7 +2,9 @@
 #define dCylinder_h
 
 
+#ifndef XR_MODULES
 #include "../../3rd party/ode/include/ode/common.h"
+#endif
 
 struct dxCylinder
 {

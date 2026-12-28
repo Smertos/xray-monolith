@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf6;
+import xr.game.ui11;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapWnd.h"
 #include "UIMap.h"
@@ -6,6 +20,7 @@
 #include "UI3tButton.h"
 #include "UIHelper.h"
 #include "UITaskWnd.h"
+#endif
 
 void CUIMapWnd::init_xml_nav(CUIXml& xml)
 {

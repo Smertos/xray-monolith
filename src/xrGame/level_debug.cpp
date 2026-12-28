@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #include "level_debug.h"
+#ifndef XR_MODULES
 #include "../xrEngine/xr_object.h"
 #include "Level.h"
+#endif
 
 #ifdef DEBUG
 #	include "debug_renderer.h"

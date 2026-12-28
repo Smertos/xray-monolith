@@ -9,7 +9,9 @@
 #pragma once
 
 #include "space_restriction_base.h"
+#ifndef XR_MODULES
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 class CSpaceRestrictor;
 
@@ -44,4 +46,6 @@ public:
 #endif
 };
 
+#ifndef XR_MODULES
 #include "space_restriction_shape_inline.h"
+#endif

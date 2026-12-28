@@ -9,9 +9,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
 
 #include "xrXMLParser.h"
+#endif
 
 #pragma comment( lib, "xrCore.lib"	)
 

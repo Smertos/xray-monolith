@@ -27,6 +27,9 @@ IC CGameLevelCrossTable::CGameLevelCrossTable(LPCSTR fName)
 }
 #endif // AI_COMPILER
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CGameLevelCrossTable::CGameLevelCrossTable(const void* buffer, const u32& buffer_size)
 {
 	Memory.mem_copy(&m_tCrossTableHeader, buffer, sizeof(m_tCrossTableHeader));
@@ -86,3 +89,6 @@ IC const CGameLevelCrossTable::CHeader& CGameLevelCrossTable::header() const
 {
 	return (m_tCrossTableHeader);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

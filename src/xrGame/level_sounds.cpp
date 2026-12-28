@@ -1,10 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main53;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #include <random>
 #include <algorithm>
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "Level.h"
 #include "level_sounds.h"
+#endif
 
 //-----------------------------------------------------------------------------
 // static level sounds

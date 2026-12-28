@@ -1,10 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine19;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.ik;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 
 #include	"ik_anim_state.h"
+#endif
 
 //#include	"../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include	"../Include/xrRender/KinematicsAnimated.h"
 #include	"../xrEngine/motion.h"
+#endif
 
 IC bool is_in(const motion_marks::interval& i, float v)
 {

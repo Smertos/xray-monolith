@@ -1,7 +1,9 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
+#endif
 #include "damage_manager.h"
 #include "EntityCondition.h"
 // refs

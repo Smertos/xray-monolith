@@ -1,3 +1,36 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base6;
+import xr.game.common10;
+import xr.game.main.leaf20;
+import xr.game.main.leaf21;
+import xr.game.main.leaf30;
+import xr.game.main.leaf4;
+import xr.game.main13;
+import xr.game.main20;
+import xr.game.main36;
+import xr.game.main40;
+import xr.game.main47;
+import xr.game.ui.leaf11;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "InventoryOwner.h"
 #include "entity_alive.h"
@@ -27,6 +60,7 @@
 #include "CustomOutfit.h"
 #include "Bolt.h"
 #include "string_table.h"
+#endif
 
 CInventoryOwner::CInventoryOwner()
 {
@@ -283,8 +317,10 @@ void CInventoryOwner::StartTalk(CInventoryOwner* talk_partner, bool start_trade)
 	m_pTalkPartner = talk_partner;
 }
 
+#ifndef XR_MODULES
 #include "UIGameSP.h"
 #include "ui/UITalkWnd.h"
+#endif
 
 void CInventoryOwner::StopTalk()
 {

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 #include "../../xrEngine/line_edit_control.h"
 
 namespace text_editor

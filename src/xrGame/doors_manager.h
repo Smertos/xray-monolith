@@ -8,7 +8,9 @@
 #define DOORS_MANAGER_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "quadtree.h"
+#endif
 #include "doors.h"
 
 class CPhysicObject;

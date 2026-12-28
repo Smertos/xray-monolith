@@ -5,7 +5,60 @@
 //	Author		: Dmitriy Iassenev
 //	Description : AI Behaviour for monster "Stalker"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define mtAiVision (1<<4)
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main.leaf14;
+import xr.game.main.leaf18;
+import xr.game.main.leaf20;
+import xr.game.main.leaf21;
+import xr.game.main.leaf26;
+import xr.game.main.leaf29;
+import xr.game.main.leaf3;
+import xr.game.main27;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main34;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main54;
+import xr.game.main58;
+import xr.game.main67;
+import xr.game.main73;
+import xr.game.main74;
+import xr.game.main76;
+import xr.game.main9;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_stalker.h"
 #include "../ai_monsters_misc.h"
@@ -51,7 +104,9 @@
 #include "../../visual_memory_manager.h"
 #include "../../enemy_manager.h"
 #include "../../../xrServerEntities/alife_human_brain.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "../../BoneProtections.h"
 #include "../../stalker_animation_names.h"
 #include "../../stalker_decision_space.h"
@@ -61,6 +116,7 @@
 #include "smart_cover_animation_planner.h"
 #include "smart_cover_planner_target_selector.h"
 #include "../../../xrEngine/CameraBase.h"
+#endif
 
 #ifdef DEBUG
 #	include "../../alife_simulator.h"
@@ -1124,7 +1180,9 @@ CPHDestroyable* CAI_Stalker::ph_destroyable()
 	return smart_cast<CPHDestroyable*>(character_physics_support());
 }
 
+#ifndef XR_MODULES
 #include "../../enemy_manager.h"
+#endif
 
 BOOL NPCsLookAtActor = TRUE;
 float NPCsLookAtActorMinDistance = 3.5f;

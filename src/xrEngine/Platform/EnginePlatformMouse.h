@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
+#endif
 
 namespace xray
 {

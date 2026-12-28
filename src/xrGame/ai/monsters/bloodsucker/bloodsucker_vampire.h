@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 #include "../../../../xrServerEntities/clsid_game.h"
 
 template <typename _Object>

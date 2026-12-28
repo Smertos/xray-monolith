@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.ui3;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIListBox.h"
 #include "UIListBoxItem.h"
 #include "UIScrollBar.h"
 #include "UIStatic.h"
+#endif
 
 CUIListBox::CUIListBox()
 {
@@ -44,7 +58,9 @@ bool CUIListBox::OnMouseAction(float x, float y, EUIMessages mouse_action)
 	return false;
 }
 
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 
 CUIListBoxItem* CUIListBox::AddTextItem(LPCSTR text)
 {

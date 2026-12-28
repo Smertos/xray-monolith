@@ -1,9 +1,16 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5RenderGraphShaderCompiler.h"
 
 #include "R5ShaderCache.h"
 #include "R5ShaderProgram.h"
 #include "R5ShaderSourceProvider.h"
 #include "ShaderCompiler.h"
+#endif
 
 #include <algorithm>
 #include <cstdint>

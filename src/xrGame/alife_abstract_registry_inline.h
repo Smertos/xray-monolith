@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _index_type, typename _data_type>
 #define CSALifeAbstractRegistry CALifeAbstractRegistry<_index_type,_data_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSALifeAbstractRegistry::CALifeAbstractRegistry()
 {
@@ -75,5 +78,8 @@ IC _data_type*CSALifeAbstractRegistry::object(const _index_type& index, bool no_
 	}
 	return (&(*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION

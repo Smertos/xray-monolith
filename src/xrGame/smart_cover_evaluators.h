@@ -8,8 +8,10 @@
 #ifndef SMART_COVER_EVALUATORS_H_INCLUDED
 #define SMART_COVER_EVALUATORS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "property_evaluator.h"
 #include "wrapper_abstract.h"
+#endif
 
 class CAI_Stalker;
 

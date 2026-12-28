@@ -1,8 +1,12 @@
 //#include "stdafx.h"
 #ifndef __DCTRILISTCOLLIDER_INCLUDED__
 #define __DCTRILISTCOLLIDER_INCLUDED__
+#ifndef XR_MODULES
 #include "../dcylinder/dCylinder.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "dcTriangle.h"
+#endif
 struct dxGeom;
 struct dxTriList;
 
@@ -163,6 +167,9 @@ private:
 	TRI_PRIMITIVE_COLIDE_CLASS_DECLARE(Box)
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TRI_PRIMITIVE_COLIDE_CLASS_IMPLEMENT(Box)
 TRI_PRIMITIVE_COLIDE_CLASS_IMPLEMENT(Cyl)
 TRI_PRIMITIVE_COLIDE_CLASS_IMPLEMENT(Sphere)
@@ -193,6 +200,9 @@ IC void dcTriListCollider::SideToGlClTriState(u32 v0, u32 v1, CDB::TRI* T_array)
 		if (verts[2] == v1 && verts[0] == v0)state.set(fl_engaged_s2,TRUE);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #endif	//__DCTRILISTCOLLIDER_INCLUDED__(

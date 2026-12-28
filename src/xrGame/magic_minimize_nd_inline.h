@@ -3,6 +3,9 @@
 #define TEMPLATE_SPECIALIZATION	template <int m_iDimensions>
 #define _MinimizeND				MinimizeND<m_iDimensions>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 inline int& _MinimizeND::MaxLevel()
 {
@@ -168,6 +171,9 @@ float _MinimizeND::LineFunction(float fT, void* pvUserData)
 	float fResult = pkThis->m_oF(pkThis->m_afLineArg, pkThis->m_pvUserData);
 	return fResult;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef _MinimizeND

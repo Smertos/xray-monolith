@@ -5,9 +5,20 @@
 //	Author		: Oles Shihkovtsov, Dmitriy Iassenev
 //	Description : Level graph
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "level_graph.h"
+#endif
 #include "profiler.h"
 
 LPCSTR LEVEL_GRAPH_NAME = "level.ai";

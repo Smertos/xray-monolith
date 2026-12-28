@@ -29,6 +29,9 @@
 	_iteration_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CNearestVertexPathManager::~CPathManager()
 {
@@ -121,6 +124,9 @@ template <typename T>
 IC void CNearestVertexPathManager::create_path(T& vertex)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CNearestVertexPathManager

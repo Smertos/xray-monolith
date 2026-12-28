@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics11;
+import xr.physics12;
+import xr.physics6;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "dCylinder.h"
 
 #include "../ode_include.h"
+#endif
 
 // given a pointer `p' to a dContactGeom, return the dContactGeom at
 // p + skip bytes.

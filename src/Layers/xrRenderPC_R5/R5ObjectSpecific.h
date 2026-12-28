@@ -2,8 +2,10 @@
 
 #include "R5LightAdapters.h"
 
+#ifndef XR_MODULES
 #include "../../Include/R_light.h"
 #include "../../xrEngine/Render.h"
+#endif
 
 #include <array>
 #include <optional>

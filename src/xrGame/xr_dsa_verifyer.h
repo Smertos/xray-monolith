@@ -1,7 +1,9 @@
 #ifndef XR_DSA_VERIFYER_INCLUDED
 #define XR_DSA_VERIFYER_INCLUDED
 
+#ifndef XR_MODULES
 #include "../3rd party/crypto/crypto.h"
+#endif
 
 class xr_dsa_verifyer
 {

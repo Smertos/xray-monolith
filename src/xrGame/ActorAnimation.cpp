@@ -1,15 +1,43 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine19;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base41;
+import xr.game.ik2;
+import xr.game.main13;
+import xr.game.main27;
+import xr.game.main36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Actor.h"
+#endif
 #include "ActorAnimation.h"
+#ifndef XR_MODULES
 #include "actor_anim_defs.h"
 #include "Weapon.h"
 #include "Inventory.h"
 #include "Missile.h"
 #include "Level.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #include "ui_base.h"
 #endif
+#ifndef XR_MODULES
 #include "Hit.h"
 #include "PHDestroyable.h"
 #include "Car.h"
@@ -22,6 +50,7 @@
 #include "player_hud.h"
 #include "WeaponKnife.h"
 #include "PDA.h"
+#endif
 
 static const float y_spin0_factor = 0.0f;
 static const float y_spin1_factor = 0.4f;
@@ -83,7 +112,9 @@ void CActor::ShoulderCallback(CBoneInstance* B)
 	B->mTransform.c = c;
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/CameraBase.h"
+#endif
 
 void CActor::HeadCallback(CBoneInstance* B)
 {

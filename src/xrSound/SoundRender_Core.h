@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "SoundRender.h"
 #include "SoundRender_Environment.h"
 #include "SoundRender_Cache.h"
+#endif
 
 class CNotificationClient;
 

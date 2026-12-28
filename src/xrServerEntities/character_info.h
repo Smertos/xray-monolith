@@ -5,9 +5,11 @@
 
 #pragma		once
 
+#ifndef XR_MODULES
 #include "character_info_defs.h"
 #include "shared_data.h"
 #include "xml_str_id_loader.h"
+#endif
 
 class NET_Packet;
 
@@ -16,10 +18,12 @@ class NET_Packet;
 #endif
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #include "PhraseDialogDefs.h"
 #include "character_community.h"
 #include "character_rank.h"
 #include "character_reputation.h"
+#endif
 class CSE_ALifeTraderAbstract;
 #endif
 

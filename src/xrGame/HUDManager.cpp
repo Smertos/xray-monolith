@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base31;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf2;
+import xr.game.main15;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main68;
+import xr.game.main7;
+import xr.game.ui13;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "HUDManager.h"
 #include "HUDTarget.h"
@@ -13,15 +38,18 @@
 #include "UICursor.h"
 #include "string_table.h"
 #include "game_cl_base.h"
+#endif
 #ifdef	DEBUG
 #include "PHDebug.h"
 #endif
 
+#ifndef XR_MODULES
 #include "Flashlight.h"
 #include "Inventory.h"
 #include "map_manager.h"
 #include "player_hud.h"
 #include "script_attachment_manager.h"
+#endif
 
 extern CUIGameCustom* CurrentGameUI()
 {
@@ -445,7 +473,9 @@ void CHUDManager::SetGrenadeMarkType(LPCSTR tex_name)
 
 // ------------------------------------------------------------------------------------
 
+#ifndef XR_MODULES
 #include "ui/UIMainIngameWnd.h"
+#endif
 extern CUIXml* pWpnScopeXml;
 extern CUIXml* g_uiSpotXml;
 

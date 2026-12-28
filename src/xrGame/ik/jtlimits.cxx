@@ -29,11 +29,22 @@
   MODIFICATIONS.
 
  */
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik;
+#endif
 
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "aint.h"
 #include "jtlimits.h"
+#endif
 
 
 //

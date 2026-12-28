@@ -5,13 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Damage manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base24;
+#endif
 
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "damage_manager.h"
 #include "../xrEngine/xr_object.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/bone.h"
+#endif
 
 CDamageManager::CDamageManager()
 {

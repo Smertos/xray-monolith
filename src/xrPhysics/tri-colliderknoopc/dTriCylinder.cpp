@@ -1,11 +1,33 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+import xr.physics8;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "dTriColliderCommon.h"
+#ifndef XR_MODULES
 #include "../dcylinder/dCylinder.h"
+#endif
 #include "dTriCylinder.h"
+#ifndef XR_MODULES
 #include "../MathUtils.h"
+#endif
 #include "dcTriListCollider.h"
+#ifndef XR_MODULES
 #include "../PHWorld.h"
 #include "../../xrCDB/xr_area.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////

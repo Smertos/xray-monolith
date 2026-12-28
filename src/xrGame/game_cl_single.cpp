@@ -1,7 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.main20;
+import xr.game.main41;
+import xr.game.main49;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "game_cl_single.h"
 #include "UIGameSP.h"
 #include "Actor.h"
+#endif
 #include "clsid_game.h"
 
 using namespace luabind;
@@ -43,9 +60,11 @@ void game_cl_Single::OnDifficultyChanged()
 	Actor()->OnDifficultyChanged();
 }
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_time_manager.h"
+#endif
 
 ALife::_TIME_ID game_cl_Single::GetGameTime()
 {

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main.leaf10;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIVoteStatusWnd.h"
 #include "UIXmlInit.h"
 #include "UIStatic.h"
+#endif
 
 
 void UIVoteStatusWnd::InitFromXML(CUIXml& xml_doc)

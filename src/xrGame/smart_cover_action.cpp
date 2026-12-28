@@ -4,13 +4,29 @@
 //	Author		: Alexander Dudin
 //	Description : Action class for smart cover
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base37;
+import xr.game.base8;
+import xr.game.main30;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_action.h"
 #include "ai_monster_space.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "../xrServerEntities/object_broker.h"
+#endif
 
 using smart_cover::detail::parse_string;
 using smart_cover::detail::parse_int;

@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf8;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 #include "../inventory_item.h"
@@ -11,6 +30,7 @@
 #include "../Weapon.h"
 #include "../WeaponMagazinedWGrenade.h"
 #include "UICellCustomItems.h"
+#endif
 
 extern "C"
 DLL_Pure* __cdecl xrFactory_Create(CLASS_ID clsid);
@@ -933,7 +953,9 @@ void CUIMpTradeWnd::DumpPreset(ETradePreset idx)
 #endif // #ifndef MASTER_GOLD
 }
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
+#endif
 
 void CUICellItemTradeMenuDraw::OnDraw(CUICellItem* cell)
 {

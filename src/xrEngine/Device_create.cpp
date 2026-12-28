@@ -1,13 +1,35 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#define CHK_DX(a) a
+#define bDebug 0
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine3;
+import xr.engine5;
+import xr.r52;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 
 //#include "resourcemanager.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/DrawUtils.h"
+#endif
 //#include "xr_effgamma.h"
+#ifndef XR_MODULES
 #include "Render.h"
+#endif
 #include "dedicated_server_only.h"
+#ifndef XR_MODULES
 #include "../xrCDB/xrXRC.h"
+#endif
 #ifdef STATIC_RENDERER_R5
+#ifndef XR_MODULES
 #include "../Layers/xrRenderPC_R5/R5RenderDeviceRender.h"
+#endif
 #include <functional>
 #endif
 

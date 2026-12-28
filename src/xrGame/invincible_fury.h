@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "obsolete_queue.h"
 #include "player_state_param.h"
 #include "accumulative_states.h"
+#endif
 
 namespace award_system
 {

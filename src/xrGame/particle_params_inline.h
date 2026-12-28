@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CParticleParams::CParticleParams(const Fvector& tPositionOffset, const Fvector& tAnglesOffset,
                                     const Fvector& tVelocity)
 {
@@ -19,3 +22,6 @@ IC CParticleParams::CParticleParams(const Fvector& tPositionOffset, const Fvecto
 IC void CParticleParams::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

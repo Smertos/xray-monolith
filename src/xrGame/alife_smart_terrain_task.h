@@ -9,7 +9,9 @@
 #pragma once
 
 #include "game_graph_space.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CPatrolPoint;
 
@@ -48,4 +50,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "alife_smart_terrain_task_inline.h"
+#endif

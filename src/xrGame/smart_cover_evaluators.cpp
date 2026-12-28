@@ -4,7 +4,34 @@
 //	Author		: Alexander Dudin
 //	Description : Smart cover evaluators classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base29;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf24;
+import xr.game.main.leaf25;
+import xr.game.main30;
+import xr.game.main35;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main74;
+import xr.game.main76;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_evaluators.h"
 #include "stalker_property_evaluators.h"
@@ -26,6 +53,7 @@
 #include "smart_cover_transition_animation.hpp"
 #include "smart_cover_description.h"
 #include "stalker_animation_manager.h"
+#endif
 
 
 namespace smart_cover

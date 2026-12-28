@@ -8,10 +8,12 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "random32.h"
 #include "ai_sounds.h"
 #include "associative_vector.h"
 #include "script_export_space.h"
+#endif
 
 class CSoundPlayer : public CRandom32
 {
@@ -164,4 +166,6 @@ public:
 	IC const shared_str& sound_prefix() const;
 };
 
+#ifndef XR_MODULES
 #include "sound_player_inline.h"
+#endif

@@ -2,9 +2,11 @@
 #define ACCOUNT_MANAGER
 
 
+#ifndef XR_MODULES
 #include "mixed_delegate.h"
 #include "script_export_space.h"
 #include "queued_async_method.h"
+#endif
 
 class CGameSpy_GP;
 
@@ -181,12 +183,36 @@ namespace gamespy_gp
 
 typedef gamespy_gp::account_manager gamespy_gp_account_manager;
 typedef gamespy_gp::suggest_nicks_cb gamespy_gp_suggest_nicks_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_suggest_nicks_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 typedef gamespy_gp::account_operation_cb gamespy_gp_account_operation_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_account_operation_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 typedef gamespy_gp::account_profiles_cb gamespy_gp_account_profiles_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_account_profiles_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 typedef gamespy_gp::found_email_cb gamespy_gp_found_email_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_found_email_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif //#ifndef ACCOUNT_MANAGER

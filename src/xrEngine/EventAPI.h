@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrCore/xrSyncronize.h"
+#endif
 
 class ENGINE_API CEvent;
 typedef CEvent* EVENT;

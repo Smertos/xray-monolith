@@ -86,8 +86,14 @@ namespace luabind {
         static bool has_wrapper;
     };
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
     template<class T>
     bool back_reference_impl<T>::has_wrapper = false;
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
     template<class T>
     struct back_reference_do_nothing

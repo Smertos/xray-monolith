@@ -9,10 +9,17 @@
 #ifndef AIMERS_BASE_INLINE_H_INCLUDED
 #define AIMERS_BASE_INLINE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "GameObject.h"
+#endif
 #include "animation_movement_controller.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <u32 bone_count0, u32 bone_count1>
 inline void aimers::base::fill_bones(
 	u32 const (&bones) [bone_count0],
@@ -79,5 +86,8 @@ inline void aimers::base::fill_bones(
 
 	root_bone.set_callback(bctCustom, callback, callback_params);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef AIMERS_BASE_INLINE_H_INCLUDED

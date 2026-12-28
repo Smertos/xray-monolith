@@ -295,7 +295,7 @@ typedef const void * DefaultVoid;
 #endif
 
 		// The size of a single inheritance member function pointer.
-		const int SINGLE_MEMFUNCPTR_SIZE = sizeof(void (xr_stdcall GenericClass::*)());
+		inline const int SINGLE_MEMFUNCPTR_SIZE = sizeof(void (xr_stdcall GenericClass::*)());
 
 		//      SimplifyMemFunc< >::Convert()
 		//

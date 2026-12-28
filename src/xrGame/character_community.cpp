@@ -2,9 +2,20 @@
 // character_community.cpp:		структура представления группировки
 //							
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base27;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "character_community.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 COMMUNITY_DATA::COMMUNITY_DATA(CHARACTER_COMMUNITY_INDEX idx, CHARACTER_COMMUNITY_ID idn, LPCSTR team_str)

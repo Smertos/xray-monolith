@@ -1,6 +1,45 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.main.leaf4;
+import xr.game.main12;
+import xr.game.main36;
+import xr.game.main44;
+import xr.game.main61;
+import xr.game.main64;
+import xr.game.main72;
+import xr.game.main8;
+import xr.game.monsters.leaf7;
+import xr.game.server2;
+import xr.game.trader;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "GameObject.h"
+#endif
 //#include "../Include/xrRender/RenderVisual.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "ai_space.h"
@@ -17,9 +56,13 @@
 #include "game_cl_base.h"
 #include "object_factory.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #include "ai_object_location_impl.h"
+#ifndef XR_MODULES
 #include "game_graph.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Level.h"
 #include "Level.h"
 #include "script_callback_ex.h"
@@ -34,6 +77,7 @@
 #include "../xrEngine/xr_collide_form.h"
 #include "script_attachment_manager.h"
 #include "player_hud.h"
+#endif
 extern MagicBox3 MagicMinBox(int iQuantity, const Fvector* akPoint);
 
 #pragma warning(push)
@@ -967,7 +1011,9 @@ void CGameObject::u_EventSend(NET_Packet& P, u32 dwFlags)
 	Level().Send(P, dwFlags);
 }
 
+#ifndef XR_MODULES
 #include "Bolt.h"
+#endif
 
 void CGameObject::OnH_B_Chield()
 {

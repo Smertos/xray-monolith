@@ -9,7 +9,9 @@
 #pragma once
 
 #include "property_storage.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 #include "action_management_config.h"
 
 class CScriptGameObject;
@@ -50,7 +52,13 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 typedef CPropertyEvaluator<CScriptGameObject> CScriptPropertyEvaluator;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <>
 void CScriptPropertyEvaluator::script_register(lua_State* L);
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #include "property_evaluator_inline.h"

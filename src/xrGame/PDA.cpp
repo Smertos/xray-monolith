@@ -1,4 +1,29 @@
-﻿#include "pch_script.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main13;
+import xr.game.main18;
+import xr.game.main47;
+import xr.game.ui.leaf10;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
+#include "pch_script.h"
 #include "PDA.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "Entity.h"
@@ -17,6 +42,7 @@
 #include "ui/UIPdaWnd.h"
 #include "ai_sounds.h"
 #include "Inventory.h"
+#endif
 
 CPda::CPda(void)
 {

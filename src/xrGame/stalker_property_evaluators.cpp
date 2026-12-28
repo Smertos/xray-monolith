@@ -5,7 +5,41 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker property evaluators classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf13;
+import xr.game.main.leaf14;
+import xr.game.main22;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main35;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main56;
+import xr.game.main58;
+import xr.game.main67;
+import xr.game.main76;
+import xr.game.main77;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_property_evaluators.h"
 #include "ai/stalker/ai_stalker.h"
@@ -36,6 +70,7 @@
 #include "level_graph.h"
 #include "stalker_animation_manager.h"
 #include "Weapon.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 

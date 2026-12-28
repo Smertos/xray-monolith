@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.main.leaf8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_space.h"
 #include "Hit.h"
@@ -9,6 +28,7 @@
 #include "entity_alive.h"
 #include "PHDestroyableNotificate.h"
 #include "Actor.h"
+#endif
 
 CMincer::CMincer(void)
 {

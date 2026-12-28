@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine8;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.ui.leaf5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIProgressShape.h"
 
 #include "UIStatic.h"
 #include "../Include/xrRender/UIShader.h"
 #include "../Include/xrRender/UIRender.h"
+#endif
 
 CUIProgressShape::CUIProgressShape()
 {

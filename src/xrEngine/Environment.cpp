@@ -1,6 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.cpu_pipe;
+import xr.engine13;
+import xr.engine2;
+import xr.engine21;
+import xr.engine25;
+import xr.engine4;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "Render.h"
 
 #include "Environment.h"
@@ -11,20 +29,25 @@
 #include "perlin.h"
 
 #include "xr_input.h"
+#endif
 
 #include "../build_config_defines.h"
 
 //#include "resourcemanager.h"
 
+#ifndef XR_MODULES
 #include "IGame_Level.h"
+#endif
 
 //#include "D3DUtils.h"
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
 
 #include "../Include/xrRender/EnvironmentRender.h"
 #include "../Include/xrRender/LensFlareRender.h"
 #include "../Include/xrRender/RainRender.h"
 #include "../Include/xrRender/ThunderboltRender.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction

@@ -5,13 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker script functions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main27;
+import xr.game.main30;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_stalker.h"
 #include "../../stalker_decision_space.h"
 #include "ai_stalker_space.h"
 #include "../../script_game_object.h"
 #include "../../stalker_planner.h"
+#endif
 
 using namespace luabind;
 

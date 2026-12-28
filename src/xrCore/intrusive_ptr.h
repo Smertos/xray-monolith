@@ -295,6 +295,9 @@ IC void swap(_intrusive_ptr& lhs, _intrusive_ptr& rhs) noexcept;
 
 // Implementation
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC _intrusive_ptr::intrusive_ptr() noexcept
 {
@@ -441,6 +444,9 @@ IC u32 _intrusive_ptr::size()
 {
 	return m_object ? m_object->intrusive_ref_count() : 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 // Operator Implementations
 

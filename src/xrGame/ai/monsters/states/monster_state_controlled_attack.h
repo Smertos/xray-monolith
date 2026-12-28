@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 #include "monster_state_attack.h"
 
 template <typename _Object>
@@ -19,4 +21,6 @@ private:
 	const CEntityAlive* get_enemy();
 };
 
+#ifndef XR_MODULES
 #include "monster_state_controlled_attack_inline.h"
+#endif

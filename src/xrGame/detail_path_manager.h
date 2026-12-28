@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "restricted_object.h"
 #include "detail_path_manager_space.h"
 #include "associative_vector.h"
+#endif
 
 using namespace DetailPathManager;
 

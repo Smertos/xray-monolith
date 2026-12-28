@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeMonsterMovementManager::object_type& CALifeMonsterMovementManager::object() const
 {
 	VERIFY(m_object);
@@ -35,3 +38,6 @@ IC void CALifeMonsterMovementManager::path_type(const EPathType& path_type)
 {
 	m_path_type = path_type;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

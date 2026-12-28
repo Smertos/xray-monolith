@@ -1,3 +1,37 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main13;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf6;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.game.ui5;
+import xr.game.ui7;
+import xr.game.ui9;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIPdaWnd.h"
 #include "../PDA.h"
@@ -34,6 +68,7 @@
 #include "../xrEngine/XR_IOConsole.h"
 #include "ui/UIProgressBar.h"
 #include "player_hud.h"
+#endif
 
 u32 g_pda_info_state = 0;
 
@@ -348,7 +383,9 @@ void CUIPdaWnd::SetActiveCaption()
 	//m_battery_bar->Show(false);
 }
 
+#ifndef XR_MODULES
 #include "UICursor.h"
+#endif
 
 void CUIPdaWnd::ResetCursor()
 {

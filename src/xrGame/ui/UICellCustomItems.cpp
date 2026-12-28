@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.ui.leaf2;
+import xr.game.ui12;
+import xr.game.ui8;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UICellCustomItems.h"
 #include "UIInventoryUtilities.h"
@@ -5,6 +23,7 @@
 #include "UIDragDropListEx.h"
 #include "UIProgressBar.h"
 #include "UIXmlInit.h"
+#endif
 #define INV_GRID_WIDTHF			50.0f
 #define INV_GRID_HEIGHTF		50.0f
 
@@ -93,7 +112,9 @@ void CUIInventoryCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
 	}
 }
 
+#ifndef XR_MODULES
 #include <eatable_item.h>
+#endif
 
 bool CUIInventoryCellItem::EqualTo(CUICellItem* itm)
 {
@@ -402,7 +423,9 @@ CUIWeaponCellItem::CUIWeaponCellItem(CWeapon* itm)
 		m_addon_offset[eLauncher].set(object()->GetGrenadeLauncherX(), object()->GetGrenadeLauncherY());
 }
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/object_broker.h"
+#endif
 
 CUIWeaponCellItem::~CUIWeaponCellItem()
 {

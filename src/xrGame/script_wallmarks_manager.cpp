@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main69;
+import xr.game.main72;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "script_wallmarks_manager.h"
 #include "Level.h"
 #include "material_manager.h"
 #include "../Include/xrRender/RenderVisual.h"
+#endif
 
 ScriptWallmarksArray::ScriptWallmarksArray(LPCSTR section)
 {

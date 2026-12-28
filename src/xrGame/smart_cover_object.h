@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 
 #include "script_export_space.h"
+#endif
 
 namespace smart_cover
 {

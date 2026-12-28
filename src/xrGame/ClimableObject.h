@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
+#endif
 #include "../xrPhysics/iclimableobject.h"
 class IPHStaticGeomShell;
 class CPHCharacter;

@@ -1,12 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main.leaf4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Bolt.h"
 #include "ParticlesObject.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "xr_level_controller.h"
 #include "script_game_object.h"
+#endif
 // Tronex
+#ifndef XR_MODULES
 #include "Inventory.h"
 #include "Actor.h"
+#endif
 
 CBolt::CBolt(void)
 {

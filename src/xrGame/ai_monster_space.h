@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrServer_Space.h"
+#endif
 
 namespace MonsterSpace
 {

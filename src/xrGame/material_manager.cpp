@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Material manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base24;
+import xr.game.base31;
+import xr.game.common10;
+import xr.game.main5;
+import xr.game.main69;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "material_manager.h"
 #include "alife_space.h"
@@ -14,6 +31,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "CharacterPhysicsSupport.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 CMaterialManager::CMaterialManager(CObject* object, CPHMovementControl* movement_control)
 {

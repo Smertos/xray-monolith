@@ -3,7 +3,9 @@
 
 #include "chimera_attack_state.h"
 
+#ifndef XR_MODULES
 #include "../../../debug_renderer.h"
+#endif
 
 #ifdef DEBUG
 #define	DEBUG_STATE
@@ -12,6 +14,9 @@
 float const num_scan_points = 10;
 float const scan_angle = deg2rad(360.f) / num_scan_points;
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class Object>
 ChimeraAttackState<Object>::ChimeraAttackState(Object* obj) : inherited(obj)
 {
@@ -93,9 +98,15 @@ bool ChimeraAttackState<Object>::check_control_start_conditions(ControlCom::ECon
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 bool is_valid_point_to_move(Fvector const& point, u32* out_vertex);
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class Object>
 bool ChimeraAttackState<Object>::check_if_jump_possible(Fvector const& target)
 {
@@ -515,5 +526,8 @@ void ChimeraAttackState<Object>::execute()
 	this->object->path().extrapolate_path(true);
 	this->object->path().set_target_point(m_target, m_target_vertex);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifdef CHIMERA_ATTACK_STATE_INLINE_H_INCLUDED

@@ -1,12 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine13;
+import xr.engine17;
+import xr.engine4;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base8;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xr_efflensflare.h"
 
 #include "IGame_Persistent.h"
 #include "Environment.h"
+#endif
 //#include "SkeletonCustom.h"
 // Instead of SkeletonCustom:
+#ifndef XR_MODULES
 #include "bone.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "cl_intersect.h"
@@ -15,6 +34,7 @@
 
 #include "xr_object.h"
 #include "IGame_Level.h"
+#endif
 
 #define FAR_DIST g_pGamePersistent->Environment().CurrentEnv->far_plane
 

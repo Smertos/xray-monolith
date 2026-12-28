@@ -1,5 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.r53;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5Particles.h"
+#endif
 
 #include <algorithm>
 #include <utility>

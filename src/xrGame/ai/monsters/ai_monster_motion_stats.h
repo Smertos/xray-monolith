@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ai_monster_defs.h"
+#endif
 
 class CBaseMonster;
 

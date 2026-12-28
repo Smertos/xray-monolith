@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "../encyclopedia_article_defs.h"
+#endif
 
 class CInventoryOwner;
 class CUIFrameLineWnd;

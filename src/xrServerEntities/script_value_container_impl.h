@@ -8,11 +8,16 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_broker.h"
+#endif
 #ifdef XRSE_FACTORY_EXPORTS
 #	include "script_value.h"
 #endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptValueContainer::~CScriptValueContainer()
 {
 	clear();
@@ -51,3 +56,6 @@ IC void CScriptValueContainer::clear()
 {
 	delete_data(m_values);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

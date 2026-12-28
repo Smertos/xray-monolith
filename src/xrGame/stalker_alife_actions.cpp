@@ -5,7 +5,31 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker alife action classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf24;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main54;
+import xr.game.main58;
+import xr.game.main67;
+import xr.game.main71;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_alife_actions.h"
 #include "ai/stalker/ai_stalker.h"
@@ -24,6 +48,7 @@
 #include "sound_player.h"
 #include "ai/stalker/ai_stalker_space.h"
 #include "restricted_object.h"
+#endif
 
 using namespace StalkerSpace;
 

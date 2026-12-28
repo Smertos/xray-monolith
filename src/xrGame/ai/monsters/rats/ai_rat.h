@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../CustomMonster.h"
 #include "../../../eatable_item.h"
 #include "../../../seniority_hierarchy_holder.h"
@@ -16,6 +17,7 @@
 #include "../../../group_hierarchy_holder.h"
 #include "../../../../xrServerEntities/ai_sounds.h"
 #include "../../../../xrServerEntities/game_graph_space.h"
+#endif
 
 class CBlend;
 class CPatrolPath;

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "base_client_classes.h"
 #include "../xrEngine/EngineAPI.h"
@@ -20,6 +21,7 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "xrServer_Object_Base.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable: 4584)

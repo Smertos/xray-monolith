@@ -1,10 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+import xr.physics8;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "dTriColliderCommon.h"
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "dTriColliderMath.h"
+#endif
 #include "dTriSphere.h"
 #include "dcTriListCollider.h"
+#ifndef XR_MODULES
 #include "../PHWorld.h"
 #include "../../xrCDB/xr_area.h"
+#endif
 ////////////////////////////////////////////////////////////////////////////
 IC dReal dcTriListCollider::PointSphereTest(const dReal* center, const dReal radius,
                                             const dReal* pt, dReal* norm)

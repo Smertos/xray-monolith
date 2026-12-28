@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base40;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "xr_level_controller.h"
 #include "string_table.h"
+#endif
 
 _binding g_key_bindings [bindings_count];
 _key_group g_current_keygroup = _sp;

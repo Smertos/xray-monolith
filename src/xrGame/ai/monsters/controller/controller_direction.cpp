@@ -1,7 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.monsters.leaf3;
+import xr.game.monsters3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "controller_direction.h"
 #include "controller.h"
 #include "../../../game_object_space.h"
+#endif
 
 const float _pmt_head_bone_limit = PI_DIV_6;
 const float _pmt_torso_bone_limit = PI_DIV_3;

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xr_collide_form.h"
+#endif
 
 
 class ENGINE_API CCF_DynamicMesh :

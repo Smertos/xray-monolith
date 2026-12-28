@@ -8,9 +8,11 @@
 #ifndef SMART_COVER_ANIMATION_SELECTOR_H_INCLUDED
 #define SMART_COVER_ANIMATION_SELECTOR_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
 
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "smart_cover_animation_planner.h"
 
 class CAI_Stalker;

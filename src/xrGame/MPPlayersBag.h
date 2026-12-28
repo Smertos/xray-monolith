@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "inventory_item_object.h"
+#endif
 
 class CMPPlayersBag :
 	public CInventoryItemObject

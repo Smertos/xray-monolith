@@ -5,12 +5,28 @@
 //	Author		: Alexander Plichko
 //	Description : Server objects smartcovers for ALife simulator
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.main63;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer_Objects_Alife_Smartcovers.h"
+#endif
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "character_info.h"
+#endif
 #endif // AI_COMPILER
 
 #ifdef XRSE_FACTORY_EXPORTS
@@ -18,7 +34,9 @@
 #	include "script_engine.h"
 #	pragma warning(push)
 #	pragma warning(disable:4995)
+#ifndef XR_MODULES
 #		include <luabind/luabind.hpp>
+#endif
 #		include <shlwapi.h>
 #	pragma warning(pop)
 

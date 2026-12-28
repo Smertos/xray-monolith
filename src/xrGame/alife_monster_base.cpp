@@ -5,12 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife mnster base class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main41;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_simulator.h"
 #include "xrServer.h"
 #include "alife_monster_brain.h"
+#endif
 
 void CSE_ALifeMonsterBase::on_spawn()
 {

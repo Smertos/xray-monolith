@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script sound action class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base41;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "script_sound_action.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#endif
 
 CScriptSoundAction::~CScriptSoundAction()
 {

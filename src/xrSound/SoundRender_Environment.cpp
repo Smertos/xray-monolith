@@ -1,8 +1,24 @@
+#ifdef XR_MODULES
+#include <AL/al.h>
+#include <AL/alc.h>
+#include <AL/efx-presets.h>
+#include <AL/efx.h>
+#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.server4;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "SoundRender.h"
 #include "SoundRender_Environment.h"
+#endif
 
 #include <AL/efx.h>
 

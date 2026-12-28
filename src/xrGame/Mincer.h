@@ -9,11 +9,15 @@
 /////////////////////////////////////////////////////
 #pragma once
 
+#ifndef XR_MODULES
 #include "GraviZone.h"
+#endif
 #include "TeleWhirlwind.h"
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 #include "script_export_space.h"
 #include "PHDestroyable.h"
+#endif
 
 class CMincer :
 	public CBaseGraviZone,

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.ui.leaf12;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIListItemServer.h"
 #include "UITextureMaster.h"
+#endif
 
 CUIListItemServer::CUIListItemServer(float height)
 	: inherited(height)
@@ -100,7 +113,9 @@ void CUIListItemServer::InitItemServer(LIST_SRV_ITEM& params)
 	m_srv_info = params;
 }
 
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 u32 cut_string_by_length(CGameFont* pFont, LPCSTR src, LPSTR dst, u32 dst_size, float length);
 
 void CUIListItemServer::SetParams(LIST_SRV_ITEM& params)

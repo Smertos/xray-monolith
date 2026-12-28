@@ -1,3 +1,35 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine3;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base31;
+import xr.game.base32;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.ik2;
+import xr.game.main5;
+import xr.game.main58;
+import xr.game.main76;
+import xr.game.monsters.leaf5;
+import xr.game.monsters.leaf7;
+import xr.physics2;
+import xr.physics5;
+import xr.physics7;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "CharacterPhysicsSupport.h"
@@ -6,23 +38,35 @@
 #include "PHDestroyable.h"
 #include "PHMovementControl.h"
 #include "CustomMonster.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/IActivationShape.h"
+#endif
 //#include "../xrPhysics/Extendedgeom.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/Geometry.h"
+#endif
 //#include "../xrPhysics/phdynamicdata.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHCapture.h"
+#endif
 //#include "../xrPhysics/ICollideValidator.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 //#include "Physics.h"
 
 
+#ifndef XR_MODULES
 #include "IKLimbsController.h"
 #include "Actor.h"
 #include "ai/stalker/ai_stalker.h"
@@ -30,12 +74,15 @@
 #include "imotion_velocity.h"
 #include "animation_movement_controller.h"
 #include "xrServer_Object_Base.h"
+#endif
 #include "interactive_animation.h"
+#ifndef XR_MODULES
 #include "stalker_animation_manager.h"
 #include "InventoryOwner.h"
 #include "Inventory.h"
 #include "ActivatingCharCollisionDelay.h"
 #include "stalker_movement_manager_smart_cover.h"
+#endif
 
 #include "../build_config_defines.h"
 
@@ -45,7 +92,9 @@
 extern	BOOL death_anim_debug;
 #endif // DEBUG
 
+#ifndef XR_MODULES
 #include "../xrEngine/device.h"
+#endif
 
 #define USE_SMART_HITS
 #define USE_IK

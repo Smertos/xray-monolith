@@ -1,10 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/state_move_to_point.h"
 #include "../states/state_look_point.h"
 #include "../../../cover_point.h"
 #include "../monster_cover_manager.h"
 #include "../states/state_custom_action.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -12,6 +14,9 @@
 
 #define CStateGroupRestIdleAbstract CStateGroupRestIdle<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupRestIdleAbstract::CStateGroupRestIdle(_Object* obj) : inherited(obj)
 {
@@ -237,6 +242,9 @@ void CStateGroupRestIdleAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupRestIdleAbstract

@@ -1,8 +1,10 @@
 #pragma	once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 
 #include "object_interfaces.h"
+#endif
 
 struct ARTICLE_DATA : public IPureSerializeObject<IReader, IWriter>
 {

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include	"KinematicAnimatedDefs.h"
+#endif
 
 namespace animation
 {

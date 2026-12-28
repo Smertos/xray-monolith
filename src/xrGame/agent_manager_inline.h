@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC shared_str CAgentManager::cName() const
 {
 	return ("agent_manager");
@@ -54,3 +57,6 @@ IC CAgentManagerPlanner& CAgentManager::brain() const
 	VERIFY(m_brain);
 	return (*m_brain);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,3 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine17;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base31;
+import xr.game.common10;
+import xr.game.main.leaf4;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.monsters.leaf5;
+import xr.physics10;
+import xr.physics2;
+import xr.physics5;
+import xr.physics8;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PHMovementControl.h"
 
@@ -19,11 +47,14 @@
 #include "CaptureBoneCallback.h"
 #include "Level.h"
 #include "PhysicsShellHolder.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 #define GROUND_FRICTION	10.0f
 #define AIR_FRICTION	0.01f
@@ -201,9 +232,11 @@ void CPHMovementControl::UpdateCollisionDamage()
 	}
 }
 
+#ifndef XR_MODULES
 #include <ai/monsters/basemonster/base_monster.h>
 #include <ai_object_location.h>
 #include "../xrCore/_vector3d_ext.h"
+#endif
 
 bool CPHMovementControl::MakeJumpPath(xr_vector<DetailPathManager::STravelPathPoint>& out_path, u32& travel_point, Fvector& out_deviation)
 {

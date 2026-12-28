@@ -4,8 +4,10 @@
 #include "burer_state_attack_gravi.h"
 #include "burer_state_attack_shield.h"
 #include "burer_state_attack_melee.h"
+#ifndef XR_MODULES
 #include "../states/state_look_point.h"
 #include "../states/state_move_to_restrictor.h"
+#endif
 #include "burer_state_attack_run_around.h"
 #include "burer_state_attack_antiaim.h"
 
@@ -14,6 +16,9 @@ namespace burer
 	float const health_delta = 0.01f;
 } // namespace detail
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename Object>
 CStateBurerAttack<Object>::CStateBurerAttack(Object* obj) : inherited(obj)
 {
@@ -241,3 +246,6 @@ bool CStateBurerAttack<Object>::check_control_start_conditions(ControlCom::ECont
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base23;
+import xr.game.base24;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.main8;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "PhysicObject.h"
 #include "PHCollisionDamageReceiver.h"
@@ -5,6 +20,7 @@
 #include "hit_immunity.h"
 #include "damage_manager.h"
 #include "DestroyablePhysicsObject.h"
+#endif
 
 
 using namespace luabind;

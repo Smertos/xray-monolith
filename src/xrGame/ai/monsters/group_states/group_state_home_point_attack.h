@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 
 template <typename _Object>
 class CStateGroupAttackMoveToHomePoint : public CState<_Object>
@@ -31,4 +33,6 @@ public:
 	bool enemy_inaccessible();
 };
 
+#ifndef XR_MODULES
 #include "group_state_home_point_attack_inline.h"
+#endif

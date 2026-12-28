@@ -1,8 +1,10 @@
 #pragma once
 
 #include "WeaponCustomPistol.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 class CWeaponKnife : public CWeapon
 {

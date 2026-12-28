@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main19;
+import xr.game.main62;
+import xr.game.ui.leaf9;
+import xr.game.ui3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrInputContract/InputCodes.h"
 #include "UISpawnWnd.h"
@@ -10,6 +30,7 @@
 #include "../xr_level_controller.h"
 #include "UICursor.h"
 #include "UIGameCustom.h"
+#endif
 
 CUISpawnWnd::CUISpawnWnd()
 	: m_iCurTeam(0)

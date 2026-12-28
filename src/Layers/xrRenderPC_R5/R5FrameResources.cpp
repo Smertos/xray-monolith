@@ -1,6 +1,15 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure;
+import xr.third.vulkan;
+#endif
+#ifndef XR_MODULES
 #include <volk.h>
 
 #include "R5FrameResources.h"
+#endif
 
 #include <utility>
 

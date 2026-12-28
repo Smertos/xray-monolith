@@ -1,9 +1,13 @@
 #pragma once
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "ui/xrUIXmlParser.h"
+#endif
 #else // XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "xrUIXmlParser.h"
+#endif
 #	include "object_broker.h"
 #endif // XRGAME_EXPORTS
 
@@ -72,6 +76,9 @@ public:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 T_VECTOR* CSXML_IdToIndex::m_pItemDataVector = NULL;
 
@@ -199,5 +206,8 @@ void CSXML_IdToIndex::InitInternal()
 			xr_delete(uiXml);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION

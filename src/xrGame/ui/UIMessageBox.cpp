@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui11;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMessageBox.h"
 #include "UIXmlInit.h"
 #include "UI3tButton.h"
 #include "UIEditBox.h"
 #include "../string_table.h"
+#endif
 
 CUIMessageBox::CUIMessageBox()
 {

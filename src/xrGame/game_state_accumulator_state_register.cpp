@@ -1,8 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main12;
+import xr.game.main51;
+import xr.game.main52;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_state_accumulator.h"
+#endif
 
 //typelist:
 #include "command_switch_counter.h"
+#ifndef XR_MODULES
 #include "player_state_params.h"
 #include "player_team_win_score.h"
 #include "player_spot_params.h"
@@ -29,6 +44,7 @@
 #include "black_list.h"
 #include "silent_shots.h"
 #include "killer_victim_velocity_angle.h"
+#endif
 
 namespace award_system
 {

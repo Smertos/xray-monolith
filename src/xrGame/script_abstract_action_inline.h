@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptAbstractAction::CScriptAbstractAction()
 {
 	m_bCompleted = true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

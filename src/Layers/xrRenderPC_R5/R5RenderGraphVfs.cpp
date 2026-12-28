@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.r5.pure3;
+import xr.r52;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderGraphVfs.h"
 
 #include "R5RenderGraphRuntime.h"
+#endif
 
 #include <algorithm>
 #include <string>

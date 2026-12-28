@@ -4,11 +4,24 @@
 //	Author		: Alexander Dudin
 //	Description : Smart cover storage class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.main.leaf25;
+import xr.game.main57;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_storage.h"
 #include "smart_cover_description.h"
 #include "object_broker.h"
+#endif
 
 static u32 const time_to_delete = 300000;
 

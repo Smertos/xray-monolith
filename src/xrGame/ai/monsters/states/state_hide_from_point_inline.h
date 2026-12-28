@@ -7,6 +7,9 @@
 #define CStateMonsterHideFromPointAbstract CStateMonsterHideFromPoint<_Object>
 #define DIST_TO_PATH_END		1.5f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterHideFromPointAbstract::initialize()
 {
@@ -52,6 +55,9 @@ bool CStateMonsterHideFromPointAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef DIST_TO_PATH_END
 #undef TEMPLATE_SPECIALIZATION

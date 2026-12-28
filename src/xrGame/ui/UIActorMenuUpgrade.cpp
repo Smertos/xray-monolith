@@ -1,4 +1,26 @@
 //#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main20;
+import xr.game.main66;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui6;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIActorMenu.h"
 #include "UIInventoryUpgradeWnd.h"
@@ -18,6 +40,7 @@
 
 #include "inventory_upgrade.h"
 #include "UITalkWnd.h"
+#endif
 
 void CUIActorMenu::InitUpgradeMode()
 {

@@ -8,15 +8,19 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "script_movement_action.h"
 #include "script_watch_action.h"
 #include "script_animation_action.h"
+#endif
 #include "script_sound_action.h"
+#ifndef XR_MODULES
 #include "script_particle_action.h"
 #include "script_object_action.h"
 #include "script_action_condition.h"
 #include "script_monster_action.h"
+#endif
 
 class CScriptEntityAction
 {
@@ -71,4 +75,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "script_entity_action_inline.h"
+#endif

@@ -8,8 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStalkerAnimationManager::EBodyState CStalkerAnimationManager::body_state() const
 {
 	return (object().movement().body_state());
@@ -39,3 +44,6 @@ IC u32 CStalkerAnimationManager::object_slot() const
 
 	return (0);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

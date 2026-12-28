@@ -6,8 +6,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "CustomOutfit.h"
 #include "script_export_space.h"
+#endif
 
 class CStalkerOutfit : public CCustomOutfit
 {

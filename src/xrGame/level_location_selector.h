@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "abstract_location_selector.h"
 #include "level_graph.h"
+#endif
 
 template <
 	typename _VertexEvaluator,

@@ -4,7 +4,23 @@
 //	Author		: Alexander Dudin
 //	Description : Default behaviour planner for target selector
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf24;
+import xr.game.main30;
+import xr.game.main74;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_default_behaviour_planner.hpp"
 #include "script_game_object.h"
@@ -15,6 +31,7 @@
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_property_evaluators.h"
 #include "script_game_object.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 using smart_cover::default_behaviour_planner;

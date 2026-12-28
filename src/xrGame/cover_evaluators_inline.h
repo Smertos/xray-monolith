@@ -11,6 +11,9 @@
 //////////////////////////////////////////////////////////////////////////
 // CCoverEvaluatorBase
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CCoverPoint* CCoverEvaluatorBase::selected() const
 {
 	return (m_selected);
@@ -197,3 +200,6 @@ IC CCoverEvaluatorAmbush::CCoverEvaluatorAmbush(CRestrictedObject* object) :
 	m_enemy_position.set(flt_max,flt_max,flt_max);
 	m_min_enemy_distance = flt_max;;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

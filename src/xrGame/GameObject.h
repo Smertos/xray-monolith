@@ -6,9 +6,11 @@
 #define AFX_GAMEOBJECT_H__3DA72D03_C759_4688_AEBB_89FA812AA873__INCLUDED_
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/xr_object.h"
 #include "xrServer_Space.h"
 #include "alife_space.h"
+#endif
 #include "UsableScriptObject.h"
 #include "script_binder.h"
 #include "Hit.h"

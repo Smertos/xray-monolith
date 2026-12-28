@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../xr_level_controller.h"
+#endif
 
 class UIHint;
 class CScriptXmlInit;
@@ -101,9 +103,11 @@ inline bool operator!=(const uialloc<_Ty>&, const uialloc<_Other>&) { return (fa
 
 //////////////////////////////////////////////////////////////////////////
 
+#ifndef XR_MODULES
 #include "UIMessages.h"
 #include "../../xrServerEntities/script_export_space.h"
 #include "uiabstract.h"
+#endif
 
 
 class CUIWindow : public CUISimpleWindow

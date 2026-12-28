@@ -1,6 +1,7 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "UI3tButton.h"
 #include "UIFrameLineWnd.h"
@@ -11,6 +12,7 @@
 #include "UIItemInfo.h"
 
 #include "UIWndCallback.h"
+#endif
 
 class CUIScrollView;
 class CUIXml;

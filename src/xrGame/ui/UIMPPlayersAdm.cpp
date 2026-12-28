@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main61;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf6;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMPPlayersAdm.h"
 #include "UIXmlInit.h"
@@ -13,6 +36,7 @@
 #include "../game_cl_mp.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../string_table.h"
+#endif
 
 extern int g_sv_adm_menu_ping_limit;
 xr_token g_ban_times[] = {

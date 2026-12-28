@@ -1,8 +1,18 @@
 // PHDynamicData.cpp: implementation of the PHDynamicData class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.physics10;
+import xr.physics11;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHDynamicData.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction

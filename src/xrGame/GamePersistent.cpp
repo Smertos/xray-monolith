@@ -1,10 +1,54 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine16;
+import xr.engine18;
+import xr.engine20;
+import xr.engine22;
+import xr.engine24;
+import xr.engine25;
+import xr.engine3;
+import xr.engine6;
+import xr.game.base;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base30;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf27;
+import xr.game.main15;
+import xr.game.main17;
+import xr.game.main18;
+import xr.game.main3;
+import xr.game.main64;
+import xr.game.main7;
+import xr.game.main72;
+import xr.game.main77;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf12;
+import xr.game.ui10;
+import xr.game.ui13;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "GamePersistent.h"
 #include "../xrEngine/Fmesh.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/GameMtlLib.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "MainMenu.h"
 #include "saved_game_wrapper.h"
 #include "script_wallmarks_manager.h"
@@ -33,13 +77,16 @@
 #include "ui/UIGameTutorial.h"
 
 #include "../xrEngine/xr_input.h"
+#endif
 
 #ifndef MASTER_GOLD
 #	include "CustomMonster.h"
 #endif // MASTER_GOLD
 
 #	include "ai_debug.h"
+#ifndef XR_MODULES
 #include "gametype_chooser.h"
+#endif
 
 //#ifdef DEBUG_MEMORY_MANAGER
 //	static	void *	ode_alloc	(size_t size)								{ return Memory.mem_alloc(size,"ODE");			}
@@ -210,7 +257,9 @@ void CGamePersistent::Disconnect()
 	m_game_params.m_e_game_type = eGameIDNoGame;
 }
 
+#ifndef XR_MODULES
 #include "xr_level_controller.h"
+#endif
 
 void CGamePersistent::OnGameStart()
 {
@@ -816,11 +865,13 @@ void CGamePersistent::ImGui_OnRender(LPCSTR name)
 	}
 }
 
+#ifndef XR_MODULES
 #include "game_sv_single.h"
 #include "xrServer.h"
 #include "UIGameCustom.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UIPdaWnd.h"
+#endif
 
 void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 {
@@ -936,8 +987,10 @@ void CGamePersistent::OnRenderPPUI_PP()
 	MainMenu()->OnRenderPPUI_PP();
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
 #include "../xrEngine/x_ray.h"
+#endif
 
 void CGamePersistent::LoadTitle(bool change_tip, shared_str map_name)
 {
@@ -1010,7 +1063,9 @@ void CGamePersistent::RestoreEffectorDOF()
 	SetEffectorDOF(m_dof[3]);
 }
 
+#ifndef XR_MODULES
 #include "HUDManager.h"
+#endif
 
 //	m_dof		[4];	// 0-dest 1-current 2-from 3-original
 void CGamePersistent::UpdateDof()
@@ -1040,7 +1095,9 @@ void CGamePersistent::UpdateDof()
 	(m_dof[0].z < m_dof[2].z) ? clamp(m_dof[1].z, m_dof[0].z, m_dof[2].z) : clamp(m_dof[1].z, m_dof[2].z, m_dof[0].z);
 }
 
+#ifndef XR_MODULES
 #include "ui/UIMainIngameWnd.h"
+#endif
 
 void CGamePersistent::OnSectorChanged(int sector)
 {

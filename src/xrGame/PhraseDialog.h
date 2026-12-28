@@ -2,7 +2,9 @@
 
 #include "shared_data.h"
 #include "Phrase.h"
+#ifndef XR_MODULES
 #include "graph_abstract.h"
+#endif
 #include "PhraseDialogDefs.h"
 #include "xml_str_id_loader.h"
 

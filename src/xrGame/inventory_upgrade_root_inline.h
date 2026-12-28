@@ -13,10 +13,16 @@ namespace inventory
 {
 	namespace upgrade
 	{
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace inventory { namespace upgrade {
+#endif
 		IC LPCSTR Root::scheme() const
 		{
 			return m_upgrade_scheme.c_str();
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace inventory { namespace upgrade {
+#endif
 	} // namespace upgrade
 } // namespace inventory
 

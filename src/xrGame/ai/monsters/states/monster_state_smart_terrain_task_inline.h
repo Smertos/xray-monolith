@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../alife_simulator.h"
 #include "../../../alife_object_registry.h"
 #include "../../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 #include "../../../../xrServerEntities/alife_monster_brain.h"
+#endif
 
 #include "state_move_to_point.h"
 #include "state_custom_action.h"
@@ -15,6 +17,9 @@
 
 #define CStateMonsterSmartTerrainTaskAbstract CStateMonsterSmartTerrainTask<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterSmartTerrainTaskAbstract::CStateMonsterSmartTerrainTask(_Object* obj) : inherited(obj)
 {
@@ -178,6 +183,9 @@ void CStateMonsterSmartTerrainTaskAbstract::check_force_state()
 		m_current_task = task;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterSmartTerrainTaskAbstract

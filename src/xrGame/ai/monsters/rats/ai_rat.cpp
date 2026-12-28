@@ -5,7 +5,35 @@
 //	Author		: Dmitriy Iassenev
 //	Description : AI Behaviour for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base29;
+import xr.game.base34;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common9;
+import xr.game.main.leaf14;
+import xr.game.main33;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.main39;
+import xr.game.main70;
+import xr.game.monsters7;
+import xr.physics2;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_rat.h"
 #include "../../ai_monsters_misc.h"
@@ -33,6 +61,7 @@
 #include "../../../patrol_path_storage.h"
 #include "../../../patrol_path.h"
 #include "../../../Actor.h"
+#endif
 
 
 #ifdef DEBUG

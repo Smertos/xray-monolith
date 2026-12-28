@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Effector.h"
+#endif
 
 // приседание после падения
 class CEffectorFall : public CEffectorCam

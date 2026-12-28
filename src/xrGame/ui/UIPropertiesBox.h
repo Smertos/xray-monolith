@@ -1,10 +1,14 @@
 #pragma once
 
 
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
+#endif
 #include "UIListBox.h"
 
+#ifndef XR_MODULES
 #include "../../xrServerEntities/script_export_space.h"
+#endif
 
 class CUIPropertiesBox :
 	public CUIFrameWindow,

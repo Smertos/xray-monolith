@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CObjectHandler::hammer_is_clutched() const
 {
 	return (m_hammer_is_clutched);
@@ -23,3 +26,6 @@ IC bool const& CObjectHandler::infinite_ammo() const
 {
 	return (m_infinite_ammo);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

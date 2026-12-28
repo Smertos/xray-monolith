@@ -1,5 +1,17 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include <xmmintrin.h>
+#include "xrModules.h"
+#define NaN(value) (!((value>=0) || (value<0)))
+import std.compat;
+import xr.cdb3;
+import xr.core;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "ISpatial.h"
+#endif
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <xmmintrin.h>

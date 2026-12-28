@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.common6;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf12;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui4;
+import xr.game.ui7;
+import xr.game.ui8;
+import xr.game.ui9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIXmlInit.h"
 #include "../Level.h"
@@ -9,7 +34,9 @@
 #include "UIProgressBar.h"
 #include "UIProgressShape.h"
 #include "UITabControl.h"
+#endif
 //#include "UILabel.h"
+#ifndef XR_MODULES
 #include "UIAnimatedStatic.h"
 #include "UIXmlInit.h"
 #include "UIListBox.h"
@@ -22,6 +49,7 @@
 #include "UIDragDropReferenceList.h"
 #include "UITabButtonMP.h"
 #include "UILines.h"
+#endif
 
 extern int keyname_to_dik(LPCSTR);
 

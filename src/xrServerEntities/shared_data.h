@@ -48,12 +48,18 @@ public:
 	}
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <class T>
 T* CSingleton<T>::_self = NULL;
 template <class T>
 int CSingleton<T>::_refcount = 0;
 template <class T>
 bool CSingleton<T>::_on_self_delete = true;
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 template <class SHARED_TYPE, class KEY_TYPE>

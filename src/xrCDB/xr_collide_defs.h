@@ -2,7 +2,9 @@
 #define xr_collide_defsH
 //#pragma once
 
+#ifndef XR_MODULES
 #include "xrCDB.h"
+#endif
 
 class CObject;
 

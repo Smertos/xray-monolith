@@ -4,6 +4,13 @@
  *  1999-2001                                                               *
  *  Contents: PPMII model description and encoding/decoding routines        *
  ****************************************************************************/
+#ifdef XR_MODULES
+#include <stdio.h>
+#include <string.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
 #include <string.h>
 #include "PPMd.h"
 #pragma hdrstop

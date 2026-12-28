@@ -1,7 +1,17 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrsharedmem.h"
+#endif
 #include "xrMemory_pure.h"
 
 #include <malloc.h>

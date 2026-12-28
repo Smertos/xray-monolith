@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+import std.compat;
+import xr.core;
+import xr.engine4;
+import xr.game.base16;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf2;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "chimera.h"
 #include "chimera_state_manager.h"
@@ -14,8 +31,11 @@
 #include "../states/monster_state_hear_int_sound.h"
 #include "../states/monster_state_hear_danger_sound.h"
 #include "../states/monster_state_hitted.h"
+#endif
 #include "chimera_state_threaten.h"
+#ifndef XR_MODULES
 #include "../states/state_test_state.h"
+#endif
 
 #include "chimera_attack_state.h"
 

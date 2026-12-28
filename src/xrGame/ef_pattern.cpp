@@ -5,14 +5,31 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Pattern based evaluation functions trained by supervised learning
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base8;
+import xr.game.common;
+import xr.game.main59;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ef_pattern.h"
 #include "ef_primary.h"
 #include "ai_space.h"
 #include "object_broker.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "ef_storage.h"
+#endif
 
 CPatternFunction::CPatternFunction(LPCSTR caFileName, CEF_Storage* storage) : CBaseFunction(storage)
 {

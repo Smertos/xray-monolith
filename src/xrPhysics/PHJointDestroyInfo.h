@@ -2,7 +2,9 @@
 #define PHJOINT_DESTROY_INFO_H
 
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../3rd party/ode/include/ode/common.h"
+#endif
 
 class CPHJointDestroyInfo
 {

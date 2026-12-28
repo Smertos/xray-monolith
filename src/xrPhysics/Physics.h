@@ -2,6 +2,7 @@
 #define PHYSICS_H
 
 
+#ifndef XR_MODULES
 #include "dcylinder/dCylinder.h"
 #include "PhysicsShell.h"
 #include "PHObject.h"
@@ -9,8 +10,11 @@
 #include "../xrCore/_cylinder.h"
 #include "BlockAllocator.h"
 #include "PhysicsCommon.h"
+#endif
 #include "PHWorld.h"
+#ifndef XR_MODULES
 #include "PHContactBodyEffector.h"
+#endif
 #include "phvalide.h"
 //#define ODE_SLOW_SOLVER
 ///////////////////////////////////////////////////////////////////////////////
@@ -24,8 +28,8 @@ float E_NLD(dBodyID b1, dBodyID b2, const dReal* norm);
 //	float E_NL( dBodyID b1, dBodyID b2, const dReal* norm );
 
 void ApplyGravityAccel(dBodyID body, const dReal* accel);
-const dReal fix_ext_param = 10000.f;
-const dReal fix_mass_param = 100000000.f;
+inline const dReal fix_ext_param = 10000.f;
+inline const dReal fix_mass_param = 100000000.f;
 void FixBody(dBodyID body);
 void dMassSub(dMass* a, const dMass* b);
 void SaveContacts(dGeomID o1, dGeomID o2, dJointGroupID jointGroup);

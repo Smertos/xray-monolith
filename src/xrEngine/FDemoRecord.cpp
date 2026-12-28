@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine12;
+import xr.engine14;
+import xr.engine22;
+import xr.engine25;
+import xr.engine5;
+import xr.engine9;
+import xr.game.main17;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "x_ray.h"
@@ -11,6 +29,7 @@
 #include "CustomHUD.h"
 #include "CameraManager.h"
 #include "../xrGame/UICursor.h"
+#endif
 extern BOOL g_bDisableRedText;
 static Flags32 s_hud_flag = {0};
 static Flags32 s_dev_flags = {0};

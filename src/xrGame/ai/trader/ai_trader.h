@@ -8,12 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../CustomMonster.h"
 #include "../../InventoryOwner.h"
 #include "../../script_entity.h"
 #include "../../sound_player.h"
 #include "../../AI_PhraseDialogManager.h"
 #include "../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CInventoryItem;
 class CArtefact;

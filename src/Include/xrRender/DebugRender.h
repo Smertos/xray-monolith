@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "DebugShader.h"
+#endif
 
 class IDebugRender
 {

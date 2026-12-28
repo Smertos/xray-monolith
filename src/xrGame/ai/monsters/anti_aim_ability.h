@@ -1,8 +1,10 @@
 #ifndef ANTI_AIM_ABILITY_H_INCLUDED
 #define ANTI_AIM_ABILITY_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "ai_monster_defs.h"
 #include "control_combase.h"
+#endif
 
 class CBaseMonster;
 

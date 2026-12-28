@@ -2,7 +2,9 @@
 #define SoundRender_TargetH
 #pragma once
 
+#ifndef XR_MODULES
 #include "SoundRender.h"
+#endif
 
 class CSoundRender_Target
 {

@@ -1,18 +1,39 @@
 /////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine6;
+import xr.game.monsters.leaf6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHCharacter.h"
 #include "Physics.h"
 #include "ExtendedGeom.h"
 #include "PHCapture.h"
+#endif
 //#include "Entity.h"
 //#include "inventory_item.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 //#include "Actor.h"
 //#include "Inventory.h"
 //#include "CaptureBoneCallback.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
 #include "../xrEngine/bone.h"
 #include "../xrEngine/device.h"
+#endif
 extern class CPHWorld* ph_world;
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -287,7 +308,9 @@ void CPHCapture::Release()
 	e_state = cstReleased;
 }
 
+#ifndef XR_MODULES
 #include "PHElement.h"
+#endif
 
 void CPHCapture::Deactivate()
 {

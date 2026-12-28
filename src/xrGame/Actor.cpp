@@ -1,10 +1,73 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine11;
+import xr.engine14;
+import xr.engine17;
+import xr.engine19;
+import xr.engine24;
+import xr.engine25;
+import xr.engine4;
+import xr.engine6;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base2;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main.leaf;
+import xr.game.main.leaf2;
+import xr.game.main.leaf30;
+import xr.game.main.leaf6;
+import xr.game.main10;
+import xr.game.main12;
+import xr.game.main16;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.main22;
+import xr.game.main27;
+import xr.game.main3;
+import xr.game.main36;
+import xr.game.main47;
+import xr.game.main5;
+import xr.game.main68;
+import xr.game.main69;
+import xr.game.main73;
+import xr.game.main9;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf8;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.game.ui6;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Actor_Flags.h"
 #include "HUDManager.h"
+#endif
 #ifdef DEBUG
 
 #	include "PHDebug.h"
 #endif // DEBUG
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
@@ -16,29 +79,41 @@
 #include "EffectorBobbing.h"
 #include "ActorEffector.h"
 #include "EffectorZoomInertion.h"
+#endif
 //#include "SleepEffector.h"
+#ifndef XR_MODULES
 #include "character_info.h"
 #include "CustomOutfit.h"
 #include "ActorCondition.h"
 #include "UIGameCustom.h"
 #include "../xrPhysics/matrix_utils.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "Grenade.h"
 #include "Torch.h"
+#endif
 
 // breakpoints
+#ifndef XR_MODULES
 #include "../xrEngine/xr_input.h"
+#endif
 //
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 #include "ActorAnimation.h"
+#ifndef XR_MODULES
 #include "actor_anim_defs.h"
 #include "HudItem.h"
 #include "ai_sounds.h"
 #include "ai_space.h"
 #include "trade.h"
 #include "Inventory.h"
+#endif
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "Level.h"
 #include "GamePersistent.h"
 #include "game_cl_base.h"
@@ -47,7 +122,9 @@
 #include "string_table.h"
 #include "UsableScriptObject.h"
 #include "../xrEngine/cl_intersect.h"
+#endif
 //#include "ExtendedGeom.h"
+#ifndef XR_MODULES
 #include "alife_registry_wrappers.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Artefact.h"
@@ -73,25 +150,34 @@
 #include "ui/UIActorMenu.h"
 #include "ActorHelmet.h"
 #include "ui/UIDragDropReferenceList.h"
+#endif
 
 #include "build_config_defines.h"
 
+#ifndef XR_MODULES
 #include "ActorNightVision.h"
 #include "Flashlight.h"
+#endif
 //Alundaio
+#ifndef XR_MODULES
 #include "ActorBackpack.h"
 #include "script_hit.h"
 #include "../../xrServerEntities/script_engine.h"
+#endif
 
 //-Alundaio
 
 //Rezy
+#ifndef XR_MODULES
 #include "xrEngine/x_ray.h"
 #include "ui/UIHudStatesWnd.h"
 #include "script_attachment_manager.h"
+#endif
 
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "WeaponStatMgun.h"
+#endif
 #endif
 
 const u32 patch_frames = 50;
@@ -1123,7 +1209,9 @@ float CActor::currentFOV()
 	}
 }
 
+#ifndef XR_MODULES
 #include "ui/UIInventoryUtilities.h"
+#endif
 
 void CActor::UpdateCL()
 {
@@ -1474,7 +1562,9 @@ void CActor::RPC_UpdateReputation()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../xrPhysics/ActorCameraCollision.h"
+#endif
 
 #ifdef HOLDERCUSTOM_NEW
 bool CActor::use_HolderEx(CHolderCustom *object, bool bForce)
@@ -2118,7 +2208,9 @@ void CActor::RenderCamAttached()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/FDemoRecord.h"
+#endif
 extern xr_unordered_set<CDemoRecord*> pDemoRecords;
 extern Flags32 ps_actor_shadow_flags;
 BOOL r__actor_shadow_in_demo_record = TRUE;
@@ -2136,7 +2228,9 @@ bool CActor::AllowActorShadow()
 	return true;
 }
 
+#ifndef XR_MODULES
 #include "debug_renderer.h"
+#endif
 BOOL legs_in_demo_record = FALSE;
 BOOL legs_in_low_crouch = FALSE;
 BOOL legs_render_attachments_shadow = TRUE;

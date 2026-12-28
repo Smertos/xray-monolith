@@ -4,11 +4,24 @@
 // Author : Evgeniy Sokolov
 // Description : edit actions chars class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <locale.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine23;
+import xr.engine25;
+import xr.r56;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "edit_actions.h"
 #include "line_edit_control.h"
 #include "xr_input.h"
+#endif
 #include <locale.h>
 #include <locale>
 

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_object.h"
+#endif
 
 class CFryupZone : public CScriptObject
 {

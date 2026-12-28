@@ -5,12 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script stack tracker
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 #include "script_stack_tracker.h"
+#ifndef XR_MODULES
 #include "script_storage_space.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#endif
 
 CScriptStackTracker::CScriptStackTracker()
 {

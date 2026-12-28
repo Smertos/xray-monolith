@@ -2,9 +2,20 @@
 // character_reputation.cpp:	структура представления репутаций и 
 //								отношений между ними		
 //////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base27;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "character_reputation.h"
+#endif
 
 
 #define GAME_RELATIONS_SECT		"game_relations"

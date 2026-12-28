@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_cl_base.h"
 #include "ui_defs.h"
 #include "Spectator.h"
@@ -9,6 +10,7 @@
 #include "configs_dump_verifyer.h"
 #include "screenshot_server.h"
 #include <fastdelegate/fastdelegate.h>
+#endif
 
 class CUIWindow;
 class CUISpeechMenu;

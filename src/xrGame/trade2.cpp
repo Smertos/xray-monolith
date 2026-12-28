@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf21;
+import xr.game.main.leaf30;
+import xr.game.trader;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "trade.h"
 #include "Actor.h"
@@ -14,6 +36,7 @@
 #include "game_object_space.h"
 #include "trade_parameters.h"
 #include "eatable_item.h"
+#endif
 
 bool CTrade::CanTrade()
 {

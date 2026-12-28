@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine13;
+import xr.engine22;
+import xr.r5;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "../xrRender/xrRender_console.h"
 #include "R5SunCascades.h"
+#endif
 
 // Defined with the renderer; r2_types.h declares them for R4.
 extern float ps_r2_gloss_factor;

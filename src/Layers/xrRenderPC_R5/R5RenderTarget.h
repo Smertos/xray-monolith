@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrEngine/Render.h"
 #include "R5GameplayScene.h"
+#endif
 
 class R5RenderDeviceRender;
 

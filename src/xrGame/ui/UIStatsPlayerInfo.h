@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 
 struct game_PlayerState;
 class CUIStatic;

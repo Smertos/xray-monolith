@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CPropertyStorage::set_property(const _condition_type& condition_id, const _value_type& value)
 {
 	CConditionStorage::iterator I = std::find(m_storage.begin(), m_storage.end(), condition_id);
@@ -28,3 +31,6 @@ IC void CPropertyStorage::clear()
 {
 	m_storage.clear();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

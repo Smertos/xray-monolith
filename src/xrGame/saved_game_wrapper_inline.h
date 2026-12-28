@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline const CSavedGameWrapper::_TIME_ID& CSavedGameWrapper::game_time() const
 {
 	return (m_game_time);
@@ -27,3 +30,6 @@ inline const float& CSavedGameWrapper::actor_health() const
 {
 	return (m_actor_health);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

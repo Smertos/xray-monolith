@@ -1,13 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.monsters.leaf7;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "zombie.h"
 #include "zombie_state_manager.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "../../../../Include/xrRender/KinematicsAnimated.h"
 #include "../../../EntityCondition.h"
 #include "../monster_velocity_space.h"
 
 #include "../control_animation_base.h"
 #include "../control_movement_base.h"
+#endif
 
 #ifdef _DEBUG
 #include "xrInputContract/InputCodes.h"

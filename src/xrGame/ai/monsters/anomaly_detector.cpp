@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base38;
+import xr.game.common10;
+import xr.game.main33;
+import xr.game.main75;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "anomaly_detector.h"
 #include "basemonster/base_monster.h"
@@ -5,6 +22,7 @@
 #include "../../CustomZone.h"
 #include "../../Level.h"
 #include "../../space_restriction_manager.h"
+#endif
 
 CAnomalyDetector::CAnomalyDetector(CBaseMonster* monster) : m_object(monster)
 {

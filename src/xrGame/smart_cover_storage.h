@@ -9,7 +9,9 @@
 #define SMART_COVER_STORAGE_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "smart_cover.h"
+#endif
 
 namespace smart_cover
 {

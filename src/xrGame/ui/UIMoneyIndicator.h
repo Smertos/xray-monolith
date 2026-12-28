@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 #include "KillMessageStruct.h"
 
 class CUIXml;

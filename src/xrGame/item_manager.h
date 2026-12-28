@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_manager.h"
 #include "GameObject.h"
+#endif
 
 class CCustomMonster;
 

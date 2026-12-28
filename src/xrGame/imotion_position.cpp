@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.ik2;
+import xr.game.main4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "imotion_position.h"
@@ -7,12 +25,15 @@
 #include "../xrPhysics/ExtendedGeom.h"
 
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 
 #include "game_object_space.h"
 #include "animation_utils.h"
+#endif
 #ifdef	DEBUG
 #include "PHDebug.h"
 #endif

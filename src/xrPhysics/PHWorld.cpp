@@ -1,20 +1,48 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine16;
+import xr.engine2;
+import xr.game.base15;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.physics8;
+import xr.physics9;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "PHWorld.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PhysicsCommon.h"
+#endif
 //#include "Level.h"
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
 #include "dRayMotions.h"
 #include "PHCollideValidator.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 //#include "PhysicsGamePars.h"
+#ifndef XR_MODULES
 #include "params.h"
+#endif
 #ifdef    DEBUG
 #	include "debug_output.h"
 #endif
 //#include "PHCommander.h"
 //#include "PHSimpleCalls.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/PHSynchronize.h"
 #include "../xrServerEntities/PHNetState.h"
 #include "GeometryBits.h"
@@ -23,6 +51,7 @@
 #include "../xrEngine/defines.h"
 #include "../xrCDB/xr_area.h"
 #include "../xrCore/FS_internal.h"
+#endif
 #ifdef	DEBUG
 //				void DBG_ObjAfterPhDataUpdate	( CPHObject *obj );
 //				void DBG_ObjBeforePhDataUpdate	( CPHObject *obj );

@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeSurgeManager::CALifeSurgeManager(xrServer* server, LPCSTR section) :
 	inherited(server, section)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

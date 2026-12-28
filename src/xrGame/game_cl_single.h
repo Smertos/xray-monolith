@@ -1,6 +1,8 @@
 #pragma once
 #include "game_cl_base.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class game_cl_Single : public game_cl_GameState
 {
@@ -39,5 +41,11 @@ extern ESingleGameDifficulty g_SingleGameDifficulty;
 	extern xr_token difficulty_type_token [ ];
 
 typedef enum_exporter<ESingleGameDifficulty> CScriptGameDifficulty;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <>
 void CScriptGameDifficulty::script_register(lua_State* L);
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

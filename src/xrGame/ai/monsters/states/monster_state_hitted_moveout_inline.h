@@ -8,6 +8,9 @@
 #define DIST_TO_PATH_END	1.5f
 #define DIST_TO_HIT_POINT	3.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterHittedMoveOutAbstract::initialize()
 {
@@ -61,6 +64,9 @@ void CStateMonsterHittedMoveOutAbstract::select_target()
 		target.node = u32(-1);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterHittedMoveOutAbstract

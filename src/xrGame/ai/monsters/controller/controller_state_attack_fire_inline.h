@@ -9,6 +9,9 @@
 #define STATE_MAX_TIME		3000
 #define STATE_EXECUTE_DELAY	5000
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControlFireAbstract::reinit()
 {
@@ -71,6 +74,9 @@ bool CStateControlFireAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControlFireAbstract

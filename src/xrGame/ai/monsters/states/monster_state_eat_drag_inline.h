@@ -1,7 +1,9 @@
 #pragma once
 
 //#include "../../../PHCharacter.h"
+#ifndef XR_MODULES
 #include "../../../../xrPhysics/IPHCapture.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -9,6 +11,9 @@
 
 #define CStateMonsterDragAbstract CStateMonsterDrag<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterDragAbstract::CStateMonsterDrag(_Object* obj) : inherited(obj)
 {
@@ -120,6 +125,9 @@ bool CStateMonsterDragAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterDragAbstract

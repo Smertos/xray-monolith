@@ -9,7 +9,9 @@
 #pragma once
 
 #include "game_graph_space.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 #include "game_level_cross_table.h"
 
 class CGameGraph

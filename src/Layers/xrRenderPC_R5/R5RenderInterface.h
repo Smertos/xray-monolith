@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrEngine/Render.h"
 #include "R5DrawPacket.h"
+#endif
 #include "R5RenderVisual.h"
 
 #include <cstddef>

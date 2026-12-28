@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CTradeBoolParameters::CTradeBoolParameters()
 {
 }
@@ -29,3 +32,6 @@ IC bool CTradeBoolParameters::disabled(const shared_str& section) const
 	SECTIONS::const_iterator I = std::find(m_sections.begin(), m_sections.end(), section);
 	return (I != m_sections.end());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

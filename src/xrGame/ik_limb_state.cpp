@@ -1,8 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik2;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 
 #include	"ik_limb_state.h"
 
 #include "ik/IKLimb.h"
+#endif
 
 void ik_limb_state::set_limb(CIKLimb* l)
 {

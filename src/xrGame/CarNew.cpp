@@ -1,5 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #ifdef CAR_NEW
+#ifndef XR_MODULES
 #include "Car.h"
 #include "Level.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -8,6 +25,7 @@
 #include "CameraFirstEye.h"
 #include "cameralook.h"
 #include "xr_level_controller.h"
+#endif
 
 bool CCar::is_ai_obstacle() const
 {

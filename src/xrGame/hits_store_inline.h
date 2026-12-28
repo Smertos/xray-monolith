@@ -1,5 +1,8 @@
 namespace award_system
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace award_system {
+#endif
 	template <typename Predicate>
 	u32 const hits_store::fetch_hits(Predicate& predicate,
 	                                 buffer_vector<bullet_hit>& dest_hits) const
@@ -23,4 +26,7 @@ namespace award_system
 		}
 		return ret_count;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace award_system {
+#endif
 } //namespace award_system

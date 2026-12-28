@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main.leaf14;
+import xr.game.main22;
+import xr.game.main36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "monster_enemy_manager.h"
 #include "basemonster/base_monster.h"
@@ -7,6 +24,7 @@
 #include "../../visual_memory_manager.h"
 #include "../../Actor.h"
 #include "../../actor_memory.h"
+#endif
 
 CMonsterEnemyManager::CMonsterEnemyManager()
 {

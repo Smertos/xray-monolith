@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ai_monster_effector.h"
 #include "../../Actor.h"
 #include "../../CharacterPhysicsSupport.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -9,6 +11,9 @@
 
 #define CScanningAbilityAbstract CScanningAbility<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CScanningAbilityAbstract::on_destroy()
 {
@@ -163,6 +168,9 @@ void CScanningAbilityAbstract::disable()
 	state = eStateDisabled;
 	scan_value = 0.f;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

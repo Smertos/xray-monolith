@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5RenderVisual.h"
 #include "R5Wallmarks.h"
 
@@ -7,6 +8,7 @@
 #include "../../Include/xrRender/KinematicsAnimated.h"
 #include "../../xrEngine/Fmesh.h"
 #include "../../xrEngine/bone.h"
+#endif
 
 #include <array>
 #include <cstddef>

@@ -1,6 +1,13 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.engine.pure2;
+#endif
+#ifndef XR_MODULES
 #include "ImageCodec.h"
 
 #include "StbImageWriteAdapter.h"
+#endif
 
 #include <climits>
 #include <limits>

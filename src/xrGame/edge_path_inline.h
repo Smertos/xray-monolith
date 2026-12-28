@@ -15,6 +15,9 @@
 
 #define CEdgePathBuilder		CEdgePath<_edge_type,bEuclidianHeuristics>::CDataStorage<_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CEdgePathBuilder::CDataStorage(const u32 vertex_count) :
 	inherited(vertex_count)
@@ -64,6 +67,9 @@ IC void CEdgePathBuilder::get_edge_path(xr_vector<_edge_type>& path, CGraphVerte
 			*I = t2->edge();
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CEdgePathBuilder

@@ -1,3 +1,29 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine18;
+import xr.engine20;
+import xr.engine22;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.main.leaf31;
+import xr.game.main.leaf4;
+import xr.game.main36;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "CustomZone.h"
@@ -18,6 +44,7 @@
 #include "BreakableObject.h"
 #include "GamePersistent.h"
 #include "script_game_object.h"
+#endif
 
 #define WIND_RADIUS (4*Radius())	//расстояние до актера, когда появляется ветер 
 #define FASTMODE_DISTANCE (100.f)	//distance to camera from sphere, when zone switches to fast update sequence
@@ -915,7 +942,9 @@ void CCustomZone::PlayHitParticles(CGameObject* pObject)
 	}
 }
 
+#ifndef XR_MODULES
 #include "Bolt.h"
+#endif
 
 void CCustomZone::PlayEntranceParticles(CGameObject* pObject)
 {

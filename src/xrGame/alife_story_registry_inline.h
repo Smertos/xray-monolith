@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CALifeStoryRegistry::remove(ALife::_STORY_ID id, bool no_assert)
 {
 	if (id == INVALID_STORY_ID)
@@ -48,3 +51,6 @@ IC CSE_ALifeDynamicObject* CALifeStoryRegistry::object(ALife::_STORY_ID id, bool
 	}
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.main17;
+import xr.game.ui7;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UICursor.h"
 
@@ -6,6 +22,7 @@
 #include "xrEngine/IInputReceiver.h"
 #include "xrEngine/xr_input.h"
 #include "xrEngine/Platform/EnginePlatformMouse.h"
+#endif
 
 #define C_DEFAULT	D3DCOLOR_XRGB(0xff,0xff,0xff)
 

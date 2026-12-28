@@ -8,11 +8,16 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "Level.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CBaseAction				CActionBase<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CBaseAction::CActionBase(_object_type* object, LPCSTR action_name)
 {
@@ -192,6 +197,9 @@ IC bool CBaseAction::first_time() const
 {
 	return (m_first_time);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CBaseAction

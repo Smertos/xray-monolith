@@ -5,9 +5,21 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Cover point class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common7;
+import xr.game.main35;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "cover_point.h"
+#endif
 
 using namespace luabind;
 

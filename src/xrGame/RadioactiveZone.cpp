@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main.leaf8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "RadioactiveZone.h"
 #include "Level.h"
@@ -7,6 +26,7 @@
 #include "game_base_space.h"
 #include "Hit.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 CRadioactiveZone::CRadioactiveZone(void)
 {
@@ -90,7 +110,9 @@ void CRadioactiveZone::feel_touch_new(CObject* O)
 	};
 };
 
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 
 bool CRadioactiveZone::feel_touch_contact(CObject* O)
 {

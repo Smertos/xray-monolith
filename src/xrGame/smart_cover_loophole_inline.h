@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC shared_str const& loophole::id() const
 	{
 		return (m_id);
@@ -84,6 +87,9 @@ namespace smart_cover
 	{
 		m_exitable = value;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif //SMART_COVER_LOOPHOLE_INLINE_H_INCLUDED

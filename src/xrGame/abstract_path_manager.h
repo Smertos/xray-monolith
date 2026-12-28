@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "restricted_object.h"
+#endif
 
 template <
 	typename _Graph,

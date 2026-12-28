@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common7;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main38;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf4;
+import xr.game.monsters4;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "psy_dog.h"
 #include "psy_dog_state_manager.h"
@@ -9,6 +32,7 @@
 #include "../../../ai_object_location.h"
 #include "../../../sound_player.h"
 #include "../../../level_graph.h"
+#endif
 
 #include "psy_dog_state_psy_attack.h"
 

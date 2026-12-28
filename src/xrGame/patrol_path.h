@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "graph_abstract.h"
 #include "patrol_point.h"
+#endif
 
 class CPatrolPath : public CGraphAbstractSerialize<CPatrolPoint, float, u32>
 {

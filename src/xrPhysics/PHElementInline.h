@@ -1,4 +1,7 @@
 #pragma once
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CPHElement::InverceLocalForm(Fmatrix& m)
 {
 	m.identity();
@@ -22,3 +25,6 @@ IC void CPHElement::CalculateBoneTransform(Fmatrix& bone_transform) const
 	parent.invert(m_shell->mXFORM);
 	bone_transform.mul_43(parent, mXFORM);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

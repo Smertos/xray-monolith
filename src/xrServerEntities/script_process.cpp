@@ -5,13 +5,30 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script process class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base8;
+import xr.game.main64;
+import xr.r54;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_engine.h"
 #include "script_process.h"
 #include "script_thread.h"
 #include "ai_space.h"
 #include "object_broker.h"
+#endif
 
 string4096 g_ca_stdout;
 

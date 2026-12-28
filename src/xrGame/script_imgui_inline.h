@@ -1,9 +1,17 @@
 #pragma once
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "imgui/imgui.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static bool ugly_hack = false;
 static ::std::string imgui_text_buffer;
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC Fvector2 ImGui_ToFvector2(const ImVec2& value)
 {

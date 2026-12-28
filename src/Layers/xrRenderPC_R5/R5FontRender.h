@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/FontRender.h"
 #include "../../xrEngine/MbHelpers.h"
 #include "R5DrawPacket.h"
+#endif
 #include "R5UIShader.h"
 
 #include <array>

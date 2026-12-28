@@ -5,7 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Patrol path manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.main36;
+import xr.game.main71;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "GameObject.h"
 #include "patrol_path_manager.h"
@@ -18,9 +40,12 @@
 #include "script_callback_ex.h"
 #include "game_object_space.h"
 #include "level_graph.h"
+#endif
 
 #if 1//def DEBUG
+#ifndef XR_MODULES
 #	include "space_restriction_manager.h"
+#endif
 
 static void show_restrictions(LPCSTR restrictions)
 {

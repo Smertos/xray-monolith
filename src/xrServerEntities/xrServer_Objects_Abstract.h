@@ -9,10 +9,14 @@
 #pragma once
 
 #pragma pack(push,4)
+#ifndef XR_MODULES
 #include "xrServer_Space.h"
 #	include "../xrCDB/xrCDB.h"
+#endif
 #include "ShapeData.h"
+#ifndef XR_MODULES
 #include "gametype_chooser.h"
+#endif
 
 class NET_Packet;
 class CDUInterface;
@@ -39,9 +43,15 @@ public:
 	virtual void __stdcall assign_shapes(CShapeData::shape_def* shapes, u32 cnt) =0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC ISE_Shape::~ISE_Shape()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 SERVER_ENTITY_DECLARE_BEGIN0(CSE_Visual)
 	void __stdcall OnChangeVisual(PropValue* sender);
@@ -100,9 +110,15 @@ struct ISE_AbstractLEOwner
 	virtual void __stdcall get_bone_xform(LPCSTR name, Fmatrix& xform) = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC ISE_AbstractLEOwner::~ISE_AbstractLEOwner()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #pragma pack(push,1)
 struct visual_data
 {
@@ -150,9 +166,15 @@ public:
 	virtual bool __stdcall validate() = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC ISE_Abstract::~ISE_Abstract()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #pragma warning(pop)
 
 #pragma pack(pop)

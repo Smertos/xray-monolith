@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
 #include "../../xrServerEntities/associative_vector.h"
+#endif
 
 class CUIStatic;
 class CUITextWnd;

@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main63;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_capture_the_artefact.h"
+#endif
 
 void game_sv_CaptureTheArtefact::OnPlayerBuyFinished(ClientID id_who, NET_Packet& P)
 {

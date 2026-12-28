@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrPhysics/CycleConstStorage.h"
+#endif
 
 namespace extrapolation
 {

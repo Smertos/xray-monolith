@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.main69;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 
 #include	"moving_bones_snd_player.h"
@@ -7,6 +19,7 @@
 
 #include "GameObject.h"
 #include "../xrPhysics/matrix_utils.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif

@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent location manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf13;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main35;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "agent_location_manager.h"
 #include "agent_manager.h"
@@ -13,6 +30,7 @@
 #include "agent_enemy_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "cover_point.h"
+#endif
 
 const float MIN_SUITABLE_LOCATION_ENEMY_DISTANCE = 3.f; //10.f;
 

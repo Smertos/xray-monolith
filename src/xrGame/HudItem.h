@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 class CSE_Abstract;
 class CPhysicItem;
@@ -7,9 +7,11 @@ class CInventoryItem;
 class CMotionDef;
 class CUIWindow;
 
+#ifndef XR_MODULES
 #include "actor_defs.h"
 #include "inventory_space.h"
 #include "HudSound.h"
+#endif
 #include "HUDManager.h"
 
 #define TENDTO_SPEED         1.0f     // Модификатор силы инерции (больше - чувствительней)

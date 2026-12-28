@@ -1,3 +1,36 @@
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define DIST_TO_PATH_END 1.5f
+#define FIND_ENEMY_DELAY 12000
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base31;
+import xr.game.base41;
+import xr.game.common7;
+import xr.game.main.leaf4;
+import xr.game.main33;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main5;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf3;
+import xr.game.monsters.leaf4;
+import xr.game.monsters.leaf5;
+import xr.game.monsters.leaf6;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "dog.h"
 #include "dog_state_manager.h"
@@ -9,6 +42,7 @@
 #include "../states/monster_state_hitted.h"
 #include "../states/monster_state_controlled.h"
 #include "../states/monster_state_help_sound.h"
+#endif
 #include "../group_states/group_state_attack.h"
 #include "../group_states/group_state_rest.h"
 #include "../group_states/group_state_eat.h"

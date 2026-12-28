@@ -1,4 +1,23 @@
-﻿#include "pch_script.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.ui.leaf4;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
+#include "pch_script.h"
 #include "UIWpnParams.h"
 #include "UIXmlInit.h"
 #include "../Level.h"
@@ -8,6 +27,7 @@
 #include "inventory_item_object.h"
 #include "UIInventoryUtilities.h"
 #include "Weapon.h"
+#endif
 #include <algorithm>
 #include <iterator>
 

@@ -5,12 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : saved game wrapper class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.main72;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "saved_game_wrapper.h"
 #include "ai_space.h"
 #include "game_graph.h"
 #include "xr_time.h"
+#endif
 
 using namespace luabind;
 

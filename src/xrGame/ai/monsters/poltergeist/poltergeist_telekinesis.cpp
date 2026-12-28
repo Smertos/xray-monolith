@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.monsters.leaf4;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "poltergeist.h"
 #include "../../../PhysicsShellHolder.h"
@@ -5,6 +21,7 @@
 #include "../../../Actor.h"
 #include "../../../../xrPhysics/IColisiondamageInfo.h"
 #include "inventory_item.h"
+#endif
 
 CPolterTele::CPolterTele(CPoltergeist* polter) : inherited(polter), m_pmt_object_collision_damage(0.5f)
 {

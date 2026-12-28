@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine15;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "Feel_Touch.h"
 #include "xr_object.h"
+#endif
 using namespace Feel;
 
 Touch::Touch() : pure_relcase(&Touch::feel_touch_relcase)

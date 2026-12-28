@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CMonsterMorale::set_despondent()
 {
 	m_state = eDespondent;
@@ -30,3 +33,6 @@ IC float CMonsterMorale::get_morale()
 {
 	return m_morale;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

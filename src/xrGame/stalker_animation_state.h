@@ -9,7 +9,9 @@
 #pragma once
 
 #include "ai/ai_monsters_anims.h"
+#ifndef XR_MODULES
 #include "stalker_animation_names.h"
+#endif
 
 class CStalkerAnimationState
 {

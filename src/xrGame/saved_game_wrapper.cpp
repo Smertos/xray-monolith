@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : saved game wrapper class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <unistd.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main47;
+import xr.game.main48;
+import xr.game.main49;
+import xr.game.main72;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "saved_game_wrapper.h"
 #include "alife_time_manager.h"
@@ -16,6 +35,7 @@
 #include "alife_simulator_header.h"
 #include "alife_simulator.h"
 #include "alife_spawn_registry.h"
+#endif
 
 #include <filesystem>
 

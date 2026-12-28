@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine18;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponMagazinedWGrenade.h"
 #include "Entity.h"
@@ -12,6 +37,7 @@
 #include "game_base_space.h"
 #include "../xrPhysics/MathUtils.h"
 #include "player_hud.h"
+#endif
 #include "../build_config_defines.h"
 
 #ifdef DEBUG
@@ -325,8 +351,10 @@ bool CWeaponMagazinedWGrenade::Action(u16 cmd, u32 flags)
 	return false;
 }
 
+#ifndef XR_MODULES
 #include "Inventory.h"
 #include "InventoryOwner.h"
+#endif
 
 void CWeaponMagazinedWGrenade::state_Fire(float dt)
 {
@@ -1186,7 +1214,9 @@ void CWeaponMagazinedWGrenade::net_Spawn_install_upgrades(Upgrades_type saved_up
 	// this is intended behaviour
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
+#endif
 
 bool CWeaponMagazinedWGrenade::GetBriefInfo(II_BriefInfo& info)
 {

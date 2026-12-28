@@ -1,22 +1,28 @@
 #pragma once
 
 #ifdef STATIONARYMGUN_NEW
+#ifndef XR_MODULES
 #include "Inventory.h"
+#endif
 #include "WeaponAmmo.h"
 #include "script_game_object.h"
+#ifndef XR_MODULES
 #include "string_table.h"
 #include "PHSkeleton.h"
 #include "../xrPhysics/PHUpdateObject.h"
 #include "PhysicsSkeletonObject.h"
 
 #include "player_hud.h"
+#endif
 #include "script_attachment_manager.h"
 #endif
 
+#ifndef XR_MODULES
 #include "holder_custom.h"
 #include "ShootingObject.h"
 #include "PhysicsShellHolder.h"
 #include "HudSound.h"
+#endif
 class CCartridge;
 class CCameraBase;
 

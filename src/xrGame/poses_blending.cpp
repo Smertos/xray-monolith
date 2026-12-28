@@ -1,6 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "poses_blending.h"
+#endif
 
 
 poses_interpolation::poses_interpolation(const Fmatrix& m0, const Fmatrix& m1):

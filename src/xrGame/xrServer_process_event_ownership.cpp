@@ -1,8 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "xrServer_Objects.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrServer_svclient_validation.h"
+#endif
 
 void ReplaceOwnershipHeader(NET_Packet& P)
 {

@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_sv_base.h"
+#endif
 
 class xrServer;
 class CALifeSimulator;

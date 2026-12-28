@@ -7,6 +7,9 @@
  *	\warning	THIS IS A CONSERVATIVE TEST !! Some triangles will be returned as intersecting, while they're not!
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL PlanesCollider::PlanesTriOverlap(udword in_clip_mask)
 {
 	// Stats
@@ -39,3 +42,6 @@ inline_ BOOL PlanesCollider::PlanesTriOverlap(udword in_clip_mask)
 	*/
 	return TRUE;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -4,7 +4,9 @@
 
 #if !defined(AFX_FDEMOPLAY_H__9B07E6E0_FC3C_11D3_B4E3_4854E82A090D__INCLUDED_)
 #define AFX_FDEMOPLAY_H__9B07E6E0_FC3C_11D3_B4E3_4854E82A090D__INCLUDED_
+#ifndef XR_MODULES
 #include "Effector.h"
+#endif
 
 // refs
 class COMotion;

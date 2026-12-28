@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const Fvector& CPatrolPoint::position() const
 {
 #ifdef DEBUG
@@ -52,6 +55,9 @@ IC const GameGraph::_GRAPH_ID& CPatrolPoint::game_vertex_id(const CLevelGraph* l
 #endif
 	return (m_game_vertex_id);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 IC	void CPatrolPoint::path										(const CPatrolPath *path)

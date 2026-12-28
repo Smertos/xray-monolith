@@ -116,7 +116,7 @@ function(xray_target_pch target header create_source)
         message(FATAL_ERROR "xray_target_pch target does not exist: ${target}")
     endif()
 
-    if(XRAY_DISABLE_PCH)
+    if(XRAY_DISABLE_PCH OR XRAY_MODULES)
         return()
     endif()
 

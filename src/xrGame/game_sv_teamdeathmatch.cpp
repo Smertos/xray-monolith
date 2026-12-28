@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main61;
+import xr.game.main63;
+import xr.game.ui;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_teamdeathmatch.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -5,10 +22,13 @@
 #include "Level.h"
 #include "game_cl_mp.h"
 #include "string_table.h"
+#endif
 #include "clsid_game.h"
 #include <functional>
 
+#ifndef XR_MODULES
 #include "ui/UIBuyWndShared.h"
+#endif
 
 //-------------------------------------------------------
 extern s32 g_sv_dm_dwFragLimit;

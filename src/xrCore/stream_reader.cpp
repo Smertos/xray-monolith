@@ -1,5 +1,13 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "stream_reader.h"
+#endif
 
 void CStreamReader::construct(
 	const HANDLE& file_mapping_handle,
@@ -124,7 +132,9 @@ CStreamReader* CStreamReader::open_chunk(const u32& chunk_id)
 	return (result);
 }
 
+#ifndef XR_MODULES
 #include "FS_impl.h"
+#endif
 
 u32 CStreamReader::find_chunk(u32 ID, BOOL* bCompressed)
 {

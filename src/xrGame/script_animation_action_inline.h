@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptAnimationAction::CScriptAnimationAction()
 {
 	anim_index = 0;
@@ -63,3 +66,6 @@ IC void CScriptAnimationAction::SetMentalState(MonsterSpace::EMentalState tMenta
 IC void CScriptAnimationAction::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

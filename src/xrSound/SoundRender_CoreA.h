@@ -1,7 +1,9 @@
 #pragma once
 
 #include "SoundRender_Core.h"
+#ifndef XR_MODULES
 #include "OpenALDeviceList.h"
+#endif
 #include <AL/efx.h>
 #include <AL/alext.h>
 #include <future>

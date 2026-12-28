@@ -1,3 +1,34 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine20;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main.leaf7;
+import xr.game.main18;
+import xr.game.main21;
+import xr.game.main3;
+import xr.game.main9;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 
 #include "WeaponMagazined.h"
@@ -23,9 +54,12 @@
 #include "script_game_object.h"
 #include "player_hud.h"
 #include "HudSound.h"
+#endif
 
 #include "../build_config_defines.h"
+#ifndef XR_MODULES
 #include "WeaponRG6.h"
+#endif
 
 extern ENGINE_API bool g_dedicated_server;
 ENGINE_API extern float psHUD_FOV_def;
@@ -960,7 +994,9 @@ void CWeaponMagazined::OnEmptyClick()
 		PlayBlendAnm(empty_click_layer, empty_click_speed, empty_click_power);
 }
 
+#ifndef XR_MODULES
 #include "../xrEngine/xr_input.h"
+#endif
 void CWeaponMagazined::OnAnimationEnd(u32 state)
 {
 	switch (state)
@@ -1930,7 +1966,9 @@ void CWeaponMagazined::net_Import(NET_Packet& P)
 	SetQueueSize(GetCurrentFireMode());
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
+#endif
 
 bool CWeaponMagazined::GetBriefInfo(II_BriefInfo& info)
 {

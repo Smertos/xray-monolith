@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Online Offline Group class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "ai_space.h"
@@ -18,6 +38,7 @@
 #include "level_graph.h"
 #include "alife_monster_movement_manager.h"
 #include "alife_monster_detail_path_manager.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)

@@ -5,7 +5,33 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Miscellanious routines for monsters
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine7;
+import xr.game.ai;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.common11;
+import xr.game.main.leaf14;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main37;
+import xr.game.main59;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai_monsters_misc.h"
 #include "../ai_space.h"
@@ -15,7 +41,9 @@
 #include "../team_hierarchy_holder.h"
 #include "../squad_hierarchy_holder.h"
 #include "../group_hierarchy_holder.h"
+#endif
 //#include "../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "ai_monsters_anims.h"
 #include "../ef_pattern.h"
@@ -25,6 +53,7 @@
 #include "../agent_manager.h"
 #include "../agent_member_manager.h"
 #include "stalker/ai_stalker.h"
+#endif
 
 bool bfGetActionSuccessProbability(GroupHierarchyHolder::MEMBER_REGISTRY& Members,
                                    const xr_vector<const CEntityAlive *>& VisibleEnemies, float fMinProbability,

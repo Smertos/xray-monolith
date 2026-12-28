@@ -1,14 +1,22 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/bone.h"
 
 #include "PHJoint.h"
+#endif
 //#include "PHElement.h"
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static const Fvector X = {1, 0, 0};
 static const Fvector Y = {0, 1, 0};
 static const Fvector Z = {0, 0, 1};
 static const Fvector basis[3] = {X, Y, Z};
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC void SetJoint(CPhysicsJoint& J, const SJointIKData& joint_data)
 {

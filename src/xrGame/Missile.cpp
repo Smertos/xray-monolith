@@ -1,6 +1,36 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine13;
+import xr.engine16;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main3;
+import xr.game.main36;
+import xr.game.main5;
+import xr.game.ui.leaf5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "Missile.h"
+#endif
 //.#include "WeaponHUD.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
 #include "Actor.h"
 #include "../xrEngine/CameraBase.h"
@@ -17,6 +47,7 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "../xrServerEntities/ai_sounds.h"
 #include "player_hud.h"
+#endif
 #ifdef DEBUG
 #	include "PHDebug.h"
 #endif
@@ -24,9 +55,11 @@
 
 #define PLAYING_ANIM_TIME 10000
 
+#ifndef XR_MODULES
 #include "ui/UIProgressShape.h"
 #include "ui/UIXmlInit.h"
 #include "PhysicsShellHolder.h"
+#endif
 
 CUIProgressShape* g_MissileForceShape = NULL;
 
@@ -861,7 +894,9 @@ void CMissile::g_fireParams(SPickParam& pp)
 	pp.defs.start = matrix.c;
 	pp.defs.dir = matrix.k;
 }
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 
 using namespace luabind;
 

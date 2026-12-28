@@ -1,10 +1,12 @@
 #ifndef UI_SKIN_SELECTOR_H_
 #define UI_SKIN_SELECTOR_H_
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
+#endif
 
-const u32 SKIN_TEX_HEIGHT = 232;
-const u32 SKIN_TEX_WIDTH = 111;
+inline const u32 SKIN_TEX_HEIGHT = 232;
+inline const u32 SKIN_TEX_WIDTH = 111;
 
 class CUIStatic;
 class CUIStatix;

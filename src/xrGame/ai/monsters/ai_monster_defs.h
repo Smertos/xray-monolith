@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 #include "../../../xrEngine/CameraManager.h"
+#endif
 
 typedef u32 TTime;
 

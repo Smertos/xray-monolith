@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base41;
+import xr.game.main36;
+import xr.game.main5;
+import xr.game.server2;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_space.h"
 #include "Hit.h"
@@ -13,14 +38,19 @@
 #include "ai_object_location.h"
 #include "ai_space.h"
 #include "game_graph.h"
+#endif
 //#include "PHCollideValidator.h"
 //#include "PHShell.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/MathUtils.h"
+#endif
 #ifdef DEBUG
 #include "../xrPhysics/IPHWorld.h"
 #endif
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 /*
 [impulse_transition_to_parts]

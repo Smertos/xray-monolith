@@ -1,10 +1,14 @@
 #pragma once
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 #include "script_game_object.h"
+#ifndef XR_MODULES
 #include "script_light_inline.h"
 
 #include "../xrCDB/ISpatial.h"
 #include "../xrEngine/IRenderable.h"
+#endif
 
 enum script_attachment_type
 {

@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker danger grenade actions classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common2;
+import xr.game.common7;
+import xr.game.main.leaf28;
+import xr.game.main29;
+import xr.game.main30;
+import xr.game.main31;
+import xr.game.main35;
+import xr.game.main54;
+import xr.game.main56;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_danger_grenade_actions.h"
 #include "ai/stalker/ai_stalker.h"
@@ -23,6 +48,7 @@
 #include "agent_member_manager.h"
 #include "Inventory.h"
 #include "Weapon.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 

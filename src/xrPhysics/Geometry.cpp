@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.physics10;
+import xr.physics11;
+import xr.physics2;
+import xr.physics6;
+import xr.physics7;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "Geometry.h"
 #include "PHDynamicData.h"
@@ -5,6 +18,7 @@
 #include "dcylinder//dCylinder.h"
 
 #include "../xrEngine/bone.h"
+#endif
 
 //global
 #ifdef DEBUG

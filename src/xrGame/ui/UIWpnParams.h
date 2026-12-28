@@ -1,12 +1,16 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
+#endif
 
 #include "UIDoubleProgressBar.h"
 
 class CUIXml;
 class CInventoryItem;
 
+#ifndef XR_MODULES
 #include "../../xrServerEntities/script_export_space.h"
+#endif
 
 struct SLuaWpnParams;
 

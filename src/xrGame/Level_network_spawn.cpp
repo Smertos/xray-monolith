@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine24;
+import xr.engine5;
+import xr.game.base12;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main45;
+import xr.game.main53;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "Level.h"
@@ -9,6 +30,7 @@
 #include "client_spawn_manager.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 void CLevel::cl_Process_Spawn(NET_Packet& P)
 {

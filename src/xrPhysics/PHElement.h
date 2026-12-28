@@ -2,6 +2,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////Implemetation//for//CPhysicsElement//////////////////
 ////////////////////////////////////////////////////////////////////////////////
+#ifndef XR_MODULES
 #include "Geometry.h"
 #include "PHDefs.h"
 #include "PhysicsCommon.h"
@@ -11,6 +12,7 @@
 #include "PHInterpolation.h"
 #include "PHFracture.h"
 #include "physics_scripted.h"
+#endif
 #ifndef PH_ELEMENT
 #define PH_ELEMENT
 class CPHElement;

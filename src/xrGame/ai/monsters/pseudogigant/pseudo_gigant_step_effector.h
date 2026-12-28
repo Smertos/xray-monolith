@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../../../CameraEffector.h"
+#endif
 
 class CPseudogigantStepEffector : public CEffectorCam
 {

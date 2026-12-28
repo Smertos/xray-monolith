@@ -6,6 +6,9 @@
 
 #define CStateMonsterAttackCampStealOutAbstract CStateMonsterAttackCampStealOut<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterAttackCampStealOutAbstract::CStateMonsterAttackCampStealOut(_Object* obj) : inherited(obj)
 {
@@ -51,6 +54,9 @@ bool CStateMonsterAttackCampStealOutAbstract::check_start_conditions()
 	if (this->object->EnemyMan.see_enemy_now()) return false;
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterAttackCampStealOutAbstract

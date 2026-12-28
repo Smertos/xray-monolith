@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrCDB/ISpatial.h"
 #include "../../xrEngine/IRenderable.h"
+#endif
 
 #include <cstddef>
 

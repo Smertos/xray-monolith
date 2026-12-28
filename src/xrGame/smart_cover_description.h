@@ -7,10 +7,12 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "_noncopyable.h"
 #include "smart_cover_detail.h"
 #include "graph_abstract.h"
 #include "debug_make_final.hpp"
+#endif
 
 namespace smart_cover
 {

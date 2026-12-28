@@ -1,3 +1,15 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine12;
+import xr.engine17;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "Feel_Vision.h"
 #include "Render.h"
@@ -5,6 +17,7 @@
 #include "xr_collide_form.h"
 #include "IGame_Level.h"
 #include "cl_intersect.h"
+#endif
 
 namespace Feel
 {

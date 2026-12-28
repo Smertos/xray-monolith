@@ -2,10 +2,14 @@
 #ifndef CPHMOVEMENT_CONTROL_H
 #define CPHMOVEMENT_CONTROL_H
 
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "../xrPhysics/MathUtils.h"
+#endif
 #include "../xrPhysics/MovementBoxDynamicActivate.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/alife_space.h"
+#endif
 
 namespace DetailPathManager
 {

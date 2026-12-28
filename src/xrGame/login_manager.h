@@ -3,11 +3,17 @@
 
 
 
+#ifndef XR_MODULES
 #include "mixed_delegate.h"
+#endif
 #include "account_manager.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 #include "login_manager.h"
+#ifndef XR_MODULES
 #include "queued_async_method.h"
+#endif
 
 class CGameSpy_Full;
 class CGameSpy_GP;
@@ -150,7 +156,13 @@ namespace gamespy_gp
 
 typedef gamespy_gp::profile gamespy_gp_profile;
 typedef gamespy_gp::login_operation_cb gamespy_gp_login_operation_cb;
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 DECLARE_MIXED_DELEGATE_SCRIPT(gamespy_gp_login_operation_cb)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 typedef gamespy_gp::login_manager gamespy_gp_login_manager;
 
 #endif //#ifndef LOGIN_MANAGER

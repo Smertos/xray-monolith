@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CSightManager::use_torso_look() const
 {
 	if (!m_actions.empty())
@@ -77,3 +80,6 @@ IC void CSightManager::bone_aiming(
 	m_animation_frame = animation_frame;
 	m_aiming_type = aiming_type;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

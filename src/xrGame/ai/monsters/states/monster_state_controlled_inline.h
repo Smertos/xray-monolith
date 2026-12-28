@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "monster_state_controlled_attack.h"
+#endif
 #include "monster_state_controlled_follow.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -9,6 +11,9 @@
 
 #define CStateMonsterControlledAbstract CStateMonsterControlled<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterControlledAbstract::CStateMonsterControlled(_Object* obj) : inherited(obj)
 {
@@ -43,6 +48,9 @@ void CStateMonsterControlledAbstract::execute()
 
 	this->prev_substate = this->current_substate;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterControlledAbstract

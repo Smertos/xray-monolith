@@ -1,8 +1,10 @@
 #pragma once
 #include "firedeps.h"
+#ifndef XR_MODULES
 #include "../xrEngine/ObjectAnimator.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "actor_defs.h"
 #include "player_hud_legs.h"
 

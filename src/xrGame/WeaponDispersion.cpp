@@ -1,7 +1,24 @@
 // WeaponDispersion.cpp: разбос при стрельбе
 // 
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf6;
+import xr.game.main3;
+import xr.game.main62;
+import xr.game.main9;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "Weapon.h"
@@ -12,6 +29,7 @@
 #include "ActorEffector.h"
 #include "EffectorShot.h"
 #include "EffectorShotX.h"
+#endif
 
 
 //возвращает 1, если оружие в отличном состоянии и >1 если повреждено

@@ -1,10 +1,21 @@
+#ifdef XR_MODULES
+#include <dlfcn.h>
+#include <locale.h>
+#include <string.h>
+#include <wchar.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <windows.h>
 #endif
 
 #include <dxc/dxcapi.h>
 
+#ifndef XR_MODULES
 #include "ShaderCompiler.h"
+#endif
 
 #include <algorithm>
 #include <atomic>

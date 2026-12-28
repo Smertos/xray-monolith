@@ -8,6 +8,7 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "a_star.h"
 #include "edge_path.h"
 #include "vertex_manager_fixed.h"
@@ -15,14 +16,19 @@
 #include "vertex_allocator_fixed.h"
 #include "data_storage_bucket_list.h"
 #include "data_storage_binary_heap.h"
+#endif
 #include "path_manager.h"
+#ifndef XR_MODULES
 #include "graph_engine_space.h"
+#endif
 #include "profiler.h"
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "operator_condition.h"
 #	include "condition_state.h"
 #	include "operator_abstract.h"
+#endif
 #endif // AI_COMPILER
 
 namespace hash_fixed_vertex_manager

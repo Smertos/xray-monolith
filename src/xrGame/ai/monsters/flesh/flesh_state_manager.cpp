@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters.leaf3;
+import xr.game.monsters.leaf4;
+import xr.game.monsters.leaf6;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "flesh.h"
 #include "flesh_state_manager.h"
@@ -17,6 +33,7 @@
 #include "../states/monster_state_controlled.h"
 #include "../states/monster_state_help_sound.h"
 #include "../group_states/group_state_home_point_attack.h"
+#endif
 
 CStateManagerFlesh::CStateManagerFlesh(CAI_Flesh* monster) : inherited(monster)
 {

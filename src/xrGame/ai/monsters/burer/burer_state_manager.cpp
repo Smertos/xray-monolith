@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf2;
+import xr.game.monsters2;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+import xr.physics2;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "burer.h"
 #include "burer_state_manager.h"
@@ -14,6 +36,7 @@
 #include "../states/monster_state_hear_danger_sound.h"
 #include "../states/monster_state_hitted.h"
 #include "../states/state_custom_action.h"
+#endif
 
 #include "burer_state_attack.h"
 

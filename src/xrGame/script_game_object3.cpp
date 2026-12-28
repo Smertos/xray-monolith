@@ -5,7 +5,55 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script game object class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine15;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf18;
+import xr.game.main.leaf2;
+import xr.game.main.leaf20;
+import xr.game.main.leaf26;
+import xr.game.main.leaf30;
+import xr.game.main16;
+import xr.game.main27;
+import xr.game.main30;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main38;
+import xr.game.main43;
+import xr.game.main5;
+import xr.game.main54;
+import xr.game.main55;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main64;
+import xr.game.main65;
+import xr.game.main71;
+import xr.game.main73;
+import xr.game.main75;
+import xr.game.main76;
+import xr.game.server3;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -33,7 +81,9 @@
 #include "smart_cover_loophole.h"
 #include "movement_manager_space.h"
 #include "detail_path_manager_space.h"
+#endif
 #include "level_debug.h"
+#ifndef XR_MODULES
 #include "ai/monsters/basemonster/base_monster.h"
 #include "trade_parameters.h"
 #include "script_ini_file.h"
@@ -41,8 +91,10 @@
 #include "stalker_decision_space.h"
 #include "space_restriction_manager.h"
 #include "Artefact.h"
+#endif
 //Alundaio
 #ifdef GAME_OBJECT_EXTENDED_EXPORTS
+#ifndef XR_MODULES
 #include "holder_custom.h"
 #include "Actor.h"
 #include "CharacterPhysicsSupport.h"
@@ -53,10 +105,13 @@
 #include "WeaponAmmo.h"
 #include "WeaponMagazinedWGrenade.h"
 #endif
+#endif
 //-Alundaio
 
+#ifndef XR_MODULES
 #include "Torch.h"
 #include "Flashlight.h"
+#endif
 
 namespace MemorySpace
 {
@@ -321,7 +376,9 @@ bool CScriptGameObject::deadbody_can_take_status()
 	return inventoryOwner->deadbody_can_take_status();
 }
 
+#ifndef XR_MODULES
 #include "CustomOutfit.h"
+#endif
 
 CScriptGameObject* CScriptGameObject::GetCurrentOutfit() const
 {

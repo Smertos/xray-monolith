@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine17;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base3;
+import xr.game.main.leaf6;
+#endif
+#ifndef XR_MODULES
 #include	"StdAfx.h"
 #include	"ik_foot_collider.h"
 
@@ -8,11 +25,14 @@
 #include "Level.h"
 #include "GameObject.h"
 #include "entity_alive.h"
+#endif
 
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/MathUtils.h"
 
 #include "ik_collide_data.h"
+#endif
 
 
 #ifdef DEBUG

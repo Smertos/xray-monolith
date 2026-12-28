@@ -1,8 +1,22 @@
-﻿#include "pch_script.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.trader;
+#endif
+#ifndef XR_MODULES
+#include "pch_script.h"
 #include "trader_animation.h"
 #include "ai_trader.h"
 #include "../../script_callback_ex.h"
 #include "../../game_object_space.h"
+#endif
 
 
 /////////////////////////////////////////////////////////////////////////////////////////

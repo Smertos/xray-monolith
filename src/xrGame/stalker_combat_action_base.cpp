@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker base combat action
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common2;
+import xr.game.main.leaf13;
+import xr.game.main26;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main38;
+import xr.game.main57;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_combat_action_base.h"
 #include "ai/stalker/ai_stalker.h"
@@ -21,6 +46,7 @@
 #include "agent_enemy_manager.h"
 #include "inventory_item.h"
 #include "smart_cover.h"
+#endif
 
 using namespace StalkerSpace;
 

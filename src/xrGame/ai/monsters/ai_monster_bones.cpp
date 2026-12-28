@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.main.leaf11;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_monster_bones.h"
 #include "../../../Include/xrRender/Kinematics.h"
 #include "../../../xrEngine/bone.h"
+#endif
 
 
 //****************************************************************************************************

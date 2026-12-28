@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALfie time manager class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main49;
+import xr.game.main55;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_time_manager.h"
 #include "date_time.h"
+#endif
 
 CALifeTimeManager::CALifeTimeManager(LPCSTR section)
 {

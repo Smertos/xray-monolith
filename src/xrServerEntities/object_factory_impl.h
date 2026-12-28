@@ -11,16 +11,23 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_factory.h"
+#endif
 #include "object_item_single.h"
 
 #ifndef NO_XR_GAME
+#ifndef XR_MODULES
 #	include "object_type_traits.h"
+#endif
 #	include "object_item_client_server.h"
 #endif // NO_XR_GAME
 
 #ifndef NO_XR_GAME
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _client_type, typename _server_type>
 IC void CObjectFactory::add(const CLASS_ID& clsid, LPCSTR script_clsid)
 {
@@ -53,6 +60,9 @@ IC void CObjectFactory::add(const CLASS_ID& clsid, LPCSTR script_clsid)
 		(clsid, script_clsid)
 	);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #else // NO_XR_GAME
 

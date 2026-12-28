@@ -2,8 +2,10 @@
 #define		D_TRI_BOX_H
 
 #include "TriPrimitiveCollideClassDef.h"
+#ifndef XR_MODULES
 #include "../ode_include.h"
 #include "../MathUtilsOde.h"
+#endif
 #include "dcTriListCollider.h"
 struct Triangle;
 
@@ -12,6 +14,9 @@ struct dxBox
 	dVector3 side; // side lengths (x,y,z)
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void dcTriListCollider::CrossProjLine(const dReal* pt1, const dReal* vc1, const dReal* pt2, const dReal* vc2,
                                          dReal* proj)
 {
@@ -107,6 +112,9 @@ IC bool dcTriListCollider::IsPtInBx(const dReal* Pt, const dReal* BxP, const dRe
 		dFabs(BxPR[1]-PtR[1]) < BxEx[1] / 2 &&
 		dFabs(BxPR[2]-PtR[2]) < BxEx[2] / 2;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 inline dReal PointBoxTest(const dReal* Pt, const dReal* BxP, const dReal* BxEx, const dReal* R, dReal* norm)
 {
@@ -160,6 +168,9 @@ inline dReal PointBoxTest(const dReal* Pt, const dReal* BxP, const dReal* BxEx, 
 	}
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC dReal dcTriListCollider::FragmentonBoxTest(const dReal* Pt1, const dReal* Pt2, const dReal* BxP, const dReal* BxEx,
                                               const dReal* R, dReal* norm, dReal* pos)
 {
@@ -270,6 +281,9 @@ IC dReal dcTriListCollider::FragmentonBoxTest(const dReal* Pt1, const dReal* Pt2
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 /*
 inline dReal FragmentonBoxTest1(const dReal* Pt1,const dReal* Pt2,const dReal* BxP,const dReal* BxEx,const dReal* R,dReal* norm){

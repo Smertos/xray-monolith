@@ -1,8 +1,24 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main3;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "monster_aura.h"
 #include "basemonster/base_monster.h"
 #include "../../Actor.h"
 #include "../../ActorEffector.h"
+#endif
 
 //#include "../../HudSound.h"
 

@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine4;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main.leaf5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "LevelDebugScript.h"
 #include "Level.h"
 #include "debug_renderer.h"
+#endif
 
 void DBG_ScriptSphere::Render()
 {

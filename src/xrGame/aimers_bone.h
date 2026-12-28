@@ -9,10 +9,12 @@
 #ifndef AIMERS_BONE_H_INCLUDED
 #define AIMERS_BONE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "aimers_base.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "animation_movement_controller.h"
 #include "game_object_space.h"
+#endif
 
 namespace aimers
 {

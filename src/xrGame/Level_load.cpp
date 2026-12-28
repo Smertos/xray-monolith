@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine16;
+import xr.engine20;
+import xr.engine21;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base27;
+import xr.game.base41;
+import xr.game.main.leaf18;
+import xr.game.main53;
+import xr.game.main64;
+import xr.game.main70;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "LevelGameDef.h"
 #include "ai_space.h"
@@ -18,6 +43,7 @@
 #include "character_reputation.h"
 #include "monster_community.h"
 #include "HUDManager.h"
+#endif
 
 extern ENGINE_API bool g_dedicated_server;
 

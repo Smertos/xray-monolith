@@ -1,6 +1,8 @@
 #ifndef PHYSICS_SKELETON_OBJECT_H
 #define PHYSICS_SKELETON_OBJECT_H
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
+#endif
 #include "PHSkeleton.h"
 
 

@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "ui/UIStatic.h"
 #include "alife_space.h"
+#endif
 
 class CMapLocation;
 class CUIXml;

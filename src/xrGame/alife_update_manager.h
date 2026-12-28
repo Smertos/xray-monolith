@@ -11,7 +11,9 @@
 #include "alife_switch_manager.h"
 #include "alife_surge_manager.h"
 #include "alife_storage_manager.h"
+#ifndef XR_MODULES
 #include "../xrServerEntities/restriction_space.h"
+#endif
 
 class CALifeUpdateManager :
 	public CALifeSwitchManager,

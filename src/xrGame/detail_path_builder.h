@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "movement_manager.h"
 #include "detail_path_manager.h"
+#endif
 
 class CDetailPathBuilder
 {

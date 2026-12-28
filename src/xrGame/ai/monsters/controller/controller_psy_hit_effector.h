@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../../../../xrEngine/Effector.h"
 #include "../../../pp_effector_custom.h"
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////
 // CPsyHitEffectorPP

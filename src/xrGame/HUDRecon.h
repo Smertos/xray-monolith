@@ -6,8 +6,10 @@
 
 #define HUD_CURSOR_SECTION "hud_cursor"
 
+#ifndef XR_MODULES
 #include "ui_defs.h"
 #include "string_table_defs.h"
+#endif
 
 struct SPickParam;
 

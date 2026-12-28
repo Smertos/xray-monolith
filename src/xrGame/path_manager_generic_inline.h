@@ -20,6 +20,9 @@
 
 #define CGenericPathManager CPathManagerGeneric<_Graph,_DataStorage,_Parameters,_dist_type,_index_type,_iteration_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CGenericPathManager::CPathManagerGeneric()
 {
@@ -156,6 +159,9 @@ IC const typename CGenericPathManager::const_iterator&CGenericPathManager::edge(
 {
 	return (i);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CGenericPathManager

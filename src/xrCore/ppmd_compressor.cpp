@@ -1,4 +1,13 @@
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.third.fastdelegate;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "ppmd_compressor.h"
 #include "PPMd.h"
 

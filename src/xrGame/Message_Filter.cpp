@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base12;
+import xr.game.base16;
+import xr.game.main6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Message_Filter.h"
 #include "NET_Queue.h"
+#endif
 
 message_filter::message_filter()
 {

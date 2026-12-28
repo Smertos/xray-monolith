@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script world state script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.main.leaf9;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_world_state.h"
 #include "condition_state.h"
+#endif
 
 using namespace luabind;
 

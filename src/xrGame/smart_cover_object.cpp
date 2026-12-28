@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : smart cover object class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine4;
+import xr.engine5;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.main57;
+import xr.game.main63;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_object.h"
 #include "../xrServerEntities/xrServer_Objects_Alife_Smartcovers.h"
@@ -18,6 +38,7 @@
 #include "smart_cover_description.h"
 #include "smart_cover_loophole.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 BOOL smart_cover::object::net_Spawn(CSE_Abstract* server_entity)
 {

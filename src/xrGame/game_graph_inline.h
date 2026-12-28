@@ -25,6 +25,9 @@ IC CGameGraph::CGameGraph									(LPCSTR file_name, u32 current_version)
 }
 #endif // AI_COMPILER
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CGameGraph::CGameGraph(const IReader& _stream)
 {
 	IReader& stream = const_cast<IReader&>(_stream);
@@ -365,6 +368,9 @@ IC const CGameLevelCrossTable& CGameGraph::cross_table() const
 	VERIFY(m_current_level_cross_table);
 	return (*m_current_level_cross_table);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef AI_COMPILER
 IC void CGameGraph::save								(IWriter &stream)

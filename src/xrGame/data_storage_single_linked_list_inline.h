@@ -17,6 +17,9 @@
 
 #define CSingleLinkedList	CDataStorageSingleLinkedList<sorted>::CDataStorage<_data_storage,_vertex>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSingleLinkedList::CDataStorage(const u32 vertex_count, const _dist_type _max_distance) :
 	inherited(vertex_count)
@@ -141,6 +144,9 @@ IC auto CSingleLinkedList::get_best() const -> CGraphVertex&
 	}
 	return (*m_list_head->next());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSingleLinkedList

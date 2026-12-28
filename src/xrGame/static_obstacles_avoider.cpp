@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : obstacles avoider
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf19;
+import xr.game.main42;
+import xr.game.main44;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "static_obstacles_avoider.h"
 #include "ai_space.h"
@@ -13,6 +31,7 @@
 #include "stalker_movement_manager_obstacles.h"
 #include "ai/stalker/ai_stalker.h"
 #include "moving_object.h"
+#endif
 
 const CAI_Stalker& static_obstacles_avoider::object() const
 {

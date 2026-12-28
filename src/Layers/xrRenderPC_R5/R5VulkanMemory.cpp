@@ -1,11 +1,32 @@
+#ifdef XR_MODULES
+#include <stddef.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <assert.h>
+#include <inttypes.h>
+import std.compat;
+#endif
 #include <volk.h>
 
 #define VMA_IMPLEMENTATION
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
 #include <vk_mem_alloc.h>
+#ifdef XR_MODULES
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure;
+#endif
 
+#ifndef XR_MODULES
 #include "R5VulkanMemory.h"
+#endif
 
 namespace xray::render::r5
 {

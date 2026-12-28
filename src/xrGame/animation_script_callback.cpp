@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.main2;
+#endif
+#ifndef XR_MODULES
 #include	"pch_script.h"
 
 #include	"animation_script_callback.h"
@@ -5,6 +18,7 @@
 #include	"GameObject.h"
 #include	"game_object_space.h"
 #include	"../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 CBlend* PlayMotionByParts(IKinematicsAnimated* sa, MotionID motion_ID, BOOL bMixIn, PlayCallback Callback,
                           LPVOID CallbackParam)

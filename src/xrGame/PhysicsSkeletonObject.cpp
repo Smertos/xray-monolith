@@ -1,11 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base15;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base33;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "PhysicsSkeletonObject.h"
+#endif
 //#include "PhysicsShell.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
 #include "PHSynchronize.h"
 #include "xrServer_Objects_ALife.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 
 CPhysicsSkeletonObject::CPhysicsSkeletonObject()
 {

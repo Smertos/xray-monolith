@@ -3,10 +3,22 @@
 // created:		15.06.2005
 // author:		Serge Vynnychenko
 //
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.ui.leaf3;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UISpinNum.h"
 #include "UILines.h"
+#endif
 
 CUISpinNum::CUISpinNum()
 	: m_iVal(0),

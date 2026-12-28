@@ -2,7 +2,9 @@
 
 #include "R5VulkanMemory.h"
 
+#ifndef XR_MODULES
 #include <vulkan/vulkan.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>

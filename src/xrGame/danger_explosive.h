@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "Explosive.h"
+#endif
 
 class CExplosive;
 class CGameObject;

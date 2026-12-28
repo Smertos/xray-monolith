@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common10;
+import xr.game.main.leaf21;
+import xr.game.main21;
+import xr.game.main22;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponBinocularsVision.h"
 #include "WeaponBinoculars.h"
@@ -14,6 +36,7 @@
 #include "game_cl_base.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 #define RECT_SIZE	11
 

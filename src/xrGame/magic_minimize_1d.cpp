@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main65;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "magic_minimize_1d.h"
+#endif
 
 //----------------------------------------------------------------------------
 Minimize1D::Minimize1D(Function oF, int iMaxLevel, int iMaxBracket,

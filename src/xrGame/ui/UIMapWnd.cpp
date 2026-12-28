@@ -1,3 +1,27 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main10;
+import xr.game.main17;
+import xr.game.main68;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf6;
+import xr.game.ui.leaf7;
+import xr.game.ui12;
+import xr.game.ui4;
+import xr.game.ui5;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMapWnd.h"
 #include "UIMap.h"
@@ -24,6 +48,7 @@
 #include "UIListBoxItem.h"
 
 #include "../../xrEngine/xr_input.h"		//remove me !!!
+#endif
 
 CUIMapWnd* g_map_wnd = NULL; // quick temporary solution -(
 CUIMapWnd* GetMapWnd()
@@ -1137,10 +1162,12 @@ void CUIMapWnd::Reset()
 	ResetActionPlanner();
 }
 
+#ifndef XR_MODULES
 #include "../GametaskManager.h"
 #include "../Actor.h"
 #include "../map_spot.h"
 #include "../GameTask.h"
+#endif
 
 void CUIMapWnd::SpotSelected(CUIWindow* w)
 {

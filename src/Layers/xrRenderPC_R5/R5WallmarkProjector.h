@@ -2,8 +2,10 @@
 
 #include "R5Wallmarks.h"
 
+#ifndef XR_MODULES
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/xr_collide_defs.h"
+#endif
 
 class IWallMarkArray;
 

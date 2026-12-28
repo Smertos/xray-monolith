@@ -1,3 +1,6 @@
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 void CPHSimpleCharacter::UpdateStaticDamage(dContact* c, SGameMtl* tri_material, bool bo1)
 {
 	const dReal* v = dBodyGetLinearVel(m_body);
@@ -160,3 +163,6 @@ IC void CPHSimpleCharacter::foot_material_update(u16 contact_material_idx, u16 f
 	else
 		*p_lastMaterialIDX = foot_material_idx;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -1,6 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine16;
+import xr.game.main69;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+import xr.physics8;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 
 //#include "Actor.h"
+#ifndef XR_MODULES
 #include "ActorCameraCollision.h"
 
 #include "../xrEngine/CameraBase.h"
@@ -11,9 +29,12 @@
 #include "PHShell.h"
 #include "matrix_utils.h"
 #include "IPhysicsShellHolder.h"
+#endif
 
 //#include "ai/stalker/ai_stalker.h"
+#ifndef XR_MODULES
 #include "GeometryBits.h"
+#endif
 //#include "characterphysicssupport.h"
 #ifdef DEBUG
 #	include	"debug_output.h"

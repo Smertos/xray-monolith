@@ -8,11 +8,16 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_object_location.h"
 #include "ai_space.h"
 #include "game_graph.h"
 #include "level_graph.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 void CAI_ObjectLocation::init()
 {
 	if (ai().get_level_graph())
@@ -61,3 +66,6 @@ const CLevelGraph::CVertex* CAI_ObjectLocation::level_vertex() const
 	VERIFY(ai().level_graph().valid_vertex_id(m_level_vertex_id));
 	return (ai().level_graph().vertex(m_level_vertex_id));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

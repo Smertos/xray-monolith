@@ -5,7 +5,27 @@
 //	Author		: Sokolov Evgeniy
 //	Description : Inventory item upgrades class impl
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main36;
+import xr.game.main41;
+import xr.game.main62;
+import xr.game.main66;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "inventory_item.h"
 #include "inventory_item_impl.h"
@@ -19,6 +39,7 @@
 #include "inventory_upgrade.h"
 #include "Level.h"
 #include "WeaponMagazinedWGrenade.h"
+#endif
 
 bool CInventoryItem::has_upgrade_group(const shared_str& upgrade_group_id)
 {

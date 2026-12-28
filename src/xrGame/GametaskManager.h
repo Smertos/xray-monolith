@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameTaskDefs.h"
 #include "object_interfaces.h"
+#endif
 
 class CGameTaskWrapper;
 class CGameTask;

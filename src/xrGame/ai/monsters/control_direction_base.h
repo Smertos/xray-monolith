@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "control_combase.h"
+#endif
 
 
 class CControlDirectionBase : public CControl_ComBase

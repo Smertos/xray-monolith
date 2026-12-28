@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptMovementAction::CScriptMovementAction(MonsterSpace::EBodyState tBodyState,
                                                 MonsterSpace::EMovementType tMovementType,
                                                 DetailPathManager::EDetailPathType tPathType,
@@ -128,3 +131,6 @@ IC void CScriptMovementAction::SetInputKeys(const EInputKeys tInputKeys)
 IC void CScriptMovementAction::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

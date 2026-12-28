@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.main48;
+import xr.game.main62;
+import xr.game.ui.leaf2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIVotingCategory.h"
 #include "UIXmlInit.h"
@@ -9,6 +27,7 @@
 
 #include "../game_cl_teamdeathmatch.h"
 #include "../game_sv_mp_vote_flags.h"
+#endif
 
 
 CUIVotingCategory::CUIVotingCategory()
@@ -94,7 +113,9 @@ void CUIVotingCategory::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 	}
 }
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
+#endif
 
 bool CUIVotingCategory::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {
@@ -114,7 +135,9 @@ bool CUIVotingCategory::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 	return false;
 }
 
+#ifndef XR_MODULES
 #include "../../xrEngine/XR_IOConsole.h"
+#endif
 
 void CUIVotingCategory::OnBtn(int i)
 {

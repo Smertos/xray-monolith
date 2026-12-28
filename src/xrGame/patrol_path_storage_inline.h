@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CPatrolPathStorage::CPatrolPathStorage()
 {
 }
@@ -27,3 +30,6 @@ IC const CPatrolPath* CPatrolPathStorage::path(shared_str patrol_name, bool no_a
 	}
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

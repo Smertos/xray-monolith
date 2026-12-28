@@ -10,8 +10,10 @@
 #define INVENTORY_UPGRADE_MANAGER_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
 #include "inventory_item_object.h"
+#endif
 
 #include "inventory_upgrade_base.h"
 

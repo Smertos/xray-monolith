@@ -5,9 +5,21 @@
 //	Author		: Alexander Dudin
 //	Description : Crow script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf14;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "ai/crow/ai_crow.h"
+#endif
 
 using namespace luabind;
 

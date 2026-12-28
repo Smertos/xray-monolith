@@ -1,8 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_item_respawner.h"
 #include "game_sv_base.h"
 #include "Level.h"
 #include "xrServer_Objects_ALife_Items.h"
+#endif
 #include <functional>
 
 item_respawn_manager::spawn_item::spawn_item()

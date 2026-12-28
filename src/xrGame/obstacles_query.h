@@ -9,8 +9,10 @@
 #ifndef OBSTACLES_QUERY_H
 #define OBSTACLES_QUERY_H
 
+#ifndef XR_MODULES
 #include "object_broker.h"
 #include "associative_vector.h"
+#endif
 
 class CGameObject;
 

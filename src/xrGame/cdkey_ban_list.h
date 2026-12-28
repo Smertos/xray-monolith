@@ -1,7 +1,9 @@
 #ifndef CDKEY_BAN_LIST_H
 #define CDKEY_BAN_LIST_H
 
+#ifndef XR_MODULES
 #include "xrServer.h"
+#endif
 
 class cdkey_ban_list
 {

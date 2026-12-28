@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure2;
+import xr.r5.pure3;
+import xr.third.vulkan;
+#endif
+#ifndef XR_MODULES
 #include "R5VulkanCore.h"
 #include "R5PipelineCacheFile.h"
 #include "R5RenderGraphExecution.h"
@@ -6,6 +19,7 @@
 #include "R5SurfaceContract.h"
 
 #include <volk.h>
+#endif
 
 #include <algorithm>
 #include <atomic>

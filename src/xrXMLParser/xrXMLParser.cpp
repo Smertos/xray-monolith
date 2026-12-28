@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include <ctype.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.xmlparser;
+import xr.xmlparser2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrXMLParser.h"
+#endif
 
 extern void XMLLuaCallback(CXml &m_xml, LPCSTR xml_string);
 

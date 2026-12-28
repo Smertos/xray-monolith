@@ -12,8 +12,10 @@
 # define _WIN32_WINNT 0x0550
 #endif // #ifdef INGAME_EDITOR
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
 #include "../Include/xrAPI/xrAPI.h"
+#endif
 
 #ifdef _DEBUG
 # define D3D_DEBUG_INFO
@@ -55,14 +57,20 @@
 #include "Engine.h"
 #include "defines.h"
 #ifndef NO_XRLOG
+#ifndef XR_MODULES
 #include "../xrCore/log.h"
 #endif
+#endif
+#ifndef XR_MODULES
 #include "device.h"
 #include "../xrCore/FS.h"
+#endif
 
 #include "../xrCDB/xrXRC.h"
 
+#ifndef XR_MODULES
 #include "../xrSound/Sound.h"
+#endif
 
 extern ENGINE_API CInifile* pGameIni;
 

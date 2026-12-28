@@ -63,4 +63,6 @@ public:
 #endif
 };
 
+#ifndef XR_MODULES
 #include "scanning_ability_inline.h"
+#endif

@@ -1,7 +1,26 @@
 // WeaponFire.cpp: implementation of the CWeapon class.
 // function responsible for firing with CWeapon
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine20;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main3;
+import xr.game.main61;
+import xr.game.main72;
+import xr.game.main9;
+import xr.r5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Weapon.h"
 #include "ParticlesObject.h"
@@ -16,6 +35,7 @@
 #include "game_cl_mp.h"
 #include "reward_event_generator.h"
 #include "../Layers/xrRender/xrRender_console.h"
+#endif
 
 #define FLAME_TIME 0.05f
 

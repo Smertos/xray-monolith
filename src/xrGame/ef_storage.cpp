@@ -5,11 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Evaluation functions storage class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.common;
+import xr.game.main59;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ef_storage.h"
 #include "ef_primary.h"
 #include "ef_pattern.h"
+#endif
 
 CEF_Storage::CEF_Storage()
 {

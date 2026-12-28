@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/UIRender.h"
 #include "R5GameplayScene.h"
 #include "R5DrawPacket.h"
+#endif
 #include "R5UIState.h"
 
 #include <vector>

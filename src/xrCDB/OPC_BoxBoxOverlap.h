@@ -17,6 +17,9 @@
  *	\return		true if boxes overlap
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL AABBTreeCollider::BoxBoxOverlap(const Point& ea, const Point& ca, const Point& eb, const Point& cb)
 {
 	// Stats
@@ -172,3 +175,6 @@ inline_ BOOL AABBCollider::AABBAABBOverlap(const Point& extents, const Point& ce
 
 	return TRUE;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

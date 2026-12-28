@@ -6,6 +6,9 @@
 
 #define CStateMonsterCustomActionLookAbstract CStateMonsterCustomActionLook<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterCustomActionLookAbstract::CStateMonsterCustomActionLook(_Object* obj) : inherited(obj, &data)
 {
@@ -43,6 +46,9 @@ bool CStateMonsterCustomActionLookAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterCustomActionLookAbstract

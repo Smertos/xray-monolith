@@ -6,6 +6,9 @@
 
 #define CStateMonsterFindEnemyRunAbstract CStateMonsterFindEnemyRun<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterFindEnemyRunAbstract::CStateMonsterFindEnemyRun(_Object* obj) : inherited(obj)
 {
@@ -70,3 +73,6 @@ bool CStateMonsterFindEnemyRunAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

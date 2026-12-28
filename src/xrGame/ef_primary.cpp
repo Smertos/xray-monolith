@@ -5,7 +5,30 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Primary evaluation function classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.main23;
+import xr.game.main41;
+import xr.game.main59;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Weapon.h"
 #include "entity_alive.h"
@@ -19,6 +42,7 @@
 #include "ef_primary.h"
 #include "alife_human_brain.h"
 #include "alife_human_object_handler.h"
+#endif
 
 //#define NO_HUMAN_BRAIN
 

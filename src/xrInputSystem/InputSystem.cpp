@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+import std.compat;
+import xr.inputsystem.pure;
+#endif
+#ifndef XR_MODULES
 #include "InputSystem.h"
+#endif
 
 #include <algorithm>
 

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CControlAction::CControlAction()
 {
 }
@@ -49,3 +52,6 @@ IC CAI_Stalker& CControlAction::object() const
 IC void CControlAction::remove_links(CObject* object)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

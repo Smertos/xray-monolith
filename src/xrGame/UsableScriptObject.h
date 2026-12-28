@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_space_forward.h"
+#endif
 
 class CGameObject;
 

@@ -2,8 +2,10 @@
 #define ATLAS_SUBMIT_QUEUE_INCLUDED
 
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
 #include "profile_data_types.h"
+#endif
 
 namespace gamespy_profile
 {

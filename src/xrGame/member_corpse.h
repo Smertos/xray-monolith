@@ -28,4 +28,6 @@ public:
 	IC u32 time() const;
 };
 
+#ifndef XR_MODULES
 #include "member_corpse_inline.h"
+#endif

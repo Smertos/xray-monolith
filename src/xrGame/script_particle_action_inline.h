@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptParticleAction::CScriptParticleAction()
 {
 	m_caParticleToRun = "";
@@ -73,3 +76,6 @@ IC void CScriptParticleAction::SetVelocity(const Fvector& tVelocity)
 IC void CScriptParticleAction::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

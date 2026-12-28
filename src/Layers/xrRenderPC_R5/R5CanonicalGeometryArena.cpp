@@ -1,6 +1,16 @@
+#ifdef XR_MODULES
+#include <string.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure;
+import xr.third.vulkan;
+#endif
+#ifndef XR_MODULES
 #include <volk.h>
 
 #include "R5CanonicalGeometryArena.h"
+#endif
 
 #include <algorithm>
 #include <cstring>

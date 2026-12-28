@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main62;
+import xr.game.ui.leaf8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_deathmatch.h"
 #include "Level.h"
@@ -11,6 +29,7 @@
 #include "eatable_item_object.h"
 #include "Missile.h"
 #include "ui/UIMpTradeWnd.h"
+#endif
 
 #define UNBUYABLESLOT		20
 

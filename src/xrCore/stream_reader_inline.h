@@ -1,6 +1,9 @@
 #ifndef STREAM_READER_INLINE_H
 #define STREAM_READER_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStreamReader::CStreamReader()
 {
 }
@@ -66,5 +69,8 @@ IC void CStreamReader::close()
 	CStreamReader* self = this;
 	xr_delete(self);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // STREAM_READER_INLINE_H

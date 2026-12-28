@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC bool const& action::movement() const
 	{
 		return (m_movement);
@@ -27,6 +30,9 @@ namespace smart_cover
 		        make_string("can't find animation %s in smart cover %s", id.c_str(), cover_id.c_str()));
 		return (*found->second);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif // SMART_COVER_ACTION_INLINE_H_INCLUDED

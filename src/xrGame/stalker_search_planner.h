@@ -9,7 +9,9 @@
 #ifndef STALKER_SEARCH_PLANNER_H_INCLUDED
 #define STALKER_SEARCH_PLANNER_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "action_planner_action_script.h"
+#endif
 
 class CAI_Stalker;
 

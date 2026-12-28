@@ -1,6 +1,8 @@
 #pragma once
 #include "hud_item_object.h"
+#ifndef XR_MODULES
 #include "HudSound.h"
+#endif
 
 struct dContact;
 struct SGameMtl;

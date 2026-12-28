@@ -2,7 +2,9 @@
 
 #include "state_move_to_point.h"
 #include "state_custom_action_look.h"
+#ifndef XR_MODULES
 #include "../../../level_graph.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -10,6 +12,9 @@
 
 #define CStateMonsterHearInterestingSoundAbstract CStateMonsterHearInterestingSound<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterHearInterestingSoundAbstract::CStateMonsterHearInterestingSound(_Object* obj) : inherited(obj)
 {
@@ -85,6 +90,9 @@ Fvector CStateMonsterHearInterestingSoundAbstract::get_target_position()
 
 	return ai().level_graph().vertex_position(this->object->Home->get_place());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterHearInterestingSoundAbstract

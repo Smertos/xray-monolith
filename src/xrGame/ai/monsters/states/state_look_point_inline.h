@@ -6,6 +6,9 @@
 
 #define CStateMonsterLookToPointAbstract CStateMonsterLookToPoint<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterLookToPointAbstract::CStateMonsterLookToPoint(_Object* obj) : inherited(obj, &data)
 {
@@ -48,6 +51,9 @@ bool CStateMonsterLookToPointAbstract::check_completion()
 	else if (!this->object->control().direction().is_turning()) return true;
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterLookToPointAbstract

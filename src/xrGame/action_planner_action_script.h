@@ -32,4 +32,6 @@ public:
 	IC _object_type& object() const;
 };
 
+#ifndef XR_MODULES
 #include "action_planner_action_script_inline.h"
+#endif

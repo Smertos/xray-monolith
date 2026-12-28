@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.ui.leaf3;
+import xr.game.ui.leaf8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIFixedScrollBar.h"
 #include "UI3tButton.h"
 #include "UIFrameLineWnd.h"
 #include "UIScrollBox.h"
 #include "UIXmlInit.h"
+#endif
 
 CUIFixedScrollBar::CUIFixedScrollBar()
 {
@@ -140,7 +155,9 @@ void CUIFixedScrollBar::ClampByViewRect()
 	}
 }
 
+#ifndef XR_MODULES
 #include "../UICursor.h"
+#endif
 u32 last_hold_tm = 0;
 
 bool CUIFixedScrollBar::OnKeyboardHold(int dik)

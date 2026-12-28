@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife smart terrain task
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base33;
+import xr.game.base34;
+import xr.game.main70;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_smart_terrain_task.h"
 #include "ai_space.h"
@@ -15,6 +31,7 @@
 
 #include "level_graph.h"
 #include "game_graph.h"
+#endif
 
 void CALifeSmartTerrainTask::setup_patrol_point(const shared_str& patrol_path_name, const u32& patrol_point_index)
 {

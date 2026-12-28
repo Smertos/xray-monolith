@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CALifeSpawnHeader& CALifeSpawnRegistry::header() const
 {
 	return (m_header);
@@ -53,3 +56,6 @@ IC const ALife::_SPAWN_ID& CALifeSpawnRegistry::spawn_id(const ALife::_SPAWN_STO
 	VERIFY2(I != m_spawn_story_ids.end(), "Spawn story id cannot be found");
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

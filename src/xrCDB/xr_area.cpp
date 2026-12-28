@@ -1,10 +1,26 @@
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#define null 0
+import std.compat;
+import xr.cdb3;
+import xr.cdb4;
+import xr.core;
+import xr.engine24;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 //#include "igame_level.h"
 
+#ifndef XR_MODULES
 #include "xr_area.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/xrLevel.h"
 #include "../xrEngine/xr_collide_form.h"
+#endif
 //#include "../xrsound/sound.h"
 //#include "x_ray.h"
 //#include "GameFont.h"

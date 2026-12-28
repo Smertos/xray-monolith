@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5GameplayScene.h"
 
 #include "../../xrCore/xrCore.h"
+#endif
 
 #include <array>
 #include <optional>

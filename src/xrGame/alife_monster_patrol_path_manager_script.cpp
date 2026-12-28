@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife monster patrol path manager class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base34;
+import xr.game.main46;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "alife_monster_patrol_path_manager.h"
 #include "patrol_path_manager_space.h"
+#endif
 
 using namespace luabind;
 

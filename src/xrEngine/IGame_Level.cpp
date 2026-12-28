@@ -1,9 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine12;
+import xr.engine13;
+import xr.engine24;
+import xr.engine5;
+import xr.engine9;
+import xr.r5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
 
 #include "x_ray.h"
+#endif
 #include "std_classes.h"
+#ifndef XR_MODULES
 #include "CustomHUD.h"
 #include "Render.h"
 #include "GameFont.h"
@@ -11,6 +30,7 @@
 #include "CameraManager.h"
 #include "xr_object.h"
 #include "Feel_Sound.h"
+#endif
 
 #include "../xrCore/profiler.h"
 
@@ -145,7 +165,9 @@ bool IGame_Level::Load(u32 dwNum)
 	return true;
 }
 
+#ifndef XR_MODULES
 #include "../xrCPU_Pipe/ttapi.h"
+#endif
 
 int psNET_DedicatedSleep = 5;
 

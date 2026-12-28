@@ -1,4 +1,28 @@
-﻿#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine24;
+import xr.engine7;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf2;
+import xr.game.main20;
+import xr.game.main3;
+import xr.game.ui.leaf10;
+#endif
+#ifndef XR_MODULES
+#include "stdafx.h"
 #include "HudItem.h"
 #include "physic_item.h"
 #include "Actor.h"
@@ -10,17 +34,22 @@
 #include "../xrEngine/CameraBase.h"
 #include "player_hud.h"
 #include "../xrEngine/SkeletonMotions.h"
+#endif
 
 #include "../build_config_defines.h"
+#ifndef XR_MODULES
 #include "ui_base.h"
 #include "ui/UIScriptWnd.h"
 
 #include "script_callback_ex.h"
 #include "script_game_object.h"
 #include "Flashlight.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "WeaponPistol.h"
 #include "HUDManager.h"
+#endif
 
 ENGINE_API extern float psHUD_FOV_def;
 int g_nearwall = NW_FOV;
@@ -917,8 +946,10 @@ void CHudItem::PlayAnimIdleMoving()
 	PlayHUDMotion("anm_idle_moving", TRUE, NULL, GetState(), isActorAccelerated(Actor()->MovingState(), false) ? 1.f : .75f);
 }
 
+#ifndef XR_MODULES
 #include "Weapon.h"
 #include "../xrEngine/SkeletonMotions.h"
+#endif
 
 void CHudItem::PlayAnimIdleSprint()
 {

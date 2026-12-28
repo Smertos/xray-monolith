@@ -6,7 +6,7 @@
 
 #pragma pack(push,1)
 
-const u32 NET_PacketSizeLimit = 16 * 1024;
+inline const u32 NET_PacketSizeLimit = 16 * 1024;
 
 struct XRCORE_API IIniFileStream
 {

@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : stalker movement manager class with smart covers fov and range stuff
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.main57;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "ai/stalker/ai_stalker.h"
@@ -14,6 +33,7 @@
 #include "memory_space.h"
 #include "cover_manager.h"
 #include "smart_cover.h"
+#endif
 
 bool stalker_movement_manager_smart_cover::fill_enemy_position(Fvector& position) const
 {

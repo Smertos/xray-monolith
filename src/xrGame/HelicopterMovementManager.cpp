@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base34;
+import xr.game.base41;
+import xr.game.main70;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "helicopter.h"
 #include "Level.h"
@@ -6,6 +23,7 @@
 #include "script_game_object.h"
 #include "game_object_space.h"
 #include "script_callback_ex.h"
+#endif
 
 
 SHeliMovementState::~SHeliMovementState()

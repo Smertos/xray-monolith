@@ -1,8 +1,20 @@
 //---------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine18;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "LightAnimLibrary.h"
+#endif
 //---------------------------------------------------------------------------
 #define LANIM_VERSION 0x0001
 //---------------------------------------------------------------------------

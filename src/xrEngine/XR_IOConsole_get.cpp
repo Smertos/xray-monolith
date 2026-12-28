@@ -4,10 +4,20 @@
 // Author : Evgeniy Sokolov
 // Description : Console`s get-functions class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine22;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
+#endif
 
 
 bool CConsole::GetBool(LPCSTR cmd) const

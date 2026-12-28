@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_monster_defs.h"
 #include "control_combase.h"
 #include "../../movement_manager_space.h"
+#endif
 
 class CMotionStats;
 class CCoverEvaluatorCloseToEnemy;

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CStalkerMovementRestrictor::CStalkerMovementRestrictor(CAI_Stalker* object, bool use_enemy_info,
                                                           bool notify_agent_manager)
 {
@@ -32,3 +35,6 @@ IC void CStalkerMovementRestrictor::finalize(const CCoverPoint* cover) const
 	if (m_notify_agent_manager)
 		m_agent_manager->location().make_suitable(m_object, cover);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

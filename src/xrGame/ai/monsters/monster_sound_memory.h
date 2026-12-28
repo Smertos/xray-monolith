@@ -1,7 +1,9 @@
 #pragma once
 
 #include "ai_monster_defs.h"
+#ifndef XR_MODULES
 #include "../../../xrServerEntities/ai_sounds.h"
+#endif
 
 class CBaseMonster;
 

@@ -56,4 +56,6 @@ public:
 	void remove_links(CObject* object);
 };
 
+#ifndef XR_MODULES
 #include "static_obstacles_avoider_inline.h"
+#endif

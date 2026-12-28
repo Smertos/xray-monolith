@@ -1,7 +1,18 @@
 // LzHuf.cpp : Defines the entry point for the console application.
 //
+#ifdef XR_MODULES
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)

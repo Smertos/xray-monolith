@@ -5,9 +5,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "CustomRocket.h"
 #include "Explosive.h"
 #include "inventory_item.h"
+#endif
 
 class CExplosiveRocket :
 	public CCustomRocket,

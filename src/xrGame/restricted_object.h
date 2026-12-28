@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "../xrServerEntities/restriction_space.h"
+#endif
 
 class CSE_Abstract;
 class CCustomMonster;
@@ -79,4 +81,6 @@ public:
 #endif
 };
 
+#ifndef XR_MODULES
 #include "restricted_object_inline.h"
+#endif

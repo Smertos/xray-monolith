@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
 #include "graph_engine_space.h"
+#endif
 
 template <
 	typename _operator_condition,
@@ -173,8 +175,12 @@ public:
 };
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "ai_space.h"
+#endif
 #endif
 
 #include "graph_engine.h"
+#ifndef XR_MODULES
 #include "object_broker.h"
+#endif

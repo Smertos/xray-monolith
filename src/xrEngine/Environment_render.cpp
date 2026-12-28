@@ -1,6 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine13;
+import xr.engine21;
+import xr.engine4;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "Environment.h"
 #include "Render.h"
 #include "xr_efflensflare.h"
@@ -8,6 +23,7 @@
 #include "thunderbolt.h"
 
 # include "IGame_Level.h"
+#endif
 /*
 //////////////////////////////////////////////////////////////////////////
 // half box def

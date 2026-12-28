@@ -8,7 +8,9 @@
 #ifndef EDIT_ACTIONS_H_INCLUDED
 #define EDIT_ACTIONS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "line_edit_control.h"
+#endif
 
 
 namespace text_editor

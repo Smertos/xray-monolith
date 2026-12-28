@@ -2,13 +2,18 @@
 
 //#if 0
 
+#ifndef XR_MODULES
 #include "Entity.h"
+#endif
 //#include "../xrPhysics/PHDynamicData.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/PHUpdateObject.h"
 #include "script_entity.h"
 #include "CarLights.h"
+#endif
 //#include "phobject.h"
+#ifndef XR_MODULES
 #include "holder_custom.h"
 #include "PHSkeleton.h"
 #include "DamagableItem.h"
@@ -20,6 +25,7 @@
 #include "Explosive.h"
 #include "PHDestroyable.h"
 #include "DelayedActionFuse.h"
+#endif
 // refs
 class ENGINE_API CBoneInstance;
 class CActor;

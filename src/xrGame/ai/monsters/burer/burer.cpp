@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base28;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.main2;
+import xr.game.main38;
+import xr.game.main5;
+import xr.game.monsters.leaf2;
+import xr.game.monsters2;
+import xr.game.monsters4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "burer.h"
 #include "../../../../xrPhysics/PhysicsShell.h"
@@ -8,7 +33,9 @@
 #include "../../../sound_player.h"
 #include "../../../Level.h"
 #include "../../../ai_monster_space.h"
+#endif
 #include "../../../level_debug.h"
+#ifndef XR_MODULES
 #include "../monster_velocity_space.h"
 #include "../../../GamePersistent.h"
 #include "../control_animation_base.h"
@@ -25,6 +52,7 @@
 #include "../../../../xrCore/_vector3d_ext.h"
 #include "../control_direction_base.h"
 #include "../../../script_game_object.h"
+#endif
 
 bool CBurer::can_scan = true;
 

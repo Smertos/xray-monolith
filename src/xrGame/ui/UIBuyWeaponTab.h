@@ -1,7 +1,9 @@
 #pragma once
 
 #include "UITabControl.h"
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 
 class CUIXml;
 

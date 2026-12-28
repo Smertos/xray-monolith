@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "visual_memory_params.h"
 #include "memory_space.h"
+#endif
 
 class CCustomMonster;
 class CAI_Stalker;

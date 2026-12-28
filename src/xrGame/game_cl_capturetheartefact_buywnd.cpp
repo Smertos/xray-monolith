@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.main19;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_capture_the_artefact.h"
 
@@ -9,6 +25,7 @@
 #include "xr_level_controller.h"
 #include "eatable_item_object.h"
 #include "Missile.h"
+#endif
 
 
 void game_cl_CaptureTheArtefact::OnBuyMenu_Ok()

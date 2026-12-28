@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf21;
+import xr.game.main37;
+import xr.game.main47;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "relation_registry.h"
 #include "alife_registry_wrappers.h"
@@ -12,6 +29,7 @@
 
 #include "memory_manager.h"
 #include "enemy_manager.h"
+#endif
 
 struct SAttackGoodwillStorage
 {

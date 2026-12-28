@@ -5,7 +5,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "object_interfaces.h"
+#endif
 
 
 //структура, описывающая отношение одного персонажа к другому или к группировке

@@ -4,7 +4,22 @@
 //	Author		: Alexander Dudin
 //	Description : Transition class for smart_cover
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base8;
+import xr.game.main.leaf25;
+import xr.game.main30;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_transition.hpp"
 #include "smart_cover_transition_animation.hpp"
@@ -12,6 +27,7 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "../xrServerEntities/object_broker.h"
+#endif
 
 using smart_cover::detail::parse_table;
 using smart_cover::detail::parse_string;

@@ -9,6 +9,9 @@
 #define DEFAULT_LOOK_POINT_CHANGE_DELAY		2000
 #define LOOK_COVER_PROBABILITY				30
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateControlMoveOutAbstract::initialize()
 {
@@ -122,6 +125,9 @@ void CStateControlMoveOutAbstract::update_look_point()
 	m_look_point.y += 1.5f;
 	m_last_time_look_point_updated = time();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateControlMoveOutAbstract

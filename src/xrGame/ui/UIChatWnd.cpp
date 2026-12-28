@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine23;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.common3;
+import xr.game.common6;
+import xr.game.ui.leaf2;
+import xr.game.ui10;
+import xr.game.ui11;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include <stdafx.h>
 #include "UIChatWnd.h"
 #include "UIGameLog.h"
@@ -9,6 +29,7 @@
 #include "../game_cl_base.h"
 #include "../xr_level_controller.h"
 #include "../Level.h"
+#endif
 
 CUIChatWnd::CUIChatWnd()
 	: sendNextMessageToAll(true)

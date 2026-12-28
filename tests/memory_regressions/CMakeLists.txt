@@ -11,10 +11,10 @@ add_library(xray_memory_regression_test_objects OBJECT
 )
 xray_apply_target_defaults(xray_memory_regression_test_objects)
 target_compile_definitions(xray_memory_regression_test_objects PRIVATE
-    $<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>
+    $<FILTER:$<TARGET_PROPERTY:xrGame,COMPILE_DEFINITIONS>,EXCLUDE,^XR_MODULES$>
 )
 target_include_directories(xray_memory_regression_test_objects PRIVATE
-    $<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>
+    $<FILTER:$<TARGET_PROPERTY:xrGame,INCLUDE_DIRECTORIES>,EXCLUDE,src/modules>
     $<TARGET_PROPERTY:ode,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
@@ -42,7 +42,7 @@ add_executable(xray_memory_regression_tests
     $<TARGET_OBJECTS:xrEngine>
 )
 target_link_libraries(xray_memory_regression_tests PRIVATE
-    $<TARGET_PROPERTY:xrEngine,LINK_LIBRARIES>
+    ${XRAY_ENGINE_LIBRARIES}
 )
 target_link_options(xray_memory_regression_tests PRIVATE -fsanitize=address -Wl,--wrap=main)
 xray_stage_dxc_runtime(xray_memory_regression_tests)

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CSoundPlayer::set_sound_mask(u32 sound_mask)
 {
 	m_sound_mask = sound_mask;
@@ -92,3 +95,6 @@ IC const shared_str& CSoundPlayer::sound_prefix() const
 {
 	return (m_sound_prefix);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

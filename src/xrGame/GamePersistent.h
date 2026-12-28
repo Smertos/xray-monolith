@@ -2,7 +2,9 @@
 #define GamePersistentH
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 class CMainMenu;
 class CUICursor;
 class CParticlesObject;

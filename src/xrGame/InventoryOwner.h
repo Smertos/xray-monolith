@@ -4,13 +4,17 @@
 //////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "InfoPortionDefs.h"
 #include "pda_space.h"
 #include "attachment_owner.h"
 #include "script_space_forward.h"
+#endif
 #include "character_info.h"
+#ifndef XR_MODULES
 #include "inventory_space.h"
 #include "script_export_space.h"
+#endif
 
 extern xr_string TranslateName(LPCSTR nameStr);
 
@@ -280,4 +284,6 @@ public:
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "inventory_owner_inline.h"
+#endif

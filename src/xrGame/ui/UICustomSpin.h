@@ -7,8 +7,10 @@
 // copyright 2005 GSC Game World
 
 #pragma once
+#ifndef XR_MODULES
 #include "UIWindow.h"
 #include "UIOptionsItem.h"
+#endif
 
 class CUI3tButton;
 class CUIFrameLineWnd;

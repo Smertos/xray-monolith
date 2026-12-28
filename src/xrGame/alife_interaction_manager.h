@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrServer_Space.h"
+#endif
 #include "alife_combat_manager.h"
 #include "alife_communication_manager.h"
 

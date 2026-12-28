@@ -1,7 +1,22 @@
 // CameraManager.cpp: implementation of the CCameraManager class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine10;
+import xr.engine11;
+import xr.engine13;
+import xr.engine5;
+import xr.engine9;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
@@ -15,6 +30,7 @@
 #include "x_ray.h"
 #include "GameFont.h"
 #include "Render.h"
+#endif
 
 float psCamInert = 0.f;
 float psCamSlideInert = 0.25f;

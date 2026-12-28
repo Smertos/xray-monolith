@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/state_move_to_point.h"
 #include "../states/monster_state_home_point_danger.h"
 
@@ -7,6 +8,7 @@
 #include "../ai_monster_squad_manager.h"
 #include "../../../Entity.h"
 #include "../../../ai_object_location.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -17,6 +19,9 @@
 #define LEADER_RADIUS			20.f
 #define FIND_POINT_ATTEMPTS		5
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateGroupHearDangerousSoundAbstract::CStateGroupHearDangerousSound(_Object* obj) : inherited(obj)
 {
@@ -148,6 +153,9 @@ void CStateGroupHearDangerousSoundAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateGroupHearDangerousSoundAbstract

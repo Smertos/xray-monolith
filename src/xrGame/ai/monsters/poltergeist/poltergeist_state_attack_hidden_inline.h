@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../../sound_player.h"
 #include "../../../../xrCore/_vector3d_ext.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -12,6 +14,9 @@
 #define DIST_TO_PATH_END	1.5f
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStatePoltergeistAttackHiddenAbstract::CStatePoltergeistAttackHidden(_Object* obj) : inherited(obj)
 {
@@ -141,6 +146,9 @@ void CStatePoltergeistAttackHiddenAbstract::execute()
 	this->object->anim().accel_set_braking(false);
 	this->object->sound().play(MonsterSound::eMonsterSoundAggressive, 0, 0, this->object->db().m_dwAttackSndDelay);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStatePoltergeistAttackHiddenAbstract

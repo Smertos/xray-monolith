@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.engine2;
+import xr.engine4;
+import xr.r52;
+import xr.r54;
+import xr.r56;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderFactory.h"
 #include "R5SkyEffects.h"
@@ -13,12 +28,15 @@
 #include "../../xrEngine/thunderbolt.h"
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../xrRender/DetailModel.h"
+#endif
 #ifdef DEBUG
 #include "../../Include/xrRender/ObjectSpaceRender.h"
 #endif
+#ifndef XR_MODULES
 #include "../../Include/xrRender/ThunderboltRender.h"
 #include "../../Include/xrRender/UISequenceVideoItem.h"
 #include "../../Include/xrRender/WallMarkArray.h"
+#endif
 #include "../../Include/xrRender/particles_systems_library_interface.hpp"
 
 #include <mutex>

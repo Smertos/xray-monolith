@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker animation manager : head animations
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.ai;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main20;
+import xr.game.main38;
+import xr.game.main76;
+import xr.game.ui.leaf11;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_animation_manager.h"
 #include "ai/stalker/ai_stalker.h"
@@ -14,6 +33,7 @@
 #include "stalker_animation_data.h"
 #include "UIGameSP.h"
 #include "ui/UITalkWnd.h"
+#endif
 
 void CStalkerAnimationManager::head_play_callback(CBlend* blend)
 {

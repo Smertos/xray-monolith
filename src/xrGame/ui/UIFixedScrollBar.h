@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIScrollBar.h"
+#endif
 
 class CUI3tButton;
 class CUIScrollBox;

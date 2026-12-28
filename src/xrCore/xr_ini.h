@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
+#endif
 
 // refs
 class CInifile;

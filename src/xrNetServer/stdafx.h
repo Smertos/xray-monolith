@@ -9,7 +9,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #pragma warning(push)
@@ -18,7 +20,9 @@
 #pragma warning(pop)
 #endif
 
+#ifndef XR_MODULES
 #include "NET_Shared.h"
+#endif
 
 #define _RELEASE(x)			{ if(x) { (x)->Release();       (x)=NULL; } }
 #define _SHOW_REF(msg, x)   { if(x) { x->AddRef(); Log(msg,u32(x->Release()));}}

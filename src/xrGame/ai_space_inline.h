@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CGameGraph& CAI_Space::game_graph() const
 {
 	VERIFY(m_game_graph);
@@ -82,6 +85,9 @@ IC doors::manager& CAI_Space::doors() const
 	VERIFY(m_doors_manager);
 	return (*m_doors_manager);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC CAI_Space& ai()
 {

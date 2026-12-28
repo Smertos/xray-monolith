@@ -5,10 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Location manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.base38;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "location_manager.h"
 #include "GameObject.h"
+#endif
 
 extern void setup_location_types(GameGraph::TERRAIN_VECTOR& m_vertex_types, CInifile const* ini, LPCSTR string);
 extern void setup_location_types_line(GameGraph::TERRAIN_VECTOR& m_vertex_types, LPCSTR string);

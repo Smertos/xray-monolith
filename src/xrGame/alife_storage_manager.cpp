@@ -5,7 +5,30 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator storage manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine;
+import xr.engine13;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.common;
+import xr.game.main.leaf9;
+import xr.game.main40;
+import xr.game.main45;
+import xr.game.main47;
+import xr.game.main48;
+import xr.game.main49;
+import xr.game.main72;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_storage_manager.h"
 #include "alife_simulator_header.h"
@@ -22,10 +45,13 @@
 #include "string_table.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "autosave_manager.h"
+#endif
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
+#endif
 #endif
 //-Alundaio
 

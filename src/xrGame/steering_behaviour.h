@@ -9,7 +9,9 @@
 #ifndef STEERING_BEHAVIOUR_INCLUDED
 #define STEERING_BEHAVIOUR_INCLUDED
 
+#ifndef XR_MODULES
 #include "../xrCore/_vector3d_ext.h"
+#endif
 
 //----------------------------------------------------------
 // Steering Behaviour Namespace

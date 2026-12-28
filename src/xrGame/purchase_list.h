@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "associative_vector.h"
+#endif
 
 class CInventoryOwner;
 class CGameObject;

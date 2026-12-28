@@ -9,8 +9,13 @@
 #ifndef STALKER_MOVEMENT_PARAMS_INLINE_H_INCLUDED
 #define STALKER_MOVEMENT_PARAMS_INLINE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "smart_cover.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void stalker_movement_params::construct(stalker_movement_manager_smart_cover* manager)
 {
 	VERIFY(!m_manager);
@@ -143,5 +148,8 @@ IC void stalker_movement_params::cover_loophole_id(shared_str const& loophole_id
 
 	m_cover_loophole = *i;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef STALKER_MOVEMENT_PARAMS_INLINE_H_INCLUDED

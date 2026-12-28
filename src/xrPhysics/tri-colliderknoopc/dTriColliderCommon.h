@@ -3,9 +3,13 @@
 
 
 //#include "../ode_include.h"
+#ifndef XR_MODULES
 #include "../../3rd party/ode/include/ode/common.h"
 #include "../ExtendedGeom.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "dTriColliderMath.h"
+#endif
 
 
 extern xr_vector<flags8> gl_cl_tries_state;

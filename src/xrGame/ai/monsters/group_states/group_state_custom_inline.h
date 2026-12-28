@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../states/state_custom_action.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -9,6 +11,9 @@
 #define CStateCustomGroupAbstract CStateCustomGroup<_Object>
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateCustomGroupAbstract::CStateCustomGroup(_Object* obj) : inherited(obj)
 {
@@ -59,5 +64,8 @@ void CStateCustomGroupAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateCustomGroupAbstract

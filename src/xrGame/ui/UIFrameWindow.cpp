@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui.leaf12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIFrameWindow.h"
 #include "UITextureMaster.h"
 #include "UIXmlInit.h"
 #include "UIStatic.h"
+#endif
 
 void draw_rect(Fvector2 LTp, Fvector2 RBp, Fvector2 LTt, Fvector2 RBt, u32 clr, Fvector2 const& ts);
 

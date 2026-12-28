@@ -74,6 +74,9 @@
 	_iteration_type\
 >
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSDijkstra::CDijkstra(const u32 max_vertex_count)
 {
@@ -252,6 +255,9 @@ IC bool CSDijkstra::find(_PathManager& path_manager)
 	finalize(path_manager);
 	return (false);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSDijkstra

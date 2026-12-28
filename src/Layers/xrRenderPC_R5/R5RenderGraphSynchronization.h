@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5RenderGraphResources.h"
 
 #include <vulkan/vulkan.h>
+#endif
 
 #include <string>
 #include <vector>

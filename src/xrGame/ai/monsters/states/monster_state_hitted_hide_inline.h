@@ -10,6 +10,9 @@
 #define MIN_HIDE_TIME			3.f
 #define DIST_TO_PATH_END		1.5f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CStateMonsterHittedHideAbstract::initialize()
 {
@@ -47,6 +50,9 @@ bool CStateMonsterHittedHideAbstract::check_completion()
 
 	return true;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef GOOD_DISTANCE_IN_COVER
 #undef DIST_TO_PATH_END

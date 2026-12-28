@@ -2,7 +2,9 @@
 #define XRENGINE_ISPATIAL_H_INCLUDED
 
 //#pragma once
+#ifndef XR_MODULES
 #include "../xrCore/xrPool.h"
+#endif
 
 #include "xr_collide_defs.h"
 
@@ -26,7 +28,7 @@ Requirements:
 	* Should have at least "bounding-sphere" or "bounding-box"
 */
 
-const float c_spatial_min = 8.f;
+inline const float c_spatial_min = 8.f;
 
 //////////////////////////////////////////////////////////////////////////
 enum

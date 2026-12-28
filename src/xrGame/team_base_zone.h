@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "../xrEngine/Feel_Touch.h"
+#endif
 
 class CTeamBaseZone : public CGameObject, public Feel::Touch
 {

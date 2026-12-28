@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine9;
+import xr.r5.pure3;
+import xr.r52;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5FontRender.h"
 
 #include "../../xrEngine/GameFont.h"
 #include "R5UIState.h"
 #include "R5VulkanCore.h"
+#endif
 
 #include <limits>
 

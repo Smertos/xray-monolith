@@ -1,7 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "cpuid.h"
+#endif
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <intrin.h>
 #endif

@@ -1,6 +1,15 @@
+#ifdef XR_MODULES
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5RenderGraphResources.h"
 
 #include "R5GameplayScene.h"
+#endif
 
 #include <algorithm>
 #include <charconv>

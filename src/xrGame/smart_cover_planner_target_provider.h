@@ -9,10 +9,14 @@
 #define SMART_COVER_PLANNER_TARGET_PROVIDER_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
 #include "action_base.h"
+#endif
 #include "smart_cover_planner_target_selector.h"
+#ifndef XR_MODULES
 #include "stalker_decision_space.h"
+#endif
 
 namespace smart_cover
 {

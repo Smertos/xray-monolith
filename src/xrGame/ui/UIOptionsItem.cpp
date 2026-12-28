@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.game.base16;
+import xr.game.ui2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIOptionsItem.h"
 #include "UIOptionsManager.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#endif
 
 CUIOptionsManager CUIOptionsItem::m_optionsManager;
 

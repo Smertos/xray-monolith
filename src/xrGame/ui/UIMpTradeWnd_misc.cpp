@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base8;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf4;
+import xr.game.ui.leaf8;
+import xr.game.ui7;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 #include "UIMpItemsStoreWnd.h"
@@ -14,6 +34,7 @@
 #include "xrInputContract/InputCodes.h"
 
 #include "UICellCustomItems.h"
+#endif
 
 bool CUIMpTradeWnd::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

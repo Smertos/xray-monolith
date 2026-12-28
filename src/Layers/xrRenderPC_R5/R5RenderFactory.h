@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/RenderFactory.h"
+#endif
 #include "R5UIShader.h"
 
 namespace xray::render::r5

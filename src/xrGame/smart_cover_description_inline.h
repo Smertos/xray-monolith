@@ -10,6 +10,9 @@
 
 namespace smart_cover
 {
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace smart_cover {
+#endif
 	IC shared_str const& description::table_id() const
 	{
 		return (m_table_id);
@@ -24,6 +27,9 @@ namespace smart_cover
 	{
 		return (m_transitions);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace smart_cover {
+#endif
 } // namespace smart_cover
 
 #endif //SMART_COVER_DESCRIPTION_INLINE_H_INCLUDED

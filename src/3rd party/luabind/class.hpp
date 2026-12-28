@@ -1225,9 +1225,13 @@ namespace luabind
 
 	};
 
+#ifdef XR_MODULE_UNIT
+	inline namespace unnamed {
+#else
 	namespace 
 	{
-		detail::policy_cons<detail::pure_virtual_tag> pure_virtual;
+#endif
+		inline detail::policy_cons<detail::pure_virtual_tag> pure_virtual;
 	}
 }
 

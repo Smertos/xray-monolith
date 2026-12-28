@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine22;
+import xr.engine23;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.main14;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UICDkey.h"
 #include "UILines.h"
@@ -10,6 +25,7 @@
 
 #include "xrInputContract/InputCodes.h"
 #include "../xrCore/os_clipboard.h"
+#endif
 
 string64 gsCDKey;
 LPCSTR AddHyphens(LPCSTR c);

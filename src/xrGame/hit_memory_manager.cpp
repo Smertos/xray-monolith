@@ -5,7 +5,32 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Hit memory manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base3;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf18;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main36;
+import xr.game.main53;
+import xr.game.main64;
+import xr.game.main65;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "hit_memory_manager.h"
 #include "memory_space_impl.h"
@@ -18,10 +43,13 @@
 #include "agent_member_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "game_object_space.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "client_spawn_manager.h"
 #include "memory_manager.h"
 #include "../xrEngine/IGame_Persistent.h"
+#endif
 
 #ifndef MASTER_GOLD
 #	include "Actor.h"

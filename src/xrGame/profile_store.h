@@ -1,10 +1,12 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/ISheduled.h"
 #include "profile_data_types.h"
 #include "script_export_space.h"
 #include "queued_async_method.h"
 #include "gsc_dsigned_ltx.h"
+#endif
 #include "best_scores_store.h"
 #include "awards_store.h"
 

@@ -8,9 +8,15 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeStorageManager::CALifeStorageManager(xrServer* server, LPCSTR section) :
 	inherited(server, section)
 {
 	m_section = section;
 	xr_strcpy(m_save_name, "");
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

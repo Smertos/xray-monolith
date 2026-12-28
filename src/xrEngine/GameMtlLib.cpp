@@ -1,11 +1,25 @@
 //---------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine16;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "GameMtlLib.h"
+#endif
 //#include "../include/xrapi/xrapi.h"
 
+#ifndef XR_MODULES
 #include "../xrCore/mezz_stringbuffer.h"
+#endif
 
 CGameMtlLibrary GMLib;
 //CSound_manager_interface* Sound = NULL;

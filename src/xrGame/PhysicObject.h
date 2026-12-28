@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "PhysicsShellHolder.h"
 #include "PhysicsSkeletonObject.h"
@@ -7,6 +8,7 @@
 #include "script_export_space.h"
 #include "animation_script_callback.h"
 #include "xrServer_Objects_ALife.h"
+#endif
 
 // GhenTuong: physics object callback
 #ifndef CPHYSICOBJECT_CHANGE
@@ -14,6 +16,7 @@
 #endif
 
 #ifdef CPHYSICOBJECT_CHANGE
+#ifndef XR_MODULES
 #include "Level.h"
 #include "Entity.h"
 #include "Actor.h"
@@ -23,6 +26,7 @@
 
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/ExtendedGeom.h"
+#endif
 #endif
 
 class CSE_ALifeObjectPhysic;

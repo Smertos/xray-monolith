@@ -5,7 +5,48 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script game object class script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base25;
+import xr.game.base28;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base32;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.base6;
+import xr.game.common11;
+import xr.game.common2;
+import xr.game.common9;
+import xr.game.main.leaf23;
+import xr.game.main.leaf26;
+import xr.game.main10;
+import xr.game.main13;
+import xr.game.main39;
+import xr.game.main5;
+import xr.game.main56;
+import xr.game.main64;
+import xr.game.main65;
+import xr.game.main67;
+import xr.game.main73;
+import xr.game.main76;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -40,9 +81,12 @@
 #include "Inventory.h"
 #include "InventoryOwner.h"
 #include "CharacterPhysicsSupport.h"
+#endif
 
 #ifdef PROJECTOR_NEW
+#ifndef XR_MODULES
 #include "searchlight.h"
+#endif
 #endif
 
 void CScriptGameObject::explode(u32 level_time)
@@ -663,9 +707,11 @@ void CScriptGameObject::ResetBoneProtections(LPCSTR imm_sect, LPCSTR bone_sect)
 	stalker->ResetBoneProtections(imm_sect, bone_sect);
 }
 
+#ifndef XR_MODULES
 #include "stalker_animation_manager.h"
 #include "CharacterPhysicsSupport.h"
 #include "PhysicsShellHolder.h"
+#endif
 
 void CScriptGameObject::set_visual_name(LPCSTR visual, bool bForce)
 {
@@ -721,9 +767,11 @@ LPCSTR CScriptGameObject::get_visual_name() const
 	return object().cNameVisual().c_str();
 }
 
+#ifndef XR_MODULES
 #include <Inventory.h>
 #include <Weapon.h>
 #include <xr_level_controller.h>
+#endif
 
 void CScriptGameObject::reload_weapon()
 {

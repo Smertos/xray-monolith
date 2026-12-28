@@ -1,7 +1,9 @@
 #ifndef GAME_EVENTS_HANDLER_INCLUDED
 #define GAME_EVENTS_HANDLER_INCLUDED
 
+#ifndef XR_MODULES
 #include "game_cl_base_weapon_usage_statistic.h"
+#endif
 
 namespace award_system
 {

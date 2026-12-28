@@ -13,6 +13,9 @@
 
 #define CStateMonsterPanicAbstract CStateMonsterPanic<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterPanicAbstract::CStateMonsterPanic(_Object* obj) : inherited(obj)
 {
@@ -85,6 +88,9 @@ void CStateMonsterPanicAbstract::check_force_state()
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterPanicAbstract

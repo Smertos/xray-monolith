@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : actor script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main2;
+import xr.game.main63;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Actor.h"
 #include "level_changer.h"
 #include "ActorCondition.h"
+#endif
 
 using namespace luabind;
 

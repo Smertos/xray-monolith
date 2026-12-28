@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.game.base16;
+import xr.game.main16;
+import xr.game.ui12;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIPdaKillMessage.h"
 #include "UIInventoryUtilities.h"
 #include "../Include/xrRender/UIShader.h"
+#endif
 
 const int INDENT = 3;
 

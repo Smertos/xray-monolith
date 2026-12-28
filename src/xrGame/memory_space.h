@@ -9,9 +9,11 @@
 #pragma once
 
 #include "ai_sounds.h"
+#ifndef XR_MODULES
 #include "xrServer_Space.h"
 #include "alife_space.h"
 #include "script_export_space.h"
+#endif
 
 //#define USE_GAME_TIME
 #define USE_LEVEL_TIME

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC float CPurchaseList::deficit(const shared_str& section) const
 {
 	DEFICITS::const_iterator I = m_deficits.find(section);
@@ -33,3 +36,6 @@ IC void CPurchaseList::deficit(const shared_str& section, const float& deficit)
 
 	m_deficits.insert(std::make_pair(section, deficit));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

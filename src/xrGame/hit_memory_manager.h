@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "memory_space.h"
+#endif
 
 #ifdef DEBUG
 #	define USE_SELECTED_HIT
@@ -88,4 +90,6 @@ private:
 	void clear_delayed_objects();
 };
 
+#ifndef XR_MODULES
 #include "hit_memory_manager_inline.h"
+#endif

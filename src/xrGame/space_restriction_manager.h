@@ -10,7 +10,9 @@
 
 #include "space_restriction_holder.h"
 #include "space_restriction.h"
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 
 namespace RestrictionSpace
 {

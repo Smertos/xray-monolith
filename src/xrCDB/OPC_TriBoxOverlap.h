@@ -123,6 +123,9 @@ inline_ BOOL planeBoxOverlap(const Point& normal, const float d, const Point& ma
  *	\return		true if triangle & box overlap
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 inline_ BOOL AABBTreeCollider::TriBoxOverlap(const Point& center, const Point& extents)
 {
 	// Stats
@@ -345,3 +348,6 @@ inline_ BOOL AABBCollider::TriBoxOverlap()
 	}
 	return TRUE;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

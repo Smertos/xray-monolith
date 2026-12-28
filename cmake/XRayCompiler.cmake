@@ -77,6 +77,18 @@ function(xray_configure_code_generation)
         add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fno-strict-aliasing>)
     endif()
 
+    if(XRAY_MODULES AND XRAY_COMPILER_FAMILY STREQUAL "clang")
+        # For all targets: CMake compiles the interface of a module again for
+        # each importer with different options.
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-include-angled-in-module-purview>)
+    endif()
+
+    if(XRAY_MODULES AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 16 fails to load parts of a module on demand ("recursive lazy
+        # load", "Bad file data"). Loading each module at once works.
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-module-lazy>)
+    endif()
+
     if(XRAY_COMPILER_FAMILY STREQUAL "clang")
         # The engine marks unused parameters as /**name/**/, which Clang reports
         # as a nested comment in each file that includes the header.

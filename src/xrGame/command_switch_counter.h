@@ -1,8 +1,10 @@
 #ifndef COMMAND_SWITCH_COUNTER_INCLUDED
 #define COMMAND_SWITCH_COUNTER_INCLUDED
 
+#ifndef XR_MODULES
 #include "player_state_param.h"
 #include "accumulative_states.h"
+#endif
 
 namespace award_system
 {

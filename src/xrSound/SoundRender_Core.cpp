@@ -1,11 +1,28 @@
+#ifdef XR_MODULES
+#include <AL/al.h>
+#include <AL/alc.h>
+#include <AL/efx.h>
+#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.server4;
+import xr.sound;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "../xrEngine/xrLevel.h"
 
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
 #include "SoundRender_Emitter.h"
+#endif
 
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "NotificationClient.h"

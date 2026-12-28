@@ -9,10 +9,12 @@
 #define SMART_COVER_PLANNER_TARGET_SELECTOR_H_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "smart_cover_detail.h"
 #include "action_planner_action.h"
 #include "script_callback_ex.h"
 #include "debug_make_final.hpp"
+#endif
 
 namespace smart_cover
 {

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAgentEnemyManager::CAgentEnemyManager(CAgentManager* object)
 {
 	VERIFY(object);
@@ -26,3 +29,6 @@ IC CAgentEnemyManager::ENEMIES& CAgentEnemyManager::enemies()
 {
 	return (m_enemies);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

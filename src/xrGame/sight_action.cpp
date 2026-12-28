@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Sight action
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main36;
+import xr.game.main54;
+import xr.game.main58;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "sight_action.h"
 #include "ai/stalker/ai_stalker.h"
@@ -13,6 +29,7 @@
 #include "ai_object_location.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "Inventory.h"
+#endif
 
 //#define SIGHT_TEST
 

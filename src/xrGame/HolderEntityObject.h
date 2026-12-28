@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "holder_custom.h"
 #include "PhysicsShellHolder.h"
+#endif
 class CCameraBase;
 
 class CHolderEntityObject : public CPhysicsShellHolder,

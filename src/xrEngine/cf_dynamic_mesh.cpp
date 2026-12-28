@@ -1,3 +1,14 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine21;
+import xr.engine5;
+import xr.engine6;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "cf_dynamic_mesh.h"
@@ -6,6 +17,7 @@
 
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 #ifdef DEBUG
 #include "IPHdebug.h"

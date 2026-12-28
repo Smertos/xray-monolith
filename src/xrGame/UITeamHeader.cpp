@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.main.leaf10;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UITeamHeader.h"
 #include "UITeamState.h"
 #include "ui/UIStatic.h"
+#endif
 
 UITeamHeader::UITeamHeader(UITeamState const* const parent) :
 	m_parent(parent),

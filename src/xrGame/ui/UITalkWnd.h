@@ -1,14 +1,20 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "UIStatic.h"
 #include "UIButton.h"
 #include "UIEditBox.h"
+#endif
 //#include "UIListWnd.h"
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "../PhraseDialogDefs.h"
+#endif
 
 class CActor;
 class CInventoryOwner;

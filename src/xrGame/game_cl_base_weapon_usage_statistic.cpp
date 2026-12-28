@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main61;
+import xr.game.main8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_base.h"
 #include "Level.h"
@@ -10,6 +30,7 @@
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "game_cl_mp.h"
+#endif
 
 
 class statistic_sync_quard : private xray::noncopyable

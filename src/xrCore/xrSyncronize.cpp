@@ -1,4 +1,11 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "profiler.h"
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include <synchapi.h>

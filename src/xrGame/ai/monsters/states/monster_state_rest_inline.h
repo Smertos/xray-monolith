@@ -7,9 +7,11 @@
 #include "monster_state_squad_rest.h"
 #include "monster_state_squad_rest_follow.h"
 #include "state_move_to_restrictor.h"
+#ifndef XR_MODULES
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
 #include "../anomaly_detector.h"
+#endif
 #include "monster_state_home_point_rest.h"
 #include "monster_state_smart_terrain_task.h"
 
@@ -22,6 +24,9 @@
 #define TIME_DELAY_FUN	20000
 #define TIME_IDLE		60000
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterRestAbstract::CStateMonsterRest(_Object* obj) : inherited(obj)
 {
@@ -144,6 +149,9 @@ void CStateMonsterRestAbstract::execute()
 	this->get_state_current()->execute();
 	this->prev_substate = this->current_substate;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterRestAbstract

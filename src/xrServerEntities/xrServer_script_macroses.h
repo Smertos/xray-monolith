@@ -9,12 +9,16 @@
 #pragma once
 
 #include "script_export_macroses.h"
+#ifndef XR_MODULES
 #include "xrEProps.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "luabind/error.hpp"
+#endif
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #include "alife_smart_terrain_task.h"
+#endif
 #endif //#ifdef XRGAME_EXPORTS
 
 //#define USE_WRITER_READER

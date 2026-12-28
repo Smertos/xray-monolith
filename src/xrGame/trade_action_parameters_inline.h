@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CTradeActionParameters::CTradeActionParameters(const CTradeFactors& default_factors)
 {
 	m_default = default_factors;
@@ -53,3 +56,6 @@ IC void CTradeActionParameters::default_factors(const CTradeFactors& trade_facto
 {
 	m_default = trade_factors;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

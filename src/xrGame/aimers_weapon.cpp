@@ -5,7 +5,21 @@
 //	Author		: Dmitriy Iassenev
 //	Description : weapon aimer class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.monsters.leaf7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "aimers_weapon.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -14,6 +28,7 @@
 #include "GameObject.h"
 #include "animation_movement_controller.h"
 #include "Weapon.h"
+#endif
 
 using aimers::weapon;
 

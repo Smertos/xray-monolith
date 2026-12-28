@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSightAction::CSightAction() :
 	m_sight_type(SightManager::eSightTypeCurrentDirection),
 	m_torso_look(false),
@@ -154,3 +157,6 @@ IC u32 const& CSightAction::state_fire_object() const
 	VERIFY(m_sight_type == SightManager::eSightTypeFireObject);
 	return (m_state_fire_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

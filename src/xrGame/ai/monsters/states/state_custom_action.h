@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 #include "state_data.h"
 
 template <typename _Object>

@@ -5,11 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script object binder wrapper
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base41;
+import xr.game.monsters.leaf6;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_binder_object_wrapper.h"
 #include "script_game_object.h"
 #include "xrServer_Objects_ALife.h"
+#endif
 
 CScriptBinderObjectWrapper::CScriptBinderObjectWrapper(CScriptGameObject* object) :
 	CScriptBinderObject(object)

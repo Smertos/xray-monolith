@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
 #include "script_export_space.h"
 #include "script_callback_ex.h"
+#endif
 
 class CGameObject;
 

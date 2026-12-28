@@ -87,6 +87,9 @@ TEMPLATE_SPECIALIZATION
 int CSIni_Table::table_width = -1;
 */
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CSIni_Table::CIni_Table()
 {
@@ -145,5 +148,8 @@ void CSIni_Table::clear()
 {
 	xr_delete(m_pTable);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION

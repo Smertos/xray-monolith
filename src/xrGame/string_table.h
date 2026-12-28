@@ -4,7 +4,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "string_table_defs.h"
+#endif
 
 DEFINE_MAP(STRING_ID, STRING_VALUE, STRING_TABLE_MAP, STRING_TABLE_MAP_IT);
 

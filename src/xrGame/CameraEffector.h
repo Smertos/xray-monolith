@@ -1,8 +1,10 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/CameraManager.h"
 #include "../xrEngine/Effector.h"
 #include "../xrEngine/EffectorPP.h"
+#endif
 
 #define eStartEffectorID		50
 

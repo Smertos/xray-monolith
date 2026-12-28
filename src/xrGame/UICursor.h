@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "ui_base.h"
 #include "../xrPlatformRuntime/PlatformRuntime.h"
+#endif
 class CUIStatic;
 
 class CUICursor : public pureRender,

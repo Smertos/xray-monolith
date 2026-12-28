@@ -1,12 +1,26 @@
 // UICheckButton.cpp: класс кнопки, имеющей 2 состояния:
 // с галочкой и без
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui5;
+import xr.game.ui9;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UICheckButton.h"
 #include "UIXmlInit.h"
 #include "UIHint.h"
 #include "../../xrEngine/xr_input.h"
+#endif
 
 CUICheckButton::CUICheckButton()
 {

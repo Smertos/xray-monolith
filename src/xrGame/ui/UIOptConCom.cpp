@@ -1,13 +1,30 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.engine23;
+import xr.game.base;
+import xr.game.base16;
+import xr.game.main14;
+import xr.game.ui.leaf9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "UIOptConCom.h"
 #include "../../xrCore/xrCore.h"
+#endif
 //#include "game_base_space.h"
+#ifndef XR_MODULES
 #include "gametype_chooser.h"
 #include "../RegistryFuncs.h"
 
 #include "ui/UICDkey.h"
+#endif
 
 xr_token g_GameModes [] = {
 	{"st_deathmatch", eGameIDDeathmatch},

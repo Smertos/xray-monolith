@@ -7,6 +7,9 @@
 ////////////////////////////////////////////////////////////////////////////
 
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace debug {
+#endif
 template <class Type1>
 void text_tree::add_text(const Type1& a)
 {
@@ -131,3 +134,6 @@ void text_tree::output(int current_indent, int indent, Columns& columns, OutFunc
 		}
 	}
 }
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace debug {
+#endif

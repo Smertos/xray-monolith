@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptActionWrapper::CScriptActionWrapper(CScriptGameObject* object, LPCSTR action_name) :
 	CScriptActionBase(object, action_name)
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "level_graph.h"
 #include "restriction_space.h"
+#endif
 
 class CSpaceRestrictionBase;
 

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base31;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main5;
+import xr.game.main52;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "killer_victim_velocity_angle.h"
 #include "game_state_accumulator.h"
@@ -8,6 +25,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
 #include "../xrEngine/CameraBase.h"
+#endif
 
 namespace award_system
 {

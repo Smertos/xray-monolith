@@ -1,20 +1,28 @@
-﻿#pragma once
+#pragma once
 
+#ifndef XR_MODULES
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 #include "WeaponAmmo.h"
+#ifndef XR_MODULES
 #include "PHShellCreator.h"
 
 #include "ShootingObject.h"
+#endif
 #include "hud_item_object.h"
+#ifndef XR_MODULES
 #include "Actor_Flags.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "firedeps.h"
+#endif
 #include "game_cl_single.h"
+#ifndef XR_MODULES
 #include "first_bullet_controller.h"
 
 #include "CameraRecoil.h"
 
 #include "NewZoomFlag.h"
+#endif
 
 class CEntity;
 class ENGINE_API CMotionDef;

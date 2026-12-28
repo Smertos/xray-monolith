@@ -1,10 +1,12 @@
 #pragma once
 
 #include "hud_item_object.h"
+#ifndef XR_MODULES
 #include "hit_immunity.h"
 #include "../xrPhysics/PHUpdateObject.h"
 #include "script_export_space.h"
 #include "patrol_path.h"
+#endif
 
 class SArtefactActivation;
 struct SArtefactDetectorsSupport;

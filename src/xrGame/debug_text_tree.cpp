@@ -5,12 +5,25 @@
 //	Author		: Lain
 //	Description : Text tree for onscreen debugging 
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine8;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.monsters.leaf5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "debug_text_tree.h"
 
 #include "Level.h"
 #include "ui_base.h"
+#endif
 
 namespace debug
 {

@@ -11,6 +11,9 @@
 
 #define CStateMonsterFindEnemyAbstract CStateMonsterFindEnemy<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterFindEnemyAbstract::CStateMonsterFindEnemy(_Object* obj) : inherited(obj)
 {
@@ -46,3 +49,6 @@ void CStateMonsterFindEnemyAbstract::reselect_state()
 		break;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

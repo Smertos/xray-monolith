@@ -10,7 +10,9 @@
 
 #pragma warning(push)
 #pragma warning(disable:4995)
+#ifndef XR_MODULES
 #include "../xrEngine/stdafx.h"
+#endif
 #if defined(_WIN32) && !defined(XRAY_PORTABLE_WINDOWS)
 #include "DPlay/dplay8.h"
 #endif
@@ -41,10 +43,12 @@
 #	define	THROW3					VERIFY3
 #endif
 
+#ifndef XR_MODULES
 #include "../xrEngine/GameFont.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/IGame_Level.h"
 #include "../xrPhysics/xrPhysics.h"
+#endif
 #include "smart_cast.h"
 
 #include "../xrCore/profiler.h"

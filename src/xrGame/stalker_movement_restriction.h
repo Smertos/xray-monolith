@@ -9,8 +9,10 @@
 #pragma once
 
 #include "ai/stalker/ai_stalker_impl.h"
+#ifndef XR_MODULES
 #include "agent_manager.h"
 #include "agent_location_manager.h"
+#endif
 
 class CAI_Stalker;
 

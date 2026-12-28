@@ -106,6 +106,9 @@ public:
 };
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 typename CSINI_IdToIndex::T_VECTOR* CSINI_IdToIndex::m_pItemDataVector = NULL;
 
@@ -181,6 +184,9 @@ void CSINI_IdToIndex::InitInternal()
 		LoadItemData<ITEM_REC_NUM>(count, cfgRecord);
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

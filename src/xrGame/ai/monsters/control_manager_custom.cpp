@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main39;
+import xr.game.monsters.leaf2;
+import xr.game.monsters4;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_manager_custom.h"
 #include "basemonster/base_monster.h"
@@ -9,6 +27,7 @@
 #include "../../Level.h"
 #include "control_animation_base.h"
 #include "control_critical_wound.h"
+#endif
 
 
 CControlManagerCustom::CControlManagerCustom()

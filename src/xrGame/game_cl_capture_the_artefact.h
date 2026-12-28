@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "game_cl_mp.h"
+#endif
 #include "UIGameCTA.h"
 #include "game_cl_capture_the_artefact_captions_manager.h"
 

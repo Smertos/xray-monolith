@@ -1,3 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main.leaf;
+import xr.game.main73;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "EntityCondition.h"
 #include "InventoryOwner.h"
@@ -12,10 +34,13 @@
 #include "object_broker.h"
 #include "ActorHelmet.h"
 #include "ActorBackpack.h"
+#endif
 
 // demonized: add lua callback before hit but after calculations
+#ifndef XR_MODULES
 #include "script_hit.h"
 #include "script_game_object.h"
+#endif
 
 #define MAX_HEALTH 1.0f
 #define MIN_HEALTH -0.01f

@@ -21,6 +21,9 @@ IC const CObjectFactory& object_factory()
 	return (*g_object_factory);
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC bool CObjectFactory::CObjectItemPredicate::operator()(const CObjectItemAbstract* item1,
                                                          const CObjectItemAbstract* item2) const
 {
@@ -133,5 +136,8 @@ IC void CObjectFactory::actualize() const
 	m_actual = true;
 	std::sort(m_clsids.begin(), m_clsids.end(), CObjectItemPredicate());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif

@@ -8,8 +8,10 @@
 #ifndef SMART_COVER_DETAIL_H_INCLUDED
 #define SMART_COVER_DETAIL_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "restriction_space.h"
 #include "script_space_forward.h"
+#endif
 
 namespace smart_cover
 {

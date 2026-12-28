@@ -1,9 +1,11 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "R5GameplayScene.h"
 #include "R5RenderGraphResources.h"
 
 #include <vulkan/vulkan.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>

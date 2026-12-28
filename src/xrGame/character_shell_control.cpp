@@ -1,16 +1,36 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base36;
+import xr.game.main5;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "character_shell_control.h"
 
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/bone.h"
+#endif
 
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "../xrPhysics/ExtendedGeom.h"
 #include "../xrPhysics/PhysicsShell.h"
+#endif
 //#include "hit.h"
+#ifndef XR_MODULES
 #include "Level.h"
 #include "CustomZone.h"
+#endif
 
 #ifdef DEBUG
 extern	BOOL death_anim_debug;

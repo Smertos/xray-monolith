@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "NET_Shared.h"
 #include "NET_Common.h"
+#endif
 
 struct ip_address;
 

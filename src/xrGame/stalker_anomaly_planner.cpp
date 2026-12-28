@@ -5,7 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker anomaly planner
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf28;
+import xr.game.main27;
+import xr.game.main30;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_anomaly_planner.h"
 #include "stalker_anomaly_actions.h"
@@ -13,6 +29,7 @@
 #include "stalker_property_evaluators.h"
 #include "ai/stalker/ai_stalker.h"
 #include "script_game_object.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 

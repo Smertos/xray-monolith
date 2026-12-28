@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptObjectAction::CScriptObjectAction()
 {
 	m_dwQueueSize = 0;
@@ -56,3 +59,6 @@ IC void CScriptObjectAction::SetQueueSize(u32 dwQueueSize)
 IC void CScriptObjectAction::initialize()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

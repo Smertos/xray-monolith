@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine17;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+import xr.physics9;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 
 #include "PHCharacter.h"
@@ -8,12 +23,17 @@
 
 #include "../xrEngine/cl_intersect.h"
 #include "../xrEngine/GameMtlLib.h"
+#endif
 
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "tri-colliderknoopc/__aabb_tri.h"
+#endif
+#ifndef XR_MODULES
 #include "../3rd party/ode/ode/src/util.h"
 #include "ph_valid_ode.h"
 #include "PHAICharacter.h"
 #include "PHActorCharacter.h"
+#endif
 
 CPHCharacter::CPHCharacter(void):
 	CPHDisablingTranslational()

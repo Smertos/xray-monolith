@@ -2,9 +2,13 @@
 #define STATS_SUBMITTER_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "profile_data_types.h"
 #include "gsc_dsigned_ltx.h"
+#endif
+#ifndef XR_MODULES
 #include "../3rd party/crypto/crypto.h"
+#endif
 
 class CGameSpy_Full;
 

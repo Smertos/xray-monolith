@@ -9,10 +9,16 @@
 #ifndef VISION_CLIENT_INLINE_H
 #define VISION_CLIENT_INLINE_H
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CVisualMemoryManager& vision_client::visual() const
 {
 	VERIFY(m_visual);
 	return (*m_visual);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // VISION_CLIENT_INLINE_H

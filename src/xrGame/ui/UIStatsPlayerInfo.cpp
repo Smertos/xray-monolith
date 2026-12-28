@@ -1,3 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main62;
+import xr.game.ui.leaf9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIStatsPlayerInfo.h"
@@ -7,6 +23,7 @@
 #include "../game_cl_artefacthunt.h"
 #include "../Level.h"
 #include "../string_table.h"
+#endif
 
 CUIStatsPlayerInfo::CUIStatsPlayerInfo(xr_vector<PI_FIELD_INFO>* info, CGameFont* pF, u32 text_col)
 {

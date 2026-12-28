@@ -9,7 +9,9 @@
 #ifndef VISION_CLIENT_H
 #define VISION_CLIENT_H
 
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Vision.h"
+#endif
 
 class CObject;
 class CEntity;

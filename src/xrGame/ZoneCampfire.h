@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "MosquitoBald.h"
+#endif
 
 class CZoneCampfire : public CMosquitoBald
 {

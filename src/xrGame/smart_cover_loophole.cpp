@@ -4,11 +4,24 @@
 //	Author		: Alexander Dudin
 //	Description : Loophole class for smart cover
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.main35;
+import xr.game.main57;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_loophole.h"
 #include "object_broker.h"
 #include "smart_cover_object.h"
+#endif
 
 using smart_cover::loophole;
 using smart_cover::detail::parse_string;

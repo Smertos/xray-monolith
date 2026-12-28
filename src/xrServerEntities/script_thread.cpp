@@ -5,17 +5,36 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script thread class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.r54;
+import xr.third.lua;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 //AVO: lua re-org
+#ifndef XR_MODULES
 #include "lua.hpp"
+#endif
 /*extern "C" {
 	#include "lua/lua.h"
 };*/
 //-AVO
+#ifndef XR_MODULES
 #include "script_engine.h"
 #include "script_thread.h"
 #include "ai_space.h"
+#endif
 
 #define LUABIND_HAS_BUGS_WITH_LUA_THREADS
 

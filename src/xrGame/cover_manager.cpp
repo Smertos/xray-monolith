@@ -5,7 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Cover manager class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base8;
+import xr.game.common7;
+import xr.game.main.leaf25;
+import xr.game.main35;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.main57;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "level_graph.h"
 #include "cover_manager.h"
@@ -16,6 +35,7 @@
 #include "smart_cover_loophole.h"
 #include "smart_cover_storage.h"
 #include "smart_cover_object.h"
+#endif
 
 #define MIN_COVER_VALUE 16
 

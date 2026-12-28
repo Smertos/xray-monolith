@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIDialogWnd.h"
 #include "UIWndCallback.h"
+#endif
 
 class CUIXml;
 class CUIGameLog;

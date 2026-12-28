@@ -6,6 +6,9 @@
 
 #define CControlledEntityAbstract CControlledEntity<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CControlledEntityAbstract::on_reinit()
 {
@@ -65,6 +68,9 @@ void CControlledEntityAbstract::on_destroy()
 	m_controller->OnFreedFromControl(m_object);
 	m_controller = 0;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 #undef TEMPLATE_SPECIALIZATION

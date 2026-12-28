@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 
 class CSE_ALifeItemWeapon;
 class CSE_ALifeInventoryItem;

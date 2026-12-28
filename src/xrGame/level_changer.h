@@ -8,9 +8,11 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
 #include "../xrEngine/Feel_Touch.h"
 #include "game_graph_space.h"
+#endif
 
 class CLevelChanger : public CGameObject, public Feel::Touch
 {

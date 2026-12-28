@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "WeaponCustomPistol.h"
+#endif
 
 class CWeaponRevolver :
 	public CWeaponCustomPistol

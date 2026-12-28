@@ -1,10 +1,27 @@
 // xrCDB.cpp : Defines the entry point for the DLL application.
 //
+#ifdef XR_MODULES
+#include <fast_dynamic_cast/fast_dynamic_cast.hpp>
+#include "xrModules.h"
+#include "macros/opcode.h"
+#define Point icePoint
+#define null 0
+#define override(baseclass) virtual
+import std.compat;
+import xr.cdb;
+import xr.cdb3;
+import xr.core;
+import xr.opcode;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrCDB.h"
+#endif
 #include "profiler.h"
 
 #ifdef USE_ARENA_ALLOCATOR

@@ -5,7 +5,35 @@
 //	Author		: Dmitriy Iassenev
 //	Description : XRay Script game object script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base2;
+import xr.game.base29;
+import xr.game.base3;
+import xr.game.base34;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common7;
+import xr.game.main.leaf21;
+import xr.game.main.leaf22;
+import xr.game.main.leaf23;
+import xr.game.main25;
+import xr.game.main35;
+import xr.game.main56;
+import xr.game.main57;
+import xr.game.main73;
+import xr.game.server3;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "alife_space.h"
@@ -21,7 +49,9 @@
 #include "script_monster_hit_info.h"
 #include "script_entity_action.h"
 #include "action_planner.h"
+#endif
 //#include "../xrPhysics/PhysicsShell.h"
+#ifndef XR_MODULES
 #include "helicopter.h"
 #include "script_zone.h"
 #include "relation_registry.h"
@@ -29,6 +59,7 @@
 #include "smart_cover_object.h"
 #include "detail_path_manager_space.h"
 #include "patrol_path_manager_space.h"
+#endif
 
 using namespace luabind;
 

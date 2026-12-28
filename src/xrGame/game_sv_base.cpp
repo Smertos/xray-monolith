@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine22;
+import xr.engine24;
+import xr.engine4;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base40;
+import xr.game.main64;
+import xr.game.main70;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "LevelGameDef.h"
 #include "script_process.h"
@@ -13,6 +33,7 @@
 #include "string_table.h"
 
 #include "debug_renderer.h"
+#endif
 #include "xrGameSpyServer.h"
 
 extern ENGINE_API bool g_dedicated_server;

@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Feelings for monster "Stalker"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base28;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main54;
+import xr.game.main58;
+import xr.game.main76;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_stalker.h"
 #include "../../inventory_item.h"
@@ -15,6 +33,7 @@
 #include "../../stalker_movement_manager_smart_cover.h"
 #include "../../stalker_animation_manager.h"
 #include "CustomZone.h"
+#endif
 
 #ifdef DEBUG
 #	include "../../ai_debug.h"

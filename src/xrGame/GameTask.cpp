@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.main10;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main48;
+import xr.game.main54;
+import xr.game.main68;
+import xr.game.ui.leaf12;
+import xr.xmlparser;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "GameTask.h"
 #include "ui/xrUIXmlParser.h"
@@ -18,6 +43,7 @@
 #include "game_object_space.h"
 #include "object_broker.h"
 #include "ui/UITextureMaster.h"
+#endif
 
 
 CGameTask::CGameTask()

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CALifeSmartTerrainRegistry::OBJECTS& CALifeSmartTerrainRegistry::objects() const
 {
 	return (m_objects);
@@ -19,3 +22,6 @@ IC CSE_ALifeSmartZone* CALifeSmartTerrainRegistry::object(const ALife::_OBJECT_I
 	VERIFY(I != objects().end());
 	return ((*I).second);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

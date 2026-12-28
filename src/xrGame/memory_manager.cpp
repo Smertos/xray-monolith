@@ -5,7 +5,33 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Memory manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main.leaf18;
+import xr.game.main.leaf26;
+import xr.game.main.leaf29;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main36;
+import xr.game.main56;
+import xr.game.main64;
+import xr.game.main65;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "memory_manager.h"
 #include "visual_memory_manager.h"
@@ -21,9 +47,12 @@
 #include "memory_space_impl.h"
 #include "ai_object_location.h"
 #include "level_graph.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "agent_enemy_manager.h"
 #include "script_game_object.h"
+#endif
 
 CMemoryManager::CMemoryManager(CEntityAlive* entity_alive, CSound_UserDataVisitor* visitor)
 {

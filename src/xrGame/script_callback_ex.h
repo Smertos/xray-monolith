@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "script_engine.h"
+#endif
 
 IC bool compare_safe(const luabind::object& o1, const luabind::object& o2)
 {
@@ -166,6 +168,9 @@ public:
     }
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template<>
 template<typename... Args>
 void CScriptCallbackEx<void>::operator()(Args &&...args) const
@@ -227,3 +232,6 @@ void CScriptCallbackEx<void>::operator()(Args &&...args)
         const_cast<CScriptCallbackEx<void>*>(this)->clear();
     }
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

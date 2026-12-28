@@ -1,8 +1,10 @@
 #pragma once
+#ifndef XR_MODULES
 #include "game_cl_mp.h"
 
 #include "ui/UIBuyWndShared.h"
 #include "ui/UIBuyWndBase.h"
+#endif
 
 
 class CUISkinSelectorWnd;

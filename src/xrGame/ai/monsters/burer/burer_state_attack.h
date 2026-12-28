@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
+#endif
 
 template <typename Object>
 class CStateBurerAttack : public CState<Object>

@@ -5,17 +5,36 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife trader abstract class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main45;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_simulator.h"
 #include "specific_character.h"
 #include "ai_space.h"
 #include "alife_object_registry.h"
+#endif
 #include "ai_debug.h"
+#ifndef XR_MODULES
 #include "alife_graph_registry.h"
 #include "xrServer.h"
 #include "alife_schedule_registry.h"
+#endif
 
 #ifdef DEBUG
 	extern Flags32 psAI_Flags;

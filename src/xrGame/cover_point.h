@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CCoverPoint
 {
@@ -26,4 +28,6 @@ public:
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
+#ifndef XR_MODULES
 #include "cover_point_inline.h"
+#endif

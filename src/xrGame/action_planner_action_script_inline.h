@@ -8,11 +8,16 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_game_object_bridge.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION		template <typename _object_type>
 #define CSActionPlannerActionScript	CActionPlannerActionScript<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSActionPlannerActionScript::CActionPlannerActionScript(const xr_vector<COperatorCondition>& conditions,
                                                            const xr_vector<COperatorCondition>& effects,
@@ -57,6 +62,9 @@ IC _object_type&CSActionPlannerActionScript::object() const
 	VERIFY(m_object);
 	return (*m_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSActionPlannerActionScript

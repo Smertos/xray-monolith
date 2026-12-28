@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "action_planner.h"
+#endif
 
 class CAgentManager;
 class CObject;

@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
 #include "UIDialogWnd.h"
+#endif
 
 class CUIDragItem;
 class CUIDragDropListEx;

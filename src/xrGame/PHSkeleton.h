@@ -1,8 +1,10 @@
 #ifndef PH_SKELETON_H
 #define PH_SKELETON_H
 
+#ifndef XR_MODULES
 #include "../xrPhysics/PHDefs.h"
 #include "PHDestroyableNotificate.h"
+#endif
 class CPhysicsShellHolder;
 class CSE_ALifePHSkeletonObject;
 class CSE_Abstract;

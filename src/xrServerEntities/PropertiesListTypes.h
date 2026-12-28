@@ -4,7 +4,9 @@
 
 
 #include "WaveForm.h"
+#ifndef XR_MODULES
 #include "gametype_chooser.h"
+#endif
 
 #pragma pack( push,1 )
 

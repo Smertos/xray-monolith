@@ -5,7 +5,25 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife Simulator base class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main.leaf15;
+import xr.game.main.leaf21;
+import xr.game.main.leaf9;
+import xr.game.main40;
+import xr.game.main45;
+import xr.game.main46;
+import xr.game.main47;
+import xr.game.main48;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_simulator_base.h"
 #include "relation_registry.h"
@@ -17,6 +35,7 @@
 #include "alife_schedule_registry.h"
 #include "alife_smart_terrain_registry.h"
 #include "alife_group_registry.h"
+#endif
 
 using namespace ALife;
 

@@ -7,8 +7,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
 #include "../xrPhysics/icollisiondamagereceiver.h"
+#endif
 
 class IPHStaticGeomShell;
 

@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ShootingObject.h"
 #include "HudSound.h"
+#endif
 
 class CPhysicsShellHolder;
 

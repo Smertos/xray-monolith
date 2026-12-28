@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeLevelRegistry& CALifeGraphRegistry::level() const
 {
 	VERIFY(m_level);
@@ -73,3 +76,6 @@ IC void CALifeGraphRegistry::iterate(C& c, const F& f)
 {
 	c.update(f);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -125,6 +125,9 @@ LZO_COMPRESS_T;
 //
 ************************************************************************/
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 static int
 init_match ( LZO_COMPRESS_T *c, lzo_swd_p s,
              const lzo_bytep dict, lzo_uint dict_len,
@@ -230,6 +233,9 @@ find_match ( LZO_COMPRESS_T *c, lzo_swd_p s,
 
     return LZO_E_OK;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 
 /*

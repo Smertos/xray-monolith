@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC float CALifeUpdateManager::update_monster_factor() const
 {
 	return (m_update_monster_factor);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

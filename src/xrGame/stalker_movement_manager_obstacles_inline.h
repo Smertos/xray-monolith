@@ -9,10 +9,16 @@
 #ifndef STALKER_MOVEMENT_MANAGER_OBSTACLES_INLINE_H_INCLUDED
 #define STALKER_MOVEMENT_MANAGER_OBSTACLES_INLINE_H_INCLUDED
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CRestrictedObjectObstacle& stalker_movement_manager_obstacles::restricted_object() const
 {
 	VERIFY(m_restricted_object);
 	return (*m_restricted_object);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #endif // #ifndef STALKER_MOVEMENT_MANAGER_OBSTACLES_INLINE_H_INCLUDED

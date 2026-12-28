@@ -1,12 +1,31 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base25;
+import xr.game.base3;
+import xr.game.monsters;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../../PhysicsShellHolder.h"
 #include "telekinetic_object.h"
 #include "../../../xrPhysics/PhysicsShell.h"
 #include "../../../xrPhysics/MathUtils.h"
+#endif
 //#include "../../PHInterpolation.h"
 //#include "../../PHElement.h"
+#ifndef XR_MODULES
 #include "../../Level.h"
 #include "../../GameObject.h"
+#endif
 
 
 #define KEEP_IMPULSE_UPDATE 200

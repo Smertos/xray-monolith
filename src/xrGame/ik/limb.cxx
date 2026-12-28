@@ -33,8 +33,20 @@
 //#include <stdio.h>
 //#include <stdlib.h>
 //#include <string.h>
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "limb.h"
+#endif
 
 //#include "../ode_include.h"
 enum { SolvePosOnly = 1, SolvePosAndOrientation = 2 };

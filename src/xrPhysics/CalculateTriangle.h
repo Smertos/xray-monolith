@@ -1,12 +1,18 @@
 #pragma once
+#ifndef XR_MODULES
 #include "ExtendedGeom.h"
 #include "MathUtils.h"
+#endif
 //#include "Level.h"
+#ifndef XR_MODULES
 #include "Geometry.h"
+#endif
 #include "tri-colliderknoopc/dTriColliderMath.h"
 //#include "../xrEngine/IGame_Level.h"
+#ifndef XR_MODULES
 #include "ode_redefine.h"
 #include "../xrCDB/xr_area.h"
+#endif
 //#include "PHWorld.h"
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)

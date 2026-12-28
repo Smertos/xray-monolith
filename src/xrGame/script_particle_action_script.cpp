@@ -5,9 +5,20 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Script particle action class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_particle_action.h"
+#endif
 
 using namespace luabind;
 

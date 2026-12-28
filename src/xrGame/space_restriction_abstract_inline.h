@@ -8,9 +8,14 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "level_graph.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CSpaceRestrictionAbstract::CSpaceRestrictionAbstract()
 {
 	m_initialized = false;
@@ -83,3 +88,6 @@ IC void CSpaceRestrictionAbstract::prepare_accessible_neighbour_border(T& restri
 		if (accessible_neighbours(restriction, *I, out_restriction))
 			m_accessible_neighbour_border.push_back(*I);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

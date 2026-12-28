@@ -5,7 +5,35 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent enemy manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main.leaf14;
+import xr.game.main.leaf18;
+import xr.game.main.leaf26;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main59;
+import xr.game.main64;
+import xr.game.main65;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "agent_enemy_manager.h"
 #include "agent_manager.h"
@@ -23,6 +51,7 @@
 #include "hit_memory_manager.h"
 #include "enemy_manager.h"
 #include "memory_space_impl.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)

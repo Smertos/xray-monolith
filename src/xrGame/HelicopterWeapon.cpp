@@ -1,9 +1,25 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "helicopter.h"
 #include "ExplosiveRocket.h"
 #include "xrMessages.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Level.h"
+#endif
 
 void
 CHelicopter::BoneMGunCallbackX(CBoneInstance* B)

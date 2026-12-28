@@ -1,3 +1,38 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine14;
+import xr.engine18;
+import xr.engine22;
+import xr.engine24;
+import xr.engine25;
+import xr.engine4;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base41;
+import xr.game.common5;
+import xr.game.main18;
+import xr.game.main41;
+import xr.game.main47;
+import xr.game.main49;
+import xr.game.main58;
+import xr.game.main64;
+import xr.game.main72;
+import xr.game.ui.leaf10;
+import xr.game.ui6;
+import xr.third.lua;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "../xrInputContract/InputCodes.h"
 #include "../xrEngine/XR_IOConsole.h"
@@ -24,12 +59,15 @@
 #include "ui/UIPdaWnd.h"
 
 #include "../Include/xrRender/DebugRender.h"
+#endif
 
 #include "build_config_defines.h"
 
 //Alundaio
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
+#endif
 
 //-Alundaio
 
@@ -144,10 +182,12 @@ extern bool g_block_all_except_movement;
 	extern float g_separate_radius;
 #endif
 
+#ifndef XR_MODULES
 #include <luabind/functor.hpp>
 #include "script_engine.h"
 #include "ai_space.h"
 #include "ui/UIActorMenu.h"
+#endif
 
 extern string_path g_last_saved_game;
 

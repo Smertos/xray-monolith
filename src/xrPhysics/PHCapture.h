@@ -3,12 +3,16 @@
 #define PH_CAPTURE_H
 
 //#include "PHObject.h"
+#ifndef XR_MODULES
 #include "PHUpdateObject.h"
+#endif
 //#include "gameobject.h"
 //#include "physicsshellholder.h"
+#ifndef XR_MODULES
 #include "PHIsland.h"
 #include "../3rd party/ode/include/ode/common.h"
 #include "IPHCapture.h"
+#endif
 class IPhysicsShellHolder;
 class CPHCharacter;
 class CPhysicsElement;

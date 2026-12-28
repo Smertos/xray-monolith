@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "NET_Shared.h"
+#endif
 
 struct SLogPacket
 {

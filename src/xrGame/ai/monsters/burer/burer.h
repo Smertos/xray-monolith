@@ -1,9 +1,11 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../basemonster/base_monster.h"
 #include "../telekinesis.h"
 #include "../anim_triple.h"
 #include "../scanning_ability.h"
 #include "../../../../xrServerEntities/script_export_space.h"
+#endif
 
 class CCharacterPhysicsSupport;
 class CBurerFastGravi;

@@ -4,7 +4,23 @@
 //	Author		: Evgeniy Sokolov
 //	Description : UI Helper class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui.leaf4;
+import xr.game.ui11;
+import xr.game.ui5;
+import xr.game.ui9;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIHelper.h"
 #include "UIXmlInit.h"
@@ -17,6 +33,7 @@
 #include "UIHint.h"
 #include "UIDragDropReferenceList.h"
 #include "UIEditBox.h"
+#endif
 
 CUIStatic* UIHelper::CreateStatic(CUIXml& xml, LPCSTR ui_path, CUIWindow* parent)
 {

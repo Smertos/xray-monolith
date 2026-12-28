@@ -3,7 +3,9 @@
 #define SkeletonMotionsH
 
 //#include "skeletoncustom.h"
+#ifndef XR_MODULES
 #include "bone.h"
+#endif
 #include "SkeletonMotionDefs.h"
 // refs
 class CKinematicsAnimated;
@@ -119,7 +121,7 @@ public:
 };
 
 
-const float fQuantizerRangeExt = 1.5f;
+inline const float fQuantizerRangeExt = 1.5f;
 
 class ENGINE_API CMotionDef
 {

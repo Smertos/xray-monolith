@@ -2,7 +2,22 @@
 // encyclopedia_article.cpp
 // структура, хранящая и загружающая статьи в энциклопедию
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine2;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main54;
+import xr.game.ui12;
+import xr.xmlparser;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "encyclopedia_article.h"
 #include "ui/xrUIXmlParser.h"
@@ -10,6 +25,7 @@
 #include "ui/UIInventoryUtilities.h"
 #include "object_broker.h"
 #include "../Include/xrRender/UIShader.h"
+#endif
 
 using namespace InventoryUtilities;
 

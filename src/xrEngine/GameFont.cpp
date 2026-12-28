@@ -1,15 +1,32 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine.pure;
+import xr.engine2;
+import xr.engine5;
+import xr.engine9;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "GameFont.h"
 #include "Render.h"
+#endif
 
 extern ENGINE_API BOOL g_bRendering;
 ENGINE_API Fvector2 g_current_font_scale = {1.0f, 1.0f};
 
+#ifndef XR_MODULES
 #include "../Include/xrAPI/xrAPI.h"
 #include "../Include/xrRender/RenderFactory.h"
 #include "../Include/xrRender/FontRender.h"
+#endif
 
 CGameFont::CGameFont(LPCSTR section, u32 flags)
 {

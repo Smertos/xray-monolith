@@ -1,7 +1,9 @@
 #pragma once
 
 #include "KillMessageStruct.h"
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 
 class CUIPdaKillMessage : public CUIColorAnimConrollerContainer
 {

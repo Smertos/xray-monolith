@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main50;
+import xr.game.main61;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_mp.h"
 #include "game_cl_mp_snd_messages.h"
 #include "Level.h"
+#endif
 
 void game_cl_mp::LoadSndMessage(LPCSTR caSection, LPCSTR caLine, u32 ID)
 {

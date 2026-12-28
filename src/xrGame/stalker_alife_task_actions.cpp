@@ -5,7 +5,42 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker alife task action classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common7;
+import xr.game.main.leaf24;
+import xr.game.main30;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main43;
+import xr.game.main54;
+import xr.game.main55;
+import xr.game.main58;
+import xr.game.main71;
+import xr.game.server;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_alife_task_actions.h"
 #include "ai/stalker/ai_stalker.h"
@@ -34,6 +69,7 @@
 
 #include "pch_script.h"
 #include "patrol_path_manager.h"
+#endif
 
 using namespace StalkerSpace;
 using namespace StalkerDecisionSpace;

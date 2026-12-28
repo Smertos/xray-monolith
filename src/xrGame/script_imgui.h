@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class ScriptImGui
 {

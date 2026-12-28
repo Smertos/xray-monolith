@@ -1,9 +1,13 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "CustomZone.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "ZoneVisual.h"
+#ifndef XR_MODULES
 #include "../../../xrPhysics/PHUpdateObject.h"
+#endif
 
 class CAmebaZone :
 	public CVisualZone,

@@ -9,8 +9,10 @@
 #ifndef CTA_GAME_ARTEFACT
 #define CTA_GAME_ARTEFACT
 
+#ifndef XR_MODULES
 #include "Artefact.h"
 #include "game_base.h"
+#endif
 
 class game_cl_CaptureTheArtefact;
 

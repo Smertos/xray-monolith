@@ -5,10 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Movement manager for level paths
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.main.leaf17;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "movement_manager.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "level_location_selector.h"
 #include "level_path_manager.h"
 #include "detail_path_manager.h"
@@ -17,6 +36,7 @@
 #include "level_path_builder.h"
 #include "detail_path_builder.h"
 #include "mt_config.h"
+#endif
 
 void CMovementManager::process_level_path()
 {

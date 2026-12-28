@@ -17,9 +17,15 @@ public:
 	virtual void destroy() = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC IPureDestroyableObject::~IPureDestroyableObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 template <typename _storage_type>
 class IPureLoadableObject
@@ -29,10 +35,16 @@ public:
 	virtual void load(_storage_type& storage) = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _storage_type>
 IC IPureLoadableObject<_storage_type>::~IPureLoadableObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 template <typename _storage_type>
 class IPureSavableObject
@@ -42,10 +54,16 @@ public:
 	virtual void save(_storage_type& storage) = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _storage_type>
 IC IPureSavableObject<_storage_type>::~IPureSavableObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 template <typename _storage_type_load, typename _storage_type_save>
 class IPureSerializeObject : public IPureLoadableObject<_storage_type_load>,
@@ -55,10 +73,16 @@ public:
 	virtual ~IPureSerializeObject() = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename _storage_type_load, typename _storage_type_save>
 IC IPureSerializeObject<_storage_type_load, _storage_type_save>::~IPureSerializeObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 class IPureServerObject : public IPureSerializeObject<IReader, IWriter>
 {
@@ -70,9 +94,15 @@ public:
 	virtual void UPDATE_Read(NET_Packet& tNetPacket) = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC IPureServerObject::~IPureServerObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 class IPureSchedulableObject
 {
@@ -81,6 +111,12 @@ public:
 	virtual void update() = 0;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC IPureSchedulableObject::~IPureSchedulableObject()
 {
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

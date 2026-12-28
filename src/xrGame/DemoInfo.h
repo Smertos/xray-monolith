@@ -2,7 +2,9 @@
 #define DEMOINFO_H
 
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CStreamReader;
 class IWriter;

@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base40;
+import xr.game.main19;
+import xr.game.main62;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf8;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 #include "UIMpItemsStoreWnd.h"
@@ -8,6 +25,7 @@
 #include "xrInputContract/InputCodes.h"
 #include "game_cl_deathmatch.h"
 #include "game_cl_capture_the_artefact.h"
+#endif
 
 bool CUIMpTradeWnd::TryToSellItem(SBuyItemInfo* sell_itm, bool do_destroy, SBuyItemInfo*& itm_res)
 {
@@ -204,7 +222,9 @@ bool CUIMpTradeWnd::TryToBuyItem(SBuyItemInfo* buy_itm, u32 buy_flags, SBuyItemI
 	return true;
 }
 
+#ifndef XR_MODULES
 #include "../string_table.h"
+#endif
 
 bool CUIMpTradeWnd::CheckBuyPossibility(const shared_str& sect_name, u32 buy_flags, bool b_silent)
 {

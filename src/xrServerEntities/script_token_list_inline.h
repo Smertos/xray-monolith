@@ -9,6 +9,9 @@
 #pragma once
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptTokenList::CScriptTokenList()
 {
 	clear();
@@ -75,3 +78,6 @@ IC CScriptTokenList::TOKEN_LIST& CScriptTokenList::tokens()
 {
 	return (m_token_list);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

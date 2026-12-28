@@ -8,7 +8,13 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CALifeGroupRegistry::OBJECTS& CALifeGroupRegistry::objects() const
 {
 	return (m_objects);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -11,6 +11,9 @@
 #define TEMPLATE_SPECIALIZATION template <typename _object_type>
 #define CSQuadTree				CQuadTree<_object_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CSQuadTree::CQuadTree(const Fbox& box, float min_cell_size, u32 max_node_count, u32 max_list_item_count)
 {
@@ -333,6 +336,9 @@ IC void CSQuadTree::all(xr_vector<_object_type*>& objects, bool clear) const
 		objects.clear();
 	all(objects, m_root, 0);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CSQuadTree

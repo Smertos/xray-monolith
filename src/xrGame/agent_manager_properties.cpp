@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Agent manager properties
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf14;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main32;
+import xr.game.main56;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "agent_manager_properties.h"
 #include "agent_manager.h"
@@ -16,6 +36,7 @@
 #include "item_manager.h"
 #include "enemy_manager.h"
 #include "danger_manager.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // CAgentManagerPropertyEvaluatorGlobal

@@ -1,5 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define LZO1X_999_MEM_COMPRESS ((lzo_uint32) (14 * 16384L * sizeof(short)))
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "traffic_optimization.h"
+#endif
 
 namespace compression
 {

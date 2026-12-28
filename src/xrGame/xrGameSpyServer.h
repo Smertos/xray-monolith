@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "xrServer.h"
+#endif
 
 
 class xrGameSpyClientData : public xrClientData

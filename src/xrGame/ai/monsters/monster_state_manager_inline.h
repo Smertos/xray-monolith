@@ -6,11 +6,17 @@
 
 #define CMonsterStateManagerAbstract CMonsterStateManager<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CMonsterStateManagerAbstract::reinit()
 {
 	inherited::reinit();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 namespace detail
 {
@@ -18,6 +24,9 @@ namespace detail
 	bool object_exists_in_alife_registry(u32 id);
 } // namespace detail
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 void CMonsterStateManagerAbstract::update()
 {
@@ -83,6 +92,9 @@ EMonsterState CMonsterStateManagerAbstract::get_state_type()
 {
 	return inherited::get_state_type();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #ifdef DEBUG
 

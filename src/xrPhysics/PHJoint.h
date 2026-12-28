@@ -2,9 +2,11 @@
 //////////////////////////////////////////////////////////////////////
 #ifndef PH_JOINT
 #define PH_JOINT
+#ifndef XR_MODULES
 #include "PhysicsShell.h"
 #include "../3rd party/ode/include/ode/common.h"
 #include "physics_scripted.h"
+#endif
 class CPHJointDestroyInfo;
 
 class CPHJoint :

@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main23;
+import xr.game.main47;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "actor_statistic_mgr.h"
 #include "alife_registry_wrappers.h"
 #include "alife_simulator_header.h"
+#endif
 
 /*
 xr_token actor_stats_token[]={

@@ -5,7 +5,29 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Item manager
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base28;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.common9;
+import xr.game.main36;
+import xr.game.main58;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "item_manager.h"
 #include "inventory_item.h"
@@ -15,10 +37,13 @@
 #include "restricted_object.h"
 #include "movement_manager.h"
 #include "ai_space.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "restricted_object.h"
+#endif
 
 CItemManager::CItemManager(CCustomMonster* object)
 {

@@ -1,8 +1,10 @@
 #pragma once
+#ifndef XR_MODULES
 #include "../state.h"
 #include "../../../Grenade.h"
 #include "../../../../xrPhysics/IPhysicsShellHolder.h"
 #include "../../../../xrPhysics/IColisiondamageInfo.h"
+#endif
 
 
 template <typename Object>

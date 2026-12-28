@@ -14,6 +14,9 @@
 
 #define CAbstractObjectManager CObjectManager<T>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CAbstractObjectManager::CObjectManager()
 {
@@ -111,6 +114,9 @@ IC const typename CAbstractObjectManager::OBJECTS&CAbstractObjectManager::object
 {
 	return (m_objects);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CAbstractObjectManager

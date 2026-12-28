@@ -2,8 +2,10 @@
 #define BEST_SCORES_SYSTEM_INCLUDED
 
 
+#ifndef XR_MODULES
 #include "../xrServerEntities/associative_vector.h"
 #include "profile_data_types.h"
+#endif
 
 class CGameSpy_Full;
 class CGameSpy_SAKE;

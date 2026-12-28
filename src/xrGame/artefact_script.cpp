@@ -1,3 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main.leaf4;
+import xr.game.main.leaf7;
+import xr.game.main8;
+import xr.game.monsters7;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "Artefact.h"
 #include "MercuryBall.h"
@@ -14,6 +29,7 @@
 #include "RustyHairArtifact.h"
 #include "GalantineArtifact.h"
 #include "cta_game_artefact.h"
+#endif
 
 using namespace luabind;
 

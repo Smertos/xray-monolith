@@ -1,12 +1,16 @@
 #ifndef _RENDER_H_
 #define _RENDER_H_
 
+#ifndef XR_MODULES
 #include "../xrCDB/Frustum.h"
+#endif
 #include "vis_common.h"
 //#include "IRenderDetailModel.h"
 
+#ifndef XR_MODULES
 #include "../Include/xrAPI/xrAPI.h"
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 class IUIShader;
 typedef FactoryPtr<IUIShader> wm_shader;
 //#include "../Include/xrRender/WallMarkArray.h"

@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "state_custom_action.h"
 #include "state_move_to_point.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -15,6 +17,9 @@
 #define MAX_TIME_OUT	6000
 
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterControlledFollowAbstract::CStateMonsterControlledFollow(_Object* obj) : inherited(obj)
 {
@@ -87,6 +92,9 @@ void CStateMonsterControlledFollowAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef  STOP_DISTANCE
 #undef  STAY_DISTANCE

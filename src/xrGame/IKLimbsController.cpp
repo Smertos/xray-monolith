@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.engine19;
+import xr.engine5;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base25;
+import xr.game.base41;
+import xr.game.ik;
+import xr.game.ik2;
+import xr.game.main5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "IKLimbsController.h"
@@ -9,14 +28,19 @@
 #include "../xrPhysics/MathUtils.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 //#include "ode_include.h"
+#ifndef XR_MODULES
 #include "CharacterPhysicsSupport.h"
 #include "../xrEngine/motion.h"
+#endif
 #ifdef DEBUG
 #	include "PHDebug.h"
 #endif // DEBUG
 
+#ifndef XR_MODULES
 #include "Actor.h"
+#endif
 
 CIKLimbsController::CIKLimbsController(): m_object(0), m_legs_blend(0)
 {

@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.monsters2;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "bloodsucker_vampire_effector.h"
+#endif
 
 CVampirePPEffector::CVampirePPEffector(const SPPInfo& ppi, float life_time) :
 	inherited(EEffectorPPType(eCEHit), life_time)

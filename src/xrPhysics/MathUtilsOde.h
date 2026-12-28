@@ -2,6 +2,7 @@
 
 #pragma warning(disable:4995)
 #pragma warning(disable:4267)
+#ifndef XR_MODULES
 #include "../3rd party/ode/include/ode/common.h"
 #include "../3rd party/ode/include/ode/odemath.h"
 #include "../3rd party/ode/include/ode/objects.h"
@@ -11,9 +12,10 @@
 #include "../3rd party/ode/include/ode/matrix.h"
 
 #include "MathUtils.h"
+#endif
 #include "ode_redefine.h"
 
-static const dReal accurate_normalize_epsilon = 1.192092896e-05F;
+inline const dReal accurate_normalize_epsilon = 1.192092896e-05F;
 
 ICF void accurate_normalize(float* a)
 {

@@ -1,16 +1,36 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine;
+import xr.engine16;
+import xr.engine24;
+import xr.r5;
+#endif
 #ifdef XRAY_R5_V1
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
+#endif
 #else
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#endif
 #ifdef XRAY_R5_V1
+#ifndef XR_MODULES
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/xrLevel.h"
 #include "xrRender_console.h"
+#endif
 #endif
 
 //--------------------------------------------------- Decompression
@@ -72,7 +92,9 @@ bool det_render_debug = false;
 #endif
 #endif
 
+#ifndef XR_MODULES
 #include "../../xrEngine/GameMtlLib.h"
+#endif
 
 static inline u32 hash2(u32 x, u32 y)
 {

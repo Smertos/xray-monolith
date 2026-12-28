@@ -1,7 +1,19 @@
+#ifdef XR_MODULES
+#include <stdio.h>
+#include <string.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.engine.pure;
+import xr.engine.pure2;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "xrPlatformRuntime/PlatformRuntime.h"
 #include "R5VulkanCore.h"
 #include "SdlPlatformRuntime.h"
 #include "SdlVulkanBridge.h"
+#endif
 
 #include <chrono>
 #include <cstdint>

@@ -9,8 +9,10 @@
 #pragma once
 
 #include "safe_map_iterator.h"
+#ifndef XR_MODULES
 #include "xrServer_Objects_ALife.h"
 #include "game_graph.h"
+#endif
 #include "ai_debug.h"
 
 //#define FULL_LEVEL_UPDATE

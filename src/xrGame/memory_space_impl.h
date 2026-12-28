@@ -8,13 +8,18 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "memory_space.h"
 #include "GameObject.h"
 #include "Level.h"
 #include "ai_space.h"
 #include "ai_object_location.h"
 #include "level_graph.h"
+#endif
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename T>
 IC SRotation CObjectParams<T>::orientation(const T* object) const
 {
@@ -83,9 +88,18 @@ void CMemoryObject<T>::fill(const T* game_object, const T* self, const squad_mas
 	m_squad_mask.assign(mask);
 	SMemoryObject::fill();
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 template <typename T>
 IC u16 object_id(const T* object)
 {
 	return (object ? u16(object->ID()) : u16(0xffff));
 }
+
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+template struct MemorySpace::CMemoryObject<CGameObject>;
+} export extern "C++" {
+#endif

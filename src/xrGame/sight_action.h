@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "sight_manager_space.h"
+#endif
 #include "control_action.h"
 
 namespace MemorySpace

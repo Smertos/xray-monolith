@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 template <typename Object>
 CStateBurerAttackGravi<Object>::CStateBurerAttackGravi(Object* obj) : inherited(obj), m_action()
 {
@@ -143,3 +146,6 @@ void CStateBurerAttackGravi<Object>::ExecuteGraviFire()
 	extern Fvector4 ps_ssfx_grass_interactive;
 	g_pGamePersistent->GrassBendersAddExplosion(this->object->ID(), from_pos, this->object->Direction(), 1.33f, 3.0f, ps_ssfx_grass_interactive.w, 13.0f);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

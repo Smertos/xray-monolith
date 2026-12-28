@@ -1,6 +1,8 @@
 #pragma once
 #include "control_combase.h"
+#ifndef XR_MODULES
 #include "../../../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 struct SControlRotationJumpData : public ControlCom::IComData
 {

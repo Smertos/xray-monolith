@@ -4,9 +4,20 @@
 //	Author		: Alexander Dudin
 //	Description : Animation transition class for smart_cover
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main.leaf25;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_transition_animation.hpp"
+#endif
 
 
 using smart_cover::transitions::animation_action;

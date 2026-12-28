@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "PHItemList.h"
+#endif
 
 class CPhysicsShell;
 

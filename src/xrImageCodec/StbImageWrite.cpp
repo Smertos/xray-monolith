@@ -1,9 +1,20 @@
+#ifdef XR_MODULES
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.engine.pure2;
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
 #define STBI_WRITE_NO_STDIO
 #include "stb_image_write.h"
 
+#ifndef XR_MODULES
 #include "StbImageWriteAdapter.h"
+#endif
 
 #include <cstddef>
 #include <new>

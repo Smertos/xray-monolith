@@ -1,12 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.engine7;
+import xr.physics10;
+import xr.physics11;
+import xr.physics13;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PhysicsShellAnimator.h"
 #include "PhysicsShellAnimatorBoneData.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "PHDynamicData.h"
+#endif
 //#include "game_object_space.h"
+#ifndef XR_MODULES
 #include "IPhysicsShellHolder.h"
 #include "../xrEngine/bone.h"
+#endif
 
 
 CPhysicsShellAnimator::

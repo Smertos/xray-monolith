@@ -5,11 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife registry container class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base2;
+import xr.game.base9;
+import xr.game.common;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_registry_container.h"
 #include "object_interfaces.h"
 #include "alife_space.h"
+#endif
 
 void CALifeRegistryContainer::load(IReader& file_stream)
 {

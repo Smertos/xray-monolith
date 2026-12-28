@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.main14;
+import xr.game.main23;
+import xr.game.main7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "login_manager.h"
 #include "account_manager.h"
@@ -6,6 +20,7 @@
 #include "player_name_modifyer.h"
 #include "ui/UICDkey.h"
 #include "secure_messaging.h"
+#endif
 
 //#pragma comment(lib, "shell32.lib")
 

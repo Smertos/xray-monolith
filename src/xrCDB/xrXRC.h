@@ -6,7 +6,9 @@
 #define AFX_XRXRC_H__9AA25268_621F_4FCA_BD75_AF2E9822B8E3__INCLUDED_
 //#pragma once
 
+#ifndef XR_MODULES
 #include "xrCDB.h"
+#endif
 
 #ifdef	DEBUG
 extern	XRCDB_API	CStatTimer	*cdb_clRAY;				// total: ray-testing

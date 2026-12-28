@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base12;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base41;
+import xr.game.main12;
+import xr.game.main6;
+import xr.game.main60;
+import xr.game.main72;
+import xr.physics5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Entity.h"
 #include "xrServer_Objects.h"
@@ -5,7 +28,9 @@
 #include "xrMessages.h"
 #include "game_cl_base.h"
 #include "NET_Queue.h"
+#endif
 //#include "Physics.h"
+#ifndef XR_MODULES
 #include "xrServer.h"
 #include "Actor.h"
 #include "Artefact.h"
@@ -16,6 +41,7 @@
 #include "file_transfer.h"
 #include "Message_Filter.h"
 #include "../xrPhysics/IPHWorld.h"
+#endif
 
 extern LPCSTR map_ver_string;
 

@@ -6,27 +6,29 @@
 #define DetailManagerH
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../xrCore/xrPool.h"
 #include "../../xrEngine/vis_common.h"
+#endif
 #include "DetailFormat.h"
 #include "DetailModel.h"
 
-const int dm_max_decompress = 7;
+inline const int dm_max_decompress = 7;
 //const int		dm_size				= 24;								//!
-const int dm_cache1_count = 4; // 
+inline const int dm_cache1_count = 4; // 
 //const int 		dm_cache1_line		= dm_size*2/dm_cache1_count;		//! dm_size*2 must be div dm_cache1_count
-const int dm_max_objects = 16383; // v4 14-bit id range (0x3FFF reserved for empty)
-const int dm_obj_in_slot = 4;
+inline const int dm_max_objects = 16383; // v4 14-bit id range (0x3FFF reserved for empty)
+inline const int dm_obj_in_slot = 4;
 //const int		dm_cache_line		= dm_size+1+dm_size;
 //const int		dm_cache_size		= dm_cache_line*dm_cache_line;
 //const float		dm_fade				= float(2*dm_size)-.5f;
-const float dm_slot_size = DETAIL_SLOT_SIZE;
+inline const float dm_slot_size = DETAIL_SLOT_SIZE;
 
 
 //AVO: detail radius
 #include "../../build_config_defines.h"
 #ifdef DETAIL_RADIUS
-const u32 dm_max_cache_size = 62001 * 2; // assuming max dm_size = 124
+inline const u32 dm_max_cache_size = 62001 * 2; // assuming max dm_size = 124
 extern u32 dm_size;
 extern u32 dm_cache1_line;
 extern u32 dm_cache_line;

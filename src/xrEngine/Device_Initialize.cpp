@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine.pure2;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "dedicated_server_only.h"
+#ifndef XR_MODULES
 #include "Platform/SdlPlatformRuntime.h"
 #include "Platform/EnginePlatformMouse.h"
+#endif
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"

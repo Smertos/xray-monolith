@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeSwitchManager::CALifeSwitchManager(xrServer* server, LPCSTR section) :
 	inherited(server, section)
 {
@@ -44,3 +47,6 @@ IC void CALifeSwitchManager::set_switch_factor(float switch_factor)
 	m_switch_factor = switch_factor;
 	set_switch_distance(switch_distance());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -5,12 +5,26 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Stalker animation data storage
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine6;
+import xr.game.ai;
+import xr.game.base16;
+import xr.game.base8;
+import xr.game.main.leaf27;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "stalker_animation_data_storage.h"
 #include "stalker_animation_data.h"
 #include "object_broker.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 CStalkerAnimationDataStorage* g_stalker_animation_data_storage = 0;
 

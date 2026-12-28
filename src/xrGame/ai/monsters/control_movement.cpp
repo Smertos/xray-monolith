@@ -1,9 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base31;
+import xr.game.common10;
+import xr.game.common8;
+import xr.game.main5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "control_movement.h"
 #include "basemonster/base_monster.h"
 #include "control_manager.h"
 #include "../../PHMovementControl.h"
 #include "../../CharacterPhysicsSupport.h"
+#endif
 
 void CControlMovement::reinit()
 {

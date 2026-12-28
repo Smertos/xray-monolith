@@ -8,22 +8,28 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_space_forward.h"
+#endif
 #include "script_bind_macroses.h"
+#ifndef XR_MODULES
 #include "script_export_space.h"
 #include "xr_time.h"
 #include "character_info_defs.h"
 #include "game_graph_space.h"
 #include "game_location_selector.h"
+#endif
 #include "Actor.h"
 #include "Car.h"
 #include "helicopter.h"
+#ifndef XR_MODULES
 #include "InventoryOwner.h"
 #include "InventoryBox.h"
 #include "CustomZone.h"
 #include "TorridZone.h"
 #include "MosquitoBald.h"
 #include "ZoneCampfire.h"
+#endif
 #include "CustomOutfit.h"
 #include "ActorHelmet.h"
 #include "Artefact.h"
@@ -31,19 +37,23 @@
 #include "WeaponAmmo.h"
 #include "WeaponMagazined.h"
 #include "WeaponMagazinedWGrenade.h"
+#ifndef XR_MODULES
 #include "eatable_item.h"
+#endif
 #include "FoodItem.h"
 #include "medkit.h"
 #include "antirad.h"
 #include "BottleItem.h"
 #include "Missile.h"
 #include "WeaponKnife.h"
+#ifndef XR_MODULES
 #include "GameTaskDefs.h"
 #include "movement_manager_space.h"
 #include "detail_path_manager_space.h"
 #include "sight_manager_space.h"
 #include "patrol_path_manager_space.h"
 #include "ai_monster_space.h"
+#endif
 
 #ifdef PROJECTOR_NEW
 #include "searchlight.h"
@@ -131,7 +141,9 @@ class CProjector;
 
 class CScriptGameObject;
 
+#ifndef XR_MODULES
 #include "sight_manager_space.h"
+#endif
 
 struct CSightParams
 {

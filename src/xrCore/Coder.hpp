@@ -64,8 +64,14 @@ namespace ppmd
 		DWORD low, high, scale;
 	};
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace ppmd {
+#endif
 	static SUBRANGE SubRange = {0, 0, 0};
 	static DWORD low = 0, code = 0, range = 0;
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace ppmd {
+#endif
 
 
 	inline void
@@ -82,6 +88,9 @@ namespace ppmd
 		}
 	}
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace ppmd {
+#endif
 	static inline void rcInitEncoder()
 	{
 		low = 0;
@@ -119,6 +128,9 @@ namespace ppmd
 		for (UINT i = 0; i < 4; i++)
 			code = (code << 8) | _PPMD_D_GETC(stream);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace ppmd {
+#endif
 
 	inline void
 	rcDecNormalize(_PPMD_FILE* stream)
@@ -144,6 +156,9 @@ namespace ppmd
 	}
 	*/
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace ppmd {
+#endif
 	static inline UINT rcGetCurrentCount() { return (code - low) / (range /= SubRange.scale); }
 
 	static inline void rcRemoveSubrange()
@@ -161,4 +176,7 @@ namespace ppmd
 		low += tmp;
 		range *= f1;
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace ppmd {
+#endif
 } // namespace ppmd

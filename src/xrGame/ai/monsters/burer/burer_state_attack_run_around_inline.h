@@ -9,6 +9,9 @@
 
 #define DIST_QUANT			10.f
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateBurerAttackRunAroundAbstract::CStateBurerAttackRunAround(_Object* obj) : inherited(obj)
 {
@@ -94,6 +97,9 @@ bool CStateBurerAttackRunAroundAbstract::check_completion()
 
 	return false;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateBurerAttackRunAroundAbstract

@@ -2,18 +2,24 @@
 #define __XR_AREA_H__
 
 //#include "xr_collide_form.h"
+#ifndef XR_MODULES
 #include "xr_collide_defs.h"
+#endif
 
 // refs
 class ISpatial;
 class ICollisionForm;
 class CObject;
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 #include "../Include/xrRender/ObjectSpaceRender.h"
+#ifndef XR_MODULES
 #include "xrXRC.h"
 
 #include "xrCDB.h"
+#endif
 
 //-----------------------------------------------------------------------------------------------------------
 //Space Area

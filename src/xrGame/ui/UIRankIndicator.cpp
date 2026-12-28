@@ -1,7 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.ui.leaf9;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIRankIndicator.h"
 #include "UIXmlInit.h"
 #include "UIStatic.h"
+#endif
 
 CUIRankIndicator::CUIRankIndicator()
 {

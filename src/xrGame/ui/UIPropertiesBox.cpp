@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.ui4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIPropertiesBox.h"
 #include "../Level.h"
 #include "UIListBoxItem.h"
 #include "UIXmlInit.h"
 #include "UICursor.h"
+#endif
 
 #define OFFSET_X (5.0f)
 #define OFFSET_Y (5.0f)

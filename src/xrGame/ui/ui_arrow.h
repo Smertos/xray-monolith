@@ -1,7 +1,9 @@
 #ifndef	UI_ARROW_H_INCLUDED
 #define UI_ARROW_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
+#endif
 
 class UI_Arrow : public CUIStatic
 {

@@ -1,10 +1,51 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine6;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main13;
+import xr.game.main19;
+import xr.game.main2;
+import xr.game.main20;
+import xr.game.main37;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main47;
+import xr.game.main55;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf5;
+import xr.game.ui.leaf8;
+import xr.game.ui11;
+import xr.game.ui12;
+import xr.game.ui13;
+import xr.game.ui3;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UIMainIngameWnd.h"
 #include "UIMessagesWindow.h"
 #include "../UIZoneMap.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
 #include "../Actor.h"
 #include "../ActorCondition.h"
@@ -39,25 +80,32 @@
 #include "../alife_registry_wrappers.h"
 
 #include "../string_table.h"
+#endif
 
 #ifdef DEBUG
 #	include "../attachable_item.h"
 #	include "../../xrEngine/xr_input.h"
 #endif
 
+#ifndef XR_MODULES
 #include "UIScrollView.h"
 #include "map_hint.h"
 #include "../game_news.h"
+#endif
 
 #include "static_cast_checked.hpp"
+#ifndef XR_MODULES
 #include "game_cl_capture_the_artefact.h"
 #include "UIHudStatesWnd.h"
 #include "UIActorMenu.h"
+#endif
 
 void test_draw();
 void test_key(int dik);
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 
 using namespace InventoryUtilities;
@@ -80,7 +128,9 @@ CUIMainIngameWnd::CUIMainIngameWnd()
 	UIZoneMap = xr_new<CUIZoneMap>();
 }
 
+#ifndef XR_MODULES
 #include "UIProgressShape.h"
+#endif
 extern CUIProgressShape* g_MissileForceShape;
 
 CUIMainIngameWnd::~CUIMainIngameWnd()

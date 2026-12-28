@@ -12,8 +12,8 @@
 	#pragma comment			(lib,"xrXMLParser.lib")
 #endif
 
-const LPCSTR CONFIG_PATH = "$game_config$";
-const LPCSTR UI_PATH = "ui";
+inline const LPCSTR CONFIG_PATH = "$game_config$";
+inline const LPCSTR UI_PATH = "ui";
 
 
 #include "tinyxml.h"

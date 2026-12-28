@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CAttachableItem::CAttachableItem()
 {
 	m_item = 0;
@@ -63,3 +66,6 @@ IC CInventoryItem& CAttachableItem::item() const
 	VERIFY(m_item);
 	return (*m_item);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

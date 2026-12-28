@@ -9,7 +9,9 @@
 #ifndef STALKER_SEARCH_ACTIONS_H_INCLUDED
 #define STALKER_SEARCH_ACTIONS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "stalker_combat_action_base.h"
+#endif
 
 class CCoverPoint;
 

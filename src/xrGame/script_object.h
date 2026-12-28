@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
+#endif
 #include "script_entity.h"
 
 class CScriptObject :

@@ -1,5 +1,6 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrEngine/Feel_Touch.h"
 #include "../xrEngine/Feel_Sound.h"
 #include "../xrEngine/IInputReceiver.h"
@@ -14,12 +15,15 @@
 #include "../xrEngine/StatGraph.h"
 #include "PhraseDialogManager.h"
 #include "ui_defs.h"
+#endif
 #include "HUDManager.h"
 
+#ifndef XR_MODULES
 #include "step_manager.h"
 #include "script_export_space.h"
 
 #include "player_hud_legs.h"
+#endif
 
 #ifdef STATIONARYMGUN_NEW
 #include "WeaponStatMgun.h"
@@ -881,11 +885,17 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 
 extern bool isActorAccelerated(u32 mstate, bool ZoomMode);
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CActorCondition& CActor::conditions() const
 {
 	VERIFY(m_entity_condition);
 	return (*m_entity_condition);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 extern CActor* g_actor;
 CActor* Actor();

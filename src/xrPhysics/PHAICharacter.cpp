@@ -1,14 +1,35 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine17;
+import xr.engine2;
+import xr.physics10;
+import xr.physics11;
+import xr.physics12;
+import xr.physics2;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 
 
+#ifndef XR_MODULES
 #include "PHDynamicData.h"
 #include "Physics.h"
 #include "ExtendedGeom.h"
 #include "../xrEngine/cl_intersect.h"
+#endif
+#if !defined(XR_MODULES) || defined(XR_MODULE_UNIT)
 #include "tri-colliderknoopc/__aabb_tri.h"
+#endif
 
+#ifndef XR_MODULES
 #include "PHAICharacter.h"
 #include "../xrEngine/device.h"
+#endif
 
 #ifdef DEBUG
 //#	include "../xrEngine/StatGraph.h"

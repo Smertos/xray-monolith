@@ -2,12 +2,16 @@
 #define __XR_OBJECT_H__
 
 #include "../xrCDB/ISpatial.h"
+#ifndef XR_MODULES
 #include "ISheduled.h"
+#endif
 //#include "iinputreceiver.h"
 #include "IRenderable.h"
 #include "ICollidable.h"
+#ifndef XR_MODULES
 #include "EngineAPI.h"
 #include "device.h"
+#endif
 // refs
 //class ENGINE_API IRender_Visual;
 class ENGINE_API IRender_Sector;

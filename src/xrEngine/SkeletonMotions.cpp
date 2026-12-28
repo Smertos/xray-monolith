@@ -1,12 +1,29 @@
 //---------------------------------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine19;
+import xr.engine6;
+import xr.engine7;
+import xr.r55;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "SkeletonMotions.h"
+#endif
 //#include "SkeletonAnimated.h"
+#ifndef XR_MODULES
 #include "Fmesh.h"
 #include "motion.h"
 #include "../Include/xrRender/Kinematics.h"
+#endif
 
 motions_container* g_pMotionsContainer = 0;
 

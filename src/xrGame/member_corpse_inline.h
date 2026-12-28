@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CMemberCorpse::CMemberCorpse(CAI_Stalker* corpse, CAI_Stalker* reactor, u32 time)
 {
 	m_corpse = corpse;
@@ -39,3 +42,6 @@ IC u32 CMemberCorpse::time() const
 {
 	return (m_time);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

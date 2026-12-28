@@ -5,15 +5,31 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Object factory script export
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.server2;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 
 #ifndef DEDICATED_SERVER_ONLY
 
+#ifndef XR_MODULES
 #include "object_factory.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "object_item_script.h"
+#endif
 
 void CObjectFactory::register_script_class(LPCSTR client_class, LPCSTR server_class, LPCSTR clsid, LPCSTR script_clsid)
 {

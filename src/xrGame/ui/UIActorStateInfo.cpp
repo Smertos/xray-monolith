@@ -4,7 +4,36 @@
 //	Author		: Evgeniy Sokolov
 //	Description : UI actor state window class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base38;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common6;
+import xr.game.main18;
+import xr.game.main2;
+import xr.game.ui.leaf5;
+import xr.game.ui11;
+import xr.game.ui13;
+import xr.game.ui3;
+import xr.game.ui6;
+import xr.game.ui9;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIActorStateInfo.h"
 #include "UIProgressBar.h"
@@ -33,6 +62,7 @@
 #include "../Inventory.h"
 #include "../Artefact.h"
 #include "../string_table.h"
+#endif
 
 ui_actor_state_wnd::ui_actor_state_wnd()
 {

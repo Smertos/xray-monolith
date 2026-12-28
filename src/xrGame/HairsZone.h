@@ -1,11 +1,17 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "CustomZone.h"
+#endif
 //#include "../Include/xrRender/KinematicsAnimated.h"
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 #include "ZoneVisual.h"
 
+#ifndef XR_MODULES
 #include "script_export_space.h"
+#endif
 
 class CHairsZone : public CVisualZone
 {

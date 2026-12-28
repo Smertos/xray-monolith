@@ -10,10 +10,12 @@
 #include "monster_state_attack_camp.h"
 #include "monster_state_home_point_attack.h"
 
+#ifndef XR_MODULES
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
 
 #include "../../../Actor.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -21,6 +23,9 @@
 
 #define CStateMonsterAttackAbstract CStateMonsterAttack<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterAttackAbstract::CStateMonsterAttack(_Object* obj) : inherited(obj)
 {
@@ -255,6 +260,9 @@ void CStateMonsterAttackAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterAttackAbstract

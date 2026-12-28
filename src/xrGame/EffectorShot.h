@@ -4,10 +4,12 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "CameraEffector.h"
 #include "../xrEngine/CameraManager.h"
 #include "Actor.h"
 #include "CameraRecoil.h"
+#endif
 
 class CWeapon;
 

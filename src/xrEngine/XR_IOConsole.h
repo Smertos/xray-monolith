@@ -4,9 +4,11 @@
 #ifndef XR_IOCONSOLE_H_INCLUDED
 #define XR_IOCONSOLE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/UIShader.h"
 #include "../xrPlatformRuntime/PlatformRuntime.h"
+#endif
 
 //refs
 class ENGINE_API CGameFont;

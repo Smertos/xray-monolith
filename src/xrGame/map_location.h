@@ -1,7 +1,9 @@
 #pragma once
+#ifndef XR_MODULES
 #include "object_interfaces.h"
 #include "alife_space.h"
 #include "game_graph_space.h"
+#endif
 
 class CMapSpot;
 class CMiniMapSpot;

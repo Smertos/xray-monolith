@@ -1,6 +1,16 @@
+#ifdef XR_MODULES
+#include <stdio.h>
+#include <string.h>
+#include "xrPrelude.h"
+#include "macros/vulkan.h"
+import std.compat;
+import xr.r5.pure2;
+#endif
+#ifndef XR_MODULES
 #include "R5PipelineCacheFile.h"
 
 #include "R5ShaderCache.h"
+#endif
 
 #include <cstdint>
 #include <cstdio>

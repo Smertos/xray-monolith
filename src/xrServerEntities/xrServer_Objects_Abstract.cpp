@@ -5,13 +5,27 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server objects
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine3;
+import xr.game.base16;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 #pragma pack(push,4)
 
+#ifndef XR_MODULES
 #include "xrServer_Objects_Abstract.h"
 #include "xrMessages.h"
+#endif
 
 ////////////////////////////////////////////////////////////////////////////
 // CSE_Visual

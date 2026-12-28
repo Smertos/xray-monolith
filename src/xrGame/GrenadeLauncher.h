@@ -4,7 +4,9 @@
 ///////////////////////////////////////////////////////////////
 
 #pragma once
+#ifndef XR_MODULES
 #include "inventory_item_object.h"
+#endif
 
 class CGrenadeLauncher : public CInventoryItemObject
 {

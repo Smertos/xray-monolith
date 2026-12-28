@@ -1,3 +1,17 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine25;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.ui.leaf8;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 #include "UIDragDropListEx.h"
@@ -5,6 +19,7 @@
 #include "../WeaponMagazinedWGrenade.h"
 #include "../../xrEngine/xr_input.h"
 #include "UIMpItemsStoreWnd.h"
+#endif
 
 void CUIMpTradeWnd::OnBtnPistolAmmoClicked(CUIWindow* w, void* d)
 {

@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "script_abstract_action.h"
 #include "script_export_space.h"
+#endif
 #include "particle_params.h"
 
 class CParticlesObject;

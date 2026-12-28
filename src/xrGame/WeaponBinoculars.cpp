@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base8;
+import xr.game.main21;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "WeaponBinoculars.h"
 
@@ -9,6 +26,7 @@
 #include "NewZoomFlag.h"
 #include "object_broker.h"
 #include "Inventory.h"
+#endif
 BOOL binoculars_dynamic_zoom_check = FALSE;
 BOOL useNewZoomDeltaAlgorithm = FALSE;
 extern float n_zoom_step_count;

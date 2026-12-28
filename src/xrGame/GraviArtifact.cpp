@@ -3,7 +3,24 @@
 // GraviArtefact - гравитационный артефакт, прыгает на месте
 // и неустойчиво парит над землей
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base41;
+import xr.game.main.leaf4;
+import xr.physics2;
+import xr.physics5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "GraviArtifact.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -12,6 +29,7 @@
 #include "game_cl_base.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/IPHWorld.h"
+#endif
 //extern CPHWorld*	ph_world;
 #define CHOOSE_MAX(x,inst_x,y,inst_y,z,inst_z)\
 	if(x>y)\

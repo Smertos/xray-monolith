@@ -1,7 +1,9 @@
 #ifndef PPMD_COMPRESSOR_H
 #define PPMD_COMPRESSOR_H
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
+#endif
 
 namespace compression
 {

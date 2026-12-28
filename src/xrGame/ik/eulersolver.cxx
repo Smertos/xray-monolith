@@ -29,8 +29,20 @@
   MODIFICATIONS.
 
  */
+#ifdef XR_MODULES
+#include <stdio.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.ik;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "eulersolver.h"
+#endif
 
 
 typedef void (*euler_solver)(const Matrix G, float& t1, float& t2, float& t3, int family);

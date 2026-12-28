@@ -1,3 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine7;
+import xr.game.base16;
+import xr.game.base35;
+import xr.game.base41;
+import xr.game.common7;
+import xr.game.main22;
+import xr.game.main33;
+import xr.game.main35;
+import xr.game.monsters.leaf;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "bloodsucker_state_manager.h"
 #include "bloodsucker.h"
@@ -14,6 +37,7 @@
 #include "../states/monster_state_hear_int_sound.h"
 #include "../states/monster_state_hear_danger_sound.h"
 #include "../states/monster_state_hitted.h"
+#endif
 
 #include "bloodsucker_vampire.h"
 #include "bloodsucker_predator.h"

@@ -9,7 +9,9 @@
 #pragma once
 
 #include "abstract_location_selector.h"
+#ifndef XR_MODULES
 #include "game_graph.h"
+#endif
 #include "location_manager.h"
 
 enum ESelectionType

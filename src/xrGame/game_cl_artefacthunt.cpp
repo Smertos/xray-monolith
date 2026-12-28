@@ -1,3 +1,35 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine13;
+import xr.engine18;
+import xr.engine24;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.main.leaf16;
+import xr.game.main19;
+import xr.game.main2;
+import xr.game.main62;
+import xr.game.main68;
+import xr.game.main70;
+import xr.game.main72;
+import xr.game.ui.leaf;
+import xr.game.ui.leaf10;
+import xr.game.ui.leaf7;
+import xr.game.ui13;
+import xr.game.ui6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_cl_artefacthunt.h"
 #include "xrMessages.h"
@@ -22,8 +54,11 @@
 #include "ui/TeamInfo.h"
 #include "string_table.h"
 #include "CustomOutfit.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "ui/UIActorMenu.h"
+#endif
 
 #define TEAM0_MENU		"artefacthunt_team0"
 #define	TEAM1_MENU		"artefacthunt_team1"
@@ -31,10 +66,12 @@
 
 #define MESSAGE_MENUS	"ahunt_messages_menu"
 
+#ifndef XR_MODULES
 #include "game_cl_artefacthunt_snd_msg.h"
 #include "../xrEngine/IGame_Persistent.h"
 
 #include "reward_event_generator.h"
+#endif
 
 game_cl_ArtefactHunt::game_cl_ArtefactHunt()
 {
@@ -160,7 +197,9 @@ void game_cl_ArtefactHunt::net_import_state(NET_Packet& P)
 		dReinforcementTime = 0;
 }
 
+#ifndef XR_MODULES
 #include "string_table.h"
+#endif
 
 void game_cl_ArtefactHunt::TranslateGameMessage(u32 msg, NET_Packet& P)
 {

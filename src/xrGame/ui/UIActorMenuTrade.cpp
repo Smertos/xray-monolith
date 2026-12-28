@@ -1,4 +1,34 @@
 //#include "stdafx.h"
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base11;
+import xr.game.base16;
+import xr.game.base19;
+import xr.game.base21;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common10;
+import xr.game.main.leaf30;
+import xr.game.main20;
+import xr.game.main9;
+import xr.game.ui.leaf11;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf4;
+import xr.game.ui12;
+import xr.game.ui6;
+import xr.game.ui8;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "UIActorMenu.h"
 #include "UI3tButton.h"
@@ -25,6 +55,7 @@
 #include "../UIGameSP.h"
 #include "UITalkWnd.h"
 #include "eatable_item.h"
+#endif
 
 // -------------------------------------------------
 
@@ -82,7 +113,9 @@ bool is_item_in_list(CUIDragDropListEx* pList, PIItem item)
 	return false;
 }
 
+#ifndef XR_MODULES
 #include "../MPPlayersBag.h"
+#endif
 
 void CUIActorMenu::FilterActorTradeBagList(int mode)
 {

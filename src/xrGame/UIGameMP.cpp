@@ -1,3 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.main16;
+import xr.game.main17;
+import xr.game.main19;
+import xr.game.main61;
+import xr.game.ui.leaf2;
+import xr.game.ui.leaf7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIGameMP.h"
 #include "UIAchivementsIndicator.h"
@@ -6,6 +24,7 @@
 #include "UICursor.h"
 #include "Level.h"
 #include "game_cl_mp.h"
+#endif
 
 UIGameMP::UIGameMP() :
 	m_pDemoPlayControl(NULL),
@@ -32,7 +51,9 @@ void UIGameMP::ShowDemoPlayControl()
 	GetUICursor().SetUICursorPosition(m_pDemoPlayControl->GetLastCursorPos());
 }
 
+#ifndef XR_MODULES
 #include "xrInputContract/InputCodes.h"
+#endif
 
 bool UIGameMP::IR_UIOnKeyboardPress(int dik)
 {

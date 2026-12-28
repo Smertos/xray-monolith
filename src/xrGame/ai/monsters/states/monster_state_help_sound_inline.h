@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "state_move_to_point.h"
 #include "state_custom_action_look.h"
+#endif
 
 
 #define TEMPLATE_SPECIALIZATION template <\
@@ -10,6 +12,9 @@
 
 #define CStateMonsterHearHelpSoundAbstract CStateMonsterHearHelpSound<_Object>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 CStateMonsterHearHelpSoundAbstract::CStateMonsterHearHelpSound(_Object* obj) : inherited(obj)
 {
@@ -83,6 +88,9 @@ void CStateMonsterHearHelpSoundAbstract::setup_substates()
 		return;
 	}
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CStateMonsterHearHelpSoundAbstract

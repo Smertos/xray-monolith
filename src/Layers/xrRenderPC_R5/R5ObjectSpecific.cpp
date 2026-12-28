@@ -1,8 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.engine13;
+import xr.engine5;
+import xr.r5;
+import xr.r53;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/IRenderable.h"
 #include "../xrRender/xrRender_console.h"
 #include "R5ObjectSpecific.h"
+#endif
 
 // What LightTrack.cpp expects from its renderer.
 #define R_R1 1

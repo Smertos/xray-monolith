@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "danger_location.h"
+#endif
 
 class CCoverPoint;
 

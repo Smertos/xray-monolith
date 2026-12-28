@@ -1,9 +1,25 @@
 //----------------------------------------------------
 // file: PSObject.cpp
 //----------------------------------------------------
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.engine13;
+import xr.engine20;
+import xr.engine4;
+import xr.engine5;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "ParticlesObject.h"
 #include "../xrEngine/defines.h"
 #include "../Include/xrRender/RenderVisual.h"
@@ -11,6 +27,7 @@
 #include "../xrEngine/Render.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "../xrEngine/Environment.h"
+#endif
 
 const Fvector zero_vel = {0.f, 0.f, 0.f};
 

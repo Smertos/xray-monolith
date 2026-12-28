@@ -1,9 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.common10;
+import xr.game.main33;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_monster_squad.h"
 #include "../../Entity.h"
 #include "../../entity_alive.h"
 #include "../monsters/basemonster/base_monster.h"
 #include "monster_home.h"
+#endif
 
 void CMonsterSquad::ProcessAttack()
 {

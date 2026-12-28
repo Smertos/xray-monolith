@@ -9,9 +9,11 @@
 #ifndef STALKER_MOVEMENT_PARAMS_H_INCLUDED
 #define STALKER_MOVEMENT_PARAMS_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "ai_monster_space.h"
 #include "movement_manager_space.h"
 #include "detail_path_manager_space.h"
+#endif
 
 namespace smart_cover
 {
@@ -107,6 +109,8 @@ private:
 	mutable bool m_selected_loophole_actual;
 }; // class stalker_movement_params
 
+#ifndef XR_MODULES
 #include "stalker_movement_params_inline.h"
+#endif
 
 #endif // #ifndef STALKER_MOVEMENT_PARAMS_H_INCLUDED

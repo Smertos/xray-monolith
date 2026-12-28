@@ -1,8 +1,10 @@
 #ifndef SPECTATOR_CAMERA_FIRST_EYE
 #define SPECTATOR_CAMERA_FIRST_EYE
 
+#ifndef XR_MODULES
 #include "../xrCore/FTimer.h"
 #include "CameraFirstEye.h"
+#endif
 
 class CSpectrCameraFirstEye : public CCameraFirstEye
 {

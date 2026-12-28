@@ -1,7 +1,32 @@
 // Entity.cpp: implementation of the CEntity class.
 
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine6;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base24;
+import xr.game.base28;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.main.leaf18;
+import xr.game.main37;
+import xr.game.main41;
+import xr.game.main49;
+import xr.r5;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Entity.h"
 #include "Actor.h"
@@ -21,6 +46,7 @@
 #include "InventoryOwner.h"
 #include "Inventory.h"
 #include "Weapon.h"
+#endif
 
 #define BODY_REMOVE_TIME		600000
 

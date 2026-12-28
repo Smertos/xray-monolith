@@ -2,6 +2,7 @@
 #ifndef	dSINGLE
  #define dSINGLE
 #endif
+#ifndef XR_MODULES
 #include "PHObject.h"
 #include "PHInterpolation.h"
 #include "../xrServerEntities/PHSynchronize.h"
@@ -9,6 +10,7 @@
 
 #include "../xrEngine/IPhysicsShell.h"
 #include "../xrServerEntities/alife_space.h"
+#endif
 
 
 class IPhysicsShellHolder;

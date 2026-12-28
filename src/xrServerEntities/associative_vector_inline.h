@@ -22,6 +22,9 @@
 		_compare_predicate_type\
 	>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC _associative_vector::associative_vector(const key_compare& predicate, const allocator_type& allocator) :
 	//	inherited			(allocator),
@@ -148,6 +151,9 @@ IC void _associative_vector::swap(self_type& right)
 {
 	inherited::swap(right);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 TEMPLATE_SPECIALIZATION
 IC void swap(_associative_vector& left, _associative_vector& right)
@@ -155,6 +161,9 @@ IC void swap(_associative_vector& left, _associative_vector& right)
 	left.swap(right);
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC typename _associative_vector::key_compare _associative_vector::key_comp() const
 {
@@ -381,6 +390,9 @@ IC bool _associative_vector::operator!=(const self_type& right) const
 {
 	return !(*this == right);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef _associative_vector

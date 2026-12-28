@@ -203,7 +203,7 @@ namespace CDB
 
 #pragma warning(push)
 #pragma warning(disable:4275)
-	const u32 clpMX = 24, clpMY = 16, clpMZ = 24;
+	inline const u32 clpMX = 24, clpMY = 16, clpMZ = 24;
 
 	class XRCDB_API CollectorPacked : public non_copyable
 	{

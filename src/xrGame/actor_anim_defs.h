@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/KinematicsAnimated.h"
+#endif
 
 struct SAnimState
 {
@@ -54,7 +56,7 @@ struct SActorState
 	MotionID m_torso_idle;
 	MotionID m_head_idle;
 
-	MotionID m_damage[DAMAGE_FX_COUNT];
+	MotionID m_damage[ACTOR_DEFS::DAMAGE_FX_COUNT];
 	void Create(IKinematicsAnimated* K, LPCSTR base);
 	void CreateClimb(IKinematicsAnimated* K);
 };

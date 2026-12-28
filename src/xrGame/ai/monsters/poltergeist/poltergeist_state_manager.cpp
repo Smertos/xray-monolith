@@ -1,3 +1,23 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define DIST_TO_PATH_END 1.5f
+#define TEMPLATE_SPECIALIZATION template < typename _Object>
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base24;
+import xr.game.base38;
+import xr.game.main38;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf4;
+import xr.game.monsters4;
+import xr.game.monsters5;
+import xr.game.monsters6;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "poltergeist.h"
 #include "poltergeist_state_manager.h"
@@ -6,16 +26,21 @@
 #include "../control_direction_base.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder_base.h"
+#endif
 
 #include "poltergeist_state_rest.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_eat.h"
 #include "../states/monster_state_attack.h"
 #include "../states/monster_state_panic.h"
+#endif
 #include "poltergeist_state_attack_hidden.h"
+#ifndef XR_MODULES
 #include "../states/monster_state_hear_int_sound.h"
 #include "../states/monster_state_hear_danger_sound.h"
 #include "../states/monster_state_hitted.h"
 #include "../../../EntityCondition.h"
+#endif
 
 CStateManagerPoltergeist::CStateManagerPoltergeist(CPoltergeist* obj) : inherited(obj)
 {

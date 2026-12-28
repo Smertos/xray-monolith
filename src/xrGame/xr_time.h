@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "alife_space.h"
+#endif
 
 class xrTime
 {

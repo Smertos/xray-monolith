@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base16;
+import xr.game.main63;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "game_sv_artefacthunt.h"
 #include "xrMessages.h"
+#endif
 
 void game_sv_ArtefactHunt::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 {

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CTradeParameters::CTradeParameters(const shared_str& section) :
 	m_buy(
 		CTradeFactors(
@@ -46,12 +49,18 @@ IC void CTradeParameters::clean()
 {
 	xr_delete(m_instance);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 IC CTradeParameters& default_trade_parameters()
 {
 	return (CTradeParameters::instance());
 }
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC const CTradeActionParameters& CTradeParameters::action(action_buy) const
 {
 	return (m_buy);
@@ -150,3 +159,6 @@ IC void CTradeParameters::default_factors(_action_type type, const CTradeFactors
 {
 	action(type).default_factors(trade_factors);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

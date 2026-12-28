@@ -130,9 +130,13 @@ namespace luabind { namespace detail
         static constexpr bool value = decltype(is_lua_functor_test(std::declval<T>()))::value;
 	};
 
+#ifdef XR_MODULE_UNIT
+	inline namespace unnamed {
+#else
 	namespace
 	{
-		static char msvc_fix[64];
+#endif
+		inline char msvc_fix[64];
 	}
 
 	template<class T>
@@ -1294,10 +1298,14 @@ namespace luabind { namespace detail
 }
 }
 
+#ifdef XR_MODULE_UNIT
+namespace luabind {	 inline namespace unnamed {
+#else
 namespace luabind {	 namespace
 {
-	constexpr size_t return_value = 0;
-    constexpr size_t result = return_value;
+#endif
+	inline constexpr size_t return_value = 0;
+    inline constexpr size_t result = return_value;
 }}
 
 #include <luabind/detail/object_funs.hpp>

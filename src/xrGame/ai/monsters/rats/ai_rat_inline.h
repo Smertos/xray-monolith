@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC void CAI_Rat::vfChangeGoal()
 {
 	Fvector vP;
@@ -57,3 +60,6 @@ IC bool CAI_Rat::use_model_pitch() const
 {
 	return (!!g_Alive());
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

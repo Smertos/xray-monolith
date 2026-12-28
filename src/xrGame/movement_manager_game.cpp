@@ -5,13 +5,36 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Movement manager for game paths
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.base38;
+import xr.game.base41;
+import xr.game.common9;
+import xr.game.main.leaf17;
+import xr.game.main22;
+import xr.game.main36;
+import xr.game.main39;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main67;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "movement_manager.h"
 #include "alife_simulator.h"
 #include "alife_graph_registry.h"
 #include "alife_level_registry.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "game_location_selector.h"
 #include "game_path_manager.h"
 #include "level_location_selector.h"
@@ -23,6 +46,7 @@
 #include "detail_path_builder.h"
 #include "mt_config.h"
 #include "script_game_object.h"
+#endif
 
 void CMovementManager::show_game_path_info()
 {

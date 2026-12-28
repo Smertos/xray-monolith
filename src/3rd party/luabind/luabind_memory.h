@@ -23,7 +23,7 @@
 
 namespace luabind 
 {
-    static void* __cdecl luabind_allocator(const void* pointer, size_t const size) 
+    inline void* __cdecl luabind_allocator(const void* pointer, size_t const size) 
     {
         if (!size)
         {

@@ -4,7 +4,23 @@
 //	Author		: Alexander Dudin
 //	Description : Target provider for target selector
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf13;
+import xr.game.main29;
+import xr.game.main31;
+import xr.game.main74;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_planner_target_provider.h"
 #include "script_game_object.h"
@@ -13,6 +29,7 @@
 #include "agent_manager.h"
 #include "agent_enemy_manager.h"
 #include "Weapon.h"
+#endif
 
 using smart_cover::animation_planner;
 using smart_cover::target_provider;

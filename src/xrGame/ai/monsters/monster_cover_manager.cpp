@@ -1,3 +1,28 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+#define deg(x) (x * PI / 180)
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.common10;
+import xr.game.common7;
+import xr.game.main33;
+import xr.game.main34;
+import xr.game.main35;
+import xr.game.main36;
+import xr.game.main43;
+import xr.game.main55;
+import xr.game.monsters5;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "monster_cover_manager.h"
 #include "basemonster/base_monster.h"
@@ -8,11 +33,14 @@
 #include "../../game_graph.h"
 #include "../../game_level_cross_table.h"
 #include "../../Level.h"
+#endif
 #include "../../level_debug.h"
+#ifndef XR_MODULES
 #include "../../cover_manager.h"
 #include "../../ai_object_location.h"
 #include "ai_monster_squad.h"
 #include "ai_monster_squad_manager.h"
+#endif
 #include <functional>
 
 //////////////////////////////////////////////////////////////////////////

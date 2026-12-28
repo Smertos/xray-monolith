@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine18;
+import xr.engine2;
+import xr.engine8;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.common6;
+import xr.game.main17;
+import xr.game.ui.leaf12;
+import xr.game.ui7;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIStatic.h"
 #include "UIXmlInit.h"
@@ -10,6 +27,7 @@
 
 #include "UIBtnHint.h"
 #include "UICursor.h"
+#endif
 
 bool is_in2(const Frect& b1, const Frect& b2);
 
@@ -104,7 +122,9 @@ void CUIStatic::DrawText()
 		g_statHint->Draw_();
 }
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/UIShader.h"
+#endif
 
 void CUIStatic::DrawTexture()
 {

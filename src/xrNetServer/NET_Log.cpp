@@ -1,4 +1,13 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.base18;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #include "NET_Log.h"
 //---------------------------------------------------------
 string64 PacketName[] = {

@@ -1,6 +1,18 @@
+#ifdef XR_MODULES
+#include <stdlib.h>
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main50;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "gsc_dsigned_ltx.h"
 #include "../xrCore/xr_ini.h"
+#endif
 
 gsc_dsigned_ltx_writer::gsc_dsigned_ltx_writer(u8 const p_number[crypto::xr_dsa::public_key_length],
                                                u8 const q_number[crypto::xr_dsa::private_key_length],

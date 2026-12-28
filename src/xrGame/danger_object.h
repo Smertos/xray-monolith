@@ -8,7 +8,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "entity_alive.h"
+#endif
 
 class CDangerObject
 {

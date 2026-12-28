@@ -2,7 +2,9 @@
 #define PH_COMMANDER_H
 class CPHReqBase;
 class CPHReqComparerV;
+#ifndef XR_MODULES
 #include "../xrPhysics/IPHWorld.h"
+#endif
 class CPhysicsShell;
 
 class CPHReqBase

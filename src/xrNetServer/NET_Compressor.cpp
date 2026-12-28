@@ -1,11 +1,23 @@
 // NET_Compressor.cpp: implementation of the NET_Compressor class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include <malloc.h>
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.game.base18;
+import xr.game.main.leaf31;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "NET_Common.h"
 #include "NET_Compressor.h"
+#endif
 
 
 #if NET_USE_COMPRESSION
@@ -17,7 +29,9 @@
 #		pragma warning(pop)
 #	endif // DEBUG
 
+#ifndef XR_MODULES
 #	include "xrCore.h"
+#endif
 
 #	if NET_USE_LZO_COMPRESSION
 #		define	ENCODE	rtc9_compress

@@ -5,8 +5,19 @@
 //	Author		: Oles Shihkovtsov, Dmitriy Iassenev
 //	Description : Level graph debug functions
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#define bDebug 0
+import std.compat;
+import xr.core;
+import xr.game.base16;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 
 #ifdef DEBUG
 #ifndef AI_COMPILER

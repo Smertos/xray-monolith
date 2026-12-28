@@ -590,6 +590,9 @@ private:
 	// *************************************
 	// OBJECT
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace luabind {
+#endif
 	inline void object::swap(object& rhs)
 	{
 		// you cannot swap objects from different lua states
@@ -608,6 +611,9 @@ private:
 		lua_State* L = m_obj->lua_state();
 		return object(L, m_key, true);
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace luabind {
+#endif
 
 	namespace detail
 	{
@@ -685,6 +691,9 @@ private:
 			object objs[10];
 		};
 
+#ifdef XR_MODULE_UNIT
+}}} extern "C++" { namespace luabind { namespace detail {
+#endif
 		inline tuple_object_ref::assign_into tuple_object_ref::operator=(const tuple_object& x)
 		{
 			for (std::size_t i = 0; i < n && i < x.n; ++i)
@@ -860,14 +869,23 @@ private:
 			ref.set(L);
 			return luabind::object(m_obj->lua_state(), ref, true/*luabind::object::reference()*/);
 		}
+#ifdef XR_MODULE_UNIT
+}}} export extern "C++" { namespace luabind { namespace detail {
+#endif
 
 	}
 
+#ifdef XR_MODULE_UNIT
+}} extern "C++" { namespace luabind {
+#endif
 	inline detail::tuple_object_ref object::operator,(const object& rhs) const
 	{
 		return detail::tuple_object_ref(
 			const_cast<object*>(this), const_cast<object*>(&rhs));
 	}
+#ifdef XR_MODULE_UNIT
+}} export extern "C++" { namespace luabind {
+#endif
 
 	typedef detail::tuple_object function_;
 

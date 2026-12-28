@@ -5,7 +5,24 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife monster detail path manager class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.main41;
+import xr.game.main45;
+import xr.game.main49;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_monster_detail_path_manager.h"
 #include "ai_space.h"
@@ -19,6 +36,7 @@
 #include "alife_graph_registry.h"
 #include "graph_engine.h"
 #include "alife_monster_brain.h"
+#endif
 
 CALifeMonsterDetailPathManager::CALifeMonsterDetailPathManager(object_type* object)
 {

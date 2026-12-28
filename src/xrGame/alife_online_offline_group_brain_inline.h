@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CALifeOnlineOfflineGroupBrain::object_type& CALifeOnlineOfflineGroupBrain::object() const
 {
 	VERIFY(m_object);
@@ -19,3 +22,6 @@ IC CALifeOnlineOfflineGroupBrain::movement_manager_type& CALifeOnlineOfflineGrou
 	VERIFY(m_movement_manager);
 	return (*m_movement_manager);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

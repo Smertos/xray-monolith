@@ -1,5 +1,14 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "DisablingParams.h"
+#endif
 
 
 SAllDDWParams worldDisablingParams =

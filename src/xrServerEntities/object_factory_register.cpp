@@ -5,20 +5,82 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Object factory
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base26;
+import xr.game.base27;
+import xr.game.base28;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base33;
+import xr.game.base35;
+import xr.game.base36;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.base8;
+import xr.game.common11;
+import xr.game.main.leaf;
+import xr.game.main.leaf10;
+import xr.game.main.leaf12;
+import xr.game.main.leaf14;
+import xr.game.main.leaf2;
+import xr.game.main.leaf23;
+import xr.game.main.leaf3;
+import xr.game.main.leaf4;
+import xr.game.main.leaf5;
+import xr.game.main.leaf7;
+import xr.game.main.leaf8;
+import xr.game.main13;
+import xr.game.main15;
+import xr.game.main16;
+import xr.game.main19;
+import xr.game.main20;
+import xr.game.main21;
+import xr.game.main45;
+import xr.game.main57;
+import xr.game.main62;
+import xr.game.main63;
+import xr.game.main64;
+import xr.game.main8;
+import xr.game.main9;
+import xr.game.monsters;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf2;
+import xr.game.monsters.leaf3;
+import xr.game.monsters.leaf4;
+import xr.game.monsters.leaf5;
+import xr.game.monsters.leaf7;
+import xr.game.monsters3;
+import xr.game.monsters7;
+import xr.game.server2;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
+#endif
 #pragma hdrstop
 
 #include "object_factory_impl.h"
 
 // server entities includes
+#ifndef XR_MODULES
 #include "xrServer_Objects_ALife_All.h"
 #include "xrServer_Objects_Alife_Smartcovers.h"
+#endif
 #include "clsid_game.h"
 
 // client entities includes
 #ifndef NO_XR_GAME
 #	include "../xrEngine/std_classes.h"
+#ifndef XR_MODULES
 #	include "Level.h"
 #	include "GamePersistent.h"
 #	include "HUDManager.h"
@@ -49,12 +111,14 @@
 #	include "ai/trader/ai_trader.h"
 
 #	include "ai/crow/ai_crow.h"
+#endif
 
 #	ifdef DEBUG
 #		include "../xrEngine/StatGraph.h"
 #		include "PHDebug.h"
 #	endif // DEBUG
 
+#ifndef XR_MODULES
 #	include "Hit.h"
 #	include "PHDestroyable.h"
 #	include "Car.h"
@@ -185,6 +249,7 @@
 #include "Flashlight.h"
 #include "Dosimeter.h"
 #include "CustomDevice.h"
+#endif
 #endif // NO_XR_GAME
 
 #ifndef NO_XR_GAME

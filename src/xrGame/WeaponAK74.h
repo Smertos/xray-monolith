@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "WeaponMagazinedWGrenade.h"
 #include "script_export_space.h"
+#endif
 
 class CWeaponAK74 : public CWeaponMagazinedWGrenade
 {

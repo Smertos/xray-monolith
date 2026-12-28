@@ -1,8 +1,10 @@
 #pragma	once
 
+#ifndef XR_MODULES
 #include	"ik_calculate_data.h"
 
 #include	"../Include/xrRender/Kinematics.h"
+#endif
 
 class CIKLimb;
 IC bool state_valide(const calculate_state& prev_state);

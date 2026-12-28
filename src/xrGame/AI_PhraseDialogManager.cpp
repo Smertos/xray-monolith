@@ -4,7 +4,25 @@
 // с актером
 //
 ///////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base22;
+import xr.game.base3;
+import xr.game.base32;
+import xr.game.base39;
+import xr.game.base6;
+import xr.game.main.leaf21;
+import xr.game.main20;
+import xr.game.ui.leaf11;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "AI_PhraseDialogManager.h"
 #include "PhraseDialog.h"
@@ -12,6 +30,7 @@
 #include "character_info.h"
 #include "GameObject.h"
 #include "relation_registry.h"
+#endif
 
 CAI_PhraseDialogManager::CAI_PhraseDialogManager(void)
 {
@@ -29,9 +48,11 @@ void CAI_PhraseDialogManager::ReceivePhrase(DIALOG_SHARED_PTR& phrase_dialog)
 	CPhraseDialogManager::ReceivePhrase(phrase_dialog);
 }
 
+#ifndef XR_MODULES
 #include "UIGameSP.h"
 #include "Level.h"
 #include "ui/UITalkWnd.h"
+#endif
 
 void CAI_PhraseDialogManager::AnswerPhrase(DIALOG_SHARED_PTR& phrase_dialog)
 {

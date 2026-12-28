@@ -1,6 +1,8 @@
 #pragma once
+#ifndef XR_MODULES
 #include "UIDragDropListEx.h"
 #include "../../xrServerEntities/inventory_space.h"
+#endif
 class CInventoryOwner;
 
 class CUIDragDropReferenceList : public CUIDragDropListEx

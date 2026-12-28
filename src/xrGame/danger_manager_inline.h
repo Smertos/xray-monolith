@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CDangerManager::CDangerManager(CCustomMonster* object)
 {
 	VERIFY(object);
@@ -39,3 +42,6 @@ IC void CDangerManager::time_line(u32 value)
 {
 	m_time_line = value;
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

@@ -8,9 +8,13 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "GameObject.h"
+#endif
 #include "PHShellCreator.h"
+#ifndef XR_MODULES
 #include "PhysicsShellHolder.h"
+#endif
 
 class CPhysicItem :
 	public CPhysicsShellHolder,

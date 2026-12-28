@@ -4,7 +4,9 @@
 // refs
 class ENGINE_API CGameFont;
 
+#ifndef XR_MODULES
 #include "../Include/xrRender/FactoryPtr.h"
+#endif
 #include "../Include/xrRender/ApplicationRender.h"
 
 // definition

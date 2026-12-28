@@ -5,7 +5,22 @@
 //	Author		: Dmitriy Iassenev
 //	Description : AI Behaviour for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main36;
+import xr.game.monsters7;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_rat.h"
 #include "rat_state_manager.h"
@@ -13,6 +28,7 @@
 #include "game_level_cross_table.h"
 #include "ai_object_location.h"
 #include "game_graph.h"
+#endif
 
 void CAI_Rat::update_home_position()
 {

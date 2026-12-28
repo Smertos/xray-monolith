@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CScriptEntityAction::CScriptEntityAction()
 {
 	m_user_data = 0;
@@ -201,3 +204,6 @@ IC void* CScriptEntityAction::data()
 {
 	return (m_user_data);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

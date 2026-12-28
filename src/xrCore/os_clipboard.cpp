@@ -4,10 +4,19 @@
 // Author : Evgeniy Sokolov
 // Description : os clipboard class implementation
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
 
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
+#ifndef XR_MODULES
 #include "os_clipboard.h"
+#endif
 
 #if defined(XR_PLATFORM_POSIX)
 namespace

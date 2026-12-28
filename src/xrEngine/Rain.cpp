@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.cdb4;
+import xr.core;
+import xr.cpu_pipe;
+import xr.engine13;
+import xr.engine21;
+import xr.engine5;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "Rain.h"
 #include "IGame_Persistent.h"
@@ -9,6 +22,7 @@
 #include "IGame_Level.h"
 #include "../xrCDB/xr_area.h"
 #include "xr_object.h"
+#endif
 
 // Warning: duplicated in dxRainRender
 static const int max_desired_items = 2500;

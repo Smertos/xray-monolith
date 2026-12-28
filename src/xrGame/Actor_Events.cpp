@@ -1,3 +1,24 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine11;
+import xr.engine18;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base22;
+import xr.game.base28;
+import xr.game.base30;
+import xr.game.base41;
+import xr.game.main.leaf2;
+import xr.game.main.leaf7;
+import xr.game.main2;
+import xr.third.lua;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "Actor.h"
 #include "CustomDetector.h"
@@ -16,13 +37,18 @@
 #include "cameralook.h"
 #include "CameraFirstEye.h"
 #include "holder_custom.h"
+#endif
 //.#include "ui/uiinventoryWnd.h"
+#ifndef XR_MODULES
 #include "game_base_space.h"
+#endif
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif
+#ifndef XR_MODULES
 #include <luabind/luabind.hpp>
 #include "script_game_object.h"
+#endif
 
 void CActor::OnEvent(NET_Packet& P, u16 type)
 {

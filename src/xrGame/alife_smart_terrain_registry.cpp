@@ -5,10 +5,23 @@
 //	Author		: Dmitriy Iassenev
 //	Description : ALife smart terrain registry
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main.leaf15;
+import xr.game.main46;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "alife_smart_terrain_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#endif
 
 CALifeSmartTerrainRegistry::~CALifeSmartTerrainRegistry()
 {

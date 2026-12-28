@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "PhysicsShell.h"
+#endif
 #include "PhysicsShellAnimatorBoneData.h"
 class animation_movement_controller;
 

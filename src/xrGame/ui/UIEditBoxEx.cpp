@@ -1,7 +1,21 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine23;
+import xr.game.base11;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
+#endif
 
 #include "UIEditBoxEx.h"
+#ifndef XR_MODULES
 #include "UIFrameWindow.h"
+#endif
 
 
 CUIEditBoxEx::CUIEditBoxEx()

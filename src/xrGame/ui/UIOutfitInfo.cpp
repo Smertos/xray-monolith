@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base10;
+import xr.game.base16;
+import xr.game.base30;
+import xr.game.base40;
+import xr.game.base41;
+import xr.game.common6;
+import xr.game.main2;
+import xr.game.ui.leaf4;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "UIOutfitInfo.h"
 #include "UIXmlInit.h"
@@ -10,6 +27,7 @@
 #include "../Actor.h"
 #include "../ActorCondition.h"
 #include "../player_hud.h"
+#endif
 
 /*
 eHitTypeBurn = u32(0),

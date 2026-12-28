@@ -10,7 +10,9 @@
 #define AI_OBSTACLE_H
 
 #include "moving_objects.h"
+#ifndef XR_MODULES
 #include "magic_box3.h"
+#endif
 
 class CGameObject;
 

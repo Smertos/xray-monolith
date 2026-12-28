@@ -4,7 +4,29 @@
 //	Author		: Alexander Dudin
 //	Description : Smart cover planner class
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base3;
+import xr.game.base30;
+import xr.game.base37;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main.leaf24;
+import xr.game.main.leaf29;
+import xr.game.main24;
+import xr.game.main58;
+import xr.game.main74;
+import xr.game.main76;
+import xr.game.main77;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_animation_planner.h"
 #include "script_game_object.h"
@@ -23,8 +45,11 @@
 #include "smart_cover_planner_actions.h"
 #include "smart_cover_evaluators.h"
 #include "smart_cover_animation_selector.h"
+#endif
 #include "clsid_game.h"
+#ifndef XR_MODULES
 #include "game_object_space.h"
+#endif
 
 using smart_cover::animation_planner;
 using namespace StalkerDecisionSpace;

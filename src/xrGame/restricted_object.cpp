@@ -5,7 +5,27 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Restricted object
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main75;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "restricted_object.h"
 #include "space_restriction_manager.h"
@@ -16,11 +36,14 @@
 #include "space_restriction.h"
 #include "space_restriction_bridge.h"
 #include "space_restriction_base.h"
+#endif
 #include "profiler.h"
+#ifndef XR_MODULES
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "game_graph.h"
 #include "CustomMonster.h"
+#endif
 
 CRestrictedObject::~CRestrictedObject()
 {

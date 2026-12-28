@@ -1,4 +1,12 @@
+#ifdef XR_MODULES
+#include <locale.h>
+#include "xrPrelude.h"
+import std.compat;
+import xr.r5.pure3;
+#endif
+#ifndef XR_MODULES
 #include "R5ShaderCacheDirectory.h"
+#endif
 
 #include <algorithm>
 #include <chrono>

@@ -1,9 +1,18 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+import std.compat;
+import xr.core;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
+#endif
 #pragma hdrstop
 
+#ifndef XR_MODULES
 #include "xrstring.h"
 
 #include "FS_impl.h"
+#endif
 
 XRCORE_API str_container* g_pStringContainer = NULL;
 #define HEADER (12 + sizeof(void*)) // ref + len + crc + next

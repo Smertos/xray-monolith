@@ -2,8 +2,10 @@
 #define FactoryPtr_included
 #pragma once
 
+#ifndef XR_MODULES
 #include "RenderFactory.h"
 #include "../../Include/xrAPI/xrAPI.h"
+#endif
 
 #define FACTORY_PTR_INSTANCIATE(Class) \
     template <> \
@@ -65,6 +67,9 @@ private:
     T* m_pObject = NULL;
 };
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 FACTORY_PTR_INSTANCIATE(UISequenceVideoItem)
 FACTORY_PTR_INSTANCIATE(UIShader)
 FACTORY_PTR_INSTANCIATE(StatGraphRender)
@@ -87,6 +92,9 @@ FACTORY_PTR_INSTANCIATE(EnvironmentRender)
 FACTORY_PTR_INSTANCIATE(EnvDescriptorRender)
 FACTORY_PTR_INSTANCIATE(EnvDescriptorMixerRender)
 FACTORY_PTR_INSTANCIATE(FontRender)
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef FACTORY_PTR_INSTANCIATE
 

@@ -1,5 +1,7 @@
 #pragma once
+#ifndef XR_MODULES
 #include "actor_statistic_defs.h"
+#endif
 
 class CActorStatisticsWrapper;
 

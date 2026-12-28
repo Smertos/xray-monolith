@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "../../Include/xrRender/StatsRender.h"
+#endif
 
 class R5StatsRender final : public IStatsRender
 {

@@ -1,10 +1,26 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine16;
+import xr.physics11;
+import xr.physics2;
+import xr.physics4;
+import xr.physics6;
+import xr.third.ode;
+#endif
+#ifndef XR_MODULES
 #include "stdafx.h"
 #include "PHContactBodyEffector.h"
 #include "ExtendedGeom.h"
+#endif
 #include "tri-colliderknoopc/dTriList.h"
+#ifndef XR_MODULES
 #include "PhysicsCommon.h"
 #include "../xrEngine/GameMtlLib.h"
 #include "MathUtilsOde.h"
+#endif
 
 void CPHContactBodyEffector::Init(dBodyID body, const dContact& contact, SGameMtl* material)
 {

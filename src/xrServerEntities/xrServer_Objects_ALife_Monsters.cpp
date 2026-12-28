@@ -5,21 +5,55 @@
 //	Author		: Oles Shyshkovtsov, Alexander Maksimchuk, Victor Reutskiy and Dmitriy Iassenev
 //	Description : Server objects monsters for ALife simulator
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base17;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base32;
+import xr.game.base38;
+import xr.game.base39;
+import xr.game.base40;
+import xr.game.base8;
+import xr.game.common;
+import xr.game.common9;
+import xr.game.main.leaf9;
+import xr.game.main40;
+import xr.game.main41;
+import xr.game.main46;
+import xr.game.main49;
+import xr.game.main55;
+import xr.game.main59;
+import xr.game.server;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "object_broker.h"
 #include "alife_human_brain.h"
+#endif
 
 
 #ifndef AI_COMPILER
+#ifndef XR_MODULES
 #	include "ai_space.h"
 #	include "character_info.h"
 #	include "specific_character.h"
 #endif
+#endif
 
 #ifdef XRGAME_EXPORTS
+#ifndef XR_MODULES
 #	include "alife_time_manager.h"
 #	include "ef_storage.h"
 #	include "game_graph.h"
@@ -36,6 +70,7 @@
 #	include "CustomMonster.h"
 #	include "movement_manager.h"
 #	include "location_manager.h"
+#endif
 #endif
 
 void setup_location_types_section(GameGraph::TERRAIN_VECTOR& m_vertex_types, CInifile const* ini, LPCSTR section)
@@ -314,8 +349,10 @@ void CSE_ALifeTraderAbstract::OnChangeProfile(PropValue* sender)
 
 #ifdef XRGAME_EXPORTS
 
+#ifndef XR_MODULES
 #include "game_base_space.h"
 #include "Level.h"
+#endif
 
 #endif
 

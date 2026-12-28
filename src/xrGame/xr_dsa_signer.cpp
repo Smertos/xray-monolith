@@ -1,5 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.main15;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "xr_dsa_signer.h"
+#endif
 
 xr_dsa_signer::xr_dsa_signer(u8 const p_number[crypto::xr_dsa::public_key_length],
                              u8 const q_number[crypto::xr_dsa::private_key_length],

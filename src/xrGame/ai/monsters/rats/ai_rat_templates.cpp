@@ -5,7 +5,34 @@
 //	Author		: Dmitriy Iassenev
 //	Description : Templates for monster "Rat"
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.engine24;
+import xr.engine4;
+import xr.engine5;
+import xr.game.base13;
+import xr.game.base14;
+import xr.game.base16;
+import xr.game.base20;
+import xr.game.base21;
+import xr.game.base22;
+import xr.game.base34;
+import xr.game.base35;
+import xr.game.base38;
+import xr.game.common9;
+import xr.game.main.leaf14;
+import xr.game.main33;
+import xr.game.main36;
+import xr.game.monsters7;
+import xr.game.trader;
+#endif
 
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "ai_rat.h"
 #include "../../ai_monsters_misc.h"
@@ -24,6 +51,7 @@
 #include "../../../debug_renderer.h"
 #include "../ai_monster_squad_manager.h"
 #include "../ai_monster_squad.h"
+#endif
 
 IC bool CAI_Rat::bfCheckIfOutsideAIMap(Fvector& tTemp1)
 {

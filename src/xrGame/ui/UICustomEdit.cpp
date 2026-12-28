@@ -1,3 +1,16 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+import std.compat;
+import xr.core;
+import xr.engine.pure2;
+import xr.engine23;
+import xr.engine25;
+import xr.game.base10;
+import xr.game.base16;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 
 #include "UICustomEdit.h"
@@ -6,6 +19,7 @@
 #include "../../xrEngine/line_edit_control.h"
 #include "../../xrEngine/xr_input.h"
 #include "../../xrInputSystem/LegacyTextEncoding.h"
+#endif
 
 CUICustomEdit::CUICustomEdit()
 {

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 IC CDangerObject::CDangerObject(
 	const CEntityAlive* object,
 	const Fvector& position,
@@ -73,3 +76,6 @@ IC bool CDangerObject::operator==(const CDangerObject& object) const
 
 	return ((type() == object.type()) && (perceive_type() == object.perceive_type()));
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif

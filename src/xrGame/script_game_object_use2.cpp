@@ -1,3 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base41;
+import xr.game.main.leaf22;
+import xr.game.main33;
+import xr.game.main73;
+import xr.game.monsters.leaf;
+import xr.game.monsters.leaf2;
+import xr.game.monsters.leaf4;
+import xr.game.monsters.leaf7;
+import xr.game.monsters4;
+#endif
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
@@ -9,6 +28,7 @@
 #include "script_monster_hit_info.h"
 #include "ai/monsters/monster_home.h"
 #include "ai/monsters/control_animation_base.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 // Burer

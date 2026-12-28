@@ -1,9 +1,22 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+import std.compat;
+import xr.cdb2;
+import xr.core;
+import xr.cpu_pipe;
+import xr.r52;
+#endif
+#ifndef XR_MODULES
 #include "../../xrEngine/stdafx.h"
 #include "R5MaterialRecipes.h"
 
 #include "../../xrEngine/Properties.h"
+#endif
 #include "../xrRender/blenders/Blender_CLSID.h"
+#ifndef XR_MODULES
 #include "R5OrderedDraws.h"
+#endif
 
 namespace xray::render::r5
 {

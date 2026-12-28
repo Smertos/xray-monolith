@@ -1,6 +1,8 @@
 #pragma once
 #include "CustomDetector.h"
+#ifndef XR_MODULES
 #include "Level.h"
+#endif
 
 class CUIArtefactDetectorElite;
 

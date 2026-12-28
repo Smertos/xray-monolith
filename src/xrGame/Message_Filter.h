@@ -1,9 +1,11 @@
 #ifndef DEMO_MESSAGE_FILER
 #define DEMO_MESSAGE_FILER
 
+#ifndef XR_MODULES
 #include <fastdelegate/fastdelegate.h>
 #include "../xrCore/net_utils.h"
 #include "associative_vector.h"
+#endif
 
 #define FILTERS_COUNT 32
 

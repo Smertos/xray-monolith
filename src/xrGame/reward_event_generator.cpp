@@ -1,3 +1,20 @@
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base21;
+import xr.game.main.leaf30;
+import xr.game.main23;
+import xr.game.main52;
+import xr.game.main61;
+import xr.game.main7;
+import xr.game.main72;
+#endif
+#ifndef XR_MODULES
 #include "StdAfx.h"
 #include "reward_event_generator.h"
 #include "game_state_accumulator.h"
@@ -12,6 +29,7 @@
 #include "login_manager.h"
 #include "stats_submitter.h"
 #include "atlas_submit_queue.h"
+#endif
 
 namespace award_system
 {

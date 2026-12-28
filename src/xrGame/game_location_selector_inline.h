@@ -8,8 +8,10 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "ai_space.h"
 #include "level_graph.h"
+#endif
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _VertexEvaluator,\
@@ -18,6 +20,9 @@
 
 #define CGameLocationSelector CBaseLocationSelector<CGameGraph,_VertexEvaluator,_vertex_id_type>
 
+#ifdef XR_MODULE_UNIT
+} extern "C++" {
+#endif
 TEMPLATE_SPECIALIZATION
 IC CGameLocationSelector::CBaseLocationSelector(CRestrictedObject* object, CLocationManager* location_manager) :
 	inherited(object)
@@ -184,6 +189,9 @@ IC bool CGameLocationSelector::accessible(const _vertex_id_type vertex_id) const
 		        ? this->m_restricted_object->accessible(this->m_graph->vertex(vertex_id)->level_vertex_id())
 		        : true);
 }
+#ifdef XR_MODULE_UNIT
+} export extern "C++" {
+#endif
 
 #undef TEMPLATE_SPECIALIZATION
 #undef CGameLocationSelector

@@ -4,7 +4,36 @@
 //	Author		: Alexander Dudin
 //	Description : Smart cover planner action classes
 ////////////////////////////////////////////////////////////////////////////
+#ifdef XR_MODULES
+#include "xrModules.h"
+#include "macros/imgui.h"
+#include "macros/lua.h"
+#include "macros/ode.h"
+import std.compat;
+import xr.core;
+import xr.game.base16;
+import xr.game.base29;
+import xr.game.base30;
+import xr.game.base35;
+import xr.game.base37;
+import xr.game.base39;
+import xr.game.base41;
+import xr.game.common11;
+import xr.game.main;
+import xr.game.main.leaf24;
+import xr.game.main.leaf25;
+import xr.game.main.leaf29;
+import xr.game.main27;
+import xr.game.main30;
+import xr.game.main54;
+import xr.game.main57;
+import xr.game.main58;
+import xr.game.main74;
+import xr.game.main76;
+import xr.game.monsters.leaf7;
+#endif
 
+#ifndef XR_MODULES
 #include "pch_script.h"
 #include "smart_cover_planner_actions.h"
 #include "script_game_object.h"
@@ -29,6 +58,7 @@
 #include "smart_cover_transition.hpp"
 #include "smart_cover_transition_animation.hpp"
 #include "animation_movement_controller.h"
+#endif
 
 using smart_cover::action_base;
 using smart_cover::change_loophole;

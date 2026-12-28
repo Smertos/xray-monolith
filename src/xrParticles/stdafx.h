@@ -9,7 +9,9 @@
 
 #pragma once
 
+#ifndef XR_MODULES
 #include "../xrCore/xrCore.h"
+#endif
 
 #include "psystem.h"
 

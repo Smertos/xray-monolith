@@ -1,7 +1,9 @@
 #pragma once
 
+#ifndef XR_MODULES
 #include "UI3tButton.h"
 #include "UIOptionsItem.h"
+#endif
 
 class UIHint;
 

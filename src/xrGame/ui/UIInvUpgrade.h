@@ -9,10 +9,12 @@
 #ifndef UI_INVENTORY_UPGRADE_H_INCLUDED
 #define UI_INVENTORY_UPGRADE_H_INCLUDED
 
+#ifndef XR_MODULES
 #include "UIStatic.h"
 
 #include "xrUIXmlParser.h"
 #include "UIXmlInit.h"
+#endif
 
 
 namespace inventory
