@@ -135,6 +135,8 @@ hold 19 seconds, and most of those are small functions such as `std::distance`.
 - At `-O3` a cold build gets about 7% shorter, but it changes the program: 3,253 functions inline
   something else than before. The planners' `add_actions()` shrink to a tenth, because calls that were
   inlined stay calls. That buys build time with run time, so it should stay off.
+- The game links with this option, but 9 of the small test programs do not: the module object now holds code
+  that needs all of xrCore.
 - Clang has a switch for all inline functions, `-fmodules-codegen`. The files got 5%
   cheaper at `-O0` and the modules lost it again. The program did not link: 546
   functions of `std` and of templates were missing.
