@@ -19,3 +19,13 @@ export extern "C++"
 #include "xrGame/action_planner_action_inline.h"
 #include "xrGame/action_planner_action_script.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class CActionBase<CScriptGameObject>;
+template class CPropertyEvaluator<CScriptGameObject>;
+template class CActionPlanner<CScriptGameObject>;
+template class CActionPlannerAction<CScriptGameObject>;
+}
+#endif

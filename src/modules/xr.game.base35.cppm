@@ -27,3 +27,10 @@ export extern "C++"
 #include "xrGame/detail_path_manager_space.h"
 #include "xrGame/script_object.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<DetailPathManager::STravelPathPoint, xalloc<DetailPathManager::STravelPathPoint>>;
+}
+#endif

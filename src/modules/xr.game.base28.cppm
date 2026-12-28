@@ -26,3 +26,10 @@ export extern "C++"
 #include "xrGame/InventoryBox.h"
 #include "xrGame/eatable_item.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<CInventoryItem*, xalloc<CInventoryItem*>>;
+}
+#endif

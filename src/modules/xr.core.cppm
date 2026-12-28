@@ -88,3 +88,23 @@ export extern "C++"
 #include "xrCore/_vector3d_ext.h"
 #include "xrCore/xrCore_platform.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<unsigned int, xalloc<unsigned int>>;
+template class std::vector<unsigned short, xalloc<unsigned short>>;
+template class std::vector<int, xalloc<int>>;
+template class std::vector<float, xalloc<float>>;
+template class std::vector<shared_str, xalloc<shared_str>>;
+template class std::vector<xr_string, xalloc<xr_string>>;
+template class std::vector<_vector3<float>, xalloc<_vector3<float>>>;
+template class std::vector<unsigned int>;
+template class std::vector<std::byte>;
+template class std::vector<std::string>;
+template class xr_vector<unsigned int>;
+template class std::basic_string<char, std::char_traits<char>, xalloc<char>>;
+template class std::basic_string<char>;
+template class _matrix<float>;
+}
+#endif

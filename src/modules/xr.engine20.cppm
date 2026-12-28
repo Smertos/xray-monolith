@@ -13,3 +13,10 @@ export extern "C++"
 #include "xrGame/ParticlesPlayer.h"
 #include "xrPhysics/icollisiondamagereceiver.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<CPS_Instance*, xalloc<CPS_Instance*>>;
+}
+#endif

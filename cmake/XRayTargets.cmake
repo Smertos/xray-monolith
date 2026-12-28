@@ -137,7 +137,7 @@ endfunction()
 
 # Precompiles xrCore.h once for all targets that call xray_target_core_pch().
 function(xray_create_core_pch_target)
-    if(NOT XRAY_UNITY_BUILD OR XRAY_DISABLE_PCH OR NOT XRAY_COMPILER_FAMILY STREQUAL "clang")
+    if(NOT XRAY_UNITY_BUILD OR XRAY_DISABLE_PCH OR XRAY_MODULES OR NOT XRAY_COMPILER_FAMILY STREQUAL "clang")
         return()
     endif()
 
@@ -184,7 +184,7 @@ function(xray_target_unity target batch_size)
         UNITY_BUILD ON
         UNITY_BUILD_BATCH_SIZE ${batch_size}
     )
-    if(_unity_PREFIX_HEADER)
+    if(_unity_PREFIX_HEADER AND NOT XRAY_MODULES)
         set_target_properties(${target} PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
         target_compile_options(${target} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:SHELL:$<IF:$<CXX_COMPILER_ID:MSVC>,/FI,-include> \"${_unity_PREFIX_HEADER}\">")

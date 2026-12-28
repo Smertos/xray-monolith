@@ -102,3 +102,10 @@ export extern "C++"
 #include "xrGame/Grenade.h"
 #include "xrGame/inventory_item_object_inline.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<CCartridge, xalloc<CCartridge>>;
+}
+#endif

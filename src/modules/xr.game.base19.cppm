@@ -34,3 +34,11 @@ export extern "C++"
 #include "xrGame/operator_abstract.h"
 #include "xrGame/operator_abstract_inline.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class CConditionState<COperatorConditionAbstract<unsigned int, bool>>;
+template class COperatorAbstract<COperatorConditionAbstract<unsigned int, bool>, unsigned short>;
+}
+#endif

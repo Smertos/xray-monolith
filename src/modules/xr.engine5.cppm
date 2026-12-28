@@ -20,3 +20,11 @@ export extern "C++"
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/xr_collide_form.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<CObject*, xalloc<CObject*>>;
+template class std::vector<ISpatial*, xalloc<ISpatial*>>;
+}
+#endif

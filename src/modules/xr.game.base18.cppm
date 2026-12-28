@@ -16,3 +16,15 @@ export extern "C++"
 #include "xrGame/string_table_defs.h"
 #include "xrGame/operator_condition.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class COperatorConditionAbstract<unsigned int, bool>;
+template void std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>::push_back(const COperatorConditionAbstract<unsigned int, bool>&);
+template void std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>::reserve(size_type);
+template std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>& std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>::operator=(const std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>&);
+template  std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>::vector(const std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>&);
+template  std::vector<COperatorConditionAbstract<unsigned int, bool>, xalloc<COperatorConditionAbstract<unsigned int, bool>>>::~vector();
+}
+#endif

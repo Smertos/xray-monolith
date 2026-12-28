@@ -17,3 +17,10 @@ export extern "C++"
 #include "xrGame/ui/UILines.h"
 #include "xrGame/ui/UIStatic.h"
 }
+
+#ifdef XR_COMMON_TEMPLATES
+extern "C++"
+{
+template class std::vector<CUIWindow*, xalloc<CUIWindow*>>;
+}
+#endif
