@@ -6,7 +6,7 @@
 // levels of a game, name its fsgame.ltx and the levels, and start the program in
 // the folder of that file:
 //   xray_engine_tests R5LevelLoadingTests fsgame.ltx l01_escape l07_military
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
