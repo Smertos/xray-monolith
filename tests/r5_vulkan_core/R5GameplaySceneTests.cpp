@@ -563,7 +563,7 @@ bool preserves_detail_wind_bucket_parameters()
 
 bool builds_transient_hud_geometry_transactionally()
 {
-    // Weapons and hands arrive CPU-skinned, in the same layout as world actors.
+    // Geometry that exists for one frame only.
     const VertexDeferredModel vertices[] = {
         {.position = {-1.f, -2.f, -3.f, 1.f}, .normal = {1.f, 0.f, 0.f},
             .texcoord = {.1f, .2f}},
@@ -617,7 +617,7 @@ bool builds_transient_hud_geometry_transactionally()
                 snapshot.dynamic_vertices[0].normal_hemi == 0xff8080ffu &&
                 snapshot.dynamic_vertices[1].normal_hemi == 0xff008080u &&
                 snapshot.dynamic_vertices[2].normal_hemi == 0xff800080u,
-            "HUD vertices must retain position, UV, and their skinned normals"))
+            "HUD vertices must retain position, UV, and their normals"))
     {
         return false;
     }

@@ -98,6 +98,8 @@ struct R5RenderGraphComputeNodePlan
     R5RenderGraphPipelineStagePlan stage;
     std::uint32_t element_count = 0;
     std::uint32_t view_index = 0;
+    // The work is one group for each skin batch of the frame.
+    bool skin_batches = false;
 
     bool operator==(const R5RenderGraphComputeNodePlan&) const = default;
 };
@@ -116,6 +118,8 @@ struct R5RenderGraphVulkanComputeNodePlan
     R5RenderGraphPipelineStagePlan stage;
     std::uint32_t element_count = 0;
     std::uint32_t view_index = 0;
+    // The work is one group for each skin batch of the frame.
+    bool skin_batches = false;
 
     bool operator==(const R5RenderGraphVulkanComputeNodePlan&) const = default;
 };

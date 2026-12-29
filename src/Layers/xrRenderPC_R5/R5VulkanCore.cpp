@@ -3749,28 +3749,10 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             }
         }
 
-        resource.occupied = true;
-        for (std::uint32_t slot = 0; slot < meshes_.size(); ++slot)
-        {
-            if (meshes_[slot].occupied)
-                continue;
-            resource.generation =
-                meshes_[slot].generation == 0 ? 1 : meshes_[slot].generation;
-            meshes_[slot] = std::move(resource);
-            return { resource_owner_, slot, meshes_[slot].generation };
-        }
-        if (meshes_.size() >= MeshHandle::InvalidSlot)
-        {
+        const MeshHandle handle = publish_mesh(std::move(resource), "create_static_mesh");
+        if (!valid_handle_value(handle))
             cleanup();
-            emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_TOO_MANY_OBJECTS,
-                "R5 mesh handle storage is exhausted");
-            return {};
-        }
-        const std::size_t slot = meshes_.size();
-        if (slot < retired_mesh_generations_.size())
-            resource.generation = retired_mesh_generations_[slot] == 0 ? 1 : retired_mesh_generations_[slot];
-        meshes_.push_back(std::move(resource));
-        return { resource_owner_, static_cast<std::uint32_t>(slot), meshes_.back().generation };
+        return handle;
     }
     catch (const std::bad_alloc&)
     {
@@ -3786,6 +3768,73 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             "Unexpected exception while creating a static mesh");
         return {};
     }
+}
+
+// Leaves the resource unchanged when it fails.
+MeshHandle VulkanCore::publish_mesh(MeshResource&& resource, const char* operation)
+{
+    for (std::uint32_t slot = 0; slot < meshes_.size(); ++slot)
+    {
+        if (meshes_[slot].occupied)
+            continue;
+        resource.generation =
+            meshes_[slot].generation == 0 ? 1 : meshes_[slot].generation;
+        meshes_[slot] = std::move(resource);
+        meshes_[slot].occupied = true;
+        return { resource_owner_, slot, meshes_[slot].generation };
+    }
+    const std::size_t slot = meshes_.size();
+    if (slot >= MeshHandle::InvalidSlot)
+    {
+        emit(DiagnosticSeverity::Error, operation, VK_ERROR_TOO_MANY_OBJECTS,
+            "R5 mesh handle storage is exhausted");
+        return {};
+    }
+    if (slot < retired_mesh_generations_.size())
+        resource.generation = retired_mesh_generations_[slot] == 0 ? 1 : retired_mesh_generations_[slot];
+    meshes_.push_back(std::move(resource));
+    meshes_.back().occupied = true;
+    return { resource_owner_, static_cast<std::uint32_t>(slot), meshes_.back().generation };
+}
+
+MeshHandle VulkanCore::create_skinned_mesh(std::span<const R5GpuSkinnedVertex> vertices,
+    std::span<const std::uint32_t> indices) noexcept
+{
+    constexpr std::size_t limit = std::numeric_limits<std::uint32_t>::max();
+    const bool usable = initialized_ && device_ != VK_NULL_HANDLE && !fatal_ &&
+        !validation_failed_.load(std::memory_order_relaxed) && !vertices.empty() &&
+        !indices.empty() && vertices.size() <= limit && indices.size() <= limit &&
+        std::ranges::all_of(indices, [&](std::uint32_t index) { return index < vertices.size(); });
+    MeshResource resource;
+    std::string diagnostics = "R5 skinned mesh data or Vulkan core state is invalid";
+    try
+    {
+        if (usable && canonical_geometry_arena_.stage(std::as_bytes(vertices),
+                std::as_bytes(indices), resource.canonical_addresses, diagnostics))
+        {
+            resource.vertex_stride = sizeof(R5GpuSkinnedVertex);
+            resource.vertex_count = static_cast<std::uint32_t>(vertices.size());
+            resource.index_count = static_cast<std::uint32_t>(indices.size());
+            for (const R5GpuSkinnedVertex& vertex : vertices)
+            {
+                for (const std::uint8_t bone : vertex.bones)
+                    resource.bone_count = std::max(resource.bone_count, bone + 1U);
+            }
+            const MeshHandle handle = publish_mesh(std::move(resource), "create_skinned_mesh");
+            if (valid_handle_value(handle))
+                return handle;
+            diagnostics = "R5 skinned mesh was not published";
+        }
+    }
+    catch (...)
+    {
+        diagnostics = "Unexpected exception while creating a skinned mesh";
+    }
+    canonical_geometry_arena_.cancel_pending(resource.canonical_addresses);
+    canonical_geometry_arena_.release(resource.canonical_addresses);
+    emit(DiagnosticSeverity::Error, "create_skinned_mesh", VK_ERROR_INITIALIZATION_FAILED, "%s",
+        diagnostics.c_str());
+    return {};
 }
 
 bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
@@ -3970,49 +4019,6 @@ bool VulkanCore::validate_indexed_draw(const IndexedDraw& draw) const noexcept
     return true;
 }
 
-bool VulkanCore::validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept
-{
-    if (!initialized_ || fatal_ || validation_failed_.load(std::memory_order_relaxed) ||
-        !valid(xray::render::r5::validate_dynamic_indexed_draw(draw)) ||
-        draw.pipeline.owner != resource_owner_ || draw.pipeline.slot > 1)
-    {
-        return false;
-    }
-
-    const WorldPipelineResource& pipeline = draw.pipeline.slot == 0 ?
-        bootstrap_world_pipeline_ : bootstrap_sampled_opaque_pipeline_;
-    const VertexLayout layout = { pipeline.vertex_stride,
-        pipeline.attributes.data(), pipeline.attribute_count };
-    if (!pipeline.occupied || pipeline.generation != draw.pipeline.generation ||
-        pipeline.pipeline == VK_NULL_HANDLE || pipeline.render_pass != render_pass_ ||
-        pipeline.main_pass != main_pass_compatibility() || pipeline.draw_kind != draw.draw_kind ||
-        pipeline.topology != draw.topology || !complete_layout_equal(layout, draw.vertex_layout))
-    {
-        return false;
-    }
-    if (draw.draw_kind == WorldDrawKind::PositionColor)
-        return draw.pipeline.slot == 0;
-    if (draw.pipeline.slot != 1 || !valid_handle_value(draw.material) ||
-        draw.material.owner != resource_owner_ || draw.material.slot >= sampled_opaque_materials_.size())
-    {
-        return false;
-    }
-    const SampledOpaqueMaterialResource& material = sampled_opaque_materials_[draw.material.slot];
-    if (!material.occupied || material.generation != draw.material.generation ||
-        material.retain_count == 0 ||
-        material.descriptor_set == VK_NULL_HANDLE ||
-        !valid_handle_value(material.texture) ||
-        material.texture.owner != resource_owner_ ||
-        material.texture.slot >= textures_.size()) {
-      return false;
-    }
-    const TextureResource& texture = textures_[material.texture.slot];
-    return texture.occupied && texture.generation == material.texture.generation &&
-        texture.image != VK_NULL_HANDLE && texture.view != VK_NULL_HANDLE &&
-        texture.descriptor_set == material.descriptor_set && texture.material_ref_count != 0 &&
-        texture.info.array_layers == 1 && !texture.info.cube;
-}
-
 bool VulkanCore::record_indexed_draw(const IndexedDraw&) noexcept
 {
     // The render graph records every draw. Only the Linux tracer still calls this.
@@ -4123,13 +4129,26 @@ void VulkanCore::omit_unusable_gameplay_resources()
                             material.recipe != R4MaterialRecipe::Terrain);
                 });
     };
+    std::size_t batches = 0;
+    const auto skin_usable = [&](const R5GpuDrawRecord& draw)
+    {
+        const MeshResource& mesh = meshes_[draw.geometry_index];
+        const std::uint32_t palette =
+            gameplay_scene_.instances[draw.instance_index].skin_palette_offset;
+        if (mesh.bone_count == 0 || palette == R5GameplayInvalidIndex)
+            return mesh.bone_count == 0 && palette == R5GameplayInvalidIndex;
+        const std::size_t bones = gameplay_scene_.skins.size();
+        batches += (mesh.vertex_count + R5SkinBatchVertices - 1) / R5SkinBatchVertices;
+        return palette <= bones && mesh.bone_count <= bones - palette &&
+            batches <= R5MaxSkinBatches;
+    };
     std::uint32_t omitted = omit_unusable_r5_gameplay_draws(gameplay_scene_,
         [&](const R5GpuDrawRecord& draw)
         {
             const bool geometry_usable =
                 (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ?
                 draw.geometry_index < gameplay_scene_.dynamic_geometries.size() :
-                mesh_usable(draw.geometry_index);
+                mesh_usable(draw.geometry_index) && skin_usable(draw);
             return geometry_usable && material_usable(draw.material_index);
         });
     std::size_t blade_count = 0;
@@ -4184,6 +4203,98 @@ void VulkanCore::omit_unusable_gameplay_resources()
     }
 }
 
+void VulkanCore::destroy_skinned_vertices(SkinnedVertexBuffer& target) noexcept
+{
+    if (target.buffer != VK_NULL_HANDLE)
+        vkDestroyBuffer(device_, target.buffer, nullptr);
+    if (target.memory != VK_NULL_HANDLE)
+        memory_allocator_.free(target.memory);
+    target = {};
+}
+
+bool VulkanCore::ensure_skinned_vertex_capacity(
+    SkinnedVertexBuffer& target, VkDeviceSize capacity, std::string& diagnostics)
+{
+    if (target.buffer != VK_NULL_HANDLE && target.capacity >= capacity)
+        return true;
+    constexpr VkDeviceSize minimum = 1024U * 1024U;
+    // skinning.hlsl writes whole vectors, and Vulkan promises nothing about addresses.
+    constexpr VkDeviceSize alignment = 16;
+    SkinnedVertexBuffer grown;
+    grown.capacity = std::max(minimum, capacity + capacity / 4U);
+    const VkBufferCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = grown.capacity + alignment,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    VkResult result = vkCreateBuffer(device_, &info, nullptr, &grown.buffer);
+    if (result == VK_SUCCESS)
+        result = memory_allocator_.allocate_for_buffer(
+            grown.buffer, R5VulkanMemoryUsage::Device, "skinned vertices", grown.memory);
+    if (result != VK_SUCCESS)
+    {
+        destroy_skinned_vertices(grown);
+        diagnostics = "The buffer for skinned vertices was not created: VkResult " +
+            std::to_string(static_cast<int>(result));
+        return false;
+    }
+    const VkBufferDeviceAddressInfo address = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = grown.buffer};
+    grown.address = align_up_saturated(vkGetBufferDeviceAddress(device_, &address), alignment);
+    // The frame that used the old buffer has finished.
+    destroy_skinned_vertices(target);
+    target = grown;
+    return true;
+}
+
+// Gives each animated surface a place for its skinned vertices, and the draws a
+// geometry record that points to it.
+bool VulkanCore::place_skinned_draws(std::string& diagnostics)
+{
+    std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
+    // The records of the last frame followed those of the meshes.
+    geometries.resize(meshes_.size());
+    skin_batches_.clear();
+    skinned_geometries_.clear();
+    VkDeviceSize size = 0;
+    for (R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    {
+        const std::uint32_t palette =
+            gameplay_scene_.instances[draw.instance_index].skin_palette_offset;
+        if (palette == R5GameplayInvalidIndex)
+            continue;
+        const auto [placed, added] = skinned_geometries_.try_emplace(
+            std::uint64_t{draw.geometry_index} << 32U | palette,
+            static_cast<std::uint32_t>(geometries.size()));
+        if (added)
+        {
+            const MeshResource& mesh = meshes_[draw.geometry_index];
+            for (std::uint32_t first = 0; first < mesh.vertex_count; first += R5SkinBatchVertices)
+            {
+                skin_batches_.push_back({
+                    mesh.canonical_addresses.vertices +
+                        VkDeviceSize{first} * sizeof(R5GpuSkinnedVertex),
+                    size + VkDeviceSize{first} * sizeof(R5CanonicalVertex),
+                    std::min(mesh.vertex_count - first, R5SkinBatchVertices), palette});
+            }
+            geometries.push_back({0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex), 0,
+                mesh.vertex_count, mesh.index_count, 0, 0, size,
+                mesh.canonical_addresses.indices});
+            size += VkDeviceSize{mesh.vertex_count} * sizeof(R5CanonicalVertex);
+        }
+        draw.geometry_index = placed->second;
+    }
+    SkinnedVertexBuffer& target = skinned_vertices_[frame_index_];
+    if (!ensure_skinned_vertex_capacity(target, size, diagnostics))
+        return false;
+    for (R5GpuSkinBatch& batch : skin_batches_)
+        batch.target_address += target.address;
+    for (std::size_t index = meshes_.size(); index != geometries.size(); ++index)
+        geometries[index].vertex_address += target.address;
+    return true;
+}
+
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
     const auto upload_begin = std::chrono::steady_clock::now();
@@ -4209,7 +4320,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         geometry_generations.assign(meshes_.size(), 0);
     for (const R5GpuDrawRecord& draw : gameplay_scene_.draws)
     {
-        if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0)
+        if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0 ||
+            meshes_[draw.geometry_index].bone_count != 0)
             continue;
         geometry_generations[draw.geometry_index] =
             meshes_[draw.geometry_index].generation;
@@ -4530,6 +4642,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     set_frame_profile_cpu(FrameProfileStage::SceneCacheBuild,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
+    if (!place_skinned_draws(diagnostics))
+        return false;
     const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
     const std::vector<R5GpuMaterialRecord>& materials = gameplay_static_cache_.materials;
     const std::vector<R5GpuGeometryRecord>& dynamic_geometries =
@@ -4539,7 +4653,6 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     const std::vector<std::uint32_t>& dynamic_indices =
         gameplay_scene_.dynamic_indices;
     std::array<std::byte, sizeof(R5GpuLightRecord)> neutral_light = {};
-    std::array<std::byte, 48> neutral_skin = {};
     struct Segment
     {
         std::string source;
@@ -4600,8 +4713,11 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            no_projection ? &neutral_shadow : gameplay_scene_.local_shadows.data(),
            (no_projection ? 1 : gameplay_scene_.local_shadows.size()) *
                sizeof(R5GpuLocalShadowRecord), false);
-    append(frame_segments, frame_capacity, "builtin.scene.skins",
-           neutral_skin.data(), neutral_skin.size(), false);
+    const std::vector<R5GpuSkinMatrix>& skins = gameplay_scene_.skins;
+    append(frame_segments, frame_capacity, "builtin.scene.skins", skins.data(),
+           skins.size() * sizeof(R5GpuSkinMatrix), false);
+    append(frame_segments, frame_capacity, "builtin.scene.skinBatches", skin_batches_.data(),
+           skin_batches_.size() * sizeof(R5GpuSkinBatch), false);
 
     profile_begin = std::chrono::steady_clock::now();
     GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
@@ -4642,9 +4758,11 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             std::chrono::steady_clock::now() - profile_begin).count());
     profile_begin = std::chrono::steady_clock::now();
     upload.resources.clear();
-    upload.resources.reserve(frame_segments.size());
+    upload.resources.reserve(frame_segments.size() + 1);
     for (const Segment& segment : frame_segments)
         upload.resources.push_back({segment.source, upload.buffer, segment.offset, segment.size});
+    upload.resources.push_back({"builtin.scene.skinnedVertices",
+        skinned_vertices_[frame_index_].buffer, 0, VK_WHOLE_SIZE});
 
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
@@ -6710,7 +6828,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 record_barriers({}, clear_barriers);
             }
             record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-            const std::uint32_t element_count = node.element_count != 0U ?
+            const std::uint32_t element_count = node.skin_batches ?
+                static_cast<std::uint32_t>(skin_batches_.size()) : node.element_count != 0U ?
                 node.element_count :
                 r5_stream_draws(gameplay_scene_.draws,
                     R5OrderedStream::None).end;
@@ -6725,7 +6844,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
-            if (node.element_count == 0U)
+            if (node.element_count == 0U && !node.skin_batches)
             {
                 const std::array<std::uint32_t, 2> constants = {
                     element_count, node.view_index};
@@ -6733,7 +6852,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                     VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                     constants.data());
             }
-            vkCmdDispatch(command, (element_count + 63U) / 64U, 1, 1);
+            vkCmdDispatch(command,
+                node.skin_batches ? element_count : (element_count + 63U) / 64U, 1, 1);
             finish_profile_node();
             continue;
         }
@@ -7796,6 +7916,8 @@ void VulkanCore::shutdown() noexcept
                 memory_allocator_.free(upload.memory);
             upload = {};
         }
+        for (SkinnedVertexBuffer& target : skinned_vertices_)
+            destroy_skinned_vertices(target);
         gameplay_static_cache_ = {};
         gameplay_static_cache_reported_ = false;
         retired_mesh_generations_.resize(std::max(retired_mesh_generations_.size(), meshes_.size()), 1);

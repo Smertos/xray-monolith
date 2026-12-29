@@ -607,6 +607,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
         {"builtin.scene.materialTextures", "sampled_image_array"},
         {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+        {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
+        {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
         {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
     };
     R5CompiledRenderGraph compiled;
@@ -670,8 +672,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
             return false;
         }
     }
-    if (!expect(stage_count == 81U,
-                "the JSON matrix must compile sixteen compute and thirty-seven graphics programs"))
+    if (!expect(stage_count == 80U,
+                "the JSON matrix must compile seventeen compute and thirty-six graphics programs"))
     {
         return false;
     }
@@ -685,7 +687,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     }
 
     const auto* rigid = artifact_for(artifacts, "gameplay_rigid");
-    const auto* skinned = artifact_for(artifacts, "gameplay_skinned");
+    const auto* skinning = artifact_for(artifacts, "gameplay_skinning");
     const auto* cull = artifact_for(artifacts, "gameplay_cull");
     const auto* sun_cull = artifact_for(artifacts, "gameplay_sun_cull0");
     const auto* lighting = artifact_for(artifacts, "gameplay_lighting");
@@ -695,7 +697,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto* rain_splashes = artifact_for(artifacts, "gameplay_rain_splashes");
     const auto* rain_composite = artifact_for(artifacts, "gameplay_rain_composite");
     const auto* fullscreen = artifact_for(artifacts, "gameplay_fullscreen");
-    if (!expect(rigid && skinned && cull && sun_cull && lighting && sky && clouds &&
+    if (!expect(rigid && skinning && cull && sun_cull && lighting && sky && clouds &&
                     rain && rain_splashes && rain_composite && fullscreen,
                 "every representative artifact must be retained"))
     {
@@ -729,7 +731,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
         return false;
     }
     const auto* rigid_fragment = stage_for(*rigid, R5ShaderStage::Fragment);
-    const auto* skinned_vertex = stage_for(*skinned, R5ShaderStage::Vertex);
+    const auto* skinning_compute = stage_for(*skinning, R5ShaderStage::Compute);
     const auto* cull_compute = stage_for(*cull, R5ShaderStage::Compute);
     const auto* sun_cull_compute = stage_for(*sun_cull, R5ShaderStage::Compute);
     const auto* lighting_fragment = stage_for(*lighting, R5ShaderStage::Fragment);
@@ -798,7 +800,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     if (!expect(depth->first_node == node_order("gameplay_rigid") &&
                     depth->last_node == node_order("gameplay_fullscreen") &&
                     indirect->first_node == node_order("gameplay_cull") &&
-                    indirect->last_node == node_order("gameplay_skinned"),
+                    indirect->last_node == node_order("gameplay_rigid"),
             "resource lifetimes must reach from the producer to the last consumer"))
     {
         return false;
@@ -832,12 +834,50 @@ bool compiles_json_driven_gameplay_abi_matrix()
     const auto visible_index_barrier = find_buffer_barrier(
         "gameplay_rain_streaks",
         "gameplay_rain_streak_cull.visibleDropIndices");
-    return expect(resources.images.size() == 52U &&
+    // The shaders of these passes read the skinned vertices through an address, which
+    // no reflection shows. So each of them must say it.
+    std::size_t skinned_writes = 0;
+    std::size_t skinned_reads = 0;
+    bool skinned_order = true;
+    for (const auto& node : description.nodes)
+    {
+        const bool pulls_vertices = std::ranges::any_of(node.inputs, [](const auto& input) {
+            return input.source == "builtin.scene.dynamicVertexData"; });
+        const bool reads_skinned = std::ranges::any_of(node.inputs, [](const auto& input) {
+            return input.source == "builtin.scene.skinnedVertices"; });
+        // Nothing that moves stops the rain, and marks and flares are no models.
+        const bool without_models = node.id == "gameplay_rain_occlusion" ||
+            node.id == "gameplay_wet_occlusion" || node.id == "gameplay_wallmarks" ||
+            node.id == "gameplay_flares";
+        if (node.id != "gameplay_skinning")
+        {
+            skinned_order = skinned_order &&
+                reads_skinned == (pulls_vertices && !without_models) && (!reads_skinned ||
+                    node_order(node.id.c_str()) > node_order("gameplay_skinning"));
+        }
+        const auto* barrier =
+            find_buffer_barrier(node.id.c_str(), "builtin.scene.skinnedVertices");
+        if (!barrier)
+            continue;
+        skinned_writes += barrier->destination_access_mask ==
+            (VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        skinned_reads +=
+            barrier->source_stage_mask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
+            (barrier->source_access_mask & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0 &&
+            barrier->destination_stage_mask == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT &&
+            barrier->destination_access_mask == VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    }
+    if (!expect(skinned_order && skinned_writes == 1U && skinned_reads == 1U,
+            "all passes with models must wait for the skinning"))
+    {
+        return false;
+    }
+    return expect(resources.images.size() == 49U &&
                       depth != resources.images.end() &&
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 60U,
+           expect(resources.buffers.size() == 62U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -865,14 +905,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "the cull output must expose one clearable indirect count") &&
            expect(resources.buffer_descriptors.size() == 86U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 16U &&
+           expect(rendering.compute_nodes.size() == 17U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
                       rain_prepare != rendering.compute_nodes.end() &&
                       rain_prepare->element_count == 1U &&
                       rain_streak_cull != rendering.compute_nodes.end() &&
                       rain_streak_cull->element_count == 2500U &&
-                      rendering.nodes.size() == 37U &&
+                      rendering.nodes.size() == 36U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndirect &&
@@ -970,8 +1010,8 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "rain compaction must synchronize prepare, cull, indirect draw, and vertex reads") &&
            expect(rigid_vertex && rigid_vertex->descriptors.size() == 7U,
                   "rigid pulling must retain frame, metadata, and dynamic geometry buffers") &&
-           expect(skinned_vertex && skinned_vertex->descriptors.size() == 5U,
-                  "skinned pulling must add only the palette table") &&
+           expect(skinning_compute && skinning_compute->descriptors.size() == 2U,
+                  "skinning must reach the vertices only through their addresses") &&
            expect(rigid_fragment && rigid_fragment->descriptors.size() == 4U &&
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
@@ -1175,6 +1215,8 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.scene.materialSamplers", "sampler_array<16>"},
         {"builtin.scene.materialTextures", "sampled_image_array"},
         {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+        {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
+        {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
         {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"},
     };
     R5RenderGraphRuntime runtime(
@@ -1228,14 +1270,14 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
             return image.source == "builtin.environment.rain" &&
                 image.format == R5RenderGraphImageFormat::ExternalSampled;
         });
-    return expect(pending && pending->compiled.nodes.size() == 52U &&
+    return expect(pending && pending->compiled.nodes.size() == 53U &&
                       has_clouds && has_cloud0 && has_cloud1 &&
                       has_sky && has_sky0 && has_sky1 && has_rain &&
                       has_rain_image &&
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 16U &&
+                      pending->rendering_plan->compute_nodes.size() == 17U &&
                       pending->rendering_plan->nodes.size() == 36U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }

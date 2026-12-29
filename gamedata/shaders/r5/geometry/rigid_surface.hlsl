@@ -39,9 +39,6 @@ XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 #ifdef XRAY_R5_BINDING_materialSamplers
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #endif
-#ifdef XRAY_R5_BINDING_skins
-XRAY_R5_BINDING_skins StructuredBuffer<R5SkinMatrix> skins;
-#endif
 
 struct R5RigidVertexOutput
 {
@@ -244,70 +241,12 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
 }
 #endif
 
-#ifdef XRAY_R5_BINDING_skins
-R5RigidVertexOutput vs_skinned(uint indirectVertex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
-{
-    R5DrawRecord draw = draws[visibleDrawIndex];
-    R5GeometryRecord geometry = geometries[draw.geometryIndex];
-    R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
-    float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
-    float3 localNormal = r5_pull_physical_normal(geometry, vertexIndex);
-    uint2 localTangents = r5_pull_physical_tangents(geometry, vertexIndex);
-    uint4 boneIndices = r5_pull_physical_bone_indices(geometry, vertexIndex);
-    float4 boneWeights = r5_pull_physical_bone_weights(geometry, vertexIndex);
-    boneWeights /= max(dot(boneWeights, 1.0), 0.0001);
-
-    float3 skinnedPosition = 0.0;
-    float3 skinnedNormal = 0.0;
-    float3 skinnedTangent = 0.0;
-    float3 skinnedBinormal = 0.0;
-    [unroll]
-    for (uint influence = 0u; influence != 4u; ++influence)
-    {
-        R5SkinMatrix skin = skins[instance.skinPaletteOffset + boneIndices[influence]];
-        skinnedPosition += r5_skin_position(skin, localPosition) * boneWeights[influence];
-        skinnedNormal += r5_skin_direction(skin, localNormal) * boneWeights[influence];
-        skinnedTangent += r5_skin_direction(skin,
-            r5_unpack_direction(localTangents.x)) * boneWeights[influence];
-        skinnedBinormal += r5_skin_direction(skin,
-            r5_unpack_direction(localTangents.y)) * boneWeights[influence];
-    }
-    float3 worldPosition = r5_transform_position(instance, skinnedPosition);
-
-    R5RigidVertexOutput output;
-    output.position = r5_apply_draw_depth_range(
-        r5_draw_clip_position(frameData[0], draw.flags, worldPosition), draw.flags);
-    output.worldPosition = worldPosition;
-    output.worldNormal = r5_transform_direction(instance, normalize(skinnedNormal));
-    output.worldTangent = r5_transform_direction(instance, skinnedTangent);
-    output.worldBinormal = r5_transform_direction(instance, skinnedBinormal);
-    output.uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
-    output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
-    output.hemi = r5_pull_physical_hemi(geometry, vertexIndex);
-    output.lodUv1 = output.uv0;
-    output.lodParameters = float3(0.0, 1.0, 1.0);
-    output.familyIndex = draw.familyIndex;
-    output.drawFlags = draw.flags;
-    return output;
-}
-#endif
-
-#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_skins)
+#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_materialTextures)
 R5RigidVertexOutput r5_occlusion_vertex(uint indirectVertex,
     uint visibleDrawIndex, float4x4 viewProjection)
 {
     R5DrawRecord draw = draws[visibleDrawIndex];
-    bool skinned = draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
-        draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST;
-    R5RigidVertexOutput output;
-    [branch]
-    if (skinned)
-        output = vs_skinned(indirectVertex, visibleDrawIndex);
-    else
-        output = vs_rigid(indirectVertex, visibleDrawIndex);
+    R5RigidVertexOutput output = vs_rigid(indirectVertex, visibleDrawIndex);
     if ((draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
         output.position = float4(2.0, 2.0, 2.0, 1.0);
     else

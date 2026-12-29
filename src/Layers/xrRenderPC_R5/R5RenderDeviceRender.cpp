@@ -525,6 +525,8 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.scene.materialSamplers", "sampler_array<16>"},
                     {"builtin.scene.materialTextures", "sampled_image_array"},
                     {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+                    {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
+                    {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
                     {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
                 &graph_shader_compiler);
         std::string diagnostics;
@@ -1036,6 +1038,14 @@ xray::render::r5::MeshHandle R5RenderDeviceRender::create_static_mesh(
     return m_impl->core ? m_impl->core->create_static_mesh(mesh) : xray::render::r5::MeshHandle{};
 }
 
+xray::render::r5::MeshHandle R5RenderDeviceRender::create_skinned_mesh(
+    std::span<const xray::render::r5::R5GpuSkinnedVertex> vertices,
+    std::span<const std::uint32_t> indices) noexcept
+{
+    return m_impl->core ? m_impl->core->create_skinned_mesh(vertices, indices) :
+        xray::render::r5::MeshHandle{};
+}
+
 bool R5RenderDeviceRender::destroy_mesh(xray::render::r5::MeshHandle mesh) noexcept
 {
     return m_impl->core && m_impl->core->destroy_mesh(mesh);
@@ -1167,12 +1177,6 @@ bool R5RenderDeviceRender::sampled_opaque_material_texture(
     xray::render::r5::TextureHandle& texture) const noexcept
 {
     return m_impl->core && m_impl->core->sampled_opaque_material_texture(material, texture);
-}
-
-bool R5RenderDeviceRender::validate_dynamic_indexed_draw(
-    const xray::render::r5::DynamicIndexedDraw& draw) const noexcept
-{
-    return m_impl->core && m_impl->core->validate_dynamic_indexed_draw(draw);
 }
 
 bool R5RenderDeviceRender::validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept

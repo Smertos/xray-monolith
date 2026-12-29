@@ -24,14 +24,6 @@ uint3 r5_physical_uint3(uint64_t address)
         r5_physical_uint(address + 8u));
 }
 
-uint4 r5_physical_uint4(uint64_t address)
-{
-    return uint4(r5_physical_uint(address),
-        r5_physical_uint(address + 4u),
-        r5_physical_uint(address + 8u),
-        r5_physical_uint(address + 12u));
-}
-
 // The upper byte holds something else.
 float3 r5_unpack_direction(uint packed)
 {
@@ -130,20 +122,6 @@ uint2 r5_pull_physical_tangents(R5GeometryRecord geometry, uint vertexIndex)
         geometry, vertexIndex, geometry.positionOffsetBytes + 36u));
 }
 
-uint4 r5_pull_physical_bone_indices(
-    R5GeometryRecord geometry, uint vertexIndex)
-{
-    return r5_physical_uint4(r5_physical_vertex_address(
-        geometry, vertexIndex, geometry.boneIndexOffsetBytes));
-}
-
-float4 r5_pull_physical_bone_weights(
-    R5GeometryRecord geometry, uint vertexIndex)
-{
-    return asfloat(r5_physical_uint4(r5_physical_vertex_address(
-        geometry, vertexIndex, geometry.boneWeightOffsetBytes)));
-}
-
 float3 r5_pull_position(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
     uint vertexIndex)
 {
@@ -200,20 +178,6 @@ uint2 r5_pull_tangents(ByteAddressBuffer vertexData,
 {
     return vertexData.Load2(r5_vertex_address(geometry, vertexIndex,
         geometry.positionOffsetBytes + 36u));
-}
-
-uint4 r5_pull_bone_indices(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
-    uint vertexIndex)
-{
-    return vertexData.Load4(
-        r5_vertex_address(geometry, vertexIndex, geometry.boneIndexOffsetBytes));
-}
-
-float4 r5_pull_bone_weights(ByteAddressBuffer vertexData, R5GeometryRecord geometry,
-    uint vertexIndex)
-{
-    return asfloat(vertexData.Load4(
-        r5_vertex_address(geometry, vertexIndex, geometry.boneWeightOffsetBytes)));
 }
 
 #endif

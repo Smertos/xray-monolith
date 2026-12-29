@@ -328,7 +328,8 @@ bool build_r5_render_graph_shader_contract(const R5RenderGraphNode& node,
             return false;
         }
         if (input.binding->resource_class == "execution" ||
-            input.binding->resource_class == "depth_attachment")
+            input.binding->resource_class == "depth_attachment" ||
+            input.binding->resource_class == "device_address")
             continue;
         if (input.binding->resource_class == "color_attachment")
         {

@@ -1,0 +1,12 @@
+{
+  "id": "gameplay_skinning",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/skinning.hlsl", "entry": "cs_skinning"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch_skin_batches"},
+  "inputs": {
+    "skinBatches": {"source": "builtin.scene.skinBatches", "type": "storage_buffer<R5SkinBatch>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "skins": {"source": "builtin.scene.skins", "type": "storage_buffer<R5SkinMatrix>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "access": "read_write", "binding": {"class": "device_address", "visibility": ["compute"]}}
+  },
+  "outputs": {}
+}

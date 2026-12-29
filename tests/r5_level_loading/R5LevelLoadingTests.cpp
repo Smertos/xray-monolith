@@ -12,9 +12,11 @@
 #include "Platform/SdlPlatformRuntime.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
+#include "R5SkeletalVisual.h"
 #include "xrCDB/ISpatial.h"
 #include "Properties.h"
 #include "xrLevel.h"
+#include "../r5_model_lifetime/R5TestModel.h"
 
 #include <SDL3/SDL_hints.h>
 #include <volk.h>
@@ -392,6 +394,37 @@ void save_level(const std::string& path)
     save(path, level);
 }
 
+// An animated model is the only visual of this level.
+void save_model_level(const std::string& path)
+{
+    CMemoryWriter level;
+    chunk(level, fsL_SHADERS, [&] {
+        level.w_u32(1);
+        level.w_stringZ("");
+    });
+    chunk(level, fsL_VISUALS, [&] {
+        chunk(level, 0, [&] {
+            r5_test_model::write_model(level);
+            chunk(level, OGF_CHILDREN, [&] {
+                std::vector<vertBoned1W> vertices(3);
+                for (std::size_t index = 0; index != vertices.size(); ++index)
+                {
+                    vertBoned1W& vertex = vertices[index];
+                    vertex = {};
+                    vertex.P.set(index == 1 ? 1.f : 0.f, index == 2 ? 1.f : 0.f, 0.f);
+                    vertex.N.set(0.f, 0.f, -1.f);
+                    vertex.matrix = index % 2;
+                }
+                r5_test_model::write_surface(level, 0, 1, vertices, {0, 1, 2, 0, 2, 1});
+            });
+        });
+    });
+    chunk(level, fsL_SECTORS, [&] {
+        chunk(level, 0, [&] { chunk(level, fsP_Root, [&] { level.w_u32(0); }); });
+    });
+    save(path, level);
+}
+
 // One model of grass has a texture, and the other one has not.
 void save_details(const std::string& path)
 {
@@ -496,7 +529,7 @@ void save_game(const std::string& root)
     CMemoryWriter no_particles;
     chunk(no_particles, 1, [&] { no_particles.w_u16(1); });
     save(data + "particles.xr", no_particles);
-    for (const char* texture : {"wall", "wall_nm", "tree"})
+    for (const char* texture : {"wall", "wall_nm", "tree", "test/test"})
         save_texture(data + "textures/" + texture + ".dds");
     std::filesystem::copy(XRAY_TEST_SHADERS, data + "shaders",
         std::filesystem::copy_options::recursive);
@@ -509,6 +542,8 @@ void save_game(const std::string& root)
     save_level(level + "level");
     save_geometry(level + "level.geom");
     save_details(level + "level.details");
+    save_model_level(data + "levels/model/level");
+    save_geometry(data + "levels/model/level.geom");
 }
 
 void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
@@ -540,6 +575,43 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("released: ") == 1, name + " released textures with its unload");
     }
     renderer.render.set_texture_retention(std::chrono::seconds(30));
+}
+
+// The renderer makes the mesh of a model in the first frame that shows it, and frees
+// it with the level. Render() needs the objects of the game, so nothing is drawn.
+void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
+{
+    require(renderer.load("model") == 0, "the model was refused");
+    const auto* skeleton = dynamic_cast<R5SkeletalVisual*>(renderer.render.getVisual(0));
+    require(skeleton && skeleton->source_geometry().size() == 1, "the model has no surface");
+    const auto& surface = skeleton->source_geometry().front();
+    const auto frame = [&] {
+        Fmatrix view;
+        Fmatrix projection;
+        view.build_camera_dir({0.f, 0.f, -3.f}, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
+        projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+        Device.vCameraPosition.set(0.f, 0.f, -3.f);
+        Device.mProjectHud = projection;
+        Device.mFullTransform.mul(projection, view);
+        renderer.device.Begin();
+        renderer.device.SetCacheXform(view, projection);
+        renderer.render.Calculate();
+        renderer.device.End();
+    };
+    require(!surface.mesh, "a model that nobody has seen uses video memory");
+    frame();
+    require(surface.mesh && xray::render::r5::valid_handle_value(surface.mesh->handle()),
+        "a visible model has no mesh");
+    const auto mesh = surface.mesh.get();
+    frame();
+    require(surface.mesh.get() == mesh, "the mesh was made again");
+    require(std::ranges::none_of(warnings, [](const std::string& line) {
+            return line.find("skeletal") != std::string::npos ||
+                line.find("not admitted") != std::string::npos; }),
+        "the model was omitted");
+    renderer.render.level_Unload();
+    for (int count = 0; count != 4; ++count)
+        frame();
 }
 
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
@@ -620,6 +692,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     {
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
+        animated_models_get_their_mesh_when_they_are_seen(renderer);
     }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)

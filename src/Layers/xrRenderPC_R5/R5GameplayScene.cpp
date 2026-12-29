@@ -673,6 +673,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();
+    snapshot.skins.clear();
     snapshot.indirect_draws.clear();
     snapshot.omitted_draws = 0;
     if (!reserve_r5_gameplay_scene_snapshot(
@@ -710,6 +711,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();
+    snapshot.skins.clear();
     snapshot.indirect_draws.clear();
     snapshot.omitted_draws = 0;
     snapshot.sun_shadow.settings[0] = 0;

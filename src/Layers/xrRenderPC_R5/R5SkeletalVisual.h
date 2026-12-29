@@ -1,5 +1,6 @@
 #pragma once
 
+#include "R5GameplayScene.h"
 #include "R5RenderVisual.h"
 #include "R5Wallmarks.h"
 
@@ -55,6 +56,32 @@ struct SkeletalWallmarkVertex
 using SkeletalSourceGeometry =
     std::variant<SkeletalGeometry1W, SkeletalGeometry2W, SkeletalGeometry3W, SkeletalGeometry4W>;
 
+// The vertices of a surface on the GPU, as long as a model uses them.
+class SkinnedMesh
+{
+public:
+    // Tries only once. The handle is invalid when that failed.
+    SkinnedMesh(R5RenderInterface& owner, MeshHandle handle) noexcept
+        : owner_(owner), handle_(handle)
+    {
+    }
+    ~SkinnedMesh();
+    SkinnedMesh(const SkinnedMesh&) = delete;
+    SkinnedMesh& operator=(const SkinnedMesh&) = delete;
+    MeshHandle handle() const noexcept { return handle_; }
+
+private:
+    R5RenderInterface& owner_;
+    const MeshHandle handle_;
+};
+
+// Contains all vertices that a bone moves, before it moves them.
+struct SkinnedBoneBounds
+{
+    u16 bone = 0;
+    Fsphere sphere;
+};
+
 struct SkeletalSourceGeometryRecord
 {
     u32 visual_type = MT_SKELETON_RIGID;
@@ -62,8 +89,14 @@ struct SkeletalSourceGeometryRecord
     shared_str texture;
     SkeletalSourceGeometry geometry;
     std::vector<std::uint32_t> indices32;
+    std::vector<SkinnedBoneBounds> bounds;
+    // The largest sum of absolute weights. It is above 1 if the last one is negative.
+    float weight_reach = 1.f;
+    mutable std::shared_ptr<const SkinnedMesh> mesh;
     mutable std::shared_ptr<const SampledOpaqueMaterialRecord> cached_material;
 };
+
+std::vector<R5GpuSkinnedVertex> pack_skinned_vertices(const SkeletalSourceGeometryRecord& source);
 } // namespace xray::render::r5
 
 class R5SkeletalVisual : public R5RenderVisual, public IKinematics
@@ -184,12 +217,11 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     bool has_skeleton() const noexcept;
     bool surface_has_visible_bones(
         const xray::render::r5::SkeletalSourceGeometryRecord& source) const noexcept;
-    bool skin_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
-        std::vector<xray::render::r5::VertexPositionTexcoord>& vertices,
-        std::vector<std::uint32_t>& indices) const noexcept;
-    bool skin_surface_geometry(const xray::render::r5::SkeletalSourceGeometryRecord& source,
-        std::vector<xray::render::r5::VertexDeferredModel>& vertices,
-        std::vector<std::uint32_t>& indices) const noexcept;
+    // Appends the matrices of all bones. False if one of them has no valid number.
+    bool append_bones(std::vector<xray::render::r5::R5GpuSkinMatrix>& bones) const;
+    // Contains the surface in its current pose, in model space.
+    Fsphere surface_bounds(const xray::render::r5::SkeletalSourceGeometryRecord& source)
+        const noexcept;
 
     // Projects a wallmark onto the surface that a world-space ray hits.
     void add_wallmark(const Fmatrix& transform, const Fvector& start, const Fvector& direction,
