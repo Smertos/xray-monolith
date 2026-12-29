@@ -149,5 +149,8 @@ extern BOOL mem_initialized;
 
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed);
 XRCORE_API void log_vminfo();
+// What the program has allocated, and what the allocator holds without using it.
+// Returns false where only the system could tell.
+XRCORE_API bool heap_usage(size_t& used, size_t& unused);
 
 #endif // xrMemoryH

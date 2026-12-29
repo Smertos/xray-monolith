@@ -66,6 +66,16 @@ void xrMemory::_initialize(BOOL bDebug)
 	stat_calls = 0;
 	stat_counter = 0;
 
+#if defined(__GLIBC__)
+	// glibc stops giving large blocks back to the system as soon as the program has
+	// freed one: it raises this limit to 32 MB, and what is below it stays in the
+	// process. The images and textures that come and go would keep hundreds of MB.
+	mallopt(M_MMAP_THRESHOLD, 1024 * 1024);
+	// With a fixed limit, glibc no longer raises this one either, and the default of
+	// 128 KB would give the end of the heap back and take it again all the time.
+	mallopt(M_TRIM_THRESHOLD, 64 * 1024 * 1024);
+#endif
+
 	u32 features = CPU::ID.feature;
 	if (features & _CPU_FEATURE_MMX)
 	{
