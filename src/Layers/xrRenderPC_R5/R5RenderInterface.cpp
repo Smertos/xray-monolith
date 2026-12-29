@@ -7412,53 +7412,61 @@ void R5RenderInterface::describe_draws()
     std::map<Key, xray::render::r5::R5CapturedDraws> groups;
     std::map<std::pair<std::string, std::string>, std::size_t> owners;
     static const Impl::DrawOwner nobody;
+    const auto group_of = [&](const Impl::DrawOwner& by, const SampledOpaqueMaterialRecord* record,
+                              bool camera, bool hud) -> xray::render::r5::R5CapturedDraws& {
+        const std::size_t owner_id = owners.try_emplace({by.object, by.model}, owners.size()).first->second;
+        const std::size_t material = record ? record->registry_index() : m_impl->materials.size();
+        const auto [entry, added] = groups.try_emplace({owner_id, material, camera, hud});
+        xray::render::r5::R5CapturedDraws& group = entry->second;
+        if (added)
+        {
+            group.object = by.object;
+            group.model = by.model;
+            group.camera = camera;
+            group.hud = hud;
+            if (material < m_impl->materials.size())
+            {
+                const Impl::MaterialEntry& names = m_impl->materials[material];
+                group.shader = names.shader_identity;
+                group.texture = names.texture_identity;
+                group.lightmap = names.lightmap_identity;
+            }
+        }
+        return group;
+    };
     std::size_t owner = 0;
     for (std::size_t index = 0; index != m_impl->world_queue.size(); ++index)
     {
         while (owner + 1 < m_impl->draw_owners.size() && m_impl->draw_owners[owner + 1].first <= index)
             ++owner;
         const auto& draw = m_impl->world_queue[index];
-        const Impl::DrawOwner& by = owner < m_impl->draw_owners.size() ? m_impl->draw_owners[owner] : nobody;
-        const std::size_t owner_id = owners.try_emplace({by.object, by.model}, owners.size()).first->second;
-        const std::size_t material = draw.material ?
-            draw.material->registry_index() : m_impl->materials.size();
-        const bool hud = draw.submission.domain != RenderDomain::World;
-        xray::render::r5::R5CapturedDraws& group = groups[{owner_id, material, draw.use.camera, hud}];
-        if (group.count++ == 0)
-        {
-            group.object = by.object;
-            group.model = by.model;
-            group.camera = draw.use.camera;
-            group.hud = hud;
-            if (material < m_impl->materials.size())
-            {
-                const Impl::MaterialEntry& entry = m_impl->materials[material];
-                group.shader = entry.shader_identity;
-                group.texture = entry.texture_identity;
-                group.lightmap = entry.lightmap_identity;
-            }
-        }
+        xray::render::r5::R5CapturedDraws& group = group_of(
+            owner < m_impl->draw_owners.size() ? m_impl->draw_owners[owner] : nobody, draw.material.get(),
+            draw.use.camera, draw.submission.domain != RenderDomain::World);
         const std::size_t indices = draw.submission.flags == WorldSubmissionFlags::Tree ? draw.tree.slice.index_count :
             draw.submission.flags == WorldSubmissionFlags::DeferredStaticLmh ?
             draw.submission.deferred_slice.index_count : draw.submission.index_count;
+        ++group.count;
         group.triangles += indices / 3;
+    }
+    static const Impl::DrawOwner particle_owner = {.object = "particles"};
+    for (const Impl::ParticleSubmission& particles : m_impl->particle_submissions)
+    {
+        xray::render::r5::R5CapturedDraws& group =
+            group_of(particle_owner, particles.material.get(), true, false);
+        ++group.count;
+        group.triangles += particles.indices.size() / 3;
+    }
+    static const Impl::DrawOwner tree_owner = {.object = "distant trees"};
+    for (const Impl::LodWorldSubmission& tree : m_impl->world_queue_lods)
+    {
+        xray::render::r5::R5CapturedDraws& group =
+            group_of(tree_owner, tree.material.get(), tree.use.camera, false);
+        ++group.count;
+        group.triangles += 2;
     }
     for (auto& [key, group] : groups)
         m_impl->captured_draws.push_back(std::move(group));
-    const auto add = [this](const char* object, std::size_t count, std::size_t triangles) {
-        if (count == 0)
-            return;
-        xray::render::r5::R5CapturedDraws& group = m_impl->captured_draws.emplace_back();
-        group.object = object;
-        group.camera = true;
-        group.count = static_cast<std::uint32_t>(count);
-        group.triangles = triangles;
-    };
-    std::size_t particle_indices = 0;
-    for (const Impl::ParticleSubmission& particles : m_impl->particle_submissions)
-        particle_indices += particles.indices.size();
-    add("particles", m_impl->particle_submissions.size(), particle_indices / 3);
-    add("distant trees", m_impl->world_queue_lods.size(), m_impl->world_queue_lods.size() * 2);
 }
 
 void R5RenderInterface::Screenshot(ScreenshotMode mode, LPCSTR name)

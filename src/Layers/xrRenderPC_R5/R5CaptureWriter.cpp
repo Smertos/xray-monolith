@@ -65,7 +65,7 @@ void write_vector(CaptureJson& json, std::string_view key, const Fvector& value)
 void write_game(CaptureJson& json)
 {
     json.begin_object("game");
-    json.text("level", g_pGameLevel ? g_pGameLevel->name().c_str() : "");
+    json.text("level", capture_text(g_pGameLevel ? g_pGameLevel->name().c_str() : nullptr));
     json.integer("frame", Device.dwFrame);
     json.boolean("paused", Device.Paused());
     json.begin_object("camera");
@@ -81,7 +81,7 @@ void write_game(CaptureJson& json)
         const u32 seconds = static_cast<u32>(std::max(environment.GetGameTime(), 0.f));
         string32 time;
         xr_sprintf(time, "%02u:%02u:%02u", seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
-        json.text("weather", weather.c_str() ? weather.c_str() : "");
+        json.text("weather", capture_text(weather.c_str()));
         json.text("time_of_day", time);
         if (const CEnvDescriptorMixer* current = environment.CurrentEnv)
         {
@@ -365,7 +365,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         std::array<char, 32> time = {};
         std::strftime(time.data(), time.size(), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
         name_ = "captures/" + capture_folder_name(time.data(),
-            g_pGameLevel ? job->privacy.clean(g_pGameLevel->name().c_str()) : "menu");
+            g_pGameLevel ? job->privacy.clean(capture_text(g_pGameLevel->name().c_str())) : "menu");
         string_path folder;
         FS.update_path(folder, "$app_data_root$", name_.c_str());
         job->folder = static_cast<const char*>(native_path(folder));
@@ -435,6 +435,13 @@ void R5CaptureWriter::update()
         Msg("! R5 capture: %s is not complete. Is the disk full?", name_.c_str());
         show_notice("The capture is not complete: " + name_);
     }
+}
+
+void R5CaptureWriter::finish()
+{
+    if (thread_.joinable())
+        thread_.join();
+    update();
 }
 
 void R5CaptureWriter::show_notice(std::string text)

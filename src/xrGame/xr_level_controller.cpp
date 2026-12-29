@@ -4,6 +4,7 @@
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "xr_level_controller.h"
 #include "string_table.h"
+#include "ui/UIEditKeyBind.h"
 
 _binding g_key_bindings [bindings_count];
 _key_group g_current_keygroup = _sp;
@@ -712,6 +713,7 @@ public:
 		string256 key;
 		int cnt = _GetItemCount(args, ' ');
 		_GetItems(args, 0, cnt - 1, console_command, ' ');
+		_Trim(console_command);
 		_GetItem(args, cnt - 1, key, ' ');
 
 		int dik = keyname_to_dik(key);
@@ -768,6 +770,14 @@ bool ConsoleBindCmds::execute(int dik)
 
 	Console->Execute(it->second.cmd.c_str());
 	return true;
+}
+
+bool ConsoleBindCmds::execute_capture(int dik)
+{
+	if ((pInput && pInput->WantsTextInput()) || CUIEditKeyBind::IsAssigningKey())
+		return false;
+	const auto it = m_bindConsoleCmds.find(dik);
+	return it != m_bindConsoleCmds.end() && !xr_strcmp(it->second.cmd, "r5_capture") && execute(dik);
 }
 
 void ConsoleBindCmds::save(IWriter* F)

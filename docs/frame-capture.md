@@ -12,7 +12,10 @@ unbind_console kF10
 bind_console r5_capture kF9
 ```
 
-R5 binds F10 at the start only if the key has no other use.
+R5 binds F10 at the start only if the key has no other use. The key also works in the
+main menu, in dialogs and while the game is paused, but not while you type into a text
+field or assign keys. If you quit while the files are being
+written, the game ends when they are complete.
 
 | File | Content |
 |---|---|
@@ -38,7 +41,8 @@ enough memory for its copy. The main menu has only `final.png`.
   render-graph node. They belong to the frame one or two before the picture, because
   copying the images would falsify those of the captured frame.
 - `history`: the times of the last 4096 frames, which is about a minute at 60 frames
-  per second, and the parts of the 20 slowest ones
+  per second, and the parts of the 20 slowest ones. It pauses while another window is
+  active.
 - `settings_changed`: console variables that differ from the start of the program
 - `draws`: what the frame submitted, grouped by object, model, shader and textures.
   `seen_by` tells whether the camera or only a shadow map needs it. Grass and the

@@ -9,7 +9,10 @@
 #include "UIGameCustom.h"
 #include "ui/UIDialogWnd.h"
 #include "ui/UIXmlInit.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_input.h"
+#include "../xrEngine/xr_ioc_cmd.h"
+#include "xr_level_controller.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -75,6 +78,8 @@ struct Dialog : CUIDialogWnd
         AllowCursor(cursor);
         AllowCenterCursor(false); // that needs a window
     }
+    bool WantsTextInput() const override { return typing; }
+    bool typing = false;
 };
 
 CMainMenu* menu = nullptr;
@@ -101,10 +106,42 @@ void require_cursor(bool visible, const char* place)
 }
 
 // As CMainMenu::Activate() does it
+// Stands for r5_capture and counts its calls.
+struct CaptureCommand final : IConsole_Command
+{
+    CaptureCommand() : IConsole_Command("r5_capture") { bEmptyArgsHandled = TRUE; }
+    void Execute(LPCSTR) override { ++calls; }
+    int calls = 0;
+};
+
 void open_menu(Dialog& start)
 {
     set_menu_active(*menu, true);
     start.ShowDialog(false);
+}
+
+void the_capture_key_works_in_the_menu(Dialog& start)
+{
+    Console = xr_new<CConsole>();
+    CCC_RegisterInput();
+    static CaptureCommand capture;
+    Console->AddCommand(&capture);
+    bindConsoleCmds.bind(DIK_F10, "r5_capture");
+    menu->IR_Capture();
+    const auto press = [](int calls, const char* step) {
+        const int before = capture.calls;
+        menu->IR_OnKeyboardPress(DIK_F10);
+        if (capture.calls - before == calls)
+            return;
+        std::fprintf(stderr, "FAIL: %s: the capture key must start %d captures\n", step, calls);
+        std::exit(EXIT_FAILURE);
+    };
+    press(1, "main menu");
+    start.typing = true;
+    press(0, "text field");
+    start.typing = false;
+    press(1, "after the text field");
+    menu->IR_Release();
 }
 
 void close_menu(Dialog& start)
@@ -136,6 +173,7 @@ int DialogCursorTests(int, char**)
 
     open_menu(start);
     require_cursor(true, "main menu before a level");
+    the_capture_key_works_in_the_menu(start);
     message_box.ShowDialog(false);
     require_cursor(true, "message box over the main menu");
     message_box.HideDialog();

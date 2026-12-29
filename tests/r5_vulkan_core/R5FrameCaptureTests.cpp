@@ -199,6 +199,7 @@ void HistoryKeepsTheLastFrames()
 
 void FolderNamesAreSafe()
 {
+    Require(capture_text(nullptr).empty() && capture_text("a") == "a", "unknown text is not empty");
     Require(capture_folder_name("2026-12-29_14-03-59", "l01_escape") == "2026-12-29_14-03-59_l01_escape",
         "wrong folder name");
     Require(capture_folder_name("t", "../a b") == "t_---a-b", "a level name can leave the folder");

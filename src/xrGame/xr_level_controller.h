@@ -187,6 +187,9 @@ public:
 	void unbind(int dik);
 	bool is_binded(int dik) const { return m_bindConsoleCmds.contains(dik); }
 	bool execute(int dik);
+	// Like the key for screenshots, this one also works in menus and in a pause, but
+	// not while the player types or assigns keys.
+	bool execute_capture(int dik);
 	void clear();
 	void save(IWriter* F);
 };

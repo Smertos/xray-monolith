@@ -670,6 +670,16 @@ void Init_Discord() {}
 void clearDiscordPresence() {}
 #endif
 
+// Ends the program without the slow orderly shutdown.
+[[noreturn]] void ExitToDesktop()
+{
+	Console->Execute("cfg_save");
+	if (Device.m_pRender)
+		Device.m_pRender->FinishWriting();
+	FlushLog();
+	std::_Exit(EXIT_SUCCESS);
+}
+
 void Startup()
 {
 #ifndef DEDICATED_SERVER
@@ -762,9 +772,7 @@ void Startup()
 	Device.Run();
 	if (Device.DesktopExitRequested())
 	{
-		Console->Execute("cfg_save");
-		FlushLog();
-		std::_Exit(EXIT_SUCCESS);
+		ExitToDesktop();
 	}
 
 	// Discord

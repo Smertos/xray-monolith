@@ -552,7 +552,12 @@ void CRenderDevice::on_idle()
 	}
 
 #if defined(XRAY_FRAME_HISTORY)
-	xray::profiler::frame_history().begin_frame();
+	// A window in the background draws nothing. Its thousand turns per second would
+	// soon push the frames of the game out of the history.
+	if (b_is_Active)
+		xray::profiler::frame_history().begin_frame();
+	else
+		xray::profiler::frame_history().skip_frame();
 #endif
 	PROF_FRAME("X-RAY Primary thread");
 	PROF_EVENT("Frame");

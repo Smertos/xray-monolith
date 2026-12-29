@@ -41,6 +41,8 @@ public:
     void start(const VulkanCore& core, std::vector<CapturedImage> images, std::vector<R5CapturedDraws> draws);
     // Reports the end. Call it once per frame.
     void update();
+    // Waits for the end and reports it.
+    void finish();
     // What the player reads for some seconds, or nothing.
     std::string_view notice() const noexcept;
     void show_notice(std::string text);

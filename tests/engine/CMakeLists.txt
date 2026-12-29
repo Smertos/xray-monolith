@@ -6,6 +6,7 @@ if(XRAY_BUILD_NATIVE_LINUX)
     set(_linux_tests
         xray.sound_device ../sound_device/SoundDeviceTests.cpp
         xray.saved_games ../saved_games/SavedGameTests.cpp
+        xray.r5_capture_loop ../r5_capture_loop/R5CaptureLoopTests.cpp
     )
 endif()
 
@@ -52,6 +53,9 @@ set_tests_properties(xray.lua_server_objects xray.space_restrictions PROPERTIES
 
 # Exit code 77: no Vulkan device, for example on a build machine without a driver.
 set_tests_properties(xray.r5_level_loading PROPERTIES SKIP_RETURN_CODE 77)
+if(XRAY_BUILD_NATIVE_LINUX)
+    set_tests_properties(xray.r5_capture_loop PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 if(XRAY_BUILD_NATIVE_LINUX)
     add_test(NAME xray.sound_no_driver COMMAND xray_engine_tests SoundDeviceTests no-driver

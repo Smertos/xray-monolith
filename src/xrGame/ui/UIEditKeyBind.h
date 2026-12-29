@@ -37,10 +37,13 @@ public:
 
 	virtual void SetText(LPCSTR text);
 	void SetEditMode(bool b);
+	// The next key that the player presses is for one of these controls.
+	static bool IsAssigningKey() { return s_editing != nullptr; }
 protected:
 	void BindAction2Key();
 
 	bool m_bIsEditMode;
+	static inline const CUIEditKeyBind* s_editing = nullptr;
 
 
 	//.	CUIColorAnimatorWrapper*				m_pAnimation;
