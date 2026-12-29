@@ -123,3 +123,13 @@ constexpr const char* zone_name(const char* function, const char* name = nullptr
     return name ? name : function;
 }
 } // namespace xray::profiler
+
+#define XRAY_PROFILER_JOIN_(a, b) a##b
+#define XRAY_PROFILER_JOIN(a, b) XRAY_PROFILER_JOIN_(a, b)
+// Measures from here to the end of the scope. The name must be a literal.
+// Without one, the function names the zone.
+#define XRAY_PROFILER_ZONE(...) \
+    static constexpr xray::profiler::SourceLocation XRAY_PROFILER_JOIN(prof_source_, __LINE__) = { \
+        xray::profiler::zone_name(__func__ __VA_OPT__(, ) __VA_ARGS__), __func__, __FILE__, __LINE__, 0}; \
+    const xray::profiler::Zone XRAY_PROFILER_JOIN(prof_zone_, __LINE__)( \
+        XRAY_PROFILER_JOIN(prof_source_, __LINE__))

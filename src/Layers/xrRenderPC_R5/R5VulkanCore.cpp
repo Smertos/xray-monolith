@@ -4,7 +4,6 @@
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5ShaderCache.h"
 #include "R5SurfaceContract.h"
-#include "../../xrCore/profiler.h"
 #include "../../xrProfiler/Profiler.h"
 
 #include <volk.h>
@@ -3696,7 +3695,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
 
 Status VulkanCore::begin_frame(const FrameWindowState& state) noexcept
 {
-    PROF_EVENT("R5 begin frame");
+    XRAY_PROFILER_ZONE("R5 begin frame");
     try
     {
         frame_window_state_ = state;
@@ -4274,7 +4273,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
 
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
-    PROF_EVENT("R5 scene upload");
+    XRAY_PROFILER_ZONE("R5 scene upload");
     const auto upload_begin = std::chrono::steady_clock::now();
     auto profile_begin = upload_begin;
     omit_unusable_gameplay_resources();
@@ -5241,7 +5240,7 @@ void VulkanCore::submit_sampled_image_uploads(
 {
     if (pending_texture_uploads_.empty())
         return;
-    PROF_EVENT("R5 upload textures");
+    XRAY_PROFILER_ZONE("R5 upload textures");
 
     struct PreparedCopy
     {
@@ -6470,7 +6469,7 @@ bool VulkanCore::record_ui_packets(
 
 bool VulkanCore::record_render_graph(VkCommandBuffer command)
 {
-    PROF_EVENT("R5 record graph");
+    XRAY_PROFILER_ZONE("R5 record graph");
     const auto setup_begin = std::chrono::steady_clock::now();
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
@@ -7030,7 +7029,7 @@ bool VulkanCore::record_aborted_frame(VkCommandBuffer command)
 
 Status VulkanCore::end_frame_impl()
 {
-    PROF_EVENT("R5 end frame");
+    XRAY_PROFILER_ZONE("R5 end frame");
     plot_memory();
     if (!initialized_)
         return fail("end_frame", VK_ERROR_INITIALIZATION_FAILED, "Vulkan core is not initialized");

@@ -30,25 +30,19 @@
 #	define PROF_EVENT_HOT(Name) PROF_EVENT(Name)
 #elif XRCORE_PROFILER == PROFILER_TRACY
 #	include "../xrProfiler/Profiler.h"
-#	define PROF_JOIN_(a, b) a##b
-#	define PROF_JOIN(a, b) PROF_JOIN_(a, b)
 	// thread_name() has already done that.
 #	define PROF_THREAD(Name)
 #	define PROF_START_CAPTURE()
 #	define PROF_STOP_CAPTURE()
 #	define PROF_SAVE_CAPTURE(Name)
 #	define PROF_FRAME(Name) xray::profiler::begin_frame();
-	// The name must be a literal. Without one, the function names the zone.
-#	define PROF_EVENT(...) \
-		static constexpr xray::profiler::SourceLocation PROF_JOIN(prof_source_, __LINE__) = { \
-			xray::profiler::zone_name(__func__ __VA_OPT__(, ) __VA_ARGS__), __func__, __FILE__, __LINE__, 0}; \
-		const xray::profiler::Zone PROF_JOIN(prof_zone_, __LINE__)(PROF_JOIN(prof_source_, __LINE__));
+#	define PROF_EVENT(...) XRAY_PROFILER_ZONE(__VA_ARGS__);
 	// For a function with parts that no scope separates. PROF_NEXT ends the
 	// last part and begins another.
 #	define PROF_PARTS(Var, Name) \
-		static constexpr xray::profiler::SourceLocation PROF_JOIN(prof_source_, __LINE__) = { \
+		static constexpr xray::profiler::SourceLocation XRAY_PROFILER_JOIN(prof_source_, __LINE__) = { \
 			Name, __func__, __FILE__, __LINE__, 0}; \
-		xray::profiler::Zone Var(PROF_JOIN(prof_source_, __LINE__));
+		xray::profiler::Zone Var(XRAY_PROFILER_JOIN(prof_source_, __LINE__));
 #	define PROF_NEXT(Var, Name) { \
 		static constexpr xray::profiler::SourceLocation prof_source = {Name, __func__, __FILE__, __LINE__, 0}; \
 		Var.next(prof_source); }
