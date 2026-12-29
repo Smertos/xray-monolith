@@ -36,6 +36,7 @@
 #include <vector>
 
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
+extern ENGINE_API BOOL g_bRendering;
 
 namespace
 {
@@ -305,7 +306,10 @@ struct R5RenderDeviceRender::Impl
         font->SetAligment(CGameFont::alLeft);
         font->OutSet(static_cast<float>(extent.width) * .02f, static_cast<float>(extent.height) * .04f);
         font->OutNext("%.*s", static_cast<int>(notice.size()), notice.data());
+        // The engine has ended its part of the frame, but this one still accepts draws.
+        g_bRendering = TRUE;
         font->OnRender();
+        g_bRendering = FALSE;
     }
 
     void finish_capture()
