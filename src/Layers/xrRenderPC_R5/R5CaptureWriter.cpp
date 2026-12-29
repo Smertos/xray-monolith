@@ -439,7 +439,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         const auto waiting_maps = take_waiting_shadow_maps(images);
         job->images = std::move(images);
         job->correction = core.output_correction();
-        job->camera.near_plane = R_VIEWPORT_NEAR;
+        job->camera.near_plane = near_plane_of(Device.mProject.m);
         if (g_pGameLevel && g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv)
             job->camera.far_plane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
         job->log = last_log_lines(job->privacy);
