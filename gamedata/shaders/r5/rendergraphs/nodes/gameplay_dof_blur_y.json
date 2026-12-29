@@ -6,8 +6,8 @@
     "fragment": {"source": "r5/post/depth_of_field.hlsl", "entry": "ps_blur_y"}
   },
   "work": {
-    "source": "builtin.draw_stream.depth_of_field",
-    "type": "draw_stream<ordered>",
+    "source": "builtin.draw.procedural",
+    "type": "draw<procedural>",
     "operation": "draw_procedural",
     "vertexCount": 6
   },

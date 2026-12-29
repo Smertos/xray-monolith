@@ -37,8 +37,6 @@ R5OrderedStream ordered_stream(std::string_view source)
         return R5OrderedStream::Distortion;
     if (source == "builtin.draw_stream.flares")
         return R5OrderedStream::Flares;
-    if (source == "builtin.draw_stream.depth_of_field")
-        return R5OrderedStream::DepthOfField;
     return R5OrderedStream::None;
 }
 
@@ -370,6 +368,8 @@ bool lower_pipeline(const R5RenderGraphNode& node,
         plan.blend_mode = R5RenderGraphBlendMode::Alpha;
     else if (pipeline.blend_mode == "dual_source" && plan.blend_enable)
         plan.blend_mode = R5RenderGraphBlendMode::DualSource;
+    else if (pipeline.blend_mode == "additive" && plan.blend_enable)
+        plan.blend_mode = R5RenderGraphBlendMode::Additive;
     else
     {
         diagnostics = "Graphics node '" + node.id +

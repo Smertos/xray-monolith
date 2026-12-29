@@ -780,7 +780,6 @@ const R5LoadedRenderGraph& LoadGraph(const char* path, bool light_tiles = true)
             {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
             {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
             {"builtin.draw_stream.flares", "draw_stream<ordered>"},
-            {"builtin.draw_stream.depth_of_field", "draw_stream<ordered>"},
             {"builtin.draw.procedural", "draw<procedural>"},
             {"builtin.dispatch.compute", "dispatch<compute>"},
             {"builtin.frame.data", "storage_buffer<R5FrameData>"},
@@ -1154,7 +1153,7 @@ void CaptureHasTheImagesOfTheFrame()
                  "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow0.depth",
                  "gameplay_sun_shadow1.depth", "gameplay_sun_shadow2.depth",
                  "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
-                 "gameplay_clouds.sceneColor", "gameplay_rain_composite.sceneColor", "final"})
+                 "gameplay_clouds.sceneColor", "final"})
         {
             const auto image = std::ranges::find(images, source, &CapturedImage::source);
             Require(image != images.end(), name + ": the capture has no " + source);

@@ -23,8 +23,7 @@ written, the game ends when they are complete.
 | `gameplay_rigid_*.png` | G-buffer: albedo, normal and gloss, material, depth. `_alpha` is the fourth channel |
 | `gameplay_sun_shadow*.png`, `gameplay_local_shadow_*.png` | Shadow maps of the sun and of lamps |
 | `gameplay_lighting_sceneColor.png` | The scene after the lights |
-| `gameplay_clouds_sceneColor.png` | With sky and clouds |
-| `gameplay_rain_composite_sceneColor.png` | With water, glass, particles and post effects, before the interface |
+| `gameplay_clouds_sceneColor.png` | The finished scene before the interface: with sky, clouds, water, rain, glass, particles and post effects |
 | `gameplay_pda_color.png` | The interface alone |
 | `capture.json` | Everything else, see below |
 | `log.txt` | The last 400 lines of the log |

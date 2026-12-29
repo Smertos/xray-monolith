@@ -1642,6 +1642,12 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_graphics_pipelines(
                 attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
                 attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             }
+            else if (planned.blend_mode == R5RenderGraphBlendMode::Additive)
+            {
+                attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            }
             attachment.alphaBlendOp = VK_BLEND_OP_ADD;
             attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
                 VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |

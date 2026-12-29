@@ -55,7 +55,7 @@ R5SplashVertex vs_splash(uint vertex : SV_VertexID,
 
 struct R5SplashOutput
 {
-    XRAY_R5_COLOR_OUTPUT_overlay float4 overlay : SV_Target0;
+    XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
 };
 
 R5SplashOutput ps_splash(R5SplashVertex input)
@@ -65,7 +65,7 @@ R5SplashOutput ps_splash(R5SplashVertex input)
     if (alpha <= 0.001)
         discard;
     R5SplashOutput output;
-    output.overlay = float4(
+    output.sceneColor = float4(
         frameData[0].rainColorAndDensity.rgb * texel.rgb, alpha);
     return output;
 }
