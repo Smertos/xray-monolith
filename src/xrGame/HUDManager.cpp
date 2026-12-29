@@ -273,7 +273,7 @@ extern ENGINE_API BOOL bShowPauseString;
 //отрисовка элементов интерфейса
 void CHUDManager::RenderUI()
 {
-	PROF_EVENT("UI");
+	PROF_PHASE(Ui, "UI")
 	if (!psHUD_Flags.is(HUD_DRAW_RT2))
 		return;
 

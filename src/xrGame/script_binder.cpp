@@ -200,7 +200,7 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 
 void CScriptBinder::shedule_Update(u32 time_delta)
 {
-	PROF_EVENT("Lua: object update");
+	PROF_PHASE(Lua, "Lua: object update")
 	if (m_object)
 	{
 		try

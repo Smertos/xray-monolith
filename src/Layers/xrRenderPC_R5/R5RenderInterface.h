@@ -16,6 +16,7 @@ class R5RenderDeviceRender;
 namespace xray::render::r5
 {
 class ParticleEffect;
+struct R5CapturedDraws;
 struct R5GameplayDrawInput;
 struct SkeletalSourceGeometryRecord;
 enum class WorldQueuePhase : std::uint8_t
@@ -99,6 +100,9 @@ public:
     void rmNormal() override;
     u32 memory_usage() override;
     u32 active_phase() override;
+    // Remembers which objects the next frame draws, for a capture.
+    void capture_draws();
+    std::vector<xray::render::r5::R5CapturedDraws> take_captured_draws();
     bool FrameStatistics(CGameFont*) override;
     void RenderToTarget(RRT) override;
 
@@ -167,6 +171,7 @@ private:
     // Material whose base texture a spot light projects, or the invalid index.
     std::uint32_t light_texture_material(const std::string& name);
     // Selects the lights of the frame and gives shadow maps to them.
+    void describe_draws();
     void prepare_local_lights();
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
         LPCSTR shader, LPCSTR texture, bool lod = false) noexcept;

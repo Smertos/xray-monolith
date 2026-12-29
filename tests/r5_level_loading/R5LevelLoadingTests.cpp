@@ -10,6 +10,7 @@
 
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
+#include "R5CaptureWriter.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
@@ -395,6 +396,23 @@ void save_level(const std::string& path)
 }
 
 // An animated model is the only visual of this level.
+void write_animated_model(CMemoryWriter& level)
+{
+    r5_test_model::write_model(level);
+    chunk(level, OGF_CHILDREN, [&] {
+        std::vector<vertBoned1W> vertices(3);
+        for (std::size_t index = 0; index != vertices.size(); ++index)
+        {
+            vertBoned1W& vertex = vertices[index];
+            vertex = {};
+            vertex.P.set(index == 1 ? 1.f : 0.f, index == 2 ? 1.f : 0.f, 0.f);
+            vertex.N.set(0.f, 0.f, -1.f);
+            vertex.matrix = index % 2;
+        }
+        r5_test_model::write_surface(level, 0, 1, vertices, {0, 1, 2, 0, 2, 1});
+    });
+}
+
 void save_model_level(const std::string& path)
 {
     CMemoryWriter level;
@@ -404,19 +422,7 @@ void save_model_level(const std::string& path)
     });
     chunk(level, fsL_VISUALS, [&] {
         chunk(level, 0, [&] {
-            r5_test_model::write_model(level);
-            chunk(level, OGF_CHILDREN, [&] {
-                std::vector<vertBoned1W> vertices(3);
-                for (std::size_t index = 0; index != vertices.size(); ++index)
-                {
-                    vertBoned1W& vertex = vertices[index];
-                    vertex = {};
-                    vertex.P.set(index == 1 ? 1.f : 0.f, index == 2 ? 1.f : 0.f, 0.f);
-                    vertex.N.set(0.f, 0.f, -1.f);
-                    vertex.matrix = index % 2;
-                }
-                r5_test_model::write_surface(level, 0, 1, vertices, {0, 1, 2, 0, 2, 1});
-            });
+            write_animated_model(level);
         });
     });
     chunk(level, fsL_SECTORS, [&] {
@@ -545,6 +551,9 @@ void save_game(const std::string& root)
     save_details(level + "level.details");
     save_model_level(data + "levels/model/level");
     save_geometry(data + "levels/model/level.geom");
+    CMemoryWriter model;
+    write_animated_model(model);
+    save(data + "meshes/actors/test_model.ogf", model);
 }
 
 void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
@@ -594,6 +603,33 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
 
 // The renderer makes the mesh of a model in the first frame that shows it, and frees
 // it with the level. Render() needs the objects of the game, so nothing is drawn.
+// An object of the game in a sector of the level.
+struct TestObject final : CObject
+{
+    explicit TestObject(IRender_Sector* sector)
+    {
+        cNameSect_set("test_stalker");
+        cNameVisual_set("actors\\test_model");
+        renderable.xform.identity();
+        // Without the light of the level, whose collision geometry does not exist.
+        renderable.pROS_Allowed = FALSE;
+        spatial.type |= STYPE_RENDERABLE;
+        spatial.sphere.set({0.f, 0.f, 0.f}, 1.f);
+        spatial_register();
+        spatial.sector = sector;
+        spatial.type &= ~STYPEFLAG_INVALIDSECTOR;
+    }
+    ~TestObject() override
+    {
+        spatial_unregister();
+    }
+    void renderable_Render() override
+    {
+        ::Render->set_Transform(&renderable.xform);
+        ::Render->add_Visual(renderable.visual);
+    }
+};
+
 void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
 {
     require(renderer.load("model") == 0, "the model was refused");
@@ -620,6 +656,27 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
     const auto mesh = surface.mesh.get();
     frame();
     require(surface.mesh.get() == mesh, "the mesh was made again");
+    {
+        const TestObject object(renderer.render.getSector(0));
+        renderer.render.capture_draws();
+        frame();
+        const auto draws = renderer.render.take_captured_draws();
+        const auto drawn = std::ranges::find(draws, "test_stalker",
+            &xray::render::r5::R5CapturedDraws::object);
+        require(drawn != draws.end(), "a capture does not name the object that is drawn");
+        require(drawn->model == "actors\\test_model" && drawn->shader == surface.shader.c_str() &&
+                drawn->texture == surface.texture.c_str() && drawn->camera && !drawn->hud,
+            "a capture describes an animated model wrongly: " + drawn->model + ", " + drawn->shader +
+                ", " + drawn->texture);
+        require(drawn->count == 1 && drawn->triangles != 0 &&
+                drawn->triangles == surface.indices32.size() / 3,
+            "a capture counts the triangles of an animated model wrongly");
+        const auto level = std::ranges::find(draws, "level", &xray::render::r5::R5CapturedDraws::object);
+        require(level != draws.end() && level->triangles == drawn->triangles,
+            "a capture does not separate an object from the level");
+        frame();
+        require(renderer.render.take_captured_draws().empty(), "draws are described without a capture");
+    }
     require(std::ranges::none_of(warnings, [](const std::string& line) {
             return line.find("skeletal") != std::string::npos ||
                 line.find("not admitted") != std::string::npos; }),
@@ -666,6 +723,47 @@ void damaged_parts_do_not_cost_the_level(Renderer& renderer)
         "a damaged part was not reported");
     renderer.render.level_Unload();
 }
+
+std::string read_text(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    require(file.good(), path.string() + " was not written");
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+// Without a level only the final picture exists. xray.r5_vulkan_device checks the
+// images of the game.
+void a_capture_is_a_complete_folder(Renderer& renderer)
+{
+    const std::string game = std::filesystem::current_path().string();
+    Msg("* opened %s/db for %s", game.c_str(), Core.UserName);
+    const auto frame = [&renderer] {
+        renderer.device.Begin();
+        renderer.device.End();
+    };
+    frame();
+    require(renderer.device.CaptureFrame(), "the capture was refused");
+    require(!renderer.device.CaptureFrame(), "two captures at once");
+    frame();
+    const auto start = std::chrono::steady_clock::now();
+    while (!renderer.device.CaptureFrame())
+    {
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(20), "the capture does not end");
+        frame();
+    }
+    std::vector<std::filesystem::path> folders;
+    for (const auto& entry : std::filesystem::directory_iterator("appdata/captures"))
+        folders.push_back(entry.path());
+    require(folders.size() == 1 && folders[0].string().ends_with("_menu"), "not exactly one folder");
+    require(read_text(folders[0] / "final.png").starts_with("\x89PNG"), "the picture is no PNG file");
+    const std::string json = read_text(folders[0] / "capture.json");
+    const std::string log = read_text(folders[0] / "log.txt");
+    for (const char* member : {"\"commit\": \"", "\"gpu\": \"", "\"graph_nodes\": [", "\"slowest_frames\": [",
+             "\"memory_mb\": {", "\"draws\": [", "\"file\": \"final.png\""})
+        require(json.find(member) != std::string::npos, std::string("the capture has no ") + member);
+    require(log.find("* opened <game>/db for <user>") != std::string::npos, "the last log lines are missing");
+    require((json + log).find(game) == std::string::npos, "the capture names the folder of the game");
+}
 } // namespace r5_level_loading_tests
 
 int R5LevelLoadingTests(int argument_count, char** arguments)
@@ -708,6 +806,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);
+        a_capture_is_a_complete_folder(renderer);
     }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)

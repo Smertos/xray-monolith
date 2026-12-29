@@ -42,6 +42,31 @@ float CConsole::GetFloat(LPCSTR cmd, float& min, float& max) const
 	return 0.0f;
 }
 
+void CConsole::RememberInitialSettings()
+{
+	for (const auto& [name, command] : Commands)
+	{
+		IConsole_Command::TStatus status;
+		command->Status(status);
+		if (status[0])
+			m_initial_settings[name] = status;
+	}
+}
+
+xr_vector<CConsole::ChangedSetting> CConsole::ChangedSettings() const
+{
+	xr_vector<ChangedSetting> changed;
+	for (const auto& [name, command] : Commands)
+	{
+		IConsole_Command::TStatus status;
+		command->Status(status);
+		const auto initial = m_initial_settings.find(name);
+		if (initial != m_initial_settings.end() && initial->second != status)
+			changed.push_back({name, status, initial->second});
+	}
+	return changed;
+}
+
 IConsole_Command* CConsole::GetCommand(LPCSTR cmd) const
 {
 	vecCMD_CIT it = Commands.find(cmd);

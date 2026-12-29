@@ -9,6 +9,7 @@
 #include "R5RenderGraphRuntime.h"
 #include "R5RenderGraphShaderCompiler.h"
 #include "R5DdsImage.h"
+#include "R5FrameCapture.h"
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5SavePicture.h"
 #include "R5ShaderCache.h"
@@ -1131,6 +1132,72 @@ void EveryFrameStartsItsTransientsWithGarbage()
             std::to_string(2 * expected_buffers) + " buffers");
     Require(TransientGarbage::unguarded == 0,
         "a transient did not wait for writes through other resources in its memory");
+}
+
+void CaptureHasTheImagesOfTheFrame()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_color_materials({{200, 40, 40, 255}}).front())};
+    const auto check = [&](const std::string& name) {
+        const std::uint32_t allocations = device.core.video_memory().allocation_count;
+        const ScreenshotImage expected = device.capture(draws);
+        device.core.request_capture();
+        device.render(draws);
+        std::vector<CapturedImage> images;
+        Require(device.core.take_capture(images), name + ": no capture");
+        const VkExtent2D frame = {expected.extent.width, expected.extent.height};
+        for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normalGloss",
+                 "gameplay_rigid.material", "gameplay_rigid.depth", "gameplay_sun_shadow0.depth",
+                 "gameplay_sun_shadow1.depth", "gameplay_sun_shadow2.depth",
+                 "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
+                 "gameplay_clouds.sceneColor", "gameplay_rain_composite.sceneColor", "final"})
+        {
+            const auto image = std::ranges::find(images, source, &CapturedImage::source);
+            Require(image != images.end(), name + ": the capture has no " + source);
+            Require(!convert_capture_image(*image, {}).pixels.empty(), name + ": damaged " + source);
+            const bool map = std::string_view(source).contains("shadow");
+            Require(map || (image->extent.width == frame.width && image->extent.height == frame.height),
+                name + ": wrong size of " + source);
+        }
+        const auto find = [&](const char* source) {
+            return *std::ranges::find(images, source, &CapturedImage::source);
+        };
+        // The mesh covers a part of the frame.
+        const CapturedImage depth = find("gameplay_rigid.depth");
+        std::vector<float> depths(depth.bytes.size() / sizeof(float));
+        std::memcpy(depths.data(), depth.bytes.data(), depth.bytes.size());
+        const auto covered = std::ranges::count_if(depths, [](float value) { return value < 1.f; });
+        Require(covered != 0 && covered != std::ssize(depths), name + ": the depth is not that of the scene");
+        const CapturedImage final = find("final");
+        Require(std::memcmp(final.bytes.data(), expected.pixels.data(), expected.pixels.size()) == 0,
+            name + ": the final picture differs from a screenshot");
+        // The copies must change neither the next frames nor the memory.
+        Require(device.capture(draws).pixels == expected.pixels, name + ": the capture changed the picture");
+        Require(!device.core.take_capture(images), name + ": the capture came twice");
+        Require(device.core.video_memory().allocation_count <= allocations, name + ": the capture keeps memory");
+    };
+    check("first size");
+    // The capture lists these times.
+    const auto& nodes = device.core.frame_statistics().nodes;
+    const auto skinning = std::ranges::find(nodes, "gameplay_skinning", &FrameStatisticsNode::name);
+    Require(skinning != nodes.end() && skinning->active && skinning->gpu.available,
+        "the node that moves animated vertices has no GPU time");
+    device.window = ResizedWindow;
+    RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
+    device.publish_graph();
+    device.render(draws);
+    check("second size");
+
+    // A frame without content cannot be captured, so the next one is.
+    device.core.request_capture();
+    RequireStatus(device.core.begin_frame(device.window), Status::Success, "frame did not begin");
+    RequireStatus(device.core.abort_frame(), Status::Success, "frame was not aborted");
+    RequireStatus(device.core.end_frame(), Status::Success, "aborted frame did not end");
+    std::vector<CapturedImage> images;
+    Require(!device.core.take_capture(images), "an aborted frame was captured");
+    device.render(draws);
+    Require(device.core.take_capture(images) && images.size() > 1, "the request was lost");
 }
 
 void ResizeStopsFramesUntilTheGraphIsRestaged()
@@ -7989,6 +8056,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("WallmarksMultiplyTheAlbedoLikeR4", WallmarksMultiplyTheAlbedoLikeR4);
     Run("ParticlesBlendOverTheSceneLikeR4", ParticlesBlendOverTheSceneLikeR4);
     Run("EveryFrameStartsItsTransientsWithGarbage", EveryFrameStartsItsTransientsWithGarbage);
+    Run("CaptureHasTheImagesOfTheFrame", CaptureHasTheImagesOfTheFrame);
     Run("ResizeStopsFramesUntilTheGraphIsRestaged", ResizeStopsFramesUntilTheGraphIsRestaged);
     Run("LostSurfaceIsMadeAgain", LostSurfaceIsMadeAgain);
     Run("SurfaceThatStaysLostIsFatal", SurfaceThatStaysLostIsFatal);

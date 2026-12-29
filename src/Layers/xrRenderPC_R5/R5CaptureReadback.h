@@ -1,0 +1,48 @@
+#pragma once
+
+#include "R5VulkanMemory.h"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace xray::render::r5
+{
+// Tightly packed rows, top to bottom, in the format of the image.
+struct CapturedImage
+{
+    std::string source; // Its name in the render graph, or "final".
+    std::string node;   // The node after which it was copied.
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkExtent2D extent = {};
+    std::vector<std::byte> bytes;
+};
+
+// Zero for a format that a capture cannot read.
+std::size_t r5_capture_pixel_size(VkFormat format) noexcept;
+
+// Copies images of a frame to the CPU. Each copy has a buffer of its own, which
+// exists only until the images are taken.
+class R5CaptureReadback final
+{
+public:
+    // Records a copy. The image comes back in its layout, and commands before and
+    // after wait for each other. Returns false, without a command, if the format
+    // or the memory does not allow a copy.
+    bool record(VkCommandBuffer command, R5VulkanMemoryAllocator& allocator, VkImage image,
+        VkImageLayout layout, CapturedImage description) noexcept;
+    bool empty() const noexcept { return copies_.empty(); }
+    // The GPU must have finished the commands. Leaves out what cannot be read.
+    std::vector<CapturedImage> take(R5VulkanMemoryAllocator& allocator) noexcept;
+    void destroy(R5VulkanMemoryAllocator& allocator) noexcept;
+
+private:
+    struct Copy
+    {
+        CapturedImage image;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        R5VulkanAllocation memory;
+    };
+    std::vector<Copy> copies_;
+};
+} // namespace xray::render::r5

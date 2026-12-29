@@ -1,6 +1,7 @@
 #pragma once
 
 #include "R5CanonicalGeometryArena.h"
+#include "R5CaptureReadback.h"
 #include "R5DrawPacket.h"
 #include "R5FrameResources.h"
 #include "R5GameplayScene.h"
@@ -312,8 +313,16 @@ public:
     // fades after its UI has closed.
     void replay_captured_ui() noexcept;
     void set_output_correction(const OutputCorrection& correction) noexcept { output_correction_ = correction; }
+    const OutputCorrection& output_correction() const noexcept { return output_correction_; }
     bool request_screenshot() noexcept;
     ScreenshotReadbackResult take_screenshot_result(ScreenshotImage& image) noexcept;
+    // The next frame copies its images, waits for the GPU and offers the result.
+    void request_capture() noexcept { capture_requested_ = true; }
+    bool take_capture(std::vector<CapturedImage>& images) noexcept;
+    const VkPhysicalDeviceProperties& device_properties() const noexcept { return physical_device_properties_; }
+    std::string driver_description() const;
+    // What this process uses, and what the driver allows it.
+    R5VulkanHeapBudget video_memory() const noexcept;
 
     // The picture of a saved game, see R5SavePicture. Before end_frame():
     void update_save_picture() noexcept { save_picture_update_ = true; }
@@ -391,6 +400,7 @@ private:
         std::array<bool, static_cast<std::size_t>(FrameProfileStage::Count)>
             cpu_present = {};
         std::vector<FrameProfileNodeSample> nodes;
+        std::uint32_t history_number = 0;
         std::uint32_t query_count = 0;
         bool submitted = false;
     };
@@ -777,6 +787,10 @@ private:
         frame_profile_cpu_ = {};
     std::vector<FrameProfileNodeMetric> frame_profile_nodes_;
     std::uint64_t frame_profile_samples_ = 0;
+    R5CaptureReadback capture_readback_;
+    std::vector<CapturedImage> captured_images_;
+    bool capture_requested_ = false;
+    bool capture_ready_ = false;
     FrameStatisticsSnapshot frame_statistics_;
     bool frame_profile_gpu_enabled_ = false;
     std::uint32_t timestamp_valid_bits_ = 0;

@@ -2,6 +2,7 @@
 #include "R5RenderInterface.h"
 #include "R5SunCascades.h"
 
+#include "R5CaptureWriter.h"
 #include "R5ControlledRenderable.h"
 #include "R5DdsImage.h"
 #include "R5DrawPacket.h"
@@ -48,6 +49,7 @@
 #include "../xrRender/DetailModel.h"
 #include "../xrRender/ETextureParams.h"
 #include "../xrRender/xrRender_console.h"
+#include "../../xrProfiler/FrameHistory.h"
 #include "../../xrProfiler/Profiler.h"
 
 #include <algorithm>
@@ -63,6 +65,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <tuple>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -2077,6 +2080,22 @@ struct R5RenderInterface::Impl
     std::size_t live_visual_count = 0;
     std::uint64_t calculate_profile_count = 0;
     std::uint32_t skinned_models = 0;
+    // The first draw of each object, only while a capture wants it.
+    struct DrawOwner
+    {
+        std::size_t first = 0;
+        std::string object;
+        std::string model;
+    };
+    std::vector<DrawOwner> draw_owners;
+    std::vector<xray::render::r5::R5CapturedDraws> captured_draws;
+    bool capture_draws = false;
+
+    void own_draws(const char* object, const char* model = "")
+    {
+        if (capture_draws)
+            draw_owners.push_back({world_queue.size(), object ? object : "", model ? model : ""});
+    }
     std::uint64_t calculate_slow_count = 0;
     xray::render::r5::R5GameplaySceneSnapshot gameplay_scene_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
@@ -5748,6 +5767,8 @@ void R5RenderInterface::Calculate()
     }
     m_impl->calculate_active = true;
     m_impl->skinned_models = 0;
+    m_impl->draw_owners.clear();
+    m_impl->own_draws("level");
     struct CalculateGuard final
     {
         bool& active;
@@ -5998,6 +6019,7 @@ void R5RenderInterface::Calculate()
         detail_submission_count = m_impl->grass_blades.size();
     }
     details_ms = finish_phase();
+    m_impl->own_draws("weapon and hands");
     PROF_NEXT(calculate_part, "R5 HUD and displays");
 
     const bool pp_menu = g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query();
@@ -6032,6 +6054,7 @@ void R5RenderInterface::Calculate()
         }
     }
     hud_ms = finish_phase();
+    m_impl->own_draws("level");
     PROF_NEXT(calculate_part, "R5 shadow casters");
 
     // Last, so that a full queue loses shadows before it loses something visible.
@@ -6056,6 +6079,18 @@ void R5RenderInterface::Calculate()
     }
     R_ASSERT2(sealed, "R5 world queue seal failed");
     seal_ms = finish_phase();
+    describe_draws();
+    {
+        using xray::profiler::Phase;
+        auto& history = xray::profiler::frame_history();
+        history.add(Phase::Lights, setup_ms);
+        history.add(Phase::Visibility, portal_ms);
+        history.add(Phase::StaticSubmission, static_ms);
+        history.add(Phase::DynamicSubmission, dynamic_ms);
+        history.add(Phase::Details, details_ms);
+        history.add(Phase::HudSubmission, hud_ms);
+        history.add(Phase::ShadowCasters, casters_ms);
+    }
     if (sealed)
     {
         ++m_impl->calculate_profile_count;
@@ -6163,6 +6198,12 @@ void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool
         m_impl->shadow_phase = !seen;
         set_Object(renderable);
         const std::size_t first_draw = m_impl->world_queue.size();
+        if (m_impl->capture_draws)
+        {
+            const CObject* object = spatial->dcast_CObject();
+            m_impl->own_draws(object ? object->cNameSect().c_str() : "other object",
+                object ? object->cNameVisual().c_str() : "");
+        }
         renderable->renderable_Render();
         if (viewer && renderable == viewer->dcast_Renderable())
         {
@@ -6593,7 +6634,7 @@ static void plot_scene(const xray::render::r5::R5GameplaySceneSnapshot& scene,
 
 void R5RenderInterface::Render()
 {
-    PROF_EVENT("R5 render");
+    PROF_PHASE(RenderScene, "R5 render")
     if (!m_impl->created || !m_impl->device.recording_active())
     {
         if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
@@ -7336,6 +7377,75 @@ void R5RenderInterface::Render()
     }
     m_impl->snapshot_failure_reported = false;
     R_ASSERT2(consume_world_queue(), "R5 graph-owned gameplay queue consume failed");
+}
+
+void R5RenderInterface::capture_draws()
+{
+    m_impl->captured_draws.clear();
+    m_impl->capture_draws = true;
+}
+
+std::vector<xray::render::r5::R5CapturedDraws> R5RenderInterface::take_captured_draws()
+{
+    m_impl->capture_draws = false;
+    return std::exchange(m_impl->captured_draws, {});
+}
+
+void R5RenderInterface::describe_draws()
+{
+    if (!m_impl->capture_draws || !m_impl->captured_draws.empty())
+        return;
+    using Key = std::tuple<std::size_t, std::size_t, bool, bool>;
+    std::map<Key, xray::render::r5::R5CapturedDraws> groups;
+    std::map<std::pair<std::string, std::string>, std::size_t> owners;
+    static const Impl::DrawOwner nobody;
+    std::size_t owner = 0;
+    for (std::size_t index = 0; index != m_impl->world_queue.size(); ++index)
+    {
+        while (owner + 1 < m_impl->draw_owners.size() && m_impl->draw_owners[owner + 1].first <= index)
+            ++owner;
+        const auto& draw = m_impl->world_queue[index];
+        const Impl::DrawOwner& by = owner < m_impl->draw_owners.size() ? m_impl->draw_owners[owner] : nobody;
+        const std::size_t owner_id = owners.try_emplace({by.object, by.model}, owners.size()).first->second;
+        const std::size_t material = draw.material ?
+            draw.material->registry_index() : m_impl->materials.size();
+        const bool hud = draw.submission.domain != RenderDomain::World;
+        xray::render::r5::R5CapturedDraws& group = groups[{owner_id, material, draw.use.camera, hud}];
+        if (group.count++ == 0)
+        {
+            group.object = by.object;
+            group.model = by.model;
+            group.camera = draw.use.camera;
+            group.hud = hud;
+            if (material < m_impl->materials.size())
+            {
+                const Impl::MaterialEntry& entry = m_impl->materials[material];
+                group.shader = entry.shader_identity;
+                group.texture = entry.texture_identity;
+                group.lightmap = entry.lightmap_identity;
+            }
+        }
+        const std::size_t indices = draw.submission.flags == WorldSubmissionFlags::Tree ? draw.tree.slice.index_count :
+            draw.submission.flags == WorldSubmissionFlags::DeferredStaticLmh ?
+            draw.submission.deferred_slice.index_count : draw.submission.index_count;
+        group.triangles += indices / 3;
+    }
+    for (auto& [key, group] : groups)
+        m_impl->captured_draws.push_back(std::move(group));
+    const auto add = [this](const char* object, std::size_t count, std::size_t triangles) {
+        if (count == 0)
+            return;
+        xray::render::r5::R5CapturedDraws& group = m_impl->captured_draws.emplace_back();
+        group.object = object;
+        group.camera = true;
+        group.count = static_cast<std::uint32_t>(count);
+        group.triangles = triangles;
+    };
+    std::size_t particle_indices = 0;
+    for (const Impl::ParticleSubmission& particles : m_impl->particle_submissions)
+        particle_indices += particles.indices.size();
+    add("particles", m_impl->particle_submissions.size(), particle_indices / 3);
+    add("distant trees", m_impl->world_queue_lods.size(), m_impl->world_queue_lods.size() * 2);
 }
 
 void R5RenderInterface::Screenshot(ScreenshotMode mode, LPCSTR name)
@@ -9042,7 +9152,7 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
     R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
     if (!skeleton || !skeleton->has_skeleton())
         return false;
-    PROF_EVENT("R5 skinning");
+    PROF_PHASE(Skinning, "R5 skinning")
     ++m_impl->skinned_models;
     skeleton->CalculateBones(m_impl->dynamic_force_exact_bones ? TRUE : FALSE);
 

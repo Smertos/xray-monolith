@@ -74,7 +74,8 @@ All times are in nanoseconds. Zones measure the CPU unless noted.
   `Scheduler` (mostly AI), `Physics`, `Lua: scripts` and `Lua: object update`.
   Names with a slash, such as `stalker/schedule_update/vision`, are parts of the AI.
 - `R5 calculate` collects what must be drawn. Its parts are visibility, static and
-  dynamic submission, details and shadow casters. `R5 skinning` is one model.
+  dynamic submission, details and shadow casters. `R5 skinning` is one animated model:
+  its bones and its draws. The GPU node `gameplay_skinning` moves the vertices.
 - `R5 render` prepares the data of the frame. `R5 record graph` contains one zone for
   each render-graph node, which is only the work of the CPU for that node.
 - `UI` draws the interface.

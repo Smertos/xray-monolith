@@ -442,7 +442,7 @@ SwitchToFiber (fiber_main);
 */
 void CSheduler::Update()
 {
-	PROF_EVENT("Scheduler");
+	PROF_PHASE(Scheduler, "Scheduler")
 	R_ASSERT(Device.Statistic);
 	// Initialize
 	Device.Statistic->Sheduler.Begin();

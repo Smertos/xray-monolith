@@ -1159,6 +1159,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_images(
                 "' has no Vulkan format or usage";
             return false;
         }
+        // A frame capture copies some of them to the CPU.
+        resource.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         resource.persistent =
             planned.lifetime == R5RenderGraphImageLifetime::Persistent;
         if (resource.persistent)

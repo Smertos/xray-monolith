@@ -371,6 +371,7 @@ void destroyEngine()
 
 void execUserScript()
 {
+	Console->RememberInitialSettings();
 	Console->Execute("default_controls");
 	Console->ExecuteScript(Console->ConfigFile);
 #ifdef STATIC_RENDERER_R5
@@ -378,6 +379,9 @@ void execUserScript()
 		!bindConsoleCmds.is_binded(keyname_to_dik("kF6"));
 	const bool install_graph_reload =
 		!bindConsoleCmds.is_binded(keyname_to_dik("kF8"));
+	const int capture_key = keyname_to_dik("kF10");
+	if (!bindConsoleCmds.is_binded(capture_key) && get_binded_action(capture_key) == kNOTBINDED)
+		Console->Execute("bind_console r5_capture kF10");
 	if (install_shader_reload)
 		Console->Execute("bind_console r5_reload_shaders kF6");
 	if (install_graph_reload)

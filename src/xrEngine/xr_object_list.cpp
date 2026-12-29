@@ -198,7 +198,7 @@ void CObjectList::clear_crow_vec(Objects& o)
 
 void CObjectList::Update(bool bForce)
 {
-	PROF_EVENT("Objects update");
+	PROF_PHASE(Objects, "Objects update")
 	if (!Device.Paused() || bForce)
 	{
 		// Clients
