@@ -256,6 +256,8 @@ struct VertexPositionTexcoord
 struct VertexTL
 {
     float position[4] = {};
+    // 0xAARRGGBB, as the engine packs it. stub_notransform_t.vs of the game swaps red
+    // and blue for R4, and so for R5.
     std::uint32_t color = 0xffffffffu;
     float texcoord[2] = {};
 };
@@ -863,7 +865,6 @@ enum class DrawPacketValidation : std::uint8_t
     EmptyIndices,
     EmptyImage,
     EmptyDraw,
-    EmptyScissor,
     EmptyVertexLayout,
     InvalidVertexSemantic,
     InvalidVertexFormat,
@@ -1320,8 +1321,6 @@ inline DrawPacketValidation validate_ui_draw(const UiDraw& draw) noexcept
         return DrawPacketValidation::EmptyVertices;
     if (draw.index_count == 0)
         return DrawPacketValidation::EmptyDraw;
-    if (draw.scissor.width == 0 || draw.scissor.height == 0)
-        return DrawPacketValidation::EmptyScissor;
     if (draw.vertex_count > std::numeric_limits<std::size_t>::max() / sizeof(VertexTL))
         return DrawPacketValidation::VertexByteSizeOverflow;
     if (draw.index_count > std::numeric_limits<std::size_t>::max() / sizeof(std::uint32_t))

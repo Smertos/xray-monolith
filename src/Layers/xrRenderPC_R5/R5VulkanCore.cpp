@@ -3228,8 +3228,11 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
                                               .offset = 20},
             VkVertexInputAttributeDescription{.location = 2,
                                               .binding = 0,
-                                              .format =
-                                                  VK_FORMAT_R8G8B8A8_UNORM,
+                                              // bootstrap_ui.vert does not swap red
+                                              // and blue, unlike the shader of the game.
+                                              .format = shader_program_provider_ ?
+                                                  VK_FORMAT_R8G8B8A8_UNORM :
+                                                  VK_FORMAT_B8G8R8A8_UNORM,
                                               .offset = 16},
         };
         vertex_input.vertexBindingDescriptionCount = 1;
@@ -6594,6 +6597,7 @@ bool VulkanCore::queue_ui_draw(
         static_cast<std::int64_t>(draw.scissor.x) + draw.scissor.width);
     const std::int64_t bottom = std::min<std::int64_t>(swapchain_extent_.height,
         static_cast<std::int64_t>(draw.scissor.y) + draw.scissor.height);
+    // Nothing to see, for example in a bar that is almost empty.
     if (right <= left || bottom <= top)
         return true;
 

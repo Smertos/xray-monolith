@@ -17,15 +17,6 @@ R5UiResourceStore& require_resources(R5UiResourceStore* resources) noexcept
     R_ASSERT2(resources, "R5 font renderer requires a UI resource store");
     return *resources;
 }
-
-u32 font_argb_to_rgba8(u32 color) noexcept
-{
-    const u32 alpha = (color >> 24) & 0xffu;
-    const u32 red = (color >> 16) & 0xffu;
-    const u32 green = (color >> 8) & 0xffu;
-    const u32 blue = color & 0xffu;
-    return red | (green << 8) | (blue << 16) | (alpha << 24);
-}
 } // namespace
 
 R5FontRender::R5FontRender(
@@ -129,15 +120,13 @@ void R5FontRender::OnRender(CGameFont& owner)
                 break;
             }
 
-            u32 top_color = queued.c;
+            const u32 top_color = queued.c;
             u32 bottom_color = queued.c;
             if (owner.uFlags & CGameFont::fsGradient)
             {
                 bottom_color = color_rgba(color_get_R(top_color) / 2, color_get_G(top_color) / 2,
                     color_get_B(top_color) / 2, color_get_A(top_color));
             }
-            top_color = font_argb_to_rgba8(top_color);
-            bottom_color = font_argb_to_rgba8(bottom_color);
 
             // Match the current dxFontRender Vulkan-relevant DX10/DX11 convention: transformed
             // vertices carry the historical fake half-pixel offset.

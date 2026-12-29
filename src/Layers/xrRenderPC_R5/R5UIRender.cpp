@@ -10,18 +10,6 @@
 #include <cstring>
 #include <limits>
 
-namespace
-{
-u32 engine_argb_to_rgba8(u32 color) noexcept
-{
-    const u32 alpha = (color >> 24) & 0xffu;
-    const u32 red = (color >> 16) & 0xffu;
-    const u32 green = (color >> 8) & 0xffu;
-    const u32 blue = color & 0xffu;
-    return red | (green << 8) | (blue << 16) | (alpha << 24);
-}
-} // namespace
-
 R5UIRender::R5UIRender(
     xray::render::r5::VulkanCore* core, xray::render::r5::UiState* state) noexcept
     : m_core(core), m_state(state)
@@ -157,7 +145,7 @@ void R5UIRender::PushPoint(float x, float y, float z, u32 color, float u, float 
     vertex.position[1] = y;
     vertex.position[2] = z;
     vertex.position[3] = 1.0f;
-    vertex.color = engine_argb_to_rgba8(color);
+    vertex.color = color;
     vertex.texcoord[0] = u;
     vertex.texcoord[1] = v;
     m_vertices.push_back(vertex);
@@ -241,7 +229,8 @@ void R5UIRender::FlushPrimitive()
     draw.index_count = m_indices.size();
 
     if (!m_core->record_ui_draw(draw))
-        Msg("! R5 UI core rejected a %u-vertex draw", static_cast<u32>(m_vertices.size()));
+        Msg("! R5 UI core rejected a %u-vertex draw of '%s'", static_cast<u32>(m_vertices.size()),
+            m_texture_name.c_str());
     reset_primitive();
 }
 

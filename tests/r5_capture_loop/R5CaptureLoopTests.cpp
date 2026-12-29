@@ -1,10 +1,11 @@
-// Captures frames as in the game: through the key and the console command, with the
+// Checks the colors of text and pictures, and captures frames as in the game: through the key and the console command, with the
 // Begin() and End() of the engine around each frame, in a real window. Needs a Vulkan
 // driver, and exits with 77 (skipped) without one.
 #include "StdAfx.h"
 
 #include "../r5_level_loading/R5TestGame.h"
 #include "Platform/SdlPlatformRuntime.h"
+#include "../../src/xrImageCodec/ImageCodec.h"
 #include "R5RenderDeviceRender.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
@@ -15,6 +16,7 @@
 #include <volk.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -103,9 +105,17 @@ void start_game(const std::string& folder)
     const std::string data = folder + "/gamedata/";
     save(data + "configs/default_controls.ltx", std::string("bind quick_save kF5\n"));
     save(data + "shaders/r3/stub_notransform_t.vs",
-        "float4 main(float4 P : POSITIONT, float2 T : TEXCOORD0, float4 C : COLOR) : SV_Position\n"
-        "{ return float4(P.x / 160.0 - 1.0, 1.0 - P.y / 100.0, 0.0, 1.0); }\n");
-    save(data + "shaders/r3/stub_default.ps", "float4 main() : SV_Target { return 1; }\n");
+        "struct Output { float4 position : SV_Position; float4 color : COLOR0; };\n"
+        "Output main(float4 P : POSITIONT, float2 T : TEXCOORD0, float4 C : COLOR)\n"
+        "{\n"
+        "    Output result;\n"
+        "    result.position = float4((P.x + 0.5) / 160.0 - 1.0, 1.0 - (P.y + 0.5) / 100.0, 0.0, 1.0);\n"
+        // As the shader of the game.
+        "    result.color = C.bgra;\n"
+        "    return result;\n"
+        "}\n");
+    save(data + "shaders/r3/stub_default.ps",
+        "float4 main(float4 P : SV_Position, float4 C : COLOR0) : SV_Target { return C; }\n");
     std::filesystem::current_path(folder);
 
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
@@ -188,6 +198,83 @@ struct SurfaceFault
         return VK_ERROR_SURFACE_LOST_KHR;
     }
 };
+
+// Through the renderers for text and pictures, whose textures are white here.
+void text_and_pictures_have_the_color_of_the_game()
+{
+    constexpr u32 width = 320, height = 200;
+    constexpr Irect picture_area = {20, 30, 90, 110}, text_area = {160, 40, 220, 90};
+    constexpr std::array<u8, 3> background = {10, 60, 110}, picture_color = {238, 155, 23},
+        text_color = {255, 220, 120};
+    const auto packed = [](const std::array<u8, 3>& color) {
+        return color_rgba(color[0], color[1], color[2], 255);
+    };
+    FactoryPtr<IUIShader> picture;
+    // The console has loaded this texture. A new one would be invisible at first.
+    picture->create("hud\\default", "test_font_en");
+    CGameFont font("hud\\font", "test_font");
+    font.SetHeight(100.f);
+    UIRender->CreateUIGeom();
+    const auto draw_picture = [&](const Irect& area, const std::array<u8, 3>& color) {
+        UIRender->SetShader(*picture);
+        UIRender->StartPrimitive(6, IUIRender::ptTriList, IUIRender::pttTL);
+        for (const int corner : {0, 1, 2, 2, 1, 3})
+        {
+            UIRender->PushPoint((corner % 2 ? area.x2 : area.x1) - .5f,
+                (corner / 2 ? area.y2 : area.y1) - .5f, 0.f, packed(color), .5f, .5f);
+        }
+        UIRender->FlushPrimitive();
+    };
+    const auto draw_text = [&](Irect area, const std::array<u8, 3>& color) {
+        // The glyphs are white boxes without gaps, so the text fills the area.
+        UIRender->SetScissor(&area);
+        font.SetColor(packed(color));
+        font.OutSet(100.f, 20.f);
+        font.OutNext("%s", std::string(80, 'x').c_str());
+        font.OnRender();
+        UIRender->SetScissor(nullptr);
+    };
+
+    const std::size_t lines = log_lines.size();
+    require(static_cast<R5RenderDeviceRender*>(Device.m_pRender)->queue_screenshot("colors.png"),
+        "the screenshot was refused");
+    require(Device.Begin(), "the frame with colors did not begin");
+    draw_picture({0, 0, width, height}, background);
+    draw_picture(picture_area, picture_color);
+    draw_text(text_area, text_color);
+    // Nothing is visible of these, as of a bar that is almost empty.
+    Irect empty = {250, 40, 250, 90};
+    UIRender->SetScissor(&empty);
+    draw_picture({240, 40, 260, 90}, picture_color);
+    draw_text(empty, text_color);
+    Device.End();
+    require(std::none_of(log_lines.begin() + static_cast<std::ptrdiff_t>(lines), log_lines.end(),
+                [](const std::string& line) { return line.contains("rejected"); }),
+        "a draw was rejected");
+
+    const auto expected = [&](bool swapped) {
+        std::vector<u8> pixels;
+        for (int y = 0; y != int{height}; ++y)
+        {
+            for (int x = 0; x != int{width}; ++x)
+            {
+                const auto inside = [&](const Irect& area) {
+                    return x >= area.x1 && x < area.x2 && y >= area.y1 && y < area.y2;
+                };
+                const std::array<u8, 3>& color = inside(picture_area) ? picture_color :
+                    inside(text_area) ? text_color : background;
+                pixels.insert(pixels.end(),
+                    {color[swapped ? 2 : 0], color[1], color[swapped ? 0 : 2], 255});
+            }
+        }
+        const auto encoded = xray::image::EncodeImage({pixels.data(), pixels.size(), width, height,
+            width * 4, xray::image::PixelFormat::R8G8B8A8_UNorm}, xray::image::ImageFormat::Png);
+        return std::string(encoded.bytes.begin(), encoded.bytes.end());
+    };
+    const std::string shown = read_file("appdata/screenshots/colors.png");
+    require(shown != expected(true), "red and blue are swapped");
+    require(shown == expected(false), "text or pictures have a wrong color or place, see colors.png");
+}
 
 void the_key_and_the_command_write_a_folder_and_a_message()
 {
@@ -296,6 +383,7 @@ int R5CaptureLoopTests(int argument_count, char** arguments)
     // The shaders of this test expect it.
     set_window_size("320x200");
     require(frame() && Device.dwWidth == 320 && Device.dwHeight == 200, "the window has another size");
+    text_and_pictures_have_the_color_of_the_game();
     the_key_and_the_command_write_a_folder_and_a_message();
     assigning_the_key_does_not_capture();
     a_new_window_size_keeps_the_capture();
