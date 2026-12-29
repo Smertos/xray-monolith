@@ -10,6 +10,19 @@ namespace xray::render::r5
 {
 struct ScreenshotImage;
 
+// What a frame shows, for the choice of the frames that may become the picture.
+struct R5FrameContents
+{
+    bool game = false;
+    // Its windows for saving and loading draw over the game, in a frame of the
+    // gameplay graph. Only its first page has a frame of its own.
+    bool main_menu = false;
+    bool console = false;
+    bool loading = false;
+
+    bool only_the_game() const noexcept { return game && !main_menu && !console && !loading; }
+};
+
 // Keeps a small copy of a recent frame of the game on the GPU. A game that is
 // saved from the menu needs a picture without the menu, and drawing a frame for
 // it would take two changes of the render graph. Nothing here waits for the GPU.

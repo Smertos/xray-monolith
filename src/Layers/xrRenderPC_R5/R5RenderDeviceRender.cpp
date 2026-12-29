@@ -32,6 +32,8 @@
 #include <utility>
 #include <vector>
 
+extern bool IsMainMenuActive(); // IGame_Persistent.cpp
+
 namespace
 {
 using xray::render::r5::Diagnostic;
@@ -291,9 +293,13 @@ struct R5RenderDeviceRender::Impl
 
     void prepare_save_picture()
     {
-        // The console of the player must not be in the picture either.
-        const bool game = std::exchange(game_rendered, false) && gameplay_graph_active &&
-            Device.dwPrecacheFrame == 0 && !(Console && Console->bVisible);
+        const xray::render::r5::R5FrameContents contents = {
+            .game = std::exchange(game_rendered, false) && gameplay_graph_active,
+            .main_menu = IsMainMenuActive(),
+            .console = Console && Console->bVisible,
+            .loading = Device.dwPrecacheFrame != 0,
+        };
+        const bool game = contents.only_the_game();
         const bool wanted = !save_picture_paths.empty() && !core->save_picture_reading();
         // The menu may open in any frame, so there is always a recent picture.
         constexpr u32 frames_between_pictures = 15;
