@@ -153,6 +153,9 @@ extern string_path g_last_saved_game;
 
 void CLevel::IR_OnKeyboardPress(int key)
 {
+	if (bindConsoleCmds.execute_capture(key))
+		return;
+
 	if (Device.dwPrecacheFrame)
 		return;
 

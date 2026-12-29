@@ -11,6 +11,7 @@
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
 #include "R5CaptureWriter.h"
+#include "R5TestGame.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
@@ -36,6 +37,8 @@
 
 namespace r5_level_loading_tests
 {
+using namespace r5_test_game;
+
 std::vector<std::string> warnings;
 std::vector<std::string> texture_reports;
 bool print_warnings = false;
@@ -128,73 +131,6 @@ struct Renderer
     R5RenderDeviceRender device{*platform};
     R5RenderInterface render{device};
 };
-
-template <typename Function>
-void chunk(CMemoryWriter& writer, u32 id, const Function& write)
-{
-    writer.open_chunk(id);
-    write();
-    writer.close_chunk();
-}
-
-void save(const std::string& path, CMemoryWriter& writer)
-{
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
-    std::ofstream(path, std::ios::binary)
-        .write(reinterpret_cast<const char*>(writer.pointer()), writer.size());
-}
-
-void save(const std::string& path, const std::string& text)
-{
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
-    std::ofstream(path, std::ios::binary) << text;
-}
-
-// One white pixel, 32 bits.
-void save_texture(const std::string& path)
-{
-    CMemoryWriter dds;
-    dds.w("DDS ", 4);
-    const u32 header[31] = {124, 0x100f, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        32, 0x41, 0, 32, 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000, 0x1000};
-    dds.w(header, sizeof(header));
-    dds.w_u32(0xffffffff);
-    save(path, dds);
-}
-
-// The blender of a tree, which is all that R5 reads from this file.
-void save_shader_library(const std::string& path)
-{
-    CMemoryWriter library;
-    chunk(library, 2, [&] {
-        chunk(library, 0, [&] {
-            const CLASS_ID type = MK_CLSID('D', '_', 'T', 'R', 'E', 'E', ' ', ' ');
-            library.w(&type, sizeof(type));
-            char name[128] = "trees\\test";
-            library.w(name, sizeof(name));
-            const char computer[32] = {};
-            library.w(computer, sizeof(computer));
-            library.w_u32(0);
-            library.w_u16(1);
-            library.w_u16(0);
-            const auto property = [&](u32 id, std::size_t size) {
-                library.w_u32(id);
-                library.w_stringZ("");
-                const std::vector<u8> value(size);
-                library.w(value.data(), static_cast<u32>(size));
-            };
-            property(xrPID_MARKER, 0);
-            property(xrPID_INTEGER, sizeof(xrP_Integer));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-            property(xrPID_MARKER, 0);
-            property(xrPID_TEXTURE, sizeof(string64));
-            property(xrPID_MATRIX, sizeof(string64));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-            property(xrPID_BOOL, sizeof(xrP_BOOL));
-        });
-    });
-    save(path, library);
-}
 
 enum VertexBuffer : u32
 {
@@ -514,32 +450,8 @@ void save_small_levels(const std::string& data)
 
 void save_game(const std::string& root)
 {
-    save(root + "fsgame.ltx",
-        "$app_data_root$ = true| false| $fs_root$| appdata\\\n"
-        "$logs$ = true| false| $app_data_root$| logs\\\n"
-        "$game_data$ = true| true| $fs_root$| gamedata\\\n"
-        "$game_config$ = true| false| $game_data$| configs\\\n"
-        "$game_levels$ = true| false| $game_data$| levels\\\n"
-        "$game_meshes$ = true| true| $game_data$| meshes\\\n"
-        "$game_shaders$ = true| true| $game_data$| shaders\\\n"
-        "$game_textures$ = true| true| $game_data$| textures\\\n"
-        "$level$ = false| false| $game_levels$\n");
+    save_basic_game(root);
     const std::string data = root + "gamedata/";
-    std::string settings = "[details]\n";
-    for (const char* speed : {"normal", "fast"})
-    {
-        for (const char* value : {"amp1", "amp2", "rot1", "rot2", "speed"})
-            settings += std::string("swing_") + speed + "_" + value + " = 1\n";
-    }
-    save(data + "configs/system.ltx", settings);
-    save_shader_library(data + "shaders.xr");
-    CMemoryWriter no_particles;
-    chunk(no_particles, 1, [&] { no_particles.w_u16(1); });
-    save(data + "particles.xr", no_particles);
-    for (const char* texture : {"wall", "wall_nm", "tree", "test/test"})
-        save_texture(data + "textures/" + texture + ".dds");
-    std::filesystem::copy(XRAY_TEST_SHADERS, data + "shaders",
-        std::filesystem::copy_options::recursive);
     // The renderer compiles these two shaders of the game for the UI, which this
     // test does not draw.
     save(data + "shaders/r3/stub_notransform_t.vs", "float4 main() : SV_Position { return 0; }\n");

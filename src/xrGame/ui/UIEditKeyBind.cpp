@@ -17,6 +17,8 @@ CUIEditKeyBind::CUIEditKeyBind(bool bPrim)
 
 CUIEditKeyBind::~CUIEditKeyBind()
 {
+	if (s_editing == this)
+		s_editing = nullptr;
 }
 
 u32 cut_string_by_length(CGameFont* pFont, LPCSTR src, LPSTR dst, u32 dst_size, float length)
@@ -139,6 +141,10 @@ void CUIEditKeyBind::Update()
 void CUIEditKeyBind::SetEditMode(bool b)
 {
 	m_bIsEditMode = b;
+	if (b)
+		s_editing = this;
+	else if (s_editing == this)
+		s_editing = nullptr;
 
 	if (b)
 	{

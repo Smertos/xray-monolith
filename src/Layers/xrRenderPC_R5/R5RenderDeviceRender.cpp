@@ -37,6 +37,7 @@
 
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
 extern ENGINE_API BOOL g_bRendering;
+void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
 namespace
 {
@@ -298,9 +299,13 @@ struct R5RenderDeviceRender::Impl
     void draw_notice()
     {
         const std::string_view notice = capture.notice();
-        CGameFont* font = pApp ? pApp->pFontSystem : nullptr;
-        if (notice.empty() || capture_frame || !font)
+        if (notice.empty() || capture_frame)
             return;
+        // That of the application exists only after the first level load, and other
+        // code sets its color and alignment.
+        if (!notice_font)
+            _InitializeFont(notice_font, "ui_font_letterica18_russian", 0);
+        CGameFont* const font = notice_font;
         const PixelExtent extent = core->extent();
         font->SetColor(color_rgba(255, 220, 120, 255));
         font->SetAligment(CGameFont::alLeft);
@@ -425,6 +430,8 @@ struct R5RenderDeviceRender::Impl
             R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 active frame termination failed during teardown");
         }
         recording = false;
+        capture.finish();
+        xr_delete(notice_font);
         if (!renderer)
             return;
 
@@ -860,6 +867,7 @@ struct R5RenderDeviceRender::Impl
     std::vector<std::string> save_picture_paths;
     xray::render::r5::R5CaptureWriter capture;
     bool capture_frame = false;
+    CGameFont* notice_font = nullptr;
     xray::render::r5::OutputCorrection correction;
     u32 frames_since_picture = 0;
     bool game_rendered = false;
@@ -1075,6 +1083,7 @@ void R5RenderDeviceRender::SetCacheXform_prev(Fmatrix& view, Fmatrix& projection
 void R5RenderDeviceRender::OnAssetsChanged() {}
 bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
 bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
+void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(); }
 bool R5RenderDeviceRender::CaptureFrame()
 {
     if (!m_impl->core || m_impl->capture_frame || m_impl->capture.busy())

@@ -40,6 +40,13 @@ struct CaptureCamera
 // Returns no pixels if the image has another size than its format needs.
 CapturePicture convert_capture_image(const CapturedImage& image, const CaptureCamera& camera);
 
+// The engine has null for text that is not known yet, for example the name of a level
+// that begins to load.
+constexpr std::string_view capture_text(const char* text) noexcept
+{
+    return text ? std::string_view(text) : std::string_view();
+}
+
 // Replaces what identifies the player: the names and folders that are not empty.
 class CapturePrivacy final
 {

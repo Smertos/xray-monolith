@@ -229,8 +229,16 @@ substring_from(startup application_source
     "Startup desktop-exit handoff")
 require_order(startup "Device.Run();" "if (Device.DesktopExitRequested())"
     "Startup checks desktop exit immediately after Device.Run")
-require_order(startup "Console->Execute(\"cfg_save\");" "std::_Exit(EXIT_SUCCESS);"
+require_order(startup "if (Device.DesktopExitRequested())" "ExitToDesktop();"
+    "Startup leaves through the desktop exit")
+slice_between(desktop_exit application_source
+    "void ExitToDesktop()"
+    "void Startup()"
+    "ExitToDesktop")
+require_order(desktop_exit "Console->Execute(\"cfg_save\");" "std::_Exit(EXIT_SUCCESS);"
     "desktop exit saves configuration before process termination")
+require_order(desktop_exit "Device.m_pRender->FinishWriting();" "std::_Exit(EXIT_SUCCESS);"
+    "desktop exit waits for files that are being written")
 
 # Scan every first-party engine implementation so no other entry point can
 # bypass RequestQuit or reintroduce an unguarded Win32 loop termination.

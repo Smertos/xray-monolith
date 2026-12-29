@@ -364,6 +364,9 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 {
 	if (!IsActive()) return;
 
+	if (bindConsoleCmds.execute_capture(dik))
+		return;
+
 	switch (get_binded_action(dik))
 	{
 	case kCONSOLE:
