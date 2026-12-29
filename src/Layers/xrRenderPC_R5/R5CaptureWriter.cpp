@@ -189,6 +189,33 @@ void write_render_times(CaptureJson& json, const VulkanCore& core)
     json.compact(false);
 }
 
+void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>& maps)
+{
+    json.compact(true);
+    json.begin_array("shadow_maps");
+    for (const R5CapturedShadowMap& map : maps)
+    {
+        json.begin_object();
+        json.numbers("light", map.light);
+        json.number("range", map.range);
+        json.text("view", map.view);
+        json.integer("size", map.size);
+        if (map.drawn.empty())
+            json.null("drawn");
+        else
+        {
+            json.text("drawn", map.drawn);
+            if (!map.moving.empty())
+                json.text("moving", map.moving);
+            json.integer("draws", map.draws);
+            json.integer("triangles", static_cast<std::int64_t>(map.triangles));
+        }
+        json.end_object();
+    }
+    json.end_array();
+    json.compact(false);
+}
+
 void write_draws(CaptureJson& json, std::vector<R5CapturedDraws>& draws)
 {
     std::ranges::sort(draws, std::ranges::greater{}, &R5CapturedDraws::triangles);
@@ -353,7 +380,7 @@ R5CaptureWriter::~R5CaptureWriter()
 }
 
 void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> images,
-    std::vector<R5CapturedDraws> draws)
+    std::vector<R5CapturedDraws> draws, const std::vector<R5CapturedShadowMap>& shadow_maps)
 {
     if (busy())
         return;
@@ -392,6 +419,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         write_render_times(json, core);
         write_history(json);
         write_settings(json);
+        write_shadow_maps(json, shadow_maps);
         write_draws(json, draws);
 
         state_ = State::Writing;

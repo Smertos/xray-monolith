@@ -2,6 +2,7 @@
 
 #include "R5FrameCapture.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <string>
@@ -29,6 +30,19 @@ struct R5CapturedDraws
     std::uint64_t triangles = 0;
 };
 
+// One view of a lamp that has a place in the shadow atlas.
+struct R5CapturedShadowMap
+{
+    std::array<float, 3> light = {};
+    float range = 0.f;
+    std::string view; // "spot", or the side of a point light.
+    std::uint32_t size = 0;
+    std::string drawn; // Why this frame drew it again, or nothing.
+    std::string moving; // The first thing in the view that moves.
+    std::uint32_t draws = 0;
+    std::uint64_t triangles = 0;
+};
+
 // Writes the folder of a capture, on a thread of its own, because compressing the
 // pictures takes seconds. The game continues meanwhile.
 class R5CaptureWriter final
@@ -38,7 +52,8 @@ public:
 
     bool busy() const noexcept { return thread_.joinable(); }
     // Reads the state of the game now, on the main thread.
-    void start(const VulkanCore& core, std::vector<CapturedImage> images, std::vector<R5CapturedDraws> draws);
+    void start(const VulkanCore& core, std::vector<CapturedImage> images,
+        std::vector<R5CapturedDraws> draws, const std::vector<R5CapturedShadowMap>& shadow_maps);
     // Reports the end. Call it once per frame.
     void update();
     // Waits for the end and reports it.

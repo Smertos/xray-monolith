@@ -44,6 +44,10 @@ enough memory for its copy. The main menu has only `final.png`.
   per second, and the parts of the 20 slowest ones. It pauses while another window is
   active.
 - `settings_changed`: console variables that differ from the start of the program
+- `shadow_maps`: each view of a lamp that has a place in the shadow atlas, with its
+  light, range and size. `drawn` says why the frame drew it again, and is null for a map
+  that stayed from an earlier frame. `moving` names the first thing in the view that
+  moves. `draws` and `triangles` are what the view draws.
 - `draws`: what the frame submitted, grouped by object, model, shader and textures.
   `seen_by` tells whether the camera or only a shadow map needs it. Grass and the
   interface are not listed.
@@ -71,6 +75,10 @@ jq -r '.graph_nodes | sort_by(-.gpu_ms)[:15][] | [.gpu_ms, .cpu_ms, .name] | @ts
 
 # The draws with the most triangles.
 jq -r '.draws[:20][] | [.triangles, .count, .object, .model, .shader, .texture] | @tsv' capture.json
+
+# Why shadow maps are drawn again, and what they cost.
+jq -r '.shadow_maps | group_by([.drawn, .moving])[] | [length, (map(.draws) | add),
+    (map(.triangles) | add), .[0].drawn, .[0].moving] | @tsv' capture.json
 
 # Images with impossible values, for example a scene that is black.
 jq -r '.images[] | [.file, (.minimum | tostring), (.maximum | tostring)] | @tsv' capture.json

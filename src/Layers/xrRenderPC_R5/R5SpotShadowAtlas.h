@@ -99,8 +99,9 @@ public:
     // The range for the shadow maps of a light. Campfires change their range at
     // random in each frame, which must not change the projection.
     float stable_range(std::uint64_t light_identity, float range);
-    // Moving means that something in the view moves.
-    bool redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
+    // Moving means that something in the view moves. Returns why the map must be
+    // drawn again, or null if it can stay.
+    const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         bool moving);
     void clear() noexcept;
 

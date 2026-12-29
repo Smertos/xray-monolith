@@ -680,7 +680,7 @@ void a_capture_is_a_complete_folder(Renderer& renderer)
     const std::string json = read_text(folders[0] / "capture.json");
     const std::string log = read_text(folders[0] / "log.txt");
     for (const char* member : {"\"commit\": \"", "\"gpu\": \"", "\"graph_nodes\": [", "\"slowest_frames\": [",
-             "\"memory_mb\": {", "\"draws\": [", "\"file\": \"final.png\""})
+             "\"memory_mb\": {", "\"shadow_maps\": [", "\"draws\": [", "\"file\": \"final.png\""})
         require(json.find(member) != std::string::npos, std::string("the capture has no ") + member);
     require(log.find("* opened <game>/db for <user>") != std::string::npos, "the last log lines are missing");
     require((json + log).find(game) == std::string::npos, "the capture names the folder of the game");
