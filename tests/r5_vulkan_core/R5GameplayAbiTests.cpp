@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <regex>
 #include <set>
 #include <span>
 #include <string>
@@ -84,6 +85,38 @@ bool rain_simulation_source_retains_r4_behavior_contracts()
                   source.find("drop.epoch == frame.rainSimulation.x") !=
                       std::string::npos,
             "rain initialization must use the level-generation epoch");
+}
+
+// && and || of HLSL 2016 evaluate both sides. So "index < count && records[index]"
+// reads outside of the buffer, which the hardware may answer with a lost device.
+bool conditions_do_not_guard_buffer_reads()
+{
+    const std::regex buffer(R"(StructuredBuffer<\w+>\s+(\w+)\s*;)");
+    const std::regex guarded(R"((?:&&|\|\|)[^;{}]*?\b(\w+)\[\s*(?!\d+\s*\])[^\]]+\])");
+    std::size_t files = 0;
+    const std::filesystem::path root =
+        std::filesystem::path(XRAY_R5_TEST_GAME_SHADERS) / "r5";
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+    {
+        if (entry.path().extension() != ".hlsl")
+            continue;
+        ++files;
+        std::ifstream input(entry.path(), std::ios::binary);
+        const std::string source{std::istreambuf_iterator<char>(input), {}};
+        std::set<std::string> buffers;
+        for (std::sregex_iterator found(source.begin(), source.end(), buffer), end; found != end;
+             ++found)
+            buffers.insert((*found)[1]);
+        for (std::sregex_iterator found(source.begin(), source.end(), guarded), end; found != end;
+             ++found)
+        {
+            if (!expect(!buffers.contains((*found)[1]),
+                    (entry.path().filename().string() + " checks the index of " +
+                        (*found)[1].str() + " in the condition that reads it").c_str()))
+                return false;
+        }
+    }
+    return expect(files > 20, "the shaders of R5 were not found");
 }
 
 bool rain_streak_source_matches_base_r4_shading()
@@ -1289,6 +1322,7 @@ int R5GameplayAbiTests(int, char**)
 
     const bool passed = rain_particle_abi_is_stable() &&
                         rain_simulation_source_retains_r4_behavior_contracts() &&
+                        conditions_do_not_guard_buffer_reads() &&
                         rain_streak_source_matches_base_r4_shading() &&
                         rain_splash_source_uses_the_r4_detail_mesh() &&
                         rain_visibility_compaction_has_a_separate_reset_dispatch() &&

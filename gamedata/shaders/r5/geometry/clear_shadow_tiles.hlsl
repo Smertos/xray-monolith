@@ -8,8 +8,10 @@ XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 float4 vs_clear_tiles(uint vertex : SV_VertexID) : SV_Position
 {
     uint shadow = vertex / 6u;
-    if (shadow >= frameData[0].rendererSettings1.w ||
-        localShadows[shadow].redraw == 0u)
+    // Two steps, because || of HLSL 2016 also reads a record that does not exist.
+    if (shadow >= frameData[0].rendererSettings1.w)
+        return float4(2.0, 2.0, 2.0, 1.0);
+    if (localShadows[shadow].redraw == 0u)
         return float4(2.0, 2.0, 2.0, 1.0);
     uint corner = vertex % 6u;
     corner = corner < 3u ? corner : 6u - corner;
