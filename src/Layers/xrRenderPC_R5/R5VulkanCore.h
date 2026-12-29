@@ -143,6 +143,10 @@ namespace detail
 // A device writes only the lower bits of its clock, so it starts again at zero.
 // An Intel GPU does that about every hour.
 std::uint64_t elapsed_timestamp(std::uint64_t begin, std::uint64_t end, std::uint32_t valid_bits) noexcept;
+// A pass begins when the GPU reads its commands, often while the passes before it
+// still work. Its own time starts when the last of them has ended.
+std::uint64_t own_timestamp(std::uint64_t begin, std::uint64_t end, std::uint64_t previous_end,
+    std::uint32_t valid_bits) noexcept;
 void update_frame_statistics_metric(
     FrameStatisticsMetric& metric, double milliseconds) noexcept;
 enum class CapabilityRejection : std::uint32_t
