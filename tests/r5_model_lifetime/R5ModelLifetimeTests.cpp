@@ -107,6 +107,8 @@ void a_physics_shell_may_outlive_its_model()
 void a_reused_model_is_like_new()
 {
     Renderer renderer;
+    require(renderer.render.get_generation() == IRender_interface::GENERATION_R2,
+        "the game would give R5 the lights of R1, and campfires none");
     IRenderVisual* visual = renderer.create();
     IRenderVisual* const first = visual;
     IKinematics* kinematics = visual->dcast_PKinematics();

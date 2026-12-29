@@ -201,9 +201,7 @@ BOOL CTorch::net_Spawn(CSE_Abstract* DC)
 
 void CTorch::LoadLightParams()
 {
-	bool b_r2 = !!psDeviceFlags.test(rsR2);
-	b_r2 |= !!psDeviceFlags.test(rsR3);
-	b_r2 |= !!psDeviceFlags.test(rsR4); //Alundaio
+	const bool b_r2 = ::Render->get_generation() != IRender_interface::GENERATION_R1;
 
 	xr_string light_definition = *m_light_section;
 

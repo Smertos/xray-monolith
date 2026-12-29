@@ -72,7 +72,7 @@ void CZoneCampfire::GoDisabledState()
 
 void CZoneCampfire::turn_on_script()
 {
-	if (psDeviceFlags.test(rsR2 | rsR3 | rsR4))
+	if (::Render->get_generation() != IRender_interface::GENERATION_R1)
 	{
 		m_turn_time = Device.dwTimeGlobal + OVL_TIME;
 		m_turned_on = true;
@@ -82,7 +82,7 @@ void CZoneCampfire::turn_on_script()
 
 void CZoneCampfire::turn_off_script()
 {
-	if (psDeviceFlags.test(rsR2 | rsR3 | rsR4))
+	if (::Render->get_generation() != IRender_interface::GENERATION_R1)
 	{
 		m_turn_time = Device.dwTimeGlobal + OVL_TIME;
 		m_turned_on = false;

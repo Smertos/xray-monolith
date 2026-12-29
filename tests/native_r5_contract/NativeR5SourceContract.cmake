@@ -382,4 +382,14 @@ require_regex(layers_cmake
     "if\\(XRAY_BUILD_VARIANT STREQUAL \"r5-vulkan\"\\)[ \t\r\n]*add_subdirectory\\(xrRenderPC_R5\\)[ \t\r\n]*elseif\\(XRAY_BUILD_WINDOWS_DX11\\)[ \t\r\n]*add_subdirectory\\(xrRenderPC_R4\\)"
     "R4 remains available for Windows DX11 while R5 is selected separately")
 
+# The game must ask the renderer what it can do. Lists of these flags left R5 out,
+# and campfires gave no light.
+file(GLOB_RECURSE game_sources "${XRAY_REPOSITORY_ROOT}/src/xrGame/*.cpp" "${XRAY_REPOSITORY_ROOT}/src/xrGame/*.h")
+foreach(game_source IN LISTS game_sources)
+    file(STRINGS "${game_source}" renderer_flags REGEX "(^|[^A-Za-z0-9_])rsR[234]([^A-Za-z0-9_]|$)")
+    if(renderer_flags)
+        message(FATAL_ERROR "The game must not test the flags of single renderers: ${game_source}: ${renderer_flags}")
+    endif()
+endforeach()
+
 message(STATUS "Native R5 source contract passed")
