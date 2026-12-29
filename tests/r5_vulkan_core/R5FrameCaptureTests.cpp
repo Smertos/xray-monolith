@@ -33,16 +33,18 @@ CapturedImage Image(std::string source, VkFormat format, std::uint32_t width, st
     return image;
 }
 
-void DepthBecomesDistance()
+void DepthBecomesDistance(float near_plane)
 {
-    constexpr CaptureCamera camera = {.near_plane = .005f, .far_plane = 500.f};
+    constexpr float far_plane = 500.f;
+    const float depth_scale = far_plane / (far_plane - near_plane);
+    const float projection[4][4] = {
+        {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, depth_scale, 1}, {0, 0, -depth_scale * near_plane, 0}};
+    const CaptureCamera camera = {.near_plane = near_plane_of(projection), .far_plane = far_plane};
     const auto depth = [&](float distance) {
-        const float n = camera.near_plane;
-        const float f = camera.far_plane;
-        return f / (f - n) * (1.f - n / distance);
+        return projection[2][2] + projection[3][2] / distance;
     };
     const CapturePicture picture = convert_capture_image(Image<float>("gameplay_rigid.depth",
-        VK_FORMAT_D32_SFLOAT, 4, 1, {depth(20.f), depth(100.f), 1.f, depth(.005f)}), camera);
+        VK_FORMAT_D32_SFLOAT, 4, 1, {depth(20.f), depth(100.f), 1.f, depth(near_plane)}), camera);
     Require(picture.white == 200.f && picture.alpha.empty(), "the depth picture has a wrong range");
     Require(std::abs(picture.pixels[0] - 25.5f) <= 1.f && std::abs(picture.pixels[4] - 127.5f) <= 1.f &&
             picture.pixels[8] == 255 && picture.pixels[12] == 0,
@@ -213,7 +215,9 @@ void FolderNamesAreSafe()
 int R5FrameCaptureTests(int, char**)
 {
     using namespace r5_frame_capture_tests;
-    DepthBecomesDistance();
+    // The near planes of the world and of the hands.
+    DepthBecomesDistance(.2f);
+    DepthBecomesDistance(.005f);
     BrightPixelsDoNotHideTheOthers();
     AlphaIsAPictureOfItsOwn();
     DamagedImagesGiveNoPicture();

@@ -37,6 +37,13 @@ struct CaptureCamera
     float far_plane = 1000.f;
 };
 
+// Of a projection from Fmatrix::build_projection. The world has another near plane than
+// the hands of the player, except in the first-person view of a car.
+constexpr float near_plane_of(const float (&projection)[4][4]) noexcept
+{
+    return -projection[3][2] / projection[2][2];
+}
+
 // Returns no pixels if the image has another size than its format needs.
 CapturePicture convert_capture_image(const CapturedImage& image, const CaptureCamera& camera);
 
