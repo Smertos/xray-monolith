@@ -7483,6 +7483,17 @@ Status VulkanCore::end_frame_impl()
             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
             {.source = "final", .node = "present", .format = swapchain_format_, .extent = swapchain_extent_});
     }
+    if (const auto* const layout = active_render_graph_layout(); capture && layout)
+    {
+        const auto views = std::ranges::find(layout->buffers, std::string_view(R5CapturedShadowViews),
+            &R5RenderGraphVulkanBufferResource::source);
+        if (views != layout->buffers.end())
+        {
+            capture_readback_.record(command, memory_allocator_, views->for_frame(frame_index_),
+                {.source = views->source, .node = "gameplay_shadow_views_find",
+                    .format = VK_FORMAT_R32G32_UINT, .extent = {R5ShadowViewStates, 1}});
+        }
+    }
     if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)
     {
         save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],

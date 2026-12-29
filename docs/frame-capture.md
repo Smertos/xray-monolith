@@ -48,8 +48,10 @@ enough memory for its copy. The main menu has only `final.png`.
 - `settings_changed`: console variables that differ from the start of the program
 - `shadow_maps`: each view of a lamp that has a place in the shadow atlas, with its
   light, range and size. `drawn` says why the frame drew it again, and is null for a map
-  that stayed from an earlier frame. `moving` names the first thing in the view that
-  moves. `draws` and `triangles` are what the view draws.
+  that stayed from an earlier frame. `waits` instead of `drawn` says why a map is out of
+  date that the frame did not draw, because its lamp lights nothing in the picture.
+  `moving` names the first thing in the view that moves. `draws` and `triangles` are what
+  the view draws, or would draw.
 - `draws`: what the frame submitted, grouped by object, model, shader and textures.
   `seen_by` tells whether the camera or only a shadow map needs it. Grass and the
   interface are not listed.

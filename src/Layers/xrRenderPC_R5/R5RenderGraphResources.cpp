@@ -63,6 +63,8 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
     // A bit for each light of the scene.
     if (type == "storage_buffer<R5LightTile>")
         return R5GameplayMaxLights / 8U;
+    if (type == "storage_buffer<R5ShadowViewState>")
+        return 8;
     if (type.starts_with("draw_stream<"))
         return 16;
     return 0;
@@ -89,6 +91,8 @@ std::uint32_t graph_buffer_element_capacity(std::string_view type)
         return 65'536U;
     if (type == "storage_buffer<R5LightTile>")
         return 128U * 72U;
+    if (type == "storage_buffer<R5ShadowViewState>")
+        return R5ShadowViewStates;
     return R5GameplayMaxDraws;
 }
 

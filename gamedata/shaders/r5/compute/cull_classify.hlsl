@@ -23,6 +23,7 @@ XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 
 #ifdef XRAY_R5_BINDING_localShadows
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
 #endif
 
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
@@ -195,11 +196,15 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     for (uint shadow = 0u; shadow < shadowCount; ++shadow)
     {
         R5LocalShadowRecord view = localShadows[shadow];
+        if (view.axisAndTexel.w <= 0.0)
+            continue;
+        if (!r5_draws_shadow_view(shadowViews[view.stateIndex]))
+            continue;
         float4 sphere = instance.boundingSphere;
         // The depth of a perspective view says little about the far plane.
         float axialDistance =
             mul(view.viewProjection, float4(sphere.xyz, 1.0)).w;
-        if (view.redraw == 0u || axialDistance - sphere.w > view.farDistance ||
+        if (axialDistance - sphere.w > view.farDistance ||
             !r5_sphere_visible(view.viewProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);

@@ -4,6 +4,7 @@
 #include "common/shadow_filter.hlsl"
 #include "common/surface.hlsl"
 #include "lighting/light_tiles.hlsl"
+#include "lighting/shadow_view.hlsl"
 #include "lighting/wet_surface.hlsl"
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -19,6 +20,7 @@ XRAY_R5_BINDING_localShadowAtlas Texture2D<float> localShadowAtlas;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_lightTiles StructuredBuffer<R5LightTile> lightTiles;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_environment0 TextureCube<float4> environment0;
@@ -209,6 +211,11 @@ float4 r5_direct_light(float3 normal, float3 toLight, float3 toViewer,
 float r5_local_shadow(R5LocalShadowRecord shadow, float3 worldPosition,
     float axialDistance, float3 normal, float3 toLight)
 {
+    // Only drops on a surface that faces away from the lamp come here without a map.
+    // The surface itself is in the way of the light then.
+    R5ShadowViewState state = shadowViews[shadow.stateIndex];
+    if (state.outdated != 0u && state.needed == 0u)
+        return 0.0;
     float texel = shadow.axisAndTexel.w * axialDistance;
     // Depth is measured along the axis. Across a filter radius r it changes by
     // r * sin / dot(normal, ray), and a step d along the normal gains
@@ -243,11 +250,10 @@ float4 r5_spot_light(R5LightRecord light, float3 worldPosition, float3 normal,
 {
     R5LocalShadowRecord projection = localShadows[light.projectionIndex];
     float4 clip = mul(projection.viewProjection, float4(worldPosition, 1.0));
-    float coneCosine = cos(light.directionAndCone.w * 0.5);
-    float cosine = -dot(toLight, projection.axisAndTexel.xyz);
-    if (clip.w <= 0.0 || clip.w > light.positionAndRange.w ||
-        cosine < coneCosine)
+    if (!r5_in_spot(light, projection, worldPosition, toLight))
         return 0.0;
+    float coneCosine = r5_spot_cosine(light);
+    float cosine = -dot(toLight, projection.axisAndTexel.xyz);
     float4 beam;
     if (light.projectedMaterial != XRAY_R5_INVALID_INDEX)
     {
@@ -268,10 +274,8 @@ float4 r5_spot_light(R5LightRecord light, float3 worldPosition, float3 normal,
 float r5_point_shadow(R5LightRecord light, float3 worldPosition, float3 normal,
     float3 toLight)
 {
-    float3 size = abs(toLight);
-    uint face = size.x >= size.y && size.x >= size.z ? (toLight.x < 0.0 ? 0u : 1u) :
-        (size.y >= size.z ? (toLight.y < 0.0 ? 2u : 3u) : (toLight.z < 0.0 ? 4u : 5u));
-    R5LocalShadowRecord shadow = localShadows[light.projectionIndex + face];
+    R5LocalShadowRecord shadow =
+        localShadows[light.projectionIndex + r5_point_shadow_face(toLight)];
     if (shadow.axisAndTexel.w <= 0.0)
         return 1.0;
     float axialDistance =

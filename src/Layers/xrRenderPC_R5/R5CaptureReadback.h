@@ -18,6 +18,10 @@ struct CapturedImage
     std::vector<std::byte> bytes;
 };
 
+// The states of the shadow maps, R5ShadowViewState in the shaders. A capture has them as
+// an image of one row, whose pixels are the pairs of outdated and needed.
+inline constexpr const char* R5CapturedShadowViews = "gameplay_shadow_views.shadowViews";
+
 // Zero for a format that a capture cannot read.
 std::size_t r5_capture_pixel_size(VkFormat format) noexcept;
 
@@ -31,6 +35,9 @@ public:
     // or the memory does not allow a copy.
     bool record(VkCommandBuffer command, R5VulkanMemoryAllocator& allocator, VkImage image,
         VkImageLayout layout, CapturedImage description) noexcept;
+    // The same for a buffer that holds the pixels.
+    bool record(VkCommandBuffer command, R5VulkanMemoryAllocator& allocator, VkBuffer buffer,
+        CapturedImage description) noexcept;
     bool empty() const noexcept { return copies_.empty(); }
     // The GPU must have finished the commands. Leaves out what cannot be read.
     std::vector<CapturedImage> take(R5VulkanMemoryAllocator& allocator) noexcept;
@@ -43,6 +50,8 @@ private:
         VkBuffer buffer = VK_NULL_HANDLE;
         R5VulkanAllocation memory;
     };
+    Copy* add(R5VulkanMemoryAllocator& allocator, CapturedImage description) noexcept;
+
     std::vector<Copy> copies_;
 };
 } // namespace xray::render::r5

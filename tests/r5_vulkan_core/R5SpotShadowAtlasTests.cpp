@@ -185,6 +185,49 @@ int R5SpotShadowAtlasTests(int, char**)
         ++frames;
     assert(frames <= R5ShadowMapCache::MaximumAge);
 
+    // The GPU keeps a state for each map. It stays while the map stays, and a new map
+    // must not take the one of a map that the last frame still had.
+    cache.clear();
+    const auto states = [&](std::initializer_list<std::uint64_t> lights) {
+        std::vector<std::uint32_t> result;
+        cache.begin_frame(++drawn);
+        for (const std::uint64_t identity : lights)
+        {
+            cache.redraw({identity, 0, 0, 0, 512}, view, false);
+            result.push_back(cache.state_index(identity));
+        }
+        return result;
+    };
+    using States = std::vector<std::uint32_t>;
+    assert((states({1, 2, 3}) == States{0, 1, 2}));
+    assert((states({3, 1, 4}) == States{2, 0, 3}));
+    assert((states({4, 5}) == States{3, 1}));
+    for (std::uint32_t frame = 0; frame != 3; ++frame)
+    {
+        cache.begin_frame(++drawn);
+        std::vector<bool> used(R5ShadowViewStates);
+        for (std::uint64_t light_index = 0; light_index != R5GameplayMaxLocalShadows; ++light_index)
+        {
+            const std::uint64_t identity = 1000 * (frame + 1) + light_index;
+            cache.redraw({identity, 0, 0, 0, 512}, view, false);
+            const std::uint32_t state = cache.state_index(identity);
+            assert(state < used.size() && !used[state]);
+            used[state] = true;
+        }
+    }
+
+    // A lamp model that hangs still keeps its pose, and one bone changes it.
+    std::array<float, 16> world = {};
+    std::array<R5GpuSkinMatrix, 2> bones = {};
+    const std::uint64_t pose = r5_caster_pose(world, bones);
+    assert(r5_caster_pose(world, bones) == pose);
+    bones[1].row2[3] = 1e-6f;
+    assert(r5_caster_pose(world, bones) != pose);
+    bones[1] = {};
+    world[12] = 1e-6f;
+    assert(r5_caster_pose(world, bones) != pose);
+    assert(r5_caster_pose(world, {}) != pose);
+
     // CZoneCampfire picks a new range within 0.25 m in each frame.
     for (const float range : {2.f, 6.f, 20.f})
     {

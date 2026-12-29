@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -189,7 +191,24 @@ void write_render_times(CaptureJson& json, const VulkanCore& core)
     json.compact(false);
 }
 
-void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>& maps)
+// Takes the states of the shadow maps out of the images. The GPU did not draw the maps
+// whose bit is set, because they can darken nothing that the camera sees.
+std::bitset<R5ShadowViewStates> take_waiting_shadow_maps(std::vector<CapturedImage>& images)
+{
+    std::bitset<R5ShadowViewStates> waiting;
+    const auto found = std::ranges::find(images, R5CapturedShadowViews, &CapturedImage::source);
+    if (found == images.end())
+        return waiting;
+    std::array<std::array<std::uint32_t, 2>, R5ShadowViewStates> states = {};
+    std::memcpy(states.data(), found->bytes.data(), std::min(sizeof(states), found->bytes.size()));
+    for (std::size_t index = 0; index != states.size(); ++index)
+        waiting[index] = states[index][0] != 0 && states[index][1] == 0;
+    images.erase(found);
+    return waiting;
+}
+
+void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>& maps,
+    const std::bitset<R5ShadowViewStates>& waiting)
 {
     json.compact(true);
     json.begin_array("shadow_maps");
@@ -204,7 +223,7 @@ void write_shadow_maps(CaptureJson& json, const std::vector<R5CapturedShadowMap>
             json.null("drawn");
         else
         {
-            json.text("drawn", map.drawn);
+            json.text(waiting.test(map.state) ? "waits" : "drawn", map.drawn);
             if (!map.moving.empty())
                 json.text("moving", map.moving);
             json.integer("draws", map.draws);
@@ -396,6 +415,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         string_path folder;
         FS.update_path(folder, "$app_data_root$", name_.c_str());
         job->folder = static_cast<const char*>(native_path(folder));
+        const auto waiting_maps = take_waiting_shadow_maps(images);
         job->images = std::move(images);
         job->correction = core.output_correction();
         job->camera.near_plane = R_VIEWPORT_NEAR;
@@ -419,7 +439,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         write_render_times(json, core);
         write_history(json);
         write_settings(json);
-        write_shadow_maps(json, shadow_maps);
+        write_shadow_maps(json, shadow_maps, waiting_maps);
         write_draws(json, draws);
 
         state_ = State::Writing;

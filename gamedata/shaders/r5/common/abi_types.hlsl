@@ -405,12 +405,27 @@ struct R5LocalShadowRecord
     // Axis of the light, and the texel size at a distance of one metre, which
     // is 0 without a shadow map.
     float4 axisAndTexel;
-    // Whether this frame draws the map again.
+    // Whether the map is out of date. See R5ShadowViewState.
     uint redraw;
     // Along the axis. Nothing behind it casts a shadow.
     float farDistance;
-    uint2 pad0;
+    // Element of the shadow view states. It stays while the map stays.
+    uint stateIndex;
+    uint pad0;
 };
+
+// What the GPU remembers of a shadow map. A map that is out of date waits until
+// it can darken something that the camera sees.
+struct R5ShadowViewState
+{
+    uint outdated;
+    uint needed;
+};
+
+bool r5_draws_shadow_view(R5ShadowViewState state)
+{
+    return state.outdated != 0u && state.needed != 0u;
+}
 
 struct R5IndirectDraw
 {
