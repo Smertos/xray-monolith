@@ -104,6 +104,11 @@ public:
 	// Utilities
 	static void u_EventGen(NET_Packet& P, u32 type, u32 dest);
 	static void u_EventSend(NET_Packet& P, u32 dwFlags = DPNSEND_GUARANTEED);
+	// Reads the item of an ownership event. If this returns null, skip the event:
+	// the spawn of the item can still be postponed (spawn_antifreeze) when its owner
+	// goes offline. ProcessSpawnEvents() then drops the spawn, and the server keeps
+	// the item with its owner.
+	CObject* read_event_item(NET_Packet& P, u16 type) const;
 
 	// Methods
 	virtual void Load(LPCSTR section);

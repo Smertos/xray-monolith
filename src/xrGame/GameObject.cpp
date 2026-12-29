@@ -262,6 +262,16 @@ void CGameObject::OnEvent(NET_Packet& P, u16 type)
 	}
 }
 
+CObject* CGameObject::read_event_item(NET_Packet& P, u16 type) const
+{
+	const u16 id = P.r_u16();
+	CObject* item = Level().Objects.net_Find(id);
+	if (!item)
+		Msg("~ Event %d of [%d][%s] is skipped, because the item [%d] is not on the level", type, ID(),
+		    cNameSect().size() ? cNameSect().c_str() : "", id);
+	return item;
+}
+
 void VisualCallback(IKinematics* tpKinematics);
 
 BOOL CGameObject::net_Spawn(CSE_Abstract* DC)
