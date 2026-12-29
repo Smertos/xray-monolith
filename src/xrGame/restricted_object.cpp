@@ -110,7 +110,7 @@ void CRestrictedObject::net_Destroy()
 
 u32 CRestrictedObject::accessible_nearest(const Fvector& position, Fvector& result) const
 {
-	START_PROFILE("Restricted Object/Accessible Nearest")
+	START_PROFILE_HOT("Restricted Object/Accessible Nearest")
 		;
 		VERIFY2(
 			!accessible(position),
@@ -127,7 +127,7 @@ u32 CRestrictedObject::accessible_nearest(const Fvector& position, Fvector& resu
 
 bool CRestrictedObject::accessible(const Fvector& position) const
 {
-	START_PROFILE("Restricted Object/Accessible")
+	START_PROFILE_HOT("Restricted Object/Accessible")
 		;
 		return (accessible(position, EPS_L));
 	STOP_PROFILE;
@@ -135,7 +135,7 @@ bool CRestrictedObject::accessible(const Fvector& position) const
 
 bool CRestrictedObject::accessible(const Fvector& position, float radius) const
 {
-	START_PROFILE("Restricted Object/Accessible")
+	START_PROFILE_HOT("Restricted Object/Accessible")
 		;
 		Fsphere sphere;
 		sphere.P = position;
@@ -146,7 +146,7 @@ bool CRestrictedObject::accessible(const Fvector& position, float radius) const
 
 bool CRestrictedObject::accessible(u32 level_vertex_id) const
 {
-	START_PROFILE("Restricted Object/Accessible")
+	START_PROFILE_HOT("Restricted Object/Accessible")
 		;
 		VERIFY(ai().level_graph().valid_vertex_id(level_vertex_id));
 		return (accessible(level_vertex_id, EPS_L));
@@ -155,7 +155,7 @@ bool CRestrictedObject::accessible(u32 level_vertex_id) const
 
 bool CRestrictedObject::accessible(u32 level_vertex_id, float radius) const
 {
-	START_PROFILE("Restricted Object/Accessible")
+	START_PROFILE_HOT("Restricted Object/Accessible")
 		;
 		VERIFY(ai().level_graph().valid_vertex_id(level_vertex_id));
 		return (Level().space_restriction_manager().accessible(object().ID(), level_vertex_id, radius));
@@ -164,7 +164,7 @@ bool CRestrictedObject::accessible(u32 level_vertex_id, float radius) const
 
 void CRestrictedObject::add_border(u32 start_vertex_id, float radius) const
 {
-	START_PROFILE("Restricted Object/Add Border")
+	START_PROFILE_HOT("Restricted Object/Add Border")
 		;
 
 		VERIFY(ai().level_graph().valid_vertex_id(start_vertex_id));
@@ -182,7 +182,7 @@ void CRestrictedObject::add_border(u32 start_vertex_id, float radius) const
 
 void CRestrictedObject::add_border(const Fvector& start_position, const Fvector& dest_position) const
 {
-	START_PROFILE("Restricted Object/Add Border")
+	START_PROFILE_HOT("Restricted Object/Add Border")
 		;
 
 		VERIFY(!m_applied);
@@ -199,7 +199,7 @@ void CRestrictedObject::add_border(const Fvector& start_position, const Fvector&
 
 void CRestrictedObject::add_border(u32 start_vertex_id, u32 dest_vertex_id) const
 {
-	START_PROFILE("Restricted Object/Add Border")
+	START_PROFILE_HOT("Restricted Object/Add Border")
 		;
 		VERIFY(ai().level_graph().valid_vertex_id(start_vertex_id));
 		VERIFY(!m_applied);
@@ -215,7 +215,7 @@ void CRestrictedObject::add_border(u32 start_vertex_id, u32 dest_vertex_id) cons
 
 void CRestrictedObject::remove_border() const
 {
-	START_PROFILE("Restricted Object/Remove Border")
+	START_PROFILE_HOT("Restricted Object/Remove Border")
 		;
 
 		VERIFY(!m_removed);
@@ -229,28 +229,28 @@ void CRestrictedObject::remove_border() const
 
 shared_str CRestrictedObject::in_restrictions() const
 {
-	START_PROFILE("Restricted Object/in_restrictions")
+	START_PROFILE_HOT("Restricted Object/in_restrictions")
 		return (Level().space_restriction_manager().in_restrictions(object().ID()));
 	STOP_PROFILE
 }
 
 shared_str CRestrictedObject::out_restrictions() const
 {
-	START_PROFILE("Restricted Object/out_restrictions")
+	START_PROFILE_HOT("Restricted Object/out_restrictions")
 		return (Level().space_restriction_manager().out_restrictions(object().ID()));
 	STOP_PROFILE
 }
 
 shared_str CRestrictedObject::base_in_restrictions() const
 {
-	START_PROFILE("Restricted Object/base_in_restrictions")
+	START_PROFILE_HOT("Restricted Object/base_in_restrictions")
 		return (Level().space_restriction_manager().base_in_restrictions(object().ID()));
 	STOP_PROFILE
 }
 
 shared_str CRestrictedObject::base_out_restrictions() const
 {
-	START_PROFILE("Restricted Object/out_restrictions")
+	START_PROFILE_HOT("Restricted Object/out_restrictions")
 		return (Level().space_restriction_manager().base_out_restrictions(object().ID()));
 	STOP_PROFILE
 }
@@ -322,7 +322,7 @@ void CRestrictedObject::add_restrictions(const xr_vector<ALife::_OBJECT_ID>& out
 	if (out_restrictions.empty() && in_restrictions.empty())
 		return;
 
-	START_PROFILE("Restricted Object/Add Restrictions")
+	START_PROFILE_HOT("Restricted Object/Add Restrictions")
 		;
 
 		xr_string temp_out_restrictions;
@@ -349,7 +349,7 @@ void CRestrictedObject::remove_restrictions(const xr_vector<ALife::_OBJECT_ID>& 
 	if (out_restrictions.empty() && in_restrictions.empty())
 		return;
 
-	START_PROFILE("Restricted Object/Remove Restrictions")
+	START_PROFILE_HOT("Restricted Object/Remove Restrictions")
 		;
 
 		xr_string temp_out_restrictions;
@@ -375,7 +375,7 @@ void CRestrictedObject::add_restrictions(const shared_str& out_restrictions, con
 	if (!out_restrictions.size() && !in_restrictions.size())
 		return;
 
-	START_PROFILE("Restricted Object/Add Restrictions")
+	START_PROFILE_HOT("Restricted Object/Add Restrictions")
 		;
 
 		Level().space_restriction_manager().add_restrictions(object().ID(), *out_restrictions, *in_restrictions);
@@ -390,7 +390,7 @@ void CRestrictedObject::remove_restrictions(const shared_str& out_restrictions, 
 	if (!out_restrictions.size() && !in_restrictions.size())
 		return;
 
-	START_PROFILE("Restricted Object/Remove Restrictions")
+	START_PROFILE_HOT("Restricted Object/Remove Restrictions")
 		;
 
 		Level().space_restriction_manager().remove_restrictions(object().ID(), *out_restrictions, *in_restrictions);
@@ -410,7 +410,7 @@ void CRestrictedObject::remove_all_restrictions(const RestrictionSpace::ERestric
 
 void CRestrictedObject::remove_all_restrictions()
 {
-	START_PROFILE("Restricted Object/Remove Restrictions")
+	START_PROFILE_HOT("Restricted Object/Remove Restrictions")
 		;
 
 		remove_all_restrictions(RestrictionSpace::eRestrictorTypeOut);

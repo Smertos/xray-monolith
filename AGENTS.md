@@ -50,6 +50,8 @@ work changes.
     debugger limitations make that insufficient, add temporary instrumentation
     to engine source, build a new exe, test with that instrumentation, and remove
     the temporary instrumentation after the issue is fixed.
+* To find what makes the running game slow, record it with Tracy from the command
+  line. See [Profile a running game with Tracy](docs/profiling.md).
 
 ## Scope Control
 

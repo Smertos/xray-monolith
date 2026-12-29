@@ -212,6 +212,14 @@ void AddOne(const char* split)
 	remember_line(split);
 #endif
 
+#if defined(XRAY_TRACY)
+	if (split[0] == '!' || split[0] == '~')
+	{
+		using xray::profiler::Severity;
+		xray::profiler::message(split[0] == '!' ? Severity::Error : Severity::Warning, split);
+	}
+#endif
+
 	//exec CallBack
 	if (LogExecCB && LogCB)LogCB(split);
 

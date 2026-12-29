@@ -118,6 +118,8 @@ target_include_directories(xrCore
         "${XRAY_SDK_DIR}/include/dxsdk"
 )
 
+target_link_libraries(xrCore PUBLIC xrProfiler)
+
 xray_target_unity(xrCore 0 SKIP
     LzHuf.cpp
     Model.cpp

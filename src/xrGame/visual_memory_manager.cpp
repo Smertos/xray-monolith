@@ -380,7 +380,7 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
 
 CNotYetVisibleObject* CVisualMemoryManager::not_yet_visible_object(const CGameObject* game_object)
 {
-	START_PROFILE("Memory Manager/visuals/not_yet_visible_object")
+	START_PROFILE_HOT("Memory Manager/visuals/not_yet_visible_object")
 		xr_vector<CNotYetVisibleObject>::iterator I = std::find_if(
 			m_not_yet_visible_objects.begin(),
 			m_not_yet_visible_objects.end(),

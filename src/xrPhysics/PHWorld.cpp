@@ -23,6 +23,7 @@
 #include "../xrEngine/defines.h"
 #include "../xrCDB/xr_area.h"
 #include "../xrCore/FS_internal.h"
+#include "../xrCore/profiler.h"
 #ifdef	DEBUG
 //				void DBG_ObjAfterPhDataUpdate	( CPHObject *obj );
 //				void DBG_ObjBeforePhDataUpdate	( CPHObject *obj );
@@ -279,6 +280,7 @@ void CPHWorld::SetGravity(float g)
 
 void CPHWorld::OnFrame()
 {
+	PROF_EVENT("Physics");
 	// Msg									("------------- physics: %d / %d",u32(Device.dwFrame),u32(m_steps_num));
 	//просчитать полет пуль
 	/*

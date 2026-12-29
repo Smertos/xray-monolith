@@ -1215,6 +1215,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	InitSettings();
 	Msg(XRAY_MONOLITH_VERSION);
+#if defined(XRAY_TRACY)
+	xray::profiler::start();
+#endif
 
 	{
 		FS_FileSet fset;

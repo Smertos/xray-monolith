@@ -1,0 +1,53 @@
+name: Tracy tools
+
+# Builds tracy-capture and tracy-csvexport, which record a running game. See
+# docs/profiling.md. They change only with the Tracy version. The monthly run
+# exists because an artifact is deleted after 90 days.
+on:
+  push:
+    branches: [feat/overhaul]
+    paths: &paths
+      - "src/3rd party/tracy/**"
+      - "tools/ci/build-tracy-tools"
+      - ".github/workflows/tracy-tools.yml"
+  pull_request:
+    branches: [feat/overhaul]
+    paths: *paths
+  schedule:
+    - cron: "41 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tracy-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    # An older system than Arch Linux, so the programs also run on others.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the client has the same version
+        run: |
+          version=$(sed -n 's/^version=//p' tools/ci/build-tracy-tools)
+          grep -F "Tag: \`v$version\`" "src/3rd party/tracy/README.xray.md"
+
+      - name: Build
+        run: tools/ci/build-tracy-tools /tmp/tracy-tools
+
+      - name: Pack
+        # An artifact does not keep the permission to run a file.
+        run: tar -czf tracy-tools-linux.tar.gz -C /tmp tracy-tools
+
+      - name: Upload the programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tracy-tools-linux
+          path: tracy-tools-linux.tar.gz
+          compression-level: 0
+          retention-days: 90

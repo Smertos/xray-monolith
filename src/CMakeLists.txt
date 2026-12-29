@@ -15,6 +15,8 @@ endif()
 
 xray_create_core_pch_target()
 
+add_subdirectory(xrProfiler)
+
 add_subdirectory(xrInputSystem)
 add_subdirectory(xrImageCodec)
 add_subdirectory(Layers)
