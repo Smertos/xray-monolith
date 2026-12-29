@@ -11,6 +11,8 @@ function(xray_configure_options)
     option(XRAY_BUILD_NATIVE_LINUX "Configure the native Linux design path." OFF)
     option(XRAY_BUILD_PORTABLE_WINDOWS "Build Windows R5 from the portable code, without the Windows SDK." OFF)
     option(XRAY_ENABLE_PROFILER "Enable ProfiledDX11 profiler definitions." OFF)
+    # The Windows toolchain has only the parts of the Windows SDK that the game needs.
+    option(XRAY_ENABLE_TRACY "Contain the Tracy profiler, which waits until a program connects." ${XRAY_BUILD_NATIVE_LINUX})
     option(XRAY_ENABLE_AVX "Enable AVX compiler flags for the selected variant." OFF)
     option(XRAY_ENABLE_OPTIONAL_INTEGRATIONS "Enable optional third-party integrations when available." ON)
     option(XRAY_DISABLE_PCH "Disable CMake precompiled-header helpers." OFF)
@@ -51,6 +53,10 @@ function(xray_configure_options)
     if(XRAY_BUILD_PORTABLE_WINDOWS AND (XRAY_BUILD_NATIVE_LINUX OR XRAY_BUILD_WINDOWS_DX11 OR XRAY_BUILD_MSVC
         OR XRAY_ENABLE_PROFILER OR NOT WIN32 OR NOT XRAY_BUILD_VARIANT STREQUAL "r5-vulkan"))
         message(FATAL_ERROR "XRAY_BUILD_PORTABLE_WINDOWS=ON supports only R5 without the profiler. Use the preset windows-r5-vulkan.")
+    endif()
+
+    if(XRAY_ENABLE_TRACY AND NOT XRAY_BUILD_NATIVE_LINUX)
+        message(FATAL_ERROR "XRAY_ENABLE_TRACY=ON needs a native Linux build.")
     endif()
 
     # Code that needs neither the Windows SDK nor Direct3D: SDL3, Vulkan, and
@@ -131,6 +137,7 @@ function(xray_print_configuration_summary)
     message(STATUS "  intermediate dir: ${XRAY_INTERMEDIATE_DIR}")
     message(STATUS "  AVX: ${XRAY_ENABLE_AVX}")
     message(STATUS "  profiler: ${XRAY_ENABLE_PROFILER}")
+    message(STATUS "  Tracy: ${XRAY_ENABLE_TRACY}")
     message(STATUS "  PCH disabled: ${XRAY_DISABLE_PCH}")
     message(STATUS "  unity build: ${XRAY_UNITY_BUILD}")
 endfunction()

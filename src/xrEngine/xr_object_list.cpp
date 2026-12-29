@@ -10,6 +10,7 @@
 #include "../xrCore/net_utils.h"
 
 #include "CustomHUD.h"
+#include "../xrCore/profiler.h"
 
 class fClassEQ
 {
@@ -197,6 +198,7 @@ void CObjectList::clear_crow_vec(Objects& o)
 
 void CObjectList::Update(bool bForce)
 {
+	PROF_EVENT("Objects update");
 	if (!Device.Paused() || bForce)
 	{
 		// Clients

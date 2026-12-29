@@ -55,6 +55,7 @@ SYSTEMS = {
     "linux": [
         ("OpenSSL", "Apache-2.0", [Path("/usr/share/licenses/openssl/LICENSE.txt")]),
         ("SDL3", "Zlib", [Path("/usr/share/licenses/sdl3/LICENSE")]),
+        ("Tracy", "BSD-3-Clause", [VENDORED / "tracy/LICENSE"]),
     ],
 }
 

@@ -16,6 +16,9 @@
 #endif
 
 #include "profiler.h"
+#if defined(__GNUC__) && !defined(_MSC_VER)
+#include "../xrProfiler/Profiler.h"
+#endif
 
 // Initialized on startup
 XRCORE_API Fmatrix Fidentity;
@@ -383,7 +386,7 @@ struct THREAD_NAME
 void thread_name(const char* name)
 {
 #if defined(__GNUC__) && !defined(_MSC_VER)
-	(void)name;
+	xray::profiler::name_thread(name);
 #else
 	THREAD_NAME tn;
 	tn.dwType = 0x1000;

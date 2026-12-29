@@ -4,6 +4,7 @@
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5ShaderCache.h"
 #include "R5SurfaceContract.h"
+#include "../../xrProfiler/Profiler.h"
 
 #include <volk.h>
 
@@ -525,6 +526,12 @@ ResultClass classify_present_result(VkResult result) noexcept
     return ResultClass::Fatal;
 }
 
+std::uint64_t elapsed_timestamp(std::uint64_t begin, std::uint64_t end, std::uint32_t valid_bits) noexcept
+{
+    const std::uint64_t mask = valid_bits >= 64 ? ~0ULL : (1ULL << valid_bits) - 1ULL;
+    return (end - begin) & mask;
+}
+
 bool present_result_enqueued(VkResult result) noexcept
 {
     return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
@@ -1014,6 +1021,7 @@ bool VulkanCore::select_physical_device()
         std::uint32_t graphics_family = 0;
         std::uint32_t present_family = 0;
         bool memory_budget = false;
+        bool calibrated_timestamps = false;
     };
 
     std::vector<VkPhysicalDevice> devices;
@@ -1098,6 +1106,8 @@ bool VulkanCore::select_physical_device()
         candidate.facts.swapchain_extension = has_name(VK_KHR_SWAPCHAIN_EXTENSION_NAME, extensions);
         candidate.memory_budget =
             has_name(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, extensions);
+        candidate.calibrated_timestamps =
+            has_name(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_khr_extension = khr_surface_maintenance1_enabled_ &&
             has_name(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_ext_extension = ext_surface_maintenance1_enabled_ &&
@@ -1221,6 +1231,7 @@ bool VulkanCore::select_physical_device()
     swapchain_maintenance1_flavor_ =
         detail::choose_swapchain_maintenance1_flavor(candidates[selected].facts);
     memory_budget_enabled_ = candidates[selected].memory_budget;
+    calibrated_timestamps_enabled_ = candidates[selected].calibrated_timestamps;
     const detail::CapabilityFacts& selected_facts = candidates[selected].facts;
     emit(DiagnosticSeverity::Info, "XRAY_R5_V1", VK_SUCCESS,
         "Selected GPU %s, Vulkan %u.%u, graphics queue %u, present queue %u; required features supported: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64",
@@ -1260,6 +1271,8 @@ bool VulkanCore::create_device()
     };
     if (memory_budget_enabled_)
         extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (calibrated_timestamps_enabled_)
+        extensions.push_back(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
     VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR maintenance_features = {
         .sType =
             swapchain_maintenance1_flavor_ ==
@@ -2123,6 +2136,62 @@ void VulkanCore::set_frame_profile_cpu(
     const std::size_t index = static_cast<std::size_t>(stage);
     sample.cpu_ms[index] += milliseconds;
     sample.cpu_present[index] = true;
+
+    // The others contain zones or are reported late, so they have a zone of
+    // their own where they are measured.
+    if (profiler::active() && stage != FrameProfileStage::FrameFenceWait &&
+        stage != FrameProfileStage::SceneUpload && stage != FrameProfileStage::GraphRecord)
+    {
+        const auto end = profiler::Clock::now();
+        profiler::add_zone(frame_profile_stage_name(stage),
+            end - std::chrono::duration_cast<profiler::Clock::duration>(
+                std::chrono::duration<double, std::milli>(milliseconds)), end);
+    }
+}
+
+bool VulkanCore::synchronize_profiler_clock() noexcept
+{
+    if (!profiler::active() || !calibrated_timestamps_enabled_)
+        return false;
+    const VkCalibratedTimestampInfoEXT info = {
+        .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT,
+        .timeDomain = VK_TIME_DOMAIN_DEVICE_EXT};
+    // The attempt that took the shortest time is the most exact one.
+    auto shortest = profiler::Clock::duration::max();
+    profiler::Clock::time_point cpu;
+    std::uint64_t gpu = 0;
+    for (int attempt = 0; attempt != 3; ++attempt)
+    {
+        std::uint64_t timestamp = 0;
+        std::uint64_t deviation = 0;
+        const auto before = profiler::Clock::now();
+        if (vkGetCalibratedTimestampsEXT(device_, 1, &info, &timestamp, &deviation) != VK_SUCCESS)
+            return false;
+        const auto duration = profiler::Clock::now() - before;
+        if (duration < shortest)
+        {
+            shortest = duration;
+            cpu = before + duration / 2;
+            gpu = timestamp;
+        }
+    }
+    profiler_nanoseconds_ += static_cast<std::int64_t>(static_cast<double>(
+        detail::elapsed_timestamp(profiler_timestamp_, gpu, timestamp_valid_bits_)) *
+        physical_device_properties_.limits.timestampPeriod);
+    profiler_timestamp_ = gpu;
+    profiler::set_gpu_clock(profiler_nanoseconds_, cpu);
+    return true;
+}
+
+void VulkanCore::plot_memory() noexcept
+{
+    if (!profiler::active())
+        return;
+    std::uint64_t used = 0;
+    for (const R5VulkanHeapBudget& heap : memory_allocator_.heap_budgets())
+        used += heap.usage;
+    profiler::plot_bytes("Video memory", used);
+    profiler::plot_bytes("Texture memory", texture_bytes());
 }
 
 void VulkanCore::report_frame_profile() noexcept
@@ -2189,6 +2258,13 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
                     result, "GPU timestamp results were unavailable; continuing with CPU timings");
             }
         }
+        const bool profile_gpu = gpu_results_available && synchronize_profiler_clock();
+        // The profiler wants to know when a node ran, not only how long.
+        const auto profiler_time = [this](std::uint64_t timestamp) {
+            return profiler_nanoseconds_ - static_cast<std::int64_t>(static_cast<double>(
+                detail::elapsed_timestamp(timestamp, profiler_timestamp_, timestamp_valid_bits_)) *
+                physical_device_properties_.limits.timestampPeriod);
+        };
         for (FrameStatisticsMetric& metric : frame_statistics_.cpu)
             metric.available = false;
         for (FrameStatisticsNode& node : frame_statistics_.nodes)
@@ -2236,12 +2312,18 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             {
                 const std::uint64_t begin = timestamps[node_sample.query_index];
                 const std::uint64_t end = timestamps[node_sample.query_index + 1];
-                const double gpu_ms = static_cast<double>(end - begin) *
+                const double gpu_ms = static_cast<double>(
+                    detail::elapsed_timestamp(begin, end, timestamp_valid_bits_)) *
                     physical_device_properties_.limits.timestampPeriod / 1'000'000.0;
                 metric->gpu.total_ms += gpu_ms;
                 metric->gpu.maximum_ms = std::max(metric->gpu.maximum_ms, gpu_ms);
                 ++metric->gpu.samples;
                 detail::update_frame_statistics_metric(displayed->gpu, gpu_ms);
+                if (profile_gpu)
+                {
+                    profiler::add_gpu_zone(node_sample.name,
+                        profiler_time(begin), profiler_time(end));
+                }
             }
         }
         ++frame_statistics_.completed_frames;
@@ -2287,8 +2369,9 @@ bool VulkanCore::create_sync_objects()
     std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
     vkGetPhysicalDeviceQueueFamilyProperties(
         physical_device_, &queue_family_count, queue_families.data());
-    frame_profile_gpu_enabled_ = graphics_family_ < queue_families.size() &&
-        queue_families[graphics_family_].timestampValidBits != 0 &&
+    timestamp_valid_bits_ = graphics_family_ < queue_families.size() ?
+        queue_families[graphics_family_].timestampValidBits : 0;
+    frame_profile_gpu_enabled_ = timestamp_valid_bits_ != 0 &&
         physical_device_properties_.limits.timestampPeriod > 0.0f;
     if (frame_profile_gpu_enabled_)
     {
@@ -3507,8 +3590,11 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
     if (!check(vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE,
             std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences(frame)"))
         return Status::Fatal;
+    const auto frame_fence_end = std::chrono::steady_clock::now();
     const double frame_fence_ms = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - profile_begin).count();
+        frame_fence_end - profile_begin).count();
+    profiler::add_zone(frame_profile_stage_name(FrameProfileStage::FrameFenceWait),
+        profile_begin, frame_fence_end);
     save_picture_.frame_finished(frame_index_);
     collect_frame_profile(frame_index_);
     set_frame_profile_cpu(FrameProfileStage::FrameFenceWait, frame_fence_ms);
@@ -3609,6 +3695,7 @@ Status VulkanCore::begin_frame_impl(const FrameWindowState& state)
 
 Status VulkanCore::begin_frame(const FrameWindowState& state) noexcept
 {
+    XRAY_PROFILER_ZONE("R5 begin frame");
     try
     {
         frame_window_state_ = state;
@@ -4297,6 +4384,7 @@ bool VulkanCore::place_skinned_draws(std::string& diagnostics)
 
 bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
 {
+    XRAY_PROFILER_ZONE("R5 scene upload");
     const auto upload_begin = std::chrono::steady_clock::now();
     auto profile_begin = upload_begin;
     omit_unusable_gameplay_resources();
@@ -5270,6 +5358,7 @@ void VulkanCore::submit_sampled_image_uploads(
 {
     if (pending_texture_uploads_.empty())
         return;
+    XRAY_PROFILER_ZONE("R5 upload textures");
 
     struct PreparedCopy
     {
@@ -5777,6 +5866,7 @@ bool VulkanCore::process_sampled_image_streaming() noexcept
 
 void VulkanCore::sampled_image_upload_worker() noexcept
 {
+    profiler::name_thread("R5 tex upload");
     std::unique_lock streaming_lock(sampled_image_streaming_mutex_);
     for (;;)
     {
@@ -6497,6 +6587,7 @@ bool VulkanCore::record_ui_packets(
 
 bool VulkanCore::record_render_graph(VkCommandBuffer command)
 {
+    XRAY_PROFILER_ZONE("R5 record graph");
     const auto setup_begin = std::chrono::steady_clock::now();
     const R5RenderGraphVulkanLayoutGeneration* generation =
         render_graph_layouts_ ? render_graph_layouts_->active() : nullptr;
@@ -6800,8 +6891,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                     VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
                     profile.query_pool, profile.query_count++);
             }
+            const auto node_cpu_end = std::chrono::steady_clock::now();
             const double cpu_ms = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - node_cpu_begin).count();
+                node_cpu_end - node_cpu_begin).count();
+            profiler::add_zone(node_name, node_cpu_begin, node_cpu_end);
             profile.nodes.push_back(
                 {std::string(node_name), cpu_ms, query_index});
         };
@@ -7056,6 +7149,8 @@ bool VulkanCore::record_aborted_frame(VkCommandBuffer command)
 
 Status VulkanCore::end_frame_impl()
 {
+    XRAY_PROFILER_ZONE("R5 end frame");
+    plot_memory();
     if (!initialized_)
         return fail("end_frame", VK_ERROR_INITIALIZATION_FAILED, "Vulkan core is not initialized");
     if (fatal_)

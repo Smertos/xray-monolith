@@ -123,6 +123,7 @@ target_link_libraries(xrRenderPC_R5Core
     PUBLIC
         xray::vulkan_headers
     PRIVATE
+        xrProfiler
         xrRenderPC_R5ShaderRuntime
         xray::volk
         xray::vulkan_memory_allocator

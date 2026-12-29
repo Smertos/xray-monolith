@@ -1,0 +1,42 @@
+#!/bin/bash
+# Builds tracy-capture and tracy-csvexport into OUTPUT_DIR. They record and read
+# the profile of a running game, see docs/profiling.md. Their version must be that
+# of src/3rd party/tracy. Takes about three minutes with four cores.
+# usage: build-tracy-tools OUTPUT_DIR
+set -euo pipefail
+
+version=0.15.1
+sha256=a76f40ad734dcbf1f0fcb9b010b20be7aa61799ccd1f0cfd9204d741055625a4
+
+mkdir -p "$1"
+output=$(realpath "$1")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+curl --fail --location --silent --show-error --retry 5 -o tracy.tar.gz \
+    "https://github.com/wolfpld/tracy/archive/refs/tags/v$version.tar.gz"
+echo "$sha256  tracy.tar.gz" | sha256sum --check --quiet
+tar -xf tracy.tar.gz
+
+# Without the options for this CPU, the programs run on every x86-64 computer.
+for tool in capture csvexport; do
+    cmake -S "tracy-$version/$tool" -B "build-$tool" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCPM_SOURCE_CACHE="$work/cpm" -DNO_ISA_EXTENSIONS=ON -DNO_CCACHE=ON \
+        -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+    cmake --build "build-$tool" --target "tracy-$tool"
+    install --strip -D -t "$output" "build-$tool/tracy-$tool"
+done
+
+licenses=$output/licenses
+mkdir -p "$licenses"
+cp "tracy-$version/LICENSE" "$licenses/Tracy.txt"
+for source in cpm/*/*/; do
+    name=$(basename "$(dirname "$source")")
+    for text in "$source"LICENSE* "$source"COPYING* "$source"LICENSES/*; do
+        if [ -f "$text" ]; then
+            cp "$text" "$licenses/$name-$(basename "$text" .txt).txt"
+        fi
+    done
+done
+ls -l "$output" "$licenses"

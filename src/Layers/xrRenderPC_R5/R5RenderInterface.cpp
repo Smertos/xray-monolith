@@ -30,6 +30,7 @@
 
 #include "../../xrCDB/Frustum.h"
 #include "../../xrCDB/ISpatial.h"
+#include "../../xrCore/profiler.h"
 #include "../../xrCore/stream_reader.h"
 #include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/Environment.h"
@@ -47,6 +48,7 @@
 #include "../xrRender/DetailModel.h"
 #include "../xrRender/ETextureParams.h"
 #include "../xrRender/xrRender_console.h"
+#include "../../xrProfiler/Profiler.h"
 
 #include <algorithm>
 #include <array>
@@ -1409,6 +1411,7 @@ struct R5RenderInterface::Impl
 
     void dds_worker_main() noexcept
     {
+        xray::profiler::name_thread("R5 tex loader");
         for (;;)
         {
             DdsPreparationJob job;
@@ -1433,6 +1436,7 @@ struct R5RenderInterface::Impl
             result.handle = job.handle;
             result.path = job.path;
             std::vector<std::byte> bytes;
+            PROF_PARTS(load_zone, "R5 load texture");
             if (read_world_texture_bytes(job.path.c_str(), bytes))
             {
                 result.read_success = true;
@@ -1475,6 +1479,7 @@ struct R5RenderInterface::Impl
                     }
                 }
             }
+            PROF_END(load_zone);
             {
                 std::unique_lock lock(dds_mutex);
                 constexpr std::size_t ReadyByteLimit = 256u * 1024u * 1024u;
@@ -2071,6 +2076,7 @@ struct R5RenderInterface::Impl
     std::size_t free_visual_slot_count = 0;
     std::size_t live_visual_count = 0;
     std::uint64_t calculate_profile_count = 0;
+    std::uint32_t skinned_models = 0;
     std::uint64_t calculate_slow_count = 0;
     xray::render::r5::R5GameplaySceneSnapshot gameplay_scene_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
@@ -2786,6 +2792,7 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
 
 void R5RenderInterface::level_Load(IReader* level)
 {
+    PROF_EVENT("R5 level load");
     if (!level || !m_impl->level_visuals.empty())
         return;
     Msg("* R5 level load: begin");
@@ -5706,6 +5713,8 @@ void R5RenderInterface::prepare_local_lights()
 
 void R5RenderInterface::Calculate()
 {
+    PROF_EVENT("R5 calculate");
+    PROF_PARTS(calculate_part, "R5 environment and lights");
     using CalculateClock = std::chrono::steady_clock;
     const auto calculate_begin = CalculateClock::now();
     auto calculate_phase = calculate_begin;
@@ -5738,6 +5747,7 @@ void R5RenderInterface::Calculate()
         return;
     }
     m_impl->calculate_active = true;
+    m_impl->skinned_models = 0;
     struct CalculateGuard final
     {
         bool& active;
@@ -5896,6 +5906,7 @@ void R5RenderInterface::Calculate()
         return;
     }
     setup_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 visibility");
     const float visibility_fov =
         std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 83.f;
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
@@ -5937,6 +5948,7 @@ void R5RenderInterface::Calculate()
     for (const auto& sector : m_impl->level_sectors)
         visible_sectors.push_back({sector.get(), world_frustum});
     portal_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 static submission");
 
     for (Impl::VisibleSector& visible : visible_sectors)
     {
@@ -5955,6 +5967,7 @@ void R5RenderInterface::Calculate()
     static_submission_count = m_impl->world_queue.size();
     m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 dynamic submission");
     auto& visible_sector_set = m_impl->visible_sector_set_scratch;
     visible_sector_set.clear();
     if (visible_sector_set.capacity() < visible_sectors.size())
@@ -5973,6 +5986,7 @@ void R5RenderInterface::Calculate()
         render_objects(spatial_results, true);
     }
     dynamic_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 details");
 
     if (!m_impl->world_collection_failed)
     {
@@ -5984,6 +5998,7 @@ void R5RenderInterface::Calculate()
         detail_submission_count = m_impl->grass_blades.size();
     }
     details_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 HUD and displays");
 
     const bool pp_menu = g_pGamePersistent && g_pGamePersistent->OnRenderPPUI_query();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active() && !pp_menu && g_hud)
@@ -6017,12 +6032,14 @@ void R5RenderInterface::Calculate()
         }
     }
     hud_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 shadow casters");
 
     // Last, so that a full queue loses shadows before it loses something visible.
     m_impl->world_queue_caster_first = m_impl->world_queue.size();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active())
         caster_object_count = collect_unseen_casters(identity);
     casters_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 seal queue");
 
     if (m_impl->world_collection_failed || !m_impl->device.recording_active())
     {
@@ -6554,8 +6571,29 @@ void R5RenderInterface::append_wallmark_inputs(
     }
 }
 
+// What the CPU submits. The GPU then culls it for each view.
+static void plot_scene(const xray::render::r5::R5GameplaySceneSnapshot& scene,
+    std::uint32_t skinned_models) noexcept
+{
+    using namespace xray;
+    if (!profiler::active())
+        return;
+    std::uint64_t indices = 0;
+    for (const auto& draw : scene.draws)
+        indices += draw.index_count;
+    profiler::plot("Draws", static_cast<std::int64_t>(scene.draws.size()));
+    profiler::plot("Triangles", static_cast<std::int64_t>(indices / 3));
+    profiler::plot("Skinned models", skinned_models);
+    std::size_t free_bytes = 0;
+    std::size_t reserved_bytes = 0;
+    std::size_t used_bytes = 0;
+    vminfo(&free_bytes, &reserved_bytes, &used_bytes);
+    profiler::plot_bytes("Process memory", used_bytes);
+}
+
 void R5RenderInterface::Render()
 {
+    PROF_EVENT("R5 render");
     if (!m_impl->created || !m_impl->device.recording_active())
     {
         if (m_impl->world_queue_phase == WorldQueuePhase::Sealed)
@@ -7278,6 +7316,7 @@ void R5RenderInterface::Render()
         gameplay_scene.frame.fog_parameters = {
             m_impl->frame_environment.fog_near, m_impl->frame_environment.fog_far,
             m_impl->frame_environment.fog_density, m_impl->frame_environment.far_plane};
+        plot_scene(gameplay_scene, m_impl->skinned_models);
         return m_impl->device.publish_gameplay_scene(
             gameplay_scene, m_impl->frame_environment_images);
     }();
@@ -9003,6 +9042,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
     R5SkeletalVisual* skeleton = dynamic_cast<R5SkeletalVisual*>(&visual);
     if (!skeleton || !skeleton->has_skeleton())
         return false;
+    PROF_EVENT("R5 skinning");
+    ++m_impl->skinned_models;
     skeleton->CalculateBones(m_impl->dynamic_force_exact_bones ? TRUE : FALSE);
 
     std::optional<std::uint32_t> palette;

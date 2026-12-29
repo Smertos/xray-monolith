@@ -744,6 +744,15 @@ void SuspendedSurfaceAndResultClassificationsAreExplicit()
     }
 }
 
+void TimestampsSurviveTheEndOfTheClock()
+{
+    Require(elapsed_timestamp(100, 150, 64) == 50, "elapsed timestamp is wrong");
+    Require(elapsed_timestamp((1ULL << 36) - 10, 40, 36) == 50,
+        "a clock that started again gives a wrong duration");
+    Require(elapsed_timestamp(~0ULL, 1, 64) == 2,
+        "a clock with all bits gives a wrong duration after its end");
+}
+
 void FrameStatisticsPublishLatestSampleAndExposeStableStageNames()
 {
     FrameStatisticsMetric metric;
@@ -935,6 +944,7 @@ int R5VulkanCoreTests(int, char**)
     UiTopologyClassesPreserveVulkanPortability();
     ImageCountAndCompositeAlphaSelectionRespectCapabilities();
     SuspendedSurfaceAndResultClassificationsAreExplicit();
+    TimestampsSurviveTheEndOfTheClock();
     FrameStatisticsPublishLatestSampleAndExposeStableStageNames();
     LegacyDdsMipTailCompletesDeclaredPartialChain();
     OldDdsPixelsBecome32Bit();

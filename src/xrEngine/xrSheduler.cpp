@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "../xrCore/profiler.h"
 
 //#define DEBUG_SCHEDULER
 
@@ -441,6 +442,7 @@ SwitchToFiber (fiber_main);
 */
 void CSheduler::Update()
 {
+	PROF_EVENT("Scheduler");
 	R_ASSERT(Device.Statistic);
 	// Initialize
 	Device.Statistic->Sheduler.Begin();

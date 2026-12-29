@@ -139,6 +139,9 @@ const char* frame_profile_stage_name(FrameProfileStage stage) noexcept;
 
 namespace detail
 {
+// A device writes only the lower bits of its clock, so it starts again at zero.
+// An Intel GPU does that about every hour.
+std::uint64_t elapsed_timestamp(std::uint64_t begin, std::uint64_t end, std::uint32_t valid_bits) noexcept;
 void update_frame_statistics_metric(
     FrameStatisticsMetric& metric, double milliseconds) noexcept;
 enum class CapabilityRejection : std::uint32_t
@@ -601,6 +604,8 @@ private:
     bool create_sync_objects();
     void collect_frame_profile(std::uint32_t frame_index) noexcept;
     void report_frame_profile() noexcept;
+    bool synchronize_profiler_clock() noexcept;
+    void plot_memory() noexcept;
     void set_frame_profile_cpu(FrameProfileStage stage, double milliseconds) noexcept;
     void create_pipeline_cache();
     void save_pipeline_cache() noexcept;
@@ -668,6 +673,7 @@ private:
     bool khr_surface_maintenance1_enabled_ = false;
     bool ext_surface_maintenance1_enabled_ = false;
     bool memory_budget_enabled_ = false;
+    bool calibrated_timestamps_enabled_ = false;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
@@ -773,6 +779,11 @@ private:
     std::uint64_t frame_profile_samples_ = 0;
     FrameStatisticsSnapshot frame_statistics_;
     bool frame_profile_gpu_enabled_ = false;
+    std::uint32_t timestamp_valid_bits_ = 0;
+    // The clock of the GPU now, as the device writes it and in nanoseconds since
+    // the first call of synchronize_profiler_clock().
+    std::uint64_t profiler_timestamp_ = 0;
+    std::int64_t profiler_nanoseconds_ = 0;
     std::uint32_t frame_index_ = 0;
     std::uint32_t image_index_ = 0;
     FrameWindowState frame_window_state_ = {};

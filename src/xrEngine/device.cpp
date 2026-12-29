@@ -552,7 +552,7 @@ void CRenderDevice::on_idle()
 	}
 
 	PROF_FRAME("X-RAY Primary thread");
-	PROF_EVENT();
+	PROF_EVENT("Frame");
 
 #ifdef DEDICATED_SERVER
     u32 FrameStartTime = TimerGlobal.GetElapsed_ms();

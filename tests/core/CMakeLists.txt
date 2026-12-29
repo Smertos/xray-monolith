@@ -1,4 +1,10 @@
+set(_profiler_test)
+if(XRAY_ENABLE_TRACY)
+    set(_profiler_test xray.profiler ../profiler/ProfilerTests.cpp)
+endif()
+
 xray_add_test_group(xray_core_tests TESTS
+    ${_profiler_test}
     xray.crash_log ../crash_log/CrashLogTests.cpp
     xray.core_paths ../core_paths/CorePathTests.cpp
     xray.file_locator_threads ../file_locator_threads/FileLocatorThreadTests.cpp
@@ -29,3 +35,8 @@ set_source_files_properties(${_r5_sources}
         INCLUDE_DIRECTORIES "${XRAY_SOURCE_DIR}/Layers/xrRenderPC_R5;${XRAY_SOURCE_DIR}/xrParticles;${XRAY_SOURCE_DIR}/xrEngine;${XRAY_SOURCE_DIR}/Include;${XRAY_SOURCE_DIR}"
 )
 target_link_libraries(xray_core_tests PRIVATE xrCDB xrCore xrParticles)
+if(XRAY_ENABLE_TRACY)
+    target_link_libraries(xray_core_tests PRIVATE xray_tracy)
+    # Tracy's headers and the engine's define some of the same macros.
+    set_source_files_properties(../profiler/ProfilerTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+endif()
