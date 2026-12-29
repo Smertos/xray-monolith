@@ -48,7 +48,8 @@ enough memory for its copy. The main menu has only `final.png`.
   value that is white in the picture.
 
 The parts of a slow frame overlap: `update` contains `objects`, `scheduler`, `physics`
-and most of `lua`, `dynamic_submission` contains `skinning`, and `render_scene`
+and most of `lua`, `dynamic_submission` contains `skinning` (bones and draws, not the
+vertices, which the graph node `gameplay_skinning` moves), and `render_scene`
 contains `scene_upload`.
 
 ## Read it from the command line

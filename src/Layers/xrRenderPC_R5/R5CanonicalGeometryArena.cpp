@@ -530,7 +530,9 @@ bool R5CanonicalGeometryArena::record_pending(VkCommandBuffer command,
                 .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
                 .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
                 .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                // The skinning reads the vertices of animated models.
+                .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
                 .buffer = device_chunks_[copy.device_chunk].buffer,
                 .offset = copy.destination_offset,

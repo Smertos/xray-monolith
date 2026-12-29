@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 class IRender_Target;
 
@@ -16,10 +17,10 @@ enum class R4MaterialRecipe : std::uint8_t;
 struct R4SurfaceLighting;
 struct R4MaterialTextures;
 struct FrameStatisticsSnapshot;
-struct DynamicIndexedDraw;
 struct IndexedDraw;
 struct GeometrySlice;
 struct R5GameplaySceneSnapshot;
+struct R5GpuSkinnedVertex;
 struct R5GameplayEnvironmentImages;
 struct R5PreparedSampledImage;
 struct R5SunQualitySettings;
@@ -84,6 +85,9 @@ public:
     void request_gameplay_graph(bool gameplay) noexcept;
 
     xray::render::r5::MeshHandle create_static_mesh(const xray::render::r5::StaticMeshData& mesh) noexcept;
+    xray::render::r5::MeshHandle create_skinned_mesh(
+        std::span<const xray::render::r5::R5GpuSkinnedVertex> vertices,
+        std::span<const std::uint32_t> indices) noexcept;
     bool destroy_mesh(xray::render::r5::MeshHandle mesh) noexcept;
     bool validate_geometry_slice(xray::render::r5::MeshHandle mesh,
         const xray::render::r5::GeometrySlice& slice) const noexcept;
@@ -121,8 +125,6 @@ public:
     bool sampled_opaque_material_texture(xray::render::r5::SampledOpaqueMaterialHandle material,
         xray::render::r5::TextureHandle& texture) const noexcept;
     bool validate_indexed_draw(const xray::render::r5::IndexedDraw& draw) const noexcept;
-    bool validate_dynamic_indexed_draw(
-        const xray::render::r5::DynamicIndexedDraw& draw) const noexcept;
     bool publish_gameplay_scene(
         xray::render::r5::R5GameplaySceneSnapshot& snapshot,
         const xray::render::r5::R5GameplayEnvironmentImages& environment) noexcept;

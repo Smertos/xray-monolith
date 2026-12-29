@@ -30,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace xray::render::r5
@@ -251,6 +252,10 @@ public:
     Status abort_frame() noexcept;
     Status recreate_swapchain(const FrameWindowState& state) noexcept;
     MeshHandle create_static_mesh(const StaticMeshData& mesh) noexcept;
+    // For draws with a skin_palette_offset. Also possible while a frame is recorded,
+    // because most models are first seen then.
+    MeshHandle create_skinned_mesh(std::span<const R5GpuSkinnedVertex> vertices,
+        std::span<const std::uint32_t> indices) noexcept;
     bool destroy_mesh(MeshHandle mesh) noexcept;
     bool validate_geometry_slice(MeshHandle mesh, const GeometrySlice& slice) const noexcept;
     WorldPipelineHandle bootstrap_world_pipeline() const noexcept;
@@ -264,7 +269,6 @@ public:
     // Counts the submitted frames whose graph drew a published gameplay scene.
     std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
-    bool validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) const noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
     bool enqueue_sampled_image(TextureHandle texture,
@@ -413,6 +417,8 @@ private:
         std::span<const std::byte> index_bytes;
         R5CanonicalGeometryArenaAddresses canonical_addresses;
         std::uint32_t generation = 1;
+        // Bones that a skinned mesh needs, and 0 for all others.
+        std::uint32_t bone_count = 0;
         bool occupied = false;
     };
     struct RetiredGeometry
@@ -528,6 +534,14 @@ private:
         std::uint64_t static_revision = 0;
         std::vector<R5RenderGraphExternalBuffer> resources;
     };
+    // The vertices of animated models after skinning.
+    struct SkinnedVertexBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        R5VulkanAllocation memory = VK_NULL_HANDLE;
+        VkDeviceAddress address = 0;
+        VkDeviceSize capacity = 0;
+    };
     struct GameplayStaticCache
     {
         std::vector<std::uint32_t> geometry_generations;
@@ -588,6 +602,11 @@ private:
     bool ensure_gameplay_upload_capacity(
         GameplayUploadFrame& upload, VkDeviceSize capacity,
         std::string& diagnostics);
+    void destroy_skinned_vertices(SkinnedVertexBuffer& target) noexcept;
+    bool ensure_skinned_vertex_capacity(
+        SkinnedVertexBuffer& target, VkDeviceSize capacity, std::string& diagnostics);
+    bool place_skinned_draws(std::string& diagnostics);
+    MeshHandle publish_mesh(MeshResource&& resource, const char* operation);
     bool queue_ui_draw(const UiDraw& draw, std::vector<UiDrawPacket>& packets) noexcept;
     bool record_ui_packets(
         VkCommandBuffer command, const std::vector<UiDrawPacket>& packets);
@@ -729,6 +748,10 @@ private:
     std::array<DynamicUploadFrame, FramesInFlight> dynamic_uploads_ = {};
     R5CanonicalGeometryArena canonical_geometry_arena_;
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
+    std::array<SkinnedVertexBuffer, FramesInFlight> skinned_vertices_ = {};
+    std::vector<R5GpuSkinBatch> skin_batches_;
+    // By mesh and palette. A surface can have more than one draw.
+    std::unordered_map<std::uint64_t, std::uint32_t> skinned_geometries_;
     GameplayStaticCache gameplay_static_cache_;
     std::array<std::vector<UiDrawPacket>, FramesInFlight> ui_draw_packets_ = {};
     std::array<std::vector<UiDrawPacket>, FramesInFlight> captured_ui_packets_ = {};

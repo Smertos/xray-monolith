@@ -249,7 +249,6 @@ bool rebuild_r4_indirect_lights(R5IndirectLightCache& cache,
 }
 
 using xray::render::r5::complete_layout_equal;
-using xray::render::r5::DynamicIndexedDraw;
 using xray::render::r5::GeometryOwnerToken;
 using xray::render::r5::GeometryRecord;
 using xray::render::r5::GeometrySlice;
@@ -281,7 +280,6 @@ using xray::render::r5::validate_world_material_contract;
 using xray::render::r5::validate_world_submission;
 using xray::render::r5::vertex_position_texcoord_layout;
 using xray::render::r5::vertex_tree_layout;
-using xray::render::r5::VertexDeferredModel;
 using xray::render::r5::VertexDeferredStaticLmh;
 using xray::render::r5::VertexLod;
 using xray::render::r5::VertexPositionColor;
@@ -1227,7 +1225,8 @@ struct R5RenderInterface::Impl
         SampledImageInfo image;
         std::uint64_t source_generation = 0;
         std::size_t material_count = 0;
-        xray::render::r5::R5TextureRetention::Use use;
+        // The last level in which it got a user, for the texture retention.
+        std::uint64_t used_in_level = 0;
     };
 
     struct EnvironmentTextureEntry
@@ -1313,15 +1312,6 @@ struct R5RenderInterface::Impl
         MeshHandle mesh;
     };
 
-    struct DynamicWorldGeometry
-    {
-        std::vector<VertexPositionColor> color_vertices;
-        std::vector<VertexPositionTexcoord> sampled_vertices;
-        std::vector<VertexDeferredModel> deferred_vertices;
-        std::vector<std::uint32_t> indices;
-        bool skeletal_scratch_in_use = false;
-    };
-
     struct VisibleSector
     {
         R5LevelSector* sector = nullptr;
@@ -1342,14 +1332,14 @@ struct R5RenderInterface::Impl
     struct WorldDraw
     {
         WorldSubmission submission;
-        DynamicWorldGeometry dynamic;
         TreeWorldSubmission tree;
         std::shared_ptr<const GeometryRecord> geometry;
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
-        // Where the buffers of a skinned draw go back to.
-        std::optional<std::size_t> skeletal_scratch;
+        // The first bone of a skinned draw in skin_matrices.
+        std::optional<std::uint32_t> skin_palette;
+        // Of a skinned draw, in the world.
+        Fsphere skin_bounds = {};
         std::uint32_t object_light = 0;
-        bool is_dynamic = false;
         // Whether the draw belongs to the level, which does not move.
         bool is_level = false;
     };
@@ -1729,16 +1719,8 @@ struct R5RenderInterface::Impl
 
     void clear_world_queue() noexcept
     {
-        for (WorldDraw& draw : world_queue)
-        {
-            if (!draw.skeletal_scratch ||
-                *draw.skeletal_scratch >= skeletal_geometry_scratch.size())
-                continue;
-            DynamicWorldGeometry& scratch = skeletal_geometry_scratch[*draw.skeletal_scratch];
-            scratch = std::move(draw.dynamic);
-            scratch.skeletal_scratch_in_use = false;
-        }
         world_queue.clear();
+        skin_matrices.clear();
         world_queue_lods.clear();
         particle_submissions.clear();
         grass_blades.clear();
@@ -1902,7 +1884,6 @@ struct R5RenderInterface::Impl
 
     bool destroy_released_textures() noexcept
     {
-        const auto now = xray::render::r5::R5TextureRetention::Clock::now();
         const std::size_t before = world_textures.size();
         bool succeeded = true;
         xray::render::r5::r5_remove_entries(world_textures, texture_index_scratch,
@@ -1910,7 +1891,7 @@ struct R5RenderInterface::Impl
         {
             const bool used = entry.material_count != 0;
             const bool expired = scanning_textures &&
-                texture_retention.expired(entry.use, used, texture_memory_short, now);
+                texture_retention.expired(used, entry.used_in_level, texture_memory_short);
             const bool lifetime_ended = !used &&
                 (destroying || (unloading_level && entry.source_generation == level_generation));
             if (!succeeded || (!expired && !lifetime_ended))
@@ -1962,6 +1943,12 @@ struct R5RenderInterface::Impl
             mesh = {};
         }
         return true;
+    }
+
+    void add_texture_user(std::size_t index) noexcept
+    {
+        ++world_textures[index].material_count;
+        world_textures[index].used_in_level = texture_retention.level();
     }
 
     bool release_unused_textures(bool memory_short) noexcept
@@ -2076,7 +2063,7 @@ struct R5RenderInterface::Impl
     float tree_lod_end = 0.f;
     using WorldQueue = xray::render::r5::R5WorldQueue<WorldDraw>;
     WorldQueue world_queue{world_queue_capacity};
-    std::vector<DynamicWorldGeometry> skeletal_geometry_scratch;
+    std::vector<xray::render::r5::R5GpuSkinMatrix> skin_matrices;
     std::unordered_map<std::uint64_t, std::uint32_t> spot_shadow_cached_sizes;
     std::vector<LodWorldSubmission> world_queue_lods;
     std::unique_ptr<CDetailManager> details;
@@ -2137,7 +2124,7 @@ struct R5RenderInterface::Impl
     std::vector<WorldTextureEntry> world_textures;
     std::vector<std::size_t> texture_index_scratch;
     xray::render::r5::R5TextureRetention texture_retention;
-    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_scan = {};
+    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_reload = {};
     // Only outside of a material request, which may just have found an unused one.
     bool scanning_textures = false;
     bool texture_memory_short = false;
@@ -3530,7 +3517,6 @@ void R5RenderInterface::level_Unload()
     m_impl->local_light_views.clear();
     m_impl->shadow_map_cache.clear();
     m_impl->light_textures.clear();
-    m_impl->skeletal_geometry_scratch.clear();
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.clear();
@@ -4345,7 +4331,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             }
             material_entry->auxiliary_texture_indices[material_entry->auxiliary_texture_count++] =
                 index;
-            ++m_impl->world_textures[index].material_count;
+            m_impl->add_texture_user(index);
         }
         material_entry->shader_identity = canonical_shader;
         material_entry->ordered_flags = ordered_flags;
@@ -6093,6 +6079,7 @@ void R5RenderInterface::Calculate()
     }
     R_ASSERT2(sealed, "R5 world queue seal failed");
     seal_ms = finish_phase();
+    describe_draws();
     {
         using xray::profiler::Phase;
         auto& history = xray::profiler::frame_history();
@@ -6397,24 +6384,8 @@ void R5RenderInterface::append_transparent_surface(
         m_impl->device.replay_captured_ui();
 
     // R4 sorts by the center of the bounding sphere.
-    Fvector center = {input.bounding_sphere[0], input.bounding_sphere[1],
+    const Fvector center = {input.bounding_sphere[0], input.bounding_sphere[1],
         input.bounding_sphere[2]};
-    if (queued.is_dynamic)
-    {
-        const auto& dynamic = queued.dynamic;
-        Fbox bounds;
-        bounds.invalidate();
-        const auto extend = [&bounds](const auto& vertices) {
-            for (const auto& vertex : vertices)
-                bounds.modify({vertex.position[0], vertex.position[1], vertex.position[2]});
-        };
-        if (!dynamic.deferred_vertices.empty())
-            extend(dynamic.deferred_vertices);
-        else
-            extend(dynamic.sampled_vertices);
-        bounds.getcenter(center);
-        restore_matrix(submission.model).transform_tiny(center);
-    }
     const auto& material = queued.material;
     const R5OrderedDrawKey order = {submission.domain != RenderDomain::World,
         (input.flags & R5GameplayDrawSorted) != 0,
@@ -6689,7 +6660,6 @@ void R5RenderInterface::Render()
         return;
 
     m_impl->device.request_gameplay_graph(true);
-    describe_draws();
 
     std::vector<xray::render::r5::R5GameplayDrawInput>& gameplay_inputs =
         m_impl->gameplay_inputs_scratch;
@@ -6752,43 +6722,14 @@ void R5RenderInterface::Render()
                       xray::render::r5::R5GameplayDrawDomainMask;
         if (submission.domain != RenderDomain::World)
             input.family = xray::render::r5::R5GameplayShaderFamily::Hud;
-        if (draw.is_dynamic)
+        if (draw.skin_palette)
         {
-            const Impl::DynamicWorldGeometry& dynamic = draw.dynamic;
-            if (!dynamic.deferred_vertices.empty())
-            {
-                input.dynamic_vertex_layout = xray::render::r5::vertex_deferred_model_layout();
-                input.dynamic_vertex_bytes = std::as_bytes(std::span(dynamic.deferred_vertices));
-                if (submission.domain == RenderDomain::World)
-                    input.family = xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
-            }
-            else if (!dynamic.sampled_vertices.empty())
-            {
-                input.dynamic_vertex_layout = xray::render::r5::vertex_position_texcoord_layout();
-                input.dynamic_vertex_bytes = std::as_bytes(std::span(dynamic.sampled_vertices));
-            }
-            else
-                continue;
-            input.dynamic_indices = dynamic.indices;
-            input.first_index = 0;
-            input.index_count = static_cast<std::uint32_t>(dynamic.indices.size());
-            input.vertex_offset = 0;
-            if ((m_impl->sun_has_casters || !m_impl->caster_frusta_scratch.empty()) &&
-                !dynamic.deferred_vertices.empty())
-            {
-                // Without bounds, each shadow map would draw every character.
-                Fbox bounds;
-                bounds.invalidate();
-                for (const VertexDeferredModel& vertex : dynamic.deferred_vertices)
-                    bounds.modify(vertex.position[0], vertex.position[1], vertex.position[2]);
-                Fvector center;
-                bounds.getcenter(center);
-                const Fmatrix world = restore_matrix(submission.model);
-                const float radius = bounds.min.distance_to(bounds.max) * .5f *
-                    std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
-                world.transform_tiny(center);
-                input.bounding_sphere = {center.x, center.y, center.z, radius};
-            }
+            geometry = submission.mesh;
+            input.skin_palette_offset = *draw.skin_palette;
+            if (submission.domain == RenderDomain::World)
+                input.family = xray::render::r5::R5GameplayShaderFamily::SkinnedOpaque;
+            input.bounding_sphere = {draw.skin_bounds.P.x, draw.skin_bounds.P.y,
+                draw.skin_bounds.P.z, draw.skin_bounds.R};
         }
         else if (submission.flags == WorldSubmissionFlags::DeferredStaticLmh)
         {
@@ -6833,10 +6774,9 @@ void R5RenderInterface::Render()
                 std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
             input.bounding_sphere = {center.x, center.y, center.z, bounds.sphere_radius * scale};
         }
-        if (!draw.is_dynamic && !valid_handle_value(geometry))
+        if (!valid_handle_value(geometry))
             continue;
-        if (!draw.is_dynamic)
-            input.geometry_index = geometry.slot;
+        input.geometry_index = geometry.slot;
         if (input.index_count == 0)
             continue;
         // R4 rimp_select_sh_static and rimp_select_sh_dynamic.
@@ -6890,7 +6830,7 @@ void R5RenderInterface::Render()
             if (submission.domain == RenderDomain::World &&
                 !draw.is_level && casts_shadow)
             {
-                if (draw.is_dynamic ||
+                if (draw.skin_palette ||
                     submission.flags == WorldSubmissionFlags::Tree)
                     moving_casters.push_back(input.bounding_sphere);
                 else
@@ -7016,6 +6956,7 @@ void R5RenderInterface::Render()
         gameplay_inputs, gameplay_scene, gameplay_diagnostics);
     std::swap(gameplay_scene.grass_blades, m_impl->grass_blades);
     std::swap(gameplay_scene.grass_batches, m_impl->grass_batches);
+    gameplay_scene.skins.swap(m_impl->skin_matrices);
     if (gameplay_built && gameplay_scene.omitted_draws != 0 && !m_impl->snapshot_omission_reported)
     {
         m_impl->snapshot_omission_reported = true;
@@ -7484,8 +7425,7 @@ void R5RenderInterface::describe_draws()
                 group.lightmap = entry.lightmap_identity;
             }
         }
-        const std::size_t indices = draw.is_dynamic ? draw.dynamic.indices.size() :
-            draw.submission.flags == WorldSubmissionFlags::Tree ? draw.tree.slice.index_count :
+        const std::size_t indices = draw.submission.flags == WorldSubmissionFlags::Tree ? draw.tree.slice.index_count :
             draw.submission.flags == WorldSubmissionFlags::DeferredStaticLmh ?
             draw.submission.deferred_slice.index_count : draw.submission.index_count;
         group.triangles += indices / 3;
@@ -7717,7 +7657,6 @@ bool R5RenderInterface::ready() const noexcept
 void R5RenderInterface::set_texture_retention(std::chrono::milliseconds delay) noexcept
 {
     m_impl->texture_retention.set_delay(delay);
-    m_impl->next_texture_scan = {};
 }
 
 bool R5RenderInterface::drain_released_resources() noexcept
@@ -7728,12 +7667,13 @@ bool R5RenderInterface::drain_released_resources() noexcept
     // Before the frame, because short memory releases unused textures.
     m_impl->publish_prepared_dds();
     const auto now = xray::render::r5::R5TextureRetention::Clock::now();
-    if (now >= m_impl->next_texture_scan)
+    if (now >= m_impl->next_texture_reload)
     {
-        m_impl->next_texture_scan = now + m_impl->texture_retention.scan_interval();
+        m_impl->next_texture_reload = now + std::chrono::seconds(1);
         m_impl->restore_reduced_textures();
-        return m_impl->release_unused_textures(false);
     }
+    if (m_impl->texture_retention.scan_due(now))
+        return m_impl->release_unused_textures(false);
     return m_impl->collect_released_resources();
 }
 
@@ -7912,6 +7852,34 @@ bool R5RenderInterface::destroy_static_mesh(MeshHandle& mesh) noexcept
     return true;
 }
 
+MeshHandle R5RenderInterface::create_skinned_mesh(
+    const xray::render::r5::SkeletalSourceGeometryRecord& source) noexcept
+{
+    const auto entry = std::ranges::find_if(m_impl->meshes,
+        [](const Impl::MeshEntry& mesh) { return !valid_handle_value(mesh.handle); });
+    if (entry == m_impl->meshes.end())
+        return {};
+    try
+    {
+        entry->handle = m_impl->device.create_skinned_mesh(
+            xray::render::r5::pack_skinned_vertices(source), source.indices32);
+        return entry->handle;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
+void R5RenderInterface::release_skinned_mesh(MeshHandle mesh) noexcept
+{
+    const std::size_t index = m_impl->mesh_entry_index(mesh);
+    if (index >= m_impl->meshes.size())
+        return;
+    m_impl->meshes[index].release_requested = true;
+    m_impl->release_scan_pending = true;
+}
+
 std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
     publish_sampled_opaque_material(SampledOpaqueMaterialHandle handle, TextureHandle texture,
         TextureHandle lightmap, WorldPipelineHandle pipeline,
@@ -8049,11 +8017,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
                 new SampledOpaqueMaterialRecord(m_impl->owner_token, registry_index, handle,
                     texture, lightmap, pipeline, image));
             entry.texture_index = texture_index;
-            ++m_impl->world_textures[texture_index].material_count;
+            m_impl->add_texture_user(texture_index);
             if (valid_handle_value(lightmap))
             {
                 entry.lightmap_texture_index = lightmap_index;
-                ++m_impl->world_textures[lightmap_index].material_count;
+                m_impl->add_texture_user(lightmap_index);
             }
             return entry.record;
         }
@@ -9188,80 +9156,18 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
     ++m_impl->skinned_models;
     skeleton->CalculateBones(m_impl->dynamic_force_exact_bones ? TRUE : FALSE);
 
+    std::optional<std::uint32_t> palette;
     const auto submit_geometry = [&](const R5SkeletalVisual& source_visual)
     {
         for (const auto& source : source_visual.source_geometry())
         {
             if (!skeleton->surface_has_visible_bones(source))
                 continue;
-            if (m_impl->world_queue.full())
-                return false;
-            const std::size_t required_vertices = std::visit(
-                [](const auto& geometry) { return geometry.vertices.size(); }, source.geometry);
-            const std::size_t required_indices = source.indices32.size();
-            std::size_t scratch_index = m_impl->skeletal_geometry_scratch.size();
-            std::size_t fallback_index = m_impl->skeletal_geometry_scratch.size();
-            std::size_t fallback_capacity = 0;
-            for (std::size_t index = 0; index < m_impl->skeletal_geometry_scratch.size(); ++index)
-            {
-                const Impl::DynamicWorldGeometry& candidate =
-                    m_impl->skeletal_geometry_scratch[index];
-                if (candidate.skeletal_scratch_in_use)
-                    continue;
-                if (candidate.deferred_vertices.capacity() >= required_vertices &&
-                    candidate.indices.capacity() >= required_indices)
-                {
-                    scratch_index = index;
-                    break;
-                }
-                const std::size_t capacity = candidate.deferred_vertices.capacity() +
-                                             candidate.indices.capacity();
-                if (fallback_index == m_impl->skeletal_geometry_scratch.size() ||
-                    capacity > fallback_capacity)
-                {
-                    fallback_index = index;
-                    fallback_capacity = capacity;
-                }
-            }
-            if (scratch_index == m_impl->skeletal_geometry_scratch.size())
-                scratch_index = fallback_index;
-            try
-            {
-                if (scratch_index == m_impl->skeletal_geometry_scratch.size())
-                {
-                    m_impl->skeletal_geometry_scratch.emplace_back();
-                    scratch_index = m_impl->skeletal_geometry_scratch.size() - 1;
-                }
-            }
-            catch (...)
+            if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
+                m_impl->world_queue.full())
             {
                 return false;
             }
-            Impl::DynamicWorldGeometry& scratch =
-                m_impl->skeletal_geometry_scratch[scratch_index];
-            scratch.skeletal_scratch_in_use = true;
-            std::vector<VertexDeferredModel> vertices;
-            std::vector<std::uint32_t> indices;
-            vertices.swap(scratch.deferred_vertices);
-            indices.swap(scratch.indices);
-            vertices.clear();
-            indices.clear();
-            // Admission consumes the buffers only on success, so they always go back here.
-            const auto omit_surface = [&]() noexcept
-            {
-                vertices.swap(scratch.deferred_vertices);
-                indices.swap(scratch.indices);
-                scratch.skeletal_scratch_in_use = false;
-                m_impl->report_omission_once("skeletal surface was not admitted",
-                    source.shader.c_str(), source.texture.c_str());
-            };
-            const bool skinned = skeleton->skin_surface_geometry(source, vertices, indices);
-            if (!skinned || vertices.empty() || indices.empty())
-            {
-                omit_surface();
-                continue;
-            }
-
             LPCSTR effective_shader = source_visual.shader_override_
                                           ? source_visual.shader_identity_.c_str()
                                           : source.shader.c_str();
@@ -9278,89 +9184,61 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
                 if (cacheable && material)
                     source.cached_material = material;
             }
-            if (material && m_impl->materials[material->registry_index()].forward_only)
+            if (!material)
             {
-                vertices.swap(scratch.deferred_vertices);
-                indices.swap(scratch.indices);
-                scratch.skeletal_scratch_in_use = false;
+                report_material_fallback_once(effective_shader, effective_texture);
                 continue;
             }
-            if (material && domain == RenderDomain::World)
-            {
-                if (!collect_deferred_dynamic_world_submission(
-                        std::move(vertices), std::move(indices), std::move(material), model))
-                {
-                    omit_surface();
-                    continue;
-                }
-                m_impl->world_queue.back().skeletal_scratch = scratch_index;
+            const Impl::MaterialEntry& entry = m_impl->materials[material->registry_index()];
+            if (entry.forward_only)
                 continue;
-            }
-
-            if (material)
-            {
-                std::vector<VertexPositionTexcoord> sampled_vertices;
-                sampled_vertices.swap(scratch.sampled_vertices);
-                try
-                {
-                    sampled_vertices.resize(vertices.size());
-                    for (std::size_t index = 0; index < vertices.size(); ++index)
-                    {
-                        std::copy_n(vertices[index].position, 3, sampled_vertices[index].position);
-                        std::copy_n(vertices[index].texcoord, 2, sampled_vertices[index].texcoord);
-                    }
-                }
-                catch (...)
-                {
-                    sampled_vertices.swap(scratch.sampled_vertices);
-                    omit_surface();
-                    continue;
-                }
-                if (!collect_dynamic_world_submission(std::move(sampled_vertices),
-                        std::move(indices), std::move(material),
-                        model, domain))
-                {
-                    sampled_vertices.swap(scratch.sampled_vertices);
-                    omit_surface();
-                    continue;
-                }
-                // Keep the skinned vertices: the graph draws them in preference
-                // to the sampled copy, which carries no normals.
-                m_impl->world_queue.back().dynamic.deferred_vertices = std::move(vertices);
-                m_impl->world_queue.back().skeletal_scratch = scratch_index;
-                continue;
-            }
-
-            report_material_fallback_once(effective_shader, effective_texture);
-            std::vector<VertexPositionColor> fallback_vertices;
-            fallback_vertices.swap(scratch.color_vertices);
             try
             {
-                fallback_vertices.resize(vertices.size());
-                const u32 color = identity_color(effective_shader, effective_texture);
-                for (std::size_t index = 0; index < vertices.size(); ++index)
+                if (!source.mesh)
                 {
-                    std::memcpy(fallback_vertices[index].position, vertices[index].position,
-                        sizeof(fallback_vertices[index].position));
-                    fallback_vertices[index].color = color;
+                    source.mesh = std::make_shared<const xray::render::r5::SkinnedMesh>(
+                        *this, create_skinned_mesh(source));
+                }
+                if (!palette)
+                {
+                    const auto first = static_cast<std::uint32_t>(m_impl->skin_matrices.size());
+                    if (!skeleton->append_bones(m_impl->skin_matrices))
+                    {
+                        m_impl->report_omission_once("bone without a valid position");
+                        return true;
+                    }
+                    palette = first;
                 }
             }
             catch (...)
             {
-                fallback_vertices.swap(scratch.color_vertices);
-                omit_surface();
-                continue;
+                return false;
             }
-            if (!collect_dynamic_world_submission(std::move(fallback_vertices), std::move(indices),
-                    model, domain))
+
+            Impl::WorldDraw draw;
+            draw.submission.mesh = source.mesh->handle();
+            draw.submission.pipeline = material->pipeline();
+            draw.submission.model = model;
+            draw.submission.index_count = static_cast<std::uint32_t>(source.indices32.size());
+            draw.submission.draw_kind = WorldDrawKind::SampledOpaque;
+            draw.submission.topology = WorldTopology::TriangleList;
+            draw.submission.material = material->handle();
+            draw.submission.domain = domain;
+            draw.skin_palette = palette;
+            draw.skin_bounds = skeleton->surface_bounds(source);
+            const Fmatrix world = restore_matrix(model);
+            world.transform_tiny(draw.skin_bounds.P);
+            draw.skin_bounds.R *=
+                std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
+            const bool admitted = valid_handle_value(draw.submission.mesh) &&
+                entry.record.get() == material.get() && !entry.release_requested &&
+                material->owner() == m_impl->owner_token;
+            draw.material = std::move(material);
+            if (!admitted || !m_impl->world_queue.push(std::move(draw)))
             {
-                fallback_vertices.swap(scratch.color_vertices);
-                omit_surface();
-                continue;
+                m_impl->report_omission_once("skeletal surface was not admitted",
+                    source.shader.c_str(), source.texture.c_str());
             }
-            vertices.clear();
-            m_impl->world_queue.back().dynamic.deferred_vertices = std::move(vertices);
-            m_impl->world_queue.back().skeletal_scratch = scratch_index;
         }
         return true;
     };
@@ -9393,111 +9271,6 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             return false;
     }
     return true;
-}
-
-bool R5RenderInterface::collect_dynamic_world_submission(
-    std::vector<VertexPositionColor>&& vertices, std::vector<std::uint32_t>&& indices,
-    const Matrix4x4& model, RenderDomain domain) noexcept
-{
-    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue.full())
-    {
-        return false;
-    }
-    const WorldPipelineHandle pipeline = m_impl->device.bootstrap_world_pipeline();
-    const DynamicIndexedDraw validation = xray::render::r5::make_dynamic_indexed_draw(
-        vertices.data(), vertices.size(), indices.data(), indices.size(), model, pipeline, domain);
-    if (!m_impl->device.validate_dynamic_indexed_draw(validation))
-    {
-        return false;
-    }
-
-    Impl::WorldDraw draw;
-    draw.dynamic.color_vertices = std::move(vertices);
-    draw.dynamic.indices = std::move(indices);
-    draw.submission.pipeline = pipeline;
-    draw.submission.model = model;
-    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
-    draw.submission.draw_kind = WorldDrawKind::PositionColor;
-    draw.submission.topology = WorldTopology::TriangleList;
-    draw.submission.domain = domain;
-    draw.is_dynamic = true;
-    return m_impl->world_queue.push(std::move(draw));
-}
-
-bool R5RenderInterface::collect_dynamic_world_submission(
-    std::vector<VertexPositionTexcoord>&& vertices, std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model,
-    RenderDomain domain) noexcept
-{
-    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue.full() || !material)
-    {
-        return false;
-    }
-    const std::size_t material_index = material->registry_index();
-    if (material_index >= m_impl->materials.size() ||
-        m_impl->materials[material_index].record.get() != material.get() ||
-        m_impl->materials[material_index].release_requested ||
-        material->owner() != m_impl->owner_token)
-    {
-        return false;
-    }
-    const DynamicIndexedDraw validation = xray::render::r5::make_dynamic_indexed_draw(
-        vertices.data(), vertices.size(), indices.data(), indices.size(), model,
-        material->pipeline(), material->handle(), domain);
-    if (!m_impl->device.validate_dynamic_indexed_draw(validation))
-    {
-        return false;
-    }
-
-    Impl::WorldDraw draw;
-    draw.dynamic.sampled_vertices = std::move(vertices);
-    draw.dynamic.indices = std::move(indices);
-    draw.submission.pipeline = material->pipeline();
-    draw.submission.model = model;
-    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
-    draw.submission.draw_kind = WorldDrawKind::SampledOpaque;
-    draw.submission.topology = WorldTopology::TriangleList;
-    draw.submission.material = material->handle();
-    draw.submission.domain = domain;
-    draw.material = std::move(material);
-    draw.is_dynamic = true;
-    return m_impl->world_queue.push(std::move(draw));
-}
-
-bool R5RenderInterface::collect_deferred_dynamic_world_submission(
-    std::vector<VertexDeferredModel>&& vertices, std::vector<std::uint32_t>&& indices,
-    std::shared_ptr<const SampledOpaqueMaterialRecord> material, const Matrix4x4& model) noexcept
-{
-    if (m_impl->world_queue_phase != WorldQueuePhase::Collecting ||
-        m_impl->world_queue.full() || !material || vertices.empty() ||
-        indices.empty())
-    {
-        return false;
-    }
-    const std::size_t material_index = material->registry_index();
-    if (material_index >= m_impl->materials.size() ||
-        m_impl->materials[material_index].record.get() != material.get() ||
-        m_impl->materials[material_index].release_requested ||
-        material->owner() != m_impl->owner_token)
-    {
-        return false;
-    }
-
-    Impl::WorldDraw draw;
-    draw.dynamic.deferred_vertices = std::move(vertices);
-    draw.dynamic.indices = std::move(indices);
-    draw.submission.model = model;
-    draw.submission.index_count = static_cast<std::uint32_t>(draw.dynamic.indices.size());
-    draw.submission.draw_kind = WorldDrawKind::SampledOpaque;
-    draw.submission.topology = WorldTopology::TriangleList;
-    draw.submission.material = material->handle();
-    draw.submission.domain = RenderDomain::World;
-    draw.submission.flags = WorldSubmissionFlags::DeferredDynamic;
-    draw.material = std::move(material);
-    draw.is_dynamic = true;
-    return m_impl->world_queue.push(std::move(draw));
 }
 
 bool R5RenderInterface::collect_world_submission(const R5RenderVisual& visual,

@@ -242,7 +242,9 @@ void CMemoryWriter::w(const void* ptr, u32 count)
 #endif // DEBUG_MEMORY_NAME
 			);
 	}
-	CopyMemory(data + position, ptr, count);
+	// An empty block may come without a pointer, which memcpy does not allow.
+	if (count != 0)
+		CopyMemory(data + position, ptr, count);
 	position += count;
 	if (position > file_size) file_size = position;
 }

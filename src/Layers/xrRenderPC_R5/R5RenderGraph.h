@@ -40,6 +40,8 @@ struct R5RenderGraphInput
     std::string source;
     std::string type;
     std::string access;
+    // The class "device_address" is a buffer that the shader reaches through
+    // addresses in other data. The graph then only orders and synchronizes it.
     std::optional<R5RenderGraphBinding> binding;
 };
 

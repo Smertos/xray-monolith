@@ -11,6 +11,7 @@
     "operation": "draw_ordered"
   },
   "inputs": {
+    "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "binding": {"class": "device_address", "visibility": ["vertex"]}},
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
     "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},

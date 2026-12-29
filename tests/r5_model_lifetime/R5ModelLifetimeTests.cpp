@@ -13,6 +13,7 @@
 // Uses the export macro of xrPhysics.h.
 #include "xrPhysics/PhysicsShell.h"
 #include "Platform/SdlPlatformRuntime.h"
+#include "R5TestModel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,8 @@ extern ENGINE_API BOOL g_bRendering;
 
 namespace r5_model_lifetime_tests
 {
+using namespace r5_test_model;
+
 void require(bool condition, const char* message)
 {
     if (condition)
@@ -36,87 +39,6 @@ void require(bool condition, const char* message)
 
 constexpr u16 RootBone = 0;
 constexpr u16 BarrelBone = 1;
-
-ogf_header model_header(u8 type)
-{
-    ogf_header header = {};
-    header.format_version = xrOGF_FormatVersion;
-    header.type = type;
-    header.bb.min.set(-1.f, -1.f, -1.f);
-    header.bb.max.set(1.f, 1.f, 1.f);
-    header.bs.c.set(0.f, 0.f, 0.f);
-    header.bs.r = 2.f;
-    return header;
-}
-
-template <typename Vertex>
-void write_surface(CMemoryWriter& model, u32 index, u32 format,
-    const std::vector<Vertex>& vertices, const std::vector<u16>& indices)
-{
-    model.open_chunk(index);
-    const ogf_header header = model_header(MT_SKELETON_GEOMDEF_ST);
-    model.open_chunk(OGF_HEADER);
-    model.w(&header, sizeof(header));
-    model.close_chunk();
-    model.open_chunk(OGF_TEXTURE);
-    model.w_stringZ("test\\test");
-    model.w_stringZ("models\\model");
-    model.close_chunk();
-    model.open_chunk(OGF_VERTICES);
-    model.w_u32(format);
-    model.w_u32(static_cast<u32>(vertices.size()));
-    model.w(vertices.data(), static_cast<u32>(vertices.size() * sizeof(Vertex)));
-    model.close_chunk();
-    model.open_chunk(OGF_INDICES);
-    model.w_u32(static_cast<u32>(indices.size()));
-    model.w(indices.data(), static_cast<u32>(indices.size() * sizeof(u16)));
-    model.close_chunk();
-    model.close_chunk();
-}
-
-// A weapon-like model: a root bone with one child and no surfaces.
-void write_model(CMemoryWriter& model)
-{
-    const ogf_header header = model_header(MT_SKELETON_RIGID);
-    model.open_chunk(OGF_HEADER);
-    model.w(&header, sizeof(header));
-    model.close_chunk();
-
-    Fobb box = {};
-    model.open_chunk(OGF_S_BONE_NAMES);
-    model.w_u32(2);
-    model.w_stringZ("root");
-    model.w_stringZ("");
-    model.w(&box, sizeof(box));
-    model.w_stringZ("barrel");
-    model.w_stringZ("root");
-    model.w(&box, sizeof(box));
-    model.close_chunk();
-
-    const SBoneShape shape;
-    const SJointLimit limits[3] = {};
-    const Fvector zero = {0.f, 0.f, 0.f};
-    model.open_chunk(OGF_S_IKDATA);
-    for (int bone = 0; bone != 2; ++bone)
-    {
-        model.w_u32(1);
-        model.w_stringZ("default_object");
-        model.w(&shape, sizeof(shape));
-        model.w_u32(jtRigid);
-        model.w(limits, sizeof(limits));
-        model.w_float(1.f); // spring
-        model.w_float(1.f); // damping
-        model.w_u32(0); // flags
-        model.w_float(0.f); // break force
-        model.w_float(0.f); // break torque
-        model.w_float(0.f); // friction
-        model.w_fvector3(zero); // rotation
-        model.w_fvector3(zero); // translation
-        model.w_float(1.f); // mass
-        model.w_fvector3(zero); // center of mass
-    }
-    model.close_chunk();
-}
 
 struct Renderer
 {
@@ -270,6 +192,27 @@ Vertex surface_vertex()
     return vertex;
 }
 
+// As skinning.hlsl does it.
+std::array<float, 3> skinned_position(const xray::render::r5::R5GpuSkinnedVertex& vertex,
+    const std::vector<xray::render::r5::R5GpuSkinMatrix>& bones)
+{
+    std::array<float, 3> result = {};
+    float rest = 1.f;
+    for (std::size_t influence = 0; influence != 4; ++influence)
+    {
+        const float weight = influence == 3 ? rest : vertex.weights[influence] / 255.f;
+        rest -= weight;
+        const auto& bone = bones[vertex.bones[influence]];
+        for (std::size_t axis = 0; axis != 3; ++axis)
+        {
+            const auto& row = axis == 0 ? bone.row0 : axis == 1 ? bone.row1 : bone.row2;
+            result[axis] += weight * (row[0] * vertex.position[0] + row[1] * vertex.position[1] +
+                row[2] * vertex.position[2] + row[3]);
+        }
+    }
+    return result;
+}
+
 // Weights of stock characters add up to 1.01. R4 stores them in 8 bits, gives
 // the last bone the rest up to 1, even below 0, and checks nothing.
 void unusual_weights_are_used_as_in_r4()
@@ -313,6 +256,8 @@ void unusual_weights_are_used_as_in_r4()
     // The second bone moves its share of a vertex by 10 along x.
     skeleton->LL_GetBoneInstance(RootBone).mRenderTransform.identity();
     skeleton->LL_GetBoneInstance(BarrelBone).mRenderTransform.translate(10.f, 0.f, 0.f);
+    std::vector<xray::render::r5::R5GpuSkinMatrix> bones;
+    require(skeleton->append_bones(bones) && bones.size() == 2, "a bone was lost");
     const auto stored = [](float weight)
     { return std::floor(std::clamp(weight, 0.f, 1.f) * 255.f + .5f) / 255.f; };
     const float second_bone[4][3] = {{0.f, 1.f, 0.f}, {stored(.3f), 1.f, 0.f},
@@ -320,18 +265,18 @@ void unusual_weights_are_used_as_in_r4()
         {1.f - stored(.5f) - stored(.3f) - stored(.21f), 1.f, 0.f}};
     for (std::size_t surface = 0; surface != 4; ++surface)
     {
-        std::vector<xray::render::r5::VertexDeferredModel> vertices;
-        std::vector<std::uint32_t> indices;
-        require(skeleton->skin_surface_geometry(
-                    skeleton->source_geometry()[surface], vertices, indices) &&
-                vertices.size() == 3 && indices.size() == 3,
-            "a surface was not skinned");
+        const auto& source = skeleton->source_geometry()[surface];
+        const auto vertices = xray::render::r5::pack_skinned_vertices(source);
+        require(vertices.size() == 3 && source.indices32.size() == 3, "a surface was lost");
+        const Fsphere bounds = skeleton->surface_bounds(source);
         for (std::size_t vertex = 0; vertex != 3; ++vertex)
         {
-            require(std::abs(vertices[vertex].position[0] -
-                        (1.f + 10.f * second_bone[surface][vertex])) < 1e-4f &&
-                    std::abs(vertices[vertex].position[1] - 2.f) < 1e-4f,
+            const std::array<float, 3> position = skinned_position(vertices[vertex], bones);
+            require(std::abs(position[0] - (1.f + 10.f * second_bone[surface][vertex])) < 1e-4f &&
+                    std::abs(position[1] - 2.f) < 1e-4f,
                 "the weights differ from R4");
+            require(bounds.P.distance_to({position[0], position[1], position[2]}) <= bounds.R + 1e-4f,
+                "a vertex is outside of the bounds of its surface");
         }
     }
 }
@@ -353,10 +298,9 @@ void damaged_parts_do_not_cost_the_model()
     IRenderVisual* visual = renderer.render.model_Create("test\\damaged", &reader);
     auto* skeleton = dynamic_cast<R5SkeletalVisual*>(visual);
     require(skeleton && skeleton->source_geometry().size() == 1, "the good surface is missing");
-    std::vector<xray::render::r5::VertexDeferredModel> skinned;
-    std::vector<std::uint32_t> indices;
-    require(skeleton->skin_surface_geometry(skeleton->source_geometry()[0], skinned, indices) &&
-            indices == std::vector<std::uint32_t>({0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0}),
+    const auto& source = skeleton->source_geometry()[0];
+    require(xray::render::r5::pack_skinned_vertices(source).size() == 4 &&
+            source.indices32 == std::vector<std::uint32_t>({0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0}),
         "the good triangle did not survive");
 }
 

@@ -724,54 +724,11 @@ struct IndexedDraw
     RenderDomain domain = RenderDomain::World;
 };
 
-// Frame-owned typed geometry. The backend copies both arrays into its mapped
-// per-frame upload storage before recording the indexed draw.
-struct DynamicIndexedDraw
-{
-    VertexLayout vertex_layout;
-    ByteView vertex_bytes;
-    std::size_t vertex_count = 0;
-    const std::uint32_t* indices = nullptr;
-    std::size_t index_count = 0;
-    Matrix4x4 mvp;
-    WorldPipelineHandle pipeline;
-    WorldDrawKind draw_kind = WorldDrawKind::PositionColor;
-    WorldTopology topology = WorldTopology::TriangleList;
-    SampledOpaqueMaterialHandle material;
-    RenderDomain domain = RenderDomain::World;
-};
-
-inline DynamicIndexedDraw make_dynamic_indexed_draw(const VertexPositionColor* vertices,
-    std::size_t vertex_count, const std::uint32_t* indices, std::size_t index_count,
-    const Matrix4x4& mvp, WorldPipelineHandle pipeline, RenderDomain domain = RenderDomain::World) noexcept
-{
-    const std::size_t byte_size = vertex_count <= std::numeric_limits<std::size_t>::max() /
-            sizeof(VertexPositionColor) ? vertex_count * sizeof(VertexPositionColor) : 0;
-    return { vertex_position_color_layout(),
-        { reinterpret_cast<const std::byte*>(vertices), byte_size }, vertex_count,
-        indices, index_count, mvp, pipeline, WorldDrawKind::PositionColor,
-        WorldTopology::TriangleList, {}, domain };
-}
-
-inline DynamicIndexedDraw make_dynamic_indexed_draw(const VertexPositionTexcoord* vertices,
-    std::size_t vertex_count, const std::uint32_t* indices, std::size_t index_count,
-    const Matrix4x4& mvp, WorldPipelineHandle pipeline, SampledOpaqueMaterialHandle material,
-    RenderDomain domain = RenderDomain::World) noexcept
-{
-    const std::size_t byte_size = vertex_count <= std::numeric_limits<std::size_t>::max() /
-            sizeof(VertexPositionTexcoord) ? vertex_count * sizeof(VertexPositionTexcoord) : 0;
-    return { vertex_position_texcoord_layout(),
-        { reinterpret_cast<const std::byte*>(vertices), byte_size }, vertex_count,
-        indices, index_count, mvp, pipeline, WorldDrawKind::SampledOpaque,
-        WorldTopology::TriangleList, material, domain };
-}
-
 enum class WorldSubmissionFlags : std::uint32_t
 {
     None = 0,
     DeferredStaticLmh = 1u << 0,
     Tree = 1u << 1,
-    DeferredDynamic = 1u << 2,
 };
 
 // Backend-neutral snapshot copied into the frame queue; callers retain no
@@ -1264,65 +1221,6 @@ inline DrawPacketValidation validate_indexed_draw(const IndexedDraw& draw,
         }
     }
 
-    for (float element : draw.mvp.elements)
-    {
-        if (!std::isfinite(element))
-            return DrawPacketValidation::NonFiniteMatrix;
-    }
-    return DrawPacketValidation::Valid;
-}
-
-inline DrawPacketValidation validate_dynamic_indexed_draw(const DynamicIndexedDraw& draw) noexcept
-{
-    if (!valid_handle_value(draw.pipeline))
-        return DrawPacketValidation::InvalidWorldPipelineHandle;
-    const DrawPacketValidation material =
-        validate_world_material_contract(draw.draw_kind, draw.topology, draw.material);
-    if (!valid(material))
-        return material;
-    if (static_cast<std::uint8_t>(draw.domain) >
-        static_cast<std::uint8_t>(RenderDomain::CameraAttachedHud))
-    {
-        return DrawPacketValidation::InvalidRenderDomain;
-    }
-    const VertexLayout expected_layout = draw.draw_kind == WorldDrawKind::PositionColor ?
-        vertex_position_color_layout() : vertex_position_texcoord_layout();
-    if (!complete_layout_equal(draw.vertex_layout, expected_layout))
-        return DrawPacketValidation::IncompatibleVertexLayout;
-    if (!draw.vertex_bytes.data && draw.vertex_count != 0)
-        return DrawPacketValidation::NullVertices;
-    if (!draw.indices && draw.index_count != 0)
-        return DrawPacketValidation::NullIndices;
-    if (draw.vertex_count == 0)
-        return DrawPacketValidation::EmptyVertices;
-    if (draw.index_count == 0)
-        return DrawPacketValidation::EmptyDraw;
-    if (draw.vertex_count > std::numeric_limits<std::uint32_t>::max())
-        return DrawPacketValidation::VertexCountOverflow;
-    if (draw.index_count > std::numeric_limits<std::uint32_t>::max())
-        return DrawPacketValidation::IndexCountOverflow;
-    if (draw.vertex_count > std::numeric_limits<std::size_t>::max() / draw.vertex_layout.stride)
-        return DrawPacketValidation::VertexByteSizeOverflow;
-    const std::size_t expected_vertex_bytes = draw.vertex_count * draw.vertex_layout.stride;
-    if (draw.vertex_bytes.size != expected_vertex_bytes)
-        return DrawPacketValidation::VertexByteSizeMismatch;
-    if (draw.index_count > std::numeric_limits<std::size_t>::max() / sizeof(std::uint32_t))
-        return DrawPacketValidation::IndexByteSizeOverflow;
-    for (std::size_t vertex = 0; vertex < draw.vertex_count; ++vertex)
-    {
-        const std::byte* source = draw.vertex_bytes.data + vertex * draw.vertex_layout.stride;
-        for (std::size_t attribute = 0; attribute < draw.vertex_layout.attribute_count; ++attribute)
-        {
-            const VertexAttribute& declaration = draw.vertex_layout.attributes[attribute];
-            if (!finite_vertex_attribute(declaration.format, source + declaration.offset))
-                return DrawPacketValidation::NonFiniteVertex;
-        }
-    }
-    for (std::size_t index = 0; index < draw.index_count; ++index)
-    {
-        if (draw.indices[index] >= draw.vertex_count)
-            return DrawPacketValidation::IndexOutOfRange;
-    }
     for (float element : draw.mvp.elements)
     {
         if (!std::isfinite(element))

@@ -840,6 +840,19 @@ void VolumeSlicesBecomeLayers()
         "a volume with mips was accepted, although its smaller mips have fewer slices");
 }
 
+void SavePicturesComeFromFramesWithoutTheMenu()
+{
+    Require(R5FrameContents{.game = true}.only_the_game(), "a frame of the game was refused");
+    // The save window of the main menu draws over the game.
+    Require(!R5FrameContents{.game = true, .main_menu = true}.only_the_game(),
+        "a window of the main menu got into the picture");
+    Require(!R5FrameContents{.main_menu = true}.only_the_game() &&
+            !R5FrameContents{.game = true, .console = true}.only_the_game() &&
+            !R5FrameContents{.game = true, .loading = true}.only_the_game() &&
+            !R5FrameContents{}.only_the_game(),
+        "a frame with more than the game became the picture");
+}
+
 void SavePictureIsAveragedAndReadBack()
 {
     constexpr std::uint32_t size = R5SavePicture::Size;
@@ -936,6 +949,7 @@ int R5VulkanCoreTests(int, char**)
     LegacyDdsMipTailCompletesDeclaredPartialChain();
     OldDdsPixelsBecome32Bit();
     VolumeSlicesBecomeLayers();
+    SavePicturesComeFromFramesWithoutTheMenu();
     SavePictureIsAveragedAndReadBack();
     return EXIT_SUCCESS;
 }

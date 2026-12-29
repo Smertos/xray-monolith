@@ -18,6 +18,7 @@ namespace xray::render::r5
 class ParticleEffect;
 struct R5CapturedDraws;
 struct R5GameplayDrawInput;
+struct SkeletalSourceGeometryRecord;
 enum class WorldQueuePhase : std::uint8_t
 {
     Idle,
@@ -109,7 +110,7 @@ public:
     void set_previous_view_projection(const Fmatrix& view, const Fmatrix& projection);
     bool ready() const noexcept;
     bool drain_released_resources() noexcept;
-    // How long a texture without users stays after a level load.
+    // How long after a level load the textures of the last level stay.
     void set_texture_retention(std::chrono::milliseconds delay) noexcept;
     bool install_bootstrap_sampled_opaque(const void* dds_bytes, std::size_t dds_size) noexcept;
 
@@ -117,6 +118,10 @@ public:
     xray::render::r5::MeshHandle create_static_mesh(
         const xray::render::r5::StaticMeshData& mesh) noexcept;
     bool destroy_static_mesh(xray::render::r5::MeshHandle& mesh) noexcept;
+    xray::render::r5::MeshHandle create_skinned_mesh(
+        const xray::render::r5::SkeletalSourceGeometryRecord& source) noexcept;
+    // Frees the mesh when no frame uses it any more.
+    void release_skinned_mesh(xray::render::r5::MeshHandle mesh) noexcept;
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> publish_sampled_opaque_material(
         xray::render::r5::SampledOpaqueMaterialHandle handle,
         xray::render::r5::TextureHandle texture,
@@ -234,22 +239,6 @@ private:
     bool collect_skeletal_visual(R5RenderVisual& visual,
         const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain) noexcept;
-    bool collect_dynamic_world_submission(
-        std::vector<xray::render::r5::VertexPositionColor>&& vertices,
-        std::vector<std::uint32_t>&& indices,
-        const xray::render::r5::Matrix4x4& model,
-        xray::render::r5::RenderDomain domain) noexcept;
-    bool collect_dynamic_world_submission(
-        std::vector<xray::render::r5::VertexPositionTexcoord>&& vertices,
-        std::vector<std::uint32_t>&& indices,
-        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
-        const xray::render::r5::Matrix4x4& model,
-        xray::render::r5::RenderDomain domain) noexcept;
-    bool collect_deferred_dynamic_world_submission(
-        std::vector<xray::render::r5::VertexDeferredModel>&& vertices,
-        std::vector<std::uint32_t>&& indices,
-        std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> material,
-        const xray::render::r5::Matrix4x4& model) noexcept;
 
     struct Impl;
     std::unique_ptr<Impl> m_impl;

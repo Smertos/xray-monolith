@@ -10,11 +10,14 @@
 
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
+#include "R5CaptureWriter.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
+#include "R5SkeletalVisual.h"
 #include "xrCDB/ISpatial.h"
 #include "Properties.h"
 #include "xrLevel.h"
+#include "../r5_model_lifetime/R5TestModel.h"
 
 #include <SDL3/SDL_hints.h>
 #include <volk.h>
@@ -392,6 +395,42 @@ void save_level(const std::string& path)
     save(path, level);
 }
 
+// An animated model is the only visual of this level.
+void write_animated_model(CMemoryWriter& level)
+{
+    r5_test_model::write_model(level);
+    chunk(level, OGF_CHILDREN, [&] {
+        std::vector<vertBoned1W> vertices(3);
+        for (std::size_t index = 0; index != vertices.size(); ++index)
+        {
+            vertBoned1W& vertex = vertices[index];
+            vertex = {};
+            vertex.P.set(index == 1 ? 1.f : 0.f, index == 2 ? 1.f : 0.f, 0.f);
+            vertex.N.set(0.f, 0.f, -1.f);
+            vertex.matrix = index % 2;
+        }
+        r5_test_model::write_surface(level, 0, 1, vertices, {0, 1, 2, 0, 2, 1});
+    });
+}
+
+void save_model_level(const std::string& path)
+{
+    CMemoryWriter level;
+    chunk(level, fsL_SHADERS, [&] {
+        level.w_u32(1);
+        level.w_stringZ("");
+    });
+    chunk(level, fsL_VISUALS, [&] {
+        chunk(level, 0, [&] {
+            write_animated_model(level);
+        });
+    });
+    chunk(level, fsL_SECTORS, [&] {
+        chunk(level, 0, [&] { chunk(level, fsP_Root, [&] { level.w_u32(0); }); });
+    });
+    save(path, level);
+}
+
 // One model of grass has a texture, and the other one has not.
 void save_details(const std::string& path)
 {
@@ -442,6 +481,7 @@ std::vector<std::string> small_level_textures(int level)
 
 void save_small_levels(const std::string& data)
 {
+    save_texture(data + "textures/effect.dds");
     for (int index = 0; index != SmallLevels; ++index)
     {
         const std::vector<std::string> textures = small_level_textures(index);
@@ -496,7 +536,7 @@ void save_game(const std::string& root)
     CMemoryWriter no_particles;
     chunk(no_particles, 1, [&] { no_particles.w_u16(1); });
     save(data + "particles.xr", no_particles);
-    for (const char* texture : {"wall", "wall_nm", "tree"})
+    for (const char* texture : {"wall", "wall_nm", "tree", "test/test"})
         save_texture(data + "textures/" + texture + ".dds");
     std::filesystem::copy(XRAY_TEST_SHADERS, data + "shaders",
         std::filesystem::copy_options::recursive);
@@ -509,6 +549,11 @@ void save_game(const std::string& root)
     save_level(level + "level");
     save_geometry(level + "level.geom");
     save_details(level + "level.details");
+    save_model_level(data + "levels/model/level");
+    save_geometry(data + "levels/model/level.geom");
+    CMemoryWriter model;
+    write_animated_model(model);
+    save(data + "meshes/actors/test_model.ogf", model);
 }
 
 void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
@@ -529,17 +574,116 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("released") == 0, name + " released textures while it loaded");
         for (int scan = 0; scan != 3; ++scan)
             require(renderer.render.drain_released_resources(), "resources were not collected");
-        // The level before this one had two textures of its own.
+        // The level before this one had two textures of its own, and the first
+        // level also had the one of an effect.
         const std::size_t kept = small_level_textures(index).size();
+        const char* released = index == 1 ? "released: 3," : "released: 2,";
         require(reports("released: ") == 1 && reports(", kept " + std::to_string(kept) + ",") == 1 &&
-                (index == 0 || reports("released: 2,") == 1),
+                (index == 0 || reports(released) == 1),
             name + " did not release exactly the textures that it does not use: " +
                 (texture_reports.empty() ? "" : texture_reports.back()));
+        // An effect that comes and goes keeps its texture as long as the level.
+        for (int flash = 0; index == 0 && flash != 4; ++flash)
+        {
+            IRenderVisual* wall = renderer.render.getVisual(1);
+            wall->SetShaderTexture("default", "effect");
+            require(renderer.render.drain_released_resources(), "resources were not collected");
+            wall->ResetShaderTexture();
+            for (int scan = 0; scan != 3; ++scan)
+                require(renderer.render.drain_released_resources(), "resources were not collected");
+            require(reports("latest='effect'") == 1 && reports("released: ") == 1,
+                "the texture of an effect was released and loaded again");
+        }
         renderer.render.level_Unload();
         require(renderer.render.drain_released_resources(), "resources were not collected");
         require(reports("released: ") == 1, name + " released textures with its unload");
     }
     renderer.render.set_texture_retention(std::chrono::seconds(30));
+}
+
+// The renderer makes the mesh of a model in the first frame that shows it, and frees
+// it with the level. Render() needs the objects of the game, so nothing is drawn.
+// An object of the game in a sector of the level.
+struct TestObject final : CObject
+{
+    explicit TestObject(IRender_Sector* sector)
+    {
+        cNameSect_set("test_stalker");
+        cNameVisual_set("actors\\test_model");
+        renderable.xform.identity();
+        // Without the light of the level, whose collision geometry does not exist.
+        renderable.pROS_Allowed = FALSE;
+        spatial.type |= STYPE_RENDERABLE;
+        spatial.sphere.set({0.f, 0.f, 0.f}, 1.f);
+        spatial_register();
+        spatial.sector = sector;
+        spatial.type &= ~STYPEFLAG_INVALIDSECTOR;
+    }
+    ~TestObject() override
+    {
+        spatial_unregister();
+    }
+    void renderable_Render() override
+    {
+        ::Render->set_Transform(&renderable.xform);
+        ::Render->add_Visual(renderable.visual);
+    }
+};
+
+void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
+{
+    require(renderer.load("model") == 0, "the model was refused");
+    const auto* skeleton = dynamic_cast<R5SkeletalVisual*>(renderer.render.getVisual(0));
+    require(skeleton && skeleton->source_geometry().size() == 1, "the model has no surface");
+    const auto& surface = skeleton->source_geometry().front();
+    const auto frame = [&] {
+        Fmatrix view;
+        Fmatrix projection;
+        view.build_camera_dir({0.f, 0.f, -3.f}, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
+        projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+        Device.vCameraPosition.set(0.f, 0.f, -3.f);
+        Device.mProjectHud = projection;
+        Device.mFullTransform.mul(projection, view);
+        renderer.device.Begin();
+        renderer.device.SetCacheXform(view, projection);
+        renderer.render.Calculate();
+        renderer.device.End();
+    };
+    require(!surface.mesh, "a model that nobody has seen uses video memory");
+    frame();
+    require(surface.mesh && xray::render::r5::valid_handle_value(surface.mesh->handle()),
+        "a visible model has no mesh");
+    const auto mesh = surface.mesh.get();
+    frame();
+    require(surface.mesh.get() == mesh, "the mesh was made again");
+    {
+        const TestObject object(renderer.render.getSector(0));
+        renderer.render.capture_draws();
+        frame();
+        const auto draws = renderer.render.take_captured_draws();
+        const auto drawn = std::ranges::find(draws, "test_stalker",
+            &xray::render::r5::R5CapturedDraws::object);
+        require(drawn != draws.end(), "a capture does not name the object that is drawn");
+        require(drawn->model == "actors\\test_model" && drawn->shader == surface.shader.c_str() &&
+                drawn->texture == surface.texture.c_str() && drawn->camera && !drawn->hud,
+            "a capture describes an animated model wrongly: " + drawn->model + ", " + drawn->shader +
+                ", " + drawn->texture);
+        require(drawn->count == 1 && drawn->triangles != 0 &&
+                drawn->triangles == surface.indices32.size() / 3,
+            "a capture counts the triangles of an animated model wrongly");
+        const auto level = std::ranges::find(draws, "level", &xray::render::r5::R5CapturedDraws::object);
+        require(level != draws.end() && level->triangles == drawn->triangles,
+            "a capture does not separate an object from the level");
+        frame();
+        require(renderer.render.take_captured_draws().empty(), "draws are described without a capture");
+    }
+    require(std::ranges::none_of(warnings, [](const std::string& line) {
+            return line.find("skeletal") != std::string::npos ||
+                line.find("not admitted") != std::string::npos; }),
+        "the model was omitted");
+    renderer.render.level_Unload();
+    for (int count = 0; count != 4; ++count)
+        frame();
 }
 
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
@@ -661,6 +805,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     {
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
+        animated_models_get_their_mesh_when_they_are_seen(renderer);
         a_capture_is_a_complete_folder(renderer);
     }
     print_warnings = true;
