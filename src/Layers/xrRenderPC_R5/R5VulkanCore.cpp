@@ -1825,7 +1825,8 @@ bool VulkanCore::create_material_lut()
 
 bool VulkanCore::create_neutral_light_texture()
 {
-    constexpr std::uint32_t pixel = 0xffffffffu;
+    // White, and the dark grey that stands in for a texture that is not there.
+    constexpr std::array<std::uint32_t, 2> pixels = {0xffffffffu, 0xff404040u};
     VkBuffer staging = VK_NULL_HANDLE;
     R5VulkanAllocation staging_memory = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
@@ -1846,7 +1847,7 @@ bool VulkanCore::create_neutral_light_texture()
         if (staging_memory != VK_NULL_HANDLE)
             memory_allocator_.free(staging_memory);
     };
-    if (!create_uploaded_buffer(&pixel, sizeof(pixel),
+    if (!create_uploaded_buffer(pixels.data(), sizeof(pixels),
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             "R4 neutral projected-light staging", staging,
             staging_memory))
@@ -1857,7 +1858,7 @@ bool VulkanCore::create_neutral_light_texture()
         .format = VK_FORMAT_R8G8B8A8_UNORM,
         .extent = {.width = 1, .height = 1, .depth = 1},
         .mipLevels = 1,
-        .arrayLayers = 1,
+        .arrayLayers = static_cast<std::uint32_t>(pixels.size()),
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -1908,7 +1909,7 @@ bool VulkanCore::create_neutral_light_texture()
         .subresourceRange = {
             .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
             .levelCount = 1,
-            .layerCount = 1,
+            .layerCount = static_cast<std::uint32_t>(pixels.size()),
         },
     };
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
@@ -1917,7 +1918,7 @@ bool VulkanCore::create_neutral_light_texture()
     const VkBufferImageCopy copy = {
         .imageSubresource = {
             .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .layerCount = 1,
+            .layerCount = static_cast<std::uint32_t>(pixels.size()),
         },
         .imageExtent = {.width = 1, .height = 1, .depth = 1},
     };
@@ -1959,6 +1960,14 @@ bool VulkanCore::create_neutral_light_texture()
     neutral_light_image_ = image;
     neutral_light_memory_ = memory;
     neutral_light_view_ = view;
+    VkImageViewCreateInfo placeholder_view_info = view_info;
+    placeholder_view_info.subresourceRange.baseArrayLayer = 1;
+    if (!check(vkCreateImageView(device_, &placeholder_view_info, nullptr,
+            &placeholder_view_),
+            "vkCreateImageView(texture placeholder)"))
+    {
+        return false;
+    }
     VkImageViewCreateInfo black_view_info = view_info;
     black_view_info.components = {
         VK_COMPONENT_SWIZZLE_ZERO,
@@ -5051,7 +5060,8 @@ TextureHandle VulkanCore::reserve_sampled_image(
         resource.info = anticipated;
         resource.image = anticipated.cube ? neutral_environment_image_ : neutral_light_image_;
         resource.view = anticipated.cube ? neutral_environment_view_ :
-            anticipated.array_layers > 1 ? neutral_black_array_view_ : neutral_light_view_;
+            anticipated.array_layers > 1 ? neutral_black_array_view_ : placeholder_view_;
+        resource.loading = true;
         resource.occupied = true;
         if (!create_sampled_image_descriptors(resource, resource.view))
             return {};
@@ -5230,6 +5240,7 @@ bool VulkanCore::fail_sampled_image(TextureHandle handle) noexcept
     if (!texture.occupied || texture.generation != handle.generation ||
         !sampled_image_ledger_.mark_failed(ticket))
         return false;
+    texture.loading = false;
     return true;
 }
 
@@ -5769,6 +5780,7 @@ bool VulkanCore::publish_completed_sampled_image_uploads(
         texture.view = uploaded->view;
         texture.owns_image = true;
         texture.resident = true;
+        texture.loading = false;
         gameplay_static_cache_.valid = false;
         uploaded->image = VK_NULL_HANDLE;
         uploaded->memory = VK_NULL_HANDLE;
@@ -5914,6 +5926,15 @@ bool VulkanCore::process_sampled_image_streaming() noexcept
         return false;
     if (!publish_completed_sampled_image_uploads(completed_value))
         return false;
+    // The upload worker reports a failure only to the ledger.
+    for (std::uint32_t slot = 0; slot != textures_.size(); ++slot)
+    {
+        TextureResource& texture = textures_[slot];
+        if (!texture.loading)
+            continue;
+        const auto* state = sampled_image_ledger_.entry({slot, texture.generation});
+        texture.loading = state && state->residency != R5SampledImageResidency::Failed;
+    }
     collect_retired_sampled_images(completed_value);
     sampled_image_streaming_wake_.notify_one();
     return true;
@@ -6001,6 +6022,7 @@ void VulkanCore::destroy_texture_resource(TextureResource& texture) noexcept
     texture.material_ref_count = 0;
     texture.reduced_mips = 0;
     texture.resident = false;
+    texture.loading = false;
     texture.owns_image = false;
     texture.occupied = false;
 }
@@ -6122,6 +6144,14 @@ bool VulkanCore::sampled_image_ready(TextureHandle handle) const noexcept
         handle.slot < textures_.size() && textures_[handle.slot].occupied &&
         textures_[handle.slot].generation == handle.generation &&
         textures_[handle.slot].resident;
+}
+
+bool VulkanCore::sampled_image_loading(TextureHandle handle) const noexcept
+{
+    return valid_handle_value(handle) && handle.owner == resource_owner_ &&
+        handle.slot < textures_.size() && textures_[handle.slot].occupied &&
+        textures_[handle.slot].generation == handle.generation &&
+        textures_[handle.slot].loading;
 }
 
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
@@ -6556,6 +6586,8 @@ bool VulkanCore::queue_ui_draw(
         pipeline.topology_class != detail::ui_topology_class(draw.topology) ||
         pipeline.pipeline == VK_NULL_HANDLE)
         return false;
+    if (texture.loading)
+        return true;
     const std::int64_t left = std::max<std::int64_t>(0, draw.scissor.x);
     const std::int64_t top = std::max<std::int64_t>(0, draw.scissor.y);
     const std::int64_t right = std::min<std::int64_t>(swapchain_extent_.width,
@@ -8226,6 +8258,9 @@ void VulkanCore::shutdown() noexcept
         if (material_lut_memory_ != VK_NULL_HANDLE)
             memory_allocator_.free(material_lut_memory_);
         material_lut_memory_ = VK_NULL_HANDLE;
+        if (placeholder_view_ != VK_NULL_HANDLE)
+            vkDestroyImageView(device_, placeholder_view_, nullptr);
+        placeholder_view_ = VK_NULL_HANDLE;
         if (neutral_black_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, neutral_black_view_, nullptr);
         neutral_black_view_ = VK_NULL_HANDLE;

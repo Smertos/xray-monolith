@@ -7480,6 +7480,67 @@ UiDraw FullscreenUi(ColorDevice& device, TextureHandle texture, std::uint32_t ar
     return draw;
 }
 
+// A texture that has not arrived, or never will, must not turn its surface white.
+void TexturesThatAreNotThereAreNeverWhite()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    device.set_environment(scene);
+    const auto brightness = [](const ScreenshotImage& image) {
+        const std::size_t center =
+            (std::size_t{image.extent.height / 2} * image.extent.width + image.extent.width / 2) * 4;
+        return int(image.pixels[center]) + image.pixels[center + 1] + image.pixels[center + 2];
+    };
+    const auto show = [&](TextureHandle texture) {
+        device.draws.clear();
+        device.add_draw(device.create_material(texture), scene.depth,
+            ColorDevice::normal_hemi(scene.hemi), R5GameplayShaderFamily::RigidOpaque);
+        return device.render_image();
+    };
+    const TextureHandle white = device.create_solid({1.f, 1.f, 1.f});
+    Require(device.core.sampled_image_loading(white) && !device.core.sampled_image_ready(white),
+        "a queued texture does not count as loading");
+    // The exposure settles as well.
+    ScreenshotImage expected;
+    for (int frame = 0; frame != 60; ++frame)
+        expected = show(white);
+    Require(!device.core.sampled_image_loading(white) && device.core.sampled_image_ready(white),
+        "a texture still loads after its arrival");
+
+    const TextureHandle late = device.reserve_texture();
+    const ScreenshotImage waiting = show(late);
+    Require(device.core.sampled_image_loading(late), "a reserved texture does not count as loading");
+    Require(brightness(waiting) * 2 < brightness(expected) && brightness(waiting) > 0,
+        "the placeholder is " + std::to_string(brightness(waiting)) + ", and white is " +
+            std::to_string(brightness(expected)));
+
+    // A file that does not exist, and an upload that fails on the worker.
+    const TextureHandle missing = device.reserve_texture();
+    Require(device.core.fail_sampled_image(missing) && !device.core.sampled_image_loading(missing),
+        "a missing texture would load forever");
+    Require(brightness(show(missing)) * 2 < brightness(expected), "a missing texture is white");
+    const TextureHandle broken = device.reserve_texture();
+    device.wait_for_upload_fault(broken, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    show(broken);
+    Require(!device.core.sampled_image_loading(broken) && !device.core.sampled_image_ready(broken),
+        "a failed upload would load forever");
+
+    // The same material shows the texture as soon as it is there.
+    device.enqueue_texture(late);
+    ScreenshotImage arrived;
+    for (int frame = 0; frame != 60 && !device.core.sampled_image_ready(late); ++frame)
+        arrived = show(late);
+    arrived = show(late);
+    Require(brightness(arrived) > brightness(waiting) * 2, "a late texture did not appear");
+
+    // The UI leaves a picture out until it has loaded.
+    const ScreenshotImage without = show(white);
+    const UiDraw icon = FullscreenUi(device, device.reserve_texture(), 0xffffffffu);
+    device.ui = &icon;
+    Require(std::abs(brightness(device.render_image()) - brightness(without)) <= 6,
+        "a UI texture was shown before it had loaded");
+}
+
 // The UI of the 3D PDA appears on its screen, as pda_overlay.ps shows it, and
 // nowhere else.
 void PdaScreenMatchesR4()
@@ -8040,6 +8101,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("MissingValidationLayerIsReportedAndNotFatal", MissingValidationLayerIsReportedAndNotFatal);
     Run("PipelineCacheSurvivesARestart", PipelineCacheSurvivesARestart);
     Run("FailedTextureUploadKeepsTheFallback", FailedTextureUploadKeepsTheFallback);
+    Run("TexturesThatAreNotThereAreNeverWhite", TexturesThatAreNotThereAreNeverWhite);
     Run("TextureStagingIsReleasedWhenIdle", TextureStagingIsReleasedWhenIdle);
     Run("DeviceLossDuringAnUploadIsFatal", DeviceLossDuringAnUploadIsFatal);
     Run("TextureMemoryStaysFlatOverManyLevels", TextureMemoryStaysFlatOverManyLevels);

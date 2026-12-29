@@ -1244,6 +1244,8 @@ struct R5RenderInterface::Impl
         // Flags for an ordered stream, or 0 for the G-buffer.
         std::uint32_t ordered_flags = 0;
         bool forward_only = false;
+        // Its alpha cuts out a shape.
+        bool cutout = false;
         std::size_t texture_index = world_queue_capacity;
         std::size_t lightmap_texture_index = world_queue_capacity;
         std::array<std::size_t, R4MaterialTextureCount> auxiliary_texture_indices = {};
@@ -2744,7 +2746,8 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
                 const Impl::DetailResource& resource =
                     m_impl->detail_resources[object_index];
                 if (visible[object_index].empty() || !valid_handle_value(resource.mesh) ||
-                    !resource.material)
+                    !resource.material ||
+                    m_impl->device.sampled_image_loading(resource.material->texture()))
                 {
                     continue;
                 }
@@ -4001,6 +4004,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         }
     }
 
+    // Lods and details hold many shapes in one texture.
+    const bool cutout = recipe == R4MaterialRecipe::AlphaTest ||
+        recipe == R4MaterialRecipe::TreeWindBlend ||
+        recipe == R4MaterialRecipe::TreeStaticBlend || recipe == R4MaterialRecipe::Lod ||
+        canonical_shader.starts_with("details\\");
     bool new_texture = false;
     if (!valid_handle_value(texture_handle))
     {
@@ -4015,11 +4023,6 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 canonical_texture.c_str());
             FlushLog();
         }
-        // Lods and details hold many shapes in one texture.
-        const bool cutout = recipe == R4MaterialRecipe::AlphaTest ||
-            recipe == R4MaterialRecipe::TreeWindBlend ||
-            recipe == R4MaterialRecipe::TreeStaticBlend || recipe == R4MaterialRecipe::Lod ||
-            canonical_shader.starts_with("details\\");
         texture_handle = m_impl->request_dds_sampled_image(resolved_path, false, 1, cutout);
         if (!valid_handle_value(texture_handle) ||
             !m_impl->device.sampled_image_info(texture_handle, image))
@@ -4335,6 +4338,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         }
         material_entry->shader_identity = canonical_shader;
         material_entry->ordered_flags = ordered_flags;
+        material_entry->cutout = cutout;
         material_entry->forward_only =
             (ordered_flags == 0 &&
                 r4_forward_only_placeholder(canonical_shader, canonical_texture)) ||
@@ -6803,6 +6807,14 @@ void R5RenderInterface::Render()
         const auto& material = draw.material;
         std::uint32_t ordered_flags = material ?
             m_impl->materials[material->registry_index()].ordered_flags : 0;
+        if (material && m_impl->device.sampled_image_loading(material->texture()) &&
+            !xray::render::r5::r5_keeps_its_place({
+                .hud = submission.domain != RenderDomain::World,
+                .level = submission.flags == WorldSubmissionFlags::DeferredStaticLmh ||
+                    submission.flags == WorldSubmissionFlags::Tree,
+                .cutout = m_impl->materials[material->registry_index()].cutout,
+                .ordered = ordered_flags != 0}))
+            continue;
         // Decals, water, and glass cast no shadow here.
         if (unseen && ordered_flags != 0)
             continue;
@@ -6878,7 +6890,8 @@ void R5RenderInterface::Render()
     for (const Impl::LodWorldSubmission& source :
          std::span(m_impl->world_queue_lods).first(draws.lods))
     {
-        if (!source.material)
+        if (!source.material ||
+            m_impl->device.sampled_image_loading(source.material->texture()))
             continue;
         xray::render::r5::R5GameplayDrawInput input;
         input.material_index = source.material->handle().slot;

@@ -289,6 +289,9 @@ public:
     bool sampled_image_info(TextureHandle texture, SampledImageInfo& info) const noexcept;
     // False while the texture still shows its white fallback.
     bool sampled_image_ready(TextureHandle texture) const noexcept;
+    // Until the texture arrives, or fails for good. A draw shows a dark grey
+    // placeholder until then, and after a failure.
+    bool sampled_image_loading(TextureHandle texture) const noexcept;
     // r__tf_aniso and r__tf_mipbias. Returns whether something changed; the render
     // graph must then be staged again, between two frames.
     bool set_texture_filter(float anisotropy, float mip_bias) noexcept;
@@ -477,6 +480,7 @@ private:
         std::uint32_t reduced_mips = 0;
         // Only for the main thread. The ledger knows more, behind its lock.
         bool resident = false;
+        bool loading = false;
         bool owns_image = false;
         bool occupied = false;
     };
@@ -717,6 +721,7 @@ private:
     VkImage neutral_light_image_ = VK_NULL_HANDLE;
     R5VulkanAllocation neutral_light_memory_ = VK_NULL_HANDLE;
     VkImageView neutral_light_view_ = VK_NULL_HANDLE;
+    VkImageView placeholder_view_ = VK_NULL_HANDLE;
     VkImageView neutral_black_view_ = VK_NULL_HANDLE;
     VkImageView neutral_black_array_view_ = VK_NULL_HANDLE;
     VkImage neutral_environment_image_ = VK_NULL_HANDLE;
