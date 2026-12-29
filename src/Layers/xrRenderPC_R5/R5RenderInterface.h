@@ -105,7 +105,7 @@ public:
     void set_previous_view_projection(const Fmatrix& view, const Fmatrix& projection);
     bool ready() const noexcept;
     bool drain_released_resources() noexcept;
-    // How long a texture without users stays after a level load.
+    // How long after a level load the textures of the last level stay.
     void set_texture_retention(std::chrono::milliseconds delay) noexcept;
     bool install_bootstrap_sampled_opaque(const void* dds_bytes, std::size_t dds_size) noexcept;
 

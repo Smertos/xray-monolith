@@ -442,6 +442,7 @@ std::vector<std::string> small_level_textures(int level)
 
 void save_small_levels(const std::string& data)
 {
+    save_texture(data + "textures/effect.dds");
     for (int index = 0; index != SmallLevels; ++index)
     {
         const std::vector<std::string> textures = small_level_textures(index);
@@ -529,12 +530,26 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("released") == 0, name + " released textures while it loaded");
         for (int scan = 0; scan != 3; ++scan)
             require(renderer.render.drain_released_resources(), "resources were not collected");
-        // The level before this one had two textures of its own.
+        // The level before this one had two textures of its own, and the first
+        // level also had the one of an effect.
         const std::size_t kept = small_level_textures(index).size();
+        const char* released = index == 1 ? "released: 3," : "released: 2,";
         require(reports("released: ") == 1 && reports(", kept " + std::to_string(kept) + ",") == 1 &&
-                (index == 0 || reports("released: 2,") == 1),
+                (index == 0 || reports(released) == 1),
             name + " did not release exactly the textures that it does not use: " +
                 (texture_reports.empty() ? "" : texture_reports.back()));
+        // An effect that comes and goes keeps its texture as long as the level.
+        for (int flash = 0; index == 0 && flash != 4; ++flash)
+        {
+            IRenderVisual* wall = renderer.render.getVisual(1);
+            wall->SetShaderTexture("default", "effect");
+            require(renderer.render.drain_released_resources(), "resources were not collected");
+            wall->ResetShaderTexture();
+            for (int scan = 0; scan != 3; ++scan)
+                require(renderer.render.drain_released_resources(), "resources were not collected");
+            require(reports("latest='effect'") == 1 && reports("released: ") == 1,
+                "the texture of an effect was released and loaded again");
+        }
         renderer.render.level_Unload();
         require(renderer.render.drain_released_resources(), "resources were not collected");
         require(reports("released: ") == 1, name + " released textures with its unload");

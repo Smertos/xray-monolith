@@ -18,47 +18,43 @@ void require(bool condition, const std::string& message)
     }
 }
 
-void unused_textures_go_only_after_the_next_level_had_time_to_take_them()
+void textures_of_the_last_level_go_once_the_new_one_had_time()
 {
     constexpr auto wait = R5TextureRetention::Delay;
     constexpr std::chrono::seconds second{1};
     R5TextureRetention retention;
-    R5TextureRetention::Use left;
-    R5TextureRetention::Use shared;
     Clock::time_point now{std::chrono::hours(1)};
+    require(!retention.scan_due(now), "a scan ran without a level");
     retention.level_loaded(now);
-    require(!retention.expired(left, true, false, now), "a used texture expired");
+    const std::uint64_t first = retention.level();
+    require(retention.scan_due(now + wait) && !retention.scan_due(now + 10 * wait),
+        "the scan did not run exactly once");
 
-    // Without a level, and while the next one loads, nothing goes.
+    // While the next level loads, nothing goes.
     retention.level_unloaded();
     now += 10 * wait;
-    require(!retention.expired(left, false, false, now) &&
-            !retention.expired(shared, false, false, now), "a texture expired between two levels");
-
+    require(!retention.scan_due(now), "a scan ran between two levels");
     retention.level_loaded(now);
-    require(!retention.expired(left, false, false, now) &&
-            !retention.expired(shared, false, false, now), "a texture expired with the level load");
-    // An object of the new level appears and takes one of them back.
-    now += wait - second;
-    require(!retention.expired(left, false, false, now) &&
-            !retention.expired(shared, true, false, now), "a texture expired too early");
-    now += second;
-    require(retention.expired(left, false, false, now), "an unused texture stayed");
-    require(!retention.expired(shared, true, false, now), "a shared texture expired");
-    // Its time starts again when it loses its user.
-    now += wait;
-    require(!retention.expired(shared, false, false, now), "the time of an earlier use counted");
-    now += wait;
-    require(retention.expired(shared, false, false, now), "a texture without a user stayed");
+    require(!retention.scan_due(now + wait - second) && retention.scan_due(now + wait),
+        "the scan did not wait for the objects of the level");
+    require(retention.expired(false, first, false), "a texture of the last level stayed");
+    require(!retention.expired(true, first, false), "a texture in use expired");
+    // An effect has a user only while a frame is drawn, and may pause for minutes.
+    require(!retention.expired(false, retention.level(), false),
+        "a texture of the current level expired");
+
+    // A level that the player leaves at once has no scan.
+    retention.level_unloaded();
+    require(!retention.scan_due(now + 10 * wait), "the scan of a level outlived it");
 }
 
-void short_memory_does_not_wait()
+void short_memory_takes_everything_without_a_user()
 {
-    R5TextureRetention retention;
-    R5TextureRetention::Use use;
-    const Clock::time_point now{std::chrono::hours(1)};
-    require(retention.expired(use, false, true, now), "an unused texture stayed in short memory");
-    require(!retention.expired(use, true, true, now), "short memory took a texture in use");
+    const R5TextureRetention retention;
+    require(retention.expired(false, retention.level(), true),
+        "an unused texture stayed in short memory");
+    require(!retention.expired(true, retention.level(), true),
+        "short memory took a texture in use");
 }
 
 void removal_reports_where_the_entries_went()
@@ -79,8 +75,8 @@ void removal_reports_where_the_entries_went()
 int R5TextureRetentionTests(int, char**)
 {
     using namespace r5_texture_retention_tests;
-    unused_textures_go_only_after_the_next_level_had_time_to_take_them();
-    short_memory_does_not_wait();
+    textures_of_the_last_level_go_once_the_new_one_had_time();
+    short_memory_takes_everything_without_a_user();
     removal_reports_where_the_entries_went();
     return EXIT_SUCCESS;
 }

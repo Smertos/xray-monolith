@@ -1,60 +1,55 @@
 #pragma once
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace xray::render::r5
 {
-// Decides when a world texture that no material uses any more may go. A level
-// change drops all users first, and the next level takes back what it shares, so
-// unused textures wait until the new level and its objects have had time to load.
+// Decides which world textures without a user may go. Effects take the material
+// of their texture for a single frame, so between two frames such a texture has
+// no user although it is on the screen. What counts is therefore whether a level
+// used it at all: each one keeps its textures until the player leaves it.
 class R5TextureRetention
 {
 public:
     using Clock = std::chrono::steady_clock;
+    // The objects of a level load after it. Until they have taken their textures
+    // from the level before, none of those may go.
     static constexpr Clock::duration Delay = std::chrono::seconds(30);
 
-    struct Use
-    {
-        // When a scan first saw the texture without a user.
-        std::optional<Clock::time_point> unused_since;
-    };
-
     void set_delay(Clock::duration delay) noexcept { delay_ = delay; }
-    // How often a scan makes sense.
-    Clock::duration scan_interval() const noexcept
+    // The number that a texture must keep each time it gets a user.
+    std::uint64_t level() const noexcept { return level_; }
+    void level_loaded(Clock::time_point now) noexcept { scan_ = now + delay_; }
+    void level_unloaded() noexcept
     {
-        return std::min<Clock::duration>(delay_, std::chrono::seconds(1));
+        ++level_;
+        scan_.reset();
     }
 
-    void level_loaded(Clock::time_point now) noexcept { level_loaded_ = now; }
-    void level_unloaded() noexcept { level_loaded_.reset(); }
-
-    // Call it for every texture in each scan.
-    bool expired(Use& use, bool used, bool memory_short, Clock::time_point now) const noexcept
+    // True once for each level, when the textures of the last one may go.
+    bool scan_due(Clock::time_point now) noexcept
     {
-        if (used)
-        {
-            use.unused_since.reset();
+        if (!scan_ || now < *scan_)
             return false;
-        }
-        if (memory_short)
-            return true;
-        if (!level_loaded_)
-            return false;
-        if (!use.unused_since || *use.unused_since < *level_loaded_)
-            use.unused_since = now;
-        return now - *use.unused_since >= delay_;
+        scan_.reset();
+        return true;
+    }
+    // Short memory takes everything without a user, also in the current level.
+    bool expired(bool used, std::uint64_t last_level, bool memory_short) const noexcept
+    {
+        return !used && (memory_short || last_level != level_);
     }
 
 private:
     Clock::duration delay_ = Delay;
-    // Empty while no level is loaded.
-    std::optional<Clock::time_point> level_loaded_;
+    std::uint64_t level_ = 0;
+    // Empty after the scan, and while no level is loaded.
+    std::optional<Clock::time_point> scan_;
 };
 
 // Removes the entries for which drop returns true. Afterwards new_index[i] is
