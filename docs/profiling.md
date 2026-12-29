@@ -44,8 +44,12 @@ All times are in nanoseconds. Zones measure the CPU unless noted.
 # The same without the time of the zones inside them. Shows where the time really goes.
 ./tracy-csvexport -e game.tracy | (read -r header; echo "$header"; sort -t, -k4 -nr) | head -30
 
-# Frame times: mean, median, 99th percentile, worst.
-./tracy-csvexport -F game.tracy
+# Frame times: count, mean, median, 99th percentile and worst.
+./tracy-csvexport -u -f Frame -c game.tracy | awk -F, '$1 == "Frame" { print $5 }' | sort -n |
+    awk '{ time[NR] = $1; sum += $1 }
+        function part(p,  i) { i = int(NR * p); return time[i < NR * p ? i + 1 : i] }
+        END { if (NR) printf "frames %d  mean %.0f  median %.0f  p99 %.0f  worst %.0f\n",
+            NR, sum / NR, part(.5), part(.99), time[NR] }'
 
 # The 10 worst frames: start time and duration.
 ./tracy-csvexport -u -f Frame -c game.tracy | awk -F, '$1 == "Frame" { print $4, $5 }' |
@@ -66,6 +70,11 @@ All times are in nanoseconds. Zones measure the CPU unless noted.
 # Errors and warnings that the game wrote to its log during the recording.
 ./tracy-csvexport -m game.tracy
 ```
+
+Do not use `tracy-csvexport -F` for the frame times. Tracy counts the time from the start
+of the game to the start of the recording as a frame, so its mean and its worst frame
+are wrong. The command above uses the zone `Frame`, which exists only for complete
+frames.
 
 ## What the zones mean
 
