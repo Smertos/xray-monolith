@@ -77,6 +77,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5SurfaceContract.h
     R5LightWorld.cpp
     R5LightWorld.h
+    R5Occlusion.cpp
+    R5Occlusion.h
     R5SpotShadowAtlas.cpp
     R5SpotShadowAtlas.h
     R5SunCascades.cpp
@@ -172,6 +174,8 @@ add_library(xrRenderPC_R5 STATIC
         R5RenderDeviceRender.h
         R5RenderFactory.cpp
         R5RenderFactory.h
+        R5Portals.cpp
+        R5Portals.h
         R5RenderInterface.cpp
         R5RenderInterface.h
         R5RenderGraphVfs.cpp
