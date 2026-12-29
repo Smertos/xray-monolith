@@ -317,6 +317,13 @@ constexpr bool r5_forward_only_shader(
         shader != "hud\\p3d";
 }
 
+// The R4 blender of these is made for sprites on the screen: it takes the positions of
+// a model for pixels. So R4 does not show them in the world, and R5 leaves them out.
+constexpr bool r4_shows_nothing(std::string_view shader) noexcept
+{
+    return shader == "glass" || shader == "def_shaders\\def_add";
+}
+
 // Whether CBlender_deffer_model of R4 cuts the texture of a model at def_aref.
 // With strict sorting or a low reference it blends the model instead.
 constexpr bool r4_cuts_model(
