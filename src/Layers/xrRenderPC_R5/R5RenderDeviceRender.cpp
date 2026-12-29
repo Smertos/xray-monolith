@@ -324,8 +324,11 @@ struct R5RenderDeviceRender::Impl
         if (!core->take_capture(images))
             return;
         capture_frame = false;
-        capture.start(*core, std::move(images), renderer ? renderer->take_captured_draws() :
-            std::vector<xray::render::r5::R5CapturedDraws>{});
+        std::vector<xray::render::r5::R5CapturedShadowMap> shadow_maps;
+        std::vector<xray::render::r5::R5CapturedDraws> draws;
+        if (renderer)
+            draws = renderer->take_captured_draws(&shadow_maps);
+        capture.start(*core, std::move(images), std::move(draws), shadow_maps);
         // The player pressed a key for this, so it is no stutter.
         xray::profiler::frame_history().skip_frame();
     }

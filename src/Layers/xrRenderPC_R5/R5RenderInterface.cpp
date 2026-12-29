@@ -2091,6 +2091,7 @@ struct R5RenderInterface::Impl
     };
     std::vector<DrawOwner> draw_owners;
     std::vector<xray::render::r5::R5CapturedDraws> captured_draws;
+    std::vector<xray::render::r5::R5CapturedShadowMap> captured_shadow_maps;
     bool capture_draws = false;
 
     void own_draws(const char* object, const char* model = "")
@@ -2186,7 +2187,13 @@ struct R5RenderInterface::Impl
     std::vector<LocalLightView> local_light_views;
     xray::render::r5::R5ShadowMapCache shadow_map_cache;
     std::vector<xray::render::r5::SpotShadowTile> shadow_tiles;
-    std::vector<std::array<float, 4>> moving_casters_scratch;
+    struct MovingCaster
+    {
+        std::array<float, 4> sphere;
+        // Its place in the world queue. An object that has gone has none.
+        std::size_t draw = std::numeric_limits<std::size_t>::max();
+    };
+    std::vector<MovingCaster> moving_casters_scratch;
     // Bounds of the rigid objects of this frame and the previous one, by a hash
     // of mesh and transform. An object that lies still is in both.
     std::unordered_map<std::uint64_t, std::array<float, 4>> rigid_casters;
@@ -6854,7 +6861,7 @@ void R5RenderInterface::Render()
             {
                 if (draw.skin_palette ||
                     submission.flags == WorldSubmissionFlags::Tree)
-                    moving_casters.push_back(input.bounding_sphere);
+                    moving_casters.push_back({input.bounding_sphere, index});
                 else
                 {
                     std::uint64_t hash = (std::uint64_t{input.geometry_index} << 32U) ^
@@ -7031,11 +7038,13 @@ void R5RenderInterface::Render()
             for (const auto& [hash, sphere] : *casters)
             {
                 if (!others.contains(hash))
-                    m_impl->moving_casters_scratch.push_back(sphere);
+                    m_impl->moving_casters_scratch.push_back({sphere});
             }
         }
         m_impl->shadow_maps = 0;
         m_impl->shadow_maps_drawn = 0;
+        const bool capture_shadow_maps =
+            m_impl->capture_draws && m_impl->captured_shadow_maps.empty();
         // Lights with a shadow map come first, so that culling can stop there.
         for (const bool shadowed : {true, false})
         {
@@ -7065,18 +7074,27 @@ void R5RenderInterface::Render()
                 }
                 for (const Impl::LocalLightView& view : views)
                 {
-                    const bool redraw = view.tile &&
-                        m_impl->shadow_map_cache.redraw(*view.tile, view.projection,
-                            std::ranges::any_of(m_impl->moving_casters_scratch,
-                                [&view](const std::array<float, 4>& sphere) {
-                                    return xray::render::r5::r5_sphere_visible(
-                                        view.projection, sphere);
-                                }));
+                    const auto& movers = m_impl->moving_casters_scratch;
+                    const auto moving = !view.tile ? movers.end() :
+                        std::ranges::find_if(movers, [&view](const Impl::MovingCaster& caster) {
+                            return xray::render::r5::r5_sphere_visible(
+                                view.projection, caster.sphere);
+                        });
+                    const char* const redraw = !view.tile ? nullptr :
+                        m_impl->shadow_map_cache.redraw(
+                            *view.tile, view.projection, moving != movers.end());
+                    if (capture_shadow_maps && view.tile)
+                    {
+                        describe_shadow_map(local.light,
+                            static_cast<std::size_t>(&view - views.data()), view.projection,
+                            view.tile->size, redraw,
+                            moving == movers.end() ? nullptr : &moving->draw);
+                    }
                     m_impl->shadow_maps += view.tile ? 1U : 0U;
                     m_impl->shadow_maps_drawn += redraw ? 1U : 0U;
                     gameplay_scene.local_shadows.push_back(
                         xray::render::r5::r5_local_shadow_record(view.projection,
-                            view.tile ? &*view.tile : nullptr, redraw));
+                            view.tile ? &*view.tile : nullptr, redraw != nullptr));
                 }
                 gameplay_scene.lights.push_back(record);
             }
@@ -7405,12 +7423,59 @@ void R5RenderInterface::Render()
 void R5RenderInterface::capture_draws()
 {
     m_impl->captured_draws.clear();
+    m_impl->captured_shadow_maps.clear();
     m_impl->capture_draws = true;
 }
 
-std::vector<xray::render::r5::R5CapturedDraws> R5RenderInterface::take_captured_draws()
+// Mirrors cs_cull_local, which chooses the draws of each map on the GPU.
+void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& light,
+    std::size_t view, const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
+    const char* drawn, const std::size_t* moving)
+{
+    using namespace xray::render::r5;
+    static constexpr std::array<const char*, 6> sides = {
+        "east", "west", "up", "down", "north", "south"};
+    R5CapturedShadowMap& map = m_impl->captured_shadow_maps.emplace_back();
+    std::copy_n(light.position, 3, map.light.begin());
+    map.range = light.range;
+    map.view = light.type == FrameLightType::Spot ? "spot" : sides[view % sides.size()];
+    map.size = size;
+    if (!drawn)
+        return;
+    map.drawn = drawn;
+    if (moving && *moving < m_impl->world_queue.size())
+    {
+        const auto after = std::ranges::upper_bound(
+            m_impl->draw_owners, *moving, {}, &Impl::DrawOwner::first);
+        map.moving = after == m_impl->draw_owners.begin() ? "" : std::prev(after)->object;
+        if (const auto& material = m_impl->world_queue[*moving].material)
+            map.moving += " " + m_impl->materials[material->registry_index()].shader_identity;
+    }
+    else if (moving)
+        map.moving = "an object that came, went or moved";
+    const R5GameplaySceneSnapshot& scene = m_impl->gameplay_scene_scratch;
+    for (const R5GpuDrawRecord& draw : scene.draws)
+    {
+        const auto family = static_cast<R5GameplayShaderFamily>(draw.family_index);
+        if ((draw.flags & (R5GameplayDrawDomainMask | R5GameplayDrawCameraOnly)) != 0 ||
+            family == R5GameplayShaderFamily::Hud || family == R5GameplayShaderFamily::Detail ||
+            family == R5GameplayShaderFamily::Particle || r5_draw_stream(draw.flags) != R5OrderedStream::None ||
+            !r5_sphere_visible(projection, scene.instances[draw.instance_index].bounding_sphere))
+        {
+            continue;
+        }
+        ++map.draws;
+        map.triangles += draw.index_count / 3;
+    }
+}
+
+std::vector<xray::render::r5::R5CapturedDraws> R5RenderInterface::take_captured_draws(
+    std::vector<xray::render::r5::R5CapturedShadowMap>* shadow_maps)
 {
     m_impl->capture_draws = false;
+    if (shadow_maps)
+        *shadow_maps = std::move(m_impl->captured_shadow_maps);
+    m_impl->captured_shadow_maps.clear();
     return std::exchange(m_impl->captured_draws, {});
 }
 

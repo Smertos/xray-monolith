@@ -439,15 +439,17 @@ float R5ShadowMapCache::stable_range(std::uint64_t light_identity, float range)
     return result;
 }
 
-bool R5ShadowMapCache::redraw(const SpotShadowTile& tile,
+const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
     const R5SpotProjection& projection, bool moving)
 {
     const auto found = previous_.find(tile.light_identity);
     Entry entry = {tile, projection.view_projection, moving, 0};
-    const bool draw = moving || found == previous_.end() || found->second.moving ||
-        found->second.tile != tile ||
-        found->second.view_projection != projection.view_projection ||
-        found->second.age >= MaximumAge;
+    const char* const draw = moving ? "something moves" :
+        found == previous_.end() ? "new" :
+        found->second.moving ? "something moved in the last frame" :
+        found->second.tile != tile ? "new place or size" :
+        found->second.view_projection != projection.view_projection ? "the light changed" :
+        found->second.age >= MaximumAge ? "old" : nullptr;
     if (!draw)
         entry.age = found->second.age + 1;
     else if (found == previous_.end())
