@@ -2192,8 +2192,6 @@ struct R5RenderInterface::Impl
     xray::render::r5::R5Occlusion occlusion;
     // While the camera collects the level.
     bool static_occlusion = false;
-    // Where the camera was last. Outside the level there is no sector.
-    const R5LevelSector* camera_sector = nullptr;
     xr_vector<ISpatial*> spatial_results_scratch;
     xr_vector<ISpatial*> caster_spatials_scratch;
     std::vector<CFrustum> caster_frusta_scratch;
@@ -3520,7 +3518,6 @@ void R5RenderInterface::level_Unload()
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.clear();
     m_impl->visible_sectors.clear();
-    m_impl->camera_sector = nullptr;
     m_impl->occlusion.clear();
     m_impl->level_sectors.clear();
     m_impl->level_portals.clear();
@@ -6207,8 +6204,7 @@ void R5RenderInterface::find_visible_sectors(
     std::array<float, 16> matrix;
     std::copy_n(&view_projection._11, matrix.size(), matrix.begin());
     m_impl->occlusion.draw(matrix, {position.x, position.y, position.z}, R_VIEWPORT_NEAR);
-    if (const auto* sector = static_cast<const R5LevelSector*>(detectSector(position)))
-        m_impl->camera_sector = sector;
+    const auto* const sector = static_cast<const R5LevelSector*>(detectSector(position));
     std::vector<u16> portals_at_camera;
     if (m_impl->level_portal_model)
     {
@@ -6221,15 +6217,15 @@ void R5RenderInterface::find_visible_sectors(
              hit != m_impl->sector_collider.r_end(); ++hit)
             portals_at_camera.push_back(static_cast<u16>(triangles[hit->id].dummy));
     }
-    if (m_impl->camera_sector &&
-        r5_visible_sectors({position, view_projection, frustum, m_impl->camera_sector->id},
+    if (sector && r5_visible_sectors({position, view_projection, frustum, sector->id},
             m_impl->level_sectors, m_impl->level_portals, portals_at_camera, m_impl->occlusion,
             m_impl->visible_sectors))
         return;
-    // Without the way through the portals, each sector can be visible.
+    // Outside the level, each sector can be visible. R4 keeps the last sector there, which
+    // can be a wrong one after the camera has jumped.
     m_impl->visible_sectors.clear();
-    for (const auto& sector : m_impl->level_sectors)
-        m_impl->visible_sectors.push_back({sector->id, frustum});
+    for (const auto& any : m_impl->level_sectors)
+        m_impl->visible_sectors.push_back({any->id, frustum});
 }
 
 bool R5RenderInterface::sphere_visible(const Fsphere& sphere) const noexcept
