@@ -143,7 +143,6 @@ private:
         R5VulkanAllocation memory;
         VkDeviceSize size = 0;
         VkDeviceSize used = 0;
-        bool dedicated = false;
     };
     struct PendingCopy
     {
@@ -161,8 +160,7 @@ private:
     bool stage_range(std::span<const std::byte> bytes,
         const R5CanonicalGeometryArenaRange& destination,
         std::string& diagnostics);
-    bool append_staging_chunk(VkDeviceSize size, bool dedicated,
-        std::uint32_t& index, std::string& diagnostics);
+    bool append_staging_chunk(VkDeviceSize size, std::string& diagnostics);
     void destroy_staging_chunk(StagingChunk& chunk) noexcept;
 
     std::uint64_t chunk_size_ = R5CanonicalGeometryArenaChunkSize;

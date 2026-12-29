@@ -3992,6 +3992,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         return entry.record;
     }
 
+    PROF_PHASE(NewMaterials, "R5 new material")
     const R4TextureDescription description = read_r4_texture_description(canonical_texture);
     lighting.thm_material = description.material;
 
@@ -7958,6 +7959,7 @@ bool R5RenderInterface::destroy_static_mesh(MeshHandle& mesh) noexcept
 MeshHandle R5RenderInterface::create_skinned_mesh(
     const xray::render::r5::SkeletalSourceGeometryRecord& source) noexcept
 {
+    PROF_PHASE(ModelUpload, "R5 model upload")
     const auto entry = std::ranges::find_if(m_impl->meshes,
         [](const Impl::MeshEntry& mesh) { return !valid_handle_value(mesh.handle); });
     if (entry == m_impl->meshes.end())

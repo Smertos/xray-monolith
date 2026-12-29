@@ -27,6 +27,7 @@ namespace
 {
 constexpr std::size_t LogLines = 400;
 constexpr std::size_t SlowestFrames = 20;
+constexpr std::size_t SlowestLoadingFrames = 5;
 
 struct CaptureJob
 {
@@ -117,44 +118,53 @@ void write_history(CaptureJson& json)
 {
     const std::vector<profiler::FrameTimes> frames = profiler::frame_history().frames();
     std::vector<float> totals;
-    std::vector<const profiler::FrameTimes*> slowest;
-    double age = 0;
-    for (const profiler::FrameTimes& frame : frames)
-    {
-        totals.push_back(frame.total_ms);
-        slowest.push_back(&frame);
-        age += frame.total_ms;
-    }
-    const std::size_t count = std::min(slowest.size(), SlowestFrames);
-    std::ranges::partial_sort(slowest, slowest.begin() + static_cast<std::ptrdiff_t>(count),
-        std::ranges::greater{}, &profiler::FrameTimes::total_ms);
     std::vector<double> ages(frames.size());
-    for (std::size_t index = 0; index != frames.size(); ++index)
-        ages[index] = age -= frames[index].total_ms;
+    double age = 0;
+    for (std::size_t index = frames.size(); index-- != 0;)
+    {
+        ages[index] = age;
+        age += frames[index].total_ms;
+    }
+    for (const profiler::FrameTimes& frame : frames)
+        totals.push_back(frame.total_ms);
 
+    const auto write_slowest = [&](std::string_view key, bool loading, std::size_t limit)
+    {
+        std::vector<const profiler::FrameTimes*> slowest;
+        for (const profiler::FrameTimes& frame : frames)
+        {
+            if (frame.loading == loading)
+                slowest.push_back(&frame);
+        }
+        const std::size_t count = std::min(slowest.size(), limit);
+        std::ranges::partial_sort(slowest, slowest.begin() + static_cast<std::ptrdiff_t>(count),
+            std::ranges::greater{}, &profiler::FrameTimes::total_ms);
+        json.begin_array(key);
+        for (std::size_t index = 0; index != count; ++index)
+        {
+            const profiler::FrameTimes& frame = *slowest[index];
+            json.begin_object();
+            json.number("seconds_ago", ages[static_cast<std::size_t>(&frame - frames.data())] / 1000.);
+            json.number("total_ms", frame.total_ms);
+            if (frame.gpu_ms >= 0)
+                json.number("gpu_ms", frame.gpu_ms);
+            else
+                json.null("gpu_ms");
+            for (std::size_t phase = 0; phase != profiler::PhaseCount; ++phase)
+            {
+                if (frame.phase_ms[phase] > 0)
+                    json.number(profiler::phase_name(static_cast<profiler::Phase>(phase)), frame.phase_ms[phase]);
+            }
+            json.end_object();
+        }
+        json.end_array();
+    };
     json.begin_object("history");
     json.integer("frames", static_cast<std::int64_t>(frames.size()));
     json.numbers("frame_ms_oldest_first", totals);
     json.compact(true);
-    json.begin_array("slowest_frames");
-    for (std::size_t index = 0; index != count; ++index)
-    {
-        const profiler::FrameTimes& frame = *slowest[index];
-        json.begin_object();
-        json.number("seconds_ago", ages[static_cast<std::size_t>(&frame - frames.data())] / 1000.);
-        json.number("total_ms", frame.total_ms);
-        if (frame.gpu_ms >= 0)
-            json.number("gpu_ms", frame.gpu_ms);
-        else
-            json.null("gpu_ms");
-        for (std::size_t phase = 0; phase != profiler::PhaseCount; ++phase)
-        {
-            if (frame.phase_ms[phase] > 0)
-                json.number(profiler::phase_name(static_cast<profiler::Phase>(phase)), frame.phase_ms[phase]);
-        }
-        json.end_object();
-    }
-    json.end_array();
+    write_slowest("slowest_frames", false, SlowestFrames);
+    write_slowest("slowest_loading_frames", true, SlowestLoadingFrames);
     json.compact(false);
     json.end_object();
 }

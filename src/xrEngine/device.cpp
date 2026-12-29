@@ -572,6 +572,12 @@ void CRenderDevice::on_idle()
 	else g_bEnableStatGather = FALSE;
 	STOP_PROFILE;
 
+#if defined(XRAY_FRAME_HISTORY)
+	// The loading screen covers the first frames of a level as well.
+	if (!g_loading_events.empty() || dwPrecacheFrame)
+		xray::profiler::frame_history().set_loading();
+#endif
+
 	if (g_loading_events.size())
 	{
 		PROF_PHASE(LoadingStep, "Pop loading event")

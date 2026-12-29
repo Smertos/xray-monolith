@@ -6,9 +6,10 @@ const char* phase_name(Phase phase) noexcept
 {
     static constexpr std::array<const char*, PhaseCount> names = {
         "loading_step", "update", "objects", "scheduler", "physics", "lua", "frame_limiter", "lights",
-        "visibility", "static_submission", "dynamic_submission", "skinning", "details",
-        "hud_submission", "shadow_casters", "render_scene", "scene_upload", "ui", "record_graph",
-        "wait_for_gpu", "acquire_image", "submit", "present", "wait_for_second_thread"};
+        "visibility", "static_submission", "dynamic_submission", "skinning", "new_materials",
+        "model_upload", "details", "hud_submission", "shadow_casters", "render_scene", "scene_upload",
+        "ui", "record_graph", "wait_for_gpu", "acquire_image", "submit", "present",
+        "wait_for_second_thread"};
     static_assert(names.back() != nullptr);
     const auto index = static_cast<std::size_t>(phase);
     return index < names.size() ? names[index] : "unknown";
