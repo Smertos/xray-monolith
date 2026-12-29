@@ -1296,7 +1296,7 @@ struct FakeLevels
         std::string name;
         TextureHandle texture;
         SampledOpaqueMaterialHandle material;
-        R5TextureRetention::Use use;
+        std::uint64_t used_in_level = 0;
     };
     Device device;
     std::uint32_t mesh = device.create_mesh().slot;
@@ -1342,6 +1342,7 @@ struct FakeLevels
                 entry = textures.insert(textures.end(), Entry{.name = name, .texture = texture});
             }
             entry->material = device.create_material(entry->texture);
+            entry->used_in_level = retention.level();
         }
         for (int frame = 0; frame != 500 && !std::ranges::all_of(textures, [&](const Entry& entry) {
                  return device.core.sampled_image_ready(entry.texture); }); ++frame)
@@ -1350,8 +1351,11 @@ struct FakeLevels
     }
     void scan(bool memory_short = false)
     {
+        if (!memory_short && !retention.scan_due(now))
+            return;
         r5_remove_entries(textures, new_index, [&](Entry& entry) {
-            if (!retention.expired(entry.use, valid_handle_value(entry.material), memory_short, now))
+            if (!retention.expired(
+                    valid_handle_value(entry.material), entry.used_in_level, memory_short))
                 return false;
             Require(device.core.destroy_sampled_image(entry.texture), "a texture was not destroyed");
             return true;

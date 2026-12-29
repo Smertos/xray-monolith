@@ -1222,7 +1222,8 @@ struct R5RenderInterface::Impl
         SampledImageInfo image;
         std::uint64_t source_generation = 0;
         std::size_t material_count = 0;
-        xray::render::r5::R5TextureRetention::Use use;
+        // The last level in which it got a user, for the texture retention.
+        std::uint64_t used_in_level = 0;
     };
 
     struct EnvironmentTextureEntry
@@ -1894,7 +1895,6 @@ struct R5RenderInterface::Impl
 
     bool destroy_released_textures() noexcept
     {
-        const auto now = xray::render::r5::R5TextureRetention::Clock::now();
         const std::size_t before = world_textures.size();
         bool succeeded = true;
         xray::render::r5::r5_remove_entries(world_textures, texture_index_scratch,
@@ -1902,7 +1902,7 @@ struct R5RenderInterface::Impl
         {
             const bool used = entry.material_count != 0;
             const bool expired = scanning_textures &&
-                texture_retention.expired(entry.use, used, texture_memory_short, now);
+                texture_retention.expired(used, entry.used_in_level, texture_memory_short);
             const bool lifetime_ended = !used &&
                 (destroying || (unloading_level && entry.source_generation == level_generation));
             if (!succeeded || (!expired && !lifetime_ended))
@@ -1954,6 +1954,12 @@ struct R5RenderInterface::Impl
             mesh = {};
         }
         return true;
+    }
+
+    void add_texture_user(std::size_t index) noexcept
+    {
+        ++world_textures[index].material_count;
+        world_textures[index].used_in_level = texture_retention.level();
     }
 
     bool release_unused_textures(bool memory_short) noexcept
@@ -2112,7 +2118,7 @@ struct R5RenderInterface::Impl
     std::vector<WorldTextureEntry> world_textures;
     std::vector<std::size_t> texture_index_scratch;
     xray::render::r5::R5TextureRetention texture_retention;
-    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_scan = {};
+    xray::render::r5::R5TextureRetention::Clock::time_point next_texture_reload = {};
     // Only outside of a material request, which may just have found an unused one.
     bool scanning_textures = false;
     bool texture_memory_short = false;
@@ -4319,7 +4325,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
             }
             material_entry->auxiliary_texture_indices[material_entry->auxiliary_texture_count++] =
                 index;
-            ++m_impl->world_textures[index].material_count;
+            m_impl->add_texture_user(index);
         }
         material_entry->shader_identity = canonical_shader;
         material_entry->ordered_flags = ordered_flags;
@@ -7567,7 +7573,6 @@ bool R5RenderInterface::ready() const noexcept
 void R5RenderInterface::set_texture_retention(std::chrono::milliseconds delay) noexcept
 {
     m_impl->texture_retention.set_delay(delay);
-    m_impl->next_texture_scan = {};
 }
 
 bool R5RenderInterface::drain_released_resources() noexcept
@@ -7578,12 +7583,13 @@ bool R5RenderInterface::drain_released_resources() noexcept
     // Before the frame, because short memory releases unused textures.
     m_impl->publish_prepared_dds();
     const auto now = xray::render::r5::R5TextureRetention::Clock::now();
-    if (now >= m_impl->next_texture_scan)
+    if (now >= m_impl->next_texture_reload)
     {
-        m_impl->next_texture_scan = now + m_impl->texture_retention.scan_interval();
+        m_impl->next_texture_reload = now + std::chrono::seconds(1);
         m_impl->restore_reduced_textures();
-        return m_impl->release_unused_textures(false);
     }
+    if (m_impl->texture_retention.scan_due(now))
+        return m_impl->release_unused_textures(false);
     return m_impl->collect_released_resources();
 }
 
@@ -7899,11 +7905,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::
                 new SampledOpaqueMaterialRecord(m_impl->owner_token, registry_index, handle,
                     texture, lightmap, pipeline, image));
             entry.texture_index = texture_index;
-            ++m_impl->world_textures[texture_index].material_count;
+            m_impl->add_texture_user(texture_index);
             if (valid_handle_value(lightmap))
             {
                 entry.lightmap_texture_index = lightmap_index;
-                ++m_impl->world_textures[lightmap_index].material_count;
+                m_impl->add_texture_user(lightmap_index);
             }
             return entry.record;
         }
