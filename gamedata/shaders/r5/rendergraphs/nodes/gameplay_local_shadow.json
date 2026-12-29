@@ -7,6 +7,7 @@
   },
   "work": {"source": "gameplay_local_shadow_cull.alphaIndirectDraws", "type": "draw_stream<local_alpha>", "operation": "draw_indirect", "countSource": "gameplay_local_shadow_cull.alphaDrawCount"},
   "inputs": {
+    "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "binding": {"class": "device_address", "visibility": ["vertex"]}},
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},

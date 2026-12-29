@@ -362,6 +362,17 @@ struct R5SkinMatrix
     float4 row2;
 };
 
+// Up to 64 vertices that move with the same bones.
+struct R5SkinBatch
+{
+    uint64_t sourceAddress;
+    uint64_t targetAddress;
+    uint vertexCount;
+    // In the matrices of the frame.
+    uint firstBone;
+    uint2 padding;
+};
+
 struct R5LightRecord
 {
     float4 positionAndRange;

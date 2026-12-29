@@ -183,29 +183,6 @@ bool source_has_bone(const xray::render::r5::SkeletalSourceGeometryRecord& sourc
         source.geometry);
 }
 
-bool source_has_visible_bone(const xray::render::r5::SkeletalSourceGeometryRecord& source,
-    u64 visible_bones)
-{
-    return std::visit(
-        [visible_bones](const auto& geometry)
-        {
-            return std::any_of(geometry.vertices.begin(), geometry.vertices.end(),
-                [visible_bones](const auto& vertex)
-                {
-                    for (u16 bone_id = 0; bone_id < 64; ++bone_id)
-                    {
-                        if ((visible_bones & (u64(1) << bone_id)) != 0 &&
-                            geometry_has_bone(vertex, bone_id))
-                        {
-                            return true;
-                        }
-                    }
-                    return false;
-                });
-        },
-        source.geometry);
-}
-
 bool skin_vertex(const vertBoned1W& vertex, const std::vector<CBoneInstance>& instances,
     Fvector& position)
 {
@@ -274,114 +251,99 @@ bool skin_vertex(const vertBoned4W& vertex, const std::vector<CBoneInstance>& in
     return true;
 }
 
-bool skin_surface_vertex(const Fvector& source_position, const Fvector& source_normal,
-    const Fvector& source_tangent, const Fvector& source_binormal,
-    const std::uint32_t* bone_ids, const float* weights,
-    std::size_t influence_count, const std::vector<CBoneInstance>& instances,
-    xray::render::r5::VertexDeferredModel& result)
+// The influences of a vertex in the order of R5GpuSkinnedVertex.
+struct Influences
 {
-    const auto valid_direction = [](const Fvector& direction) noexcept
+    std::array<u32, 4> bones = {};
+    std::array<float, 3> weights = {};
+    // Used elements of weights. The fourth bone is always used.
+    std::size_t weighted = 0;
+};
+Influences influences(const vertBoned1W& vertex)
+{
+    return {{0, 0, 0, vertex.matrix}, {}};
+}
+Influences influences(const vertBoned2W& vertex)
+{
+    return {{vertex.matrix1, 0, 0, vertex.matrix0}, {vertex.w}, 1};
+}
+Influences influences(const vertBoned3W& vertex)
+{
+    return {{vertex.m[0], vertex.m[1], 0, vertex.m[2]}, {vertex.w[0], vertex.w[1]}, 2};
+}
+Influences influences(const vertBoned4W& vertex)
+{
+    return {{vertex.m[0], vertex.m[1], vertex.m[2], vertex.m[3]},
+        {vertex.w[0], vertex.w[1], vertex.w[2]}, 3};
+}
+
+xray::render::r5::R5GpuSkinnedVertex pack_skinned_vertex(const auto& vertex)
+{
+    const auto pack_direction = [](const Fvector& direction, const Fvector& fallback)
     {
-        return valid_position(direction) && direction.square_magnitude() > EPS_S;
+        const Fvector& used = valid_position(direction) && direction.square_magnitude() > EPS_S ?
+            direction : fallback;
+        const auto pack = [](float value)
+        { return static_cast<u32>(std::clamp(value * .5f + .5f, 0.f, 1.f) * 1023.f + .5f); };
+        return pack(used.x) | pack(used.y) << 10u | pack(used.z) << 20u;
     };
-    Fvector source_normal_safe = source_normal;
-    Fvector source_tangent_safe = source_tangent;
-    Fvector source_binormal_safe = source_binormal;
-    if (!valid_direction(source_normal_safe))
-        source_normal_safe.set(0.f, 1.f, 0.f);
-    if (!valid_direction(source_tangent_safe))
-        source_tangent_safe.set(1.f, 0.f, 0.f);
-    if (!valid_direction(source_binormal_safe))
-        source_binormal_safe.set(0.f, 0.f, 1.f);
+    xray::render::r5::R5GpuSkinnedVertex result;
+    result.position = {vertex.P.x, vertex.P.y, vertex.P.z};
+    result.uv0 = {vertex.u, vertex.v};
+    result.normal = pack_direction(vertex.N, {0.f, 1.f, 0.f});
+    result.tangent = pack_direction(vertex.T, {1.f, 0.f, 0.f});
+    result.binormal = pack_direction(vertex.B, {0.f, 0.f, 1.f});
+    const Influences source = influences(vertex);
+    std::ranges::transform(source.bones, result.bones.begin(),
+        [](u32 bone) { return static_cast<u8>(bone); });
+    // prepare_weights() has rounded them to 8 bits already.
+    std::ranges::transform(source.weights, result.weights.begin(),
+        [](float weight) { return static_cast<u8>(weight * 255.f + .5f); });
+    return result;
+}
 
-    Fvector position;
-    Fvector normal;
-    Fvector tangent;
-    Fvector binormal;
-    position.set(0.f, 0.f, 0.f);
-    normal.set(0.f, 0.f, 0.f);
-    tangent.set(0.f, 0.f, 0.f);
-    binormal.set(0.f, 0.f, 0.f);
-    for (std::size_t influence = 0; influence < influence_count; ++influence)
-    {
-        if (bone_ids[influence] >= instances.size() || !std::isfinite(weights[influence]))
+void measure_bones(xray::render::r5::SkeletalSourceGeometryRecord& record)
+{
+    std::array<Fbox, 64> boxes;
+    for (Fbox& box : boxes)
+        box.invalidate();
+    std::array<Fsphere, 64> spheres = {};
+    u64 used = 0;
+    std::visit([&](const auto& geometry)
         {
-            return false;
-        }
-        const Fmatrix& transform = instances[bone_ids[influence]].mRenderTransform;
-        Fvector weighted;
-        transform.transform_tiny(weighted, source_position);
-        weighted.mul(weights[influence]);
-        position.add(weighted);
-        transform.transform_dir(weighted, source_normal_safe);
-        weighted.mul(weights[influence]);
-        normal.add(weighted);
-        transform.transform_dir(weighted, source_tangent_safe);
-        weighted.mul(weights[influence]);
-        tangent.add(weighted);
-        transform.transform_dir(weighted, source_binormal_safe);
-        weighted.mul(weights[influence]);
-        binormal.add(weighted);
-    }
-    if (!valid_position(position) || !valid_position(normal) || !valid_position(tangent) ||
-        !valid_position(binormal))
+            const auto for_each = [&](const auto& visit)
+            {
+                for (const auto& vertex : geometry.vertices)
+                {
+                    const Influences source = influences(vertex);
+                    for (std::size_t index = 0; index != 4; ++index)
+                    {
+                        if (index < source.weighted || index == 3)
+                            visit(source.bones[index], vertex.P);
+                    }
+                }
+            };
+            for_each([&](u32 bone, const Fvector& position)
+                {
+                    boxes[bone].modify(position);
+                    used |= u64(1) << bone;
+                });
+            for (std::size_t bone = 0; bone != boxes.size(); ++bone)
+                boxes[bone].getcenter(spheres[bone].P);
+            for_each([&](u32 bone, const Fvector& position)
+                { spheres[bone].R = std::max(spheres[bone].R, spheres[bone].P.distance_to(position)); });
+            for (const auto& vertex : geometry.vertices)
+            {
+                const Influences source = influences(vertex);
+                const float sum = source.weights[0] + source.weights[1] + source.weights[2];
+                record.weight_reach = std::max(record.weight_reach, 2.f * sum - 1.f);
+            }
+        }, record.geometry);
+    for (u16 bone = 0; bone != 64; ++bone)
     {
-        return false;
+        if ((used & (u64(1) << bone)) != 0)
+            record.bounds.push_back({bone, spheres[bone]});
     }
-    normal.normalize_safe();
-    tangent.normalize_safe();
-    binormal.normalize_safe();
-    result.position[0] = position.x;
-    result.position[1] = position.y;
-    result.position[2] = position.z;
-    result.position[3] = 1.f;
-    result.normal[0] = normal.x;
-    result.normal[1] = normal.y;
-    result.normal[2] = normal.z;
-    result.tangent[0] = tangent.x;
-    result.tangent[1] = tangent.y;
-    result.tangent[2] = tangent.z;
-    result.binormal[0] = binormal.x;
-    result.binormal[1] = binormal.y;
-    result.binormal[2] = binormal.z;
-    return true;
-}
-
-bool skin_surface_vertex(const vertBoned1W& vertex, const std::vector<CBoneInstance>& instances,
-    xray::render::r5::VertexDeferredModel& result)
-{
-    const std::uint32_t bones[] = {vertex.matrix};
-    const float weights[] = {1.f};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 1, instances,
-        result);
-}
-
-bool skin_surface_vertex(const vertBoned2W& vertex, const std::vector<CBoneInstance>& instances,
-    xray::render::r5::VertexDeferredModel& result)
-{
-    const std::uint32_t bones[] = {vertex.matrix0, vertex.matrix1};
-    const float weights[] = {1.f - vertex.w, vertex.w};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 2, instances,
-        result);
-}
-
-bool skin_surface_vertex(const vertBoned3W& vertex, const std::vector<CBoneInstance>& instances,
-    xray::render::r5::VertexDeferredModel& result)
-{
-    const std::uint32_t bones[] = {vertex.m[0], vertex.m[1], vertex.m[2]};
-    const float weights[] = {vertex.w[0], vertex.w[1], 1.f - vertex.w[0] - vertex.w[1]};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 3, instances,
-        result);
-}
-
-bool skin_surface_vertex(const vertBoned4W& vertex, const std::vector<CBoneInstance>& instances,
-    xray::render::r5::VertexDeferredModel& result)
-{
-    const std::uint32_t bones[] = {vertex.m[0], vertex.m[1], vertex.m[2], vertex.m[3]};
-    const float weights[] = {vertex.w[0], vertex.w[1], vertex.w[2],
-        1.f - vertex.w[0] - vertex.w[1] - vertex.w[2]};
-    return skin_surface_vertex(vertex.P, vertex.N, vertex.T, vertex.B, bones, weights, 4, instances,
-        result);
 }
 
 void calculate_bind_m2b(CBoneData& bone, const Fmatrix& parent)
@@ -424,6 +386,26 @@ void attach_group_roots(const CBoneData& bone, xr_vector<xr_vector<u16>>& groups
 }
 
 } // namespace
+
+namespace xray::render::r5
+{
+SkinnedMesh::~SkinnedMesh()
+{
+    owner_.release_skinned_mesh(handle_);
+}
+
+std::vector<R5GpuSkinnedVertex> pack_skinned_vertices(const SkeletalSourceGeometryRecord& source)
+{
+    std::vector<R5GpuSkinnedVertex> result;
+    std::visit([&](const auto& geometry)
+        {
+            result.reserve(geometry.vertices.size());
+            for (const auto& vertex : geometry.vertices)
+                result.push_back(pack_skinned_vertex(vertex));
+        }, source.geometry);
+    return result;
+}
+} // namespace xray::render::r5
 
 R5SkeletalVisual::R5SkeletalVisual(R5RenderInterface& owner,
     xray::render::r5::GeometryOwnerToken owner_token, u32 type,
@@ -895,6 +877,8 @@ bool R5SkeletalVisual::load_geometry(IReader& reader)
             Msg("! R5 skips the damaged surface %u of the model '%s'", child_index, *model_name_);
     }
     children->close();
+    for (auto& record : records)
+        measure_bones(record);
     *source_geometry_ = std::move(records);
     return true;
 }
@@ -1965,123 +1949,66 @@ bool R5SkeletalVisual::has_skeleton() const noexcept
 bool R5SkeletalVisual::surface_has_visible_bones(
     const xray::render::r5::SkeletalSourceGeometryRecord& source) const noexcept
 {
-    return source_has_visible_bone(source, visible_bones_);
+    return std::ranges::any_of(source.bounds, [this](const auto& bounds)
+        { return (visible_bones_ & (u64(1) << bounds.bone)) != 0; });
 }
 
-bool R5SkeletalVisual::skin_geometry(
-    const xray::render::r5::SkeletalSourceGeometryRecord& source,
-    std::vector<xray::render::r5::VertexPositionTexcoord>& vertices,
-    std::vector<std::uint32_t>& indices) const noexcept
+bool R5SkeletalVisual::append_bones(
+    std::vector<xray::render::r5::R5GpuSkinMatrix>& bones) const
 {
-    if (!has_skeleton_ || !bones_valid_)
-        return false;
-
-    const std::size_t first_vertex = vertices.size();
-    const std::size_t first_index = indices.size();
-    const bool skinned = std::visit(
-        [&](const auto& geometry)
-        {
-            if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
-                geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
-            {
-                return false;
-            }
-            try
-            {
-                vertices.reserve(first_vertex + geometry.vertices.size());
-                indices.reserve(first_index + source.indices32.size());
-                for (const auto& source_vertex : geometry.vertices)
-                {
-                    Fvector position;
-                    if (!skin_vertex(source_vertex, bone_instances_, position))
-                        return false;
-                    xray::render::r5::VertexPositionTexcoord vertex;
-                    vertex.position[0] = position.x;
-                    vertex.position[1] = position.y;
-                    vertex.position[2] = position.z;
-                    vertex.texcoord[0] = source_vertex.u;
-                    vertex.texcoord[1] = source_vertex.v;
-                    vertices.push_back(vertex);
-                }
-                const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
-                if (base_vertex == 0 && first_index == 0)
-                    indices = source.indices32;
-                else
-                {
-                    for (std::uint32_t source_index : source.indices32)
-                        indices.push_back(base_vertex + source_index);
-                }
-                return true;
-            }
-            catch (...)
-            {
-                return false;
-            }
-        },
-        source.geometry);
-    if (!skinned)
+    const std::size_t first = bones.size();
+    for (const CBoneInstance& instance : bone_instances_)
     {
-        vertices.resize(first_vertex);
-        indices.resize(first_index);
+        const Fmatrix& bone = instance.mRenderTransform;
+        bones.push_back({{bone.i.x, bone.j.x, bone.k.x, bone.c.x},
+            {bone.i.y, bone.j.y, bone.k.y, bone.c.y}, {bone.i.z, bone.j.z, bone.k.z, bone.c.z}});
+        if (valid_position(bone.i) && valid_position(bone.j) && valid_position(bone.k) &&
+            valid_position(bone.c))
+        {
+            continue;
+        }
+        bones.resize(first);
+        return false;
     }
-    return skinned;
+    return true;
 }
 
-bool R5SkeletalVisual::skin_surface_geometry(
-    const xray::render::r5::SkeletalSourceGeometryRecord& source,
-    std::vector<xray::render::r5::VertexDeferredModel>& vertices,
-    std::vector<std::uint32_t>& indices) const noexcept
+// A vertex is a mixture of its places by all its bones. No place is farther from the
+// center than the radius, so the mixture is not farther than the sum of the weights.
+Fsphere R5SkeletalVisual::surface_bounds(
+    const xray::render::r5::SkeletalSourceGeometryRecord& source) const noexcept
 {
-    if (!has_skeleton_ || !bones_valid_)
-        return false;
-
-    const std::size_t first_vertex = vertices.size();
-    const std::size_t first_index = indices.size();
-    const bool skinned = std::visit(
-        [&](const auto& geometry)
-        {
-            if (first_vertex > std::numeric_limits<std::uint32_t>::max() ||
-                geometry.vertices.size() > std::numeric_limits<std::uint32_t>::max() - first_vertex)
-            {
-                return false;
-            }
-            try
-            {
-                vertices.reserve(first_vertex + geometry.vertices.size());
-                indices.reserve(first_index + source.indices32.size());
-                for (const auto& source_vertex : geometry.vertices)
-                {
-                    xray::render::r5::VertexDeferredModel vertex = {};
-                    if (!skin_surface_vertex(source_vertex, bone_instances_, vertex))
-                    {
-                        return false;
-                    }
-                    vertex.texcoord[0] = source_vertex.u;
-                    vertex.texcoord[1] = source_vertex.v;
-                    vertices.push_back(vertex);
-                }
-                const std::uint32_t base_vertex = static_cast<std::uint32_t>(first_vertex);
-                if (base_vertex == 0 && first_index == 0)
-                    indices = source.indices32;
-                else
-                {
-                    for (std::uint32_t source_index : source.indices32)
-                        indices.push_back(base_vertex + source_index);
-                }
-                return true;
-            }
-            catch (...)
-            {
-                return false;
-            }
-        },
-        source.geometry);
-    if (!skinned)
+    const auto moved = [&](const xray::render::r5::SkinnedBoneBounds& bounds)
     {
-        vertices.resize(first_vertex);
-        indices.resize(first_index);
+        Fsphere result;
+        const Fmatrix& bone = bone_instances_[bounds.bone].mRenderTransform;
+        bone.transform_tiny(result.P, bounds.sphere.P);
+        result.R = bounds.sphere.R *
+            std::max({bone.i.magnitude(), bone.j.magnitude(), bone.k.magnitude()});
+        return result;
+    };
+    Fbox box;
+    box.invalidate();
+    for (const auto& bounds : source.bounds)
+    {
+        if (bounds.bone >= bone_instances_.size())
+            continue;
+        const Fsphere sphere = moved(bounds);
+        box.modify(Fvector(sphere.P).sub(sphere.R));
+        box.modify(Fvector(sphere.P).add(sphere.R));
     }
-    return skinned;
+    Fsphere result;
+    box.getcenter(result.P);
+    result.R = 0.f;
+    for (const auto& bounds : source.bounds)
+    {
+        if (bounds.bone >= bone_instances_.size())
+            continue;
+        const Fsphere sphere = moved(bounds);
+        result.R = std::max(result.R, result.P.distance_to(sphere.P) + sphere.R);
+    }
+    result.R *= source.weight_reach;
+    return result;
 }
 
 void R5SkeletalVisual::add_wallmark(const Fmatrix& transform, const Fvector& world_start,

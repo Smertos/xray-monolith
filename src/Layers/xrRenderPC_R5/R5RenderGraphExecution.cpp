@@ -264,6 +264,7 @@ bool resolve_r5_render_graph_frame_execution(
             node.pipeline_layout = handles->pipeline;
             node.element_count = compute->element_count;
             node.view_index = compute->view_index;
+            node.skin_batches = compute->skin_batches;
             node.descriptor_sets = {generation.frame_descriptors[frame_index],
                 generation.material_descriptors,
                 handles->frame_descriptors[frame_index]};

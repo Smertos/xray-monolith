@@ -354,6 +354,44 @@ struct R5CanonicalVertex
     bool operator==(const R5CanonicalVertex&) const = default;
 };
 
+// A vertex of an animated model before its bones move it; see skinning.hlsl.
+struct R5GpuSkinnedVertex
+{
+    std::array<float, 3> position = {};
+    std::array<float, 2> uv0 = {};
+    // 10 bits for each axis.
+    std::uint32_t normal = 0;
+    std::uint32_t tangent = 0;
+    std::uint32_t binormal = 0;
+    // The fourth bone has the rest of the weights up to 1, as in R4.
+    std::array<std::uint8_t, 4> bones = {};
+    std::array<std::uint8_t, 4> weights = {};
+
+    bool operator==(const R5GpuSkinnedVertex&) const = default;
+};
+static_assert(sizeof(R5GpuSkinnedVertex) == 40);
+
+struct R5GpuSkinMatrix
+{
+    std::array<float, 4> row0 = {};
+    std::array<float, 4> row1 = {};
+    std::array<float, 4> row2 = {};
+};
+
+struct R5GpuSkinBatch
+{
+    std::uint64_t source_address = 0;
+    std::uint64_t target_address = 0;
+    std::uint32_t vertex_count = 0;
+    std::uint32_t first_bone = 0;
+    std::array<std::uint32_t, 2> padding = {};
+};
+static_assert(sizeof(R5GpuSkinBatch) == 32);
+
+inline constexpr std::uint32_t R5SkinBatchVertices = 64;
+// Vulkan guarantees this many groups of one dispatch: 4 million vertices.
+inline constexpr std::uint32_t R5MaxSkinBatches = 65'535;
+
 // CPU mirrors of common/abi_types.hlsl. These are uploaded without repacking.
 struct R5GpuGrassBlade
 {
@@ -444,6 +482,7 @@ struct R5GameplayDrawInput
     std::int32_t vertex_offset = 0;
     R5GameplayShaderFamily family = R5GameplayShaderFamily::RigidOpaque;
     std::uint32_t flags = 0;
+    // The first bone in the snapshot's skins. The mesh is then a skinned one.
     std::uint32_t skin_palette_offset = R5GameplayInvalidIndex;
     VertexLayout dynamic_vertex_layout = {};
     std::span<const std::byte> dynamic_vertex_bytes;
@@ -465,6 +504,8 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint32_t> dynamic_indices;
+    // The bones of all animated models of the frame.
+    std::vector<R5GpuSkinMatrix> skins;
     // Dense fallback commands. The cull node overwrites/compacts these before
     // graphics consumes them; keeping them here makes empty/culling-disabled
     // frames deterministic.

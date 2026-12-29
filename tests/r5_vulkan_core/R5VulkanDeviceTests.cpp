@@ -40,6 +40,8 @@
 #include <mutex>
 #include <numbers>
 #include <span>
+#include <numeric>
+#include <random>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -828,6 +830,8 @@ const R5LoadedRenderGraph& LoadGraph(const char* path, bool light_tiles = true)
             {"builtin.scene.materialSamplers", "sampler_array<16>"},
             {"builtin.scene.materialTextures", "sampled_image_array"},
             {"builtin.scene.materials", "storage_buffer<R5MaterialRecord>"},
+            {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
+            {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
             {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
         light_tiles ? &shipped : &without_tiles).first->second;
     if (!runtime.active())
@@ -2661,6 +2665,7 @@ struct ColorDevice : Device
         {
             std::string diagnostics;
             Require(rebuild_r5_gameplay_scene_snapshot(draws, scene, diagnostics), diagnostics);
+            scene.skins = skins;
             scene.frame = frame;
             scene.frame.rain_simulation = {1,
                 static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
@@ -2758,6 +2763,7 @@ struct ColorDevice : Device
     std::uint32_t shadow_maps = 0;
     std::vector<R5GpuGrassBlade> grass_blades;
     std::vector<R5GpuGrassBatch> grass_batches;
+    std::vector<R5GpuSkinMatrix> skins;
     R5GameplayEnvironmentImages images;
     std::array<float, 2> uv = {};
     // The draws refer to these, so they must not move.
@@ -5596,6 +5602,328 @@ void GrassMatchesR4()
     device.expect("grass normal", pixel, r4::surface(scene, position));
 }
 
+// A surface whose vertices have up to this number of bones, as vertBoned1W to
+// vertBoned4W of the model files.
+std::vector<R5GpuSkinnedVertex> SkinnedSurface(int bones, unsigned seed)
+{
+    std::mt19937 random(seed);
+    const auto number = [&](float from, float to) {
+        return from + (to - from) * static_cast<float>(random() % 4096) / 4095.f; };
+    const auto direction = [&] {
+        std::array<float, 3> axis = {number(-1, 1), number(-1, 1), number(-1, 1)};
+        const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        std::uint32_t packed = 0;
+        for (std::size_t index = 0; index != 3; ++index)
+            packed |= static_cast<std::uint32_t>(
+                (axis[index] / std::max(length, .01f) * .5f + .5f) * 1023.f + .5f) << (10 * index);
+        return packed;
+    };
+    // Not a multiple of the 64 vertices that one group of the shader moves.
+    std::vector<R5GpuSkinnedVertex> vertices(150);
+    std::array<float, 3> center = {};
+    for (std::size_t index = 0; index != vertices.size(); ++index)
+    {
+        if (index % 3 == 0)
+            center = {number(-.8f, .8f), number(-.8f, .8f), number(.2f, .8f)};
+        R5GpuSkinnedVertex& vertex = vertices[index];
+        vertex.position = {center[0] + number(-.3f, .3f), center[1] + number(-.3f, .3f),
+            center[2] + number(-.05f, .05f)};
+        vertex.uv0 = {number(0, 1), number(0, 1)};
+        vertex.normal = direction();
+        vertex.tangent = direction();
+        vertex.binormal = direction();
+        for (std::uint8_t& bone : vertex.bones)
+            bone = static_cast<std::uint8_t>(random() % 5);
+        // Some weights add up to more than 1, as in stock models.
+        const int total = bones == 1 ? 0 : static_cast<int>(number(60, 262));
+        for (int influence = 0; influence != bones - 1; ++influence)
+            vertex.weights[influence] = static_cast<std::uint8_t>(std::min(255, total / (bones - 1)));
+    }
+    return vertices;
+}
+
+// Four bones, and a hidden one, which has no size.
+std::vector<R5GpuSkinMatrix> SkinnedPose(float time)
+{
+    std::vector<R5GpuSkinMatrix> bones;
+    for (int bone = 0; bone != 4; ++bone)
+    {
+        const float angle = time * static_cast<float>(bone - 1) * .4f;
+        const float scale = bone == 3 ? 1.2f : 1.f;
+        const float cosine = std::cos(angle) * scale, sine = std::sin(angle) * scale;
+        bones.push_back({{cosine, -sine, 0.f, .1f * static_cast<float>(bone) * time},
+            {sine, cosine, 0.f, -.05f * static_cast<float>(bone)}, {0.f, 0.f, 1.f, .02f}});
+    }
+    bones.push_back({{0, 0, 0, .3f}, {0, 0, 0, .2f}, {0, 0, 0, .5f}});
+    return bones;
+}
+
+// skin.h of R4: the vertex moves with each bone, and the results are mixed.
+R5CanonicalVertex SkinAsInR4(
+    const R5GpuSkinnedVertex& source, std::span<const R5GpuSkinMatrix> bones)
+{
+    const auto mix = [&](const std::array<float, 3>& vector, float w) {
+        std::array<double, 3> result = {};
+        double rest = 1.;
+        for (std::size_t influence = 0; influence != 4; ++influence)
+        {
+            const double weight = influence == 3 ? rest : source.weights[influence] / 255.;
+            rest -= weight;
+            const R5GpuSkinMatrix& bone = bones[source.bones[influence]];
+            const std::array rows = {&bone.row0, &bone.row1, &bone.row2};
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                const std::array<float, 4>& row = *rows[axis];
+                result[axis] += weight * (double{row[0]} * vector[0] + double{row[1]} * vector[1] +
+                    double{row[2]} * vector[2] + double{row[3]} * w);
+            }
+        }
+        return result;
+    };
+    const auto direction = [&](std::uint32_t packed, const std::array<double, 3>& hidden) {
+        std::array<float, 3> axis = {};
+        for (std::size_t index = 0; index != 3; ++index)
+            axis[index] = static_cast<float>(packed >> (10 * index) & 1023U) * (2.f / 1023.f) - 1.f;
+        std::array<double, 3> moved = mix(axis, 0.f);
+        const double length =
+            std::sqrt(moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2]);
+        std::uint32_t result = 0;
+        for (std::size_t index = 0; index != 3; ++index)
+        {
+            const double value = length > 1e-6 ? moved[index] / length : hidden[index];
+            result |= static_cast<std::uint32_t>(
+                std::clamp(value * .5 + .5, 0., 1.) * 255. + .5) << (8 * index);
+        }
+        return result;
+    };
+    R5CanonicalVertex vertex;
+    const std::array<double, 3> position = mix(source.position, 1.f);
+    std::ranges::transform(position, vertex.position.begin(),
+        [](double value) { return static_cast<float>(value); });
+    vertex.uv0 = source.uv0;
+    vertex.lod_uv1 = source.uv0;
+    vertex.normal_hemi = 0xff000000U | direction(source.normal, {0, 1, 0});
+    vertex.tangent_lod_factor = direction(source.tangent, {0, 0, 0});
+    vertex.binormal_lod_opacity = 0xff000000U | direction(source.binormal, {0, 0, 0});
+    return vertex;
+}
+
+// All passes that draw animated models: the G-buffer, the sun, a lamp, the hands,
+// and glass. Each picture must be the one of vertices that the CPU has moved.
+void AnimatedModelsMatchR4()
+{
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.hemi = 1.f;
+    device.set_environment(scene);
+    device.frame.hud_view_projection = IdentityMatrix;
+    device.frame.inverse_hud_view_projection = IdentityMatrix;
+    const std::array textures = {device.create_solid(scene.albedo),
+        device.create_solid({.2f, .7f, .5f}), device.create_solid({.9f, .3f, .4f}, false, .5f),
+        // Moves the picture to the side.
+        device.create_solid({.9f, .2f, 0.f}),
+        // Stripes show the coordinates, and a bump map the tangents.
+        device.create_texture({{.9f, .8f, .1f, 1}, {.1f, .8f, .9f, 1}, {.9f, .1f, .8f, 1},
+            {.2f, .3f, .1f, 1}}),
+        device.create_texture({{.7f, .95f, .85f, .15f}}), device.create_solid({.5f, .5f, .5f})};
+    const auto material = [&](std::size_t texture, const R4MaterialTextures& surface = {}) {
+        return device.core.create_sampled_opaque_material(
+            textures[texture], {}, R4MaterialRecipe::Opaque, surface);
+    };
+    const SampledOpaqueMaterialHandle wall = material(0), cloth = material(1),
+        glass = material(2), bumps = material(3);
+    R4MaterialTextures relief;
+    relief.handles[static_cast<std::size_t>(R4SurfaceTexture::Bump)] = textures[5];
+    relief.handles[static_cast<std::size_t>(R4SurfaceTexture::BumpError)] = textures[6];
+    const SampledOpaqueMaterialHandle skin = material(4, relief);
+    const auto ready = [&] {
+        return std::ranges::all_of(textures, [&](TextureHandle texture) {
+            return device.core.sampled_image_ready(texture); });
+    };
+    device.add_draw(wall, scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+    // The sky of the environment comes with them.
+    for (int frame = 0; frame != 500 && (frame < 20 || !ready()); ++frame)
+        device.render_colors();
+    Require(ready(), "the textures did not arrive");
+
+    constexpr int Types = 4;
+    constexpr int Stripes = 9;
+    std::array<std::vector<R5GpuSkinnedVertex>, Types> surfaces;
+    std::array<MeshHandle, Types> meshes;
+    std::vector<std::uint32_t> indices(150);
+    std::iota(indices.begin(), indices.end(), 0U);
+    // The game sees most models for the first time while it records a frame.
+    RequireStatus(device.core.begin_frame(device.window), Status::Success, "frame did not begin");
+    for (int type = 0; type != Types; ++type)
+    {
+        surfaces[type] = SkinnedSurface(type + 1, 17U + type);
+        meshes[type] = device.core.create_skinned_mesh(surfaces[type], indices);
+        Require(valid_handle_value(meshes[type]), "a skinned mesh was not created");
+    }
+    RequireStatus(device.core.end_frame(), Status::Success, "frame did not end");
+
+    struct Use
+    {
+        const char* name;
+        std::uint32_t material;
+        R5GameplayShaderFamily family;
+        std::uint32_t flags;
+        bool shadow = false;
+    };
+    const std::uint32_t transparent = r5_ordered_shader_flags("models\\transparent");
+    const std::uint32_t distortion =
+        r5_distortion_flags(*r5_distortion("models\\xanomaly"), R5TransparentKind::Faded);
+    const std::array uses = {
+        Use{"world", skin.slot, R5GameplayShaderFamily::SkinnedOpaque, R5GameplayDrawObjectLight},
+        Use{"hands", skin.slot, R5GameplayShaderFamily::Hud, 1U},
+        Use{"glass", glass.slot, R5GameplayShaderFamily::SkinnedOpaque, transparent},
+        Use{"glass in the hands", glass.slot, R5GameplayShaderFamily::Hud, transparent | 1U},
+        Use{"distortion", bumps.slot, R5GameplayShaderFamily::SkinnedOpaque, distortion},
+        Use{"sun and lamp", skin.slot, R5GameplayShaderFamily::SkinnedOpaque,
+            R5GameplayDrawShadowOnly, true},
+    };
+    // The bones of another model come first.
+    constexpr std::uint32_t FirstBone = 7;
+    std::list<std::vector<R5CanonicalVertex>> moved;
+    const auto draws = [&](const Use& use, int type, float time, bool on_gpu) {
+        const std::vector<R5GpuSkinMatrix> pose = SkinnedPose(time);
+        device.skins.assign(FirstBone, {});
+        device.skins.insert(device.skins.end(), pose.begin(), pose.end());
+        device.draws.clear();
+        device.triangles.clear();
+        device.add_draw(wall, scene.depth, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        // Their edges show the distortion.
+        for (int stripe = 0; stripe != Stripes; ++stripe)
+        {
+            const float left = -.9f + .2f * static_cast<float>(stripe);
+            device.add_draw(cloth, scene.depth, PackedTowardCamera,
+                R5GameplayShaderFamily::RigidOpaque, 0,
+                {{{left, -1}, {left + .1f, -1}, {left, 9}}});
+        }
+        R5GameplayDrawInput draw;
+        draw.material_index = use.material;
+        draw.world = IdentityMatrix;
+        if (use.shadow)
+        {
+            // Between the wall and the sun, or the lamp.
+            draw.world[12] = Pixel{}.position(scene.depth)[0];
+            draw.world[13] = Pixel{}.position(scene.depth)[1] + .6f;
+            draw.world[14] = Pixel{}.position(scene.depth)[2] - 1.3f;
+        }
+        draw.previous_world = draw.world;
+        draw.family = use.family;
+        draw.flags = use.flags;
+        draw.vegetation_color_scale = {.3f, .4f, .5f, .6f};
+        draw.vegetation_color_bias = {.5f, .4f, .3f, .6f};
+        draw.index_count = static_cast<std::uint32_t>(indices.size());
+        if (on_gpu)
+        {
+            draw.geometry_index = meshes[type].slot;
+            draw.skin_palette_offset = FirstBone;
+        }
+        else
+        {
+            std::vector<R5CanonicalVertex>& vertices = moved.emplace_back();
+            for (const R5GpuSkinnedVertex& vertex : surfaces[type])
+                vertices.push_back(SkinAsInR4(vertex, pose));
+            draw.dynamic_canonical_vertices = vertices;
+            draw.dynamic_indices = indices;
+        }
+        // Its two draws share the vertices, as the glass and its distortion do.
+        device.draws.push_back(draw);
+        device.draws.push_back(draw);
+    };
+    // A pixel can fall on the other side of an edge.
+    const auto different = [](const Image& left, const Image& right) {
+        std::size_t count = 0;
+        for (std::size_t index = 0; index != left.pixels.size(); ++index)
+        {
+            float worst = 0.f;
+            for (std::size_t channel = 0; channel != 3; ++channel)
+                worst = std::max(worst, std::abs(left.pixels[index][channel] -
+                    right.pixels[index][channel]) * 255.f);
+            count += worst > 2.6f ? 1 : 0;
+        }
+        return count;
+    };
+    for (const Use& use : uses)
+    {
+        device.sun_shadow = use.shadow ? SunShadow(scene) : R5GpuSunShadowData{};
+        device.lights.clear();
+        device.local_shadows.clear();
+        device.shadow_maps = 0;
+        device.frame.renderer_settings0[0] = 0;
+        if (use.shadow)
+        {
+            const r4::Color ground = Pixel{}.position(scene.depth);
+            FrameLight lamp;
+            lamp.position[0] = ground[0];
+            lamp.position[1] = ground[1] + .4f;
+            lamp.position[2] = ground[2] - 3.f;
+            lamp.direction[0] = 0.f;
+            lamp.direction[1] = 0.f;
+            lamp.direction[2] = 1.f;
+            lamp.color[0] = lamp.color[1] = lamp.color[2] = .6f;
+            lamp.range = 8.f;
+            lamp.cone = 1.2f;
+            AddSpot(device, lamp, 0, R5GameplayInvalidIndex);
+        }
+        for (int type = 0; type != Types; ++type)
+        {
+            for (const float time : {1.f, -.7f})
+            {
+                const std::string name = std::string(use.name) + ", " +
+                    std::to_string(type + 1) + " bones";
+                draws(use, type, time, false);
+                device.draws.resize(1 + Stripes);
+                const Image empty = device.render_colors();
+                draws(use, type, time, false);
+                const Image expected = device.render_colors();
+                Require(different(expected, empty) > 100, name + " cannot be seen");
+                draws(use, type, time, true);
+                const std::size_t wrong = different(expected, device.render_colors());
+                Log.write(name + ": " + std::to_string(wrong) + " of " +
+                    std::to_string(different(expected, empty)) + " pixels differ");
+                Require(wrong <= 3, name + " differs from R4 in " + std::to_string(wrong) +
+                    " pixels");
+            }
+        }
+    }
+
+    // Draws without a place for their bones must not reach the GPU.
+    const MeshHandle rigid = device.create_mesh();
+    draws(uses[0], 3, 1.f, true);
+    device.draws.resize(2 + Stripes);
+    const Image visible = device.render_colors();
+    const auto rejected = [&](std::uint32_t palette, std::uint32_t mesh) {
+        draws(uses[0], 3, 1.f, true);
+        device.draws.resize(2 + Stripes);
+        device.draws.back().skin_palette_offset = palette;
+        device.draws.back().geometry_index = mesh;
+        return different(device.render_colors(), visible) > 100;
+    };
+    Require(!rejected(FirstBone, meshes[3].slot) && rejected(FirstBone + 1, meshes[3].slot) &&
+            rejected(0x80000000U, meshes[3].slot) &&
+            rejected(R5GameplayInvalidIndex, meshes[3].slot) &&
+            rejected(FirstBone, rigid.slot),
+        "a draw with unusable bones was not omitted");
+    const std::array<std::uint32_t, 3> outside = {0, 1, 150};
+    Require(!valid_handle_value(device.core.create_skinned_mesh(surfaces[0], outside)) &&
+            !valid_handle_value(device.core.create_skinned_mesh({}, indices)),
+        "an unusable skinned mesh was accepted");
+
+    // The arena keeps a chunk of memory until its last mesh is gone.
+    device.draws.resize(1);
+    Require(device.core.destroy_mesh(rigid), "a mesh was not destroyed");
+    for (const MeshHandle mesh : meshes)
+        Require(device.core.destroy_mesh(mesh), "a skinned mesh was not destroyed");
+    for (int frame = 0; frame != 4; ++frame)
+        device.render_colors();
+    Require(device.core.geometry_arena_statistics().device.allocated_bytes == 0,
+        "skinned meshes kept geometry memory");
+}
+
 // SMAA as its paper describes it, for r5/post/smaa.hlsl: whole pixels instead of
 // bilinear reads between them, and counted lines instead of a search table.
 namespace smaa
@@ -7681,6 +8009,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("CutoutsUseTheThresholdOfR4", CutoutsUseTheThresholdOfR4);
     Run("GrassMatchesR4", GrassMatchesR4);
     Run("GrassBladesMatchR4", GrassBladesMatchR4);
+    Run("AnimatedModelsMatchR4", AnimatedModelsMatchR4);
     Run("WetSurfacesMatchR4", WetSurfacesMatchR4);
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);

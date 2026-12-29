@@ -4,6 +4,7 @@
   "program": {"vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_sun_shadow0"}},
   "work": {"source": "gameplay_sun_cull0.opaqueIndirectDraws", "type": "draw_stream<sun_opaque>", "operation": "draw_indirect", "countSource": "gameplay_sun_cull0.opaqueDrawCount"},
   "inputs": {
+    "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "binding": {"class": "device_address", "visibility": ["vertex"]}},
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "sunShadowData": {"source": "builtin.frame.sunShadowData", "type": "storage_buffer<R5SunShadowData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "geometries": {"source": "builtin.scene.geometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},

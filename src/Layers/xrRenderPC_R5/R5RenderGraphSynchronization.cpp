@@ -94,7 +94,8 @@ bool append_buffer_input_use(const R5RenderGraphNode& node,
 {
     if (!find_buffer_state(states, input.source))
         return true;
-    if (!input.binding || input.binding->resource_class != "storage_buffer")
+    if (!input.binding || (input.binding->resource_class != "storage_buffer" &&
+            input.binding->resource_class != "device_address"))
     {
         diagnostics = "Graph buffer input '" + node.id + "." + input.name +
             "' has no storage-buffer binding";

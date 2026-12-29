@@ -287,6 +287,11 @@ bool build_r5_render_graph_resource_plan(
                         R5RenderGraphBufferStorage, 0, 0});
                     buffer = &candidate.buffers.back();
                 }
+                if (buffer && input.binding &&
+                    input.binding->resource_class == "device_address")
+                {
+                    continue;
+                }
                 if (!buffer || !input.binding ||
                     input.binding->resource_class != "storage_buffer")
                 {

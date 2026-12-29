@@ -137,6 +137,7 @@ struct R5RenderGraphFrameComputeNode
     std::vector<R5RenderGraphFrameBufferBarrier> buffer_barriers;
     std::uint32_t element_count = 0;
     std::uint32_t view_index = 0;
+    bool skin_batches = false;
 
     bool operator==(const R5RenderGraphFrameComputeNode&) const = default;
 };
