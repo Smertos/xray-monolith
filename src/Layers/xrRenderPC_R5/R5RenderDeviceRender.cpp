@@ -1,6 +1,7 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderDeviceRender.h"
 
+#include "R5CaptureWriter.h"
 #include "R5RenderFactory.h"
 #include "R5RenderInterface.h"
 #include "R5LightingShaderCorpus.h"
@@ -19,7 +20,9 @@
 #include "../../xrEngine/Platform/SdlVulkanBridge.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/x_ray.h"
+#include "../../xrEngine/GameFont.h"
 #include "../../xrImageCodec/ImageCodec.h"
+#include "../../xrProfiler/FrameHistory.h"
 #include "../../xrPlatformRuntime/PlatformRuntime.h"
 #include "../xrRender/xrRender_console.h"
 
@@ -287,6 +290,33 @@ struct R5RenderDeviceRender::Impl
         FS.w_close(writer);
         Msg("* R5 screenshot wrote %s (%u bytes)", filename.c_str(),
             static_cast<unsigned>(encoded.bytes.size()));
+    }
+
+    void draw_notice()
+    {
+        const std::string_view notice = capture.notice();
+        CGameFont* font = pApp ? pApp->pFontSystem : nullptr;
+        if (notice.empty() || capture_frame || !font)
+            return;
+        const PixelExtent extent = core->extent();
+        font->SetColor(color_rgba(255, 220, 120, 255));
+        font->SetAligment(CGameFont::alLeft);
+        font->OutSet(static_cast<float>(extent.width) * .02f, static_cast<float>(extent.height) * .04f);
+        font->OutNext("%.*s", static_cast<int>(notice.size()), notice.data());
+        font->OnRender();
+    }
+
+    void finish_capture()
+    {
+        capture.update();
+        std::vector<xray::render::r5::CapturedImage> images;
+        if (!core->take_capture(images))
+            return;
+        capture_frame = false;
+        capture.start(*core, std::move(images), renderer ? renderer->take_captured_draws() :
+            std::vector<xray::render::r5::R5CapturedDraws>{});
+        // The player pressed a key for this, so it is no stutter.
+        xray::profiler::frame_history().skip_frame();
     }
 
     void prepare_save_picture()
@@ -816,6 +846,8 @@ struct R5RenderDeviceRender::Impl
     std::unique_ptr<R5RenderInterface> renderer;
     std::string screenshot_filename;
     std::vector<std::string> save_picture_paths;
+    xray::render::r5::R5CaptureWriter capture;
+    bool capture_frame = false;
     xray::render::r5::OutputCorrection correction;
     u32 frames_since_picture = 0;
     bool game_rendered = false;
@@ -992,9 +1024,11 @@ void R5RenderDeviceRender::End()
     Status status = Status::Skipped;
     if (m_impl->recording)
     {
+        m_impl->draw_notice();
         m_impl->prepare_save_picture();
         status = m_impl->core->end_frame();
         m_impl->write_save_picture(false);
+        m_impl->finish_capture();
     }
     m_impl->recording = false;
     if (m_impl->gameplay_graph_requested != m_impl->gameplay_graph_active)
@@ -1029,6 +1063,16 @@ void R5RenderDeviceRender::SetCacheXform_prev(Fmatrix& view, Fmatrix& projection
 void R5RenderDeviceRender::OnAssetsChanged() {}
 bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
 bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
+bool R5RenderDeviceRender::CaptureFrame()
+{
+    if (!m_impl->core || m_impl->capture_frame || m_impl->capture.busy())
+        return false;
+    m_impl->capture_frame = true;
+    m_impl->core->request_capture();
+    if (m_impl->renderer)
+        m_impl->renderer->capture_draws();
+    return true;
+}
 
 xray::render::r5::MeshHandle R5RenderDeviceRender::create_static_mesh(
     const xray::render::r5::StaticMeshData& mesh) noexcept

@@ -1,0 +1,108 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+// The times of the last frames. A stutter is over before anybody can press a key,
+// so this runs all the time. It belongs to the main thread and never allocates
+// after the start.
+namespace xray::profiler
+{
+// What the main thread does in a frame. A phase can contain others, and the time
+// of the outer one includes them.
+enum class Phase : std::uint8_t
+{
+    LoadingStep,
+    Update,            // Contains Objects to Lua.
+    Objects,
+    Scheduler,
+    Physics,
+    Lua,
+    FrameLimiter,
+    Lights,            // From here to ShadowCasters: what must be drawn.
+    Visibility,
+    StaticSubmission,
+    DynamicSubmission, // Contains Skinning.
+    Skinning,
+    Details,
+    HudSubmission,
+    ShadowCasters,
+    RenderScene,       // Contains SceneUpload.
+    SceneUpload,
+    Ui,
+    RecordGraph,
+    WaitForGpu,
+    AcquireImage,
+    Submit,
+    Present,
+    WaitForSecondThread,
+    Count,
+};
+inline constexpr std::size_t PhaseCount = static_cast<std::size_t>(Phase::Count);
+const char* phase_name(Phase phase) noexcept;
+
+struct FrameTimes
+{
+    std::uint32_t number = 0;
+    float total_ms = 0;
+    // From the start of the first render-graph node to the end of the last one.
+    // Negative without a measurement.
+    float gpu_ms = -1;
+    std::array<float, PhaseCount> phase_ms = {};
+};
+
+class FrameHistory final
+{
+public:
+    using Clock = std::chrono::steady_clock;
+    // Ten seconds at 400 frames per second, or a minute at 60. Uses 440 KB.
+    static constexpr std::size_t Capacity = 4096;
+
+    FrameHistory();
+
+    // Ends the frame before.
+    void begin_frame(Clock::time_point now = Clock::now()) noexcept;
+    // Something that must not count as a frame, for example writing a capture.
+    void skip_frame() noexcept { started_ = false; }
+    void add(Phase phase, double milliseconds) noexcept
+    {
+        current_.phase_ms[static_cast<std::size_t>(phase)] += static_cast<float>(milliseconds);
+    }
+    // The GPU ends a frame later than the CPU.
+    std::uint32_t current_number() const noexcept { return current_.number; }
+    void set_gpu_time(std::uint32_t number, double milliseconds) noexcept;
+
+    // Oldest first, without the current one.
+    std::vector<FrameTimes> frames() const;
+
+private:
+    std::vector<FrameTimes> frames_;
+    std::size_t count_ = 0; // Of all time.
+    FrameTimes current_;
+    Clock::time_point begin_ = {};
+    bool started_ = false;
+};
+
+FrameHistory& frame_history();
+
+// Measures from here to the end of the scope. Only for the main thread.
+class PhaseTimer final
+{
+public:
+    explicit PhaseTimer(Phase phase) noexcept : phase_(phase), begin_(FrameHistory::Clock::now()) {}
+    ~PhaseTimer()
+    {
+        frame_history().add(phase_, std::chrono::duration<double, std::milli>(
+            FrameHistory::Clock::now() - begin_).count());
+    }
+    PhaseTimer(const PhaseTimer&) = delete;
+    PhaseTimer& operator=(const PhaseTimer&) = delete;
+
+private:
+    const Phase phase_;
+    const FrameHistory::Clock::time_point begin_;
+};
+} // namespace xray::profiler

@@ -1,0 +1,82 @@
+# Capture a frame
+
+Press **F10** in the game when something looks wrong or after a stutter. The next
+frame is written to `appdata/captures/<time>_<level>/`, and a message at the top left
+names the folder. The game stops for a moment while the images are copied. It
+continues while they are compressed, which takes some seconds.
+
+The console command `r5_capture` does the same. Another key:
+
+```
+unbind_console kF10
+bind_console r5_capture kF9
+```
+
+R5 binds F10 at the start only if the key has no other use.
+
+| File | Content |
+|---|---|
+| `final.png` | What the player saw, with the interface |
+| `gameplay_rigid_*.png` | G-buffer: albedo, normal and gloss, material, depth. `_alpha` is the fourth channel |
+| `gameplay_sun_shadow*.png`, `gameplay_local_shadow_*.png` | Shadow maps of the sun and of lamps |
+| `gameplay_lighting_sceneColor.png` | The scene after the lights |
+| `gameplay_clouds_sceneColor.png` | With sky and clouds |
+| `gameplay_rain_composite_sceneColor.png` | With water, glass, particles and post effects, before the interface |
+| `gameplay_pda_color.png` | The interface alone |
+| `capture.json` | Everything else, see below |
+| `log.txt` | The last 400 lines of the log |
+
+An image is missing if the active render graph does not have it, or if there was not
+enough memory for its copy. The main menu has only `final.png`.
+
+## capture.json
+
+- `commit`, `gpu`, `driver`, `command_line`, `width`, `height`
+- `game`: level, camera, weather, time of day, rain, fog
+- `memory_mb`: the process, the system, video memory and textures
+- `cpu_ms` and `graph_nodes`: the CPU stages, and the CPU and GPU time of each
+  render-graph node. They belong to the frame one or two before the picture, because
+  copying the images would falsify those of the captured frame.
+- `history`: the times of the last 4096 frames, which is about a minute at 60 frames
+  per second, and the parts of the 20 slowest ones
+- `settings_changed`: console variables that differ from the start of the program
+- `draws`: what the frame submitted, grouped by object, model, shader and textures.
+  `seen_by` tells whether the camera or only a shadow map needs it. Grass and the
+  interface are not listed.
+- `images`: for each picture its size, the node after which it was copied, the
+  smallest and largest value of each channel, and what the colors mean. `white` is the
+  value that is white in the picture.
+
+The parts of a slow frame overlap: `update` contains `objects`, `scheduler`, `physics`
+and most of `lua`, `dynamic_submission` contains `skinning`, and `render_scene`
+contains `scene_upload`.
+
+## Read it from the command line
+
+```sh
+cd appdata/captures && cd "$(ls -t | head -1)"
+
+# The worst frames, and the part of each that took longest.
+jq -r '.history.slowest_frames[] | . as $f | [.seconds_ago, .total_ms, .gpu_ms,
+    ($f | del(.seconds_ago, .total_ms, .gpu_ms) | to_entries | sort_by(-.value)[:4]
+        | map("\(.key)=\(.value)") | join(" "))] | @tsv' capture.json
+
+# The most expensive render-graph nodes.
+jq -r '.graph_nodes | sort_by(-.gpu_ms)[:15][] | [.gpu_ms, .cpu_ms, .name] | @tsv' capture.json
+
+# The draws with the most triangles.
+jq -r '.draws[:20][] | [.triangles, .count, .object, .model, .shader, .texture] | @tsv' capture.json
+
+# Images with impossible values, for example a scene that is black.
+jq -r '.images[] | [.file, (.minimum | tostring), (.maximum | tostring)] | @tsv' capture.json
+```
+
+For a problem that lasts longer than one frame, record it with
+[Tracy](profiling.md).
+
+## Privacy
+
+The name of the player's account, the name of the computer, the home folder and the
+folder of the game are replaced in `capture.json` and `log.txt`. The pictures show
+the game. They contain its artwork, so do not add them to this repository or attach
+them to a public issue without thinking about that.

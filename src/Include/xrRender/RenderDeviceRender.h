@@ -62,6 +62,8 @@ public:
 	virtual void OnAssetsChanged() = 0;
 	virtual bool ReloadShaders() { return false; }
 	virtual bool ReloadRenderGraph() { return false; }
+	// Writes a frame to files. Returns false if that is not possible now.
+	virtual bool CaptureFrame() { return false; }
 
 	virtual bool SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd, u32 g_screenmode, u32& vidModeW, u32& vidModeH) { return false; }
 };

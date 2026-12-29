@@ -52,6 +52,8 @@ work changes.
     the temporary instrumentation after the issue is fixed.
 * To find what makes the running game slow, record it with Tracy from the command
   line. See [Profile a running game with Tracy](docs/profiling.md).
+* When the owner reports a problem in the running game, ask for a capture (F10) or
+  look for one in `appdata/captures`. See [Capture a frame](docs/frame-capture.md).
 
 ## Scope Control
 

@@ -4,6 +4,8 @@
 #include "R5RenderGraphVulkanLayout.h"
 #include "R5ShaderCache.h"
 #include "R5SurfaceContract.h"
+#include "R5FrameCapture.h"
+#include "../../xrProfiler/FrameHistory.h"
 #include "../../xrProfiler/Profiler.h"
 
 #include <volk.h>
@@ -2137,6 +2139,23 @@ void VulkanCore::set_frame_profile_cpu(
     sample.cpu_ms[index] += milliseconds;
     sample.cpu_present[index] = true;
 
+    using profiler::Phase;
+    Phase phase = Phase::Count;
+    switch (stage)
+    {
+    case FrameProfileStage::FrameFenceWait:
+    case FrameProfileStage::PresentFenceWait:
+    case FrameProfileStage::ImageFenceWait: phase = Phase::WaitForGpu; break;
+    case FrameProfileStage::AcquireImage: phase = Phase::AcquireImage; break;
+    case FrameProfileStage::SceneUpload: phase = Phase::SceneUpload; break;
+    case FrameProfileStage::GraphRecord: phase = Phase::RecordGraph; break;
+    case FrameProfileStage::QueueSubmit: phase = Phase::Submit; break;
+    case FrameProfileStage::QueuePresent: phase = Phase::Present; break;
+    default: break;
+    }
+    if (phase != Phase::Count)
+        profiler::frame_history().add(phase, milliseconds);
+
     // The others contain zones or are reported late, so they have a zone of
     // their own where they are measured.
     if (profiler::active() && stage != FrameProfileStage::FrameFenceWait &&
@@ -2183,14 +2202,43 @@ bool VulkanCore::synchronize_profiler_clock() noexcept
     return true;
 }
 
+R5VulkanHeapBudget VulkanCore::video_memory() const noexcept
+{
+    R5VulkanHeapBudget sum;
+    for (const R5VulkanHeapBudget& heap : memory_allocator_.heap_budgets())
+    {
+        sum.allocation_count += heap.allocation_count;
+        sum.allocation_bytes += heap.allocation_bytes;
+        sum.usage += heap.usage;
+        sum.budget += heap.budget;
+    }
+    return sum;
+}
+
+std::string VulkanCore::driver_description() const
+{
+    VkPhysicalDeviceDriverProperties driver = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &driver};
+    if (physical_device_ != VK_NULL_HANDLE)
+        vkGetPhysicalDeviceProperties2(physical_device_, &properties);
+    return std::string(driver.driverName) + " " + driver.driverInfo;
+}
+
+bool VulkanCore::take_capture(std::vector<CapturedImage>& images) noexcept
+{
+    if (!std::exchange(capture_ready_, false))
+        return false;
+    images = std::exchange(captured_images_, {});
+    return true;
+}
+
 void VulkanCore::plot_memory() noexcept
 {
     if (!profiler::active())
         return;
-    std::uint64_t used = 0;
-    for (const R5VulkanHeapBudget& heap : memory_allocator_.heap_budgets())
-        used += heap.usage;
-    profiler::plot_bytes("Video memory", used);
+    profiler::plot_bytes("Video memory", video_memory().usage);
     profiler::plot_bytes("Texture memory", texture_bytes());
 }
 
@@ -2257,6 +2305,13 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
                 emit(DiagnosticSeverity::Warning, "XRAY_R5_FRAME_PROFILE",
                     result, "GPU timestamp results were unavailable; continuing with CPU timings");
             }
+        }
+        if (gpu_results_available && sample.query_count >= 2)
+        {
+            profiler::frame_history().set_gpu_time(sample.history_number, static_cast<double>(
+                detail::elapsed_timestamp(timestamps.front(), timestamps[sample.query_count - 1],
+                    timestamp_valid_bits_)) *
+                physical_device_properties_.limits.timestampPeriod / 1'000'000.0);
         }
         const bool profile_gpu = gpu_results_available && synchronize_profiler_clock();
         // The profiler wants to know when a node ran, not only how long.
@@ -6742,6 +6797,57 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 gameplay_scene_.frame.visor[0] > 0.f);
     };
 
+    // Later images can use the same memory, so each is copied after the last node
+    // that draws to it.
+    std::vector<std::pair<VkImage, std::size_t>> capture_steps;
+    if (capture_requested_)
+    {
+        for (std::size_t position = 0; position != execution.steps.size(); ++position)
+        {
+            const R5RenderGraphFrameStep& step = execution.steps[position];
+            if (step.kind == R5RenderGraphFrameStepKind::Compute || step.index >= execution.nodes.size())
+                continue;
+            const auto drawn = [&](const std::string& source, VkImage image) {
+                if (!r5_capture_wants_image(source))
+                    return;
+                const auto found = std::ranges::find(capture_steps, image, &std::pair<VkImage, std::size_t>::first);
+                if (found == capture_steps.end())
+                    capture_steps.emplace_back(image, position);
+                else
+                    found->second = position;
+            };
+            const R5RenderGraphFrameGraphicsNode& node = execution.nodes[step.index];
+            for (const R5RenderGraphFrameColorAttachment& color : node.color_attachments)
+                drawn(color.source, color.image);
+            if (node.depth_attachment && node.depth_attachment->store_operation == VK_ATTACHMENT_STORE_OP_STORE)
+                drawn(node.depth_attachment->source, node.depth_attachment->image);
+        }
+    }
+    const auto capture_images = [&](std::size_t position) {
+        const R5RenderGraphFrameStep& step = execution.steps[position];
+        if (step.kind == R5RenderGraphFrameStepKind::Compute)
+            return;
+        const R5RenderGraphFrameGraphicsNode& node = execution.nodes[step.index];
+        const auto copy = [&](const std::string& source, VkImage image, VkFormat format, VkImageLayout layout) {
+            if (!std::ranges::contains(capture_steps, std::pair(image, position)))
+                return;
+            const auto resource = std::ranges::find(generation->images, source,
+                &R5RenderGraphVulkanImageResource::source);
+            if (resource != generation->images.end())
+            {
+                capture_readback_.record(command, memory_allocator_, image, layout,
+                    {.source = source, .node = node.node_id, .format = format, .extent = resource->extent});
+            }
+        };
+        for (const R5RenderGraphFrameColorAttachment& color : node.color_attachments)
+            copy(color.source, color.image, color.format, color.layout);
+        if (node.depth_attachment)
+        {
+            copy(node.depth_attachment->source, node.depth_attachment->image,
+                node.depth_attachment->format, node.depth_attachment->layout);
+        }
+    };
+
     for (const R5RenderGraphFrameStep& step : execution.steps)
     {
         const auto node_cpu_begin = std::chrono::steady_clock::now();
@@ -6779,6 +6885,8 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             profiler::add_zone(node_name, node_cpu_begin, node_cpu_end);
             profile.nodes.push_back(
                 {std::string(node_name), cpu_ms, query_index});
+            if (!capture_steps.empty())
+                capture_images(static_cast<std::size_t>(&step - execution.steps.data()));
         };
         if (step.kind == R5RenderGraphFrameStepKind::Compute)
         {
@@ -7202,6 +7310,13 @@ Status VulkanCore::end_frame_impl()
         }
     }
 
+    const bool capture = capture_requested_ && !frame_aborted_;
+    if (capture && swapchain_transfer_source_)
+    {
+        capture_readback_.record(command, memory_allocator_, images_[image_index_],
+            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            {.source = "final", .node = "present", .format = swapchain_format_, .extent = swapchain_extent_});
+    }
     if (std::exchange(save_picture_update_, false) && !frame_aborted_ && swapchain_transfer_source_)
     {
         save_picture_.record_copy(physical_device_, memory_allocator_, command, images_[image_index_],
@@ -7296,6 +7411,7 @@ Status VulkanCore::end_frame_impl()
     if (graph_reads_scene && gameplay_published_)
         ++gameplay_frames_drawn_;
     frame_profiles_[frame_index_].submitted = true;
+    frame_profiles_[frame_index_].history_number = profiler::frame_history().current_number();
     image_in_flight_[image_index_] = frame.in_flight;
     if (render_graph_layouts_ && render_graph_layouts_->active())
     {
@@ -7308,6 +7424,19 @@ Status VulkanCore::end_frame_impl()
             return fail("render graph frame submission",
                 VK_ERROR_INITIALIZATION_FAILED, diagnostics.c_str());
         }
+    }
+
+    if (capture)
+    {
+        capture_requested_ = false;
+        if (!check(vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE,
+                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences(capture)"))
+        {
+            destroy_screenshot_staging();
+            return Status::Fatal;
+        }
+        captured_images_ = capture_readback_.take(memory_allocator_);
+        capture_ready_ = true;
     }
 
     if (screenshot_copy_recorded)
@@ -8044,6 +8173,7 @@ void VulkanCore::shutdown() noexcept
         pipeline_cache_ = VK_NULL_HANDLE;
         canonical_geometry_arena_.shutdown();
         save_picture_.destroy(memory_allocator_);
+        capture_readback_.destroy(memory_allocator_);
         memory_allocator_.shutdown();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;

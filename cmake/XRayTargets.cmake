@@ -8,6 +8,10 @@ function(xray_create_build_settings_target)
     add_library(xray_build_settings INTERFACE)
     xray_target_compiler_defaults(xray_build_settings)
     xray_target_windows_defaults(xray_build_settings)
+    if(XRAY_PORTABLE)
+        # The frame history of xrProfiler exists, see xrCore/profiler.h.
+        target_compile_definitions(xray_build_settings INTERFACE XRAY_FRAME_HISTORY)
+    endif()
     if(XRAY_ENABLE_TRACY)
         # xrCore/profiler.h measures in all targets or in none.
         target_compile_definitions(xray_build_settings INTERFACE XRAY_TRACY)

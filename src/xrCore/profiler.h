@@ -69,3 +69,14 @@
 #	define START_PROFILE_HOT(a) {
 #	define PROF_EVENT_HOT(Name)
 #endif
+
+// A zone that also counts in the history of the last frames. The phase is one of
+// xray::profiler::Phase. Only for the main thread.
+#if defined(XRAY_FRAME_HISTORY)
+#	include "../xrProfiler/FrameHistory.h"
+#	define PROF_PHASE(PhaseName, Name) \
+		PROF_EVENT(Name) \
+		const xray::profiler::PhaseTimer prof_phase_##PhaseName(xray::profiler::Phase::PhaseName);
+#else
+#	define PROF_PHASE(PhaseName, Name) PROF_EVENT(Name)
+#endif

@@ -168,7 +168,19 @@ public:
 	Fvector* GetFVectorPtr(LPCSTR cmd) const;
 	IConsole_Command* GetCommand(LPCSTR cmd) const;
 
+	struct ChangedSetting
+	{
+		xr_string name;
+		xr_string value;
+		xr_string initial;
+	};
+	// Call this before a configuration file is read.
+	void RememberInitialSettings();
+	xr_vector<ChangedSetting> ChangedSettings() const;
+
 protected:
+	xr_map<xr_string, xr_string> m_initial_settings;
+
 	text_editor::line_editor* m_editor;
 	text_editor::line_edit_control& ec();
 

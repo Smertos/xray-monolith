@@ -579,6 +579,47 @@ void damaged_parts_do_not_cost_the_level(Renderer& renderer)
         "a damaged part was not reported");
     renderer.render.level_Unload();
 }
+
+std::string read_text(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    require(file.good(), path.string() + " was not written");
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+// Without a level only the final picture exists. xray.r5_vulkan_device checks the
+// images of the game.
+void a_capture_is_a_complete_folder(Renderer& renderer)
+{
+    const std::string game = std::filesystem::current_path().string();
+    Msg("* opened %s/db for %s", game.c_str(), Core.UserName);
+    const auto frame = [&renderer] {
+        renderer.device.Begin();
+        renderer.device.End();
+    };
+    frame();
+    require(renderer.device.CaptureFrame(), "the capture was refused");
+    require(!renderer.device.CaptureFrame(), "two captures at once");
+    frame();
+    const auto start = std::chrono::steady_clock::now();
+    while (!renderer.device.CaptureFrame())
+    {
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(20), "the capture does not end");
+        frame();
+    }
+    std::vector<std::filesystem::path> folders;
+    for (const auto& entry : std::filesystem::directory_iterator("appdata/captures"))
+        folders.push_back(entry.path());
+    require(folders.size() == 1 && folders[0].string().ends_with("_menu"), "not exactly one folder");
+    require(read_text(folders[0] / "final.png").starts_with("\x89PNG"), "the picture is no PNG file");
+    const std::string json = read_text(folders[0] / "capture.json");
+    const std::string log = read_text(folders[0] / "log.txt");
+    for (const char* member : {"\"commit\": \"", "\"gpu\": \"", "\"graph_nodes\": [", "\"slowest_frames\": [",
+             "\"memory_mb\": {", "\"draws\": [", "\"file\": \"final.png\""})
+        require(json.find(member) != std::string::npos, std::string("the capture has no ") + member);
+    require(log.find("* opened <game>/db for <user>") != std::string::npos, "the last log lines are missing");
+    require((json + log).find(game) == std::string::npos, "the capture names the folder of the game");
+}
 } // namespace r5_level_loading_tests
 
 int R5LevelLoadingTests(int argument_count, char** arguments)
@@ -620,6 +661,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     {
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
+        a_capture_is_a_complete_folder(renderer);
     }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)

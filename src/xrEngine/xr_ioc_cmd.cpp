@@ -95,6 +95,26 @@ public:
 	}
 };
 
+class CCC_R5Capture : public IConsole_Command
+{
+public:
+	CCC_R5Capture(LPCSTR name) : IConsole_Command(name)
+	{
+		bEmptyArgsHandled = TRUE;
+	}
+
+	void Info(TInfo& info) override
+	{
+		xr_strcpy(info, "writes the next frame, its images and the last frame times to appdata/captures");
+	}
+
+	void Execute(LPCSTR) override
+	{
+		if (!Device.m_pRender || !Device.m_pRender->CaptureFrame())
+			Msg("! R5 capture: not possible now");
+	}
+};
+
 class CCC_R5ReloadRenderGraph : public IConsole_Command
 {
 public:
@@ -1049,6 +1069,7 @@ void CCC_Register()
 #ifdef STATIC_RENDERER_R5
 	CMD1(CCC_R5ReloadShaders, "r5_reload_shaders");
 	CMD1(CCC_R5ReloadRenderGraph, "r5_reload_render_graph");
+	CMD1(CCC_R5Capture, "r5_capture");
 #endif
 
 #ifdef DEBUG

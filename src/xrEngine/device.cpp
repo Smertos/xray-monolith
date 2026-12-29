@@ -551,6 +551,9 @@ void CRenderDevice::on_idle()
 		return;
 	}
 
+#if defined(XRAY_FRAME_HISTORY)
+	xray::profiler::frame_history().begin_frame();
+#endif
 	PROF_FRAME("X-RAY Primary thread");
 	PROF_EVENT("Frame");
 
@@ -566,7 +569,7 @@ void CRenderDevice::on_idle()
 
 	if (g_loading_events.size())
 	{
-		PROF_EVENT("Pop loading event");
+		PROF_PHASE(LoadingStep, "Pop loading event")
 		if (g_loading_events.front()())
 			g_loading_events.pop_front();
 		pApp->LoadDraw();
@@ -655,7 +658,7 @@ void CRenderDevice::on_idle()
 #ifdef ECO_RENDER // ECO_RENDER START
 	if (Device.Paused() || IsMainMenuActive() || ps_framelimiter)
 	{
-		PROF_EVENT("Eco Render");
+		PROF_PHASE(FrameLimiter, "Eco Render")
 
 		if (refresh_rate == 0)
 			refresh_rate = GetMonitorRefresh();
@@ -705,7 +708,7 @@ void CRenderDevice::on_idle()
 	// *** Suspend threads
 	// Capture startup point
 	// Release end point - allow thread to wait for startup point
-	START_PROFILE("Suspend threads");
+	{ PROF_PHASE(WaitForSecondThread, "Suspend threads")
 	mt_csEnter.Enter();
 	mt_csLeave.Leave();
 	STOP_PROFILE;
@@ -993,7 +996,7 @@ void CRenderDevice::FrameMove()
 	Statistic->EngineTOTAL.Begin();
 	// TODO: HACK to test loading screen.
 	//if(!g_bLoaded)
-	START_PROFILE("Process seqFrame");
+	{ PROF_PHASE(Update, "Process seqFrame")
 	Device.seqFrame.Process(rp_Frame);
 	STOP_PROFILE;
 	g_bLoaded = TRUE;

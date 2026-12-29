@@ -28,6 +28,10 @@ target_link_libraries(xrRenderPC_R5ShaderRuntime PUBLIC xrShaderCompiler)
 
 add_library(xrRenderPC_R5Core STATIC
     R5CanonicalGeometryArena.cpp
+    R5CaptureReadback.cpp
+    R5CaptureReadback.h
+    R5FrameCapture.cpp
+    R5FrameCapture.h
     R5CanonicalGeometryArena.h
     R5DdsImage.cpp
     R5DdsImage.h
@@ -130,9 +134,23 @@ target_link_libraries(xrRenderPC_R5Core
 )
 target_compile_definitions(xrRenderPC_R5Core PRIVATE XRAY_R5_V1)
 
+# Runs in each build, and compiles one small file when the commit changed.
+set(_commit_source "${CMAKE_CURRENT_BINARY_DIR}/source_commit.cpp")
+add_custom_target(xray_write_source_commit
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}" "-DOUTPUT=${_commit_source}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/scripts/write_commit.cmake"
+    BYPRODUCTS "${_commit_source}"
+    VERBATIM
+)
+add_library(xray_source_commit STATIC "${_commit_source}")
+xray_apply_target_defaults(xray_source_commit)
+add_dependencies(xray_source_commit xray_write_source_commit)
+
 add_library(xrRenderPC_R5 STATIC
         R5ApplicationRender.cpp
         R5ApplicationRender.h
+        R5CaptureWriter.cpp
+        R5CaptureWriter.h
         R5ControlledRenderable.cpp
         R5ControlledRenderable.h
         R5EnvironmentAdapters.cpp
@@ -206,6 +224,8 @@ target_link_libraries(xrRenderPC_R5
         PRIVATE
             xrImageCodec
             xrParticles
+            xrProfiler
+            xray_source_commit
 )
 target_compile_definitions(xrRenderPC_R5 PRIVATE XRAY_R5_V1)
 
