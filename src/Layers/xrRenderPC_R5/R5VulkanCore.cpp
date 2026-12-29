@@ -534,6 +534,13 @@ std::uint64_t elapsed_timestamp(std::uint64_t begin, std::uint64_t end, std::uin
     return (end - begin) & mask;
 }
 
+std::uint64_t own_timestamp(std::uint64_t begin, std::uint64_t end, std::uint64_t previous_end,
+    std::uint32_t valid_bits) noexcept
+{
+    return std::min(elapsed_timestamp(begin, end, valid_bits),
+        elapsed_timestamp(previous_end, end, valid_bits));
+}
+
 bool present_result_enqueued(VkResult result) noexcept
 {
     return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
@@ -2348,6 +2355,7 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             detail::update_frame_statistics_metric(
                 frame_statistics_.cpu[index], sample.cpu_ms[index]);
         }
+        std::uint64_t previous_end = timestamps.empty() ? 0 : timestamps.front();
         for (const FrameProfileNodeSample& node_sample : sample.nodes)
         {
             auto metric = std::ranges::find(frame_profile_nodes_,
@@ -2374,10 +2382,12 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
             if (gpu_results_available && sample.query_count >= 2 &&
                 node_sample.query_index <= sample.query_count - 2)
             {
-                const std::uint64_t begin = timestamps[node_sample.query_index];
                 const std::uint64_t end = timestamps[node_sample.query_index + 1];
-                const double gpu_ms = static_cast<double>(
-                    detail::elapsed_timestamp(begin, end, timestamp_valid_bits_)) *
+                const std::uint64_t own = detail::own_timestamp(
+                    timestamps[node_sample.query_index], end, previous_end, timestamp_valid_bits_);
+                const std::uint64_t begin = end - own;
+                previous_end = end;
+                const double gpu_ms = static_cast<double>(own) *
                     physical_device_properties_.limits.timestampPeriod / 1'000'000.0;
                 metric->gpu.total_ms += gpu_ms;
                 metric->gpu.maximum_ms = std::max(metric->gpu.maximum_ms, gpu_ms);

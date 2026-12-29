@@ -751,6 +751,12 @@ void TimestampsSurviveTheEndOfTheClock()
         "a clock that started again gives a wrong duration");
     Require(elapsed_timestamp(~0ULL, 1, 64) == 2,
         "a clock with all bits gives a wrong duration after its end");
+    // The second pass is read at 10, while the first one works until 40.
+    Require(own_timestamp(10, 45, 40, 64) == 5, "a pass counts the work of the one before it");
+    Require(own_timestamp(50, 60, 40, 64) == 10, "a pass counts the time before its begin");
+    constexpr std::uint64_t Last = (1ULL << 36) - 1;
+    Require(own_timestamp(Last - 9, 20, 5, 36) == 15 && own_timestamp(Last - 9, 20, Last - 19, 36) == 30,
+        "a clock that started again gives a wrong time of a pass");
 }
 
 void FrameStatisticsPublishLatestSampleAndExposeStableStageNames()
