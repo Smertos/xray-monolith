@@ -56,8 +56,6 @@ enum class R5OrderedStream : std::uint32_t
     Transparent,
     Distortion,
     Flares,
-    // Without draws. R5GpuFrameData::depth_of_field switches its passes on.
-    DepthOfField,
 };
 
 // Per-frame draw sources, in the order they keep their slots when a frame
@@ -232,6 +230,24 @@ struct R5GpuFrameData
     // See r4_depth_of_field.
     std::array<float, 4> depth_of_field = {};
 };
+
+// Passes whose effect a setting or the weather has switched off. Nothing reads their
+// images then, so the renderer does not begin them.
+constexpr bool r5_pass_is_off(std::string_view node, const R5GpuFrameData& frame) noexcept
+{
+    if (node == "gameplay_rain_occlusion" || node == "gameplay_rain_streaks" ||
+        node == "gameplay_rain_splashes")
+        return frame.rain_color_and_density[3] <= .0001f;
+    if (node == "gameplay_wet_occlusion")
+        return frame.wet_surfaces[0] <= 0.f;
+    if (node == "gameplay_sun_shafts")
+        return frame.sun_shafts[0] <= 0.f;
+    if (node == "gameplay_dof_blur_x" || node == "gameplay_dof_blur_y" || node == "gameplay_dof")
+        return frame.depth_of_field[1] <= 0.f;
+    if (node == "gameplay_smaa_edges" || node == "gameplay_smaa_weights")
+        return frame.renderer_settings1[0] == 0;
+    return false;
+}
 
 // The distances of r2_dof and r2_dof_sky for the GPU, as DOFFactor of R4
 // depth_of_field.ps uses them.

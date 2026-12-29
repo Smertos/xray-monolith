@@ -12,7 +12,7 @@
     "vertexCount": 3
   },
   "inputs": {
-    "sceneColor": {"source": "gameplay_rain_composite.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+    "sceneColor": {"source": "gameplay_clouds.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
   "outputs": {
     "sceneCopy": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}},

@@ -60,7 +60,7 @@ R5RainVertex vs_rain(uint vertex : SV_VertexID,
 
 struct R5RainOutput
 {
-    XRAY_R5_COLOR_OUTPUT_overlay float4 overlay : SV_Target0;
+    XRAY_R5_COLOR_OUTPUT_sceneColor float4 sceneColor : SV_Target0;
 };
 
 R5RainOutput ps_rain(R5RainVertex input)
@@ -70,6 +70,6 @@ R5RainOutput ps_rain(R5RainVertex input)
     float4 texel = rainTexture.Sample(materialSamplers[0], uv);
     float alpha = saturate(texel.a * input.alpha);
     R5RainOutput output;
-    output.overlay = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);
+    output.sceneColor = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);
     return output;
 }

@@ -6952,8 +6952,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
             node.ordered_stream == R5OrderedStream::None)
             return true;
-        if (node.ordered_stream == R5OrderedStream::DepthOfField)
-            return gameplay_scene_.frame.depth_of_field[1] > 0.f;
         const R5DrawRange range = r5_stream_draws(gameplay_scene_.draws, node.ordered_stream);
         // The pass that moves the image also draws the visor.
         return range.first != range.end ||
@@ -7107,6 +7105,11 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         const R5RenderGraphFrameGraphicsNode& node =
             execution.nodes[step.index];
         record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
+        if (r5_pass_is_off(node.node_id, gameplay_scene_.frame))
+        {
+            finish_profile_node();
+            continue;
+        }
         if (!node_draws(node) && std::ranges::none_of(node.color_attachments,
                 [](const R5RenderGraphFrameColorAttachment& attachment) {
                     return attachment.load_operation == VK_ATTACHMENT_LOAD_OP_CLEAR;

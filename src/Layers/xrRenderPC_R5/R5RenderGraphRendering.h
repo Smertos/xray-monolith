@@ -31,6 +31,7 @@ enum class R5RenderGraphBlendMode : std::uint8_t
     // source0 + destination * source1, so that one ordered pass can mix draws
     // with different blend equations.
     DualSource,
+    Additive,
 };
 
 struct R5RenderGraphPipelineStagePlan

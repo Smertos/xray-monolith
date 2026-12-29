@@ -524,7 +524,6 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.draw_stream.transparent", "draw_stream<ordered>"},
                     {"builtin.draw_stream.distortion", "draw_stream<ordered>"},
                     {"builtin.draw_stream.flares", "draw_stream<ordered>"},
-                    {"builtin.draw_stream.depth_of_field", "draw_stream<ordered>"},
                     {"builtin.draw.procedural", "draw<procedural>"},
                     {"builtin.dispatch.compute", "dispatch<compute>"},
                     {"builtin.frame.data", "storage_buffer<R5FrameData>"},
