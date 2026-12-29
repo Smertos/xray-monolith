@@ -5841,6 +5841,8 @@ void AnimatedModelsMatchR4()
         meshes[type] = device.core.create_skinned_mesh(surfaces[type], indices);
         Require(valid_handle_value(meshes[type]), "a skinned mesh was not created");
     }
+    Require(device.core.geometry_arena_statistics().staging_allocated_bytes <= 1024 * 1024,
+        "a few small models needed a large upload buffer");
     RequireStatus(device.core.end_frame(), Status::Success, "frame did not end");
 
     struct Use

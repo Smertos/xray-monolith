@@ -172,6 +172,8 @@ void HistoryKeepsTheLastFrames()
     {
         history.add(profiler::Phase::Physics, 2.);
         history.add(profiler::Phase::Physics, 3.);
+        if (frame == count - 7)
+            history.set_loading();
         now += frame == count - 5 ? 80ms : 10ms;
         history.begin_frame(now);
         // The GPU ends two frames later.
@@ -186,6 +188,8 @@ void HistoryKeepsTheLastFrames()
     Require(slowest->phase_ms[static_cast<std::size_t>(profiler::Phase::Physics)] == 5.f &&
             slowest->gpu_ms == 7.f && frames.back().gpu_ms < 0.f,
         "a frame has the times of another one");
+    Require(std::ranges::count(frames, true, &profiler::FrameTimes::loading) == 1 &&
+            (frames.end() - 7)->loading, "the wrong frames were behind the loading screen");
     history.skip_frame();
     history.begin_frame(now + 5s);
     Require(history.frames().size() == frames.size() &&

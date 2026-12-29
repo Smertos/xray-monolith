@@ -44,7 +44,8 @@ enough memory for its copy. The main menu has only `final.png`.
   frame. Captures of builds before December 30, 2026 count the end of each node twice.
 - `history`: the times of the last 4096 frames, which is about a minute at 60 frames
   per second, and the parts of the 20 slowest ones. It pauses while another window is
-  active.
+  active. `slowest_loading_frames` has the ones that the loading screen hid, also the
+  first 60 of a level. They are long on purpose, and the player does not see them.
 - `settings_changed`: console variables that differ from the start of the program
 - `shadow_maps`: each view of a lamp that has a place in the shadow atlas, with its
   light, range and size. `drawn` says why the frame drew it again, and is null for a map
@@ -60,7 +61,8 @@ enough memory for its copy. The main menu has only `final.png`.
 The parts of a slow frame overlap: `update` contains `objects`, `scheduler`, `physics`
 and most of `lua`, `dynamic_submission` contains `skinning` (bones and draws, not the
 vertices, which the graph node `gameplay_skinning` moves), and `render_scene`
-contains `scene_upload`.
+contains `scene_upload`. `new_materials` and `model_upload` are what something costs
+that is drawn for the first time. Most of it is inside `skinning`.
 
 ## Read it from the command line
 

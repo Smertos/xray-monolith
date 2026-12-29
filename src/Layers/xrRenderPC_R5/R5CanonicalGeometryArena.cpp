@@ -328,7 +328,7 @@ std::uint64_t R5CanonicalGeometryArena::release(
 }
 
 bool R5CanonicalGeometryArena::append_staging_chunk(VkDeviceSize size,
-    bool dedicated, std::uint32_t& index, std::string& diagnostics)
+    std::string& diagnostics)
 {
     if (pending_staging_.size() >= std::numeric_limits<std::uint32_t>::max())
     {
@@ -353,8 +353,6 @@ bool R5CanonicalGeometryArena::append_staging_chunk(VkDeviceSize size,
         return false;
     }
     chunk.size = size;
-    chunk.dedicated = dedicated;
-    index = static_cast<std::uint32_t>(pending_staging_.size());
     try
     {
         pending_staging_.push_back(std::move(chunk));
@@ -376,38 +374,30 @@ bool R5CanonicalGeometryArena::stage_range(std::span<const std::byte> bytes,
         return false;
 
     VkDeviceSize source_offset = 0;
-    std::uint32_t staging_index = 0;
-    const bool dedicated = bytes.size() > chunk_size_;
-    if (!dedicated && !pending_staging_.empty() &&
-        !pending_staging_.back().dedicated)
+    bool fits = false;
+    if (!pending_staging_.empty())
     {
+        const StagingChunk& last = pending_staging_.back();
         std::uint64_t aligned = 0;
-        auto& chunk = pending_staging_.back();
-        if (align_up(chunk.used, 16, aligned) &&
-            aligned <= chunk.size && bytes.size() <= chunk.size - aligned)
-        {
-            staging_index = static_cast<std::uint32_t>(
-                pending_staging_.size() - 1);
+        fits = align_up(last.used, 16, aligned) && aligned <= last.size &&
+            bytes.size() <= last.size - aligned;
+        if (fits)
             source_offset = aligned;
-        }
-        else if (!append_staging_chunk(chunk_size_, false, staging_index,
-                     diagnostics))
-        {
-            return false;
-        }
     }
-    else
+    // While the game runs, a frame uploads a few models or none, and the first write
+    // to new memory of an integrated GPU can cost time for all of it. A level load
+    // soon reaches the largest size.
+    constexpr std::uint64_t first_size = 1024 * 1024;
+    std::uint64_t staging_size = 0;
+    if (!fits && (!align_up(bytes.size(), 16, staging_size) ||
+            !append_staging_chunk(std::max(staging_size, std::min(chunk_size_,
+                pending_staging_.empty() ? first_size : pending_staging_.back().size * 2)),
+                diagnostics)))
     {
-        std::uint64_t staging_size = chunk_size_;
-        if (dedicated && !align_up(bytes.size(), 16, staging_size))
-            return false;
-        if (!append_staging_chunk(staging_size, dedicated, staging_index,
-                diagnostics))
-        {
-            return false;
-        }
+        return false;
     }
 
+    const auto staging_index = static_cast<std::uint32_t>(pending_staging_.size() - 1);
     auto& staging = pending_staging_[staging_index];
     std::memcpy(static_cast<std::byte*>(staging.memory.mapped) + source_offset,
         bytes.data(), bytes.size());

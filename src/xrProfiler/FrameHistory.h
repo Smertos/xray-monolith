@@ -27,6 +27,8 @@ enum class Phase : std::uint8_t
     StaticSubmission,
     DynamicSubmission, // Contains Skinning.
     Skinning,
+    NewMaterials,      // Of all that is drawn for the first time.
+    ModelUpload,       // Of animated models that are drawn for the first time.
     Details,
     HudSubmission,
     ShadowCasters,
@@ -51,6 +53,8 @@ struct FrameTimes
     // From the start of the first render-graph node to the end of the last one.
     // Negative without a measurement.
     float gpu_ms = -1;
+    // The loading screen hid it.
+    bool loading = false;
     std::array<float, PhaseCount> phase_ms = {};
 };
 
@@ -58,7 +62,7 @@ class FrameHistory final
 {
 public:
     using Clock = std::chrono::steady_clock;
-    // Ten seconds at 400 frames per second, or a minute at 60. Uses 440 KB.
+    // Ten seconds at 400 frames per second, or a minute at 60. Uses 480 KB.
     static constexpr std::size_t Capacity = 4096;
 
     FrameHistory();
@@ -71,6 +75,7 @@ public:
     {
         current_.phase_ms[static_cast<std::size_t>(phase)] += static_cast<float>(milliseconds);
     }
+    void set_loading() noexcept { current_.loading = true; }
     // The GPU ends a frame later than the CPU.
     std::uint32_t current_number() const noexcept { return current_.number; }
     void set_gpu_time(std::uint32_t number, double milliseconds) noexcept;
