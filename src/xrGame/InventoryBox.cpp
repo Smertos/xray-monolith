@@ -30,11 +30,10 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 	case GE_TRADE_BUY:
 	case GE_OWNERSHIP_TAKE:
 		{
-			u16 id;
-			P.r_u16(id);
-			CObject* itm = Level().Objects.net_Find(id);
-			VERIFY(itm);
-			m_items.push_back(id);
+			CObject* itm = read_event_item(P, type);
+			if (!itm)
+				break;
+			m_items.push_back(itm->ID());
 			itm->H_SetParent(this);
 			itm->setVisible(FALSE);
 			itm->setEnabled(FALSE);
@@ -55,12 +54,11 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 	case GE_TRADE_SELL:
 	case GE_OWNERSHIP_REJECT:
 		{
-			u16 id;
-			P.r_u16(id);
-			CObject* itm = Level().Objects.net_Find(id);
-			VERIFY(itm);
+			CObject* itm = read_event_item(P, type);
+			if (!itm)
+				break;
 			xr_vector<u16>::iterator it;
-			it = std::find(m_items.begin(), m_items.end(), id);
+			it = std::find(m_items.begin(), m_items.end(), itm->ID());
 			VERIFY(it!=m_items.end());
 			m_items.erase(it);
 
