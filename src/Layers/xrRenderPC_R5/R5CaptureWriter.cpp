@@ -250,7 +250,7 @@ void write_draws(CaptureJson& json, std::vector<R5CapturedDraws>& draws)
     json.compact(false);
 }
 
-void write_memory(CaptureJson& json, const VulkanCore& core)
+void write_memory(CaptureJson& json, const VulkanCore& core, std::span<const CapturedImage> images)
 {
     std::size_t free_bytes = 0;
     std::size_t reserved = 0;
@@ -260,6 +260,17 @@ void write_memory(CaptureJson& json, const VulkanCore& core)
     const R5VulkanHeapBudget video = core.video_memory();
     json.begin_object("memory_mb");
     json.number("process", megabytes(resident));
+    std::size_t used = 0;
+    std::size_t unused = 0;
+    if (heap_usage(used, unused))
+    {
+        json.number("heap_used", megabytes(used));
+        json.number("heap_unused", megabytes(unused));
+    }
+    std::uint64_t image_bytes = 0;
+    for (const CapturedImage& image : images)
+        image_bytes += image.bytes.size();
+    json.number("capture", megabytes(image_bytes));
     json.number("system_available", megabytes(r5_available_system_memory()));
     json.number("video", megabytes(video.usage));
     json.number("video_budget", megabytes(video.budget));
@@ -415,7 +426,7 @@ void R5CaptureWriter::start(const VulkanCore& core, std::vector<CapturedImage> i
         json.integer("width", core.extent().width);
         json.integer("height", core.extent().height);
         write_game(json);
-        write_memory(json, core);
+        write_memory(json, core, job->images);
         write_render_times(json, core);
         write_history(json);
         write_settings(json);

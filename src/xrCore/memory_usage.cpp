@@ -79,11 +79,28 @@ XRCORE_API void log_vminfo()
 	);
 }
 
+bool heap_usage(size_t& used, size_t& unused)
+{
+#if defined(__GLIBC__)
+	const struct mallinfo2 info = mallinfo2();
+	// The second number counts the large blocks, which have a mapping of their own.
+	used = info.uordblks + info.hblkhd;
+	unused = info.fordblks;
+	return true;
+#else
+	used = unused = 0;
+	return false;
+#endif
+}
+
 size_t xrMemory::mem_usage()
 {
 #if defined(XR_PLATFORM_POSIX)
 #if defined(__GLIBC__)
-	return static_cast<size_t>(mallinfo2().uordblks);
+	size_t used = 0;
+	size_t unused = 0;
+	heap_usage(used, unused);
+	return used;
 #else
 	size_t free_bytes = 0;
 	size_t reserved_bytes = 0;

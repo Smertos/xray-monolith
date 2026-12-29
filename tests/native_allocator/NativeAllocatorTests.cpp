@@ -138,6 +138,38 @@ void regrown_memory_is_zeroed()
             xr_free(block);
         }
 }
+// Otherwise the process stays as large as the largest moment of the game.
+void large_blocks_go_back_to_the_system()
+{
+    size_t used = 0;
+    size_t unused = 0;
+    // A sanitizer has an allocator of its own and reports nothing.
+    if (!heap_usage(used, unused) || used == 0)
+        return;
+    constexpr size_t image = 16 * 1024 * 1024;
+    // Without a fixed limit, glibc keeps every later block that is smaller than this one.
+    void* first = xr_malloc(image * 3 / 2);
+    xr_free(first);
+    constexpr size_t count = 8;
+    void* images[count];
+    void* between[count];
+    for (size_t index = 0; index != count; ++index)
+    {
+        images[index] = xr_malloc(image);
+        // Large enough to end up behind the image and not in an older gap.
+        between[index] = xr_malloc(900 * 1024);
+    }
+    size_t used_by_images = 0;
+    heap_usage(used_by_images, unused);
+    require(used_by_images >= used + count * image, "large blocks were not counted");
+    for (void* block : images)
+        xr_free(block);
+    heap_usage(used, unused);
+    require(used + count * image <= used_by_images && unused < image,
+        "the allocator kept large blocks that were freed");
+    for (void* block : between)
+        xr_free(block);
+}
 } // namespace
 
 int main()
@@ -153,6 +185,7 @@ int main()
         if (round == 0)
             Core._initialize("native_allocator", nullptr, FALSE);
     }
+    large_blocks_go_back_to_the_system();
     std::puts("native allocator: ok");
     std::fflush(stdout);
     // The core is not made to be destroyed without a full shutdown.

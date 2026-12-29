@@ -36,7 +36,10 @@ enough memory for its copy. The main menu has only `final.png`.
 
 - `commit`, `gpu`, `driver`, `command_line`, `width`, `height`
 - `game`: level, camera, weather, time of day, rain, fog
-- `memory_mb`: the process, the system, video memory and textures
+- `memory_mb`: the process, the system, video memory and textures. `heap_used` is what
+  the game has allocated, and `heap_unused` what the allocator holds without using it
+  (only on Linux). `capture` is the size of the images of this capture, which `process`
+  and `heap_used` contain. To look for a leak, compare `heap_used`.
 - `cpu_ms` and `graph_nodes`: the CPU stages, and the CPU and GPU time of each
   render-graph node. They belong to the frame one or two before the picture, because
   copying the images would falsify those of the captured frame. The GPU time of a node
