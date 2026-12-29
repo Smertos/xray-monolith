@@ -33,25 +33,35 @@ float4 r5_wet_offsets(float2 position, uint set)
         blend.y);
 }
 
-// The share of the open sky at a point, linear between texels. Rain falls
-// everywhere outside the map, as in R4.
-float r5_wet_tap(Texture2D<float> wetDepth, float3 coordinate)
+// The depth of what stops the rain at a texel of the endless map. Rain falls everywhere
+// outside the cells, as outside the map of R4.
+float r5_wet_blocker(R5FrameData frame, Texture2D<float> wetDepth, int2 texel, int cellTexels)
 {
-    if (any(coordinate <= 0.0) || any(coordinate >= 1.0))
+    int2 cell = int2(floor(float2(texel) / float(cellTexels)));
+    int2 place = cell & 3;
+    if (any(cell < int2(frame.wetCells.xy)) || any(cell >= int2(frame.wetCells.xy) + 4) ||
+        (uint(frame.wetCells.z) & (1u << uint(place.y * 4 + place.x))) == 0u)
         return 1.0;
+    return wetDepth.Load(int3(place * cellTexels + texel - cell * cellTexels, 0));
+}
+
+// The share of the open sky at a point, linear between texels.
+float r5_wet_tap(R5FrameData frame, Texture2D<float> wetDepth, float2 position, float depth)
+{
     uint width;
     uint height;
     wetDepth.GetDimensions(width, height);
-    float2 texel = coordinate.xy * float2(width, height) - 0.5;
+    int cellTexels = int(width) / 4;
+    // The matrix maps a cell to -1 ... 1.
+    float2 texel = position * (0.5 * frame.wetViewProjection[0][0] * float(cellTexels)) - 0.5;
     int2 first = int2(floor(texel));
-    int2 last = int2(width, height) - 1;
     float2 blend = texel - floor(texel);
     float4 blockers = float4(
-        wetDepth.Load(int3(clamp(first, 0, last), 0)),
-        wetDepth.Load(int3(clamp(first + int2(1, 0), 0, last), 0)),
-        wetDepth.Load(int3(clamp(first + int2(0, 1), 0, last), 0)),
-        wetDepth.Load(int3(clamp(first + int2(1, 1), 0, last), 0)));
-    float4 open = coordinate.z <= blockers ? 1.0 : 0.0;
+        r5_wet_blocker(frame, wetDepth, first, cellTexels),
+        r5_wet_blocker(frame, wetDepth, first + int2(1, 0), cellTexels),
+        r5_wet_blocker(frame, wetDepth, first + int2(0, 1), cellTexels),
+        r5_wet_blocker(frame, wetDepth, first + int2(1, 1), cellTexels));
+    float4 open = depth <= blockers ? 1.0 : 0.0;
     return lerp(lerp(open.x, open.y, blend.x), lerp(open.z, open.w, blend.x), blend.y);
 }
 
@@ -59,17 +69,16 @@ float r5_wet_tap(Texture2D<float> wetDepth, float3 coordinate)
 float r5_wet_shelter(R5FrameData frame, Texture2D<float> wetDepth,
     float3 worldPosition, float3 normal)
 {
-    float3 coordinate = mul(frame.wetViewProjection, float4(worldPosition, 1.0)).xyz;
-    coordinate.xy = coordinate.xy * 0.5 + 0.5;
-    coordinate.z -= frame.wetSurfaces.w;
-    float2 position = worldPosition.xz + normal.xz * 0.02;
-    float4 offsets0 = r5_wet_offsets(position, 0u) * frame.wetSurfaces.z;
-    float4 offsets1 = r5_wet_offsets(position, 1u) * frame.wetSurfaces.z;
+    float depth = dot(frame.wetViewProjection[2], float4(worldPosition, 1.0)) -
+        frame.wetSurfaces.w;
+    float2 jitter = worldPosition.xz + normal.xz * 0.02;
+    float4 offsets0 = r5_wet_offsets(jitter, 0u) * frame.wetSurfaces.z;
+    float4 offsets1 = r5_wet_offsets(jitter, 1u) * frame.wetSurfaces.z;
     return 0.25 * (
-        r5_wet_tap(wetDepth, coordinate + float3(offsets0.xy, 0.0)) +
-        r5_wet_tap(wetDepth, coordinate + float3(offsets0.zw, 0.0)) +
-        r5_wet_tap(wetDepth, coordinate + float3(offsets1.xy, 0.0)) +
-        r5_wet_tap(wetDepth, coordinate + float3(offsets1.zw, 0.0)));
+        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets0.xy, depth) +
+        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets0.zw, depth) +
+        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets1.xy, depth) +
+        r5_wet_tap(frame, wetDepth, worldPosition.xz + offsets1.zw, depth));
 }
 
 // R4 GetNVNMap. The sixteen layers are the slices of a volume that plays once a

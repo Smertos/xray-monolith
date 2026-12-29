@@ -2188,6 +2188,19 @@ struct R5RenderInterface::Impl
     std::unordered_map<std::string,
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
     std::vector<const R5Light*> collected_lights_scratch;
+    xray::render::r5::R5WetMap wet_map;
+    xray::render::r5::R5DropMap drop_map;
+    // The rain of the frame. See plan_rain_maps.
+    struct RainFrame
+    {
+        std::array<float, 4> wind = {};
+        std::array<float, 16> view_projection = {};
+        std::array<float, 16> inverse_view_projection = {};
+        std::array<float, 4> direction_and_bias = {0.f, -1.f, 0.f, 0.f};
+        bool wet = false;
+        bool draws_drop_map = false;
+        std::optional<xray::render::r5::R5WetMap::Cell> wet_cell;
+    } rain;
     std::vector<xray::render::r5::R5VisibleSector> visible_sectors;
     // The last sector of the camera that the game knows.
     std::optional<u32> reported_sector;
@@ -3519,6 +3532,8 @@ void R5RenderInterface::level_Unload()
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.clear();
+    m_impl->wet_map.clear();
+    m_impl->drop_map.clear();
     m_impl->visible_sectors.clear();
     m_impl->reported_sector.reset();
     m_impl->occlusion.clear();
@@ -6317,6 +6332,7 @@ std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
     m_impl->light_view_spatials.clear();
     const Impl::WorldQueue::UseScope only_shadows(m_impl->world_queue, {.camera = false});
     collect_sun_casters(identity);
+    plan_rain_maps();
     collect_rain_blockers(identity);
     // Geometry outside the camera view still blocks lights that shine into it.
     // The GPU discards these draws for the camera.
@@ -6391,23 +6407,92 @@ void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
     collect_casters(caster_frustum(volume), identity);
 }
 
-// What stands above the visible ground keeps it dry, and stops the drops. R4
-// render_rain collects no objects either.
+// Decides which parts of the rain maps this frame draws. Most frames draw nothing.
+void R5RenderInterface::plan_rain_maps()
+{
+    Impl::RainFrame& rain = m_impl->rain;
+    const xray::render::r5::FrameEnvironment& environment = m_impl->frame_environment;
+    const std::uint64_t drawn_frames = m_impl->device.gameplay_frames_drawn();
+    const Fvector& eye = Device.vCameraPosition;
+
+    const float wind_direction = -environment.wind_direction;
+    const float gust = g_pGamePersistent ? std::clamp(
+        g_pGamePersistent->Environment().wind_strength_factor, 0.f, 1.f) : 0.f;
+    const float wind_strength = std::clamp(
+        environment.wind_velocity * 0.001f + (gust - .5f) * .3f, 0.f, 1.f);
+    rain.wind = {_sin(wind_direction), _cos(wind_direction), wind_strength, gust};
+    const float tilt = deg2rad(35.f) * wind_strength;
+    Fvector direction;
+    direction.set(rain.wind[0] * _sin(tilt), -_cos(tilt), rain.wind[1] * _sin(tilt));
+    direction.normalize_safe();
+    rain.direction_and_bias = {direction.x, direction.y, direction.z, .0015f};
+
+    const bool rains = environment.rain_density >= EPS_L;
+    rain.draws_drop_map = rains && m_impl->drop_map.advance(
+        {eye.x, eye.y, eye.z}, {direction.x, direction.y, direction.z}, drawn_frames);
+    if (rain.draws_drop_map)
+    {
+        constexpr float extent = xray::render::r5::R5DropMap::Extent;
+        Fvector position;
+        position.mad(eye, direction, -64.f);
+        Fvector up = {0.f, 1.f, 0.f};
+        if (_abs(up.dotproduct(direction)) > .99f)
+            up.set(0.f, 0.f, 1.f);
+        Fmatrix view;
+        view.build_camera_dir(position, direction, up);
+        Fmatrix projection;
+        projection.build_projection_ortho(extent, extent, .1f, 128.f);
+        Matrix4x4 identity = {};
+        for (const int element : {0, 5, 10, 15})
+            identity.elements[element] = 1.f;
+        const Matrix4x4 view_projection = to_vulkan_glsl_mvp(identity, view, projection);
+        xray::render::r5::store_r5_gameplay_matrix(view_projection.elements, rain.view_projection);
+        Fmatrix inverse;
+        inverse.invert(restore_matrix(view_projection));
+        xray::render::r5::store_r5_gameplay_matrix(
+            snapshot_matrix(inverse).elements, rain.inverse_view_projection);
+    }
+
+    // Both textures stream in.
+    const auto& images = m_impl->frame_environment_images;
+    rain.wet = rains && ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) &&
+        m_impl->device.sampled_image_ready(images.water_splashes) &&
+        m_impl->device.sampled_image_ready(images.water_flow);
+    rain.wet_cell.reset();
+    if (rain.wet)
+        rain.wet_cell = m_impl->wet_map.advance(eye.x, eye.z, drawn_frames);
+}
+
+// What stops the rain. R4 render_rain collects no objects either.
 void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
 {
-    constexpr float straight_down[3] = {0.f, -1.f, 0.f};
-    xray::render::r5::R5SunCascadeSettings settings;
-    settings.split_distances = {.25f * ps_r3_dyn_wet_surf_far,
-        .5f * ps_r3_dyn_wet_surf_far, ps_r3_dyn_wet_surf_far};
-    // The size of the map, which decides how far beside the view it is read.
-    settings.resolutions = {256, 256, 256};
-    settings.distance_toward_sun = 1000.f;
-    xray::render::r5::R5SunCasterVolume volume;
-    if (m_impl->frame_environment.rain_density >= EPS_L &&
-        xray::render::r5::build_r5_sun_caster_volume(
-            sun_cascade_view(straight_down), settings, volume))
+    const Impl::RainFrame& rain = m_impl->rain;
+    if (rain.draws_drop_map)
     {
-        collect_level_geometry(caster_frustum(volume), identity);
+        Fmatrix transform;
+        for (std::size_t element = 0; element != 16; ++element)
+            transform.m[element % 4][element / 4] = rain.view_projection[element];
+        CFrustum frustum;
+        frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+        collect_level_geometry(frustum, identity);
+    }
+    if (rain.wet_cell)
+    {
+        constexpr float extent = xray::render::r5::R5WetMap::CellExtent;
+        const float x = static_cast<float>(rain.wet_cell->x) * extent;
+        const float z = static_cast<float>(rain.wet_cell->z) * extent;
+        std::array<Fplane, 4> sides;
+        sides[0].n.set(-1.f, 0.f, 0.f);
+        sides[0].d = x;
+        sides[1].n.set(1.f, 0.f, 0.f);
+        sides[1].d = -(x + extent);
+        sides[2].n.set(0.f, 0.f, -1.f);
+        sides[2].d = z;
+        sides[3].n.set(0.f, 0.f, 1.f);
+        sides[3].d = -(z + extent);
+        CFrustum column;
+        column.CreateFromPlanes(sides.data(), static_cast<int>(sides.size()));
+        collect_level_geometry(column, identity);
     }
 }
 
@@ -6911,6 +6996,8 @@ void R5RenderInterface::Render()
         if (!record || submission.domain != RenderDomain::World)
             ordered_flags = 0;
         input.flags |= ordered_flags;
+        if (draw.is_level || submission.flags == WorldSubmissionFlags::Tree)
+            input.flags |= xray::render::r5::R5GameplayDrawLevel;
         if (!casts_shadow)
             input.flags |= xray::render::r5::R5GameplayDrawCameraOnly;
         if (unseen || m_impl->shadow_only_draws.contains(index))
@@ -7366,73 +7453,12 @@ void R5RenderInterface::Render()
             gameplay_scene.frame.rain_color_and_density.begin());
         gameplay_scene.frame.rain_color_and_density[3] =
             m_impl->frame_environment.rain_density;
-        const float rain_wind_direction =
-            -m_impl->frame_environment.wind_direction;
-        const float rain_gust = std::clamp(
-            g_pGamePersistent->Environment().wind_strength_factor, 0.f, 1.f);
-        const float rain_wind_strength = std::clamp(
-            m_impl->frame_environment.wind_velocity * 0.001f +
-                (rain_gust - .5f) * .3f,
-            0.f, 1.f);
-        gameplay_scene.frame.weather_wind = {
-            _sin(rain_wind_direction), _cos(rain_wind_direction),
-            rain_wind_strength, rain_gust};
-        const float rain_tilt = deg2rad(35.f) *
-            gameplay_scene.frame.weather_wind[2];
-        Fvector rain_direction;
-        rain_direction.set(
-            gameplay_scene.frame.weather_wind[0] * _sin(rain_tilt),
-            -_cos(rain_tilt),
-            gameplay_scene.frame.weather_wind[1] * _sin(rain_tilt));
-        rain_direction.normalize_safe();
-        constexpr float rain_map_extent = 64.f;
-        constexpr float rain_map_resolution = 512.f;
-        constexpr float rain_map_texel = rain_map_extent / rain_map_resolution;
-        Fvector rain_center;
-        rain_center.mad(Device.vCameraPosition, Device.vCameraDirection, 5.f);
-        Fvector rain_right;
-        rain_right.crossproduct(Fvector{0.f, 1.f, 0.f}, rain_direction);
-        if (rain_right.square_magnitude() < EPS_S)
-            rain_right.set(1.f, 0.f, 0.f);
-        else
-            rain_right.normalize();
-        Fvector rain_map_up;
-        rain_map_up.crossproduct(rain_direction, rain_right).normalize_safe();
-        const float rain_depth_coordinate = rain_center.dotproduct(rain_direction);
-        const float snapped_right = std::floor(
-            rain_center.dotproduct(rain_right) / rain_map_texel) * rain_map_texel;
-        const float snapped_up = std::floor(
-            rain_center.dotproduct(rain_map_up) / rain_map_texel) * rain_map_texel;
-        rain_center.mul(rain_direction, rain_depth_coordinate);
-        rain_center.mad(rain_center, rain_right, snapped_right);
-        rain_center.mad(rain_center, rain_map_up, snapped_up);
-        Fvector rain_position;
-        rain_position.mad(rain_center, rain_direction, -64.f);
-        Fvector rain_up = {0.f, 1.f, 0.f};
-        if (_abs(rain_up.dotproduct(rain_direction)) > .99f)
-            rain_up.set(0.f, 0.f, 1.f);
-        Fmatrix rain_view;
-        rain_view.build_camera_dir(rain_position, rain_direction, rain_up);
-        Fmatrix rain_projection;
-        rain_projection.build_projection_ortho(
-            rain_map_extent, rain_map_extent, .1f, 128.f);
-        const Matrix4x4 rain_view_projection =
-            to_vulkan_glsl_mvp(identity, rain_view, rain_projection);
-        xray::render::r5::store_r5_gameplay_matrix(
-            rain_view_projection.elements,
-            gameplay_scene.frame.rain_view_projection);
-        Fmatrix inverse_rain_view_projection;
-        inverse_rain_view_projection.invert(
-            restore_matrix(rain_view_projection));
-        const Matrix4x4 inverse_rain_snapshot =
-            snapshot_matrix(inverse_rain_view_projection);
-        xray::render::r5::store_r5_gameplay_matrix(
-            inverse_rain_snapshot.elements,
-            gameplay_scene.frame.inverse_rain_view_projection);
-        gameplay_scene.frame.rain_map_origin_and_extent = {
-            rain_center.x, rain_center.y, rain_center.z, rain_map_extent};
-        gameplay_scene.frame.rain_direction_and_bias = {
-            rain_direction.x, rain_direction.y, rain_direction.z, .0015f};
+        gameplay_scene.frame.weather_wind = m_impl->rain.wind;
+        gameplay_scene.frame.rain_view_projection = m_impl->rain.view_projection;
+        gameplay_scene.frame.inverse_rain_view_projection = m_impl->rain.inverse_view_projection;
+        gameplay_scene.frame.rain_direction_and_bias = m_impl->rain.direction_and_bias;
+        gameplay_scene.draws_drop_map = m_impl->rain.draws_drop_map;
+        gameplay_scene.wet_cell = m_impl->rain.wet_cell;
         gameplay_scene.frame.rain_simulation[0] =
             static_cast<std::uint32_t>(m_impl->level_generation);
         gameplay_scene.frame.rain_simulation[1] =
@@ -7443,24 +7469,15 @@ void R5RenderInterface::Render()
                 xray::render::r5::R5GameplayInvalidIndex;
         gameplay_scene.frame.rain_simulation[3] =
             m_impl->rain_splash_index_count;
-        // Both textures stream in.
-        const bool wet = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) &&
-            m_impl->frame_environment.rain_density >= EPS_L &&
-            m_impl->device.sampled_image_ready(images.water_splashes) &&
-            m_impl->device.sampled_image_ready(images.water_flow);
-        const Fvector& eye = Device.vCameraPosition;
-        const Fvector& look = Device.vCameraDirection;
         xray::render::r5::store_r4_wet_surfaces({
-            .rain_density = wet ? m_impl->frame_environment.rain_density : 0.f,
-            .camera_position = {eye.x, eye.y, eye.z},
-            .camera_direction = {look.x, look.y, look.z},
+            .rain_density = m_impl->rain.wet ? m_impl->frame_environment.rain_density : 0.f,
             .field_of_view = deg2rad(Device.fFOV),
             .aspect = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) /
                 static_cast<float>(std::max<u32>(Device.dwHeight, 1u)),
             .far_distance = ps_r3_dyn_wet_surf_far,
             // R4 cannot use more than its shadow map has.
             .map_size = static_cast<std::uint32_t>(std::min(ps_r3_dyn_wet_surf_sm_res, 2048)),
-        }, gameplay_scene.frame);
+        }, m_impl->wet_map, m_impl->rain.wet_cell, gameplay_scene.frame);
         gameplay_scene.frame.display_parameters = m_impl->exposure_feedback.advance({
             .middle_gray = ps_r2_tonemap_middlegray,
             .low_luminance = ps_r2_tonemap_low_lum,

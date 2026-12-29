@@ -17,9 +17,11 @@ static const uint XRAY_R5_DRAW_CAMERA_ONLY = 1u << 5u;
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // The instance holds the light that reaches an object.
 static const uint XRAY_R5_DRAW_OBJECT_LIGHT = 1u << 20u;
+// Geometry of the level, which does not move.
+static const uint XRAY_R5_DRAW_LEVEL = 1u << 21u;
 // Bits 17 to 20 are taken. Draws in the local shadow streams carry the index
-// of their shadow map above them, which leaves room for 2048.
-static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 21u;
+// of their shadow map above them, which leaves room for 1024.
+static const uint XRAY_R5_DRAW_SHADOW_SHIFT = 22u;
 // The capacity of each GPU draw stream.
 static const uint XRAY_R5_MAX_DRAWS = 65536u;
 static const uint XRAY_R5_MAX_LIGHTS = 256u;
@@ -74,7 +76,9 @@ struct R5FrameData
     float4 weatherWind;
     row_major float4x4 rainViewProjection;
     row_major float4x4 inverseRainViewProjection;
-    float4 rainMapOriginAndExtent;
+    // The cells of the wet map: xy: the first one, along x and z. z: a bit for each
+    // place that is drawn.
+    float4 wetCells;
     float4 rainDirectionAndBias;
     uint4 rainSimulation;
     // R4 MiddleGray: numerator, luminance factor, offset, easing weight.
@@ -121,9 +125,10 @@ struct R5FrameData
     float4 pdaScreen;
     // x: light that the air scatters along a whole view ray, y: samples.
     float4 sunShafts;
-    // The map of what lies open to the rain, seen from straight above.
+    // One cell of the map of what lies open to the rain, seen from straight above. All
+    // cells have the same size and depth. See R5WetMap.
     row_major float4x4 wetViewProjection;
-    // R4 dynamic wet surfaces. x: rain density, 0 is off. z: blur in the map.
+    // R4 dynamic wet surfaces. x: rain density, 0 is off. z: blur in metres.
     // w: depth bias.
     float4 wetSurfaces;
     // Glass of the gas mask. x: it is worn, y: amount of rain drops, z: their

@@ -73,6 +73,8 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5OrderedDraws.h
     R5PipelineCacheFile.cpp
     R5PipelineCacheFile.h
+    R5RainMaps.cpp
+    R5RainMaps.h
     R5Wallmarks.h
     R5FrameEnvironment.cpp
     R5FrameEnvironment.h

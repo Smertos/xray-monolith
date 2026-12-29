@@ -19,7 +19,7 @@
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
   },
   "outputs": {
-    "depth": {"type": "image2d<depth>", "extent": "512x512", "binding": {"class": "depth_attachment", "visibility": ["fragment"], "load": "clear", "store": "store"}}
+    "depth": {"type": "image2d<depth>", "extent": "512x512", "lifetime": "persistent", "binding": {"class": "depth_attachment", "visibility": ["fragment"], "load": "clear", "store": "store"}}
   },
   "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
 }
