@@ -115,6 +115,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         bool staticBlocker =
             (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) ==
                 XRAY_R5_DRAW_DOMAIN_WORLD &&
+            (draw.flags & XRAY_R5_DRAW_LEVEL) != 0u &&
             (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) == 0u &&
             (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
                 draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||

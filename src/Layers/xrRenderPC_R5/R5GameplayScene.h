@@ -1,10 +1,12 @@
 #pragma once
 
 #include "R5DrawPacket.h"
+#include "R5RainMaps.h"
 
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +43,8 @@ inline constexpr std::uint32_t R5GameplayDrawNear = 1U << 16U;
 inline constexpr std::uint32_t R5GameplayDrawStreamShift = 17U;
 // The instance holds the light that reaches an object; see R5InstanceRecord.
 inline constexpr std::uint32_t R5GameplayDrawObjectLight = 1U << 20U;
+// Geometry of the level, which does not move. Only this stops the rain, as in R4.
+inline constexpr std::uint32_t R5GameplayDrawLevel = 1U << 21U;
 // The material sampler that clamps instead of repeating its texture.
 inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 inline constexpr std::uint32_t R5GameplaySamplerPointClamp = 2U;
@@ -194,7 +198,8 @@ struct R5GpuFrameData
     std::array<float, 4> weather_wind = {};
     std::array<float, 16> rain_view_projection = {};
     std::array<float, 16> inverse_rain_view_projection = {};
-    std::array<float, 4> rain_map_origin_and_extent = {};
+    // See store_r4_wet_surfaces.
+    std::array<float, 4> wet_cells = {};
     std::array<float, 4> rain_direction_and_bias = {0, -1, 0, 0.001f};
     std::array<std::uint32_t, 4> rain_simulation = {};
     // See R5ExposureFeedback. These values lead to an exposure of 1.
@@ -223,7 +228,6 @@ struct R5GpuFrameData
     std::array<std::array<float, 4>, 4> bloom_weights = {};
     std::array<float, 4> pda_screen = {0, 0, 1, 0};
     std::array<float, 4> sun_shafts = {};
-    // See store_r4_wet_surfaces.
     std::array<float, 16> wet_view_projection = {};
     std::array<float, 4> wet_surfaces = {};
     std::array<float, 4> visor = {};
@@ -531,6 +535,10 @@ struct R5GameplaySceneSnapshot
     // graphics consumes them; keeping them here makes empty/culling-disabled
     // frames deterministic.
     std::vector<R5GpuIndirectDraw> indirect_draws;
+    // Whether the frame draws the map along the falling drops again, and which cell of
+    // the wet map. Otherwise they stay as they are.
+    bool draws_drop_map = true;
+    std::optional<R5WetMap::Cell> wet_cell;
     // Inputs that the runtime rebuild left out because they were invalid.
     std::uint32_t omitted_draws = 0;
 };
@@ -672,8 +680,6 @@ void store_r4_screen_effects(const R5ScreenEffects& effects,
 struct R5WetSurfaces
 {
     float rain_density = 0.f;
-    std::array<float, 3> camera_position = {};
-    std::array<float, 3> camera_direction = {};
     // Vertical, in radians.
     float field_of_view = 0.f;
     // Width divided by height.
@@ -683,8 +689,9 @@ struct R5WetSurfaces
     std::uint32_t map_size = 256;
 };
 
-// Places the map of R4 render_rain, which looks straight down around the view.
-void store_r4_wet_surfaces(const R5WetSurfaces& settings, R5GpuFrameData& frame) noexcept;
+// The blur of R4 render_rain, whose map spans the view, on the cells of R5WetMap.
+void store_r4_wet_surfaces(const R5WetSurfaces& settings, const R5WetMap& map,
+    const std::optional<R5WetMap::Cell>& cell, R5GpuFrameData& frame) noexcept;
 
 // The r2_tonemap settings of R4's console.
 struct R5ExposureSettings

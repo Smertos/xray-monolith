@@ -112,10 +112,8 @@ R5RigidVertexOutput vs_grass(uint indexInMesh : SV_VertexID, uint bladeIndex : S
 #endif
 
 #ifdef XRAY_R5_BINDING_dynamicGeometries
-R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
 {
-    R5DrawRecord draw = draws[visibleDrawIndex];
     bool dynamicGeometry =
         (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u;
     bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
@@ -239,18 +237,23 @@ R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
         output.hemi = r5_object_hemi(instance, output.worldNormal);
     return output;
 }
+
+R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
+    uint visibleDrawIndex : SV_InstanceID)
+{
+    return r5_rigid_vertex(indirectVertex, draws[visibleDrawIndex]);
+}
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_materialTextures)
 R5RigidVertexOutput r5_occlusion_vertex(uint indirectVertex,
     uint visibleDrawIndex, float4x4 viewProjection)
 {
+    // The maps stay for many frames, so the trees in them do not sway.
     R5DrawRecord draw = draws[visibleDrawIndex];
-    R5RigidVertexOutput output = vs_rigid(indirectVertex, visibleDrawIndex);
-    if ((draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) != XRAY_R5_DRAW_DOMAIN_WORLD)
-        output.position = float4(2.0, 2.0, 2.0, 1.0);
-    else
-        output.position = mul(viewProjection, float4(output.worldPosition, 1.0));
+    draw.flags |= XRAY_R5_DRAW_TREE_STATIC;
+    R5RigidVertexOutput output = r5_rigid_vertex(indirectVertex, draw);
+    output.position = mul(viewProjection, float4(output.worldPosition, 1.0));
     return output;
 }
 

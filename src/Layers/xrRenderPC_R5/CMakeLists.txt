@@ -79,6 +79,8 @@ add_library(xrRenderPC_R5Core STATIC
     R5LightWorld.h
     R5Occlusion.cpp
     R5Occlusion.h
+    R5RainMaps.cpp
+    R5RainMaps.h
     R5SpotShadowAtlas.cpp
     R5SpotShadowAtlas.h
     R5SunCascades.cpp

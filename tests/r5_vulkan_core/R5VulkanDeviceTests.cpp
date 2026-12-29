@@ -39,6 +39,8 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <ranges>
 #include <numbers>
 #include <span>
 #include <numeric>
@@ -2737,6 +2739,12 @@ struct ColorDevice : Device
             std::string diagnostics;
             Require(rebuild_r5_gameplay_scene_snapshot(draws, scene, diagnostics), diagnostics);
             scene.skins = skins;
+            scene.wet_cell.reset();
+            if (wet)
+            {
+                scene.wet_cell = wet_map.advance(0.f, 0.f, core.gameplay_frames_drawn());
+                store_r4_wet_surfaces(*wet, wet_map, scene.wet_cell, frame);
+            }
             scene.frame = frame;
             scene.frame.rain_simulation = {1,
                 static_cast<std::uint32_t>(scene.draws.size()), R5GameplayInvalidIndex, 0};
@@ -2832,6 +2840,9 @@ struct ColorDevice : Device
     std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::uint32_t shadow_maps = 0;
+    // The rain on surfaces, around a camera at 0.
+    std::optional<R5WetSurfaces> wet;
+    R5WetMap wet_map;
     std::vector<R5GpuGrassBlade> grass_blades;
     std::vector<R5GpuGrassBatch> grass_batches;
     std::vector<R5GpuSkinMatrix> skins;
@@ -5138,7 +5149,7 @@ void AddRoof(ColorDevice& device, float left, float right, float height)
     Require(valid_handle_value(mesh), "the roof was not created");
     R5GameplayDrawInput roof = Device::draw(mesh.slot, device.draws.front().material_index);
     roof.index_count = indices.size();
-    roof.flags = R5GameplayDrawShadowOnly;
+    roof.flags = R5GameplayDrawShadowOnly | R5GameplayDrawLevel;
     device.draws.push_back(roof);
 }
 
@@ -5329,9 +5340,8 @@ void WetSurfacesMatchR4()
         device.set_environment(scene);
         look_along_z(device.frame);
         device.frame.time_and_frame[0] = rain.time;
-        store_r4_wet_surfaces({.rain_density = rain.density,
-            .camera_direction = {0.f, 0.f, 1.f},
-            .field_of_view = 1.5707963f}, device.frame);
+        device.wet = {.rain_density = rain.density, .field_of_view = 1.5707963f};
+        device.wet_map.clear();
         device.images.water_splashes = loaded.water_splashes;
         device.images.water_flow = loaded.water_flow;
         device.draws.clear();
@@ -5340,12 +5350,18 @@ void WetSurfacesMatchR4()
             depth, packed_normal, R5GameplayShaderFamily::RigidOpaque, 0,
             {{{-depth, -depth}, {3.f * depth, -depth}, {-depth, 3.f * depth}}});
     };
+    // A frame draws one cell of the map.
+    const auto draw_map = [&device] {
+        for (int frame = 0; frame != R5WetMap::Cells * R5WetMap::Cells; ++frame)
+            device.render_image();
+    };
     const auto check = [&](const std::string& name, float depth, std::uint32_t packed_normal,
                            const std::function<void()>& add = {}) {
         r4::Scene scene = DaylightScene();
         setup(scene, depth, packed_normal);
         if (add)
             add();
+        draw_map();
         const Pixel pixel{.x = 200, .y = 60};
         const r4::Color ndc = pixel.position(depth);
         const r4::Color position = {ndc[0] * depth, ndc[1] * depth, depth};
@@ -5375,7 +5391,12 @@ void WetSurfacesMatchR4()
         rain.open = 0.f;
         check("ground below a roof" + name, 4.f, slope,
             [&] { AddRoof(device, -60.f, 60.f, 6.f); });
+        // R4 draws no objects into this map, only the level.
         rain.open = 1.f;
+        check("ground below an object" + name, 4.f, slope, [&] {
+            AddRoof(device, -60.f, 60.f, 6.f);
+            device.draws.back().flags &= ~R5GameplayDrawLevel;
+        });
         // The bias of 0.3 m keeps the ground itself from being its own shelter.
         const float height = Pixel{.x = 200, .y = 60}.position(0.f)[1] * 4.f;
         check("ground below a thin layer" + name, 4.f, slope,
@@ -5420,7 +5441,7 @@ void WetSurfacesMatchR4()
     r4::make_wet(dry_scene, position, 10.f, rain);
     device.expect("ground beside the edge of a shelter", sheltered, r4::surface(dry_scene, position));
     const Image image = device.render_colors();
-    const float reach = 2.f * 45.f * (device.frame.wet_surfaces[2] + 1.f / 256.f);
+    const float reach = device.frame.wet_surfaces[2] + R5WetMap::CellExtent / 128.f;
     const float dry = image.at(4, 90)[0];
     const float wet = image.at(Image::Width - 5, 90)[0];
     Require(wet < dry - .05f, "the shelter does not show");
@@ -5438,6 +5459,28 @@ void WetSurfacesMatchR4()
             between += color < dry - .02f && color > wet + .02f;
     }
     Require(between > 5, "the edge of the shelter is a straight line");
+
+    // After a jump of the camera, the old contents of a cell do not count.
+    const auto roof = device.draws.back();
+    device.draws.pop_back();
+    device.wet_map.clear();
+    Require(std::abs(device.render_colors().at(4, 90)[0] - wet) < .02f,
+        "a cell shows the roof of another place");
+    device.draws.push_back(roof);
+    draw_map();
+
+    // The cells stay when nothing is drawn, until each one gets its turn again.
+    device.draws.pop_back();
+    const auto dry_pixels = [&](const Image& picture) {
+        return std::ranges::count_if(std::views::iota(0, int{Image::Width}),
+            [&](int x) { return std::abs(picture.at(x, 90)[0] - dry) < .02f; });
+    };
+    const auto before = dry_pixels(image);
+    Require(dry_pixels(device.render_colors()) == before, "a cell of the map was lost");
+    for (std::uint32_t frame = 0; frame != 17 * R5WetMap::RefreshInterval; ++frame)
+        device.render_image();
+    Require(before > 100 && dry_pixels(device.render_colors()) == 0,
+        "the map still shows a roof that is gone");
 }
 
 // The renderer collects casters by volume, because most of them can be outside the

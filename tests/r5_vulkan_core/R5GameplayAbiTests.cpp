@@ -450,7 +450,7 @@ bool frame_data_has_the_layout_of_the_shaders(
         {"weatherWind", offsetof(R5GpuFrameData, weather_wind)},
         {"rainViewProjection", offsetof(R5GpuFrameData, rain_view_projection)},
         {"inverseRainViewProjection", offsetof(R5GpuFrameData, inverse_rain_view_projection)},
-        {"rainMapOriginAndExtent", offsetof(R5GpuFrameData, rain_map_origin_and_extent)},
+        {"wetCells", offsetof(R5GpuFrameData, wet_cells)},
         {"rainDirectionAndBias", offsetof(R5GpuFrameData, rain_direction_and_bias)},
         {"rainSimulation", offsetof(R5GpuFrameData, rain_simulation)},
         {"displayParameters", offsetof(R5GpuFrameData, display_parameters)},

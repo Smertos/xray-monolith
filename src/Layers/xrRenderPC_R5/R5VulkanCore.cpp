@@ -6945,8 +6945,17 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         vkCmdPipelineBarrier2(command, &dependency);
     }
 
+    // Then nothing is culled or drawn for it.
+    const auto rain_map_stays = [this](std::string_view node) {
+        if (node == "gameplay_rain_cull" || node == "gameplay_rain_occlusion")
+            return !gameplay_scene_.draws_drop_map;
+        return (node == "gameplay_wet_cull" || node == "gameplay_wet_occlusion") &&
+            !gameplay_scene_.wet_cell;
+    };
     // A full-screen draw can depend on a stream or on a setting.
-    const auto node_draws = [this](const R5RenderGraphFrameGraphicsNode& node) {
+    const auto node_draws = [&](const R5RenderGraphFrameGraphicsNode& node) {
+        if (rain_map_stays(node.node_id))
+            return false;
         if (node.operation == R5RenderGraphGraphicsOperation::DrawInstanced)
             return !gameplay_scene_.grass_batches.empty();
         if (node.operation != R5RenderGraphGraphicsOperation::DrawProcedural ||
@@ -7073,7 +7082,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 record_barriers({}, clear_barriers);
             }
             record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-            const std::uint32_t element_count = node.skin_batches ?
+            const std::uint32_t element_count = rain_map_stays(node.node_id) ? 0U : node.skin_batches ?
                 static_cast<std::uint32_t>(skin_batches_.size()) : node.element_count != 0U ?
                 node.element_count :
                 r5_stream_draws(gameplay_scene_.draws,
@@ -7149,9 +7158,20 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             depth.storeOp = node.depth_attachment->store_operation;
             depth.clearValue.depthStencil = {1.f, 0};
         }
+        // The other cells of the wet map stay.
+        VkRect2D area = node.render_area;
+        if (node.node_id == "gameplay_wet_occlusion")
+        {
+            area.extent.width /= R5WetMap::Cells;
+            area.extent.height /= R5WetMap::Cells;
+            area.offset.x = R5WetMap::place(gameplay_scene_.wet_cell->x) *
+                static_cast<std::int32_t>(area.extent.width);
+            area.offset.y = R5WetMap::place(gameplay_scene_.wet_cell->z) *
+                static_cast<std::int32_t>(area.extent.height);
+        }
         const VkRenderingInfo rendering = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .renderArea = node.render_area,
+            .renderArea = area,
             .layerCount = 1,
             .colorAttachmentCount =
                 static_cast<std::uint32_t>(colors.size()),
@@ -7160,15 +7180,15 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         };
         vkCmdBeginRendering(command, &rendering);
         const VkViewport viewport = {
-            .x = static_cast<float>(node.render_area.offset.x),
-            .y = static_cast<float>(node.render_area.offset.y),
-            .width = static_cast<float>(node.render_area.extent.width),
-            .height = static_cast<float>(node.render_area.extent.height),
+            .x = static_cast<float>(area.offset.x),
+            .y = static_cast<float>(area.offset.y),
+            .width = static_cast<float>(area.extent.width),
+            .height = static_cast<float>(area.extent.height),
             .minDepth = 0.0f,
             .maxDepth = 1.0f,
         };
         vkCmdSetViewport(command, 0, 1, &viewport);
-        vkCmdSetScissor(command, 0, 1, &node.render_area);
+        vkCmdSetScissor(command, 0, 1, &area);
         if (node.operation == R5RenderGraphGraphicsOperation::DrawUi)
         {
             if (!record_ui_packets(command, node.node_id == "gameplay_pda" ?
