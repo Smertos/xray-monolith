@@ -2189,6 +2189,8 @@ struct R5RenderInterface::Impl
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
     std::vector<const R5Light*> collected_lights_scratch;
     std::vector<xray::render::r5::R5VisibleSector> visible_sectors;
+    // The last sector of the camera that the game knows.
+    std::optional<u32> reported_sector;
     xray::render::r5::R5Occlusion occlusion;
     // While the camera collects the level.
     bool static_occlusion = false;
@@ -3518,6 +3520,7 @@ void R5RenderInterface::level_Unload()
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.clear();
     m_impl->visible_sectors.clear();
+    m_impl->reported_sector.reset();
     m_impl->occlusion.clear();
     m_impl->level_sectors.clear();
     m_impl->level_portals.clear();
@@ -6205,6 +6208,12 @@ void R5RenderInterface::find_visible_sectors(
     std::copy_n(&view_projection._11, matrix.size(), matrix.begin());
     m_impl->occlusion.draw(matrix, {position.x, position.y, position.z}, R_VIEWPORT_NEAR);
     const auto* const sector = static_cast<const R5LevelSector*>(detectSector(position));
+    // The minimap shows another picture on some floors.
+    if (sector && m_impl->reported_sector != sector->id && g_pGamePersistent)
+    {
+        m_impl->reported_sector = sector->id;
+        g_pGamePersistent->OnSectorChanged(static_cast<int>(sector->id));
+    }
     std::vector<u16> portals_at_camera;
     if (m_impl->level_portal_model)
     {
