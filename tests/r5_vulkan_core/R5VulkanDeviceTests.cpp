@@ -851,6 +851,8 @@ struct DeviceOptions
     bool request_validation = true;
     bool require_validation = true;
     R5ShaderCacheStorage* pipeline_cache = nullptr;
+    // Without them, the UI uses bootstrap_ui.vert and bootstrap_ui.frag.
+    bool game_shaders = true;
 };
 
 struct Device
@@ -858,7 +860,8 @@ struct Device
     explicit Device(const char* graph) : Device(DeviceOptions{.graph = graph}) {}
     explicit Device(const DeviceOptions& options = {})
         : graph_path(options.graph),
-          core(surface, DiagnosticLog::record, &log, &legacy_programs, options.request_validation,
+          core(surface, DiagnosticLog::record, &log,
+              options.game_shaders ? &legacy_programs : nullptr, options.request_validation,
               options.pipeline_cache)
     {
         // Without the layer the tests would pass without checking Vulkan usage.
@@ -2597,6 +2600,8 @@ struct Image
 // swapchain with the 8-bit value that R4 writes.
 struct ColorDevice : Device
 {
+    using Device::Device;
+
     // Each row of a face gets one color.
     TextureHandle create_texture(const std::vector<std::array<float, 4>>& rows, bool cube = false)
     {
@@ -5276,6 +5281,14 @@ void WetSurfacesMatchR4()
     r4::Scene scene = DaylightScene();
     setup(scene, 10.f, up);
     AddRoof(device, -60.f, 0.f, 20.f);
+    // The texture of the ground arrives some frames later.
+    const Pixel sheltered{.x = 4, .y = 90};
+    const r4::Color ndc = sheltered.position(10.f);
+    const r4::Color position = {ndc[0] * 10.f, ndc[1] * 10.f, 10.f};
+    r4::Scene dry_scene = scene;
+    rain.open = 0.f;
+    r4::make_wet(dry_scene, position, 10.f, rain);
+    device.expect("ground beside the edge of a shelter", sheltered, r4::surface(dry_scene, position));
     const Image image = device.render_colors();
     const float reach = 2.f * 45.f * (device.frame.wet_surfaces[2] + 1.f / 256.f);
     const float dry = image.at(4, 90)[0];
@@ -7849,6 +7862,24 @@ void SavePictureShowsTheGameWithoutTheMenu()
     Require(checked != 0, "no swapchain format was checked");
 }
 
+// The shader of the game swaps red and blue of a vertex color, and the embedded one
+// does not. The caller must not notice.
+void UiKeepsTheColorOfTheEngineWithBothShaders()
+{
+    for (const bool game_shaders : {true, false})
+    {
+        ColorDevice device(DeviceOptions{
+            .graph = "r5/rendergraphs/bootstrap.json", .game_shaders = game_shaders});
+        device.world = false;
+        const r4::Color texel = {.8f, .6f, .4f};
+        const UiDraw ui = FullscreenUi(device, device.create_solid(texel), 0xff4080c0u);
+        device.ui = &ui;
+        device.expect(game_shaders ? "UI with the shaders of the game" : "UI with the embedded shaders",
+            Pixel{}, {texel[0] * 64.f / 255.f, texel[1] * 128.f / 255.f, texel[2] * 192.f / 255.f});
+        Require(!device.core.fatal_failed(), "a UI draw was fatal");
+    }
+}
+
 void SwapchainFormatDoesNotChangeColors()
 {
     const r4::Scene scene = DaylightScene();
@@ -8164,6 +8195,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("PdaScreenMatchesR4", PdaScreenMatchesR4);
     Run("DeviceDisplaysMatchR4", DeviceDisplaysMatchR4);
     Run("HandsKeepTheirDepthFarFromTheOrigin", HandsKeepTheirDepthFarFromTheOrigin);
+    Run("UiKeepsTheColorOfTheEngineWithBothShaders", UiKeepsTheColorOfTheEngineWithBothShaders);
     Run("SwapchainFormatDoesNotChangeColors", SwapchainFormatDoesNotChangeColors);
     Run("SavePictureShowsTheGameWithoutTheMenu", SavePictureShowsTheGameWithoutTheMenu);
     Log.remove();
