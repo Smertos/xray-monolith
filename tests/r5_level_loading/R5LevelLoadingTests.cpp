@@ -661,7 +661,7 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
         renderer.render.capture_draws();
         frame();
         const auto draws = renderer.render.take_captured_draws();
-        const auto drawn = std::ranges::find(draws, "test_stalker",
+        const auto drawn = std::ranges::find(draws, std::string_view("test_stalker"),
             &xray::render::r5::R5CapturedDraws::object);
         require(drawn != draws.end(), "a capture does not name the object that is drawn");
         require(drawn->model == "actors\\test_model" && drawn->shader == surface.shader.c_str() &&
@@ -671,7 +671,7 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
         require(drawn->count == 1 && drawn->triangles != 0 &&
                 drawn->triangles == surface.indices32.size() / 3,
             "a capture counts the triangles of an animated model wrongly");
-        const auto level = std::ranges::find(draws, "level", &xray::render::r5::R5CapturedDraws::object);
+        const auto level = std::ranges::find(draws, std::string_view("level"), &xray::render::r5::R5CapturedDraws::object);
         require(level != draws.end() && level->triangles == drawn->triangles,
             "a capture does not separate an object from the level");
         frame();

@@ -1180,7 +1180,7 @@ void CaptureHasTheImagesOfTheFrame()
     check("first size");
     // The capture lists these times.
     const auto& nodes = device.core.frame_statistics().nodes;
-    const auto skinning = std::ranges::find(nodes, "gameplay_skinning", &FrameStatisticsNode::name);
+    const auto skinning = std::ranges::find(nodes, std::string_view("gameplay_skinning"), &FrameStatisticsNode::name);
     Require(skinning != nodes.end() && skinning->active && skinning->gpu.available,
         "the node that moves animated vertices has no GPU time");
     device.window = ResizedWindow;
