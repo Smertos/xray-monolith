@@ -10,9 +10,29 @@ local function hidden()
 	return false
 end
 
+-- Does nothing on this page work? A page without commands does something else.
+local function lacks_all_commands(page)
+	local commands = 0
+	for _, option in ipairs(page) do
+		if option.gr or option.functor then
+			return false
+		elseif type(option.cmd) == "string" then
+			if has_command(option) then
+				return false
+			end
+			commands = commands + 1
+		end
+	end
+	return commands > 0
+end
+
 local function hide_options_without_command(options)
-	for _, option in ipairs(options) do
-		if option.gr then
+	for i = #options, 1, -1 do
+		local option = options[i]
+		if option.gr and lacks_all_commands(option.gr) then
+			-- The menu cannot hide a page, only show a warning on it.
+			table.remove(options, i)
+		elseif option.gr then
 			hide_options_without_command(option.gr)
 		elseif not has_command(option) then
 			-- The menu would do arithmetic with the missing value and stop.

@@ -151,6 +151,7 @@ end
 function get_console_cmd(_, name)
 	return name == "renderer" and "renderer_" .. renderer or console_string(name)
 end
+level = {present = function() return false end}
 ui_options = setmetatable({}, {__index = _G})
 setfenv(1, ui_options)
 function for_renderer(...)
@@ -194,6 +195,25 @@ function read_all(group)
 		end
 	end
 	return count
+end
+-- The names of all pages, and of those that show nothing that a player can change.
+function pages(group, path)
+	local all, empty = "", ""
+	for _, page in ipairs(group) do
+		if page.gr and page.gr[1] and page.gr[1].gr then
+			local inner, inner_empty = pages(page.gr, path .. page.id .. "/")
+			all, empty = all .. inner, empty .. inner_empty
+		elseif page.gr then
+			-- The basic page of stock_options is only a stub.
+			local name, works = " " .. path .. page.id, not page.gr[1]
+			for _, option in ipairs(page.gr) do
+				works = works or (option.cmd or option.functor or option.functor_ui) and shown(option)
+			end
+			all = all .. name
+			empty = empty .. (works and "" or name)
+		end
+	end
+	return all .. " ", empty
 end
 )lua";
 
@@ -260,6 +280,15 @@ bool shows(lua_State* L, const char* command)
     return result;
 }
 
+// All pages of the menu, and the empty ones.
+std::pair<std::string, std::string> pages(lua_State* L)
+{
+    check(L, luaL_dostring(L, "return ui_options.pages(ui_options.options, '')"));
+    const std::pair<std::string, std::string> result = {lua_tostring(L, -2), lua_tostring(L, -1)};
+    lua_pop(L, 2);
+    return result;
+}
+
 bool lists(std::string_view renderers, std::string_view renderer)
 {
     return renderers.empty() || (" " + std::string(renderers) + " ").find(
@@ -312,6 +341,15 @@ int OptionsMenuTests(int, char**)
                 name + " cannot be switched on and off");
         }
     }
+    // R5 has no HDR.
+    constexpr std::string_view Hdr = " modded_exes/visual/hdr10 ";
+    const std::string r4_pages = pages(r4).first;
+    const auto [r5_pages, empty_pages] = pages(r5);
+    require(r4_pages.find(Hdr) != std::string::npos, "R4 lost a page:" + r4_pages);
+    require(r5_pages.find(Hdr) == std::string::npos, "R5 shows a page without commands");
+    require(empty_pages.empty(), "R5 shows empty pages:" + empty_pages);
+    require(std::ranges::count(r4_pages, '/') - std::ranges::count(r5_pages, '/') == 2,
+        "R5 lost more pages than one:" + r5_pages);
     check(r5, luaL_dostring(r5, "return ui_options.read_all(ui_options.options)"));
 
     // near < focus < far, for r2_dof and for its parts.
