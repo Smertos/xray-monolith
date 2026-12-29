@@ -180,6 +180,10 @@ private:
         const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
         const char* drawn, const std::size_t* moving);
     void prepare_local_lights();
+    void load_occluders();
+    void find_visible_sectors(const Fmatrix& view_projection, const CFrustum& frustum);
+    bool sphere_visible(const Fsphere& sphere) const noexcept;
+    bool object_visible(ISpatial* spatial);
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> acquire_world_material(
         LPCSTR shader, LPCSTR texture, bool lod = false) noexcept;
     void report_material_fallback_once(LPCSTR shader, LPCSTR texture) noexcept;

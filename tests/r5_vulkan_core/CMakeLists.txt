@@ -25,6 +25,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_world_queue R5WorldQueueTests.cpp
     # These undefine NDEBUG, so they come last in a unity file.
     xray.r5_light_world R5LightWorldTests.cpp
+    xray.r5_occlusion R5OcclusionTests.cpp
     xray.r5_spot_shadow_atlas R5SpotShadowAtlasTests.cpp
 )
 

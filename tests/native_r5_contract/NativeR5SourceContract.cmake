@@ -244,6 +244,8 @@ require_exact_target_sources(r5_cmake xrRenderPC_R5Core STATIC_LIBRARY
     R5DrawPacket.h
     R5GameplayScene.cpp
     R5GameplayScene.h
+    R5Occlusion.cpp
+    R5Occlusion.h
     R5OrderedDraws.h
     R5PipelineCacheFile.cpp
     R5PipelineCacheFile.h

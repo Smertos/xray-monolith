@@ -11,6 +11,8 @@
 #include "Fmesh.h"
 #include "Platform/SdlPlatformRuntime.h"
 #include "R5CaptureWriter.h"
+#include "R5Occlusion.h"
+#include "R5Portals.h"
 #include "R5TestGame.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
@@ -31,6 +33,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -451,6 +454,22 @@ void save_small_levels(const std::string& data)
     }
 }
 
+// A wall at z = -2, before the visuals of a level.
+void save_occluder(const std::string& path)
+{
+    CMemoryWriter occluders;
+    chunk(occluders, 1, [&] {
+        for (const auto& corners : {std::array{-1.f, -1.f, -1.f, 1.f, 1.f, 1.f},
+                 std::array{-1.f, -1.f, 1.f, 1.f, 1.f, -1.f}})
+        {
+            for (std::size_t corner = 0; corner != 3; ++corner)
+                occluders.w_fvector3(Fvector().set(corners[2 * corner] * 9.f, corners[2 * corner + 1] * 9.f, -2.f));
+            occluders.w_u32(1);
+        }
+    });
+    save(path, occluders);
+}
+
 void save_game(const std::string& root)
 {
     save_basic_game(root);
@@ -460,6 +479,8 @@ void save_game(const std::string& root)
     save(data + "shaders/r3/stub_notransform_t.vs", "float4 main() : SV_Position { return 0; }\n");
     save(data + "shaders/r3/stub_default.ps", "float4 main() : SV_Target { return 0; }\n");
     save_small_levels(data);
+    std::filesystem::copy(data + "levels/small_0", data + "levels/hidden");
+    save_occluder(data + "levels/hidden/level.hom");
     const std::string level = data + "levels/damaged/";
     save_level(level + "level");
     save_geometry(level + "level.geom");
@@ -601,6 +622,50 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
         frame();
 }
 
+void occluders_hide_what_is_behind_them(Renderer& renderer)
+{
+    // The number of draws that the camera sees, of the level and of an object.
+    const auto look_from = [&](float z) {
+        TestObject object(renderer.render.getSector(0));
+        // The bounds of the test model reach around the occluder.
+        object.spatial.sphere.set({0.f, 0.f, 0.f}, 1.f);
+        Fmatrix view;
+        Fmatrix projection;
+        view.build_camera_dir({.5f, .5f, z}, {0.f, 0.f, 1.f}, {0.f, 1.f, 0.f});
+        projection.build_projection(deg2rad(60.f), 1.f, .1f, 100.f);
+        Device.vCameraPosition.set(.5f, .5f, z);
+        Device.mProjectHud = projection;
+        Device.mFullTransform.mul(projection, view);
+        renderer.device.Begin();
+        renderer.render.set_view_projection(view, projection);
+        renderer.render.capture_draws();
+        renderer.render.Calculate();
+        std::array<std::uint32_t, 2> seen = {};
+        for (const auto& draws : renderer.render.take_captured_draws())
+        {
+            if (draws.camera && draws.object == "level")
+                seen[0] += draws.count;
+            else if (draws.camera && draws.object == "test_stalker")
+                seen[1] += draws.count;
+        }
+        renderer.device.End();
+        return seen;
+    };
+    require(renderer.load("small_0") == 0, "the open level was refused");
+    const auto open = look_from(-8.f);
+    require(open[0] != 0 && open[1] == 1, "the camera sees nothing without an occluder");
+    renderer.render.level_Unload();
+    require(renderer.load("hidden") == 0, "the level with an occluder was refused");
+    const auto hidden = look_from(-8.f);
+    require(hidden == std::array<std::uint32_t, 2>{0, 0}, "the camera sees " + std::to_string(hidden[0]) +
+        " draws of the level and " + std::to_string(hidden[1]) + " of an object behind an occluder");
+    require(look_from(-1.5f) == open, "an occluder behind the camera hides something");
+    renderer.render.level_Unload();
+    require(renderer.load("small_0") == 0, "the open level was refused");
+    require(look_from(-8.f) == open, "the occluder of the last level stayed");
+    renderer.render.level_Unload();
+}
+
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
 {
     const std::size_t skipped = renderer.load("damaged");
@@ -685,6 +750,171 @@ void a_capture_is_a_complete_folder(Renderer& renderer)
     require(log.find("* opened <game>/db for <user>") != std::string::npos, "the last log lines are missing");
     require((json + log).find(game) == std::string::npos, "the capture names the folder of the game");
 }
+// Rooms that follow each other along +z, with a wall every 10 m and openings in the walls.
+struct Rooms
+{
+    using Opening = std::array<float, 4>; // left, right, bottom, top
+
+    // The levels extend some hundred metres from their origin.
+    explicit Rooms(const std::vector<std::vector<Opening>>& walls,
+        const Fvector& origin = Fvector().set(0.f, 0.f, 0.f))
+    {
+        for (u32 room = 0; room <= walls.size(); ++room)
+        {
+            sectors.push_back(std::make_unique<xray::render::r5::R5LevelSector>());
+            sectors.back()->id = room;
+        }
+        for (u32 wall = 0; wall != walls.size(); ++wall)
+        {
+            const float z = 10.f * static_cast<float>(wall + 1);
+            for (const auto& [left, right, bottom, top] : walls[wall])
+            {
+                const u16 index = static_cast<u16>(portals.size());
+                sectors[wall]->portals.push_back(index);
+                sectors[wall + 1]->portals.push_back(index);
+                xray::render::r5::R5LevelPortal& portal = portals.emplace_back();
+                portal.sector_front = static_cast<u16>(wall);
+                portal.sector_back = static_cast<u16>(wall + 1);
+                for (const auto& [x, y] : {std::array{left, bottom}, std::array{left, top},
+                         std::array{right, top}, std::array{right, bottom}})
+                    portal.vertices.push_back(Fvector().set(x, y, z).add(origin));
+                portal.plane.build(portal.vertices[0], Fvector().set(0.f, 0.f, -1.f));
+                portal.sphere.P.set((left + right) / 2.f, (bottom + top) / 2.f, z).add(origin);
+                portal.sphere.R = std::hypot(right - left, top - bottom) / 2.f + .01f;
+            }
+        }
+    }
+
+    // The number of views of each room.
+    std::vector<int> look(const Fvector& position, const Fvector& direction, u32 room,
+        const std::vector<u16>& portals_at_camera = {})
+    {
+        Fmatrix view;
+        Fmatrix projection;
+        Fmatrix transform;
+        view.build_camera_dir(position, direction, Fvector().set(0.f, 1.f, 0.f));
+        projection.build_projection(deg2rad(75.f), 9.f / 16.f, .1f, 200.f);
+        transform.mul(projection, view);
+        frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+        std::array<float, 16> matrix;
+        std::copy_n(&transform._11, matrix.size(), matrix.begin());
+        occlusion.draw(matrix, {position.x, position.y, position.z}, .1f);
+        complete = xray::render::r5::r5_visible_sectors({position, transform, frustum, room}, sectors,
+            portals, portals_at_camera, occlusion, visible);
+        std::vector<int> views(sectors.size());
+        for (const auto& view_of_room : visible)
+            ++views[view_of_room.sector];
+        return views;
+    }
+
+    std::vector<std::unique_ptr<xray::render::r5::R5LevelSector>> sectors;
+    std::vector<xray::render::r5::R5LevelPortal> portals;
+    std::vector<xray::render::r5::R5VisibleSector> visible;
+    xray::render::r5::R5Occlusion occlusion;
+    CFrustum frustum;
+    bool complete = false;
+};
+
+void portals_show_the_right_sectors()
+{
+    using Views = std::vector<int>;
+    const Fvector ahead = Fvector().set(0.f, 0.f, 1.f);
+    const Fvector back = Fvector().set(0.f, 0.f, -1.f);
+    {
+        // A window, two doors behind it, and a hatch that both doors show.
+        Rooms house({{{-3.f, 3.f, 0.f, 3.f}}, {{-3.f, -1.f, 0.f, 3.f}, {1.f, 3.f, 0.f, 3.f}},
+            {{-6.f, 6.f, 0.f, 3.f}}});
+        const Fvector outside = Fvector().set(0.f, 1.5f, 2.f);
+        require(house.look(outside, ahead, 0) == Views{1, 1, 2, 2} && house.complete,
+            "the camera does not see all rooms through the window");
+        require(house.look(outside, back, 0) == Views{1, 0, 0, 0}, "the camera sees rooms behind it");
+        require(house.look(Fvector().set(20.f, 1.5f, 9.f), Fvector().set(-1.f, 0.f, .1f).normalize(), 0) ==
+                Views{1, 1, 0, 0},
+            "the camera sees through a wall");
+        const Fvector inside = Fvector().set(0.f, 1.5f, 12.f);
+        require(house.look(inside, back, 1) == Views{1, 1, 0, 0}, "no view out of the window");
+        // Half a centimetre before the window, the picture can begin behind it.
+        const Fvector at_window = Fvector().set(0.f, 1.5f, 9.998f);
+        const Fvector along = Fvector().set(1.f, 0.f, .02f).normalize();
+        require(house.look(at_window, along, 0, {0})[1] == 1 && house.look(at_window, back, 0, {0})[0] == 1,
+            "a camera in the window loses a room");
+        // The camera can count as inside a little too early.
+        require(house.look(at_window, back, 1, {0}) == Views{1, 1, 0, 0},
+            "a camera in the window does not see both sides");
+        // A closed shutter.
+        house.occlusion.load({{{{{-4.f, -1.f, 9.f}, {-4.f, 4.f, 9.f}, {4.f, 4.f, 9.f}}}, true},
+            {{{{-4.f, -1.f, 9.f}, {4.f, 4.f, 9.f}, {4.f, -1.f, 9.f}}}, true}});
+        require(house.look(outside, ahead, 0) == Views{1, 0, 0, 0}, "an occluder does not close a portal");
+    }
+    {
+        // The second door leads out again, where the whole picture is searched already.
+        Rooms passage({{{-3.f, 3.f, 0.f, 3.f}}, {{-3.f, 3.f, 0.f, 3.f}}});
+        passage.portals[1].sector_back = 0;
+        require(passage.look(Fvector().set(0.f, 1.5f, 2.f), ahead, 0) == Views{1, 1, 0},
+            "the sector of the camera has a second view");
+    }
+    {
+        Rooms sieve({std::vector<Rooms::Opening>(600, {-1.f, 1.f, 0.f, 2.f})});
+        sieve.look(Fvector().set(0.f, 1.f, 0.f), ahead, 0);
+        require(!sieve.complete, "too many views are not reported");
+    }
+
+    // What a straight line from the camera reaches through the openings must be in a view.
+    std::mt19937 random(11);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    int reached = 0;
+    for (int house = 0; house != 400; ++house)
+    {
+        std::vector<std::vector<Rooms::Opening>> walls(3);
+        for (auto& wall : walls)
+        {
+            for (int opening = 0; opening != 3; ++opening)
+            {
+                const float x = between(-8.f, 8.f);
+                const float y = between(-4.f, 4.f);
+                wall.push_back({x, x + between(.02f, 6.f), y, y + between(.02f, 5.f)});
+            }
+        }
+        const Fvector origin = house % 4 < 2 ? Fvector().set(0.f, 0.f, 0.f) :
+            Fvector().set(-713.3f, 21.7f, 642.9f);
+        Rooms rooms(walls, origin);
+        // Often close to the first wall, where the view is flat.
+        const float distance = house % 2 == 0 ? between(.001f, .5f) : between(.5f, 9.f);
+        const Fvector camera = Fvector().set(between(-8.f, 8.f), between(-4.f, 4.f), 10.f - distance);
+        const Fvector direction =
+            Fvector().set(between(-1.f, 1.f), between(-.5f, .5f), between(.05f, 1.f)).normalize();
+        std::vector<u16> near_portals;
+        for (u16 index = 0; distance < .25f && index != 3; ++index)
+            near_portals.push_back(index);
+        rooms.look(Fvector(camera).add(origin), direction, 0, near_portals);
+        for (int sample = 0; sample != 3000; ++sample)
+        {
+            const u32 room = 1 + sample % 3;
+            Fvector target = Fvector().set(
+                between(-25.f, 25.f), between(-12.f, 12.f), 10.f * static_cast<float>(room) + between(.01f, 9.9f));
+            bool open = true;
+            for (u32 wall = 0; open && wall != room; ++wall)
+            {
+                const float part = (10.f * static_cast<float>(wall + 1) - camera.z) / (target.z - camera.z);
+                const float x = camera.x + (target.x - camera.x) * part;
+                const float y = camera.y + (target.y - camera.y) * part;
+                open = std::ranges::any_of(walls[wall], [&](const Rooms::Opening& opening) {
+                    return x >= opening[0] && x <= opening[1] && y >= opening[2] && y <= opening[3]; });
+            }
+            target.add(origin);
+            if (!open || !rooms.frustum.testSphere_dirty(target, .001f))
+                continue;
+            ++reached;
+            require(std::ranges::any_of(rooms.visible, [&](const auto& view) {
+                    return view.sector == room && view.frustum.testSphere_dirty(target, .001f); }),
+                "house " + std::to_string(house) + ": a visible point is in no view");
+        }
+    }
+    std::printf("portals: %d visible points\n", reached);
+    require(reached > 5000, "the houses show too little");
+}
 } // namespace r5_level_loading_tests
 
 int R5LevelLoadingTests(int argument_count, char** arguments)
@@ -704,6 +934,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         return 77;
     }
 #endif
+    portals_show_the_right_sectors();
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     const bool stock = argument_count > 2;
     if (!stock)
@@ -727,6 +958,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);
+        occluders_hide_what_is_behind_them(renderer);
         a_capture_is_a_complete_folder(renderer);
     }
     print_warnings = true;

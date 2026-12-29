@@ -16,8 +16,10 @@
 #include "R5ObjectSpecific.h"
 #include "R5SkyEffects.h"
 #include "R5MaterialRecipes.h"
+#include "R5Occlusion.h"
 #include "R5OrderedDraws.h"
 #include "R5Particles.h"
+#include "R5Portals.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderTarget.h"
 #include "R5StaticVisits.h"
@@ -312,21 +314,8 @@ struct R5LevelPortalDisk
     svector<Fvector, 6> vertices;
 };
 
-struct R5LevelPortal
-{
-    u16 sector_front = 0;
-    u16 sector_back = 0;
-    svector<Fvector, 6> vertices;
-    Fplane plane;
-    Fsphere sphere;
-};
-
-struct R5LevelSector final : IRender_Sector
-{
-    u32 id = 0;
-    R5RenderVisual* root = nullptr;
-    std::vector<u16> portals;
-};
+using xray::render::r5::R5LevelPortal;
+using xray::render::r5::R5LevelSector;
 
 bool finite_matrix(const Fmatrix& matrix) noexcept
 {
@@ -1314,12 +1303,6 @@ struct R5RenderInterface::Impl
         MeshHandle mesh;
     };
 
-    struct VisibleSector
-    {
-        R5LevelSector* sector = nullptr;
-        CFrustum frustum;
-    };
-
     struct TreeWorldSubmission
     {
         Fmatrix transform = {};
@@ -2205,8 +2188,12 @@ struct R5RenderInterface::Impl
     std::unordered_map<std::string,
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
     std::vector<const R5Light*> collected_lights_scratch;
-    std::vector<VisibleSector> visible_sectors_scratch;
-    std::vector<IRender_Sector*> visible_sector_set_scratch;
+    std::vector<xray::render::r5::R5VisibleSector> visible_sectors;
+    xray::render::r5::R5Occlusion occlusion;
+    // While the camera collects the level.
+    bool static_occlusion = false;
+    // Where the camera was last. Outside the level there is no sector.
+    const R5LevelSector* camera_sector = nullptr;
     xr_vector<ISpatial*> spatial_results_scratch;
     xr_vector<ISpatial*> caster_spatials_scratch;
     std::vector<CFrustum> caster_frusta_scratch;
@@ -3406,6 +3393,7 @@ void R5RenderInterface::level_Load(IReader* level)
     }
     else
     {
+        load_occluders();
         std::size_t static_light_count = 0;
         IReader* lights = level->open_chunk(fsL_LIGHT_DYNAMIC);
         if (lights)
@@ -3531,6 +3519,9 @@ void R5RenderInterface::level_Unload()
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     m_impl->static_visits.clear();
+    m_impl->visible_sectors.clear();
+    m_impl->camera_sector = nullptr;
+    m_impl->occlusion.clear();
     m_impl->level_sectors.clear();
     m_impl->level_portals.clear();
     m_impl->level_portal_model.reset();
@@ -5872,6 +5863,11 @@ void R5RenderInterface::Calculate()
     }
     load_effect_images();
     load_requested_effect_textures();
+    setup_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 visibility");
+    find_visible_sectors(full_transform, world_frustum);
+    portal_ms = finish_phase();
+    PROF_NEXT(calculate_part, "R5 lights");
     m_impl->visible_light_spatials.clear();
     if (g_SpatialSpace)
     {
@@ -5924,6 +5920,8 @@ void R5RenderInterface::Calculate()
         // light on moving objects finds them.
         if (light->is_level_light() && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS))
             continue;
+        if (!light->get_hud_mode() && !sphere_visible(spatial->spatial.sphere))
+            continue;
         collected_lights.push_back(light);
         append_frame_light(*light);
     }
@@ -5949,8 +5947,6 @@ void R5RenderInterface::Calculate()
         fail_world_collection();
         return;
     }
-    setup_ms = finish_phase();
-    PROF_NEXT(calculate_part, "R5 visibility");
     const float visibility_fov =
         std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 83.f;
     const float visibility_screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
@@ -5979,24 +5975,14 @@ void R5RenderInterface::Calculate()
         Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
 
-    auto& visible_sectors = m_impl->visible_sectors_scratch;
-    visible_sectors.clear();
-    if (visible_sectors.capacity() < m_impl->level_sectors.size())
-        visible_sectors.reserve(m_impl->level_sectors.size());
-    // The precise R4 portal traversal depends on its portal fade/HOM contract.
-    // R5 does not implement those graph passes yet; using only its clipped
-    // sector frusta made complete staircase and outdoor sectors alternate with
-    // clear color under camera head-bob. Collect every sector conservatively
-    // and retain ordinary camera-frustum plus GPU draw culling. Shared visuals
-    // are still admitted once per frame by static_visits.
-    for (const auto& sector : m_impl->level_sectors)
-        visible_sectors.push_back({sector.get(), world_frustum});
-    portal_ms = finish_phase();
+    setup_ms += finish_phase();
     PROF_NEXT(calculate_part, "R5 static submission");
 
-    for (Impl::VisibleSector& visible : visible_sectors)
+    m_impl->static_occlusion = true;
+    for (const xray::render::r5::R5VisibleSector& visible : m_impl->visible_sectors)
     {
-        if (!visible.sector || !visible.sector->root)
+        const R5LevelSector& sector = *m_impl->level_sectors[visible.sector];
+        if (!sector.root)
         {
             m_impl->report_omission_once("level sector without a root visual");
             continue;
@@ -6004,26 +5990,22 @@ void R5RenderInterface::Calculate()
         m_impl->static_collection_active = true;
         m_impl->static_frustum = &visible.frustum;
         m_impl->static_frustum_mask = visible.frustum.getMask();
-        collect_visual_or_omit(visible.sector->root, identity, RenderDomain::World, 0);
+        collect_visual_or_omit(sector.root, identity, RenderDomain::World, 0);
     }
+    m_impl->static_occlusion = false;
     m_impl->static_collection_active = false;
     m_impl->static_frustum = nullptr;
     static_submission_count = m_impl->world_queue.size();
     m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 dynamic submission");
-    auto& visible_sector_set = m_impl->visible_sector_set_scratch;
-    visible_sector_set.clear();
-    if (visible_sector_set.capacity() < visible_sectors.size())
-        visible_sector_set.reserve(visible_sectors.size());
-    for (const Impl::VisibleSector& visible : visible_sectors)
-        visible_sector_set.push_back(visible.sector);
-
     if (!m_impl->world_collection_failed && g_SpatialSpace)
     {
         auto& spatial_results = m_impl->spatial_results_scratch;
         spatial_results.clear();
         g_SpatialSpace->q_frustum(spatial_results, 0, STYPE_RENDERABLE, world_frustum);
+        // The others can still cast a shadow into the picture.
+        std::erase_if(spatial_results, [this](ISpatial* spatial) { return !object_visible(spatial); });
         std::ranges::sort(spatial_results, std::less<const ISpatial*>{});
         begin_object_lights(spatial_results);
         dynamic_candidate_count = spatial_results.size();
@@ -6130,13 +6112,13 @@ void R5RenderInterface::Calculate()
                 "setup_lights=%.3f portals=%.3f static=%.3f dynamic_skinning=%.3f "
                 "details=%.3f hud=%.3f seal=%.3f object_light=%.3f object_traces=%u "
                 "casters=%.3f caster_draws=%zu caster_objects=%zu "
-                "sectors=%zu static_draws=%zu "
+                "sector_views=%zu static_draws=%zu "
                 "dynamic_candidates=%zu detail_draws=%zu total_draws=%zu%s",
                 static_cast<unsigned long long>(m_impl->calculate_profile_count), total_ms,
                 setup_ms, portal_ms, static_ms, dynamic_ms, details_ms, hud_ms, seal_ms,
                 m_impl->object_light_ms, m_impl->object_traces, casters_ms,
                 m_impl->world_queue.size() - m_impl->world_queue_caster_first,
-                caster_object_count, visible_sectors.size(), static_submission_count, dynamic_candidate_count,
+                caster_object_count, m_impl->visible_sectors.size(), static_submission_count, dynamic_candidate_count,
                 detail_submission_count,
                 m_impl->world_queue.size() + detail_submission_count,
                 slow ? " SLOW" : "");
@@ -6192,23 +6174,100 @@ static xray::render::r5::R5SunCascadeSettings sun_cascade_settings(
     return settings;
 }
 
+// The occluders of R4's HOM, which the level compiler took from the solid parts of the
+// level. Without the file, nothing is hidden.
+void R5RenderInterface::load_occluders()
+{
+    string_path path;
+    FS.update_path(path, "$level$", "level.hom");
+    IReader* file = FS.exist(path) ? FS.r_open(path) : nullptr;
+    IReader* const chunk = file ? file->open_chunk(1) : nullptr;
+    std::vector<xray::render::r5::R5Occlusion::Triangle> triangles;
+    while (chunk && chunk->elapsed() >= static_cast<int>(9 * sizeof(float) + sizeof(u32)))
+    {
+        auto& triangle = triangles.emplace_back();
+        for (auto& corner : triangle.corners)
+            chunk->r(corner.data(), sizeof(corner));
+        triangle.two_sided = chunk->r_u32() != 0;
+    }
+    if (chunk)
+        chunk->close();
+    if (file)
+        FS.r_close(file);
+    if (triangles.empty())
+        Msg("* R5 level load: no occluders");
+    m_impl->occlusion.load(std::move(triangles));
+}
+
+void R5RenderInterface::find_visible_sectors(
+    const Fmatrix& view_projection, const CFrustum& frustum)
+{
+    using namespace xray::render::r5;
+    const Fvector& position = Device.vCameraPosition;
+    std::array<float, 16> matrix;
+    std::copy_n(&view_projection._11, matrix.size(), matrix.begin());
+    m_impl->occlusion.draw(matrix, {position.x, position.y, position.z}, R_VIEWPORT_NEAR);
+    if (const auto* sector = static_cast<const R5LevelSector*>(detectSector(position)))
+        m_impl->camera_sector = sector;
+    std::vector<u16> portals_at_camera;
+    if (m_impl->level_portal_model)
+    {
+        constexpr float reach = .25f;
+        m_impl->sector_collider.box_options(CDB::OPT_FULL_TEST);
+        m_impl->sector_collider.box_query(
+            m_impl->level_portal_model.get(), position, Fvector{reach, reach, reach});
+        const CDB::TRI* const triangles = m_impl->level_portal_model->get_tris();
+        for (const CDB::RESULT* hit = m_impl->sector_collider.r_begin();
+             hit != m_impl->sector_collider.r_end(); ++hit)
+            portals_at_camera.push_back(static_cast<u16>(triangles[hit->id].dummy));
+    }
+    if (m_impl->camera_sector &&
+        r5_visible_sectors({position, view_projection, frustum, m_impl->camera_sector->id},
+            m_impl->level_sectors, m_impl->level_portals, portals_at_camera, m_impl->occlusion,
+            m_impl->visible_sectors))
+        return;
+    // Without the way through the portals, each sector can be visible.
+    m_impl->visible_sectors.clear();
+    for (const auto& sector : m_impl->level_sectors)
+        m_impl->visible_sectors.push_back({sector->id, frustum});
+}
+
+bool R5RenderInterface::sphere_visible(const Fsphere& sphere) const noexcept
+{
+    return m_impl->occlusion.sphere_visible({sphere.P.x, sphere.P.y, sphere.P.z}, sphere.R);
+}
+
+// Whether the camera can see an object, as in render_main of R4.
+bool R5RenderInterface::object_visible(ISpatial* spatial)
+{
+    if (!spatial)
+        return false;
+    CObject* const viewer = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+    if (viewer && spatial->dcast_CObject() == viewer)
+        return true;
+    spatial->spatial_updatesector();
+    const auto* const sector = static_cast<const R5LevelSector*>(spatial->spatial.sector);
+    if (!sector)
+        return false;
+    Fsphere sphere = spatial->spatial.sphere;
+    return sphere_visible(sphere) &&
+        std::ranges::any_of(m_impl->visible_sectors, [&](const auto& visible) {
+            return visible.sector == sector->id && visible.frustum.testSphere_dirty(sphere.P, sphere.R);
+        });
+}
+
 // Only the camera sees the light on an object, so that objects which merely cast
 // a shadow must not use up its rays.
 void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool seen)
 {
     CObject* const viewer = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
-    const auto& sectors = m_impl->visible_sector_set_scratch;
     for (ISpatial* const spatial : objects)
     {
         if (!spatial)
             continue;
         spatial->spatial_updatesector();
-        if (!spatial->spatial.sector ||
-            std::find(sectors.begin(), sectors.end(),
-                spatial->spatial.sector) == sectors.end())
-        {
+        if (!spatial->spatial.sector)
             continue;
-        }
         IRenderable* renderable = spatial->dcast_Renderable();
         if (!renderable)
             continue;
@@ -8994,6 +9053,13 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
         frustum_visibility = m_impl->static_frustum->testSAABB(
             visibility.sphere.P, visibility.sphere.R, visibility.box.data(), child_frustum_mask);
         if (frustum_visibility == fcvNone)
+            return true;
+    }
+    if (domain == RenderDomain::World && m_impl->static_occlusion)
+    {
+        const Fbox& box = visual.getVisData().box;
+        if (!m_impl->occlusion.box_visible(
+                {box.min.x, box.min.y, box.min.z}, {box.max.x, box.max.y, box.max.z}))
             return true;
     }
     if (visual.visual_type() == MT_HIERRARHY)
