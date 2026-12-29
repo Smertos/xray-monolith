@@ -4346,6 +4346,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
                 canonical_shader, recipe_data->priority));
         const bool unknown = !recipe_data && material_entry->ordered_flags == 0;
         if ((material_entry->forward_only || unknown) &&
+            !xray::render::r5::r4_shows_nothing(canonical_shader) &&
             m_impl->reported_materials.insert(canonical_shader).second)
         {
             Msg("! R5 %s shader '%s' (texture '%s')", material_entry->forward_only ?
@@ -4978,6 +4979,15 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     recipe_entry->second.recipe == R4MaterialRecipe::TreeStaticBlend);
             if (!material)
                 return refuse("the texture of the tree is missing");
+            if (m_impl->materials[material->registry_index()].ordered_flags != 0)
+            {
+                // The 47 window panes of k02_trucks_cemetery. Their R4 shader does not know
+                // the transform of a tree, so R4 draws them at the origin of the level.
+                if (m_impl->reported_materials.insert("tree " + std::string(*shader_identity)).second)
+                    Msg("* R5 leaves out trees with the shader '%s', which R4 misplaces",
+                        *shader_identity);
+                return nullptr;
+            }
             if (!level_visual || !tree_recipe || !declaration_tree(source.declaration))
             {
                 Msg("! R5 cannot draw a tree with the shader '%s' and the texture '%s'",

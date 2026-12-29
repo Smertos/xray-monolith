@@ -859,6 +859,9 @@ bool orders_and_blends_particles_like_r4()
                 !r5_forward_only_shader("effects\\wallmarkmult", 2) &&
                 !r5_forward_only_shader("hud\\p3d", 2),
             "a forward shader must not become opaque unless R5 draws it elsewhere") ||
+        !expect(r4_shows_nothing("glass") && r4_shows_nothing("def_shaders\\def_add") &&
+                !r4_shows_nothing("models\\window") && !r4_shows_nothing("effects\\watercolba"),
+            "only shaders that R4 does not show either may stay out without a message") ||
         // The settings of models\\model_aref, models\\model, and hud\\p3d in shaders.xr.
         !expect(r4_cuts_model(true, 128, false) && !r4_cuts_model(false, 32, false) &&
                 !r4_cuts_model(true, 4, false) && !r4_cuts_model(true, 128, true),

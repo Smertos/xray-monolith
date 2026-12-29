@@ -211,6 +211,8 @@ enum Shader : u16
     TreeWithoutTexture
 };
 
+constexpr const char* LeftOut = "left out";
+
 struct Visual
 {
     u8 type;
@@ -219,7 +221,7 @@ struct Visual
     u32 vertex_count = 0;
     u32 first_index = 0;
     std::vector<u32> children = {};
-    // Empty for a visual that must be loaded.
+    // Empty for a visual that must be loaded, and LeftOut for one that R4 misplaces.
     const char* defect = "";
     float radius = 1.f;
     u8 version = xrOGF_FormatVersion;
@@ -236,7 +238,7 @@ const std::vector<Visual>& visuals()
         {MT_TREE_PM, Tree, Trees, 3, 0},
         // As in the stock levels l05_bar and l10_radar.
         {MT_LOD, Wall, Walls, 0, 0, {3}, "", 0.f},
-        {MT_TREE_ST, Glass, Trees, 3, 0, {}, "not a normal tree"},
+        {MT_TREE_ST, Glass, Trees, 3, 0, {}, LeftOut},
         {MT_TREE_ST, TreeWithoutTexture, Trees, 3, 0, {}, "the texture of the tree is missing"},
         {MT_TREE_ST, Tree, Trees, 3, 3, {}, "its triangles are invalid"},
         {MT_NORMAL, Wall, Unsupported, 3, 0, {}, "its geometry is outside the buffer"},
@@ -244,6 +246,7 @@ const std::vector<Visual>& visuals()
         {200, Wall, Walls, 3, 0, {}, "unknown type"},
         {MT_NORMAL, Wall, Walls, 3, 0, {}, "unknown version", 1.f, 1},
         {MT_NORMAL, Wall, Walls, 3, 0},
+        {MT_TREE_ST, Glass, Trees, 3, 0, {}, LeftOut},
     };
     return list;
 }
@@ -615,6 +618,12 @@ void damaged_parts_do_not_cost_the_level(Renderer& renderer)
         {
             require(visual->getType() == expected.type && complaint == warnings.end(),
                 name + " was refused");
+            continue;
+        }
+        if (expected.defect == LeftOut)
+        {
+            require(visual->getType() != expected.type, name + " was not left out");
+            require(complaint == warnings.end(), name + " was reported as a defect");
             continue;
         }
         ++defects;
