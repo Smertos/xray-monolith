@@ -31,7 +31,7 @@ float half_to_float(std::uint16_t half) noexcept
     const std::uint32_t exponent = (half >> 10) & 0x1fu;
     const std::uint32_t mantissa = half & 0x3ffu;
     if (exponent == 0)
-        return std::bit_cast<float>(sign | 0x3f800000u) * std::ldexp(static_cast<float>(mantissa), -24);
+        return std::bit_cast<float>(sign | 0x3f800000u) * static_cast<float>(mantissa) * 0x1p-24f;
     if (exponent == 31)
         return std::bit_cast<float>(sign | 0x7f800000u | (mantissa << 13));
     return std::bit_cast<float>(sign | ((exponent + 112) << 23) | (mantissa << 13));

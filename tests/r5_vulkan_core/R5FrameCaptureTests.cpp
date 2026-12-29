@@ -63,6 +63,11 @@ void BrightPixelsDoNotHideTheOthers()
     std::fill_n(values.begin() + 4, 4, not_a_number);
     const CapturePicture picture = convert_capture_image(
         Image("gameplay_lighting.sceneColor", VK_FORMAT_R16G16B16A16_SFLOAT, 100, 10, values), {});
+    // The smallest value above zero, and the largest one.
+    const CapturePicture extremes = convert_capture_image(Image<std::uint16_t>("a",
+        VK_FORMAT_R16G16B16A16_SFLOAT, 1, 1, {0x0001, 0x7bff, 0x8000, 0xbc00}), {});
+    Require(extremes.maximum[0] == 0x1p-24f && extremes.maximum[1] == 65504.f &&
+            extremes.minimum[2] == 0.f && extremes.minimum[3] == -1.f, "half precision is read wrongly");
     Require(picture.white == 4.f && picture.maximum[0] == 1024.f, "the brightest pixel sets the range");
     Require(picture.pixels[8] == 64 && picture.pixels[9] == 255 && picture.pixels[10] == 0,
         "colors are not relative to white");
