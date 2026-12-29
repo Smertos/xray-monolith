@@ -812,6 +812,20 @@ bool orders_and_blends_particles_like_r4()
     {
         return false;
     }
+    if (!expect(!r5_keeps_its_place({}) && !r5_keeps_its_place({.cutout = true}),
+            "a character must wait for its texture") ||
+        !expect(r5_keeps_its_place({.hud = true}) &&
+                r5_keeps_its_place({.hud = true, .cutout = true}),
+            "the hands and the weapon must not vanish") ||
+        !expect(r5_keeps_its_place({.level = true}) &&
+                !r5_keeps_its_place({.level = true, .cutout = true}),
+            "a wall must not leave a gap, and leaves must not become solid") ||
+        !expect(!r5_keeps_its_place({.hud = true, .ordered = true}) &&
+                !r5_keeps_its_place({.level = true, .ordered = true}),
+            "a surface over another one leaves no gap"))
+    {
+        return false;
+    }
     if (!expect(r5_ordered_shader_flags("effects\\water") ==
                     r5_ordered_draw_flags(R5OrderedStream::Water, {}) &&
                 r5_is_water(r5_ordered_shader_flags("effects\\waterstuden")) &&

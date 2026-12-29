@@ -1186,6 +1186,12 @@ bool R5RenderDeviceRender::sampled_image_info(xray::render::r5::TextureHandle te
     return m_impl->core && m_impl->core->sampled_image_info(texture, info);
 }
 
+bool R5RenderDeviceRender::sampled_image_loading(
+    xray::render::r5::TextureHandle texture) const noexcept
+{
+    return m_impl->core && m_impl->core->sampled_image_loading(texture);
+}
+
 bool R5RenderDeviceRender::sampled_image_ready(
     xray::render::r5::TextureHandle texture) const noexcept
 {

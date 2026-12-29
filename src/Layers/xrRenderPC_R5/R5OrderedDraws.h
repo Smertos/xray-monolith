@@ -281,6 +281,27 @@ constexpr std::uint32_t r5_ordered_shader_flags(std::string_view shader) noexcep
     return 0;
 }
 
+// What a surface is, for the choice of what to show while its texture loads.
+struct R5SurfacePlace
+{
+    // The hands and the weapon of the player.
+    bool hud = false;
+    // Terrain, buildings, and trees, but no object.
+    bool level = false;
+    // Its alpha cuts out a shape. The placeholder would fill it.
+    bool cutout = false;
+    // It is drawn over another surface.
+    bool ordered = false;
+};
+
+// A surface normally stays out of the picture, with its shadow, until its texture
+// has arrived. These may not leave a gap, so they show the placeholder instead: a
+// weapon would vanish from the hands, and the sky would shine through a wall.
+constexpr bool r5_keeps_its_place(const R5SurfacePlace& surface) noexcept
+{
+    return !surface.ordered && (surface.hud || (surface.level && !surface.cutout));
+}
+
 constexpr bool r5_is_water(std::uint32_t draw_flags) noexcept
 {
     return r5_draw_stream(draw_flags) == R5OrderedStream::Water;
