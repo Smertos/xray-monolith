@@ -1339,6 +1339,7 @@ struct R5RenderInterface::Impl
         std::shared_ptr<const SampledOpaqueMaterialRecord> material;
         // The first bone of a skinned draw in skin_matrices.
         std::optional<std::uint32_t> skin_palette;
+        std::uint32_t skin_bones = 0;
         // Of a skinned draw, in the world.
         Fsphere skin_bounds = {};
         std::uint32_t object_light = 0;
@@ -2194,12 +2195,12 @@ struct R5RenderInterface::Impl
         std::size_t draw = std::numeric_limits<std::size_t>::max();
     };
     std::vector<MovingCaster> moving_casters_scratch;
-    // Bounds of the rigid objects of this frame and the previous one, by a hash
-    // of mesh and transform. An object that lies still is in both.
-    std::unordered_map<std::uint64_t, std::array<float, 4>> rigid_casters;
-    std::unordered_map<std::uint64_t, std::array<float, 4>> previous_rigid_casters;
+    // The objects of this frame and the previous one, by a hash of mesh, transform,
+    // and bones. An object that lies still is in both.
+    std::unordered_map<std::uint64_t, MovingCaster> resting_casters;
+    std::unordered_map<std::uint64_t, MovingCaster> previous_resting_casters;
     std::size_t shadow_maps = 0;
-    std::size_t shadow_maps_drawn = 0;
+    std::size_t shadow_maps_outdated = 0;
     // Projected textures by name. A null record marks a texture that failed.
     std::unordered_map<std::string,
         std::shared_ptr<const SampledOpaqueMaterialRecord>> light_textures;
@@ -6687,8 +6688,8 @@ void R5RenderInterface::Render()
     gameplay_inputs.clear();
     auto& moving_casters = m_impl->moving_casters_scratch;
     moving_casters.clear();
-    m_impl->previous_rigid_casters.swap(m_impl->rigid_casters);
-    m_impl->rigid_casters.clear();
+    m_impl->previous_resting_casters.swap(m_impl->resting_casters);
+    m_impl->resting_casters.clear();
     std::vector<xray::render::r5::R5GameplayDrawInput>& level_decals =
         m_impl->level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput>& water_inputs =
@@ -6859,16 +6860,17 @@ void R5RenderInterface::Render()
             if (submission.domain == RenderDomain::World &&
                 !draw.is_level && casts_shadow)
             {
-                if (draw.skin_palette ||
-                    submission.flags == WorldSubmissionFlags::Tree)
+                if (submission.flags == WorldSubmissionFlags::Tree)
                     moving_casters.push_back({input.bounding_sphere, index});
                 else
                 {
-                    std::uint64_t hash = (std::uint64_t{input.geometry_index} << 32U) ^
-                        input.first_index;
-                    for (const float element : input.world)
-                        hash = (hash ^ std::bit_cast<std::uint32_t>(element)) * 0x100000001b3U;
-                    m_impl->rigid_casters.emplace(hash, input.bounding_sphere);
+                    // Many models with bones lie still too, such as lanterns and weapons.
+                    const std::uint64_t hash = xray::render::r5::r5_caster_pose(input.world,
+                        std::span(m_impl->skin_matrices).subspan(
+                            draw.skin_palette.value_or(0), draw.skin_bones)) ^
+                        (std::uint64_t{input.geometry_index} << 32U) ^ input.first_index;
+                    m_impl->resting_casters.emplace(
+                        hash, Impl::MovingCaster{input.bounding_sphere, index});
                 }
             }
         }
@@ -7031,18 +7033,21 @@ void R5RenderInterface::Render()
         gameplay_scene.lights.clear();
         gameplay_scene.local_shadows.clear();
         // Objects that appeared, moved, or vanished.
-        for (const auto* casters : {&m_impl->rigid_casters, &m_impl->previous_rigid_casters})
+        for (const auto* casters : {&m_impl->resting_casters, &m_impl->previous_resting_casters})
         {
-            const auto& others = casters == &m_impl->rigid_casters ?
-                m_impl->previous_rigid_casters : m_impl->rigid_casters;
-            for (const auto& [hash, sphere] : *casters)
+            const auto& others = casters == &m_impl->resting_casters ?
+                m_impl->previous_resting_casters : m_impl->resting_casters;
+            for (const auto& [hash, caster] : *casters)
             {
-                if (!others.contains(hash))
-                    m_impl->moving_casters_scratch.push_back({sphere});
+                if (others.contains(hash))
+                    continue;
+                m_impl->moving_casters_scratch.push_back(caster);
+                if (casters != &m_impl->resting_casters)
+                    m_impl->moving_casters_scratch.back().draw = Impl::MovingCaster().draw;
             }
         }
         m_impl->shadow_maps = 0;
-        m_impl->shadow_maps_drawn = 0;
+        m_impl->shadow_maps_outdated = 0;
         const bool capture_shadow_maps =
             m_impl->capture_draws && m_impl->captured_shadow_maps.empty();
         // Lights with a shadow map come first, so that culling can stop there.
@@ -7083,18 +7088,20 @@ void R5RenderInterface::Render()
                     const char* const redraw = !view.tile ? nullptr :
                         m_impl->shadow_map_cache.redraw(
                             *view.tile, view.projection, moving != movers.end());
+                    const std::uint32_t state = m_impl->shadow_map_cache.state_index(view.identity);
                     if (capture_shadow_maps && view.tile)
                     {
                         describe_shadow_map(local.light,
                             static_cast<std::size_t>(&view - views.data()), view.projection,
                             view.tile->size, redraw,
                             moving == movers.end() ? nullptr : &moving->draw);
+                        m_impl->captured_shadow_maps.back().state = state;
                     }
                     m_impl->shadow_maps += view.tile ? 1U : 0U;
-                    m_impl->shadow_maps_drawn += redraw ? 1U : 0U;
+                    m_impl->shadow_maps_outdated += redraw ? 1U : 0U;
                     gameplay_scene.local_shadows.push_back(
                         xray::render::r5::r5_local_shadow_record(view.projection,
-                            view.tile ? &*view.tile : nullptr, redraw != nullptr));
+                            view.tile ? &*view.tile : nullptr, redraw != nullptr, state));
                 }
                 gameplay_scene.lights.push_back(record);
             }
@@ -7680,9 +7687,9 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     {
         font->OutNext("R5 SUN GPU: n/a");
     }
-    font->OutNext("R5 LOCAL SHADOW MAPS: %u, drawn in this frame: %u",
+    font->OutNext("R5 LOCAL SHADOW MAPS: %u, out of date: %u",
         static_cast<u32>(m_impl->shadow_maps),
-        static_cast<u32>(m_impl->shadow_maps_drawn));
+        static_cast<u32>(m_impl->shadow_maps_outdated));
     font->OutNext("  node                CPU ms   GPU ms");
 
     constexpr std::string_view gameplay_prefix = "gameplay_";
@@ -9321,6 +9328,8 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             draw.submission.material = material->handle();
             draw.submission.domain = domain;
             draw.skin_palette = palette;
+            draw.skin_bones =
+                static_cast<std::uint32_t>(m_impl->skin_matrices.size()) - *palette;
             draw.skin_bounds = skeleton->surface_bounds(source);
             const Fmatrix world = restore_matrix(model);
             world.transform_tiny(draw.skin_bounds.P);

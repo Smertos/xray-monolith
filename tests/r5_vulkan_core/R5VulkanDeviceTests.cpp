@@ -4149,7 +4149,8 @@ void AddShadowedLight(ColorDevice& device, const FrameLight& light,
         const SpotShadowTile tile = {
             first_tile + 1, first_tile / 4, first_tile % 4 * Size, 0, Size};
         device.local_shadows.push_back(
-            r5_local_shadow_record(r4_spot_projection(view), &tile, true));
+            r5_local_shadow_record(r4_spot_projection(view), &tile, true,
+                static_cast<std::uint32_t>(device.local_shadows.size())));
         ++first_tile;
     }
     device.shadow_maps = static_cast<std::uint32_t>(device.local_shadows.size());
@@ -4549,6 +4550,119 @@ void PointLightsCastShadowsToAllSides()
     device.lights.push_back(record);
     device.frame.renderer_settings0[0] = 1;
     device.expect("face without a map", pixel, r4::surface(open, pixel.position(scene.depth)));
+}
+
+// How many shadow maps the frame draws.
+int DrawnShadowMaps(ColorDevice& device)
+{
+    std::vector<CapturedImage> images;
+    device.core.request_capture();
+    device.render_image();
+    Require(device.core.take_capture(images), "no capture");
+    const auto found = std::ranges::find(images, R5CapturedShadowViews, &CapturedImage::source);
+    Require(found != images.end(), "the capture has no states of the shadow maps");
+    std::array<std::array<std::uint32_t, 2>, R5ShadowViewStates> states;
+    Require(found->bytes.size() == sizeof(states), "the states of the shadow maps have a wrong size");
+    std::memcpy(states.data(), found->bytes.data(), sizeof(states));
+    return static_cast<int>(std::ranges::count_if(states,
+        [](const auto& state) { return state[0] != 0 && state[1] != 0; }));
+}
+
+// The map of a lamp in a cellar waits while the ground hides all that the lamp lights.
+// The first frame that sees the cellar draws it.
+void HiddenLampsDrawNoMaps()
+{
+    for (const bool spot : {false, true})
+    {
+        // With more than 16 lights each tile of the screen has its own list.
+        for (const bool tiles : {false, true})
+        {
+            ColorDevice device;
+            const Pixel pixel = {300, 60};
+            r4::Scene scene = DaylightScene();
+            scene.normal = TowardCamera;
+            scene.sun_color = {};
+            scene.hemi = 1.f;
+            device.set_environment(scene);
+            const auto opaque = device.core.create_sampled_opaque_material(
+                device.create_solid(scene.albedo));
+            FrameLight lamp;
+            lamp.type = FrameLightType::Point;
+            lamp.position[1] = .1f;
+            lamp.position[2] = .1f;
+            lamp.range = 3.f;
+            lamp.color[1] = .7f;
+            lamp.color[2] = .4f;
+            if (spot)
+            {
+                lamp.direction[0] = 1.f;
+                lamp.direction[1] = 0.f;
+                lamp.direction[2] = 0.f;
+                lamp.cone = 2.f;
+                const std::uint32_t projected = device.core.create_sampled_opaque_material(
+                    device.create_solid({1.f, 1.f, 1.f})).slot;
+                AddSpot(device, lamp, 0, projected);
+            }
+            else
+                AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0);
+            for (int index = 0; tiles && index != 20; ++index)
+            {
+                R5GpuLightRecord& far_light = device.lights.emplace_back();
+                far_light.position_and_range = {50.f, 0.f, 0.f, 1.f};
+                far_light.color_and_specular = {1.f, 1.f, 1.f, 1.f};
+                far_light.type = static_cast<std::uint32_t>(FrameLightType::Point);
+            }
+            device.frame.renderer_settings0[0] =
+                static_cast<std::uint32_t>(device.lights.size());
+            const std::string name = std::string(spot ? "spot" : "point light") +
+                (tiles ? " among many lights" : "");
+            const auto redraw = [&](std::uint32_t value) {
+                for (R5GpuLocalShadowRecord& shadow : device.local_shadows)
+                    shadow.redraw = value;
+            };
+            const auto add_wall = [&] {
+                device.add_draw(opaque, .3f, PackedTowardCamera,
+                    R5GameplayShaderFamily::RigidOpaque);
+                device.triangles.back()[0].position = {.35f, -9.f, .3f};
+                device.triangles.back()[1].position = {.55f, -9.f, .3f};
+                device.triangles.back()[2].position = {.45f, 60.f, .3f};
+            };
+            const r4::Color dark = r4::surface(scene, pixel.position(scene.depth));
+            r4::Scene expected = scene;
+            expected.lights.push_back({{lamp.position[0], lamp.position[1], lamp.position[2]},
+                lamp.range, {lamp.color[0], lamp.color[1], lamp.color[2]}});
+            const r4::Color lit = r4::surface(expected, pixel.position(scene.depth));
+            const r4::Color ground = r4::surface(scene, pixel.position(.05f));
+            const auto frame = [&](const std::string& step, const r4::Color& color) {
+                const std::array<int, 3> actual = device.render_pixel(pixel);
+                Require(device.matches(actual, color), name + ": " + step + ": R4 writes " +
+                    device.describe(color) + ", R5 wrote " + std::to_string(actual[0]) + " " +
+                    std::to_string(actual[1]) + " " + std::to_string(actual[2]));
+            };
+
+            device.add_draw(opaque, scene.depth, PackedTowardCamera,
+                R5GameplayShaderFamily::RigidOpaque);
+            device.expect(name + " in an open cellar", pixel, lit);
+            // Nothing but the camera is on the sixth side of the lamp.
+            const int seen = DrawnShadowMaps(device);
+            Require(seen == (spot ? 1 : 5),
+                name + ": an open cellar draws " + std::to_string(seen) + " maps");
+            device.add_draw(opaque, .05f, PackedTowardCamera,
+                R5GameplayShaderFamily::RigidOpaque, R5GameplayDrawCameraOnly);
+            frame("ground above the cellar", ground);
+            Require(DrawnShadowMaps(device) == 0, name + ": a hidden lamp draws maps");
+            redraw(0);
+            frame("ground above the cellar, one frame later", ground);
+            // Only a map of the next frame shows the wall.
+            device.draws.pop_back();
+            add_wall();
+            frame("first look into the cellar", dark);
+            device.draws.pop_back();
+            frame("the map stays", dark);
+            redraw(1);
+            frame("the wall is gone", lit);
+        }
+    }
 }
 
 // depth_of_field.ps with the blur of pp_blur.ps, but with the filtering of R5: each tap
@@ -5267,6 +5381,23 @@ void WetSurfacesMatchR4()
         const float height = Pixel{.x = 200, .y = 60}.position(0.f)[1] * 4.f;
         check("ground below a thin layer" + name, 4.f, slope,
             [&] { AddRoof(device, -60.f, 60.f, height + .2f); });
+        // A lamp just behind a wall, in reach of normals that drops tilt. Its maps are
+        // not drawn, and the wall is in its way.
+        for (const auto& [x, y] : {std::array{1.f, 0.f}, {-1.f, 0.f}, {0.f, 1.f}, {0.f, -1.f}})
+        {
+            check("wall before a lamp" + name, 4.f, PackedTowardCamera, [&] {
+                const r4::Color at = Pixel{.x = 200, .y = 60}.position(0.f);
+                FrameLight lamp;
+                lamp.type = FrameLightType::Point;
+                lamp.position[0] = at[0] * 4.f + x;
+                lamp.position[1] = at[1] * 4.f + y;
+                lamp.position[2] = 4.02f;
+                lamp.range = 3.f;
+                AddShadowedLight(device, lamp, r4_point_shadow_faces(lamp), 0);
+            });
+            device.local_shadows.clear();
+            device.shadow_maps = 0;
+        }
         rain.open = 0.f;
         check("ground close below a shelter" + name, 4.f, slope,
             [&] { AddRoof(device, -60.f, 60.f, height + .4f); });
@@ -8177,6 +8308,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
     Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
+    Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);

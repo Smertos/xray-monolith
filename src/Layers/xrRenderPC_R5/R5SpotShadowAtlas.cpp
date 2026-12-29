@@ -1,6 +1,7 @@
 #include "R5SpotShadowAtlas.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -419,6 +420,24 @@ bool r5_sphere_visible(const R5SpotProjection& projection,
     return true;
 }
 
+std::uint64_t r5_caster_pose(std::span<const float, 16> world,
+    std::span<const R5GpuSkinMatrix> bones) noexcept
+{
+    std::uint64_t hash = 0xcbf29ce484222325U;
+    const auto add = [&hash](std::span<const float> values) {
+        for (const float value : values)
+            hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3U;
+    };
+    add(world);
+    for (const R5GpuSkinMatrix& bone : bones)
+    {
+        add(bone.row0);
+        add(bone.row1);
+        add(bone.row2);
+    }
+    return hash;
+}
+
 void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames) noexcept
 {
     if (drawn_frames == drawn_frames_)
@@ -426,6 +445,9 @@ void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames) noexcept
     drawn_frames_ = drawn_frames;
     previous_.swap(current_);
     current_.clear();
+    used_states_.reset();
+    for (const auto& [identity, entry] : previous_)
+        used_states_.set(entry.state_index);
     previous_ranges_.swap(current_ranges_);
     current_ranges_.clear();
 }
@@ -443,7 +465,7 @@ const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
     const R5SpotProjection& projection, bool moving)
 {
     const auto found = previous_.find(tile.light_identity);
-    Entry entry = {tile, projection.view_projection, moving, 0};
+    Entry entry = {tile, projection.view_projection, moving, 0, 0};
     const char* const draw = moving ? "something moves" :
         found == previous_.end() ? "new" :
         found->second.moving ? "something moved in the last frame" :
@@ -457,8 +479,22 @@ const char* R5ShadowMapCache::redraw(const SpotShadowTile& tile,
         // Lights that appear together must not grow old together.
         entry.age = static_cast<std::uint32_t>(tile.light_identity % MaximumAge);
     }
+    if (found != previous_.end())
+        entry.state_index = found->second.state_index;
+    else
+    {
+        while (entry.state_index + 1 < used_states_.size() && used_states_.test(entry.state_index))
+            ++entry.state_index;
+        used_states_.set(entry.state_index);
+    }
     current_.insert_or_assign(tile.light_identity, entry);
     return draw;
+}
+
+std::uint32_t R5ShadowMapCache::state_index(std::uint64_t light_identity) const
+{
+    const auto found = current_.find(light_identity);
+    return found == current_.end() ? 0 : found->second.state_index;
 }
 
 void R5ShadowMapCache::clear() noexcept
@@ -471,9 +507,10 @@ void R5ShadowMapCache::clear() noexcept
 
 R5GpuLocalShadowRecord r5_local_shadow_record(
     const R5SpotProjection& projection, const SpotShadowTile* tile,
-    bool redraw) noexcept
+    bool redraw, std::uint32_t state_index) noexcept
 {
     R5GpuLocalShadowRecord record;
+    record.state_index = state_index;
     record.redraw = tile && redraw ? 1U : 0U;
     record.view_projection = projection.view_projection;
     record.far_distance = projection.far_distance;

@@ -37,7 +37,8 @@ struct R5CapturedShadowMap
     float range = 0.f;
     std::string view; // "spot", or the side of a point light.
     std::uint32_t size = 0;
-    std::string drawn; // Why this frame drew it again, or nothing.
+    std::string drawn; // Why it was out of date, or nothing.
+    std::uint32_t state = 0; // Its place in R5CapturedShadowViews.
     std::string moving; // The first thing in the view that moves.
     std::uint32_t draws = 0;
     std::uint64_t triangles = 0;

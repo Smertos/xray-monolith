@@ -1432,7 +1432,8 @@ bool R5RenderGraphVulkanLayoutOwner::materialize_buffers(
             }
             continue;
         }
-        resource.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        // The source is for captures.
+        resource.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         const auto kept = std::ranges::find_if(persistent_buffers_,
             [&resource](const R5RenderGraphVulkanBufferResource& existing) {
                 return existing.source == resource.source &&

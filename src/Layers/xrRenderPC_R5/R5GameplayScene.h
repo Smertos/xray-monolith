@@ -16,6 +16,9 @@ inline constexpr std::uint32_t R5GameplayInvalidIndex = 0xffffffffU;
 inline constexpr std::uint32_t R5GameplayMaxDraws = 65'536U;
 inline constexpr std::uint32_t R5GameplayMaxLights = 256U;
 inline constexpr std::uint32_t R5GameplayMaxLocalShadows = 64U;
+// The maps of two frames, because a new map must not take the state of one that is
+// about to go.
+inline constexpr std::uint32_t R5ShadowViewStates = 2U * R5GameplayMaxLocalShadows;
 // A light has one view, or six if it is a point light with a shadow map.
 inline constexpr std::uint32_t R5GameplayMaxLightViews =
     R5GameplayMaxLights + 5U * R5GameplayMaxLocalShadows;
@@ -336,7 +339,9 @@ struct R5GpuLocalShadowRecord
     std::uint32_t redraw = 0;
     // Along the axis. Nothing behind it casts a shadow.
     float far_distance = 0.f;
-    std::array<std::uint32_t, 2> padding = {};
+    // Where the GPU remembers whether the map is up to date.
+    std::uint32_t state_index = 0;
+    std::uint32_t padding = 0;
 };
 
 struct R5CanonicalVertex

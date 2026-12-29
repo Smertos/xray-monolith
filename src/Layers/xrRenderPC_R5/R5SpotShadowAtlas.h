@@ -4,6 +4,7 @@
 #include "R5LightWorld.h"
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <span>
 #include <unordered_map>
@@ -84,7 +85,12 @@ R5SpotProjection r4_spot_projection(const FrameLight& light) noexcept;
 bool r5_sphere_visible(const R5SpotProjection& projection,
     const std::array<float, 4>& sphere) noexcept;
 
-// Decides which shadow maps can stay as an earlier frame drew them.
+// A hash that stays the same while an object and its bones stay where they are.
+std::uint64_t r5_caster_pose(std::span<const float, 16> world,
+    std::span<const R5GpuSkinMatrix> bones) noexcept;
+
+// Decides which shadow maps can stay as an earlier frame drew them. The GPU draws the
+// others when they can darken something that the camera sees.
 class R5ShadowMapCache
 {
 public:
@@ -103,6 +109,8 @@ public:
     // drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         bool moving);
+    // Of a light that redraw() has seen in this frame. It stays while the map stays.
+    std::uint32_t state_index(std::uint64_t light_identity) const;
     void clear() noexcept;
 
 private:
@@ -112,6 +120,7 @@ private:
         std::array<float, 16> view_projection = {};
         bool moving = false;
         std::uint32_t age = 0;
+        std::uint32_t state_index = 0;
     };
     // Another map can use the tile of a light that skips a frame, so only the
     // entries of the previous frame are valid.
@@ -120,10 +129,11 @@ private:
     std::unordered_map<std::uint64_t, float> previous_ranges_;
     std::unordered_map<std::uint64_t, float> current_ranges_;
     std::uint64_t drawn_frames_ = 0;
+    std::bitset<R5ShadowViewStates> used_states_;
 };
 
 // The GPU view of a spot light. A light without a shadow map has no tile.
 R5GpuLocalShadowRecord r5_local_shadow_record(
     const R5SpotProjection& projection, const SpotShadowTile* tile,
-    bool redraw) noexcept;
+    bool redraw, std::uint32_t state_index) noexcept;
 } // namespace xray::render::r5
