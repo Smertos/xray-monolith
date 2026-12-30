@@ -1322,7 +1322,9 @@ bool VulkanCore::create_device()
             "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderClipDistance, shaderCullDistance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
-    // WaveActiveBitOr in deferred_light.hlsl.
+    // WaveActiveBitOr in deferred_light.hlsl, and WaveReadLaneFirst in rigid_surface.hlsl.
+    constexpr VkSubgroupFeatureFlags subgroup_operations =
+        VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT;
     VkPhysicalDeviceVulkan11Properties vulkan11_properties = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES};
     VkPhysicalDeviceProperties2 subgroup_properties = {
@@ -1330,10 +1332,11 @@ bool VulkanCore::create_device()
         .pNext = &vulkan11_properties};
     vkGetPhysicalDeviceProperties2(physical_device_, &subgroup_properties);
     if ((vulkan11_properties.subgroupSupportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) == 0 ||
-        (vulkan11_properties.subgroupSupportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 0)
+        (vulkan11_properties.subgroupSupportedOperations & subgroup_operations) !=
+            subgroup_operations)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires subgroup arithmetic in fragment shaders");
+            "R5 requires subgroup arithmetic and ballot in fragment shaders");
         return false;
     }
     const bool descriptor_indexing =

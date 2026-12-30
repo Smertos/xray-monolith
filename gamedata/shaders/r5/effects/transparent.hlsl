@@ -167,9 +167,9 @@ R5TransparentVertexOutput vs_transparent(uint vertexIndex : SV_VertexID,
 #ifdef XRAY_R5_BINDING_depthTexture
 // particle.ps.
 float4 r5_shade_particle(R5FrameData frame, R5TransparentVertexOutput input,
-    Texture2D<float4> baseTexture)
+    uint baseTexture)
 {
-    float4 source = baseTexture.Sample(
+    float4 source = materialTextures[NonUniformResourceIndex(baseTexture)].Sample(
         materialSamplers[XRAY_R5_SAMPLER_CLAMP], input.uv) * input.color;
     if (frame.rendererSettings0.y != 0u)
     {
@@ -215,7 +215,7 @@ float3 r5_lightmapped_light(R5FrameData frame, R5TransparentVertexOutput input,
 // models_lfo_light_dot_weapons.ps: a mark at the center of the screen that
 // covers 512 texels at 2160 lines and a HUD FOV of 0.3375.
 float4 r5_shade_sight_dot(R5FrameData frame, float2 pixel,
-    Texture2D<float4> baseTexture)
+    uint baseTexture)
 {
     float zoom = frame.forwardHemi.w;
     float hudFov = frame.forwardSun.w;
@@ -226,10 +226,10 @@ float4 r5_shade_sight_dot(R5FrameData frame, float2 pixel,
     float2 corner = pixel - (screen - 512.0 * factor) * 0.5;
     int2 texel = int2((corner - 0.5) / factor + 0.5);
     uint2 size;
-    baseTexture.GetDimensions(size.x, size.y);
+    materialTextures[NonUniformResourceIndex(baseTexture)].GetDimensions(size.x, size.y);
     if (any(texel < 0) || any(texel >= int2(size)))
         return 0.0;
-    return baseTexture.Load(int3(texel, 0)) * zoom;
+    return materialTextures[NonUniformResourceIndex(baseTexture)].Load(int3(texel, 0)) * zoom;
 }
 
 float3 r5_pda_image(float2 uv)
@@ -267,14 +267,15 @@ float4 r5_shade_pda_screen(R5FrameData frame, float2 uv)
 }
 
 float4 r5_shade_surface(R5FrameData frame, R5TransparentVertexOutput input,
-    R5MaterialRecord material, Texture2D<float4> baseTexture)
+    R5MaterialRecord material)
 {
     uint kind = r5_transparent_kind(input.drawFlags);
     if (kind == R5_TRANSPARENT_SIGHT_DOT)
-        return r5_shade_sight_dot(frame, input.position.xy, baseTexture);
+        return r5_shade_sight_dot(frame, input.position.xy, material.baseTexture);
     if (kind == R5_TRANSPARENT_PDA_SCREEN)
         return r5_shade_pda_screen(frame, input.uv);
-    float4 source = baseTexture.Sample(materialSamplers[0], input.uv);
+    float4 source = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
+        materialSamplers[0], input.uv);
     // base_lplanes.ps.
     if (kind == R5_TRANSPARENT_LIGHT_PLANE)
         return float4(source.rgb, source.a * input.color.a);
@@ -312,21 +313,20 @@ R5TransparentOutput ps_transparent(R5TransparentVertexOutput input,
 {
     R5FrameData frame = frameData[0];
     R5MaterialRecord material = materials[input.materialIndex];
-    Texture2D<float4> baseTexture =
-        materialTextures[NonUniformResourceIndex(material.baseTexture)];
     float4 source;
     uint kind = r5_transparent_kind(input.drawFlags);
     if (kind == R5_TRANSPARENT_PARTICLE)
-        source = r5_shade_particle(frame, input, baseTexture);
+        source = r5_shade_particle(frame, input, material.baseTexture);
     else if (r5_is_sprite(kind))
-        source = baseTexture.Sample(materialSamplers[0], input.uv) * input.color;
+        source = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
+            materialSamplers[0], input.uv) * input.color;
     else
     {
         // R4 culls the back of a surface, but not of a particle. The derivatives
         // of the texture coordinates come from the triangle, so they stay valid.
         if (!frontFace)
             discard;
-        source = r5_shade_surface(frame, input, material, baseTexture);
+        source = r5_shade_surface(frame, input, material);
     }
 
     R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
