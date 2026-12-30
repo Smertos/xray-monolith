@@ -3,7 +3,8 @@
 #include "common/visor.hlsl"
 
 // The distortion of R4 combine_2_naa.ps, and the glass of the gas mask below it.
-// All three passes run only while something distorts the image or a mask is worn.
+// All three passes run only while something distorts the image or a mask is worn, and
+// only there (r5_distortion_area).
 
 #ifdef XRAY_R5_BINDING_frameData
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
@@ -53,7 +54,15 @@ R5DistortOutput ps_distort(R5FullscreenOutput input)
 {
     R5FrameData frame = frameData[0];
     // fullscreen_copy.hlsl applies the blue channel.
-    int2 moved = int2(r5_distorted_position(frame, mask, depthTexture, input.position.xy));
+    float2 shift = mask.Load(int3(input.position.xy, 0)).xy;
+    bool moves = r5_moves(shift);
+    // The scene stays as it is.
+    if (!moves && frame.visor.x <= 0.0)
+        discard;
+    int2 moved = int2(input.position.xy);
+    [branch]
+    if (moves)
+        moved = int2(r5_distorted_position(frame, shift, depthTexture, input.position.xy));
     R5DistortOutput output;
     [branch]
     if (frame.visor.x > 0.0)

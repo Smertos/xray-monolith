@@ -479,6 +479,7 @@ bool frame_data_has_the_layout_of_the_shaders(
         {"wetSurfaces", offsetof(R5GpuFrameData, wet_surfaces)},
         {"visor", offsetof(R5GpuFrameData, visor)},
         {"depthOfField", offsetof(R5GpuFrameData, depth_of_field)},
+        {"distortionArea", offsetof(R5GpuFrameData, distortion_area)},
     });
     std::vector<std::uint32_t> words(stage.spirv.size() / sizeof(std::uint32_t));
     std::memcpy(words.data(), stage.spirv.data(), words.size() * sizeof(std::uint32_t));
@@ -1321,13 +1322,13 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
     R5GpuFrameData busy;
     busy.rain_color_and_density[3] = busy.wet_surfaces[0] = busy.sun_shafts[0] =
         busy.depth_of_field[1] = 1.f;
-    busy.renderer_settings1[0] = 1;
+    busy.renderer_settings1[0] = busy.renderer_settings1[2] = 1;
     const auto passes_off = [pending](const R5GpuFrameData& frame) {
         return std::ranges::count_if(pending->description.nodes,
             [&frame](const auto& node) { return r5_pass_is_off(node.id, frame); });
     };
-    if (!expect(pending && passes_off(calm) == 10 && passes_off(busy) == 0,
-            "ten passes must stop when nothing needs them"))
+    if (!expect(pending && passes_off(calm) == 13 && passes_off(busy) == 0,
+            "thirteen passes must stop when nothing needs them"))
         return false;
     return expect(pending && pending->compiled.nodes.size() == 54U &&
                       has_clouds && has_cloud0 && has_cloud1 &&

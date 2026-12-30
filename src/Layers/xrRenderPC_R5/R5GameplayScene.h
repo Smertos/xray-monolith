@@ -233,6 +233,8 @@ struct R5GpuFrameData
     std::array<float, 4> visor = {};
     // See r4_depth_of_field.
     std::array<float, 4> depth_of_field = {};
+    // See r5_distortion_area.
+    std::array<float, 4> distortion_area = {};
 };
 
 // Passes whose effect a setting or the weather has switched off. Nothing reads their
@@ -250,6 +252,10 @@ constexpr bool r5_pass_is_off(std::string_view node, const R5GpuFrameData& frame
         return frame.depth_of_field[1] <= 0.f;
     if (node == "gameplay_smaa_edges" || node == "gameplay_smaa_weights")
         return frame.renderer_settings1[0] == 0;
+    // They also draw the gas mask.
+    if (node == "gameplay_distortion_scene" || node == "gameplay_distortion_mask" ||
+        node == "gameplay_distortion")
+        return frame.renderer_settings1[2] == 0 && frame.visor[0] <= 0.f;
     return false;
 }
 
@@ -749,6 +755,14 @@ bool rebuild_r5_gameplay_scene_snapshot(
     std::span<const R5GameplayDrawInput> inputs,
     R5GameplaySceneSnapshot& snapshot, std::string& diagnostics);
 
+// The part of the screen that the draws of the distortion stream can cover, in pixels:
+// the first ones, and the ones after the last. All of it for the glass of a gas mask, and
+// if the place of a draw is not known.
+std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) noexcept;
+
+// The scene that the distorted pixels can show. They move by up to 1/40 of the screen.
+std::array<float, 4> r5_distortion_source(const R5GpuFrameData& frame) noexcept;
+
 // Leaves only the camera and environment, for a frame without a world scene.
 void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept;
 
@@ -776,7 +790,7 @@ std::uint32_t omit_unusable_r5_gameplay_draws(
 } // namespace xray::render::r5
 
 static_assert(sizeof(xray::render::r5::R5GpuInstanceRecord) == 160);
-static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1392);
+static_assert(sizeof(xray::render::r5::R5GpuFrameData) == 1408);
 static_assert(sizeof(xray::render::r5::R5GpuSunShadowData) == 288);
 static_assert(sizeof(xray::render::r5::R5GpuRainDropRecord) == 80);
 static_assert(sizeof(xray::render::r5::R5GpuRainSplashRecord) == 32);

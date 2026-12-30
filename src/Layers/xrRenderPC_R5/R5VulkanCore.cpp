@@ -1315,6 +1315,20 @@ bool VulkanCore::create_device()
             "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderClipDistance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
+    // WaveActiveBitOr in deferred_light.hlsl.
+    VkPhysicalDeviceVulkan11Properties vulkan11_properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES};
+    VkPhysicalDeviceProperties2 subgroup_properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &vulkan11_properties};
+    vkGetPhysicalDeviceProperties2(physical_device_, &subgroup_properties);
+    if ((vulkan11_properties.subgroupSupportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) == 0 ||
+        (vulkan11_properties.subgroupSupportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 0)
+    {
+        fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
+            "R5 requires subgroup arithmetic in fragment shaders");
+        return false;
+    }
     const bool descriptor_indexing =
         supported_vulkan12.descriptorIndexing &&
         supported_vulkan12.runtimeDescriptorArray &&
@@ -4349,7 +4363,9 @@ void VulkanCore::omit_unusable_gameplay_resources()
         r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::Distortion);
     // Without distortion the mask keeps the content of an earlier frame.
     auto& settings = gameplay_scene_.frame.renderer_settings1;
-    settings[2] = distortion.first != distortion.end ? 1 : 0;
+    auto& distortion_area = gameplay_scene_.frame.distortion_area;
+    distortion_area = r5_distortion_area(gameplay_scene_);
+    settings[2] = distortion.first != distortion.end && distortion_area[2] > 0.f ? 1 : 0;
     if (settings[1] == 1 && settings[2] == 0)
         settings[1] = 0;
     auto& rain = gameplay_scene_.frame.rain_simulation;
@@ -7162,8 +7178,18 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             depth.storeOp = node.depth_attachment->store_operation;
             depth.clearValue.depthStencil = {1.f, 0};
         }
-        // The other cells of the wet map stay.
         VkRect2D area = node.render_area;
+        const auto keep_to = [&area](const std::array<float, 4>& pixels) {
+            area.offset = {static_cast<std::int32_t>(pixels[0]), static_cast<std::int32_t>(pixels[1])};
+            area.extent = {static_cast<std::uint32_t>(pixels[2] - pixels[0]),
+                static_cast<std::uint32_t>(pixels[3] - pixels[1])};
+        };
+        if (node.node_id == "gameplay_distortion_scene")
+            keep_to(r5_distortion_source(gameplay_scene_.frame));
+        else if (node.node_id == "gameplay_distortion_mask" || node.node_id == "gameplay_distortion")
+            keep_to(gameplay_scene_.frame.distortion_area);
+        VkRect2D view = node.render_area;
+        // The other cells of the wet map stay.
         if (node.node_id == "gameplay_wet_occlusion")
         {
             area.extent.width /= R5WetMap::Cells;
@@ -7172,6 +7198,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 static_cast<std::int32_t>(area.extent.width);
             area.offset.y = R5WetMap::place(gameplay_scene_.wet_cell->z) *
                 static_cast<std::int32_t>(area.extent.height);
+            view = area;
         }
         const VkRenderingInfo rendering = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -7184,10 +7211,10 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         };
         vkCmdBeginRendering(command, &rendering);
         const VkViewport viewport = {
-            .x = static_cast<float>(area.offset.x),
-            .y = static_cast<float>(area.offset.y),
-            .width = static_cast<float>(area.extent.width),
-            .height = static_cast<float>(area.extent.height),
+            .x = static_cast<float>(view.offset.x),
+            .y = static_cast<float>(view.offset.y),
+            .width = static_cast<float>(view.extent.width),
+            .height = static_cast<float>(view.extent.height),
             .minDepth = 0.0f,
             .maxDepth = 1.0f,
         };

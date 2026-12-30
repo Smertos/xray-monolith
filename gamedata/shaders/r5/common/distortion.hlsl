@@ -14,12 +14,24 @@ float r5_distortion_depth(
     return depth >= 1.0 ? 0.0 : r5_scene_view_depth(frame, pixel, depth);
 }
 
-// Where R4 combine_2_naa.ps finds the image of a pixel.
-float2 r5_distorted_position(R5FrameData frame, Texture2D<float4> mask,
+// The other pixels of the mask keep the content of an earlier frame.
+bool r5_in_distortion_area(R5FrameData frame, float2 pixel)
+{
+    return frame.rendererSettings1.z != 0u && all(pixel >= frame.distortionArea.xy) &&
+        all(pixel < frame.distortionArea.zw);
+}
+
+bool r5_moves(float2 mask)
+{
+    return any(abs(mask - R5_NEUTRAL_DISTORTION) > 0.5 / 255.0);
+}
+
+// Where R4 combine_2_naa.ps finds the image of a pixel. "mask" is its value there.
+float2 r5_distorted_position(R5FrameData frame, float2 mask,
     Texture2D<float> depthTexture, float2 pixel)
 {
     float2 resolution = frame.resolutionAndInvResolution.xy;
-    float2 offset = (mask.Load(int3(pixel, 0)).xy - R5_NEUTRAL_DISTORTION) * 0.05;
+    float2 offset = (mask - R5_NEUTRAL_DISTORTION) * 0.05;
     // R4 reads black beyond the edge of the screen.
     float2 moved = clamp(pixel + offset * resolution, 0.5, resolution - 0.5);
     // Do not pull in what is in front of this pixel.
