@@ -717,9 +717,10 @@ struct R5ExposureSettings
 class R5ExposureFeedback
 {
 public:
-    // Returns the parameters of the previous call, then advances one frame.
+    // Returns the parameters of the previous call, then advances one frame. At once
+    // means that the brightness fits the next picture without a transition.
     std::array<float, 4> advance(
-        const R5ExposureSettings& settings, float time_delta) noexcept;
+        const R5ExposureSettings& settings, float time_delta, bool at_once = false) noexcept;
 
 private:
     float weight_ = .5f;

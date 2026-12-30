@@ -78,13 +78,13 @@ void store_r4_wet_surfaces(const R5WetSurfaces& settings, const R5WetMap& map,
 }
 
 std::array<float, 4> R5ExposureFeedback::advance(
-    const R5ExposureSettings& settings, float time_delta) noexcept
+    const R5ExposureSettings& settings, float time_delta, bool at_once) noexcept
 {
     const std::array<float, 4> previous = parameters_;
     weight_ = .9f * weight_ + .1f * time_delta * settings.adaptation;
     parameters_ = {std::lerp(1.f, settings.middle_gray, settings.amount),
         settings.amount, std::lerp(1.f, settings.low_luminance, settings.amount),
-        weight_};
+        at_once ? 1.f : weight_};
     return previous;
 }
 

@@ -116,6 +116,8 @@ public:
     bool drain_released_resources() noexcept;
     // How long after a level load the textures of the last level stay.
     void set_texture_retention(std::chrono::milliseconds delay) noexcept;
+    // Whether nothing is loading any more that the next frames show.
+    bool ready_to_show() const;
     bool install_bootstrap_sampled_opaque(const void* dds_bytes, std::size_t dds_size) noexcept;
 
     xray::render::r5::GeometryOwnerToken geometry_owner_token() const noexcept;

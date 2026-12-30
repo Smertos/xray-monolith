@@ -6221,6 +6221,12 @@ bool VulkanCore::sampled_image_loading(TextureHandle handle) const noexcept
         textures_[handle.slot].loading;
 }
 
+bool VulkanCore::sampled_images_loading() const noexcept
+{
+    return std::ranges::any_of(textures_,
+        [](const auto& texture) { return texture.occupied && texture.loading; });
+}
+
 SampledOpaqueMaterialHandle VulkanCore::create_sampled_opaque_material(
     TextureHandle texture_handle, TextureHandle lightmap_handle,
     R4MaterialRecipe recipe,

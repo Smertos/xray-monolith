@@ -36,6 +36,13 @@ High and above are the soft shadows of R4 (`shadow_pcss`). In R4, Low and Medium
 them too, with 1 and 8 samples. With `-smap4096`, the maps need four times the memory:
 384 MiB from High on.
 
+## Hidden frames after a level load
+
+The loading screen hides the first frames of a level. R4 always draws 60. R5 ends them
+when no object is left to create, all textures are loaded, and the grass and the rain
+maps are complete. It draws at least 14: in the first 8, the camera turns around once,
+and then it looks where the player will look. `all_loading_frames 1` draws all 60 again.
+
 ## Shadows of swaying trees from lamps and fires
 
 `r5_swaying_lamp_shadows` exists only in R5. It is on the page Modded Exes,

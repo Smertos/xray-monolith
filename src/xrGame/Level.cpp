@@ -594,6 +594,13 @@ bool CLevel::PostponedSpawn(u16 id)
     return it != queue->end() || it2 != queue2.end();
 }
 
+bool CLevel::ReadyToShow()
+{
+    xrSRWLockGuard g(prefetch_lock, true);
+    return game_events->queue.empty() && prefetch_events->empty() && spawn_events->queue.empty() &&
+        game_spawn_queue.empty();
+}
+
 int CLevel::GetSpawnEventPriority(const NET_Event& e) const
 {
     if (e.ID == M_EVENT)

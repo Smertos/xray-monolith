@@ -36,6 +36,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <string_view>
 #include <vector>
 
@@ -523,6 +524,7 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("latest='shared'") == (index == 0 ? 1 : 0),
             name + " did not load the shared texture exactly once");
         require(reports("released") == 0, name + " released textures while it loaded");
+        require(!renderer.render.ready_to_show(), name + " is shown without its textures");
         for (int scan = 0; scan != 3; ++scan)
             require(renderer.render.drain_released_resources(), "resources were not collected");
         // The level before this one had two textures of its own, and the first
@@ -550,6 +552,37 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("released: ") == 1, name + " released textures with its unload");
     }
     renderer.render.set_texture_retention(std::chrono::seconds(30));
+}
+
+void a_level_is_ready_when_all_is_there(Renderer& renderer)
+{
+    // How many frames the level needs, or 1000 if it never gets ready.
+    const auto wait = [&] {
+        int frames = 0;
+        for (; frames != 1000 && !renderer.render.ready_to_show(); ++frames)
+        {
+            require(renderer.render.drain_released_resources(), "resources were not collected");
+            renderer.device.Begin();
+            renderer.device.End();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return frames;
+    };
+    require(renderer.load("small_0") == 0, "the level was refused");
+    int frames = wait();
+    require(frames != 0 && frames != 1000, "the textures are ready after " + std::to_string(frames) + " frames");
+    renderer.render.level_Unload();
+
+    // Its textures that do not exist hold nothing up. Neither does grass that is off.
+    const Flags32 flags = psDeviceFlags;
+    psDeviceFlags.set(rsDetails, FALSE);
+    renderer.load("damaged");
+    frames = wait();
+    require(frames != 1000, "a level without grass never gets ready");
+    psDeviceFlags.set(rsDetails, TRUE);
+    require(!renderer.render.ready_to_show(), "the level is ready without its grass");
+    psDeviceFlags = flags;
+    renderer.render.level_Unload();
 }
 
 // CParticlesObject and all its users expect an effect for each name.
@@ -1018,6 +1051,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     {
         damaged_parts_do_not_cost_the_level(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
+        a_level_is_ready_when_all_is_there(renderer);
         animated_models_get_their_mesh_when_they_are_seen(renderer);
         occluders_hide_what_is_behind_them(renderer);
         a_capture_is_a_complete_folder(renderer);
