@@ -486,8 +486,8 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
         R5LocalShadowRecord view = localShadows[shadow];
         if (view.axisAndTexel.w <= 0.0)
             continue;
-        R5ShadowViewState state = shadowViews[view.stateIndex];
-        if (level ? !r5_draws_level_shadow(state) : !r5_draws_shadow_view(state))
+        if (level ? !r5_draws_level_shadow(view.redraw) :
+                !r5_draws_shadow_view(shadowViews[view.stateIndex]))
             continue;
         float4 sphere = instance.boundingSphere;
         // The depth of a perspective view says little about the far plane.

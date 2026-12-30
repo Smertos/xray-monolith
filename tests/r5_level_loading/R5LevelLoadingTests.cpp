@@ -23,6 +23,7 @@
 #include "Layers/xrRender/DetailManager.h"
 #include "GameMtlLib.h"
 #include "IGame_Level.h"
+#include "IGame_Persistent.h"
 #include "Properties.h"
 #include "Stats.h"
 #include "xrLevel.h"
@@ -529,6 +530,8 @@ void save_game(const std::string& root)
 {
     save_basic_game(root);
     const std::string data = root + "gamedata/";
+    save(data + "configs/environment/environment.ltx", "[environment]\naltitude = 1\ndelta_longitude = 1\n"
+        "min_dist_factor = 1\ntilt = 1\nsecond_propability = 1\nsky_color = 1\nsun_color = 1\nfog_color = 1\n");
     // The renderer compiles these two shaders of the game for the UI, which this
     // test does not draw.
     save(data + "shaders/r3/stub_notransform_t.vs", "float4 main() : SV_Position { return 0; }\n");
@@ -752,7 +755,9 @@ void animated_models_get_their_mesh_when_they_are_seen(Renderer& renderer)
 }
 
 // What the camera draws from there.
-std::vector<xray::render::r5::R5CapturedDraws> look_from(Renderer& renderer, float z)
+// Without "unseen", only what the camera sees.
+std::vector<xray::render::r5::R5CapturedDraws> look_from(
+    Renderer& renderer, float z, bool unseen = false, IGame_Persistent* persistent = nullptr)
 {
     TestObject object(renderer.render.getSector(0));
     // The bounds of the test model reach around the occluder.
@@ -769,7 +774,14 @@ std::vector<xray::render::r5::R5CapturedDraws> look_from(Renderer& renderer, flo
     renderer.render.capture_draws();
     renderer.render.Calculate();
     auto draws = renderer.render.take_captured_draws();
-    std::erase_if(draws, [](const auto& draw) { return !draw.camera; });
+    if (persistent)
+    {
+        // Draws the frame. Only this part of the renderer asks for the settings of the game.
+        g_pGamePersistent = persistent;
+        renderer.render.Render();
+        g_pGamePersistent = nullptr;
+    }
+    std::erase_if(draws, [unseen](const auto& draw) { return !unseen && !draw.camera; });
     renderer.device.End();
     return draws;
 }
@@ -904,7 +916,8 @@ void grass_grows_beside_the_level(Renderer& renderer)
             Device.mFullTransform.mul(projection, view);
             Device.mFullTransform_saved = Device.mFullTransform;
             renderer.device.Begin();
-            renderer.device.SetCacheXform(view, projection);
+            // Not by way of the device, which does not know the renderer here.
+            renderer.render.set_view_projection(view, projection);
             renderer.render.Calculate();
             renderer.device.End();
         }
@@ -949,6 +962,56 @@ void occluders_hide_what_is_behind_them(Renderer& renderer)
     require(renderer.load("small_0") == 0, "the open level was refused");
     require(count_from(-8.f) == open, "the occluder of the last level stayed");
     renderer.render.level_Unload();
+}
+
+struct TestPersistent final : IGame_Persistent
+{
+    void RegisterModel(IRenderVisual*) override {}
+    float MtlTransparent(u32) override { return 1.f; }
+    void Statistics(CGameFont*) override {}
+};
+
+// The shadow map of a lamp keeps the walls, so that later frames do not collect them. The
+// camera looks away from them.
+void a_lamp_asks_for_the_walls_once(Renderer& renderer)
+{
+    renderer.load("damaged");
+    IRender_Light* const lamp = renderer.render.light_create();
+    lamp->set_type(IRender_Light::POINT);
+    lamp->set_shadow(true);
+    lamp->set_position({.5f, .5f, 6.f});
+    lamp->set_range(20.f);
+    lamp->set_color(1.f, 1.f, 1.f);
+    auto* const persistent = xr_new<TestPersistent>(); // It stays: its end needs more of the game.
+    // The draws of walls, and of all else in the level.
+    const auto look = [&] {
+        std::array<std::uint32_t, 2> draws = {};
+        ++Device.dwFrame;
+        for (const auto& draw : look_from(renderer, 4.f, true, persistent))
+        {
+            if (draw.object == "level")
+                draws[draw.texture == "wall" ? 0 : 1] += draw.count;
+        }
+        return draws;
+    };
+    look();
+    require(look()[0] == 0, "the camera or the sun sees the walls");
+    lamp->set_active(true);
+    int with_walls = 0, with_trees = 0;
+    constexpr int Frames = 200;
+    for (int frame = 0; frame != Frames; ++frame)
+    {
+        const auto draws = look();
+        with_walls += draws[0] != 0;
+        with_trees += draws[1] != 0;
+    }
+    std::printf("lamp: walls in %d and trees in %d of %d frames\n", with_walls, with_trees, Frames);
+    lamp->set_active(false);
+    renderer.render.light_destroy(lamp);
+    renderer.render.level_Unload();
+    // At first, and then every 64 frames.
+    require(with_walls >= 3 && with_walls <= 6, "the maps of a lamp ask for the walls too often or never again");
+    require(with_trees >= Frames - 1, "a tree that sways is missing in the maps of a lamp");
 }
 
 void damaged_parts_do_not_cost_the_level(Renderer& renderer)
@@ -1366,6 +1429,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         animated_models_get_their_mesh_when_they_are_seen(renderer);
         occluders_hide_what_is_behind_them(renderer);
         an_empty_cutout_is_not_drawn(renderer);
+        a_lamp_asks_for_the_walls_once(renderer);
         grass_grows_beside_the_level(renderer);
         a_capture_is_a_complete_folder(renderer);
         the_interface_shows_old_textures();

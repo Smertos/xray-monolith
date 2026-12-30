@@ -183,10 +183,12 @@ public:
     // Returns why the map must be drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         Motion motion);
-    // Both of a light that redraw() has seen in this frame. The index stays while the map
-    // stays. Of a map whose level is not outdated, only what can move is drawn again.
+    // Why the map must be drawn again with the shadows of the level, or null if only what
+    // can move is drawn on top of them. redraw() then agrees.
+    const char* level_outdated(const SpotShadowTile& tile,
+        const R5SpotProjection& projection) const;
+    // Of a light that redraw() has seen in this frame. It stays while the map stays.
     std::uint32_t state_index(std::uint64_t light_identity) const;
-    bool level_outdated(std::uint64_t light_identity) const;
     void clear() noexcept;
 
 private:
@@ -195,7 +197,6 @@ private:
         SpotShadowTile tile;
         std::array<float, 16> view_projection = {};
         bool moving = false;
-        bool level_outdated = false;
         // Frames since the level was drawn.
         std::uint32_t age = 0;
         std::uint32_t state_index = 0;
