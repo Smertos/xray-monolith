@@ -12,9 +12,10 @@
     "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "draws": {"source": "gameplay_sun_cull1.opaqueDraws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "depth": {"source": "gameplay_sun_shadow1.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
+    "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}
   },
-  "outputs": {},
+  "outputs": {
+    "depth": {"type": "image2d<depth>", "extent": "1536x1536", "binding": {"class": "depth_attachment", "visibility": [], "load": "clear", "store": "store"}}
+  },
   "pipeline": {"topology": "triangle_list", "cull": "none", "frontFace": "clockwise", "depthTest": "less_equal", "depthWrite": true, "blend": false}
 }
