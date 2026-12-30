@@ -27,6 +27,8 @@ target_include_directories(xrRenderPC_R5ShaderRuntime
 target_link_libraries(xrRenderPC_R5ShaderRuntime PUBLIC xrShaderCompiler)
 
 add_library(xrRenderPC_R5Core STATIC
+    R5BenchmarkPlan.cpp
+    R5BenchmarkPlan.h
     R5CanonicalGeometryArena.cpp
     R5CaptureReadback.cpp
     R5CaptureReadback.h
@@ -154,6 +156,8 @@ add_dependencies(xray_source_commit xray_write_source_commit)
 add_library(xrRenderPC_R5 STATIC
         R5ApplicationRender.cpp
         R5ApplicationRender.h
+        R5Benchmark.cpp
+        R5Benchmark.h
         R5CaptureWriter.cpp
         R5CaptureWriter.h
         R5ControlledRenderable.cpp

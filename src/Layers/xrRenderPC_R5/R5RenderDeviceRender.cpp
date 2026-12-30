@@ -1,6 +1,7 @@
 #include "../../xrEngine/stdafx.h"
 #include "R5RenderDeviceRender.h"
 
+#include "R5Benchmark.h"
 #include "R5CaptureWriter.h"
 #include "R5RenderFactory.h"
 #include "R5RenderInterface.h"
@@ -231,6 +232,7 @@ struct R5RenderDeviceRender::Impl
                 *surface_provider, log_diagnostic, nullptr, &shader_runtime,
                 strstr(Core.Params, "-r5-validation") != nullptr,
                 &shader_runtime.cache_storage());
+        benchmark = xray::render::r5::R5Benchmark::create(render_graph_builtins());
     }
 
     FrameWindowState window_state() const noexcept
@@ -318,7 +320,7 @@ struct R5RenderDeviceRender::Impl
 
     void draw_notice()
     {
-        const std::string_view notice = capture.notice();
+        const std::string_view notice = benchmark ? benchmark->notice() : capture.notice();
         if (notice.empty() || capture_frame)
             return;
         // That of the application exists only after the first level load, and other
@@ -453,6 +455,7 @@ struct R5RenderDeviceRender::Impl
             R_ASSERT2(!xray::render::r5::is_fatal(status), "R5 active frame termination failed during teardown");
         }
         recording = false;
+        benchmark.reset();
         capture.finish();
         xr_delete(notice_font);
         if (!renderer)
@@ -744,6 +747,8 @@ struct R5RenderDeviceRender::Impl
     bool stage_active_render_graph(std::string& diagnostics)
     {
         const auto* active = graph_runtime ? graph_runtime->active() : nullptr;
+        if (benchmark && benchmark->graph())
+            active = benchmark->graph();
         return !active || !active->layout_plan || !active->resource_plan ||
             !active->synchronization_plan || !active->rendering_plan ||
             (core->stage_render_graph_layout(*active->layout_plan, *active->resource_plan,
@@ -972,6 +977,8 @@ struct R5RenderDeviceRender::Impl
     std::string screenshot_filename;
     std::vector<std::string> save_picture_paths;
     xray::render::r5::R5CaptureWriter capture;
+    // Only with -r5-bench.
+    std::unique_ptr<xray::render::r5::R5Benchmark> benchmark;
     bool capture_frame = false;
     CGameFont* notice_font = nullptr;
     xray::render::r5::OutputCorrection correction;
@@ -1153,7 +1160,8 @@ void R5RenderDeviceRender::End()
     if (m_impl->recording)
     {
         m_impl->draw_notice();
-        m_impl->prepare_save_picture();
+        if (!m_impl->benchmark)
+            m_impl->prepare_save_picture();
         status = m_impl->core->end_frame();
         m_impl->write_save_picture(false);
         m_impl->finish_capture();
@@ -1163,6 +1171,11 @@ void R5RenderDeviceRender::End()
     {
         m_impl->switch_render_graph(m_impl->gameplay_graph_requested ?
             GameplayRenderGraph : BootstrapRenderGraph);
+    }
+    if (m_impl->benchmark)
+    {
+        m_impl->benchmark->frame_ended(*m_impl->core, m_impl->shader_runtime.cache(),
+            status == Status::Success && m_impl->gameplay_graph_active);
     }
     m_impl->complete_screenshot();
     const bool drained = !m_impl->renderer || m_impl->renderer->drain_released_resources();
@@ -1413,6 +1426,11 @@ bool R5RenderDeviceRender::recording_active() const noexcept
 std::uint64_t R5RenderDeviceRender::gameplay_frames_drawn() const noexcept
 {
     return m_impl->core ? m_impl->core->gameplay_frames_drawn() : 0;
+}
+
+std::uint64_t R5RenderDeviceRender::render_graphs_created() const noexcept
+{
+    return m_impl->core ? m_impl->core->render_graphs_created() : 0;
 }
 
 const xray::render::r5::FrameStatisticsSnapshot*

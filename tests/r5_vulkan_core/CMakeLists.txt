@@ -1,4 +1,5 @@
 xray_add_test_group(xray_r5_core_tests TESTS
+    xray.r5_benchmark_plan R5BenchmarkPlanTests.cpp
     xray.r5_canonical_geometry_arena R5CanonicalGeometryArenaTests.cpp
     xray.r5_frame_capture R5FrameCaptureTests.cpp
     xray.r5_frame_recipe R5FrameRecipeTests.cpp
