@@ -72,11 +72,10 @@ void call(lua_State* L, const char* name)
 // what was garbage when it began.
 void test_long_play(int live, int garbage_per_frame, bool keeps_up)
 {
-    CLuaCollector collector;
-    collector.cycle_ended(live);
+    using Collector = CLuaCollector;
     int size = live, at_start = 0, peak = 0, early_peak = 0, rests = 0;
     long long left = 0;
-    bool behind = false;
+    bool collecting = false, behind = false;
     constexpr int Frames = 10 * 3600 * 40;
     for (int frame = 0; frame != Frames; ++frame)
     {
@@ -84,32 +83,31 @@ void test_long_play(int live, int garbage_per_frame, bool keeps_up)
         peak = std::max(peak, size);
         if (frame == Frames / 100)
             early_peak = peak;
-        const long long time = collector.begin_frame(size).count();
-        if (time == 0)
+        if (!collecting)
         {
-            ++rests;
-            continue;
+            if (Collector::rests(size, live))
+            {
+                ++rests;
+                continue;
+            }
+            collecting = true;
+            left = at_start = size;
         }
-        if (left <= 0)
-        {
-            left = size;
-            at_start = size;
-        }
-        left -= time;
+        behind |= Collector::behind(size, live);
+        left -= Collector::time(size, live).count();
         if (left <= 0)
         {
             size -= at_start - live;
-            collector.cycle_ended(size);
+            collecting = false;
         }
-        behind |= collector.behind(size);
     }
-    require(behind != keeps_up, "the scripts pay at the wrong time");
-    if (!keeps_up)
-        return;
     std::printf("%d MB alive, %d KB per frame: at most %d MB in 6 minutes, %d MB in 10 hours\n", live / 1024, garbage_per_frame, early_peak / 1024, peak / 1024);
     require(peak < early_peak + early_peak / 50, "the memory of the scripts grows in long play");
-    require(peak < live * 3, "the scripts need too much memory");
-    require(rests > Frames / 50, "the collector never rests");
+    require(behind != keeps_up, "the scripts pay at the wrong time");
+    if (keeps_up)
+        require(peak < live * 2, "the scripts need too much memory");
+    if (garbage_per_frame < 500)
+        require(rests > Frames / 50, "the collector never rests");
 }
 
 // The script engine of the game with a real heap
@@ -129,7 +127,6 @@ void test_frames(bool drawing_ends_early)
     const int live = lua_gc(L, LUA_GCCOUNT, 0);
 
     CLuaCollector collector;
-    collector.cycle_ended(live);
     const std::atomic_bool drawing = !drawing_ends_early;
     int peak = 0, rests = 0;
     for (int frame = 0; frame != 5000; ++frame)
@@ -147,6 +144,36 @@ void test_frames(bool drawing_ends_early)
     lua_gc(L, LUA_GCCOLLECT, 0);
     require(number(L, "made") == 100000, "the script did not make all its objects");
     require(number(L, "finalized") > 80000, "finalizers did not run");
+    lua_close(L);
+}
+
+// A long frame makes much garbage, and the second thread gets few steps for it. The memory
+// must not grow with each cycle.
+void test_long_frames(int steps_per_frame, int objects_per_frame)
+{
+    lua_State* L = open_lua(
+        "jit.off() keep = {} for i = 1, 40000 do keep[i] = { id = i, name = 'object' .. i } end\n"
+        "local n = 0\n"
+        "function garbage(count)\n"
+        "  for i = 1, count do n = n + 1 keep[n % 40000 + 1] = { id = n, name = 'object' .. n } object(function() end) end\n"
+        "end\n");
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    const int live = lua_gc(L, LUA_GCCOUNT, 0);
+    CLuaCollector collector;
+    const std::atomic_bool drawing = true;
+    int early_peak = 0, peak = 0;
+    for (int frame = 0; frame != 2400; ++frame)
+    {
+        lua_getglobal(L, "garbage");
+        lua_pushinteger(L, objects_per_frame);
+        require(lua_pcall(L, 1, 0, 0) == 0, "the script fails");
+        collector.collect(L, drawing, steps_per_frame);
+        int& highest = frame < 1200 ? early_peak : peak;
+        highest = std::max(highest, lua_gc(L, LUA_GCCOUNT, 0));
+    }
+    std::printf("%d steps for %d objects per frame, %d MB alive: at most %d MB, later %d MB\n", steps_per_frame, objects_per_frame, live / 1024, early_peak / 1024, peak / 1024);
+    require(peak < early_peak + early_peak / 5 + 1024, "the memory grows with each cycle");
+    require(peak < live * 3 + 16 * 1024, "too much garbage in long frames");
     lua_close(L);
 }
 
@@ -286,7 +313,6 @@ lua_State* open_garbage()
 // Starts a cycle and leaves it open.
 void begin_cycle(lua_State* L, CLuaCollector& collector, const std::atomic_bool& drawing)
 {
-    collector.cycle_ended(lua_gc(L, LUA_GCCOUNT, 0));
     lua_gc(L, LUA_GCSTOP, 0);
     int steps = 0;
     for (int frame = 0; frame != 200 && !steps; ++frame)
@@ -307,7 +333,6 @@ void test_cycle_ended_by_others()
     begin_cycle(L, collector, drawing);
     lua_gc(L, LUA_GCCOLLECT, 0);
     require(collector.collect(L, drawing, 1875) == 0, "the collector does not rest after a cycle that others ended");
-    require(!collector.behind(1 << 30), "the scripts still pay after the end of the cycle");
     lua_close(L);
 }
 
@@ -322,10 +347,9 @@ void test_level_load()
     require(lua_gc(L, LUA_GCCOUNT, 0) > live * 5, "loading left no garbage");
     CLuaCollector collector;
     const std::atomic_bool drawing = true;
-    int frames = 0;
-    while (collector.collect(L, drawing, 1875))
-        ++frames;
-    require(frames > 0, "the collector rests after loading a level");
+    require(collector.collect(L, drawing, 1875) > 0, "the collector rests after loading a level");
+    for (int frame = 0; frame != 200; ++frame)
+        collector.collect(L, drawing, 1875);
     require(lua_gc(L, LUA_GCCOUNT, 0) < live * 2, "garbage of the loading counts as alive");
     lua_close(L);
 }
@@ -372,9 +396,16 @@ int LuaCollectorTests(int, char**)
     test_long_play(50 * 1024, 90, true);
     test_long_play(50 * 1024, 400, true);
     test_long_play(8 * 1024, 90, true);
+    for (int garbage : {700, 1000, 1500})
+        test_long_play(50 * 1024, garbage, true);
     test_long_play(50 * 1024, 20000, false);
     test_frames(false);
     test_frames(true);
+    test_long_frames(3, 100);
+    test_long_frames(20, 400);
+    test_long_frames(200, 400);
+    test_long_frames(1875, 100);
+    test_long_frames(500, 2000);
     test_order(false);
     test_order(true);
     test_close();

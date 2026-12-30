@@ -233,6 +233,8 @@ LUA_API int  (lua_status) (lua_State *L);
 #define LUA_GCPHASE_REST	0	/* It would start a cycle. */
 #define LUA_GCPHASE_STEPS	1
 #define LUA_GCPHASE_ATOMIC	2	/* It cannot be divided and can take long. */
+/* What the last cycle has left alive, in KB. Without what was allocated since. */
+#define LUA_GCLIVE		102
 
 LUA_API int (lua_gc) (lua_State *L, int what, int data);
 
