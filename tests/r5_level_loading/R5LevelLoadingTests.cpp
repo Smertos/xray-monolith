@@ -17,6 +17,7 @@
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
 #include "R5SkeletalVisual.h"
+#include "R5UIShader.h"
 #include "xrCDB/ISpatial.h"
 #include "Properties.h"
 #include "xrLevel.h"
