@@ -8,11 +8,21 @@ XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_sourceDraws StructuredBuffer<R5DrawRecord> sourceDraws;
 #ifdef XRAY_R5_BINDING_visibleDraws
 XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
+#endif
+#ifdef XRAY_R5_BINDING_indirectDraws
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndirectDraw> indirectDraws;
 XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 #endif
-#ifdef XRAY_R5_BINDING_opaqueDraws
+#ifdef XRAY_R5_BINDING_materials
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
+#endif
+#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
+XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndirectDraw> nearLeafIndirectDraws;
+XRAY_R5_BINDING_nearLeafDrawCount RWStructuredBuffer<uint> nearLeafDrawCount;
+XRAY_R5_BINDING_farLeafIndirectDraws RWStructuredBuffer<R5IndirectDraw> farLeafIndirectDraws;
+XRAY_R5_BINDING_farLeafDrawCount RWStructuredBuffer<uint> farLeafDrawCount;
+#endif
+#ifdef XRAY_R5_BINDING_opaqueDraws
 XRAY_R5_BINDING_opaqueDraws RWStructuredBuffer<R5DrawRecord> opaqueDraws;
 XRAY_R5_BINDING_opaqueIndirectDraws RWStructuredBuffer<R5IndirectDraw> opaqueIndirectDraws;
 XRAY_R5_BINDING_opaqueDrawCount RWStructuredBuffer<uint> opaqueDrawCount;
@@ -92,6 +102,22 @@ void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
 }
 #endif
 
+#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
+// Close leaves cover many pixels with few triangles, so it pays to draw their
+// depth first. Beyond this distance, triangles cost more than pixels.
+static const float NearLeafDistance = 40.0;
+
+// The depth pass reads the alpha at the plain texture coordinate, without the
+// parallax and the second picture of a far tree.
+bool r5_near_leaf(R5DrawRecord draw, R5MaterialRecord material, float4 sphere)
+{
+    return (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) == XRAY_R5_DRAW_DOMAIN_WORLD &&
+        draw.familyIndex != XRAY_R5_FAMILY_LOD && material.parallaxHeight == 0.0 &&
+        sphere.w >= 0.0 &&
+        distance(frameData[0].cameraPosition.xyz, sphere.xyz) - sphere.w < NearLeafDistance;
+}
+#endif
+
 [numthreads(64, 1, 1)]
 void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -166,14 +192,36 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     command.vertexCount = draw.indexCount;
     command.instanceCount = 1u;
     // The graphics shader pulls indices itself, so SV_VertexID is the local
-    // index-command ordinal. firstInstance carries the compacted draw index to
+    // index-command ordinal. firstInstance carries the draw index to
     // SV_InstanceID; the signed base vertex is resolved after pulling.
     command.firstVertex = 0u;
-    uint visibleIndex;
-    InterlockedAdd(visibleDrawCount[0], 1u, visibleIndex);
-    visibleDraws[visibleIndex] = draw;
-    command.firstInstance = visibleIndex;
-    indirectDraws[visibleIndex] = command;
+    uint streamIndex;
+#ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
+    // The camera has three streams, which all refer to the draws of the scene.
+    command.firstInstance = drawIndex;
+    R5MaterialRecord material = materials[draw.materialIndex == XRAY_R5_INVALID_INDEX ?
+        instance.materialIndex : draw.materialIndex];
+    if (material.alphaMode == 0u)
+    {
+        InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
+        indirectDraws[streamIndex] = command;
+    }
+    else if (r5_near_leaf(draw, material, sphere))
+    {
+        InterlockedAdd(nearLeafDrawCount[0], 1u, streamIndex);
+        nearLeafIndirectDraws[streamIndex] = command;
+    }
+    else
+    {
+        InterlockedAdd(farLeafDrawCount[0], 1u, streamIndex);
+        farLeafIndirectDraws[streamIndex] = command;
+    }
+#else
+    InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
+    visibleDraws[streamIndex] = draw;
+    command.firstInstance = streamIndex;
+    indirectDraws[streamIndex] = command;
+#endif
 #endif
 }
 

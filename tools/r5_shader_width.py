@@ -14,8 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Draws the opaque world. Its registers are almost used up.
-REQUIRED = {"ps_surface"}
+# Draw the opaque world. The registers of the first one are almost used up.
+REQUIRED = {"ps_surface", "ps_near_leaf", "ps_cutout_depth"}
 ALDER_LAKE_GT2 = "0x46a6"
 
 
