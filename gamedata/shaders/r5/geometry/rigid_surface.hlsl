@@ -441,6 +441,11 @@ void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
     [unroll]
     for (uint layer = 0u; layer != 4u; ++layer)
     {
+        // Most places have one or two layers. All pixels of the thread decide together,
+        // because Sample needs its neighbors.
+        [branch]
+        if (!WaveActiveAnyTrue(weights[layer] != 0.0))
+            continue;
         detailColor += half3(materialTextures[NonUniformResourceIndex(detailIndices[layer])]
             .Sample(materialSamplers[0], detailUv).rgb) * weights[layer];
         half4 packedNormal = half4(materialTextures[NonUniformResourceIndex(normalIndices[layer])]
