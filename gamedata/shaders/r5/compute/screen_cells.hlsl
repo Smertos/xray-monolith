@@ -13,14 +13,25 @@ struct R5Cell
 };
 
 // A group covers 8x8 cells.
-R5Cell r5_cell(uint thread)
+uint2 r5_cell_place(uint thread)
 {
     uint group = thread / 64u;
     uint member = thread % 64u;
     uint2 groups = R5_CELLS / 8u;
-    uint2 cell = uint2(group % groups.x, group / groups.x) * 8u + uint2(member % 8u, member / 8u);
+    return uint2(group % groups.x, group / groups.x) * 8u + uint2(member % 8u, member / 8u);
+}
+
+// In pixels.
+uint2 r5_cell_size(uint2 resolution)
+{
+    return (resolution + R5_CELLS - 1u) / R5_CELLS;
+}
+
+R5Cell r5_cell(uint thread)
+{
+    uint2 cell = r5_cell_place(thread);
     uint2 resolution = uint2(frameData[0].resolutionAndInvResolution.xy);
-    uint2 size = (resolution + R5_CELLS - 1u) / R5_CELLS;
+    uint2 size = r5_cell_size(resolution);
     R5Cell result;
     result.first = min(cell * size, resolution);
     result.last = min(result.first + size, resolution);

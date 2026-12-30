@@ -520,6 +520,14 @@ struct R5GpuInstanceRecord
     std::uint32_t padding = 0;
 };
 
+// A box in the world around what an instance draws, without the wind. The culling alone
+// reads it. A negative extent is unknown.
+struct R5GpuDrawBox
+{
+    std::array<float, 4> center = {};
+    std::array<float, 4> extent = {-1, -1, -1, 0};
+};
+
 struct R5SceneDraw
 {
     std::uint32_t geometry_index = R5GameplayInvalidIndex;
@@ -585,6 +593,7 @@ struct R5GameplayDrawInput
     std::array<float, 16> world = {};
     std::array<float, 16> previous_world = {};
     std::array<float, 4> bounding_sphere = {0, 0, 0, -1};
+    R5GpuDrawBox box;
     std::array<float, 4> vegetation_color_scale = {};
     std::array<float, 4> vegetation_color_bias = {};
     std::uint32_t first_index = 0;
@@ -607,6 +616,8 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuLightRecord> lights;
     std::vector<R5GpuLocalShadowRecord> local_shadows;
     std::vector<R5GpuInstanceRecord> instances;
+    // One for each instance.
+    std::vector<R5GpuDrawBox> boxes;
     std::vector<R5SceneDraw> draws;
     // Ordered by batch.
     std::vector<R5GpuGrassBlade> grass_blades;

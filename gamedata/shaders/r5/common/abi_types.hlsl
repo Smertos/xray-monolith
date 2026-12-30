@@ -318,6 +318,13 @@ struct R5InstanceRecord
     uint pad0;
 };
 
+// Around what an instance draws, without the wind. A negative extent is unknown.
+struct R5DrawBox
+{
+    float4 center;
+    float4 extent;
+};
+
 // A piece of grass. The scene holds tens of thousands of them.
 struct R5GrassBlade
 {

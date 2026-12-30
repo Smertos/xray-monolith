@@ -14,6 +14,36 @@ XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> indirectDraws;
 XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 #endif
+#ifdef XRAY_R5_BINDING_drawnFirst
+// The camera draws its solid things in two parts: first what the last frame showed, and
+// then what the depth of the first part does not hide.
+XRAY_R5_BINDING_boxes StructuredBuffer<R5DrawBox> boxes;
+// For each draw of the scene, 1 if it is in the first part.
+XRAY_R5_BINDING_drawnFirst RWStructuredBuffer<float> drawnFirst;
+// 1 for what the last frame showed. Two draws can share a place: that only decides
+// which part they are in.
+XRAY_R5_BINDING_shown RWStructuredBuffer<float> shown;
+
+uint r5_place_in_shown(R5DrawRecord draw, R5InstanceRecord instance)
+{
+    uint hash = draw.firstIndex * 0x9e3779b1u ^ uint(draw.vertexOffset) * 0x85ebca77u ^ draw.indexCount;
+    hash = (hash ^ asuint(instance.worldRow0.w)) * 0xc2b2ae3du;
+    hash = (hash ^ asuint(instance.worldRow1.w)) * 0x27d4eb2fu;
+    hash = (hash ^ asuint(instance.worldRow2.w)) * 0x165667b1u;
+    return (hash ^ hash >> 15u) >> 16u;
+}
+
+// Only things of the world with known bounds can be left out.
+bool r5_can_be_hidden(R5DrawRecord draw, R5DrawBox box)
+{
+    return (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) == XRAY_R5_DRAW_DOMAIN_WORLD &&
+        r5_draw_family(draw) != XRAY_R5_FAMILY_LOD && box.extent.x >= 0.0;
+}
+#endif
+#ifdef XRAY_R5_BINDING_farthestDepths
+XRAY_R5_BINDING_farthestDepths StructuredBuffer<float> farthestDepths;
+#include "compute/screen_cells.hlsl"
+#endif
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
 XRAY_R5_BINDING_nearSolidIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearSolidIndirectDraws;
 XRAY_R5_BINDING_nearSolidDrawCount RWStructuredBuffer<uint> nearSolidDrawCount;
@@ -161,12 +191,106 @@ bool r5_reaches_sun_view(float4x4 viewProjection, float4 sphere, R5SunView view)
 }
 #endif
 
+#ifdef XRAY_R5_BINDING_farthestDepths
+// Whether solid things hide the whole box of a draw. "sway" is how far the wind can move it.
+bool r5_hidden_by_solids(R5DrawBox box, float sway)
+{
+    if (box.extent.x < 0.0)
+        return false;
+    // The vertices have other rounding errors.
+    float3 extent = box.extent.xyz + sway + 0.01;
+    float4x4 viewProjection = frameData[0].viewProjection;
+    float2 low = 1e9;
+    float2 high = -1e9;
+    float nearest = 1.0;
+    [loop]
+    for (uint corner = 0u; corner < 8u; ++corner)
+    {
+        float3 side = float3((corner & 1u) != 0u ? 1.0 : -1.0, (corner & 2u) != 0u ? 1.0 : -1.0,
+            (corner & 4u) != 0u ? 1.0 : -1.0);
+        float4 clip = mul(viewProjection, float4(box.center.xyz + side * extent, 1.0));
+        if (clip.w < 0.1)
+            return false;
+        float3 place = clip.xyz / clip.w;
+        low = min(low, place.xy);
+        high = max(high, place.xy);
+        nearest = min(nearest, place.z);
+    }
+    nearest -= 0.000001;
+    // The pixels that the box touches, and one more on each side.
+    uint2 resolution = uint2(frameData[0].resolutionAndInvResolution.xy);
+    float2 last = float2(resolution) - 1.0;
+    float2 size = float2(r5_cell_size(resolution));
+    uint2 first = uint2(clamp((low * 0.5 + 0.5) * float2(resolution) - 1.0, 0.0, last) / size);
+    uint2 end = uint2(clamp((high * 0.5 + 0.5) * float2(resolution) + 1.0, 0.0, last) / size);
+    uint start = 0u;
+    uint row = R5_CELLS.x;
+    // Large boxes look at blocks of 8x8 cells, and the largest ones count as visible.
+    if (any(end - first >= 8u))
+    {
+        first /= 8u;
+        end /= 8u;
+        start = R5_CELLS.x * R5_CELLS.y;
+        row = R5_CELLS.x / 8u;
+        if (any(end - first >= 8u))
+            return false;
+    }
+    [loop]
+    for (uint y = first.y; y <= end.y; ++y)
+    {
+        [loop]
+        for (uint x = first.x; x <= end.x; ++x)
+        {
+            if (farthestDepths[start + y * row + x] >= nearest)
+                return false;
+        }
+    }
+    return true;
+}
+
+// How far the wind can move a draw; see r5_rigid_vertex.
+float r5_sway(R5DrawRecord draw, R5InstanceRecord instance, R5DrawBox box)
+{
+    if (r5_draw_family(draw) != XRAY_R5_FAMILY_TREE || (draw.flags & XRAY_R5_DRAW_TREE_STATIC) != 0u)
+        return 0.0;
+    return length(frameData[0].windDirectionAndStrength.xz) *
+        (abs(box.center.y - instance.worldRow1.w) + box.extent.y);
+}
+
+// The second part of the solid things.
+[numthreads(64, 1, 1)]
+void cs_cull_rest(uint3 dispatchThread : SV_DispatchThreadID)
+{
+    uint drawIndex = dispatchThread.x;
+    if (drawIndex >= cullConstants.drawCount)
+        return;
+    R5DrawRecord draw = sourceDraws[drawIndex];
+    R5DrawBox box = boxes[r5_draw_instance(draw)];
+    if ((draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u || !r5_can_be_hidden(draw, box))
+        return;
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
+    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) != 0u ||
+        !r5_sphere_visible(frameData[0].viewProjection, instance.boundingSphere))
+        return;
+    bool hidden = r5_hidden_by_solids(box, r5_sway(draw, instance, box));
+    shown[r5_place_in_shown(draw, instance)] = hidden ? 0.0 : 1.0;
+    float inFirstPart = drawnFirst[drawIndex];
+    if (hidden || inFirstPart != 0.0)
+        return;
+    uint streamIndex;
+    InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
+    indirectDraws[streamIndex] = r5_indexed_command(draw, drawIndex);
+}
+#else
 [numthreads(64, 1, 1)]
 void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 {
     uint drawIndex = dispatchThread.x;
     if (drawIndex >= cullConstants.drawCount)
         return;
+#ifdef XRAY_R5_BINDING_drawnFirst
+    drawnFirst[drawIndex] = 0.0;
+#endif
 
     // The two views of what stops the rain.
     bool rainView = cullConstants.viewIndex == 1u || cullConstants.viewIndex == 5u;
@@ -258,6 +382,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
     if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
     {
+        float shownBefore = shown[r5_place_in_shown(draw, instance)];
+        R5DrawBox box = boxes[r5_draw_instance(draw)];
+        if (shownBefore == 0.0 && r5_can_be_hidden(draw, box))
+            return;
+        drawnFirst[drawIndex] = 1.0;
         InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
         indirectDraws[streamIndex] = command;
         if (r5_near_solid(draw, sphere))
@@ -287,6 +416,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #endif
 #endif
 }
+#endif
 
 #ifdef XRAY_R5_BINDING_localShadows
 // Swaying trees belong to the level as well, and distant ones turn with the camera.
