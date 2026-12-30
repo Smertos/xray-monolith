@@ -71,6 +71,25 @@ do
 	end
 end
 
+-- Sidorovich and the Forester are no stalkers, and their name, faction and portrait were
+-- often missing: Reset asks IsInvOwner whether to show them before it prepares the answer
+-- for a new partner, so it gets the one for the window that was open before.
+do
+	local reset = ui_inventory.UIInventory.Reset
+	function ui_inventory.UIInventory:Reset(obj, ...)
+		reset(self, obj, ...)
+		if not self.IsInvOwner then
+			return
+		end
+		local to_show = obj and self:IsInvOwner(obj) or false
+		for _, name in ipairs({"npc_name", "npc_community", "npc_icon"}) do
+			if self[name] then
+				self[name]:Show(to_show)
+			end
+		end
+	end
+end
+
 -- item_device and itms_manager faulty callbacks with flags
 item_device_on_anomaly_touch = item_device.on_anomaly_touch
 item_device.on_anomaly_touch = function(obj, flags)

@@ -19,6 +19,7 @@ xray_add_test_group(xray_engine_tests
         xray.video_settings ../video_settings/VideoSettingsTests.cpp
         ${_linux_tests}
         xray.options_menu ../options_menu/OptionsMenuTests.cpp
+        xray.trade_window ../trade_window/TradeWindowTests.cpp
         xray.ownership_events ../ownership_events/OwnershipEventTests.cpp
         xray.stalker_items ../stalker_items/StalkerItemTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
