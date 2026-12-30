@@ -102,7 +102,7 @@ void r5_mark_views(uint lightIndex, uint waiting, int3 pixel, float3 position)
     views &= waiting;
     if (views == 0u || !r5_shadow_view_matters(
             r5_decode_normal_octahedron(gbufferNormal.Load(pixel)),
-            r5_receiver_normal(r5_receiver_bits(gbufferMaterial.Load(pixel))), toLight))
+            r5_receiver_normal(r5_material_bits(gbufferMaterial.Load(pixel))), toLight))
         return;
     [loop]
     while (views != 0u)

@@ -8,18 +8,17 @@
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
     "exposure": {"source": "gameplay_exposure.state", "type": "storage_buffer<R5ExposureState>", "binding": {"class": "storage_buffer", "visibility": ["fragment"]}},
-    "litScene": {"source": "gameplay_lighting.sceneColor", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sky0": {"source": "builtin.environment.sky0", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sky1": {"source": "builtin.environment.sky1", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "cloud0": {"source": "builtin.environment.cloud0", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["vertex", "fragment"]}},
     "cloud1": {"source": "builtin.environment.cloud1", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["vertex", "fragment"]}},
     "sunDisc": {"source": "builtin.environment.sunDisc", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
+    "sceneSurface": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "access": "read", "binding": {"class": "depth_attachment", "load": "load", "store": "store"}},
+    "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}},
+    "brightColor": {"source": "gameplay_lighting.brightColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "load", "store": "store"}}
   },
-  "outputs": {
-    "sceneColor": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "discard", "store": "store"}},
-    "brightColor": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "discard", "store": "store"}}
-  },
-  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+  "outputs": {},
+  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "less_equal", "depthWrite": false, "blend": true, "blendMode": "alpha"}
 }

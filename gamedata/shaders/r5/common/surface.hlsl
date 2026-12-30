@@ -58,11 +58,17 @@ R5PackedSurface r5_pack_surface(R5SurfaceData surface)
     return packed;
 }
 
-// The normal without the bump map in 16 bits, for code that must keep it for long.
-uint r5_receiver_bits(float4 material)
+// The bytes of the third image in one register, for code that must keep them for long. The
+// functions below read them.
+uint r5_material_bits(float4 material)
 {
-    uint2 stored = uint2(material.rg * 255.0 + 0.5);
-    return stored.x | stored.y << 8u;
+    uint4 stored = uint4(material * 255.0 + 0.5);
+    return stored.x | stored.y << 8u | stored.z << 16u | stored.w << 24u;
+}
+
+float r5_sky_light(uint bits)
+{
+    return float((bits >> 16u) & 255u) / 255.0;
 }
 
 float3 r5_receiver_normal(uint bits)
@@ -71,14 +77,14 @@ float3 r5_receiver_normal(uint bits)
         (float2(uint2(bits, bits >> 8u) & 255u) - 127.0) / 127.0);
 }
 
-float r5_material_coordinate(float4 material)
+float r5_material_coordinate(uint bits)
 {
-    return float(uint(material.a * 255.0 + 0.5) & 31u) / R5_MATERIAL_STEPS;
+    return float((bits >> 24u) & 31u) / R5_MATERIAL_STEPS;
 }
 
-float r5_emissive_light(float4 material)
+float r5_emissive_light(uint bits)
 {
-    uint light = uint(material.a * 255.0 + 0.5) >> 5u;
+    uint light = bits >> 29u;
     return light == 3u ? -1.0 : (light == 2u ? 16.0 : float(light));
 }
 
