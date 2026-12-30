@@ -218,14 +218,27 @@ BOOL CObjectSpace::RayQuery(collide::rq_results& dest, const collide::ray_defs& 
                             LPVOID user_data, collide::test_callback* tb, CObject* ignore_object)
 {
 	Lock.Enter();
-	BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object);
+	BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, nullptr);
+	r_spatial.clear_not_free();
+	Lock.Leave();
+	return (_res);
+}
+
+BOOL CObjectSpace::RayQueryUntil(collide::rq_results& dest, const collide::ray_defs& R, collide::rq_callback* CB,
+                                 LPVOID user_data, collide::test_callback* tb, CObject* ignore_object,
+                                 CDB::COLLIDER::stop_callback* blocks)
+{
+	VERIFY(R.flags == CDB::OPT_CULL);
+	Lock.Enter();
+	BOOL _res = _RayQuery2(dest, R, CB, user_data, tb, ignore_object, blocks);
 	r_spatial.clear_not_free();
 	Lock.Leave();
 	return (_res);
 }
 
 BOOL CObjectSpace::_RayQuery2(collide::rq_results& r_dest, const collide::ray_defs& R, collide::rq_callback* CB,
-                              LPVOID user_data, collide::test_callback* tb, CObject* ignore_object)
+                              LPVOID user_data, collide::test_callback* tb, CObject* ignore_object,
+                              CDB::COLLIDER::stop_callback* blocks)
 {
 	// initialize query
 	r_dest.r_clear();
@@ -241,8 +254,22 @@ BOOL CObjectSpace::_RayQuery2(collide::rq_results& r_dest, const collide::ray_de
 	// Test static
 	if (R.tgt & s_mask)
 	{
-		xrc.ray_options(R.flags);
-		xrc.ray_query(&Static, R.start, R.dir, R.range);
+		if (blocks)
+		{
+			if (xrc.ray_query_until(&Static, R.start, R.dir, R.range, blocks, user_data))
+			{
+				const CDB::RESULT& blocker = *(xrc.r_end() - 1);
+				collide::rq_result result = rq_result().set(0, blocker.range, blocker.id);
+				r_dest.append_result(result);
+				CB(result, user_data);
+				return r_dest.r_count();
+			}
+		}
+		else
+		{
+			xrc.ray_options(R.flags);
+			xrc.ray_query(&Static, R.start, R.dir, R.range);
+		}
 		if (xrc.r_count())
 		{
 			CDB::RESULT* _I = xrc.r_begin();

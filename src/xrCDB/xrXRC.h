@@ -34,6 +34,19 @@ public:
 #endif
 	}
 
+	IC bool ray_query_until(const CDB::MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range,
+	                        CDB::COLLIDER::stop_callback* stops, void* user_data)
+	{
+#ifdef DEBUG
+		cdb_clRAY->Begin();
+#endif
+		const bool stopped = CL.ray_query_until(m_def, r_start, r_dir, r_range, stops, user_data);
+#ifdef DEBUG
+		cdb_clRAY->End	();
+#endif
+		return stopped;
+	}
+
 	IC void box_options(u32 f)
 	{
 		CL.box_options(f);
