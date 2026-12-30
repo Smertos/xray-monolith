@@ -15,6 +15,7 @@ CUICursor::CUICursor()
 	bVisible = false;
 	vPrevPos.set(0.0f, 0.0f);
 	vPos.set(0.f, 0.f);
+	m_system_position.set(0.f, 0.f);
 	InitInternal();
 	Device.seqRender.Add(this, -3/*2*/);
 	Device.seqResolutionChanged.Add(this);
@@ -98,6 +99,7 @@ void CUICursor::OnRender()
 	if (curFrame == last_render_frame)
 		return;
 
+	FollowSystemPointer();
 	m_static->SetWndPos(vPos);
 	m_static->Update();
 	m_static->Draw();
@@ -121,16 +123,10 @@ Fvector2 CUICursor::GetCursorPositionDelta()
 
 void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 {
-	Fvector2 p;
 	vPrevPos = vPos;
 	if (m_b_use_win_cursor)
 	{
-		Ivector2 pti;
-		IInputReceiver::IR_GetMousePosReal(pti);
-		p.x = (float)pti.x;
-		p.y = (float)pti.y;
-		vPos.x = p.x * (UI_BASE_WIDTH / (float)Device.clientWidth);
-		vPos.y = p.y * (UI_BASE_HEIGHT / (float)Device.clientHeight);
+		m_system_position = vPos = SystemPosition();
 	}
 	else
 	{
@@ -142,9 +138,29 @@ void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 	clamp(vPos.y, 0.f, UI_BASE_HEIGHT);
 }
 
+Fvector2 CUICursor::SystemPosition()
+{
+	Ivector2 position;
+	IInputReceiver::IR_GetMousePosReal(position);
+	return Fvector2().set(
+		clampr(position.x * (UI_BASE_WIDTH / (float)Device.clientWidth), 0.f, UI_BASE_WIDTH),
+		clampr(position.y * (UI_BASE_HEIGHT / (float)Device.clientHeight), 0.f, UI_BASE_HEIGHT));
+}
+
+// Not every change of the position comes with a movement: SDL reports none when the
+// pointer returns to the window, and without the focus the game gets no input.
+void CUICursor::FollowSystemPointer()
+{
+	const Fvector2 position = SystemPosition();
+	if (!position.similar(m_system_position))
+		m_system_position = vPos = position;
+}
+
 void CUICursor::SetUICursorPosition(Fvector2 pos)
 {
 	vPos = pos;
+	// The system can take a moment to move its pointer there.
+	m_system_position = SystemPosition();
 	xray::platform::WindowPosition const position = {
 		iFloor(vPos.x / (UI_BASE_WIDTH / (float)Device.clientWidth)),
 		iFloor(vPos.y / (UI_BASE_HEIGHT / (float)Device.clientHeight)),
