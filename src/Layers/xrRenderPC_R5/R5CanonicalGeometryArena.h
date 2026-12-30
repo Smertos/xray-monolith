@@ -137,6 +137,10 @@ public:
         std::span<const std::uint16_t> indices,
         R5CanonicalGeometryArenaAddresses& addresses,
         std::string& diagnostics, std::uint32_t shared_indices = R5NoIndices) noexcept;
+    // For a mesh that uses the vertices of another one. Its address of vertices is then 0
+    // for release() and cancel_pending().
+    bool stage_indices(std::span<const std::uint16_t> indices, std::uint32_t& first_index,
+        std::string& diagnostics) noexcept;
     // Forgets the uploads of a mesh that no frame has recorded yet. Without this,
     // a later frame could still write to the ranges when release() frees them.
     // Without indices in the addresses, those stay because another mesh needs them.

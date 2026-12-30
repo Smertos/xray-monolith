@@ -1769,6 +1769,62 @@ void MeshesShareTheIndicesOfAnother()
         "foreign indices changed the picture");
 }
 
+void MeshesUseTheVerticesOfAnother()
+{
+    Device device;
+    const std::uint32_t material = device.create_material(device.reserve_texture()).slot;
+    std::array<VertexPositionTexcoord, 3> vertices = {};
+    vertices[1].position[0] = 1.f;
+    vertices[2].position[1] = 1.f;
+    constexpr std::array<std::uint16_t, 3> hidden = {0, 0, 0};
+    constexpr std::array<std::uint16_t, 3> shown = {0, 1, 2};
+    const auto create = [&](std::span<const std::uint16_t> indices, MeshHandle owner) {
+        StaticMeshData data = make_static_mesh_data(
+            vertices.data(), vertices.size(), indices.data(), indices.size());
+        data.vertex_owner = owner;
+        if (valid_handle_value(owner))
+            data.vertex_bytes = {};
+        return device.core.create_static_mesh(data);
+    };
+    const auto bytes = [&] { return device.core.geometry_arena_statistics().device; };
+
+    const MeshHandle plain = create(shown, {});
+    const ScreenshotImage expected =
+        device.capture(std::array{Device::draw(plain.slot, material)});
+    const std::uint64_t allocated = bytes().allocated_bytes;
+    const MeshHandle owner = create(hidden, {});
+    for (int round = 0; round != 2; ++round)
+    {
+        const std::uint64_t before = bytes().used_bytes;
+        const MeshHandle user = create(shown, owner);
+        Require(valid_handle_value(user) &&
+                bytes().used_bytes - before < sizeof(R5CanonicalVertex),
+            "a mesh with borrowed vertices uploaded its own");
+        Require(device.capture(std::array{Device::draw(user.slot, material)}).pixels ==
+                expected.pixels, "borrowed vertices drew something else");
+        Require(device.core.destroy_mesh(user), "a mesh with borrowed vertices was not destroyed");
+        for (int frame = 0; frame != 4; ++frame)
+            device.render(std::array{Device::draw(plain.slot, material)});
+    }
+    // The owner still has its vertices after its users are gone.
+    const MeshHandle last = create(shown, owner);
+    Require(device.capture(std::array{Device::draw(last.slot, material)}).pixels ==
+            expected.pixels, "a destroyed mesh took the vertices of another one along");
+
+    vertices[0].position[0] = .5f;
+    StaticMeshData fewer = make_static_mesh_data(vertices.data(), 2, hidden.data(), hidden.size());
+    fewer.vertex_owner = owner;
+    fewer.vertex_bytes = {};
+    Require(!valid_handle_value(device.core.create_static_mesh(fewer)),
+        "a mesh accepted an owner with other vertices");
+    Require(device.core.destroy_mesh(last) && device.core.destroy_mesh(owner) &&
+            !valid_handle_value(create(shown, owner)),
+        "a mesh accepted an owner that is gone");
+    for (int frame = 0; frame != 4; ++frame)
+        device.render(std::array{Device::draw(plain.slot, material)});
+    Require(bytes().allocated_bytes == allocated, "borrowed vertices kept geometry memory");
+}
+
 void ValidationOnlyMeshesUploadNothing()
 {
     Device device;
@@ -10633,6 +10689,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("TextureMemoryStaysFlatOverManyLevels", TextureMemoryStaysFlatOverManyLevels);
     Run("TextureResolutionRecoversWithTheMemory", TextureResolutionRecoversWithTheMemory);
     Run("MeshesShareTheIndicesOfAnother", MeshesShareTheIndicesOfAnother);
+    Run("MeshesUseTheVerticesOfAnother", MeshesUseTheVerticesOfAnother);
     Run("ValidationOnlyMeshesUploadNothing", ValidationOnlyMeshesUploadNothing);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
     Run("IndexBufferGrowsWithItsMeshes", IndexBufferGrowsWithItsMeshes);

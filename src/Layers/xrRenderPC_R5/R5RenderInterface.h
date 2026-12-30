@@ -187,6 +187,10 @@ private:
         const char* drawn, bool with_level, const xray::render::r5::R5MovingCaster* moving);
     void prepare_local_lights();
     void load_occluders();
+    // The number of a trunk for the shorter index lists, or R5RenderVisual::NoTrunk.
+    u32 add_trunk(u32 vertex_buffer, u32 index_buffer, xray::render::r5::MeshHandle tree_mesh,
+        const xray::render::r5::GeometrySlice& slice);
+    void publish_short_trunks();
     void find_visible_sectors(const Fmatrix& view_projection, const CFrustum& frustum);
     bool sphere_visible(const Fsphere& sphere) const noexcept;
     bool object_visible(ISpatial* spatial);

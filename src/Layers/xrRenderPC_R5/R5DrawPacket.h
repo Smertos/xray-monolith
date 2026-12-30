@@ -194,6 +194,9 @@ struct StaticMeshData
     // then stored once.
     MeshHandle index_owner;
     std::uint32_t index_owner_first = 0;
+    // A mesh of the same layout that already has these vertices. Then there are no vertex
+    // bytes here. It must be destroyed after this mesh.
+    MeshHandle vertex_owner;
     // Some indices belong to other meshes and do not fit these vertices. Only the
     // slices are checked then.
     bool has_foreign_indices = false;
@@ -1140,7 +1143,8 @@ inline DrawPacketValidation validate_static_mesh(const StaticMeshData& mesh) noe
     const DrawPacketValidation layout = validate_vertex_layout(mesh.vertex_layout);
     if (!valid(layout))
         return layout;
-    if (!mesh.vertex_bytes.data && mesh.vertex_count != 0)
+    const bool owns_vertices = mesh.vertex_owner.slot == MeshHandle::InvalidSlot;
+    if (owns_vertices && !mesh.vertex_bytes.data && mesh.vertex_count != 0)
         return DrawPacketValidation::NullVertices;
     if (!mesh.index_bytes.data && mesh.index_count != 0)
         return DrawPacketValidation::NullIndices;
@@ -1155,7 +1159,7 @@ inline DrawPacketValidation validate_static_mesh(const StaticMeshData& mesh) noe
     if (mesh.vertex_count > std::numeric_limits<std::size_t>::max() / mesh.vertex_layout.stride)
         return DrawPacketValidation::VertexByteSizeOverflow;
     const std::size_t expected_vertex_bytes = mesh.vertex_count * mesh.vertex_layout.stride;
-    if (mesh.vertex_bytes.size != expected_vertex_bytes)
+    if (mesh.vertex_bytes.size != (owns_vertices ? expected_vertex_bytes : 0))
         return DrawPacketValidation::VertexByteSizeMismatch;
     const std::uint32_t index_size = index_format_size(mesh.index_format);
     if (index_size == 0)
@@ -1166,7 +1170,7 @@ inline DrawPacketValidation validate_static_mesh(const StaticMeshData& mesh) noe
     if (mesh.index_bytes.size != expected_index_bytes)
         return DrawPacketValidation::IndexByteSizeMismatch;
 
-    for (std::size_t vertex = 0; vertex < mesh.vertex_count; ++vertex)
+    for (std::size_t vertex = 0; owns_vertices && vertex < mesh.vertex_count; ++vertex)
     {
         const std::byte* vertex_source = mesh.vertex_bytes.data + vertex * mesh.vertex_layout.stride;
         for (std::size_t index = 0; index < mesh.vertex_layout.attribute_count; ++index)

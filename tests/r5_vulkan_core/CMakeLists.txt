@@ -17,6 +17,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_render_graph_synchronization R5RenderGraphSynchronizationTests.cpp
     xray.r5_render_graph_vulkan_layout R5RenderGraphVulkanLayoutTests.cpp
     xray.r5_sampled_image_streaming R5SampledImageStreamingTests.cpp
+    xray.r5_shorter_indices R5ShorterIndicesTests.cpp
     xray.r5_sun_cascades R5SunCascadesTests.cpp
     xray.r5_surface_contract R5SurfaceContractTests.cpp
     xray.r5_texture_retention R5TextureRetentionTests.cpp
