@@ -510,6 +510,13 @@ bool CScriptEntity::bfAssignMovement(CScriptEntityAction* tpEntityAction)
 	{
 	case CScriptMovementAction::eGoalTypeObject:
 		{
+			// The target was destroyed.
+			if (!l_tMovementAction.m_tpObjectToGo)
+			{
+				l_tMovementAction.m_bCompleted = true;
+				return (false);
+			}
+
 			CGameObject* l_tpGameObject = smart_cast<CGameObject*>(l_tMovementAction.m_tpObjectToGo);
 #ifdef DEBUG
 			THROW2	(l_tpGameObject,"eGoalTypeObject specified, but no object passed!");
@@ -604,6 +611,25 @@ bool CScriptEntity::bfAssignMovement(CScriptEntityAction* tpEntityAction)
 void CScriptEntity::net_Destroy()
 {
 	m_initialized = false;
+}
+
+void CScriptEntity::remove_links(const CObject* object)
+{
+	for (CScriptEntityAction* action : m_tpActionQueue)
+	{
+		if (action->m_tMovementAction.m_tpObjectToGo == object)
+			action->m_tMovementAction.m_tpObjectToGo = 0;
+		if (action->m_tWatchAction.m_tpObjectToWatch == object)
+			action->m_tWatchAction.m_tpObjectToWatch = 0;
+		if (action->m_tObjectAction.m_tpObject == object)
+			action->m_tObjectAction.m_tpObject = 0;
+		if (action->m_tMonsterAction.m_tObject == object)
+		{
+			// Without an object, a monster rests and does not end the action.
+			action->m_tMonsterAction.m_tObject = 0;
+			action->m_tMonsterAction.m_bCompleted = true;
+		}
+	}
 }
 
 LPCSTR CScriptEntity::GetPatrolPathName()

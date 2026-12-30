@@ -54,7 +54,7 @@ public:
 	MonsterSpace::EBodyState m_tBodyState;
 	MonsterSpace::EMovementType m_tMovementType;
 	DetailPathManager::EDetailPathType m_tPathType;
-	CObject* m_tpObjectToGo;
+	CObject* m_tpObjectToGo = nullptr;
 	const CPatrolPath* m_path;
 	PatrolPathManager::EPatrolStartType m_tPatrolPathStart;
 	PatrolPathManager::EPatrolRouteType m_tPatrolPathStop;

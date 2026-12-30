@@ -125,6 +125,13 @@ bool CBaseMonster::bfAssignMovement(CScriptEntityAction* tpEntityAction)
 		return (false);
 	}
 
+	// check if the target was destroyed
+	if (l_tMovementAction.m_tGoalType == CScriptMovementAction::eGoalTypeObject && !l_tMovementAction.m_tpObjectToGo)
+	{
+		l_tMovementAction.m_bCompleted = true;
+		return (false);
+	}
+
 	if (control().path_builder().detail().time_path_built() >= tpEntityAction->m_tActionCondition.m_tStartTime)
 	{
 		if ((l_tMovementAction.m_fDistToEnd > 0) && control().path_builder().is_path_end(l_tMovementAction.m_fDistToEnd)

@@ -1,12 +1,14 @@
 // A stalker keeps pointers to the items and enemies that it has chosen, until its
-// next update. The game destroys such an object in between, for example when a
-// script removes a weapon. Best run with AddressSanitizer.
+// next update. The actions that a script gives it keep their targets. The game
+// destroys such an object in between, for example when a script removes a weapon.
+// Best run with AddressSanitizer.
 #include "pch_script.h"
 
 #include "Inventory.h"
 #include "Level.h"
 #include "R5RenderDeviceRender.h"
 #include "R5RenderInterface.h"
+#include "ai/monsters/flesh/flesh.h"
 #include "ai/stalker/ai_stalker.h"
 #include "ai_space.h"
 #include "character_community.h"
@@ -18,6 +20,7 @@
 #include "memory_manager.h"
 #include "object_handler_planner.h"
 #include "script_engine.h"
+#include "script_entity_action.h"
 #include "script_game_object.h"
 #include "Platform/SdlPlatformRuntime.h"
 
@@ -98,12 +101,12 @@ T* create()
 
 // As CObjectList::Update() destroys an object
 template <typename T>
-void destroy(CAI_Stalker& stalker, T*& object)
+void destroy(CEntityAlive& observer, T*& object)
 {
-    // A stalker without health skips the links of its squad, which needs a level.
-    stalker.SetfHealth(0.f);
-    stalker.net_Relcase(object);
-    stalker.SetfHealth(1.f);
+    // An observer without health skips the links of its squad, which needs a level.
+    observer.SetfHealth(0.f);
+    observer.net_Relcase(object);
+    observer.SetfHealth(1.f);
     set_spawned(*object, false);
     xr_delete(object);
 }
@@ -175,6 +178,84 @@ void a_destroyed_enemy_is_forgotten(CAI_Stalker& stalker)
     require(!ignored_by_throw(stalker), "a grenade is still thrown at the destroyed enemy");
     require(!stalker.memory().enemy().selected(), "the destroyed enemy is still selected");
 }
+
+struct Target : CInventoryItemObject
+{
+    void Center(Fvector& center) const override { center.set(1.f, 2.f, 3.f); }
+};
+
+// An action that uses its target in each possible way
+CScriptEntityAction action_with(CGameObject* target)
+{
+    CScriptGameObject* object = target->lua_game_object();
+    CScriptMovementAction move(MonsterSpace::eBodyStateStand, MonsterSpace::eMovementTypeWalk,
+        DetailPathManager::eDetailPathTypeSmooth, object);
+    CScriptWatchAction look(SightManager::eSightTypePosition, object);
+    CScriptObjectAction use(object, MonsterSpace::eObjectActionIdle);
+    CScriptMonsterAction attack(MonsterSpace::eGA_Attack, object);
+    CScriptActionCondition until(CScriptActionCondition::MOVEMENT_FLAG | CScriptActionCondition::WATCH_FLAG |
+        CScriptActionCondition::ACT_FLAG, 1000.0);
+    CScriptEntityAction action;
+    action.SetAction(move);
+    action.SetAction(look);
+    action.SetAction(use);
+    action.SetAction(attack);
+    action.SetAction(until);
+    return action;
+}
+
+bool aims_at(const CScriptEntityAction& action, const CObject* target)
+{
+    return action.m_tMovementAction.m_tpObjectToGo == target && action.m_tWatchAction.m_tpObjectToWatch == target &&
+        action.m_tObjectAction.m_tpObject == target && action.m_tMonsterAction.m_tObject == target;
+}
+
+void a_script_action_ends_with_its_target(CAI_Stalker& stalker)
+{
+    Target* target = create<Target>();
+    Target* other = create<Target>();
+    for (CGameObject* object : {target, target, other})
+    {
+        const CScriptEntityAction action = action_with(object);
+        stalker.AddAction(&action);
+    }
+    CScriptEntityAction& current = *stalker.GetCurrentAction();
+    stalker.bfAssignWatch(&current);
+    require(current.m_tWatchAction.m_tWatchVector.similar(Fvector().set(1.f, 2.f, 3.f)),
+        "the stalker does not look at the target");
+    current.m_tWatchAction.m_bCompleted = false;
+
+    destroy(stalker, target);
+    require(aims_at(*stalker.GetActionByIndex(0), nullptr) && aims_at(*stalker.GetActionByIndex(1), nullptr),
+        "an action still aims at the destroyed target");
+    const CScriptEntityAction& last = *stalker.GetActionByIndex(2);
+    require(aims_at(last, other) && !last.CheckIfMovementCompleted() && !last.CheckIfWatchCompleted() &&
+            !last.CheckIfObjectCompleted() && !last.CheckIfMonsterActionCompleted(),
+        "an action with another target was changed");
+
+    require(!stalker.bfAssignMovement(&current) && !stalker.bfAssignWatch(&current),
+        "the stalker still follows the destroyed target");
+    current.CheckIfActionCompleted(); // The first call only starts the action.
+    require(current.CheckIfActionCompleted(), "the action without a target does not end");
+
+    stalker.ClearActionQueue();
+    destroy(stalker, other);
+}
+
+void a_monster_does_not_follow_a_destroyed_target()
+{
+    CAI_Flesh& monster = *create<CAI_Flesh>();
+    Target* target = create<Target>();
+    const CScriptEntityAction action = action_with(target);
+    monster.AddAction(&action);
+    destroy(monster, target);
+
+    CScriptEntityAction& current = *monster.GetCurrentAction();
+    require(!monster.bfAssignMovement(&current) && !monster.bfAssignMonsterAction(&current),
+        "the monster still follows the destroyed target");
+    require(current.CheckIfMovementCompleted() && current.CheckIfMonsterActionCompleted(),
+        "the action of the monster does not end");
+}
 } // namespace stalker_item_tests
 
 int StalkerItemTests(int, char**)
@@ -237,6 +318,8 @@ int StalkerItemTests(int, char**)
     a_destroyed_best_weapon_is_forgotten(stalker);
     only_the_destroyed_item_is_forgotten(stalker);
     a_destroyed_enemy_is_forgotten(stalker);
+    a_script_action_ends_with_its_target(stalker);
+    a_monster_does_not_follow_a_destroyed_target();
 
     fs::current_path("/");
     std::error_code still_open; // Windows keeps the open log
