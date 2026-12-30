@@ -1328,6 +1328,7 @@ struct R5RenderInterface::Impl
         Fvector sphere_center = {};
         float sphere_radius = 0.f;
         Fbox box = {};
+        float sway = 0.f;
         bool static_tree = false;
     };
 
@@ -2224,6 +2225,7 @@ struct R5RenderInterface::Impl
     Fmatrix previous_view;
     Fmatrix previous_projection;
     Fvector4 tree_wind = {};
+    float tree_wind_strength = 0.f;
     Fvector4 tree_wave = {};
     Fvector4 previous_tree_wind = {};
     Fvector4 previous_tree_wave = {};
@@ -2356,6 +2358,8 @@ struct R5RenderInterface::Impl
         // Whether it or a node inside sways in the wind or turns with the camera. All else
         // stays in the level images of the shadow maps; see r5_never_moves.
         bool can_move = false;
+        // The largest sway of the trees inside; see r5_tree_sway.
+        float sway = 0.f;
         R5RenderVisual* visual = nullptr;
     };
     std::vector<LevelNode> level_nodes;
@@ -5350,6 +5354,14 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
             visual->tree_static_ =
                 recipe_entry->second.recipe == R4MaterialRecipe::TreeStatic ||
                 recipe_entry->second.recipe == R4MaterialRecipe::TreeStaticBlend;
+            if (!visual->tree_static_)
+            {
+                using xray::render::r5::VertexTree;
+                visual->tree_sway_ = xray::render::r5::r5_tree_sway(
+                    std::span(source.bytes).subspan(std::size_t{slice.first_vertex} * sizeof(VertexTree),
+                        std::size_t{slice.vertex_count} * sizeof(VertexTree)),
+                    {tree_transform._12, tree_transform._22, tree_transform._32});
+            }
             visual->shader_identity_ = shader_identity;
             visual->texture_identity_ = texture_identity;
             visual->default_shader_identity_ = shader_identity;
@@ -6277,6 +6289,7 @@ void R5RenderInterface::Calculate()
         tree_amplitude = environment->m_fTreeAmplitudeIntensity;
 #endif
     m_impl->tree_wind.mul(tree_amplitude);
+    m_impl->tree_wind_strength = std::abs(tree_amplitude);
     m_impl->tree_wave.set(ps_r__Tree_Wave.x, ps_r__Tree_Wave.y, ps_r__Tree_Wave.z,
         Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
@@ -7312,6 +7325,9 @@ void R5RenderInterface::Render()
         if (Device.vCameraPosition.distance_to(center) - std::max(input.bounding_sphere[3], 0.f) <
             m_impl->near_range)
             input.flags |= xray::render::r5::R5GameplayDrawNear;
+        if (submission.flags == WorldSubmissionFlags::Tree)
+            xray::render::r5::r5_add_room_for_wind(
+                input, draw.tree.sway, m_impl->tree_wind.x, m_impl->tree_wind.z);
         const bool unseen = !draw.use.camera;
         const bool casts_shadow =
             draw.use.shadows && !m_impl->camera_only_draws.contains(index);
@@ -9044,6 +9060,7 @@ R5RenderVisual* R5RenderInterface::duplicate_visual(const R5RenderVisual& visual
         std::copy(std::begin(visual.tree_color_bias_), std::end(visual.tree_color_bias_),
             std::begin(duplicate->tree_color_bias_));
         duplicate->tree_static_ = visual.tree_static_;
+        duplicate->tree_sway_ = visual.tree_sway_;
     }
     else
     {
@@ -9426,7 +9443,7 @@ bool R5RenderInterface::add_level_nodes(R5RenderVisual& visual, u32 depth)
         .reach = level_reach(m_impl->level_optimization, visibility.sphere, visual.visual_type()),
         .type = visual.visual_type(), .can_move = visual.visual_type() == MT_LOD ||
             ((visual.visual_type() == MT_TREE_ST || visual.visual_type() == MT_TREE_PM) &&
-                !visual.tree_static_), .visual = &visual});
+                !visual.tree_static_), .sway = visual.tree_sway_, .visual = &visual});
     if (visual.visual_type() == MT_HIERRARHY || visual.visual_type() == MT_LOD)
     {
         for (R5RenderVisual* child : visual.children_)
@@ -9434,8 +9451,12 @@ bool R5RenderInterface::add_level_nodes(R5RenderVisual& visual, u32 depth)
             const std::size_t inside = m_impl->level_nodes.size();
             if (!child || !add_level_nodes(*child, depth + 1))
                 m_impl->report_omission_once("level visual with a wrong part");
-            else if (m_impl->level_nodes[inside].can_move)
-                m_impl->level_nodes[index].can_move = true;
+            else
+            {
+                Impl::LevelNode& node = m_impl->level_nodes[index];
+                node.can_move |= m_impl->level_nodes[inside].can_move;
+                node.sway = std::max(node.sway, m_impl->level_nodes[inside].sway);
+            }
         }
     }
     m_impl->level_nodes[index].end = static_cast<std::uint32_t>(m_impl->level_nodes.size());
@@ -9469,12 +9490,19 @@ bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& v
     const Impl::LevelNode& node = m_impl->level_nodes[index];
     if (view.only_moving && !node.can_move)
         return true;
+    // The files have the bounds of trees without wind.
+    const float room = node.sway * m_impl->tree_wind_strength;
+    Fbox box = node.box;
+    box.min.x -= room;
+    box.min.z -= room;
+    box.max.x += room;
+    box.max.z += room;
     LevelView inside = view;
     if (view.frustum)
     {
         Fvector center = node.sphere.P;
         const EFC_Visible visible = view.frustum->testSAABB(
-            center, node.sphere.R, node.box.data(), inside.mask);
+            center, node.sphere.R + room, box.data(), inside.mask);
         if (visible == fcvNone)
             return true;
         if (visible == fcvFully)
@@ -9485,8 +9513,7 @@ bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& v
     if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
         return true;
     if (view.occlusion && !m_impl->occlusion.box_visible(
-            {node.box.min.x, node.box.min.y, node.box.min.z},
-            {node.box.max.x, node.box.max.y, node.box.max.z}))
+            {box.min.x, box.min.y, box.min.z}, {box.max.x, box.max.y, box.max.z}))
         return true;
     if (node.type == MT_HIERRARHY)
     {
@@ -9730,6 +9757,7 @@ bool R5RenderInterface::collect_geometry(
         tree.sphere_center = visual.visibility_data().sphere.P;
         tree.sphere_radius = visual.visibility_data().sphere.R;
         tree.box = visual.visibility_data().box;
+        tree.sway = visual.tree_sway_;
         draw.is_level = m_impl->static_collection_active &&
             (tree.static_tree || (m_impl->tree_wind.x == 0.f && m_impl->tree_wind.z == 0.f));
         draw.material = visual.tree_material_;

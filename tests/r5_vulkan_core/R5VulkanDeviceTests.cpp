@@ -5650,13 +5650,20 @@ void SunMapsHoldWhatTheFrameReads()
                 between(-1.f, 1.f) * z - sun[1] * away, z - sun[2] * away};
             device.add_draw(material, 1.f, PackedTowardCamera, caster % 2 == 0 ?
                     R5GameplayShaderFamily::Tree : R5GameplayShaderFamily::RigidOpaque, R5GameplayDrawShadowOnly);
+            float sway = 0.f;
             for (auto& vertex : device.triangles.back())
             {
                 for (std::size_t axis = 0; axis != 3; ++axis)
                     vertex.position[axis] = center[axis] + between(-size, size);
-                vertex.vegetation_rigidity = between(0.f, 1.f);
+                vertex.vegetation_rigidity = between(0.f, 3.f);
+                sway = std::max(sway, std::abs(vertex.position[1] * vertex.vegetation_rigidity));
             }
             device.draws.back().bounding_sphere = {center[0], center[1], center[2], size * 1.7321f};
+            if (caster % 2 == 0)
+            {
+                r5_add_room_for_wind(device.draws.back(), sway, device.frame.wind_direction_and_strength[0],
+                    device.frame.wind_direction_and_strength[2]);
+            }
         }
 
         // Both start with a new graph, which has not seen a frame.
@@ -6502,6 +6509,94 @@ void LightTilesKeepTheImage()
 
 // Solid things and leaves behind others are left out. The picture must stay the same when the camera
 // moves, turns and jumps, because the first part of a frame draws what the last one showed.
+// A rectangle that faces the camera, seen from both sides. "center" is in the world.
+R5GameplayDrawInput UprightRectangle(const std::array<float, 3>& center, float half_width,
+    float half_height, std::uint32_t material, std::vector<R5CanonicalVertex>& vertices)
+{
+    static constexpr std::array<std::uint32_t, 12> Order = {0, 1, 3, 0, 3, 2, 0, 3, 1, 0, 2, 3};
+    vertices.resize(4);
+    for (std::size_t corner = 0; corner != 4; ++corner)
+    {
+        vertices[corner].position = {(corner & 1) != 0 ? half_width : -half_width,
+            (corner & 2) != 0 ? half_height : -half_height, 0.f};
+        vertices[corner].tangent_lod_factor = 0xffffffffu;
+    }
+    R5GameplayDrawInput draw;
+    draw.world = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f,
+        center[0], center[1], center[2], 1.f};
+    draw.previous_world = draw.world;
+    draw.bounding_sphere = {center[0], center[1], center[2], std::hypot(half_width, half_height)};
+    draw.box = {{center[0], center[1], center[2], 0.f}, {half_width, half_height, 0.f, 0.f}};
+    draw.material_index = material;
+    draw.index_count = static_cast<std::uint32_t>(Order.size());
+    draw.dynamic_canonical_vertices = vertices;
+    draw.dynamic_indices = Order;
+    draw.vegetation_color_scale[3] = 1.f;
+    return draw;
+}
+
+// The third frame of a still camera leaves out what the second one has found hidden.
+std::vector<std::byte> SettledDepth(ColorDevice& device, Shaders shaders)
+{
+    device.publish_graph(shaders);
+    device.render_image();
+    device.render_image();
+    return ImageOf(CaptureFrame(device), "gameplay_near_solid_depth.depth").bytes;
+}
+
+// The wind carries the top of a tree out from behind a wall. The stiffness of its vertices is
+// that of trees in Agroprom, far above 1.
+void WindMovesTreesOutOfHiding()
+{
+    ColorDevice device;
+    look_along_z(device.frame);
+    const TextureHandle texture = device.create_solid({.5f, .5f, .5f});
+    const std::uint32_t wall = device.core.create_sampled_opaque_material(texture).slot;
+    const std::uint32_t leaf =
+        device.core.create_sampled_opaque_material(texture, {}, R4MaterialRecipe::AlphaTest).slot;
+    for (int frame = 0; !device.core.sampled_image_ready(texture); ++frame)
+    {
+        Require(frame != 500, "the texture did not arrive");
+        device.render_image();
+    }
+    constexpr float Wind = .3f;
+    constexpr std::int16_t Stiffness = 5734; // 2.8
+    device.frame.wind_direction_and_strength = {Wind, 0.f, 0.f, 0.f};
+    device.frame.vegetation_wave = {}; // All vertices are at the end of their way.
+    for (const bool leaves : {false, true})
+    {
+        const std::string name = leaves ? "leaves" : "a trunk";
+        std::array<std::vector<R5CanonicalVertex>, 2> vertices;
+        device.draws = {UprightRectangle({-6.f, 0.f, 10.f}, 6.f, 6.f, wall, vertices[0])};
+        const std::vector<std::byte> alone = SettledDepth(device, Shaders::Shipped);
+        // It stands behind the wall, 1.5 m from its end, and its top moves by 2.52 m.
+        R5GameplayDrawInput tree =
+            UprightRectangle({-2.f, 1.5f, 14.f}, .5f, 1.5f, leaves ? leaf : wall, vertices[1]);
+        tree.family = R5GameplayShaderFamily::Tree;
+        tree.world[13] = tree.previous_world[13] = 0.f; // The root.
+        std::array<VertexTree, 4> packed;
+        for (std::size_t corner = 0; corner != 4; ++corner)
+        {
+            vertices[1][corner].position[1] += 1.5f;
+            vertices[1][corner].vegetation_rigidity = corner < 2 ? 0.f : Stiffness / 2048.f;
+            std::ranges::copy(vertices[1][corner].position, packed[corner].position);
+            packed[corner].texcoord[2] = corner < 2 ? 0 : Stiffness;
+        }
+        const float sway = r5_tree_sway(std::as_bytes(std::span(packed)), {0.f, 1.f, 0.f});
+        const float radius = tree.bounding_sphere[3];
+        r5_add_room_for_wind(tree, sway, Wind, 0.f);
+        device.draws.push_back(tree);
+        const std::vector<std::byte> all = SettledDepth(device, Shaders::WithoutHiddenTest);
+        // Leaves write their depth in a later pass of the same image.
+        Require(all != alone, name + ": the wind does not move the top out from behind the wall");
+        Require(SettledDepth(device, Shaders::Shipped) == all, name + ": the top is missing");
+        Require(std::abs(sway - 3.f * Stiffness / 2048.f) < 1e-5f, "the sway of the tree is " + std::to_string(sway));
+        Require(std::abs(tree.bounding_sphere[3] - radius - sway * Wind) < 1e-5f &&
+                std::abs(tree.box.extent[0] - .5f - sway * Wind) < 1e-5f && tree.box.extent[1] == 1.5f &&
+                tree.box.extent[2] == 0.f, "the bounds of the tree have the wrong room");
+    }
+}
+
 void HiddenThingsAreNotMissed()
 {
     ColorDevice device;
@@ -6552,13 +6647,15 @@ void HiddenThingsAreNotMissed()
         auto& points = vertices.emplace_back();
         auto& order = indices.emplace_back();
         const std::uint32_t color = 0xff000000u | random() % 0x1000000u;
+        float sway = 0.f;
         for (std::uint32_t corner = 0; corner != 8; ++corner)
         {
             R5CanonicalVertex& vertex = points.emplace_back();
             for (std::size_t axis = 0; axis != 3; ++axis)
                 vertex.position[axis] = (corner >> axis & 1) != 0 ? extent[axis] : -extent[axis];
             vertex.tangent_lod_factor = color;
-            vertex.vegetation_rigidity = tree ? between(0.f, 1.f) : 0.f;
+            vertex.vegetation_rigidity = tree ? between(0.f, 3.f) : 0.f;
+            sway = std::max(sway, std::abs(vertex.position[1] * vertex.vegetation_rigidity));
             vertex.uv0 = {between(0.f, 1.f), between(0.f, 1.f)};
         }
         // Both windings, so that one of them faces the camera.
@@ -6573,6 +6670,8 @@ void HiddenThingsAreNotMissed()
         draw.bounding_sphere = {center[0], center[1], center[2],
             std::hypot(extent[0], extent[1], extent[2])};
         draw.box = {{center[0], center[1], center[2], 0.f}, {extent[0], extent[1], extent[2], 0.f}};
+        r5_add_room_for_wind(draw, sway, device.frame.wind_direction_and_strength[0],
+            device.frame.wind_direction_and_strength[2]);
         draw.material_index = leaves ? leaf.slot : material.slot;
         draw.index_count = static_cast<std::uint32_t>(order.size());
         draw.family = tree ? R5GameplayShaderFamily::Tree : R5GameplayShaderFamily::RigidOpaque;
@@ -10796,6 +10895,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("OneCopyOfALeafCastsTheSameShadow", OneCopyOfALeafCastsTheSameShadow);
     Run("HiddenThingsAreNotMissed", HiddenThingsAreNotMissed);
+    Run("WindMovesTreesOutOfHiding", WindMovesTreesOutOfHiding);
     Run("SunMapsMeetWithoutSeams", SunMapsMeetWithoutSeams);
     Run("ShadowsBeginAtTheFootOfThings", ShadowsBeginAtTheFootOfThings);
     Run("SoftSunShadowsHaveNoHoles", SoftSunShadowsHaveNoHoles);

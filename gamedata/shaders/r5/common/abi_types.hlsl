@@ -318,7 +318,7 @@ struct R5InstanceRecord
     uint pad0;
 };
 
-// Around what an instance draws, without the wind. A negative extent is unknown.
+// Around what an instance draws, wherever the wind moves it. A negative extent is unknown.
 struct R5DrawBox
 {
     float4 center;
