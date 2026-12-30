@@ -758,7 +758,7 @@ enum class Shaders
     WithoutClosedRooms,
     // The whole maps of the sun are drawn, with all casters.
     WithoutSunBounds,
-    // The leaves in the maps of the sun keep the order of the culling.
+    // The leaves in the maps of the sun and the far ones keep the order of the culling.
     WithoutLeafOrder,
     // Every surface takes all samples of the soft sun shadows.
     WithoutBlockerSearch,
@@ -4959,7 +4959,7 @@ void ShadowViewsMatchTheirPixels()
 
 // Near leaves are drawn in two passes, which compare their depths: a position that is not
 // the same in both leaves a hole. One pass for all leaves must give the same G-buffer.
-void NearLeavesLookTheSameInTwoPasses()
+void LeavesLookTheSameInEveryOrder()
 {
     ColorDevice device;
     constexpr int Width = 960;
@@ -5154,6 +5154,7 @@ void NearLeavesLookTheSameInTwoPasses()
         };
         add_leaves(1.5f, 39.9f);
         add_leaves(40.1f, 80.f);
+        const std::size_t relief = device.draws.size();
         add_ball(relief_fence, RigidOpaque, between(1.f, 6.f), R5GameplayDrawNear);
         add_ball(far_tree, R5GameplayShaderFamily::Lod, between(5.f, 30.f));
         add_ball(fence, RigidOpaque, .5f, static_cast<std::uint32_t>(RenderDomain::Hud));
@@ -5163,24 +5164,37 @@ void NearLeavesLookTheSameInTwoPasses()
                  return device.core.sampled_image_ready(texture); }); ++frame)
             device.render_image();
         device.render_image();
-        const std::vector<CapturedImage> two_passes = CaptureFrame(device);
-        device.publish_graph(Shaders::WithoutNearLeaves);
-        const std::vector<CapturedImage> one_pass = CaptureFrame(device);
-        device.publish_graph();
-        leaf_pixels += near_pixels(one_pass);
-        for (const char* source : {"gameplay_rigid.depth", "gameplay_rigid.albedo",
-                 "gameplay_rigid.normal", "gameplay_rigid.material"})
+        std::vector<CapturedImage> shipped = CaptureFrame(device);
+        leaf_pixels += near_pixels(shipped);
+        // Near leaves in one pass, and far leaves in the order of the culling.
+        for (const Shaders shaders : {Shaders::WithoutNearLeaves, Shaders::WithoutLeafOrder})
         {
-            const auto& left = ImageOf(two_passes, source).bytes;
-            const auto& right = ImageOf(one_pass, source).bytes;
-            Require(left.size() == right.size(), "the images have different sizes");
-            const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
-            int different = 0;
-            for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
-                different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
-            Require(different == 0, "scene " + std::to_string(scene) + ": " +
-                std::to_string(different) + " pixels of " + source + " are different");
+            if (shaders == Shaders::WithoutLeafOrder)
+            {
+                // The software driver computes no relief for pixels that something nearer
+                // hides, and their neighbours then get a wrong mip. So a few pixels of such
+                // surfaces depend on every order there.
+                device.publish_graph();
+                device.draws.erase(device.draws.begin() + static_cast<std::ptrdiff_t>(relief));
+                shipped = CaptureFrame(device);
+            }
+            device.publish_graph(shaders);
+            const std::vector<CapturedImage> other = CaptureFrame(device);
+            for (const char* source : {"gameplay_rigid.depth", "gameplay_rigid.albedo",
+                     "gameplay_rigid.normal", "gameplay_rigid.material"})
+            {
+                const auto& left = ImageOf(shipped, source).bytes;
+                const auto& right = ImageOf(other, source).bytes;
+                Require(left.size() == right.size(), "the images have different sizes");
+                const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
+                int different = 0;
+                for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
+                    different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
+                Require(different == 0, "scene " + std::to_string(scene) + ": " +
+                    std::to_string(different) + " pixels of " + source + " are different");
+            }
         }
+        device.publish_graph();
     }
     Log.write("near leaves: " + std::to_string(leaf_pixels) + " pixels");
     Require(leaf_pixels > 200'000, "the scenes have too few near leaves");
@@ -10162,7 +10176,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
-    Run("NearLeavesLookTheSameInTwoPasses", NearLeavesLookTheSameInTwoPasses);
+    Run("LeavesLookTheSameInEveryOrder", LeavesLookTheSameInEveryOrder);
     Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
     Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("SunMapsMeetWithoutSeams", SunMapsMeetWithoutSeams);

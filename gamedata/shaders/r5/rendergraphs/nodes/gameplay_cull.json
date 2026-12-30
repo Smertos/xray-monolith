@@ -54,8 +54,12 @@
       "type": "storage_buffer<uint>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     },
-    "farLeafIndirectDraws": {
-      "type": "draw_stream<far_leaves>",
+    "farLeafDraws": {
+      "type": "storage_buffer<R5DrawRecord>",
+      "binding": {"class": "storage_buffer", "visibility": ["compute"]}
+    },
+    "farLeafDepths": {
+      "type": "storage_buffer<float>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     },
     "farLeafDrawCount": {
