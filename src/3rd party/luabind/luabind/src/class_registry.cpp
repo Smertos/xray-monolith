@@ -27,6 +27,9 @@
 #include <luabind/detail/operator_id.hpp>
 #include <luabind/detail/garbage_collector.hpp>
 
+#include <atomic>
+#include <cstdint>
+
 namespace luabind { namespace detail {
 
     namespace {
@@ -183,8 +186,13 @@ namespace luabind { namespace detail {
 
     class class_rep;
 
+    // The registry of the state that was asked for last. All coroutines of a state have
+    // the same Lua registry, and a new state can get the address of a closed one.
+    static std::atomic<class_registry*> last_registry;
+
     class_registry::class_registry(lua_State* L)
-        : m_cpp_instance_metatable(create_cpp_instance_metatable(L))
+        : m_lua_registry(lua_topointer(L, LUA_REGISTRYINDEX))
+        , m_cpp_instance_metatable(create_cpp_instance_metatable(L))
         , m_cpp_class_metatable(create_cpp_class_metatable(L))
         , m_lua_instance_metatable(create_lua_instance_metatable(L))
         , m_lua_class_metatable(create_lua_class_metatable(L))
@@ -192,32 +200,25 @@ namespace luabind { namespace detail {
     {
     }
 
+    class_registry::~class_registry()
+    {
+        class_registry* self = this;
+        last_registry.compare_exchange_strong(self, nullptr);
+    }
+
     class_registry* class_registry::get_registry(lua_State* L)
     {
-
-#ifdef LUABIND_NOT_THREADSAFE
-
-        // if we don't have to be thread safe, we can keep a
-        // chache of the class_registry pointer without the
-        // need of a mutex
-        static lua_State* cache_key = 0;
-        static class_registry* registry_cache = 0;
-        if (cache_key == L) return registry_cache;
-
-#endif
+        class_registry* const last = last_registry.load(std::memory_order_acquire);
+        if (last && last->m_lua_registry == lua_topointer(L, LUA_REGISTRYINDEX))
+            return last;
 
         lua_pushstring(L, "__luabind_classes");
         lua_gettable(L, LUA_REGISTRYINDEX);
         class_registry* p = static_cast<class_registry*>(lua_touserdata(L, -1));
         lua_pop(L, 1);
 
-#ifdef LUABIND_NOT_THREADSAFE
-
-        cache_key = L;
-        registry_cache = p;
-
-#endif
-
+        if (p)
+            last_registry.store(p, std::memory_order_release);
         return p;
     }
 
@@ -229,14 +230,20 @@ namespace luabind { namespace detail {
 
         assert((m_classes.find(info) == m_classes.end()) && "you are trying to register a class twice");
         m_classes[info] = crep;
+        m_found = {}; // It can say that the class does not exist.
     }
 
     class_rep* class_registry::find_class(LUABIND_TYPE_INFO info) const
     {
-        map_class<LUABIND_TYPE_INFO, class_rep*, cmp>::const_iterator i(
-            m_classes.find(info));
-
-        return (i == m_classes.end()) ? nullptr /* the type is not registered */ : i->second /* else */;
+        // The map compares the names of types, because a type can have more than one type_info.
+        const auto address = reinterpret_cast<std::uintptr_t>(info);
+        found& entry = m_found[(address >> 4 ^ address >> 12) % m_found.size()];
+        if (entry.info != info)
+        {
+            const auto i = m_classes.find(info);
+            entry = { info, i == m_classes.end() ? nullptr : i->second };
+        }
+        return entry.crep;
     }
 
 }} // namespace luabind::detail

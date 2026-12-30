@@ -409,6 +409,40 @@ bool functor_errors_are_reported_once(lua_State* L)
     return ok;
 #endif
 }
+
+// luabind remembers where it found a class. This must not outlive the state, and a
+// class can be registered after the first search for it.
+bool classes_belong_to_their_state()
+{
+    using luabind::detail::class_registry;
+    bool ok = true;
+    const auto open = [&](bool with_item) {
+        lua_State* L = luaL_newstate();
+        luabind::open(L);
+        class_registry* registry = class_registry::get_registry(L);
+        ok &= check(!registry->find_class(LUABIND_TYPEID(Item)), "a new state knows a class of another state");
+        if (with_item)
+            luabind::module(L)[luabind::class_<Item>("Item").def(luabind::constructor<int>())];
+        lua_State* coroutine = lua_newthread(L);
+        ok &= check(class_registry::get_registry(coroutine) == registry, "a coroutine has other classes than its state");
+        ok &= check((registry->find_class(LUABIND_TYPEID(Item)) != nullptr) == with_item, "a class that was registered late");
+        return L;
+    };
+    for (int round = 0; ok && round != 20; ++round)
+    {
+        lua_State* first = open(round % 2 == 0);
+        lua_State* second = open(round % 2 != 0);
+        const auto item = [](lua_State* L) { return class_registry::get_registry(L)->find_class(LUABIND_TYPEID(Item)) != nullptr; };
+        ok &= check(item(first) != item(second) && item(first) == (round % 2 == 0), "two states share their classes");
+        lua_close(second);
+        ok &= check(item(first) == (round % 2 == 0), "closing one state changes the other");
+        lua_close(first);
+        lua_State* plain = luaL_newstate(); // Has perhaps the address of a closed state, but no luabind.
+        ok &= check(!class_registry::get_registry(plain), "a state without luabind has classes");
+        lua_close(plain);
+    }
+    return ok;
+}
 } // namespace
 
 int main()
@@ -524,7 +558,8 @@ int main()
             return 1;
         }
     }
-    const bool ok = functor_errors_are_reported_once(L);
+    bool ok = functor_errors_are_reported_once(L);
     lua_close(L);
+    ok &= classes_belong_to_their_state();
     return ok ? 0 : 1;
 }
