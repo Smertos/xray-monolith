@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -75,13 +76,17 @@ struct FrameTimes
     // The loading screen hid it.
     bool loading = false;
     std::array<float, PhaseCount> phase_ms = {};
+    // The object whose script took longest, if that was more than SlowScript.
+    float slowest_script_ms = 0;
+    std::array<char, 48> slowest_script = {};
 };
+inline constexpr float SlowScript = 1; // Milliseconds.
 
 class FrameHistory final
 {
 public:
     using Clock = std::chrono::steady_clock;
-    // Ten seconds at 400 frames per second, or a minute at 60. Uses 512 KB.
+    // Ten seconds at 400 frames per second, or a minute at 60. Uses less than 1 MB.
     static constexpr std::size_t Capacity = 4096;
 
     FrameHistory();
@@ -93,6 +98,14 @@ public:
     void add(Phase phase, double milliseconds) noexcept
     {
         current_.phase_ms[static_cast<std::size_t>(phase)] += static_cast<float>(milliseconds);
+    }
+    // Asks for the name only if this is the slowest of the frame.
+    template <typename Name>
+    void add_script(double milliseconds, Name&& name) noexcept
+    {
+        add(Phase::Lua, milliseconds);
+        if (milliseconds > std::max(SlowScript, current_.slowest_script_ms))
+            set_slowest_script(static_cast<float>(milliseconds), name());
     }
     void set_loading() noexcept { current_.loading = true; }
     // The GPU ends a frame later than the CPU.
@@ -106,6 +119,8 @@ public:
     std::vector<FrameTimes> frames() const;
 
 private:
+    void set_slowest_script(float milliseconds, const char* name) noexcept;
+
     std::vector<FrameTimes> frames_;
     std::size_t count_ = 0; // Of all time.
     FrameTimes current_;

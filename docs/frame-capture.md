@@ -57,6 +57,8 @@ enough memory for its copy. The main menu has only `final.png`.
     two frames, or that the GPU driver cannot compare its clock with that of the processor.
   - `wait_before_input` of a slowest frame is the time that the game waited on purpose, see
     [`r5_late_input`](rendering/r5-console-commands.md#when-the-game-reads-the-mouse).
+  - `slowest_script` of a slowest frame names the object whose script update took longest, and
+    `slowest_script_ms` says how long, if that was more than 1 ms. It is a part of `lua`.
 
   With an Intel GPU and the i915 driver of Linux, `history` also tells how fast the GPU
   ran. Other systems and drivers do not have these fields.
@@ -107,7 +109,8 @@ cd appdata/captures && cd "$(ls -t | head -1)"
 # The worst frames, and the part of each that took longest.
 jq -r '.history.slowest_frames[] | . as $f | [.seconds_ago, .total_ms, .gpu_ms,
     (.gpu_clock_mhz // "-"), ((.gpu_limits // []) | join(",")),
-    ($f | del(.seconds_ago, .total_ms, .gpu_ms, .gpu_clock_mhz, .gpu_requested_mhz, .gpu_limits)
+    ($f | del(.seconds_ago, .total_ms, .gpu_ms, .gpu_clock_mhz, .gpu_requested_mhz, .gpu_limits,
+            .slowest_script, .slowest_script_ms)
         | to_entries | sort_by(-.value)[:4]
         | map("\(.key)=\(.value)") | join(" "))] | @tsv' capture.json
 

@@ -200,7 +200,10 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 
 void CScriptBinder::shedule_Update(u32 time_delta)
 {
-	PROF_PHASE(Lua, "Lua: object update")
+	PROF_EVENT("Lua: object update")
+#if defined(XRAY_FRAME_HISTORY)
+	const auto begin = xray::profiler::FrameHistory::Clock::now();
+#endif
 	if (m_object)
 	{
 		try
@@ -212,6 +215,13 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 			clear();
 		}
 	}
+#if defined(XRAY_FRAME_HISTORY)
+	const std::chrono::duration<double, std::milli> time = xray::profiler::FrameHistory::Clock::now() - begin;
+	xray::profiler::frame_history().add_script(time.count(), [this] {
+		const auto* const object = smart_cast<const CGameObject*>(this);
+		return object ? *object->cName() : nullptr;
+	});
+#endif
 }
 
 void CScriptBinder::save(NET_Packet& output_packet)

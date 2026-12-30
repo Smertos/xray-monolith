@@ -180,12 +180,21 @@ void HistoryKeepsTheLastFrames()
     history.begin_frame(now);
     const std::uint32_t first = history.current_number();
     constexpr std::size_t count = profiler::FrameHistory::Capacity + 100;
+    int named = 0;
     for (std::size_t frame = 0; frame != count; ++frame)
     {
         history.add(profiler::Phase::Physics, 2.);
         history.add(profiler::Phase::Physics, 3.);
         if (frame == count - 7)
             history.set_loading();
+        if (frame == count - 5)
+        {
+            const auto object = [&](const char* name) { return [name, &named] { ++named; return name; }; };
+            history.add_script(.5, object("quick"));
+            history.add_script(4., object("slow"));
+            history.add_script(77., object("a name of an object that is longer than all names in the game"));
+            history.add_script(6., object("later"));
+        }
         now += frame == count - 5 ? 80ms : 10ms;
         history.begin_frame(now);
         // The GPU ends two frames later.
@@ -201,6 +210,10 @@ void HistoryKeepsTheLastFrames()
             slowest->gpu_ms == 7.f && frames.back().gpu_ms < 0.f &&
             slowest->input_delay_ms == 12.f && frames.back().input_delay_ms < 0.f,
         "a frame has the times of another one");
+    Require(slowest->slowest_script_ms == 77.f && named == 2 &&
+            std::string(slowest->slowest_script.data()) == "a name of an object that is longer than all nam" &&
+            slowest->phase_ms[static_cast<std::size_t>(profiler::Phase::Lua)] == 87.5f &&
+            (slowest + 1)->slowest_script_ms == 0.f, "the slowest script is wrong");
     Require(std::ranges::count(frames, true, &profiler::FrameTimes::loading) == 1 &&
             (frames.end() - 7)->loading, "the wrong frames were behind the loading screen");
     history.skip_frame();
