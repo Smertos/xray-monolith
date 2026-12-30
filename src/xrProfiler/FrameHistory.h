@@ -42,6 +42,7 @@ enum class Phase : std::uint8_t
     Submit,
     Present,
     WaitForSecondThread,
+    WaitBeforeInput,   // See r5_late_input.
     Count,
 };
 inline constexpr std::size_t PhaseCount = static_cast<std::size_t>(Phase::Count);
@@ -66,6 +67,9 @@ struct FrameTimes
     // From the start of the first render-graph node to the end of the last one.
     // Negative without a measurement.
     float gpu_ms = -1;
+    // From reading the input to the end of the GPU, when the picture can go to the screen.
+    // Negative without a measurement.
+    float input_delay_ms = -1;
     // The newest sample at the end of the frame, up to 0.2 seconds old.
     GpuClock gpu_clock;
     // The loading screen hid it.
@@ -93,7 +97,7 @@ public:
     void set_loading() noexcept { current_.loading = true; }
     // The GPU ends a frame later than the CPU.
     std::uint32_t current_number() const noexcept { return current_.number; }
-    void set_gpu_time(std::uint32_t number, double milliseconds) noexcept;
+    void set_gpu_time(std::uint32_t number, double milliseconds, double input_delay = -1) noexcept;
     // These two are for any thread.
     void set_gpu_clock(GpuClock clock) noexcept { gpu_clock_.store(clock, std::memory_order_relaxed); }
     GpuClock gpu_clock() const noexcept { return gpu_clock_.load(std::memory_order_relaxed); }

@@ -41,6 +41,7 @@
 
 extern bool IsMainMenuActive(); // IGame_Persistent.cpp
 extern ENGINE_API BOOL g_bRendering;
+extern int ps_r5_late_input;
 void _InitializeFont(CGameFont*& font, LPCSTR section, u32 flags); // x_ray.cpp
 
 namespace
@@ -1188,6 +1189,11 @@ void R5RenderDeviceRender::OnAssetsChanged() {}
 bool R5RenderDeviceRender::ReloadShaders() { return m_impl->reload_shaders(); }
 bool R5RenderDeviceRender::ReloadRenderGraph() { return m_impl->reload_render_graph(); }
 void R5RenderDeviceRender::FinishWriting() { m_impl->capture.finish(); }
+void R5RenderDeviceRender::WaitBeforeInput()
+{
+    if (m_impl->available())
+        m_impl->core->wait_before_input(ps_r5_late_input != 0);
+}
 bool R5RenderDeviceRender::ReadyToShow()
 {
     return m_impl->renderer && m_impl->renderer->ready_to_show();

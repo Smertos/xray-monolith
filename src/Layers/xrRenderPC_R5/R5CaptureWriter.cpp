@@ -150,8 +150,12 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
         ages[index] = age;
         age += frames[index].total_ms;
     }
+    std::vector<float> input_delays;
     for (const profiler::FrameTimes& frame : frames)
+    {
         totals.push_back(frame.total_ms);
+        input_delays.push_back(frame.input_delay_ms >= 0 ? frame.input_delay_ms : std::nanf(""));
+    }
 
     const auto write_slowest = [&](std::string_view key, bool loading, std::size_t limit)
     {
@@ -175,6 +179,8 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
                 json.number("gpu_ms", frame.gpu_ms);
             else
                 json.null("gpu_ms");
+            if (frame.input_delay_ms >= 0)
+                json.number("input_delay_ms", frame.input_delay_ms);
             if (gpu_clock_files && frame.gpu_clock.known)
             {
                 json.integer("gpu_clock_mhz", frame.gpu_clock.mhz);
@@ -196,6 +202,7 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
     json.begin_object("history");
     json.integer("frames", static_cast<std::int64_t>(frames.size()));
     json.numbers("frame_ms_oldest_first", totals);
+    json.numbers("input_delay_ms_oldest_first", input_delays);
     if (gpu_clock_files)
         write_gpu_clock(json, frames, *gpu_clock_files);
     json.compact(true);

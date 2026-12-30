@@ -2224,17 +2224,15 @@ void VulkanCore::set_frame_profile_cpu(
     }
 }
 
-bool VulkanCore::synchronize_profiler_clock() noexcept
+bool VulkanCore::read_gpu_time(std::uint64_t& gpu, profiler::Clock::time_point& cpu) noexcept
 {
-    if (!profiler::active() || !calibrated_timestamps_enabled_)
+    if (!calibrated_timestamps_enabled_)
         return false;
     const VkCalibratedTimestampInfoEXT info = {
         .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT,
         .timeDomain = VK_TIME_DOMAIN_DEVICE_EXT};
     // The attempt that took the shortest time is the most exact one.
     auto shortest = profiler::Clock::duration::max();
-    profiler::Clock::time_point cpu;
-    std::uint64_t gpu = 0;
     for (int attempt = 0; attempt != 3; ++attempt)
     {
         std::uint64_t timestamp = 0;
@@ -2250,6 +2248,15 @@ bool VulkanCore::synchronize_profiler_clock() noexcept
             gpu = timestamp;
         }
     }
+    return true;
+}
+
+bool VulkanCore::synchronize_profiler_clock() noexcept
+{
+    std::uint64_t gpu = 0;
+    profiler::Clock::time_point cpu;
+    if (!profiler::active() || !read_gpu_time(gpu, cpu))
+        return false;
     profiler_nanoseconds_ += static_cast<std::int64_t>(static_cast<double>(
         detail::elapsed_timestamp(profiler_timestamp_, gpu, timestamp_valid_bits_)) *
         physical_device_properties_.limits.timestampPeriod);
@@ -2388,10 +2395,26 @@ void VulkanCore::collect_frame_profile(std::uint32_t frame_index) noexcept
         }
         if (gpu_results_available && sample.query_count >= 2)
         {
-            profiler::frame_history().set_gpu_time(sample.history_number, static_cast<double>(
-                detail::elapsed_timestamp(timestamps.front(), timestamps[sample.query_count - 1],
-                    timestamp_valid_bits_)) *
-                physical_device_properties_.limits.timestampPeriod / 1'000'000.0);
+            const std::uint64_t end = timestamps[sample.query_count - 1];
+            const auto milliseconds = [this](std::uint64_t from, std::uint64_t to) {
+                return R5InputPacer::Milliseconds(static_cast<double>(
+                    detail::elapsed_timestamp(from, to, timestamp_valid_bits_)) *
+                    physical_device_properties_.limits.timestampPeriod / 1'000'000.0);
+            };
+            const R5InputPacer::Milliseconds gpu_time = milliseconds(timestamps.front(), end);
+            double input_delay = -1;
+            std::uint64_t gpu_now = 0;
+            profiler::Clock::time_point now;
+            if (read_gpu_time(gpu_now, now))
+            {
+                const auto finished = now - std::chrono::duration_cast<profiler::Clock::duration>(
+                    milliseconds(end, gpu_now));
+                input_pacer_.frame_finished(finished, gpu_time);
+                if (sample.input_time)
+                    input_delay = R5InputPacer::Milliseconds(finished - *sample.input_time).count();
+            }
+            profiler::frame_history().set_gpu_time(
+                sample.history_number, gpu_time.count(), input_delay);
         }
         const bool profile_gpu = gpu_results_available && synchronize_profiler_clock();
         // The profiler wants to know when a node ran, not only how long.
@@ -7742,8 +7765,21 @@ Status VulkanCore::end_frame_impl()
     streaming_submission_lock.unlock();
     if (graph_reads_scene && gameplay_published_)
         ++gameplay_frames_drawn_;
-    frame_profiles_[frame_index_].submitted = true;
-    frame_profiles_[frame_index_].history_number = profiler::frame_history().current_number();
+    FrameProfileSample& submitted_sample = frame_profiles_[frame_index_];
+    submitted_sample.input_time = std::exchange(input_time_, std::nullopt);
+    if (submitted_sample.input_time)
+    {
+        double waited = 0;
+        for (const FrameProfileStage stage : {FrameProfileStage::FrameFenceWait,
+                 FrameProfileStage::AcquireImage, FrameProfileStage::PresentFenceWait,
+                 FrameProfileStage::ImageFenceWait})
+            waited += submitted_sample.cpu_ms[static_cast<std::size_t>(stage)];
+        const auto now = profiler::Clock::now();
+        input_pacer_.frame_submitted(now,
+            now - *submitted_sample.input_time - R5InputPacer::Milliseconds(waited));
+    }
+    submitted_sample.submitted = true;
+    submitted_sample.history_number = profiler::frame_history().current_number();
     image_in_flight_[image_index_] = frame.in_flight;
     if (render_graph_layouts_ && render_graph_layouts_->active())
     {
@@ -7887,6 +7923,26 @@ Status VulkanCore::end_frame() noexcept
     {
         return fail("end_frame", VK_ERROR_UNKNOWN, "Unexpected exception while ending a frame");
     }
+}
+
+void VulkanCore::wait_before_input(bool wait) noexcept
+{
+    // Whether the GPU has finished the frame before the time that the pacer tells.
+    const auto finishes = [this](std::uint32_t frame_index, bool older_finished) {
+        const auto until = input_pacer_.input_time(older_finished);
+        if (!until)
+            return false;
+        const std::chrono::nanoseconds left = *until - profiler::Clock::now();
+        return vkWaitForFences(device_, 1, &frames_[frame_index].in_flight, VK_TRUE,
+            static_cast<std::uint64_t>(std::max<std::int64_t>(left.count(), 0))) == VK_SUCCESS;
+    };
+    // begin_frame reports the errors of the fences.
+    if (wait && initialized_ && !fatal_ && finishes(frame_index_, false))
+    {
+        collect_frame_profile(frame_index_);
+        finishes((frame_index_ + 1) % FramesInFlight, true);
+    }
+    input_time_ = profiler::Clock::now();
 }
 
 Status VulkanCore::abort_frame() noexcept

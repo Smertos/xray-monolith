@@ -5,6 +5,7 @@ xray_add_test_group(xray_r5_core_tests TESTS
     xray.r5_gameplay_abi R5GameplayAbiTests.cpp
     xray.r5_gameplay_scene R5GameplaySceneTests.cpp
     xray.r5_geometry_optimization R5GeometryOptimizationTests.cpp
+    xray.r5_input_pacer R5InputPacerTests.cpp
     xray.r5_model_pool R5ModelPoolTests.cpp
     xray.r5_render_graph R5RenderGraphTests.cpp
     xray.r5_render_graph_execution R5RenderGraphExecutionTests.cpp

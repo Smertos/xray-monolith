@@ -50,6 +50,21 @@ when no object is left to create, all textures are loaded, and the grass and the
 maps are complete. It draws at least 14: in the first 8, the camera turns around once,
 and then it looks where the player will look. `all_loading_frames 1` draws all 60 again.
 
+## When the game reads the mouse
+
+`r5_late_input` exists only in R5, and `user.ltx` keeps it. While the GPU is the slower
+part, each frame that the game has finished waits for the GPU, and what the player did with
+the mouse gets old. With 1, the default, the game waits first and then reads the mouse and
+the keys, so that its frame arrives just before the GPU needs it.
+
+How long it waits follows from the last 32 frames of the game and the last 8 of the GPU. If
+the game needs much longer than expected, the GPU idles for a moment. In the simulation of
+`xray.r5_input_pacer`, frames take up to 0.8% longer. The input of a frame that keeps the
+GPU busy for 36 ms is 9 ms younger with `rs_v_sync on` on Wayland, and 45 ms with
+`rs_v_sync off`. Nothing changes while the processor is the slower part. 0 switches it off.
+
+`r__framelimit` waits before the input as well, at either value.
+
 ## Shadows of swaying trees from lamps and fires
 
 `r5_swaying_lamp_shadows` exists only in R5. It is on the page Modded Exes,

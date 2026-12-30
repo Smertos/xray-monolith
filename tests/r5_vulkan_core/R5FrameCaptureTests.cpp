@@ -190,7 +190,7 @@ void HistoryKeepsTheLastFrames()
         history.begin_frame(now);
         // The GPU ends two frames later.
         if (frame >= 2)
-            history.set_gpu_time(first + static_cast<std::uint32_t>(frame) - 2, 7.);
+            history.set_gpu_time(first + static_cast<std::uint32_t>(frame) - 2, 7., 12.);
     }
     const std::vector<profiler::FrameTimes> frames = history.frames();
     Require(frames.size() == profiler::FrameHistory::Capacity, "the history has a wrong length");
@@ -198,7 +198,8 @@ void HistoryKeepsTheLastFrames()
     Require(slowest == frames.end() - 5 && std::abs(slowest->total_ms - 80.f) < .01f,
         "the stutter is missing or at the wrong place");
     Require(slowest->phase_ms[static_cast<std::size_t>(profiler::Phase::Physics)] == 5.f &&
-            slowest->gpu_ms == 7.f && frames.back().gpu_ms < 0.f,
+            slowest->gpu_ms == 7.f && frames.back().gpu_ms < 0.f &&
+            slowest->input_delay_ms == 12.f && frames.back().input_delay_ms < 0.f,
         "a frame has the times of another one");
     Require(std::ranges::count(frames, true, &profiler::FrameTimes::loading) == 1 &&
             (frames.end() - 7)->loading, "the wrong frames were behind the loading screen");

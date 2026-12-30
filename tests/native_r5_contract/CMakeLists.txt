@@ -68,6 +68,7 @@ check_exact_first_party_sources(xrRenderPC_R5Core
     R5DrawPacket.h
     R5GameplayScene.cpp
     R5GameplayScene.h
+    R5InputPacer.h
     R5Occlusion.cpp
     R5Occlusion.h
     R5OrderedDraws.h

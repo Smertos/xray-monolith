@@ -48,6 +48,13 @@ enough memory for its copy. The main menu has only `final.png`.
   per second, and the parts of the 20 slowest ones. It pauses while another window is
   active. `slowest_loading_frames` has the ones that the loading screen hid, also the
   first 60 of a level. They are long on purpose, and the player does not see them.
+  - `input_delay_ms_oldest_first`: how old the input of each frame was when the GPU had
+    finished the picture. The time until the picture is on the screen comes on top. A slowest
+    frame has its own `input_delay_ms`. null means that it was not measured, as for the last
+    two frames, or that the GPU driver cannot compare its clock with that of the processor.
+  - `wait_before_input` of a slowest frame is the time that the game waited on purpose, see
+    [`r5_late_input`](rendering/r5-console-commands.md#when-the-game-reads-the-mouse).
+
   With an Intel GPU and the i915 driver of Linux, `history` also tells how fast the GPU
   ran. Other systems and drivers do not have these fields.
   - `gpu_clock_maximum_mhz`: the highest clock of the chip.
@@ -100,6 +107,10 @@ jq -r '.history.slowest_frames[] | . as $f | [.seconds_ago, .total_ms, .gpu_ms,
 
 # The most expensive render-graph nodes.
 jq -r '.graph_nodes | sort_by(-.gpu_ms)[:15][] | [.gpu_ms, .cpu_ms, .name] | @tsv' capture.json
+
+# How old the input is: the median and the slowest twentieth, in ms.
+jq -r '[.history.input_delay_ms_oldest_first[-600:][] | numbers] | sort
+    | "\(.[length / 2 | floor]) \(.[length * 0.95 | floor])"' capture.json
 
 # The draws with the most triangles.
 jq -r '.draws[:20][] | [.triangles, .count, .object, .model, .shader, .texture] | @tsv' capture.json

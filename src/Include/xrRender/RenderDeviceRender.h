@@ -70,6 +70,8 @@ public:
 	// The program ends next, without the destruction of this object. Waits for files
 	// that are still being written.
 	virtual void FinishWriting() {}
+	//	The engine reads the input right after this. Waits as long as it costs no frames.
+	virtual void WaitBeforeInput() {}
 
 	virtual bool SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd, u32 g_screenmode, u32& vidModeW, u32& vidModeH) { return false; }
 };

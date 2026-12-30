@@ -93,6 +93,7 @@ float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
 int ps_r5_swaying_lamp_shadows = 0;
+int ps_r5_late_input = 1;
 float ps_ssfx_gloss_factor = 0.5f;
 Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};
 float ps_r2_sun_lumscale = 1.0f;

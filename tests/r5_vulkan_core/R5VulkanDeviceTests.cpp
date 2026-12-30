@@ -19,6 +19,7 @@
 #include "R5TextureRetention.h"
 #include "R5VulkanCore.h"
 #include "ShaderCompiler.h"
+#include "../../src/xrProfiler/FrameHistory.h"
 
 #include <dlfcn.h>
 #include <unistd.h>
@@ -1134,6 +1135,30 @@ void UnusableDrawsAreOmittedAndReportedOnce()
         device.render(draws);
     Require(device.log.count("XRAY_R5_GAMEPLAY_OMISSION") == 1,
         "omitted draws must be reported exactly once");
+}
+
+void EachFrameTellsTheAgeOfItsInput()
+{
+    Device device;
+    const std::array draws = {Device::draw(device.create_mesh().slot,
+        device.create_material(device.reserve_texture()).slot)};
+    xray::profiler::FrameHistory& history = xray::profiler::frame_history();
+    constexpr std::size_t count = 60;
+    for (std::size_t frame = 0; frame != count; ++frame)
+    {
+        // Also without the waits, as with r5_late_input 0.
+        device.core.wait_before_input(frame % 20 != 0);
+        history.begin_frame();
+        device.render(draws);
+    }
+    const std::vector<xray::profiler::FrameTimes> frames = history.frames();
+    // The last two frames are not finished yet.
+    for (const auto& frame : std::span(frames).last(count - 1).first(count - 3))
+    {
+        Require(frame.input_delay_ms >= frame.gpu_ms && frame.gpu_ms > 0.f,
+            "a frame has no input, or was finished before it began");
+        Require(frame.input_delay_ms < 10000.f, "the clocks of the GPU and of the processor differ");
+    }
 }
 
 void AbortedFrameIsPresentedAndRecoverable()
@@ -9833,6 +9858,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("IndexBufferGrowsWithItsMeshes", IndexBufferGrowsWithItsMeshes);
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
+    Run("EachFrameTellsTheAgeOfItsInput", EachFrameTellsTheAgeOfItsInput);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);
     Run("SceneUploadGrowsWithItsContents", SceneUploadGrowsWithItsContents);
     Run("OrderedDrawsBlendInPlaceInSubmissionOrder", OrderedDrawsBlendInPlaceInSubmissionOrder);
