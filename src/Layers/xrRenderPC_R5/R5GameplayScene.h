@@ -255,6 +255,10 @@ constexpr bool r5_pass_is_off(std::string_view node, const R5GpuFrameData& frame
         return frame.rain_color_and_density[3] <= .0001f;
     if (node == "gameplay_wet_occlusion")
         return frame.wet_surfaces[0] <= 0.f;
+    // Without casters of the sun its light is off; see sun_views.hlsl. Only the search for a
+    // pixel that wants it goes on.
+    if (frame.sun_direction[3] < 0.f && node.starts_with("gameplay_sun_"))
+        return node != "gameplay_sun_views_begin" && node != "gameplay_sun_views";
     if (node == "gameplay_sun_shafts")
         return frame.sun_shafts[0] <= 0.f;
     if (node == "gameplay_dof_blur_x" || node == "gameplay_dof_blur_y" || node == "gameplay_dof")

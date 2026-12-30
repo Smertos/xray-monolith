@@ -72,9 +72,26 @@ groupshared int groupLimits[3][5];
 
 void r5_find_sun_views(uint thread);
 
+void r5_find_wanted_sun(uint thread)
+{
+    R5Cell cell = r5_cell(thread);
+    if (sunShadowData[0].settings.x == 0u || sunViews[0].wanted != 0u ||
+        any(cell.first >= cell.last))
+        return;
+    if (r5_cell_depths(cell).z > 0.0 || r5_cell_sees_sky(cell))
+        sunViews[0].wanted = 1u;
+}
+
 [numthreads(64, 1, 1)]
 void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID, uint member : SV_GroupIndex)
 {
+    // Then nothing reads the maps, and the engine only asks whether it must bring the
+    // casters back.
+    if (frameData[0].sunDirection.w < 0.0)
+    {
+        r5_find_wanted_sun(dispatchThread.x);
+        return;
+    }
     if (member < 15u)
         groupLimits[member / 5u][member % 5u] = R5_NO_EDGE;
     GroupMemoryBarrierWithGroupSync();
@@ -116,15 +133,9 @@ void r5_find_sun_views(uint thread)
         return;
     float3 depths = r5_cell_depths(cell);
     // Others may have found it already, and then this read may be late. That only costs time.
-    bool noCasters = frameData[0].sunDirection.w < 0.0;
-    if ((noCasters ? sunViews[0].wanted : sunViews[0].seesSky) == 0u &&
-        (frameData[0].sunDirection.w > 0.0 || depths.z > 0.0 || r5_cell_sees_sky(cell)))
-    {
-        if (noCasters)
-            sunViews[0].wanted = 1u;
-        else
-            sunViews[0].seesSky = 1u;
-    }
+    if (sunViews[0].seesSky == 0u && (frameData[0].sunDirection.w > 0.0 || depths.z > 0.0 ||
+            r5_cell_sees_sky(cell)))
+        sunViews[0].seesSky = 1u;
 
     // Along the four corners of the cell. A pixel lies at camera + ray * its view depth,
     // and the distances of its pixels lie between these.

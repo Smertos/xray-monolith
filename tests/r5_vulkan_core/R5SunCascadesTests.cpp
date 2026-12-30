@@ -1,8 +1,10 @@
 #include "R5SunCascades.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 namespace r5_sun_cascades_tests
 {
@@ -552,6 +554,40 @@ bool finds_the_sun_through_a_far_opening()
         expect(frames_until_found(true, {0.f, 1.f, .1f}, 1.f) >= 0,
             "a view through the opening must count as open");
 }
+
+// The answers of the GPU are two frames old: two that are not known, then those of the frames.
+bool casters_of_the_sun_come_back()
+{
+    R5UnseenSun sun;
+    float now = 100.f;
+    std::array<bool, 2> answers = {true, true};
+    // Returns how many of the frames had no casters. A night asks nothing, as at the engine.
+    const auto frames = [&](int count, bool shines, bool pixel_wants) {
+        int missing = 0;
+        for (int frame = 0; frame != count; ++frame, now += .02f)
+        {
+            const bool answer = std::exchange(answers[0], std::exchange(answers[1], !shines || pixel_wants));
+            missing += shines && sun.casters_missing(now, false, false, answer);
+        }
+        return missing;
+    };
+    if (!expect(frames(200, true, false) > 90 && frames(1, true, false) == 1, "a cellar keeps its casters") ||
+        !expect(frames(10, true, true) == 2, "the casters come back later than after two frames") ||
+        !expect(frames(90, true, false) == 0, "the casters go before two seconds are over"))
+        return false;
+    frames(200, true, false);
+    if (!expect(!sun.casters_missing(now, true, false, false) && !sun.casters_missing(now, false, true, false),
+            "a view into the sun or the open has no casters"))
+        return false;
+    frames(500, false, false);
+    if (!expect(frames(10, true, true) == 0, "the first frames of a day have no sun"))
+        return false;
+    // The answers of the old level arrive after a long load, and the clock can start again.
+    frames(200, true, false);
+    sun.forget();
+    now = 3.f;
+    return expect(frames(10, true, true) == 0, "the first frames of a level have no sun");
+}
 } // namespace r5_sun_cascades_tests
 
 int R5SunCascadesTests(int, char**)
@@ -567,6 +603,7 @@ int R5SunCascadesTests(int, char**)
             holds_exactly_the_casters_of_visible_receivers() &&
             holds_the_depth_of_distant_casters() &&
             finds_the_sun_through_a_far_opening() &&
+            casters_of_the_sun_come_back() &&
             rejects_invalid_basis_or_settings() ?
         0 :
         1;

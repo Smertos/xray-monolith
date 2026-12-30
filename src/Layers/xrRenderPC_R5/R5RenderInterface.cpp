@@ -2445,7 +2445,7 @@ struct R5RenderInterface::Impl
     bool sun_in_view = false;
     // The sun lights nothing without its casters, so that it does not shine through walls.
     bool sun_casters_missing = false;
-    float sun_wanted_until = 0.f;
+    xray::render::r5::R5UnseenSun unseen_sun;
     bool object_may_trace = true;
     std::array<std::string, 2> environment_name_scratch;
     std::array<std::string, 2> sky_name_scratch;
@@ -3682,6 +3682,7 @@ void R5RenderInterface::level_Load(IReader* level)
             if (sector->root && !add_level_nodes(*sector->root, 0))
                 sector->root = nullptr;
         }
+        m_impl->unseen_sun.forget();
         float largest = 0.f;
         for (const auto& sector : m_impl->level_sectors)
             largest = std::max(largest, sector->root ? sector->root->visibility_data().sphere.R : 0.f);
@@ -6732,14 +6733,10 @@ void R5RenderInterface::collect_sun_casters()
     {
         return;
     }
-    // In a cellar, no pixel can be in the sun. The GPU looks at each of them, but its answer
-    // is a few frames old. So a view into the open always has casters.
-    if (m_impl->device.sun_wanted())
-        m_impl->sun_wanted_until = Device.fTimeGlobal + 2.f;
-    m_impl->sun_casters_missing = !m_impl->sun_in_view &&
-        Device.fTimeGlobal >= m_impl->sun_wanted_until &&
-        std::ranges::none_of(m_impl->visible_sectors, [this](const auto& visible) {
-            return m_impl->level_sectors[visible.sector]->open_air; });
+    const bool open_air = std::ranges::any_of(m_impl->visible_sectors, [this](const auto& visible) {
+        return m_impl->level_sectors[visible.sector]->open_air; });
+    m_impl->sun_casters_missing = m_impl->unseen_sun.casters_missing(
+        Device.fTimeGlobal, m_impl->sun_in_view, open_air, m_impl->device.sun_wanted());
     if (!m_impl->sun_casters_missing)
         collect_casters(caster_frustum(volume));
 }
