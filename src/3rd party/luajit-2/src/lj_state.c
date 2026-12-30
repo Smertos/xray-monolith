@@ -237,7 +237,7 @@ LUA_API void lua_close(lua_State *L)
   int i;
   L = mainthread(g);  /* Only the main thread can be closed. */
   lj_func_closeuv(L, tvref(L->stack));
-  lj_gc_separateudata(g);  /* Separate udata which have GC metamethods. */
+  lj_gc_separateudata(g, 1);  /* Separate udata which have GC metamethods. */
 #if LJ_HASJIT
   G2J(g)->flags &= ~JIT_F_ON;
   G2J(g)->state = LJ_TRACE_IDLE;
@@ -250,7 +250,7 @@ LUA_API void lua_close(lua_State *L)
     L->base = L->top = tvref(L->stack) + 1;
     if (lj_vm_cpcall(L, NULL, NULL, cpfinalize) == 0) {
       if (++i >= 10) break;
-      lj_gc_separateudata(g);  /* Separate udata again. */
+      lj_gc_separateudata(g, 1);  /* Separate udata again. */
       if (gcref(g->gc.mmudata) == NULL)  /* Until nothing is left to do. */
 	break;
     }

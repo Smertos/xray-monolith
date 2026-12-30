@@ -226,6 +226,13 @@ LUA_API int  (lua_status) (lua_State *L);
 #define LUA_GCSTEP		5
 #define LUA_GCSETPAUSE		6
 #define LUA_GCSETSTEPMUL	7
+/* Not in Lua. One step returns 1 at the end of a cycle, and never takes more than
+** one, unlike LUA_GCSTEP. The phase tells what the next step does. */
+#define LUA_GCONESTEP		100
+#define LUA_GCPHASE		101
+#define LUA_GCPHASE_REST	0	/* It would start a cycle. */
+#define LUA_GCPHASE_STEPS	1
+#define LUA_GCPHASE_ATOMIC	2	/* It cannot be divided and can take long. */
 
 LUA_API int (lua_gc) (lua_State *L, int what, int data);
 

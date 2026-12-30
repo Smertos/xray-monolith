@@ -1359,21 +1359,21 @@
 		<text>Lua Parallel GC (lua_parallel_gc)</text>
 	</string>
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_desc">
-		<text>Collects the garbage of the scripts on a separate thread while the engine is rendering the frame. It rests until the scripts use about 20% more memory, then it takes about 1 ms of each frame until it is done. So it is normal that the memory in "lua_parallel_gc_debug 1" goes up and down</text>
+		<text>Collects the garbage of the scripts on a separate thread while the engine is rendering the frame. It rests until the scripts use about 5% more memory, then it takes up to about 4 ms of each frame until it is done. So it is normal that the memory in "lua_parallel_gc_debug 1" goes up and down</text>
 	</string>
 
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gcstep">
 		<text>Lua Parallel GC Step (lua_parallel_gcstep)</text>
 	</string>
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gcstep_desc">
-		<text>Limits the work in a frame together with the call amount: at most GC Step x Call Amount small steps. The default values leave the limit to the time, about 1 ms in a frame. With very low values the scripts have to collect their garbage themselves, which costs FPS</text>
+		<text>Limits the work in a frame together with the call amount: at most GC Step x Call Amount small steps. The default values leave the limit to the time, about 4 ms in a frame. With very low values the scripts have to collect their garbage themselves, which costs FPS</text>
 	</string>
 
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_call_amount">
 		<text>Lua Parallel GC Call Amount (lua_parallel_gc_call_amount)</text>
 	</string>
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_call_amount_desc">
-		<text>Limits the work in a frame together with the GC step: at most GC Step x Call Amount small steps. The default values leave the limit to the time, about 1 ms in a frame. With very low values the scripts have to collect their garbage themselves, which costs FPS</text>
+		<text>Limits the work in a frame together with the GC step: at most GC Step x Call Amount small steps. The default values leave the limit to the time, about 4 ms in a frame. With very low values the scripts have to collect their garbage themselves, which costs FPS</text>
 	</string>
 
 	<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_debug">

@@ -30,8 +30,6 @@
 #define GCSWEEPMAX	40
 #define GCSWEEPCOST	10
 #define GCFINALIZECOST	100
-#define GCSEPARATEMAX	40
-#define GCSEPARATECOST	10
 
 /* Macros to set GCobj colors and flags. */
 #define white2gray(x)		((x)->gch.marked &= (uint8_t)~LJ_GC_WHITES)
@@ -56,7 +54,7 @@
 static void gc_mark(global_State *g, GCobj *o)
 {
   int gct = o->gch.gct;
-  lua_assert(iswhite(o) && (!isdead(g, o) || g->gc.state == GCSseparate));
+  lua_assert(iswhite(o) && !isdead(g, o));
   white2gray(o);
   if (LJ_UNLIKELY(gct == ~LJ_TUDATA)) {
     GCtab *mt = tabref(gco2ud(o)->metatable);
@@ -124,17 +122,14 @@ static void gc_mark_mmudata(global_State *g)
   }
 }
 
-/* Separate userdata objects to be finalized to mmudata list. Visits at most
-** lim objects from pos on and moves it. Takes those with one of the colors in
-** dead, or all of them if dead is 0.
-*/
-static size_t gc_separate(global_State *g, GCRef **pos, MSize lim, int dead)
+/* Separate userdata objects to be finalized to mmudata list. */
+size_t lj_gc_separateudata(global_State *g, int all)
 {
   size_t m = 0;
-  GCRef *p = *pos;
+  GCRef *p = &mainthread(g)->nextgc;
   GCobj *o;
-  while ((o = gcref(*p)) != NULL && lim-- > 0) {
-    if ((dead && !(o->gch.marked & dead)) || isfinalized(gco2ud(o))) {
+  while ((o = gcref(*p)) != NULL) {
+    if (!(iswhite(o) || all) || isfinalized(gco2ud(o))) {
       p = &o->gch.nextgc;  /* Nothing to do. */
     } else if (!lj_meta_fastg(g, tabref(gco2ud(o)->metatable), MM_gc)) {
       markfinalized(o);  /* Done, as there's no __gc metamethod. */
@@ -142,7 +137,6 @@ static size_t gc_separate(global_State *g, GCRef **pos, MSize lim, int dead)
     } else {  /* Otherwise move userdata to be finalized to mmudata list. */
       m += sizeudata(gco2ud(o));
       markfinalized(o);
-      if (dead) gc_mark(g, o);  /* Its metatable and environment live on. */
       *p = o->gch.nextgc;
       if (gcref(g->gc.mmudata)) {  /* Link to end of mmudata list. */
 	GCobj *root = gcref(g->gc.mmudata);
@@ -155,15 +149,7 @@ static size_t gc_separate(global_State *g, GCRef **pos, MSize lim, int dead)
       }
     }
   }
-  *pos = p;
   return m;
-}
-
-/* Separate all userdata objects with finalizers when the state is closed. */
-void lj_gc_separateudata(global_State *g)
-{
-  GCRef *p = &mainthread(g)->nextgc;
-  gc_separate(g, &p, LJ_MAX_MEM, 0);
 }
 
 /* -- Propagation phase --------------------------------------------------- */
@@ -300,7 +286,7 @@ static void gc_traverse_thread(global_State *g, lua_State *th)
   TValue *o, *top = th->top;
   for (o = tvref(th->stack)+1; o < top; o++)
     gc_marktv(g, o);
-  if (g->gc.state == GCSatomic || g->gc.state == GCSseparate) {
+  if (g->gc.state == GCSatomic) {
     top = tvref(th->stack) + th->stacksize;
     for (; o < top; o++)  /* Clear unmarked slots. */
       setnilV(o);
@@ -423,41 +409,15 @@ static GCRef *gc_sweep(global_State *g, GCRef *p, uint32_t lim)
   return p;
 }
 
-/* Check whether a weak table holds something dead that a finalizer can reach. */
-static int gc_weak_resurrects(GCobj *o)
-{
-  while (o) {
-    GCtab *t = gco2tab(o);
-    MSize i;
-    for (i = 0; i < t->asize; i++) {
-      cTValue *tv = arrayslot(t, i);
-      if (tviswhite(tv) && !tvisstr(tv) && !tvisudata(tv))
-	return 1;
-    }
-    if (t->hmask > 0) {
-      Node *node = noderef(t->node);
-      for (i = 0; i <= t->hmask; i++) {
-	Node *n = &node[i];
-	if (!tvisnil(&n->val) &&
-	    ((tviswhite(&n->key) && !tvisstr(&n->key)) ||
-	     (tviswhite(&n->val) && !tvisstr(&n->val) && !tvisudata(&n->val))))
-	  return 1;
-      }
-    }
-    o = gcref(t->gclist);
-  }
-  return 0;
-}
-
 /* Check whether we can clear a key or a value slot from a table. */
-static int gc_mayclear(cTValue *o, int val, int dead)
+static int gc_mayclear(cTValue *o, int val)
 {
   if (tvisgcv(o)) {  /* Only collectable objects can be weak references. */
     if (tvisstr(o)) {  /* But strings cannot be used as weak references. */
       gc_mark_str(strV(o));  /* And need to be marked. */
       return 0;
     }
-    if (gcV(o)->gch.marked & dead)
+    if (iswhite(gcV(o)))
       return 1;  /* Object is about to be collected. */
     if (tvisudata(o) && val && isfinalized(udataV(o)))
       return 1;  /* Finalized userdata is dropped only from values. */
@@ -466,7 +426,7 @@ static int gc_mayclear(cTValue *o, int val, int dead)
 }
 
 /* Clear collected entries from weak tables. */
-static void gc_clearweak(GCobj *o, int dead)
+static void gc_clearweak(GCobj *o)
 {
   while (o) {
     GCtab *t = gco2tab(o);
@@ -476,7 +436,7 @@ static void gc_clearweak(GCobj *o, int dead)
       for (i = 0; i < asize; i++) {
 	/* Clear array slot when value is about to be collected. */
 	TValue *tv = arrayslot(t, i);
-	if (gc_mayclear(tv, 1, dead))
+	if (gc_mayclear(tv, 1))
 	  setnilV(tv);
       }
     }
@@ -486,8 +446,8 @@ static void gc_clearweak(GCobj *o, int dead)
       for (i = 0; i <= hmask; i++) {
 	Node *n = &node[i];
 	/* Clear hash slot when key or value is about to be collected. */
-	if (!tvisnil(&n->val) && (gc_mayclear(&n->key, 0, dead) ||
-				  gc_mayclear(&n->val, 1, dead)))
+	if (!tvisnil(&n->val) && (gc_mayclear(&n->key, 0) ||
+				  gc_mayclear(&n->val, 1)))
 	  setnilV(&n->val);
       }
     }
@@ -609,9 +569,7 @@ void lj_gc_freeall(global_State *g)
 /* Atomic part of the GC cycle, transitioning from mark to sweep phase. */
 static void atomic(global_State *g, lua_State *L)
 {
-  size_t udsize = 0;
-  int dead = curwhite(g);
-  GCRef *p = &mainthread(g)->nextgc;
+  size_t udsize;
 
   gc_mark_uv(g);  /* Need to remark open upvalues (the thread may be dead). */
   gc_propagate_gray(g);  /* Propagate any left-overs. */
@@ -628,30 +586,17 @@ static void atomic(global_State *g, lua_State *L)
   setgcrefnull(g->gc.grayagain);
   gc_propagate_gray(g);  /* Propagate it. */
 
-  gc_mark_mmudata(g);  /* Mark userdata that is left from the last cycle. */
-  gc_propagate_gray(g);
-
-  /* Scripts cannot reach what is dead, so userdata to be finalized can wait for
-  ** GCSseparate. Except when a weak table still leads to something dead: what
-  ** lives on for a finalizer has to be known before the table is cleared.
-  */
-  if (gc_weak_resurrects(gcref(g->gc.weak))) {
-    udsize = gc_separate(g, &p, LJ_MAX_MEM, dead);
-    udsize += gc_propagate_gray(g);  /* And propagate the marks. */
-    g->gc.state = GCSsweepstring;
-  } else {
-    g->gc.state = GCSseparate;
-  }
+  udsize = lj_gc_separateudata(g, 0);  /* Separate userdata to be finalized. */
+  gc_mark_mmudata(g);  /* Mark them. */
+  udsize += gc_propagate_gray(g);  /* And propagate the marks. */
 
   /* All marking done, clear weak tables. */
-  gc_clearweak(gcref(g->gc.weak), dead);
-  setgcrefnull(g->gc.weak);
+  gc_clearweak(gcref(g->gc.weak));
 
   /* Prepare for sweep phase. */
   g->gc.currentwhite = (uint8_t)otherwhite(g);  /* Flip current white. */
   g->strempty.marked = g->gc.currentwhite;
-  g->gc.sweepstr = 0;
-  setmref(g->gc.sweep, g->gc.state == GCSseparate ? p : &g->gc.root);
+  setmref(g->gc.sweep, &g->gc.root);
   g->gc.estimate = g->gc.total - (MSize)udsize;  /* Initial estimate. */
 }
 
@@ -667,7 +612,8 @@ static size_t gc_onestep(lua_State *L)
     if (gcref(g->gc.gray) != NULL)
       return propagatemark(g);  /* Propagate one gray object. */
     /* Once more for all that has changed meanwhile. The atomic phase cannot be
-    ** divided, and so it only has to visit what changes during this second pass. */
+    ** divided, and so it only has to visit what changes during this second pass.
+    */
     if (!g->gc.again) {
       g->gc.again = 1;
       setgcrefr(g->gc.gray, g->gc.grayagain);
@@ -680,20 +626,9 @@ static size_t gc_onestep(lua_State *L)
     if (gcref(g->jit_L))  /* Don't run atomic phase on trace. */
       return LJ_MAX_MEM;
     atomic(g, L);
+    g->gc.state = GCSsweepstring;  /* Start of sweep phase. */
+    g->gc.sweepstr = 0;
     return 0;
-  case GCSseparate: {
-    int dead = otherwhite(g);
-    GCRef *p = mref(g->gc.sweep, GCRef);
-    g->gc.estimate -= (MSize)gc_separate(g, &p, GCSEPARATEMAX, dead);
-    setmref(g->gc.sweep, p);
-    gc_propagate_gray(g);  /* Rarely more than nothing. */
-    if (gcref(*p) == NULL) {
-      gc_clearweak(gcref(g->gc.weak), dead);  /* Weak tables of finalizers. */
-      setmref(g->gc.sweep, &g->gc.root);
-      g->gc.state = GCSsweepstring;  /* Start of sweep phase. */
-    }
-    return GCSEPARATEMAX*GCSEPARATECOST;
-    }
   case GCSsweepstring: {
     MSize old = g->gc.total;
     gc_fullsweep(g, &g->strhash[g->gc.sweepstr++]);  /* Sweep one chain. */
@@ -810,7 +745,7 @@ void lj_gc_fullgc(lua_State *L)
     g->gc.state = GCSsweepstring;  /* Fast forward to the sweep phase. */
     g->gc.sweepstr = 0;
   }
-  while (g->gc.state >= GCSseparate && g->gc.state <= GCSsweep)
+  while (g->gc.state == GCSsweepstring || g->gc.state == GCSsweep)
     gc_onestep(L);  /* Finish sweep. */
   lua_assert(g->gc.state == GCSfinalize || g->gc.state == GCSpause);
   /* Now perform a full GC. */

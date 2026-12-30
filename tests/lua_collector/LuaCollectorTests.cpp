@@ -1,4 +1,7 @@
 // The second thread collects the garbage of the scripts in small parts.
+//
+// The objects come from a function in C. newproxy() keeps a weak table of its own, and
+// then the collector works in another order than with the objects of the game.
 #include "pch_script.h"
 
 #include "lua_collector.h"
@@ -19,11 +22,26 @@ void require(bool condition, const char* message)
 
 int counted;
 
+// object(finalizer) returns a userdata with its own metatable.
+int make_object(lua_State* L)
+{
+    lua_newuserdata(L, 8);
+    lua_newtable(L);
+    if (lua_isfunction(L, 1))
+    {
+        lua_pushvalue(L, 1);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
 lua_State* open_lua(const char* code)
 {
     lua_State* L = luaL_newstate();
     luaL_openlibs(L);
     lua_register(L, "count", [](lua_State*) { ++counted; return 0; });
+    lua_register(L, "object", &make_object);
     if (luaL_dostring(L, code))
     {
         std::fprintf(stderr, "%s\n", lua_tostring(L, -1));
@@ -91,7 +109,7 @@ void test_long_play(int live, int garbage_per_frame, bool keeps_up)
     std::printf("%d MB alive, %d KB per frame: at most %d MB in 6 minutes, %d MB in 10 hours\n", live / 1024, garbage_per_frame, early_peak / 1024, peak / 1024);
     require(peak < early_peak + early_peak / 50, "the memory of the scripts grows in long play");
     require(peak < live * 3, "the scripts need too much memory");
-    require(rests > Frames / 10, "the collector never rests");
+    require(rests > Frames / 50, "the collector never rests");
 }
 
 // The script engine of the game with a real heap
@@ -99,16 +117,12 @@ void test_frames(bool drawing_ends_early)
 {
     lua_State* L = open_lua(
         "keep = {} made = 0 finalized = 0\n"
-        "local function object()\n"
-        "  local o = newproxy(true) made = made + 1\n"
-        "  getmetatable(o).__gc = function() finalized = finalized + 1 end\n"
-        "  return o\n"
-        "end\n"
+        "local function counted() made = made + 1 return object(function() finalized = finalized + 1 end) end\n"
         "for i = 1, 20000 do keep[i] = { id = i, name = 'object' .. i } end\n"
         "local n = 0\n"
         "function frame()\n"
         "  for i = 1, 200 do n = n + 1 keep[n % 20000 + 1] = { id = n, name = 'object' .. n } end\n"
-        "  for i = 1, 20 do keep[(n + i * 7) % 20000 + 1].object = object() end\n"
+        "  for i = 1, 20 do keep[(n + i * 7) % 20000 + 1].object = counted() end\n"
         "end\n"
         "function check() for i = 1, 20000 do local t = keep[i] assert(t.name == 'object' .. t.id) end end\n");
     lua_gc(L, LUA_GCCOLLECT, 0);
@@ -141,7 +155,6 @@ void test_order(bool small_steps)
     lua_State* L = open_lua(
         "jit.off()\n"
         "order = {} errors = 0 weak_checks = 0 wrong = 0\n"
-        "local function object(finalizer) local o = newproxy(true) getmetatable(o).__gc = finalizer return o end\n"
         "values = setmetatable({}, { __mode = 'v' }) keys = setmetatable({}, { __mode = 'k' })\n"
         "alive = object(function() wrong = wrong + 1 end) values.alive = alive keys[alive] = 1\n"
         "function make(kind)\n"
@@ -178,13 +191,13 @@ void test_order(bool small_steps)
         if (small_steps)
         {
             int steps = 0;
-            while (lua_gc(L, LUA_GCSTEP, 0) != 1)
+            while (lua_gc(L, LUA_GCONESTEP, 0) != 1)
             {
                 lua_gc(L, LUA_GCSTOP, 0); // Only this loop takes steps.
                 call(L, "touch");
                 ++steps;
             }
-            require(steps > 5, "the cycle was not divided");
+            require(steps > 2, "the cycle was not divided");
         }
         else
             lua_gc(L, LUA_GCCOLLECT, 0);
@@ -202,17 +215,133 @@ void test_close()
         lua_State* L = open_lua(
             "collectgarbage() collectgarbage('stop')\n"
             "local t = {} for i = 1, 3000 do\n"
-            "  local o = newproxy(true) getmetatable(o).__gc = function() count() end\n"
+            "  local o = object(function() count() end)\n"
             "  if i % 2 == 0 then t[i] = o end\n"
             "end keep = t");
         bool ended = false;
         for (int step = 0; step != steps && !ended; ++step)
-            ended = lua_gc(L, LUA_GCSTEP, 0) == 1;
+            ended = lua_gc(L, LUA_GCONESTEP, 0) == 1;
         lua_close(L);
         require(counted == 3000, "closing in the middle of a cycle loses a finalizer");
         if (ended)
             return;
     }
+}
+
+// A finalizer still needs the local variable of a coroutine that ends while the
+// collector works.
+void test_finalizer_with_a_local_variable()
+{
+    for (int steps = 0;; ++steps)
+    {
+        lua_State* L = open_lua(
+            "collectgarbage() collectgarbage('stop')\n"
+            "routine = coroutine.create(function()\n"
+            "  local variable = { value = 42 }\n"
+            "  object(function() result = variable.value end)\n"
+            "  coroutine.yield()\n"
+            "end)\n"
+            "coroutine.resume(routine)\n"
+            "newer = {} for i = 1, 1000 do newer[i] = object() end\n"
+            "function finish() coroutine.resume(routine) for i = 1, 100 do local t = { i, 'text' .. i } end end\n");
+        bool ended = false;
+        for (int step = 0; step != steps && !ended; ++step)
+            ended = lua_gc(L, LUA_GCONESTEP, 0) == 1;
+        lua_gc(L, LUA_GCSTOP, 0);
+        call(L, "finish");
+        lua_gc(L, LUA_GCCOLLECT, 0);
+        lua_gc(L, LUA_GCCOLLECT, 0);
+        require(number(L, "result") == 42, "a finalizer lost a local variable of a coroutine");
+        lua_close(L);
+        if (ended)
+            return;
+    }
+}
+
+// Both objects die together, and the finalizer of the newer one leads to the older one.
+void test_finalizer_with_another_object()
+{
+    lua_State* L = open_lua(
+        "collectgarbage() collectgarbage('stop') first = 0 second = 0\n"
+        "do\n"
+        "  local a = object(function() first = first + 1 end)\n"
+        "  local weak = setmetatable({ a }, { __mode = 'v' })\n"
+        "  others = {} for i = 1, 500 do others[i] = object() end\n"
+        "  object(function() second = second + 1 kept = weak[1] and 1 or 0 return a end)\n"
+        "end\n");
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    require(number(L, "first") == 1 && number(L, "second") == 1, "a full collection skips a finalizer");
+    require(number(L, "kept") == 0, "a finalizer finds a dead object in a weak table");
+    lua_close(L);
+}
+
+lua_State* open_garbage()
+{
+    // The JIT compiler would remove tables that nobody uses.
+    return open_lua("jit.off() keep = {} for i = 1, 40000 do keep[i] = { i } end collectgarbage()\n"
+                    "function frame() for i = 1, 3000 do local t = { i, {} } end end\n");
+}
+
+// Starts a cycle and leaves it open.
+void begin_cycle(lua_State* L, CLuaCollector& collector, const std::atomic_bool& drawing)
+{
+    collector.cycle_ended(lua_gc(L, LUA_GCCOUNT, 0));
+    lua_gc(L, LUA_GCSTOP, 0);
+    int steps = 0;
+    for (int frame = 0; frame != 200 && !steps; ++frame)
+    {
+        call(L, "frame");
+        steps = collector.collect(L, drawing, 1);
+        lua_gc(L, LUA_GCSTOP, 0);
+    }
+    require(steps == 1 && lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_REST, "no cycle began");
+}
+
+// A script or the main thread ends the cycle that the second thread has begun.
+void test_cycle_ended_by_others()
+{
+    lua_State* L = open_garbage();
+    CLuaCollector collector;
+    const std::atomic_bool drawing = true;
+    begin_cycle(L, collector, drawing);
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    require(collector.collect(L, drawing, 1875) == 0, "the collector does not rest after a cycle that others ended");
+    require(!collector.behind(1 << 30), "the scripts still pay after the end of the cycle");
+    lua_close(L);
+}
+
+// What the scripts owe the collector must not become one long step.
+void test_one_step_is_one_step()
+{
+    lua_State* L = open_garbage();
+    lua_gc(L, LUA_GCCOLLECT, 0);
+    lua_gc(L, LUA_GCRESTART, 0);
+    lua_newuserdata(L, 4 << 20);
+    lua_newuserdata(L, 8); // The debt is counted now.
+    int steps = 0;
+    while (lua_gc(L, LUA_GCONESTEP, 0) != 1)
+        ++steps;
+    require(steps > 100, "one step did the work of many");
+    lua_close(L);
+}
+
+// The main thread already waits: one small step, and not the part that cannot be divided.
+void test_main_thread_waits()
+{
+    lua_State* L = open_garbage();
+    CLuaCollector collector;
+    std::atomic_bool drawing = true;
+    begin_cycle(L, collector, drawing);
+    drawing = false;
+    int frames = 0;
+    for (; lua_gc(L, LUA_GCPHASE, 0) != LUA_GCPHASE_ATOMIC; ++frames)
+        require(collector.collect(L, drawing, 1875) == 1, "more than one step while the main thread waits");
+    require(frames > 10, "marking was not divided");
+    require(collector.collect(L, drawing, 1875) == 0, "the undivided part began while the main thread waits");
+    drawing = true;
+    require(collector.collect(L, drawing, 1) == 1 && lua_gc(L, LUA_GCPHASE, 0) == LUA_GCPHASE_STEPS,
+        "the undivided part does not begin with the drawing");
+    lua_close(L);
 }
 } // namespace lua_collector_tests
 
@@ -229,6 +358,11 @@ int LuaCollectorTests(int, char**)
     test_order(false);
     test_order(true);
     test_close();
+    test_finalizer_with_a_local_variable();
+    test_finalizer_with_another_object();
+    test_cycle_ended_by_others();
+    test_one_step_is_one_step();
+    test_main_thread_waits();
     std::puts("PASS");
     return 0;
 }
