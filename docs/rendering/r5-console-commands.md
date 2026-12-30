@@ -85,6 +85,12 @@ nothing but trees moves.
 | 1 | In every second frame | These shadows have half the frame rate |
 | 2 | When a leaf 4 m up may have moved 5 cm: about 6 times a second in a storm, less in weak wind | They move in steps |
 
+## Order of the grass
+
+`r5_grass_near_first` exists only in R5, for comparing times. At 1, the default, the grass is
+drawn from near to far, so that pixels behind nearer blades are not shaded. At 0 its slots come
+in the order of their grid. The picture is the same.
+
 ## Resolution of the scene
 
 `r5_render_scale` exists only in R5. It is on the page Modded Exes, Optimizations, and

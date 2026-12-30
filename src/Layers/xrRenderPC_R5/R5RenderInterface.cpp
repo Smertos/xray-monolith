@@ -70,6 +70,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <ranges>
 #include <tuple>
 #include <map>
 #include <memory>
@@ -97,6 +98,7 @@ float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
 int ps_r5_swaying_lamp_shadows = 0;
+int ps_r5_grass_near_first = 1;
 int ps_r5_late_input = 1;
 int ps_r5_pass_times = 1;
 int ps_r5_render_scale = 100;
@@ -2241,6 +2243,9 @@ struct R5RenderInterface::Impl
     std::vector<GrassShadow> grass_shadows;
     // What the thread of the grass gets from the main thread, and tells it.
     std::vector<bool> grass_models;
+    bool grass_near_first = true;
+    // The visible slots of one kind of grass, by their distance in metres.
+    std::array<std::vector<const CDetailManager::SlotItemVec*>, 128> grass_rings;
     float grass_wind = 0.f;
     bool grass_casts_shadows = false;
     bool grass_failed = false;
@@ -2936,6 +2941,7 @@ void R5RenderInterface::begin_grass()
     // R4 draws the grass again for the sun.
     m_impl->grass_casts_shadows = psDeviceFlags2.test(rsGrassShadow) &&
         sun_shines(m_impl->frame_environment);
+    m_impl->grass_near_first = ps_r5_grass_near_first != 0;
     // The main thread changes the list of textures.
     m_impl->grass_models.clear();
     for (const Impl::DetailResource& resource : m_impl->detail_resources)
@@ -3008,7 +3014,19 @@ void R5RenderInterface::collect_grass() noexcept
                     winds[variant].x, winds[variant].y, winds[variant].z, 0.f};
                 const std::array<float, 4> wave = {waves[variant].x, waves[variant].y,
                     waves[variant].z, waves[variant].w};
-                for (CDetailManager::SlotItemVec* bucket : visible[object_index])
+                // Near to far. Pixels that nearer blades hide are then not shaded. The slots
+                // come in the order of their grid.
+                for (auto& ring : m_impl->grass_rings)
+                    ring.clear();
+                for (const CDetailManager::SlotItemVec* bucket : visible[object_index])
+                {
+                    const float distance = !m_impl->grass_near_first ? 0.f :
+                        Device.vCameraPosition.distance_to(bucket->front()->mRotY.c);
+                    m_impl->grass_rings[std::min(static_cast<std::size_t>(distance),
+                        m_impl->grass_rings.size() - 1)].push_back(bucket);
+                }
+                for (const CDetailManager::SlotItemVec* bucket :
+                    m_impl->grass_rings | std::views::join)
                 {
                     for (const CDetailManager::SlotItem* item : *bucket)
                     {
