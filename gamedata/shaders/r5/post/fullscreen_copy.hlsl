@@ -332,7 +332,7 @@ R5CopyOutput ps_copy(R5FullscreenOutput input)
         mapped = r5_enlarged_scene(input.position.xy);
     else
         mapped = saturate(r5_screen_effects(int2(input.position.xy)));
-    // UI is blended into a transparent FP16 target. Its RGB is therefore
+    // UI is blended into a transparent target. Its RGB is therefore
     // already premultiplied by accumulated alpha even though individual UI
     // packets use conventional source-alpha blending.
     float4 ui = uiColor.Load(int3(int2(input.position.xy), 0));

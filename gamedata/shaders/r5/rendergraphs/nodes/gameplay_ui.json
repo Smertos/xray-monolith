@@ -7,7 +7,7 @@
     "operation": "draw_ui"
   },
   "inputs": {
-    "color": {"source": "gameplay_pda.color", "type": "image2d<scene_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
+    "color": {"source": "gameplay_pda.color", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
   },
   "outputs": {}
 }

@@ -9950,8 +9950,8 @@ void TheSceneCanBeSmallerThanTheScreen()
         {
             for (int x = 0; x != Image::Width; ++x)
             {
-                // Half floats; the interface is opaque or absent.
-                const std::size_t alpha = (std::size_t{static_cast<unsigned>(y)} * Image::Width + x) * 8 + 7;
+                // The interface is opaque or absent.
+                const std::size_t alpha = (std::size_t{static_cast<unsigned>(y)} * Image::Width + x) * 4 + 3;
                 const bool is_interface = interface.bytes[alpha] != std::byte{};
                 covered += is_interface;
                 const auto expected = enlarged(texels, width, height,

@@ -14,7 +14,7 @@
   "inputs": {
     "scene": {
       "source": "main_ui.color",
-      "type": "image2d<scene_color>",
+      "type": "image2d<display_color>",
       "binding": {
         "class": "sampled_image",
         "visibility": ["fragment"]
