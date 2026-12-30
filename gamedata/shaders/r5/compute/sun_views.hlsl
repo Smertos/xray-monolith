@@ -63,11 +63,43 @@ float2 r5_sun_view_reach(uint cascade)
     return float2(offset * inverseExtent + (radius + 3.0) * texel, offset);
 }
 
+// What a group finds, in the order of R5SunViewState. Only one thread of it goes to the
+// buffer, because all threads of the GPU lower the same few numbers there. Waiting for
+// each other took most of the time of this pass on Intel Xe.
+groupshared int groupLimits[3][5];
+
+void r5_find_sun_views(uint thread);
+
 [numthreads(64, 1, 1)]
-void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID)
+void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID, uint member : SV_GroupIndex)
+{
+    if (member < 15u)
+        groupLimits[member / 5u][member % 5u] = R5_NO_EDGE;
+    GroupMemoryBarrierWithGroupSync();
+    r5_find_sun_views(dispatchThread.x);
+    GroupMemoryBarrierWithGroupSync();
+    if (member >= 3u)
+        return;
+    int limits[5] = groupLimits[member];
+    // The numbers only fall. An old one that a thread reads here is too large, and then it
+    // lowers the number for nothing.
+    R5SunViewState state = sunViews[member];
+    if (limits[0] < state.edges.x)
+        InterlockedMin(sunViews[member].edges.x, limits[0]);
+    if (limits[1] < state.edges.y)
+        InterlockedMin(sunViews[member].edges.y, limits[1]);
+    if (limits[2] < state.edges.z)
+        InterlockedMin(sunViews[member].edges.z, limits[2]);
+    if (limits[3] < state.edges.w)
+        InterlockedMin(sunViews[member].edges.w, limits[3]);
+    if (limits[4] < state.farthest)
+        InterlockedMin(sunViews[member].farthest, limits[4]);
+}
+
+void r5_find_sun_views(uint thread)
 {
     uint maps = sunShadowData[0].settings.x;
-    R5Cell cell = r5_cell(dispatchThread.x);
+    R5Cell cell = r5_cell(thread);
     // The last cells can lie beyond the picture.
     if (maps == 0u || any(cell.first >= cell.last))
         return;
@@ -160,11 +192,11 @@ void cs_sun_views(uint3 dispatchThread : SV_DispatchThreadID)
         depth = WaveActiveMin(depth);
         if (WaveIsFirstLane() && edges.x != R5_NO_EDGE)
         {
-            InterlockedMin(sunViews[cascade].edges.x, edges.x);
-            InterlockedMin(sunViews[cascade].edges.y, edges.y);
-            InterlockedMin(sunViews[cascade].edges.z, edges.z);
-            InterlockedMin(sunViews[cascade].edges.w, edges.w);
-            InterlockedMin(sunViews[cascade].farthest, depth);
+            InterlockedMin(groupLimits[cascade][0], edges.x);
+            InterlockedMin(groupLimits[cascade][1], edges.y);
+            InterlockedMin(groupLimits[cascade][2], edges.z);
+            InterlockedMin(groupLimits[cascade][3], edges.w);
+            InterlockedMin(groupLimits[cascade][4], depth);
         }
     }
 }
