@@ -990,7 +990,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 99U,
+           expect(resources.buffer_descriptors.size() == 105U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 22U &&
                       rain_compute != rendering.compute_nodes.end() &&

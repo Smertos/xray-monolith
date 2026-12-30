@@ -755,6 +755,8 @@ enum class Shaders
     WithoutNearLeaves,
     // Every surface may see the sun, so all shadow maps of the sun are drawn.
     WithoutClosedRooms,
+    // The whole maps of the sun are drawn, with all casters.
+    WithoutSunBounds,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -769,6 +771,9 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "lighting/light_tiles.hlsl", "lightCount > 16u", "lightCount > 999"} :
         Variant == Shaders::WithoutNearLeaves ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
+        Variant == Shaders::WithoutSunBounds ? std::array<std::string_view, 3>{
+            // Twice the edge of a map, of which cs_sun_views_begin takes the half.
+            "compute/sun_views.hlsl", "R5_NO_EDGE = 0x7fffffff", "R5_NO_EDGE = -0x2000000"} :
         std::array<std::string_view, 3>{
             "compute/sun_views.hlsl", "R5_SEES_SKY = 2.5", "R5_SEES_SKY = -99"};
     if (path.ends_with(Change[0]))
@@ -796,10 +801,13 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutNearLeaves>, &root);
     static R5RenderGraphShaderCompiler without_closed_rooms(
         ReadChangedShaderFile<Shaders::WithoutClosedRooms>, &root);
+    static R5RenderGraphShaderCompiler without_sun_bounds(
+        ReadChangedShaderFile<Shaders::WithoutSunBounds>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
-        shaders == Shaders::WithoutClosedRooms ? without_closed_rooms : shipped;
+        shaders == Shaders::WithoutClosedRooms ? without_closed_rooms :
+        shaders == Shaders::WithoutSunBounds ? without_sun_bounds : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
@@ -5153,12 +5161,13 @@ void SunMapsHoldWhatTheFrameReads()
     std::array<int, 3> drawn = {}, skipped = {};
     int closed_rooms = 0;
     double smallest_share = 1.;
+    std::size_t spared = 0;
     for (int scene_index = 0; scene_index != 40; ++scene_index)
     {
         const std::string name = "scene " + std::to_string(scene_index);
         const bool shafts = scene_index % 4 == 1, room = scene_index % 5 == 2, sky = scene_index % 3 != 0;
         r4::Scene scene = DaylightScene();
-        const r4::Color sun = r4::normalize({between(-1.f, 1.f), between(-1.f, -.2f), between(-1.f, 1.f)});
+        const r4::Color sun = r4::normalize({between(-1.f, 1.f), between(-1.f, -.05f), between(-1.f, 1.f)});
         std::ranges::copy(sun, scene.sun_direction.begin());
         device.set_environment(scene);
         look_along_z(device.frame, 1.17f, .66f);
@@ -5197,8 +5206,43 @@ void SunMapsHoldWhatTheFrameReads()
         if (scene_index % 2 == 0)
             add({between(-.2f, .2f), between(-.2f, .2f), .6f}, .1f, hemi(),
                 static_cast<std::uint32_t>(RenderDomain::Hud));
+        // Casters up to 900 m toward the sun, most of which shadow nothing in view. Half of them sway.
+        device.frame.wind_direction_and_strength = {between(-.2f, .2f), 0.f, between(-.2f, .2f), 1.f};
+        device.frame.vegetation_wave = {between(.1f, 2.f), between(.1f, 2.f), between(.1f, 2.f), between(0.f, 9.f)};
+        for (int caster = 0; caster != 60; ++caster)
+        {
+            const float z = nearest * std::pow(farthest / nearest, between(-.5f, 1.2f));
+            const float away = std::pow(900.f, between(0.f, 1.f));
+            const float size = between(.02f, .2f) * z + .2f;
+            const std::array<float, 3> center = {between(-1.5f, 1.5f) * z - sun[0] * away,
+                between(-1.f, 1.f) * z - sun[1] * away, z - sun[2] * away};
+            device.add_draw(material, 1.f, PackedTowardCamera, caster % 2 == 0 ?
+                    R5GameplayShaderFamily::Tree : R5GameplayShaderFamily::RigidOpaque, R5GameplayDrawShadowOnly);
+            for (auto& vertex : device.triangles.back())
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    vertex.position[axis] = center[axis] + between(-size, size);
+                vertex.vegetation_rigidity = between(0.f, 1.f);
+            }
+            device.draws.back().bounding_sphere = {center[0], center[1], center[2], size * 1.7321f};
+        }
 
+        // Both start with a new graph, which has not seen a frame.
+        device.publish_graph();
         const std::vector<CapturedImage> images = CaptureFrame(device);
+        device.publish_graph(Shaders::WithoutSunBounds);
+        const std::vector<CapturedImage> whole_maps = CaptureFrame(device);
+        for (const char* source : {"gameplay_lighting.sceneColor", "gameplay_clouds.sceneColor"})
+        {
+            const auto& left = ImageOf(images, source).bytes;
+            const auto& right = ImageOf(whole_maps, source).bytes;
+            const std::size_t pixel_size = left.size() / (std::size_t{Width} * Height);
+            int different = 0;
+            for (std::size_t offset = 0; offset != left.size(); offset += pixel_size)
+                different += std::memcmp(left.data() + offset, right.data() + offset, pixel_size) != 0;
+            Require(different == 0, name + ": " + std::to_string(different) + " pixels of " + source +
+                " are different with the whole maps of the sun");
+        }
         R5GpuSunViews views;
         std::memcpy(&views, ImageOf(images, R5CapturedSunViews).bytes.data(), sizeof(views));
         const CapturedImage& depths = ImageOf(images, "gameplay_rigid.depth");
@@ -5280,11 +5324,28 @@ void SunMapsHoldWhatTheFrameReads()
             std::memcpy(texels.data(), image.bytes.data(), image.bytes.size());
             Require(needed || std::ranges::all_of(texels, [](float texel) { return texel == 1.f; }),
                 name + ": map " + std::to_string(map) + " was drawn");
+            const std::vector<std::byte>& whole = ImageOf(whole_maps, image.source).bytes;
+            const auto side = static_cast<std::size_t>(std::lround(std::sqrt(texels.size())));
+            for (std::size_t texel = 0; needed && texel != texels.size(); ++texel)
+            {
+                const double x = (static_cast<double>(texel % side) + .5) / side * 2. - 1.;
+                const double y = (static_cast<double>(texel / side) + .5) / side * 2. - 1.;
+                const bool inside = x >= limits[0] / R5SunViewScale && x <= -limits[2] / R5SunViewScale &&
+                    y >= limits[1] / R5SunViewScale && y <= -limits[3] / R5SunViewScale;
+                float full;
+                std::memcpy(&full, whole.data() + texel * sizeof(full), sizeof(full));
+                spared += full < 1.f && texels[texel] == 1.f;
+                // Casters behind all that the frame shows may be missing.
+                Require(!inside || texels[texel] == full ||
+                        std::min(texels[texel], full) > -limits[4] / R5SunViewScale,
+                    name + ": map " + std::to_string(map) + " lacks a caster");
+            }
         }
     }
     Log.write("sun maps: " + std::to_string(drawn[0]) + " " + std::to_string(drawn[1]) + " " +
         std::to_string(drawn[2]) + " drawn, " + std::to_string(skipped[0]) + " " + std::to_string(skipped[1]) +
-        " " + std::to_string(skipped[2]) + " not, smallest part " + std::to_string(smallest_share));
+        " " + std::to_string(skipped[2]) + " not, smallest part " + std::to_string(smallest_share) +
+        ", " + std::to_string(spared) + " texels spared");
     // A room under a roof looks the same without its maps, also with sun shafts. Then the
     // back wall sees a little of the sky, and the maps come back in the same frame.
     r4::Scene scene = DaylightScene();
@@ -5324,7 +5385,8 @@ void SunMapsHoldWhatTheFrameReads()
         }
         device.draws.pop_back();
     }
-    Require(closed_rooms > 1 && std::ranges::min(drawn) > 4 && std::ranges::min(skipped) > 4 && smallest_share < .1,
+    Require(closed_rooms > 1 && std::ranges::min(drawn) > 4 && std::ranges::min(skipped) > 4 && smallest_share < .1 &&
+            spared > 1'000'000,
         "the scenes test too little");
 }
 

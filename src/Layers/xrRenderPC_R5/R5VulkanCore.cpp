@@ -1307,13 +1307,14 @@ bool VulkanCore::create_device()
         !supported_features.features.shaderInt64 ||
         !supported_features.features.dualSrcBlend ||
         !supported_features.features.shaderClipDistance ||
+        !supported_features.features.shaderCullDistance ||
         !supported_vulkan11.shaderDrawParameters ||
         !supported_vulkan13.shaderDemoteToHelperInvocation ||
         !supported_vulkan13.dynamicRendering ||
         !supported_vulkan13.synchronization2)
     {
         fail("vkCreateDevice", VK_ERROR_FEATURE_NOT_PRESENT,
-            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderClipDistance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
+            "R5 requires multi-draw indirect, indirect first-instance, shaderInt64, dualSrcBlend, shaderClipDistance, shaderCullDistance, shaderDrawParameters, and Vulkan 1.3 dynamic rendering and synchronization");
         return false;
     }
     // WaveActiveBitOr in deferred_light.hlsl.
@@ -1397,6 +1398,7 @@ bool VulkanCore::create_device()
             .samplerAnisotropy =
                 base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE,
             .shaderClipDistance = VK_TRUE,
+            .shaderCullDistance = VK_TRUE,
             .shaderInt64 = VK_TRUE}};
     VkDeviceCreateInfo create_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
