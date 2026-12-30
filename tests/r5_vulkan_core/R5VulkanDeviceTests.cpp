@@ -622,7 +622,6 @@ const std::unordered_map<std::string_view, std::string_view> OrderedBlendFiles =
             "depthTexture": {"source": "fill.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
             "draws": {"source": "builtin.scene.draws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
             "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-            "dynamicIndexData": {"source": "builtin.scene.dynamicIndexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
             "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}
         },
         "outputs": {},
@@ -675,7 +674,6 @@ Fill ps_fill(Fullscreen input)
 XRAY_R5_BINDING_depthTexture Texture2D<float> depthTexture;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
 XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
-XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
 XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 
 struct Draw
@@ -685,11 +683,10 @@ struct Draw
     nointerpolation uint multiply : TEXCOORD0;
 };
 
-Draw vs_draw(uint vertex : SV_VertexID, uint drawIndex : SV_InstanceID)
+Draw vs_draw(uint index : SV_VertexID, uint drawIndex : SV_InstanceID)
 {
     R5DrawRecord draw = draws[drawIndex];
     R5GeometryRecord geometry = dynamicGeometries[draw.geometryIndex];
-    uint index = r5_pull_index(dynamicIndexData, geometry, draw, vertex);
     uint color = dynamicVertexData.Load(r5_vertex_address(geometry, index, geometry.normalOffsetBytes));
     Draw output;
     output.position = float4(r5_pull_position(dynamicVertexData, geometry, index), 1.0);
@@ -843,7 +840,6 @@ const R5LoadedRenderGraph& LoadGraph(
             {"builtin.environment.visorCracks", "texture2d<environment>"},
             {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-            {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
             {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
@@ -1759,6 +1755,74 @@ struct Quad
     std::uint32_t flags;
 };
 
+// All meshes, and the geometry that a frame brings, have their indices in one buffer.
+void IndexBufferGrowsWithItsMeshes()
+{
+    Device device;
+    const std::uint32_t material = device.create_material(device.reserve_texture()).slot;
+    const MeshHandle small = device.create_mesh();
+    const Quad quad({-.9f, -.9f, -.4f, -.2f}, .25f, 0xff4080c0U);
+    const std::array scene = {Device::draw(small.slot, material), quad.draw(material)};
+    const ScreenshotImage alone = device.capture(std::span(scene).first(1));
+    const ScreenshotImage expected = device.capture(scene);
+    Require(alone.pixels != expected.pixels, "the geometry of the frame was not drawn");
+
+    // Each is larger than the buffer before it. No frame comes between the first two.
+    const auto create = [&](std::size_t triangles) {
+        // The triangle of create_mesh() behind a vertex that no draw may use.
+        std::array<VertexPositionTexcoord, 4> vertices = {};
+        vertices[0].position[0] = -7.f;
+        vertices[2].position[0] = 1.f;
+        vertices[3].position[1] = 1.f;
+        std::vector<std::uint16_t> indices(triangles * 3);
+        std::iota(indices.end() - 3, indices.end(), std::uint16_t{0});
+        const MeshHandle mesh = device.core.create_static_mesh(make_static_mesh_data(
+            vertices.data(), vertices.size(), indices.data(), indices.size()));
+        Require(valid_handle_value(mesh), "a mesh with many indices was not created");
+        auto draw = Device::draw(mesh.slot, material);
+        draw.first_index = static_cast<std::uint32_t>(indices.size() - 3);
+        draw.vertex_offset = 1;
+        return std::pair(mesh, draw);
+    };
+    const auto allocated = [&] {
+        return device.core.geometry_arena_statistics().device.allocated_bytes; };
+    std::vector<std::pair<MeshHandle, R5GameplayDrawInput>> meshes;
+    for (const std::size_t triangles : {300'000, 600'000, 1'200'000})
+    {
+        meshes.push_back(create(triangles));
+        if (meshes.size() == 1)
+            continue;
+        Require(device.capture(scene).pixels == expected.pixels,
+            "the buffer lost indices when it grew");
+        for (const auto& [mesh, draw] : meshes)
+            Require(device.capture(std::span(&draw, 1)).pixels == alone.pixels,
+                "a mesh did not find its indices in the larger buffer");
+    }
+
+    // The place of a mesh serves the next one.
+    const std::uint64_t before = allocated();
+    for (int round = 0; round != 3; ++round)
+    {
+        Require(device.core.destroy_mesh(meshes[1].first), "the mesh was not destroyed");
+        for (int frame = 0; frame != 4; ++frame)
+            device.render(scene);
+        meshes[1] = create(600'000);
+        Require(device.capture(std::span(&meshes[1].second, 1)).pixels == alone.pixels &&
+                device.capture(scene).pixels == expected.pixels,
+            "a mesh in the place of another one drew something else");
+    }
+    Require(allocated() == before, "the buffer grew although a place was free");
+
+    // Without meshes the memory goes back, also while frames bring their own geometry.
+    for (const auto& [mesh, draw] : meshes)
+        device.core.destroy_mesh(mesh);
+    device.core.destroy_mesh(small);
+    for (int frame = 0; frame != 4; ++frame)
+        device.render({});
+    Require(allocated() == 0, "the last mesh left geometry memory behind");
+    device.capture(std::span(scene).last(1));
+}
+
 using Color = std::array<double, 3>;
 
 Color Blend(const Color& below, const Color& above, double alpha)
@@ -1810,10 +1874,17 @@ void SceneUploadGrowsWithItsContents()
         Device::draw(device.create_mesh().slot, material);
     const Quad red({-1, -1, 1, 1}, 0.4f, 0x80ff0000);
     std::vector<R5CanonicalVertex> padded(red.vertices.begin(), red.vertices.end());
-    padded.resize(150'000);
-    std::vector<R5GameplayDrawInput> draws = {world, red.draw(material)};
+    padded.resize(R5GameplayMaxDynamicVertices);
+    // Two draws without an area. Together they need a larger buffer.
+    const std::vector<R5CanonicalVertex> flat(padded.size());
+    R5GameplayDrawInput nothing = red.draw(material);
+    nothing.dynamic_canonical_vertices = flat;
+    std::vector<R5GameplayDrawInput> draws = {world, red.draw(material), nothing, nothing};
+    draws[2].dynamic_canonical_vertices = draws[3].dynamic_canonical_vertices =
+        std::span(flat).first(4);
     const ScreenshotImage small = device.capture(draws);
     draws[1].dynamic_canonical_vertices = padded;
+    draws[2] = draws[3] = nothing;
     for (int step = 0; step != 2; ++step)
     {
         Require(device.capture(draws).pixels == small.pixels,
@@ -6948,8 +7019,9 @@ void AnimatedModelsMatchR4()
             !valid_handle_value(device.core.create_skinned_mesh({}, indices)),
         "an unusable skinned mesh was accepted");
 
-    // The arena keeps a chunk of memory until its last mesh is gone.
-    device.draws.resize(1);
+    // The arena keeps a chunk of memory until its last mesh is gone, and the index buffer
+    // also while a frame brings geometry.
+    device.draws.clear();
     Require(device.core.destroy_mesh(rigid), "a mesh was not destroyed");
     for (const MeshHandle mesh : meshes)
         Require(device.core.destroy_mesh(mesh), "a skinned mesh was not destroyed");
@@ -9096,6 +9168,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("MeshesShareTheIndicesOfAnother", MeshesShareTheIndicesOfAnother);
     Run("ValidationOnlyMeshesUploadNothing", ValidationOnlyMeshesUploadNothing);
     Run("RepeatedLevelLoadsReclaimGeometryMemory", RepeatedLevelLoadsReclaimGeometryMemory);
+    Run("IndexBufferGrowsWithItsMeshes", IndexBufferGrowsWithItsMeshes);
     Run("GraphSwitchDuringTextureUploadKeepsRendering", GraphSwitchDuringTextureUploadKeepsRendering);
     Run("UnusableDrawsAreOmittedAndReportedOnce", UnusableDrawsAreOmittedAndReportedOnce);
     Run("AbortedFrameIsPresentedAndRecoverable", AbortedFrameIsPresentedAndRecoverable);

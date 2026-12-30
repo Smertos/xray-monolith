@@ -38,25 +38,6 @@ float3 r5_unpack_lod_parameters(uint3 packed)
         float(packed.y >> 24u) / 255.0, asfloat(packed.z));
 }
 
-uint r5_pull_index(ByteAddressBuffer indexData, R5GeometryRecord geometry,
-    R5DrawRecord draw, uint vertexInDraw)
-{
-    uint relativeIndex = indexData.Load(geometry.indexOffsetBytes +
-        (draw.firstIndex + vertexInDraw) * 4u);
-    // vertexOffset retains the signed VkDrawIndexed base-vertex bits. Unsigned
-    // addition gives the same two's-complement result after CPU validation has
-    // proved that the resolved vertex remains inside the mesh.
-    return relativeIndex + draw.vertexOffset;
-}
-
-uint r5_pull_physical_index(R5GeometryRecord geometry,
-    R5DrawRecord draw, uint vertexInDraw)
-{
-    uint relativeIndex = r5_physical_uint(geometry.indexAddress +
-        uint64_t(draw.firstIndex + vertexInDraw) * 4u);
-    return relativeIndex + draw.vertexOffset;
-}
-
 uint r5_vertex_address(R5GeometryRecord geometry, uint vertexIndex, uint attributeOffset)
 {
     return attributeOffset + vertexIndex * geometry.vertexStrideBytes;

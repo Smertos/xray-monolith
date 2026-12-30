@@ -563,7 +563,6 @@ struct R5RenderDeviceRender::Impl
                     {"builtin.environment.visorCracks", "texture2d<environment>"},
                     {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
                     {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-                    {"builtin.scene.dynamicIndexData", "byte_address_buffer"},
                     {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
                     {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
                     {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},

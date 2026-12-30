@@ -412,7 +412,7 @@ void counted_indirect_work_synchronizes_clear_compute_and_draw()
     draw.id = "draw";
     draw.kind = R5RenderGraphNodeKind::Graphics;
     draw.work = R5RenderGraphWork{"cull.indirect", "draw_stream<opaque>",
-        "draw_indirect", "cull.visibleCount"};
+        "draw_indexed_indirect", "cull.visibleCount"};
     description.nodes.push_back(std::move(draw));
 
     R5CompiledRenderGraph compiled;
@@ -421,7 +421,7 @@ void counted_indirect_work_synchronizes_clear_compute_and_draw()
     R5RenderGraphResourcePlan resources;
     resources.buffers.push_back({"cull.indirect", "draw_stream<opaque>",
         R5RenderGraphBufferLifetime::Transient,
-        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect, 16, 65'536});
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect, 20, 65'536});
     resources.buffers.push_back({"cull.visibleCount", "storage_buffer<uint>",
         R5RenderGraphBufferLifetime::Transient,
         R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect |

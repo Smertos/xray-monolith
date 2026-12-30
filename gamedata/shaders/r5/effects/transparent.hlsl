@@ -12,7 +12,6 @@ XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
-XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
 XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
@@ -81,7 +80,7 @@ float r5_surface_fade(uint drawFlags, float facing)
     return facing;
 }
 
-R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
+R5TransparentVertexOutput vs_transparent(uint vertexIndex : SV_VertexID,
     uint drawIndex : SV_InstanceID)
 {
     R5FrameData frame = frameData[0];
@@ -98,8 +97,6 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     if ((draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u)
     {
         R5GeometryRecord geometry = dynamicGeometries[draw.geometryIndex];
-        uint vertexIndex = r5_pull_index(
-            dynamicIndexData, geometry, draw, drawVertex);
         localPosition = r5_pull_position(dynamicVertexData, geometry, vertexIndex);
         localNormal = r5_pull_normal(dynamicVertexData, geometry, vertexIndex);
         hemi = r5_pull_hemi(dynamicVertexData, geometry, vertexIndex);
@@ -111,7 +108,6 @@ R5TransparentVertexOutput vs_transparent(uint drawVertex : SV_VertexID,
     else
     {
         R5GeometryRecord geometry = geometries[draw.geometryIndex];
-        uint vertexIndex = r5_pull_physical_index(geometry, draw, drawVertex);
         localPosition = r5_pull_physical_position(geometry, vertexIndex);
         localNormal = r5_pull_physical_normal(geometry, vertexIndex);
         hemi = r5_pull_physical_hemi(geometry, vertexIndex);

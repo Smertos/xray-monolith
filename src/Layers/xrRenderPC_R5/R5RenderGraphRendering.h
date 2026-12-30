@@ -18,6 +18,8 @@ enum class R5RenderGraphGraphicsOperation : std::uint8_t
 {
     Fullscreen,
     DrawIndirect,
+    // With the index buffer of the scene, like the next two.
+    DrawIndexedIndirect,
     // The batches of grass.
     DrawInstanced,
     DrawOrdered,

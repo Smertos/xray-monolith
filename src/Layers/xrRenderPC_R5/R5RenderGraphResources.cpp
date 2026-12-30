@@ -442,7 +442,8 @@ bool build_r5_render_graph_resource_plan(
             candidate.buffer_descriptors.push_back({node.id, source,
                 binding->binding, R5SpirvDescriptorKind::StorageBuffer, 2});
         }
-        if (node.work && node.work->operation.starts_with("draw_indirect"))
+        const bool indexed = node.work && node.work->operation == "draw_indexed_indirect";
+        if (indexed || (node.work && node.work->operation == "draw_indirect"))
         {
             R5RenderGraphBufferResourcePlan* buffer =
                 buffer_resource(candidate, node.work->source);
@@ -453,6 +454,8 @@ bool build_r5_render_graph_resource_plan(
                 return false;
             }
             buffer->usage |= R5RenderGraphBufferIndirect;
+            buffer->element_size = indexed ? sizeof(VkDrawIndexedIndirectCommand) :
+                sizeof(VkDrawIndirectCommand);
             R5RenderGraphBufferResourcePlan* count_buffer =
                 buffer_resource(candidate, node.work->count_source);
             if (!count_buffer ||

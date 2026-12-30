@@ -24,9 +24,6 @@ XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
 XRAY_R5_BINDING_grassBlades StructuredBuffer<R5GrassBlade> grassBlades;
 XRAY_R5_BINDING_grassBatches StructuredBuffer<R5GrassBatch> grassBatches;
 #endif
-#ifdef XRAY_R5_BINDING_dynamicIndexData
-XRAY_R5_BINDING_dynamicIndexData ByteAddressBuffer dynamicIndexData;
-#endif
 #ifdef XRAY_R5_BINDING_dynamicVertexData
 XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 #endif
@@ -83,12 +80,11 @@ float3 r5_grass_normal(float3 fromBase, float3 localPosition)
 }
 
 #ifdef XRAY_R5_BINDING_grassBlades
-R5RigidVertexOutput vs_grass(uint indexInMesh : SV_VertexID, uint bladeIndex : SV_InstanceID)
+R5RigidVertexOutput vs_grass(uint vertexIndex : SV_VertexID, uint bladeIndex : SV_InstanceID)
 {
     R5GrassBlade blade = grassBlades[bladeIndex];
     R5GrassBatch batch = grassBatches[blade.hemiAndBatch >> 8];
     R5GeometryRecord geometry = geometries[batch.geometryIndex];
-    uint vertexIndex = r5_pull_physical_index(geometry, (R5DrawRecord)0, indexInMesh);
     float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
 
     int3 low = asint(blade.axes << 16) >> 16;
@@ -114,7 +110,7 @@ R5RigidVertexOutput vs_grass(uint indexInMesh : SV_VertexID, uint bladeIndex : S
 #endif
 
 #ifdef XRAY_R5_BINDING_dynamicGeometries
-R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
+R5RigidVertexOutput r5_rigid_vertex(uint vertexIndex, R5DrawRecord draw)
 {
     bool dynamicGeometry =
         (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u;
@@ -122,7 +118,6 @@ R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
     bool lod = draw.familyIndex == XRAY_R5_FAMILY_LOD;
     bool detail = draw.familyIndex == XRAY_R5_FAMILY_DETAIL;
     R5GeometryRecord geometry;
-    uint vertexIndex;
     float3 localPosition;
     float3 localNormal;
     uint2 localTangents;
@@ -138,8 +133,6 @@ R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
     if (dynamicGeometry)
     {
         geometry = dynamicGeometries[draw.geometryIndex];
-        vertexIndex = r5_pull_index(
-            dynamicIndexData, geometry, draw, indirectVertex);
         localPosition = r5_pull_position(
             dynamicVertexData, geometry, vertexIndex);
         localNormal = r5_pull_normal(
@@ -162,7 +155,6 @@ R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
     else
     {
         geometry = geometries[draw.geometryIndex];
-        vertexIndex = r5_pull_physical_index(geometry, draw, indirectVertex);
         localPosition = r5_pull_physical_position(geometry, vertexIndex);
         localNormal = r5_pull_physical_normal(geometry, vertexIndex);
         localTangents = r5_pull_physical_tangents(geometry, vertexIndex);
@@ -240,10 +232,10 @@ R5RigidVertexOutput r5_rigid_vertex(uint indirectVertex, R5DrawRecord draw)
     return output;
 }
 
-R5RigidVertexOutput vs_rigid(uint indirectVertex : SV_VertexID,
+R5RigidVertexOutput vs_rigid(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_rigid_vertex(indirectVertex, draws[visibleDrawIndex]);
+    return r5_rigid_vertex(vertexIndex, draws[visibleDrawIndex]);
 }
 
 #ifdef XRAY_R5_BINDING_materials
@@ -269,30 +261,30 @@ R5CasterVertexOutput r5_caster_vertex(R5RigidVertexOutput surface, float4 positi
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_materialTextures)
-R5RigidVertexOutput r5_occlusion_vertex(uint indirectVertex,
+R5RigidVertexOutput r5_occlusion_vertex(uint vertexIndex,
     uint visibleDrawIndex, float4x4 viewProjection)
 {
     // The maps stay for many frames, so the trees in them do not sway.
     R5DrawRecord draw = draws[visibleDrawIndex];
     draw.flags |= XRAY_R5_DRAW_TREE_STATIC;
-    R5RigidVertexOutput output = r5_rigid_vertex(indirectVertex, draw);
+    R5RigidVertexOutput output = r5_rigid_vertex(vertexIndex, draw);
     output.position = mul(viewProjection, float4(output.worldPosition, 1.0));
     return output;
 }
 
 // Seen along the falling drops.
-R5RigidVertexOutput vs_rain_occlusion(uint indirectVertex : SV_VertexID,
+R5RigidVertexOutput vs_rain_occlusion(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_occlusion_vertex(indirectVertex, visibleDrawIndex,
+    return r5_occlusion_vertex(vertexIndex, visibleDrawIndex,
         frameData[0].rainViewProjection);
 }
 
 // Seen from straight above.
-R5RigidVertexOutput vs_wet_occlusion(uint indirectVertex : SV_VertexID,
+R5RigidVertexOutput vs_wet_occlusion(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_occlusion_vertex(indirectVertex, visibleDrawIndex,
+    return r5_occlusion_vertex(vertexIndex, visibleDrawIndex,
         frameData[0].wetViewProjection);
 }
 
@@ -309,32 +301,32 @@ void ps_cutout_depth(R5RigidVertexOutput input)
 #endif
 
 #if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_sunShadowData)
-R5CasterVertexOutput r5_sun_shadow_vertex(uint indirectVertex,
+R5CasterVertexOutput r5_sun_shadow_vertex(uint vertexIndex,
     uint visibleDrawIndex, float4x4 viewProjection)
 {
-    R5RigidVertexOutput surface = vs_rigid(indirectVertex, visibleDrawIndex);
+    R5RigidVertexOutput surface = vs_rigid(vertexIndex, visibleDrawIndex);
     return r5_caster_vertex(surface,
         mul(viewProjection, float4(surface.worldPosition, 1.0)));
 }
 
-R5CasterVertexOutput vs_sun_shadow0(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow0(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
         sunShadowData[0].viewProjection0);
 }
 
-R5CasterVertexOutput vs_sun_shadow1(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow1(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
         sunShadowData[0].viewProjection1);
 }
 
-R5CasterVertexOutput vs_sun_shadow2(uint indirectVertex : SV_VertexID,
+R5CasterVertexOutput vs_sun_shadow2(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(indirectVertex, visibleDrawIndex,
+    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex,
         sunShadowData[0].viewProjection2);
 }
 
@@ -368,11 +360,11 @@ struct R5LocalShadowVertexOutput
     float4 tileSides : SV_ClipDistance0;
 };
 
-R5LocalShadowVertexOutput vs_local_shadow(uint indirectVertex : SV_VertexID,
+R5LocalShadowVertexOutput vs_local_shadow(uint vertexIndex : SV_VertexID,
     uint visibleDrawIndex : SV_InstanceID)
 {
     R5LocalShadowVertexOutput output;
-    R5RigidVertexOutput surface = vs_rigid(indirectVertex, visibleDrawIndex);
+    R5RigidVertexOutput surface = vs_rigid(vertexIndex, visibleDrawIndex);
     R5LocalShadowRecord shadow = localShadows[
         draws[visibleDrawIndex].flags >> XRAY_R5_DRAW_SHADOW_SHIFT];
     float4 clip = mul(shadow.viewProjection,

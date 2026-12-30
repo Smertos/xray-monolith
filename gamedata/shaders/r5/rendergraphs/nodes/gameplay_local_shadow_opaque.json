@@ -4,7 +4,7 @@
   "program": {
     "vertex": {"source": "r5/geometry/rigid_surface.hlsl", "entry": "vs_local_shadow"}
   },
-  "work": {"source": "gameplay_local_shadow_cull.opaqueIndirectDraws", "type": "draw_stream<local_opaque>", "operation": "draw_indirect", "countSource": "gameplay_local_shadow_cull.opaqueDrawCount"},
+  "work": {"source": "gameplay_local_shadow_cull.opaqueIndirectDraws", "type": "draw_stream<local_opaque>", "operation": "draw_indexed_indirect", "countSource": "gameplay_local_shadow_cull.opaqueDrawCount"},
   "inputs": {
     "skinnedVertices": {"source": "builtin.scene.skinnedVertices", "type": "storage_buffer<R5CanonicalVertex>", "binding": {"class": "device_address", "visibility": ["vertex"]}},
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
@@ -13,7 +13,6 @@
     "dynamicGeometries": {"source": "builtin.scene.dynamicGeometries", "type": "storage_buffer<R5GeometryRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "instances": {"source": "builtin.scene.instances", "type": "storage_buffer<R5InstanceRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "draws": {"source": "gameplay_local_shadow_cull.opaqueDraws", "type": "storage_buffer<R5DrawRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
-    "dynamicIndexData": {"source": "builtin.scene.dynamicIndexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "dynamicVertexData": {"source": "builtin.scene.dynamicVertexData", "type": "byte_address_buffer", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "depth": {"source": "gameplay_local_shadow_clear.depth", "type": "image2d<depth>", "access": "read_write", "binding": {"class": "depth_attachment", "visibility": [], "load": "load", "store": "store"}}
   },

@@ -14,7 +14,7 @@
   "work": {
     "source": "gameplay_sun_cull0.alphaIndirectDraws",
     "type": "draw_stream<sun_alpha>",
-    "operation": "draw_indirect",
+    "operation": "draw_indexed_indirect",
     "countSource": "gameplay_sun_cull0.alphaDrawCount"
   },
   "inputs": {
@@ -72,16 +72,6 @@
     "draws": {
       "source": "gameplay_sun_cull0.alphaDraws",
       "type": "storage_buffer<R5DrawRecord>",
-      "binding": {
-        "class": "storage_buffer",
-        "visibility": [
-          "vertex"
-        ]
-      }
-    },
-    "dynamicIndexData": {
-      "source": "builtin.scene.dynamicIndexData",
-      "type": "byte_address_buffer",
       "binding": {
         "class": "storage_buffer",
         "visibility": [

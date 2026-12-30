@@ -4,7 +4,8 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_rainDepth Texture2D<float> rainDepth;
 XRAY_R5_BINDING_drops RWStructuredBuffer<R5RainDropRecord> drops;
 XRAY_R5_BINDING_splashes RWStructuredBuffer<R5RainSplashRecord> splashes;
-XRAY_R5_BINDING_splashCommands RWStructuredBuffer<R5IndirectDraw> splashCommands;
+XRAY_R5_BINDING_splashCommands RWStructuredBuffer<R5IndexedIndirectDraw> splashCommands;
+XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 XRAY_R5_BINDING_splashCount RWStructuredBuffer<uint> splashCount;
 
 static const uint R5_RAIN_DROP_COUNT = 2500u;
@@ -141,13 +142,14 @@ void cs_rain_simulate(uint3 dispatchThread : SV_DispatchThreadID)
 
     if (index == 0u)
     {
-        R5IndirectDraw splashCommand;
-        splashCommand.vertexCount = frame.rainSimulation.w;
-        splashCommand.instanceCount =
-            rainActive && frame.rainSimulation.z != XRAY_R5_INVALID_INDEX &&
-                frame.rainSimulation.w != 0u ? R5_RAIN_SPLASH_COUNT : 0u;
-        splashCommand.firstVertex = 0u;
-        splashCommand.firstInstance = 0u;
+        R5IndexedIndirectDraw splashCommand = (R5IndexedIndirectDraw)0;
+        if (rainActive && frame.rainSimulation.z != XRAY_R5_INVALID_INDEX &&
+            frame.rainSimulation.w != 0u)
+        {
+            splashCommand.indexCount = frame.rainSimulation.w;
+            splashCommand.instanceCount = R5_RAIN_SPLASH_COUNT;
+            splashCommand.firstIndex = geometries[frame.rainSimulation.z].firstIndex;
+        }
         splashCommands[0] = splashCommand;
         splashCount[0] = splashCommand.instanceCount != 0u ? 1u : 0u;
     }

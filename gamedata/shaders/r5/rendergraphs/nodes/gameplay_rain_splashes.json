@@ -5,7 +5,7 @@
     "vertex": {"source": "r5/environment/rain_splashes.hlsl", "entry": "vs_splash"},
     "fragment": {"source": "r5/environment/rain_splashes.hlsl", "entry": "ps_splash"}
   },
-  "work": {"source": "gameplay_rain_simulate.splashCommands", "type": "draw_stream<rain_splashes>", "operation": "draw_indirect", "countSource": "gameplay_rain_simulate.splashCount"},
+  "work": {"source": "gameplay_rain_simulate.splashCommands", "type": "draw_stream<rain_splashes>", "operation": "draw_indexed_indirect", "countSource": "gameplay_rain_simulate.splashCount"},
   "inputs": {
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
     "splashes": {"source": "gameplay_rain_splash_update.splashes", "type": "storage_buffer<R5RainSplashRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},

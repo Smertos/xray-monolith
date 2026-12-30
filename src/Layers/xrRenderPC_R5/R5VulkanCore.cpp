@@ -3806,6 +3806,16 @@ Status VulkanCore::begin_frame(const FrameWindowState& state) noexcept
     }
 }
 
+// The files of the game have 16-bit indices, but some code widens them.
+static bool narrow_indices(
+    std::span<const std::uint32_t> indices, std::vector<std::uint16_t>& narrowed)
+{
+    if (std::ranges::any_of(indices, [](std::uint32_t index) { return index > 0xffffU; }))
+        return false;
+    narrowed.assign(indices.begin(), indices.end());
+    return true;
+}
+
 MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
 {
     if (!initialized_ || device_ == VK_NULL_HANDLE || fatal_ || frame_acquired_ ||
@@ -3840,7 +3850,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
         resource.index_format = mesh.index_format;
         resource.vertex_count = static_cast<std::uint32_t>(mesh.vertex_count);
         resource.index_count = static_cast<std::uint32_t>(mesh.index_count);
-        VkDeviceAddress shared_indices = 0;
+        std::uint32_t shared_indices = R5NoIndices;
         if (valid_handle_value(mesh.index_owner))
         {
             const std::size_t index_size = index_format_size(mesh.index_format);
@@ -3861,9 +3871,8 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             resource.index_storage = owner->index_storage;
             resource.index_bytes = owner->index_bytes.subspan(
                 mesh.index_owner_first * index_size, mesh.index_bytes.size);
-            if (owner->canonical_addresses.indices != 0)
-                shared_indices = owner->canonical_addresses.indices +
-                    VkDeviceSize{mesh.index_owner_first} * sizeof(std::uint32_t);
+            if (owner->canonical_addresses.vertices != 0)
+                shared_indices = owner->canonical_addresses.first_index + mesh.index_owner_first;
         }
         else
         {
@@ -3895,31 +3904,30 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
             }
             if (!canonical_vertices_valid)
                 canonical_vertices.clear();
-            std::vector<std::uint32_t> canonical_indices;
-            const std::uint32_t uploaded_indices = shared_indices != 0 ? 0 : resource.index_count;
-            canonical_indices.reserve(uploaded_indices);
-            const std::uint32_t source_index_size =
-                index_format_size(resource.index_format);
-            for (std::uint32_t index = 0; index != uploaded_indices; ++index)
+            // None if another mesh has them already.
+            std::span<const std::uint16_t> indices;
+            std::vector<std::uint16_t> narrowed;
+            if (shared_indices == R5NoIndices && resource.index_format == IndexFormat::Uint16)
             {
-                const std::byte* source = resource.index_bytes.data() +
-                    static_cast<std::size_t>(index) * source_index_size;
-                std::uint32_t value = 0;
-                if (resource.index_format == IndexFormat::Uint16)
+                indices = {reinterpret_cast<const std::uint16_t*>(resource.index_bytes.data()),
+                    resource.index_count};
+            }
+            else if (shared_indices == R5NoIndices)
+            {
+                if (!narrow_indices({reinterpret_cast<const std::uint32_t*>(
+                        resource.index_bytes.data()), resource.index_count}, narrowed))
                 {
-                    std::uint16_t narrow = 0;
-                    std::memcpy(&narrow, source, sizeof(narrow));
-                    value = narrow;
+                    emit(DiagnosticSeverity::Error, "create_static_mesh",
+                        VK_ERROR_INITIALIZATION_FAILED,
+                        "The mesh has more vertices than 16-bit indices can reach");
+                    return {};
                 }
-                else
-                    std::memcpy(&value, source, sizeof(value));
-                canonical_indices.push_back(value);
+                indices = narrowed;
             }
             if (!canonical_vertices.empty())
             {
                 std::string arena_diagnostics;
-                if (!canonical_geometry_arena_.stage(canonical_vertices,
-                        std::as_bytes(std::span(canonical_indices)),
+                if (!canonical_geometry_arena_.stage(canonical_vertices, indices,
                         resource.canonical_addresses, arena_diagnostics, shared_indices))
                 {
                     cleanup();
@@ -3991,8 +3999,10 @@ MeshHandle VulkanCore::create_skinned_mesh(std::span<const R5GpuSkinnedVertex> v
     std::string diagnostics = "R5 skinned mesh data or Vulkan core state is invalid";
     try
     {
-        if (usable && canonical_geometry_arena_.stage(std::as_bytes(vertices),
-                std::as_bytes(indices), resource.canonical_addresses, diagnostics))
+        std::vector<std::uint16_t> narrowed;
+        if (usable && narrow_indices(indices, narrowed) &&
+            canonical_geometry_arena_.stage(std::as_bytes(vertices), narrowed,
+                resource.canonical_addresses, diagnostics))
         {
             resource.vertex_stride = sizeof(R5GpuSkinnedVertex);
             resource.vertex_count = static_cast<std::uint32_t>(vertices.size());
@@ -4049,8 +4059,8 @@ bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
     if (mesh.index_storage.use_count() > 1 &&
         std::ranges::any_of(meshes_, [&mesh](const MeshResource& other) {
             return &other != &mesh && other.index_storage == mesh.index_storage &&
-                other.canonical_addresses.indices != 0; }))
-        unused.indices = 0;
+                other.canonical_addresses.vertices != 0; }))
+        unused.first_index = R5NoIndices;
     canonical_geometry_arena_.cancel_pending(unused);
     mesh = {};
     mesh.generation = handle.generation + 1 == 0 ? 1 : handle.generation + 1;
@@ -4226,7 +4236,7 @@ bool VulkanCore::ensure_gameplay_upload_capacity(
     const VkBufferCreateInfo buffer_info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = grown,
-        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
     VkResult result = vkCreateBuffer(device_, &buffer_info, nullptr, &buffer);
@@ -4274,8 +4284,7 @@ void VulkanCore::omit_unusable_gameplay_resources()
     const auto mesh_usable = [this](std::uint32_t slot)
     {
         return slot < meshes_.size() && meshes_[slot].occupied &&
-            meshes_[slot].canonical_addresses.vertices != 0 &&
-            meshes_[slot].canonical_addresses.indices != 0;
+            meshes_[slot].canonical_addresses.vertices != 0;
     };
     const auto texture_usable = [this](TextureHandle handle)
     {
@@ -4432,6 +4441,23 @@ bool VulkanCore::ensure_skinned_vertex_capacity(
     return true;
 }
 
+// The scene counts the indices of a draw from those of its mesh, or from those that
+// the frame brings. The GPU counts them from the start of the index buffer.
+bool VulkanCore::place_draw_indices(std::string& diagnostics)
+{
+    std::uint32_t frame_first = 0;
+    if (!canonical_geometry_arena_.reserve_frame_indices(frame_index_,
+            static_cast<std::uint32_t>(gameplay_scene_.dynamic_indices.size()), frame_first,
+            diagnostics))
+        return false;
+    for (R5GpuDrawRecord& draw : gameplay_scene_.draws)
+    {
+        draw.first_index += (draw.flags & R5GameplayDrawDynamicGeometry) != 0 ? frame_first :
+            meshes_[draw.geometry_index].canonical_addresses.first_index;
+    }
+    return true;
+}
+
 // Gives each animated surface a place for its skinned vertices, and the draws a
 // geometry record that points to it.
 bool VulkanCore::place_skinned_draws(std::string& diagnostics)
@@ -4462,9 +4488,9 @@ bool VulkanCore::place_skinned_draws(std::string& diagnostics)
                     size + VkDeviceSize{first} * sizeof(R5CanonicalVertex),
                     std::min(mesh.vertex_count - first, R5SkinBatchVertices), palette});
             }
-            geometries.push_back({0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex), 0,
-                mesh.vertex_count, mesh.index_count, 0, 0, size,
-                mesh.canonical_addresses.indices});
+            geometries.push_back({0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex),
+                mesh.canonical_addresses.first_index, mesh.vertex_count, mesh.index_count, 0, 0,
+                size});
             size += VkDeviceSize{mesh.vertex_count} * sizeof(R5CanonicalVertex);
         }
         draw.geometry_index = placed->second;
@@ -4596,8 +4622,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                 geometry_generations[slot])
                 continue;
             const MeshResource& mesh = meshes_[slot];
-            if (mesh.canonical_addresses.vertices == 0 ||
-                mesh.canonical_addresses.indices == 0)
+            if (mesh.canonical_addresses.vertices == 0)
             {
                 diagnostics =
                     "Gameplay mesh slot has no canonical device address";
@@ -4605,9 +4630,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             }
             candidate.geometries[slot] = {
                 0, 12U, 16U, 24U, 0, 0, sizeof(R5CanonicalVertex),
-                0, mesh.vertex_count, mesh.index_count, 0, 0,
-                mesh.canonical_addresses.vertices,
-                mesh.canonical_addresses.indices};
+                mesh.canonical_addresses.first_index, mesh.vertex_count, mesh.index_count, 0, 0,
+                mesh.canonical_addresses.vertices};
             candidate.geometry_generations[slot] =
                 geometry_generations[slot];
         }
@@ -4827,7 +4851,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
     set_frame_profile_cpu(FrameProfileStage::SceneCacheBuild,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profile_begin).count());
-    if (!place_skinned_draws(diagnostics))
+    // The second one gives the draws other geometry records.
+    if (!place_draw_indices(diagnostics) || !place_skinned_draws(diagnostics))
         return false;
     const std::vector<R5GpuGeometryRecord>& geometries = gameplay_static_cache_.geometries;
     const std::vector<R5GpuMaterialRecord>& materials = gameplay_static_cache_.materials;
@@ -4835,7 +4860,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         gameplay_scene_.dynamic_geometries;
     const std::vector<R5CanonicalVertex>& dynamic_vertices =
         gameplay_scene_.dynamic_vertices;
-    const std::vector<std::uint32_t>& dynamic_indices =
+    const std::vector<std::uint16_t>& dynamic_indices =
         gameplay_scene_.dynamic_indices;
     std::array<std::byte, sizeof(R5GpuLightRecord)> neutral_light = {};
     struct Segment
@@ -4876,8 +4901,10 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            gameplay_scene_.grass_batches.size() * sizeof(R5GpuGrassBatch), false);
     append(frame_segments, frame_capacity, "builtin.scene.dynamicGeometries", dynamic_geometries.data(),
            dynamic_geometries.size() * sizeof(R5GpuGeometryRecord), false);
-    append(frame_segments, frame_capacity, "builtin.scene.dynamicIndexData", dynamic_indices.data(),
-           dynamic_indices.size() * sizeof(std::uint32_t), false);
+    // record_pending() copies them to the index buffer.
+    append(frame_segments, frame_capacity, "indices of the frame", dynamic_indices.data(),
+           dynamic_indices.size() * sizeof(std::uint16_t), false);
+    gameplay_uploads_[frame_index_].indices_offset = frame_segments.back().offset;
     append(frame_segments, frame_capacity, "builtin.scene.dynamicVertexData", dynamic_vertices.data(),
            dynamic_vertices.size() * sizeof(R5CanonicalVertex), false);
     append(frame_segments, frame_capacity, "builtin.scene.geometries",
@@ -6722,8 +6749,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         return false;
     }
     std::string arena_diagnostics;
-    if (!canonical_geometry_arena_.record_pending(
-            command, frame_index_, arena_diagnostics))
+    const GameplayUploadFrame& upload = gameplay_uploads_[frame_index_];
+    if (!canonical_geometry_arena_.record_pending(command, frame_index_, upload.buffer,
+            upload.indices_offset, arena_diagnostics))
     {
         emit(DiagnosticSeverity::Error, "canonical geometry upload",
             VK_ERROR_UNKNOWN, "%s", arena_diagnostics.c_str());
@@ -7242,17 +7270,24 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 vkCmdPushConstants(command, node.pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                     0, sizeof(output_correction_), &output_correction_);
             }
-            if (node.operation ==
-                R5RenderGraphGraphicsOperation::DrawIndirect)
+            // The interface binds indices of its own in between.
+            if (canonical_geometry_arena_.index_buffer() != VK_NULL_HANDLE)
+                vkCmdBindIndexBuffer(command, canonical_geometry_arena_.index_buffer(), 0,
+                    VK_INDEX_TYPE_UINT16);
+            const bool indexed = node.operation ==
+                R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
+            if (indexed || node.operation ==
+                    R5RenderGraphGraphicsOperation::DrawIndirect)
             {
                 // A stream can hold a scene draw once for each shadow map, so
                 // only its capacity limits the count that culling wrote.
                 if (!gameplay_scene_.draws.empty())
                 {
-                    vkCmdDrawIndirectCount(command, node.indirect_buffer,
-                        node.indirect_offset, node.indirect_count_buffer,
+                    (indexed ? vkCmdDrawIndexedIndirectCount : vkCmdDrawIndirectCount)(command,
+                        node.indirect_buffer, node.indirect_offset, node.indirect_count_buffer,
                         node.indirect_count_offset, node.indirect_max_draw_count,
-                        sizeof(VkDrawIndirectCommand));
+                        indexed ? sizeof(VkDrawIndexedIndirectCommand) :
+                            sizeof(VkDrawIndirectCommand));
                 }
             }
             else if (node.operation ==
@@ -7263,7 +7298,11 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 for (const R5GpuGrassBatch& batch : gameplay_scene_.grass_batches)
                 {
                     if (batch.index_count != 0)
-                        vkCmdDraw(command, batch.index_count, batch.blade_count, 0, first);
+                    {
+                        vkCmdDrawIndexed(command, batch.index_count, batch.blade_count,
+                            meshes_[batch.geometry_index].canonical_addresses.first_index, 0,
+                            first);
+                    }
                     first += batch.blade_count;
                 }
             }
@@ -7274,10 +7313,11 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 // SV_InstanceID is the index of the draw record.
                 const R5DrawRange range = r5_stream_draws(
                     gameplay_scene_.draws, node.ordered_stream);
-                for (std::uint32_t draw = range.first; draw != range.end; ++draw)
+                for (std::uint32_t index = range.first; index != range.end; ++index)
                 {
-                    vkCmdDraw(command,
-                        gameplay_scene_.draws[draw].index_count, 1, 0, draw);
+                    const R5GpuDrawRecord& draw = gameplay_scene_.draws[index];
+                    vkCmdDrawIndexed(command, draw.index_count, 1, draw.first_index,
+                        std::bit_cast<std::int32_t>(draw.vertex_offset), index);
                 }
             }
             else if (node_draws(node))
