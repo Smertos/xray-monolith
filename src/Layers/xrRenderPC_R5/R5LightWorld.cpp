@@ -78,6 +78,11 @@ std::array<float, 4> r4_light_sphere(const FrameLight& light) noexcept
         light.position[2] + light.direction[2] * offset, radius};
 }
 
+bool r4_marks_no_pixel(const FrameLight& light) noexcept
+{
+    return light.hud && light.type == FrameLightType::Point && !light.shadow;
+}
+
 float r4_light_fade(const FrameLight& light, const float camera_position[3],
     float slight_fade, float ssa_start, float ssa_end) noexcept
 {

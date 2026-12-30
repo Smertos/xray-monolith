@@ -4919,15 +4919,16 @@ void LightsReachTheHandsLikeR4()
     lamp.shadow = false;
     lamp.direction[1] = 0;
     lamp.direction[2] = 1;
-    // Where Device.hud_to_world puts a light that the hand holds.
-    const r4::Color flashlight = {-.5f, -.2f, .4f};
-    const Pixel beside_flashlight = {60, 60};
+    // Lights of the world, such as those of others who stand close. The one that the
+    // flashlight has around it lights nothing; see r4_marks_no_pixel.
+    const r4::Color close = {-.5f, -.2f, .4f};
+    const Pixel beside_lamp = {60, 60};
     lamp.range = .3f;
-    check("small light of a flashlight", lamp, flashlight, beside_flashlight, false);
+    check("small lamp beside the hand", lamp, close, beside_lamp, false);
     lamp.range = 1.5f;
-    check("large light of a flashlight", lamp, flashlight, beside_flashlight, true);
+    check("large lamp beside the hand", lamp, close, beside_lamp, true);
     // The left side of the hand, which looks away from the lamp in front of it.
-    check("side of the hand behind a flashlight", lamp, {-.5f, -.2f, .5f}, {24, 60}, true, true);
+    check("side of the hand behind a lamp", lamp, {-.5f, -.2f, .5f}, {24, 60}, true, true);
     lamp.range = 8;
     check("muzzle flash", lamp, {.1f, -.05f, .3f}, {190, 60}, true);
     lamp.shadow = true;
@@ -4941,7 +4942,7 @@ void LightsReachTheHandsLikeR4()
     lamp.cone = 1;
     check("head torch", lamp, {0.f, .05f, -.4f}, {165, 80}, true);
     check("edge of the head torch", lamp, {.3f, 0.f, -.1f}, {220, 86}, false);
-    check("beam of a flashlight", lamp, flashlight, {70, 60}, false);
+    check("beam that starts beside the hand", lamp, close, {70, 60}, false);
     Require(!device.core.fatal_failed(), "light on the hands was fatal");
 }
 
