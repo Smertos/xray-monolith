@@ -10,7 +10,8 @@
     "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
   "outputs": {
-    "edges": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
+    "edges": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}},
+    "weights": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 1, "load": "clear", "store": "store"}}
   },
   "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
 }

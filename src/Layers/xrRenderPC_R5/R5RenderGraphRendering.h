@@ -95,14 +95,25 @@ struct R5RenderGraphGraphicsNodePlan
     bool operator==(const R5RenderGraphGraphicsNodePlan&) const = default;
 };
 
+// What the groups of a compute node share.
+enum class R5RenderGraphComputeWork : std::uint8_t
+{
+    // 64 elements each, or the draws if the node has no number of elements.
+    Elements,
+    // One skin batch of the frame each.
+    SkinBatches,
+    // A square of the scene each, R5RenderGraphTilePixels wide.
+    FrameTiles
+};
+inline constexpr std::uint32_t R5RenderGraphTilePixels = 16;
+
 struct R5RenderGraphComputeNodePlan
 {
     std::string node_id;
     R5RenderGraphPipelineStagePlan stage;
     std::uint32_t element_count = 0;
     std::uint32_t view_index = 0;
-    // The work is one group for each skin batch of the frame.
-    bool skin_batches = false;
+    R5RenderGraphComputeWork work = R5RenderGraphComputeWork::Elements;
 
     bool operator==(const R5RenderGraphComputeNodePlan&) const = default;
 };
@@ -121,8 +132,7 @@ struct R5RenderGraphVulkanComputeNodePlan
     R5RenderGraphPipelineStagePlan stage;
     std::uint32_t element_count = 0;
     std::uint32_t view_index = 0;
-    // The work is one group for each skin batch of the frame.
-    bool skin_batches = false;
+    R5RenderGraphComputeWork work = R5RenderGraphComputeWork::Elements;
 
     bool operator==(const R5RenderGraphVulkanComputeNodePlan&) const = default;
 };

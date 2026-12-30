@@ -1150,7 +1150,7 @@ bool compile_r5_render_graph(const R5RenderGraphDescription& description,
             if (!resolve(index, input.source, input.type, "input '" + input.name + "'"))
                 return false;
             std::vector<std::size_t>& source_readers = readers[input.source];
-            if (input.access != "read_write")
+            if (input.access == "read")
             {
                 source_readers.push_back(index);
                 continue;
