@@ -10,6 +10,8 @@
     {"name": "village", "weather": "w_partly2", "time": "09:15",
      "position": [-205.938, -18.6169, -147.324], "direction": [0.872614, 0.0161993, 0.488142]},
     {"name": "hill", "weather": "w_partly2", "time": "09:15",
-     "position": [-86.024, -3.2588, -75.9495], "direction": [0.0644391, -0.0934634, 0.993535]}
+     "position": [-86.024, -3.2588, -75.9495], "direction": [0.0644391, -0.0934634, 0.993535]},
+    {"name": "ground", "only_by_name": true, "weather": "w_partly2", "time": "09:15",
+     "position": [-90.8409, -1.60643, -75.4461], "direction": [-0.49109, -0.33028, 0.806068]}
   ]
 }

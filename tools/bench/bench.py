@@ -244,7 +244,7 @@ def main():
     setup = json.loads((BENCH / "views.json").read_text())
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("variants", nargs="*", metavar="VARIANT")
-    parser.add_argument("--views", type=names, metavar="A,B", help="of bench/views.json; the default is all")
+    parser.add_argument("--views", type=names, metavar="A,B", help="of bench/views.json; the default is all but those with only_by_name")
     parser.add_argument("--save", default=setup["save"], help="the saved game to load (default: %(default)s)")
     parser.add_argument("--set", action="append", default=[], metavar="'COMMAND VALUE'",
                         help="a setting for all variants and the baseline; can be repeated")
@@ -258,7 +258,8 @@ def main():
     variants = options.variants or (default.read_text().split() if default.is_file() else folders)
     if unknown := [name for name in variants if name not in folders]:
         parser.error(f"no folder in bench/variants: {', '.join(unknown)}")
-    views = [view for view in setup["views"] if not options.views or view["name"] in options.views]
+    views = [view for view in setup["views"]
+             if (view["name"] in options.views if options.views else not view.get("only_by_name"))]
     if not views or len(views) < len(options.views or []):
         parser.error(f"the views are: {', '.join(view['name'] for view in setup['views'])}")
     if not (GAME / "appdata" / "savedgames" / f"{options.save}.scop").is_file():

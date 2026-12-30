@@ -29,6 +29,13 @@ in the same level (`--save NAME`).
 Without names, it measures the variants that `bench/variants/default.txt` lists, or all if
 there is no such file. Seven variants in five views take about 5 minutes.
 
+For an effect of a few tenths of a millisecond, measure only that variant, in one or two
+views. Then the time is enough for many rounds, and `±` gets smaller:
+
+```sh
+bench/bench.py --views ground,hill --seconds 200 terrain-layers
+```
+
 ## Add a variant
 
 A variant is a folder in `bench/variants`. It needs no new build of the game. Use lower
@@ -129,7 +136,8 @@ and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for 
 `bench/views.json` lists them. To add one, copy `position`, `direction`, `weather` and
 `time_of_day` from the `capture.json` of a [captured frame](frame-capture.md). All views need
 the same level. Keep those with the same time next to each other, because the game must
-live through the hours between them.
+live through the hours between them. A view with `"only_by_name": true` runs only with
+`--views`, such as `ground`, which shows much terrain.
 
 ## Test the benchmark itself
 
