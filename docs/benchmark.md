@@ -10,7 +10,7 @@ the picture stays the same. A run takes about 3 minutes.
 Start it in the folder of the game:
 
 ```sh
-bench/bench.py                          # All variants in bench/variants, all views
+bench/bench.py                          # The default variants, all views
 bench/bench.py fast_sky cheap_shadows   # Only these
 bench/bench.py --views village,cellar --seconds 60
 ```
@@ -24,6 +24,9 @@ of the settings. It does not write to `appdata`.
 
 It needs Python 3.9, a Linux build of R5, and the saved game `test_cordon` or another one
 in the same level (`--save NAME`).
+
+Without names, it measures the variants that `bench/variants/default.txt` lists, or all if
+there is no such file. Seven variants in five views take about 5 minutes.
 
 ## Add a variant
 

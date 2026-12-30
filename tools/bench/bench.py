@@ -2,7 +2,8 @@
 """Measures variants of the R5 shaders in fixed views of a saved game. See docs/benchmark.md.
 
 Start it in the folder of the game: bench/bench.py [VARIANT ...]
-Without names, it measures all folders in bench/variants. Escape ends it at any time.
+Without names, it measures those in bench/variants/default.txt, or all folders in
+bench/variants if there is no such file. Escape ends it at any time.
 """
 import argparse
 import gzip
@@ -256,7 +257,8 @@ def main():
     options = parser.parse_args()
 
     folders = sorted(folder.name for folder in (BENCH / "variants").glob("*/") if folder.is_dir())
-    variants = options.variants or folders
+    default = BENCH / "variants" / "default.txt"
+    variants = options.variants or (default.read_text().split() if default.is_file() else folders)
     if unknown := [name for name in variants if name not in folders]:
         parser.error(f"no folder in bench/variants: {', '.join(unknown)}")
     views = [view for view in setup["views"] if not options.views or view["name"] in options.views]
