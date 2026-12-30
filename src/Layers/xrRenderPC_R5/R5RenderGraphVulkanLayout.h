@@ -171,6 +171,8 @@ VkMemoryRequirements r5_place_render_graph_transients(
 struct R5RenderGraphVulkanLayoutGeneration
 {
     std::uint64_t generation = 0;
+    // Counts the reloads of its shaders, which exchange pipelines.
+    std::uint64_t pipeline_reloads = 0;
     // Swapchain extent and format the images and pipelines were created for.
     VkExtent2D extent = {};
     VkFormat external_present_format = VK_FORMAT_UNDEFINED;

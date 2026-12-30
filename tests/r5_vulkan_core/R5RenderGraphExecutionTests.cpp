@@ -209,6 +209,124 @@ void resolves_compressed_external_sampled_images()
         "compressed external sampled image did not resolve by semantic name");
 }
 
+// Everything that can change between two frames, against a fresh result.
+void a_kept_graph_equals_a_new_one()
+{
+    R5RenderGraphVulkanLayoutGeneration source = generation();
+    source.resource_plan.buffers.push_back({"builtin.frame.data",
+        "storage_buffer<R5FrameData>",
+        R5RenderGraphBufferLifetime::External,
+        R5RenderGraphBufferStorage, 0, 0});
+    source.resource_plan.buffers.push_back({"cull.indirect",
+        "draw_stream<opaque>", R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect,
+        20, 65'536});
+    source.resource_plan.buffers.push_back({"cull.visibleCount",
+        "storage_buffer<uint>", R5RenderGraphBufferLifetime::Transient,
+        R5RenderGraphBufferStorage | R5RenderGraphBufferIndirect |
+            R5RenderGraphBufferTransferDestination,
+        4, 1});
+    R5RenderGraphVulkanBufferResource indirect;
+    indirect.source = "cull.indirect";
+    indirect.size = 20U * 65'536U;
+    indirect.buffers = {handle<VkBuffer>(80), handle<VkBuffer>(81)};
+    source.buffers.push_back(std::move(indirect));
+    R5RenderGraphVulkanBufferResource visible_count;
+    visible_count.source = "cull.visibleCount";
+    visible_count.size = 4;
+    visible_count.buffers = {handle<VkBuffer>(86), handle<VkBuffer>(87)};
+    source.buffers.push_back(std::move(visible_count));
+
+    R5RenderGraphVulkanNodeLayouts cull_handles;
+    cull_handles.node_id = "cull";
+    cull_handles.pipeline = handle<VkPipelineLayout>(82);
+    cull_handles.compute_pipeline = handle<VkPipeline>(83);
+    cull_handles.frame_descriptors = {
+        handle<VkDescriptorSet>(84), handle<VkDescriptorSet>(85)};
+    source.nodes.push_back(cull_handles);
+    source.vulkan_rendering_plan.compute_nodes.push_back({"cull",
+        {R5ShaderStage::Compute, "cull.hlsl", "cs_cull", {std::byte{1}}}});
+    R5RenderGraphNodeSynchronizationPlan cull_sync;
+    cull_sync.node_id = "cull";
+    cull_sync.buffer_barriers.push_back({"builtin.frame.data",
+        VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT});
+    cull_sync.buffer_barriers.push_back({"cull.indirect",
+        VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    cull_sync.buffer_barriers.push_back({"cull.visibleCount",
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    source.synchronization_plan.nodes.insert(
+        source.synchronization_plan.nodes.begin(), std::move(cull_sync));
+    source.vulkan_rendering_plan.nodes[0].operation =
+        R5RenderGraphGraphicsOperation::DrawIndexedIndirect;
+    source.vulkan_rendering_plan.nodes[0].work_source = "cull.indirect";
+    source.vulkan_rendering_plan.nodes[0].work_count_source =
+        "cull.visibleCount";
+    source.synchronization_plan.nodes[1].buffer_barriers.push_back({
+        "cull.indirect", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+        VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT});
+    source.synchronization_plan.nodes[1].buffer_barriers.push_back({
+        "cull.visibleCount", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+        VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT});
+
+    std::array images = {
+        R5RenderGraphExternalImage{"frame.frame", handle<VkImage>(60),
+            handle<VkImageView>(61), VK_FORMAT_B8G8R8A8_SRGB},
+        R5RenderGraphExternalImage{"builtin.frame.scene_color",
+            handle<VkImage>(62), handle<VkImageView>(63),
+            VK_FORMAT_R16G16B16A16_SFLOAT},
+    };
+    std::array buffers = {R5RenderGraphExternalBuffer{
+        "builtin.frame.data", handle<VkBuffer>(90), 0, 256}};
+    R5RenderGraphExecutionCache cache;
+    std::string diagnostics;
+    const auto check = [&](const char* change, std::uint32_t frame = 1) {
+        R5RenderGraphFrameExecution fresh;
+        require(resolve_r5_render_graph_frame_execution(source, frame, images, buffers, fresh,
+                    diagnostics), diagnostics);
+        for (int time = 0; time != 2; ++time)
+        {
+            const R5RenderGraphFrameExecution* const kept =
+                cache.resolve(source, frame, images, buffers, diagnostics);
+            require(kept && *kept == fresh, std::string("a kept graph is old after a change of ") + change);
+        }
+    };
+    check("nothing");
+    buffers[0].offset = 512;
+    buffers[0].size = 1024;
+    check("the place of a buffer");
+    buffers[0].buffer = handle<VkBuffer>(91);
+    check("a buffer");
+    images[0].image = handle<VkImage>(64);
+    images[0].view = handle<VkImageView>(65);
+    check("an image");
+    source.nodes.back().compute_pipeline = handle<VkPipeline>(92);
+    ++source.pipeline_reloads;
+    check("a pipeline");
+    source.vulkan_rendering_plan.nodes[0].render_area.extent = {640, 360};
+    ++source.generation;
+    check("the graph");
+    check("the frame slot", 0);
+
+    // It really keeps the graph: a change without a new number is not seen.
+    source.vulkan_rendering_plan.nodes[0].render_area.extent = {320, 180};
+    require(cache.resolve(source, 0, images, buffers, diagnostics)->nodes[0].render_area.extent.width == 640,
+        "the graph is resolved again");
+    buffers[0].buffer = VK_NULL_HANDLE;
+    require(!cache.resolve(source, 0, images, buffers, diagnostics) && !diagnostics.empty(),
+        "a missing buffer is accepted");
+}
+
 void resolves_compute_steps_and_named_buffer_barriers()
 {
     R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -409,6 +527,7 @@ int R5RenderGraphExecutionTests(int, char**)
     resolves_a_complete_frame_in_graph_order();
     resolves_compressed_external_sampled_images();
     resolves_compute_steps_and_named_buffer_barriers();
+    a_kept_graph_equals_a_new_one();
     maps_external_buffers_to_a_new_generations_frame_descriptors();
     synchronizes_transfer_clears_before_compute_access();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();

@@ -477,6 +477,7 @@ bool R5RenderGraphVulkanLayoutOwner::publish_pipeline_reload_at_frame_boundary()
         pending_pipeline_reload_.rendering_plan);
     active_.vulkan_rendering_plan = std::move(
         pending_pipeline_reload_.vulkan_rendering_plan);
+    ++active_.pipeline_reloads;
     pending_pipeline_reload_ = {};
     if (!retired.pipelines.empty())
         retired_pipelines_.push_back(std::move(retired));

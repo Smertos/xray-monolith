@@ -842,6 +842,8 @@ private:
     std::vector<bool> present_fence_pending_;
 
     std::array<FrameSync, FramesInFlight> frames_ = {};
+    // For each image of the swapchain.
+    std::array<std::vector<R5RenderGraphExecutionCache>, FramesInFlight> resolved_graphs_;
     std::array<FrameProfileSample, FramesInFlight> frame_profiles_ = {};
     std::array<FrameProfileMetric,
         static_cast<std::size_t>(FrameProfileStage::Count)>

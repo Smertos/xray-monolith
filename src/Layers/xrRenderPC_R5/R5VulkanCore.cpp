@@ -6901,9 +6901,9 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
     if (present_plan == generation->resource_plan.images.end())
         return false;
     const auto environment_external =
-        [this](std::string source, TextureHandle handle, bool cube, bool array = false)
+        [this](std::string_view source, TextureHandle handle, bool cube, bool array = false)
     {
-        R5RenderGraphExternalImage image{std::move(source),
+        R5RenderGraphExternalImage image{source,
             cube ? neutral_environment_image_ : neutral_light_image_,
             cube ? neutral_environment_view_ :
                 array ? neutral_black_array_view_ : neutral_black_view_,
@@ -7001,7 +7001,6 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
         external_writes.push_back(std::move(write));
     }
 
-    R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     if (!render_graph_layouts_->write_active_frame(
             frame_index_, external_writes, diagnostics))
@@ -7010,14 +7009,19 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
             VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
         return false;
     }
-    if (!resolve_r5_render_graph_frame_execution(*generation, frame_index_,
-            external_images, gameplay_uploads_[frame_index_].resources,
-            execution, diagnostics))
+    auto& resolved_graphs = resolved_graphs_[frame_index_];
+    if (resolved_graphs.size() < present_images.size())
+        resolved_graphs.resize(present_images.size());
+    const R5RenderGraphFrameExecution* const resolved = resolved_graphs[image_index_].resolve(
+        *generation, frame_index_, external_images, gameplay_uploads_[frame_index_].resources,
+        diagnostics);
+    if (!resolved)
     {
         emit(DiagnosticSeverity::Error, "record_render_graph",
             VK_ERROR_INITIALIZATION_FAILED, "%s", diagnostics.c_str());
         return false;
     }
+    const R5RenderGraphFrameExecution& execution = *resolved;
     set_frame_profile_cpu(FrameProfileStage::GraphSetup,
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - setup_begin).count());

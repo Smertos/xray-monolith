@@ -1,5 +1,6 @@
 #include "R5RenderGraphExecution.h"
 
+#include <algorithm>
 #include <ranges>
 
 namespace xray::render::r5
@@ -443,5 +444,83 @@ bool resolve_r5_render_graph_frame_execution(
     }
     execution = std::move(candidate);
     return true;
+}
+
+bool R5RenderGraphExecutionCache::update_frame_buffers(
+    std::span<const R5RenderGraphExternalBuffer> external_buffers)
+{
+    for (const FrameBuffer& entry : frame_buffers_)
+    {
+        if (entry.buffer >= external_buffers.size())
+            return false;
+        const R5RenderGraphExternalBuffer& buffer = external_buffers[entry.buffer];
+        if (buffer.source != entry.barrier->source || buffer.buffer == VK_NULL_HANDLE ||
+            buffer.size == 0)
+        {
+            return false;
+        }
+        entry.barrier->buffer = buffer.buffer;
+        entry.barrier->offset = buffer.offset;
+        entry.barrier->size = buffer.size;
+    }
+    return true;
+}
+
+const R5RenderGraphFrameExecution* R5RenderGraphExecutionCache::resolve(
+    const R5RenderGraphVulkanLayoutGeneration& generation, std::uint32_t frame_index,
+    std::span<const R5RenderGraphExternalImage> external_images,
+    std::span<const R5RenderGraphExternalBuffer> external_buffers, std::string& diagnostics)
+{
+    // The names of the images can belong to the generation, so it comes first.
+    if (valid_ && generation_ == generation.generation &&
+        pipeline_reloads_ == generation.pipeline_reloads && frame_index_ == frame_index &&
+        std::ranges::equal(images_, external_images) && update_frame_buffers(external_buffers))
+    {
+        diagnostics.clear();
+        return &execution_;
+    }
+
+    valid_ = false;
+    frame_buffers_.clear();
+    if (!resolve_r5_render_graph_frame_execution(generation, frame_index, external_images,
+            external_buffers, execution_, diagnostics))
+    {
+        return nullptr;
+    }
+    const auto find_frame_buffers = [&](std::vector<R5RenderGraphFrameBufferBarrier>& barriers) {
+        for (R5RenderGraphFrameBufferBarrier& barrier : barriers)
+        {
+            if (std::ranges::contains(generation.buffers, barrier.source,
+                    &R5RenderGraphVulkanBufferResource::source))
+                continue;
+            const auto external = std::ranges::find(external_buffers, barrier.source,
+                &R5RenderGraphExternalBuffer::source);
+            frame_buffers_.push_back({&barrier,
+                static_cast<std::size_t>(external - external_buffers.begin())});
+        }
+    };
+    const auto external = [&](VkBuffer buffer) {
+        return std::ranges::contains(external_buffers, buffer, &R5RenderGraphExternalBuffer::buffer);
+    };
+    // No graph takes its draw commands or what it clears from a buffer of the frame.
+    bool reusable = true;
+    for (R5RenderGraphFrameGraphicsNode& node : execution_.nodes)
+    {
+        find_frame_buffers(node.buffer_barriers);
+        reusable &= node.indirect_buffer == VK_NULL_HANDLE ||
+            (!external(node.indirect_buffer) && !external(node.indirect_count_buffer));
+    }
+    for (R5RenderGraphFrameComputeNode& node : execution_.compute_nodes)
+    {
+        find_frame_buffers(node.buffer_barriers);
+        reusable &= std::ranges::none_of(node.buffer_clears, external,
+            &R5RenderGraphFrameBufferClear::buffer);
+    }
+    images_.assign(external_images.begin(), external_images.end());
+    generation_ = generation.generation;
+    pipeline_reloads_ = generation.pipeline_reloads;
+    frame_index_ = frame_index;
+    valid_ = reusable;
+    return &execution_;
 }
 } // namespace xray::render::r5
