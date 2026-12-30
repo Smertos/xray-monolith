@@ -152,7 +152,7 @@ and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for 
 `time_of_day` from the `capture.json` of a [captured frame](frame-capture.md). All views need
 the same level. Keep those with the same time next to each other, because the game must
 live through the hours between them. A view with `"only_by_name": true` runs only with
-`--views`, such as `ground`, which shows much terrain.
+`--views`, such as `ground`, which shows much terrain, and `road`, which looks far.
 
 ## Test the benchmark itself
 
