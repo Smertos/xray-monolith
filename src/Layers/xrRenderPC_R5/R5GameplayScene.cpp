@@ -38,11 +38,11 @@ void pack_affine_rows(const std::array<float, 16>& matrix,
 }
 } // namespace
 
-R5DrawRange r5_stream_draws(std::span<const R5GpuDrawRecord> draws,
+R5DrawRange r5_stream_draws(std::span<const R5SceneDraw> draws,
     R5OrderedStream stream) noexcept
 {
     const auto range = std::ranges::equal_range(draws, stream, {},
-        [](const R5GpuDrawRecord& draw) { return r5_draw_stream(draw.flags); });
+        [](const R5SceneDraw& draw) { return r5_draw_stream(draw.flags); });
     return {static_cast<std::uint32_t>(range.begin() - draws.begin()),
         static_cast<std::uint32_t>(range.end() - draws.begin())};
 }
@@ -747,7 +747,7 @@ std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) no
     const R5DrawRange range = r5_stream_draws(scene.draws, R5OrderedStream::Distortion);
     for (std::uint32_t index = range.first; index != range.end; ++index)
     {
-        const R5GpuDrawRecord& draw = scene.draws[index];
+        const R5SceneDraw& draw = scene.draws[index];
         const R5GpuInstanceRecord& instance = scene.instances[draw.instance_index];
         if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0)
         {

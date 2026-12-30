@@ -8,6 +8,7 @@ static const uint XRAY_R5_DRAW_DOMAIN_MASK = 3u;
 static const uint XRAY_R5_DRAW_DOMAIN_WORLD = 0u;
 static const uint XRAY_R5_DRAW_DOMAIN_HUD = 1u;
 static const uint XRAY_R5_DRAW_DOMAIN_CAMERA_HUD = 2u;
+// The frame brings the vertices, as for the marks on walls.
 static const uint XRAY_R5_DRAW_DYNAMIC_GEOMETRY = 4u;
 static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // The camera, or the shadow maps, skip the draw.
@@ -331,10 +332,10 @@ struct R5GrassBlade
 // The pieces of one model that sway in the same way. One draw covers them.
 struct R5GrassBatch
 {
-    uint geometryIndex;
-    uint materialIndex;
-    uint indexCount;
-    uint bladeCount;
+    uint64_t vertexAddress;
+    uint baseTexture;
+    // As in R5MaterialRecord.
+    float materialCoordinate;
     // R4 dir2D and wave.
     float4 wind;
     float4 wave;
@@ -342,16 +343,28 @@ struct R5GrassBatch
 
 struct R5DrawRecord
 {
-    uint geometryIndex;
-    uint instanceIndex;
-    uint materialIndex;
+    // Of the first vertex.
+    uint64_t vertexAddress;
+    // 16 bits for the instance, then 16 for the material.
+    uint instanceAndMaterial;
+    uint flags;
+    // What the culling and the shadow maps need of the material, so that they do not read
+    // it: 16 bits for the base texture, 4 for the family, then XRAY_R5_SURFACE_*.
+    uint surface;
     // In the index buffer of the scene.
     uint firstIndex;
     uint indexCount;
     int vertexOffset;
-    uint familyIndex;
-    uint flags;
 };
+
+// The surface has holes, or a relief.
+static const uint XRAY_R5_SURFACE_CUTOUT = 1u << 20u;
+static const uint XRAY_R5_SURFACE_RELIEF = 1u << 21u;
+
+uint r5_draw_instance(R5DrawRecord draw) { return draw.instanceAndMaterial & 0xffffu; }
+uint r5_draw_material(R5DrawRecord draw) { return draw.instanceAndMaterial >> 16u; }
+uint r5_draw_texture(R5DrawRecord draw) { return draw.surface & 0xffffu; }
+uint r5_draw_family(R5DrawRecord draw) { return (draw.surface >> 16u) & 15u; }
 
 struct R5MaterialRecord
 {

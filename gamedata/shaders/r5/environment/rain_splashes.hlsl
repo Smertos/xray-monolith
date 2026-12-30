@@ -27,10 +27,10 @@ R5SplashVertex vs_splash(uint vertexIndex : SV_VertexID,
     float2 uv = 0.0;
     if (active)
     {
-        R5GeometryRecord geometry = geometries[frame.rainSimulation.z];
-        local = r5_pull_physical_position(geometry, vertexIndex) *
-            splash.scale * (1.0 - life);
-        uv = r5_pull_physical_uv0(geometry, vertexIndex);
+        uint64_t vertex = r5_vertex_address(
+            geometries[frame.rainSimulation.z].vertexAddress, vertexIndex);
+        local = r5_vertex_place(vertex).position * splash.scale * (1.0 - life);
+        uv = r5_vertex_surface(vertex).uv;
     }
     float sineValue;
     float cosineValue;

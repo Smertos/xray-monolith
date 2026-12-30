@@ -14,9 +14,6 @@ XRAY_R5_BINDING_visibleDraws RWStructuredBuffer<R5DrawRecord> visibleDraws;
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> indirectDraws;
 XRAY_R5_BINDING_visibleDrawCount RWStructuredBuffer<uint> visibleDrawCount;
 #endif
-#ifdef XRAY_R5_BINDING_materials
-XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
-#endif
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
 XRAY_R5_BINDING_nearSolidIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearSolidIndirectDraws;
 XRAY_R5_BINDING_nearSolidDrawCount RWStructuredBuffer<uint> nearSolidDrawCount;
@@ -59,15 +56,16 @@ XRAY_R5_PUSH_CONSTANT struct R5CullConstants
 // Grass casts only where the caller allows it.
 bool r5_casts_light_shadow(R5DrawRecord draw)
 {
+    uint family = r5_draw_family(draw);
     return (draw.flags & (XRAY_R5_DRAW_DOMAIN_MASK |
             XRAY_R5_DRAW_CAMERA_ONLY)) == XRAY_R5_DRAW_DOMAIN_WORLD &&
-        (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
-            draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
-            draw.familyIndex == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
-            draw.familyIndex == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST ||
-            draw.familyIndex == XRAY_R5_FAMILY_TREE ||
-            draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
-            draw.familyIndex == XRAY_R5_FAMILY_LOD);
+        (family == XRAY_R5_FAMILY_RIGID_OPAQUE ||
+            family == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
+            family == XRAY_R5_FAMILY_SKINNED_OPAQUE ||
+            family == XRAY_R5_FAMILY_SKINNED_ALPHA_TEST ||
+            family == XRAY_R5_FAMILY_TREE ||
+            family == XRAY_R5_FAMILY_TERRAIN ||
+            family == XRAY_R5_FAMILY_LOD);
 }
 
 bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
@@ -93,12 +91,12 @@ uint r5_caster_index_count(R5DrawRecord draw)
 }
 
 // "depth" is that of the nearest point to the sun.
-void r5_emit_caster(R5DrawRecord draw, uint materialIndex, float depth)
+void r5_emit_caster(R5DrawRecord draw, float depth)
 {
     // The draw family describes geometry, not coverage. Only the material knows
     // whether the opaque stream, which has no fragment stage, may draw it.
     uint streamIndex;
-    if (materials[materialIndex].alphaMode != 0u)
+    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) != 0u)
     {
         InterlockedAdd(alphaDrawCount[0], 1u, streamIndex);
         if (streamIndex >= XRAY_R5_MAX_DRAWS)
@@ -129,10 +127,11 @@ static const float NearLeafDistance = 40.0;
 
 // The depth pass reads the alpha at the plain texture coordinate, without the
 // parallax and the second picture of a far tree.
-bool r5_near_leaf(R5DrawRecord draw, R5MaterialRecord material, float4 sphere)
+bool r5_near_leaf(R5DrawRecord draw, float4 sphere)
 {
     return (draw.flags & XRAY_R5_DRAW_DOMAIN_MASK) == XRAY_R5_DRAW_DOMAIN_WORLD &&
-        draw.familyIndex != XRAY_R5_FAMILY_LOD && material.parallaxHeight == 0.0 &&
+        r5_draw_family(draw) != XRAY_R5_FAMILY_LOD &&
+        (draw.surface & XRAY_R5_SURFACE_RELIEF) == 0u &&
         sphere.w >= 0.0 &&
         distance(frameData[0].cameraPosition.xyz, sphere.xyz) - sphere.w < NearLeafDistance;
 }
@@ -177,6 +176,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         return;
 
     R5DrawRecord draw = sourceDraws[drawIndex];
+    uint family = r5_draw_family(draw);
     if (cullConstants.viewIndex == 0u &&
         (draw.flags & XRAY_R5_DRAW_SHADOW_ONLY) != 0u)
         return;
@@ -187,11 +187,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
                 XRAY_R5_DRAW_DOMAIN_WORLD &&
             (draw.flags & XRAY_R5_DRAW_LEVEL) != 0u &&
             (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) == 0u &&
-            (draw.familyIndex == XRAY_R5_FAMILY_RIGID_OPAQUE ||
-                draw.familyIndex == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
-                draw.familyIndex == XRAY_R5_FAMILY_TREE ||
-                draw.familyIndex == XRAY_R5_FAMILY_TERRAIN ||
-                draw.familyIndex == XRAY_R5_FAMILY_LOD);
+            (family == XRAY_R5_FAMILY_RIGID_OPAQUE ||
+                family == XRAY_R5_FAMILY_RIGID_ALPHA_TEST ||
+                family == XRAY_R5_FAMILY_TREE ||
+                family == XRAY_R5_FAMILY_TERRAIN ||
+                family == XRAY_R5_FAMILY_LOD);
         bool grassShadow = false;
 #ifdef XRAY_R5_BINDING_sunShadowData
         if (!rainView)
@@ -205,11 +205,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
         }
 #endif
         bool sunCaster = r5_casts_light_shadow(draw) ||
-            (draw.familyIndex == XRAY_R5_FAMILY_DETAIL && grassShadow);
+            (family == XRAY_R5_FAMILY_DETAIL && grassShadow);
         if (rainView ? !staticBlocker : !sunCaster)
             return;
     }
-    R5InstanceRecord instance = instances[draw.instanceIndex];
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
     float4 sphere = instance.boundingSphere;
     float4x4 viewProjection = r5_draw_view_projection(frameData[0], draw.flags);
     if (cullConstants.viewIndex == 0u)
@@ -232,9 +232,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     if (!rainView)
     {
         // The spheres of trees and grass belong to their rest position; see r5_rigid_vertex.
-        bool tree = draw.familyIndex == XRAY_R5_FAMILY_TREE &&
+        bool tree = family == XRAY_R5_FAMILY_TREE &&
             (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u;
-        if (sphere.w >= 0.0 && (tree || draw.familyIndex == XRAY_R5_FAMILY_DETAIL))
+        if (sphere.w >= 0.0 && (tree || family == XRAY_R5_FAMILY_DETAIL))
         {
             float2 wind = tree ? frameData[0].windDirectionAndStrength.xz :
                 instance.vegetationColorScale.xz;
@@ -248,8 +248,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
     draw.indexCount = r5_caster_index_count(draw);
-    r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex, sphere.w < 0.0 ? 0.0 :
+    r5_emit_caster(draw, sphere.w < 0.0 ? 0.0 :
         mul(viewProjection, float4(sphere.xyz, 1.0)).z -
             sphere.w * length(viewProjection[2].xyz));
 #else
@@ -257,9 +256,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
     // The streams of the camera. cs_order_leaves makes the commands of the far leaves.
     R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
-    R5MaterialRecord material = materials[draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex];
-    if (material.alphaMode == 0u)
+    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) == 0u)
     {
         InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);
         indirectDraws[streamIndex] = command;
@@ -269,7 +266,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
             nearSolidIndirectDraws[streamIndex] = command;
         }
     }
-    else if (r5_near_leaf(draw, material, sphere))
+    else if (r5_near_leaf(draw, sphere))
     {
         InterlockedAdd(nearLeafDrawCount[0], 1u, streamIndex);
         nearLeafIndirectDraws[streamIndex] = command;
@@ -295,15 +292,16 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 // Swaying trees belong to the level as well, and distant ones turn with the camera.
 bool r5_never_moves(R5DrawRecord draw)
 {
+    uint family = r5_draw_family(draw);
     return (draw.flags & (XRAY_R5_DRAW_LEVEL | XRAY_R5_DRAW_DYNAMIC_GEOMETRY)) == XRAY_R5_DRAW_LEVEL &&
-        (draw.familyIndex != XRAY_R5_FAMILY_TREE || (draw.flags & XRAY_R5_DRAW_TREE_STATIC) != 0u);
+        (family != XRAY_R5_FAMILY_TREE || (draw.flags & XRAY_R5_DRAW_TREE_STATIC) != 0u);
 }
 
 // Like r5_emit_caster, for the image that keeps the shadows of the level.
-void r5_emit_level_caster(R5DrawRecord draw, uint materialIndex)
+void r5_emit_level_caster(R5DrawRecord draw)
 {
     uint streamIndex;
-    if (materials[materialIndex].alphaMode != 0u)
+    if ((draw.surface & XRAY_R5_SURFACE_CUTOUT) != 0u)
     {
         InterlockedAdd(levelAlphaDrawCount[0], 1u, streamIndex);
         if (streamIndex >= XRAY_R5_MAX_DRAWS)
@@ -332,9 +330,7 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     if (!r5_casts_light_shadow(draw))
         return;
     draw.indexCount = r5_caster_index_count(draw);
-    R5InstanceRecord instance = instances[draw.instanceIndex];
-    uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
     uint flags = draw.flags;
     bool level = r5_never_moves(draw);
     uint shadowCount = frameData[0].rendererSettings1.w;
@@ -356,9 +352,9 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
         if (level)
-            r5_emit_level_caster(draw, materialIndex);
+            r5_emit_level_caster(draw);
         else
-            r5_emit_caster(draw, materialIndex, 0.0);
+            r5_emit_caster(draw, 0.0);
     }
 }
 #endif

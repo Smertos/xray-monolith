@@ -6,7 +6,6 @@
 // R4 water.vs, water.ps, and waterd.ps.
 
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
-XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
@@ -51,12 +50,11 @@ R5WaterVertexOutput vs_water(uint vertexIndex : SV_VertexID,
 {
     R5FrameData frame = frameData[0];
     R5DrawRecord draw = draws[drawIndex];
-    R5GeometryRecord geometry = geometries[draw.geometryIndex];
-    R5InstanceRecord instance = instances[draw.instanceIndex];
-    float3 position = r5_transform_position(instance,
-        r5_pull_physical_position(geometry, vertexIndex));
-    float3 normal = r5_transform_direction(instance,
-        r5_pull_physical_normal(geometry, vertexIndex));
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
+    uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+    R5VertexSurface source = r5_vertex_surface(vertex);
+    float3 position = r5_transform_position(instance, r5_vertex_place(vertex).position);
+    float3 normal = r5_transform_direction(instance, r5_unpack_direction(source.normal));
 
     R5WaterVertexOutput output;
     output.fog = r5_forward_fog(frame, position);
@@ -65,16 +63,14 @@ R5WaterVertexOutput vs_water(uint vertexIndex : SV_VertexID,
     output.position = mul(frame.viewProjection, float4(position, 1.0));
     output.worldPosition = position;
     output.worldNormal = normal;
-    output.baseUv = r5_pull_physical_uv0(geometry, vertexIndex);
+    output.baseUv = source.uv;
     output.waveUv.xy =
         r5_water_wave_uv(frame, output.baseUv, position.xz, 0.15);
     output.waveUv.zw =
         r5_water_wave_uv(frame, output.baseUv * 1.1, position.xz, 0.55);
     output.light = r5_forward_level_light(frame, normal,
-        r5_pull_physical_hemi(geometry, vertexIndex), r5_unpack_vertex_color(
-            r5_pull_physical_lod_uv1(geometry, vertexIndex)));
-    output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
+        r5_upper_byte(source.normal), r5_unpack_vertex_color(r5_vertex_extra(vertex).uv));
+    output.materialIndex = r5_draw_material(draw);
     output.variant = (draw.flags >> XRAY_R5_DRAW_KIND_SHIFT) & 3u;
     return output;
 }

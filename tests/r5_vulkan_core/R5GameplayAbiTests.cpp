@@ -160,9 +160,9 @@ bool rain_splash_source_uses_the_r4_detail_mesh()
     {
         return false;
     }
-    return expect(splashes.contents.find("r5_pull_physical_position") !=
+    return expect(splashes.contents.find("r5_vertex_place(vertex)") !=
                       std::string::npos &&
-                  splashes.contents.find("r5_pull_physical_uv0") !=
+                  splashes.contents.find("r5_vertex_surface(vertex)") !=
                       std::string::npos,
                "rain splashes must pull the uploaded detail-model geometry") &&
         expect(splashes.contents.find("smoothstep(0.92") ==
@@ -731,8 +731,6 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
-        {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
@@ -1044,14 +1042,15 @@ bool compiles_json_driven_gameplay_abi_matrix()
     bool skinned_order = true;
     for (const auto& node : description.nodes)
     {
-        const bool pulls_vertices = std::ranges::any_of(node.inputs, [](const auto& input) {
-            return input.source == "builtin.scene.dynamicVertexData"; });
+        const bool pulls_vertices = node.kind == R5RenderGraphNodeKind::Graphics &&
+            std::ranges::any_of(node.inputs, [](const auto& input) {
+                return input.type == "storage_buffer<R5DrawRecord>"; });
         const bool reads_skinned = std::ranges::any_of(node.inputs, [](const auto& input) {
             return input.source == "builtin.scene.skinnedVertices"; });
-        // Nothing that moves stops the rain, and marks and flares are no models.
+        // Nothing that moves stops the rain, and marks, water and flares are no models.
         const bool without_models = node.id == "gameplay_rain_occlusion" ||
             node.id == "gameplay_wet_occlusion" || node.id == "gameplay_wallmarks" ||
-            node.id == "gameplay_flares";
+            node.id == "gameplay_water" || node.id == "gameplay_flares";
         if (node.id != "gameplay_skinning")
         {
             skinned_order = skinned_order &&
@@ -1080,7 +1079,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       depth->format == R5RenderGraphImageFormat::D32Float &&
                       (depth->usage & R5RenderGraphImageDepthAttachment) != 0,
                   "the gameplay graph must plan its G-buffer, lighting, and final images") &&
-           expect(resources.buffers.size() == 79U,
+           expect(resources.buffers.size() == 77U,
                   "the gameplay graph must retain scene and persistent rain buffers") &&
            expect(rain_depth != resources.images.end() &&
                       rain_depth->extent == R5RenderGraphExtent2D{512U, 512U} &&
@@ -1106,7 +1105,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 135U,
+           expect(resources.buffer_descriptors.size() == 133U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 26U &&
                       rain_compute != rendering.compute_nodes.end() &&
@@ -1244,20 +1243,20 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       visible_index_barrier->destination_stage_mask ==
                           VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
                   "rain compaction must synchronize prepare, cull, indirect draw, and vertex reads") &&
-           expect(rigid_vertex && rigid_vertex->descriptors.size() == 6U,
-                  "rigid pulling must retain frame, metadata, and dynamic vertex buffers") &&
+           expect(rigid_vertex && rigid_vertex->descriptors.size() == 3U,
+                  "rigid pulling must read only the frame, the draws and the instances, and the vertices through their addresses") &&
            expect(skinning_compute && skinning_compute->descriptors.size() == 2U,
                   "skinning must reach the vertices only through their addresses") &&
            expect(rigid_fragment && rigid_fragment->descriptors.size() == 4U &&
                       descriptor_matches(*rigid_fragment, "materialTextures", 1U, 0U) &&
                       descriptor_matches(*rigid_fragment, "materialSamplers", 1U, 16U),
                   "materials must use an unbounded image table and bounded sampler table") &&
-           expect(cull_compute && cull_compute->descriptors.size() == 13U &&
+           expect(cull_compute && cull_compute->descriptors.size() == 12U &&
                       cull_compute->push_constants.size() == 1U,
                   "culling must retain shared inputs, graph outputs, and small execution constants") &&
            expect(sun_cull_compute &&
-                      descriptor_matches(*sun_cull_compute, "materials", 0U, 1U),
-                  "sun culling must classify casters by material alpha mode") &&
+                      !descriptor_matches(*sun_cull_compute, "materials", 0U, 1U),
+                  "sun culling must find the alpha mode in the draw, without a read of the material") &&
            expect(lighting_fragment && lighting_fragment->descriptors.size() == 24U &&
                       descriptor_matches(*lighting_fragment, "environment0", 0U, 1U) &&
                       descriptor_matches(*lighting_fragment, "environment1", 0U, 1U) &&
@@ -1435,8 +1434,6 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
         {"builtin.environment.colorMap1", "texture2d<environment>"},
         {"builtin.environment.visorCracks", "texture2d<environment>"},
         {"builtin.scene.draws", "storage_buffer<R5DrawRecord>"},
-        {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
-        {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
         {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
         {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
         {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},

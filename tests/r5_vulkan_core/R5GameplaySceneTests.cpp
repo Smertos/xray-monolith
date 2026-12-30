@@ -195,7 +195,7 @@ bool omits_draws_with_unusable_resources()
     std::string diagnostics;
     rebuild_r5_gameplay_scene_snapshot(inputs, snapshot, diagnostics);
     const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(snapshot,
-        [](const R5GpuDrawRecord& draw) { return draw.geometry_index != 11; });
+        [](const R5SceneDraw& draw) { return draw.geometry_index != 11; });
     return expect(omitted == 1 &&
                 snapshot.draws.size() == 2 && snapshot.indirect_draws.size() == 2 &&
                 snapshot.frame.rain_simulation[1] == 2,
@@ -618,7 +618,7 @@ bool builds_transient_hud_geometry_transactionally()
     {
         return false;
     }
-    const R5GpuDrawRecord& draw = snapshot.draws.front();
+    const R5SceneDraw& draw = snapshot.draws.front();
     const R5GpuGeometryRecord& geometry =
         snapshot.dynamic_geometries.front();
     if (!expect(snapshot.dynamic_geometries.size() == 1 &&
@@ -861,7 +861,7 @@ bool keeps_ordered_draws_at_the_tail_of_the_scene()
         return false;
     }
     const std::uint32_t omitted = omit_unusable_r5_gameplay_draws(snapshot,
-        [](const R5GpuDrawRecord& record) {
+        [](const R5SceneDraw& record) {
             return record.geometry_index != 5 && record.geometry_index != 7;
         });
     return expect(omitted == 2 && range_is(snapshot, R5OrderedStream::None, 0, 1) &&
@@ -973,6 +973,31 @@ bool orders_and_blends_particles_like_r4()
         "draws must go world before HUD, unsorted before sorted, far before near");
 }
 
+bool packs_draws_for_the_gpu()
+{
+    // The last instance and the last material that fit.
+    const R5SceneDraw draw = {.geometry_index = 9, .instance_index = R5GpuDrawMaxIndex,
+        .material_index = R5GpuDrawMaxIndex, .first_index = 70'000, .index_count = 12,
+        .vertex_offset = 5,
+        .family_index = static_cast<std::uint32_t>(R5GameplayShaderFamily::Particle),
+        .flags = R5GameplayDrawLevel | 63U << 22U};
+    R5GpuMaterialRecord material;
+    material.texture_and_sampler[0] = 16'383;
+    const R5GpuDrawRecord solid = r5_gpu_draw(draw, 0x1234'5678'9abc'def0U, material);
+    material.alpha_mode = 1;
+    const std::uint32_t cutout = r5_gpu_draw(draw, 0, material).surface;
+    material.parallax_height = .0156f;
+    const std::uint32_t relief = r5_gpu_draw(draw, 0, material).surface;
+    return expect(solid.vertex_address == 0x1234'5678'9abc'def0U &&
+                   solid.instance_and_material == 0xffff'ffffU && solid.flags == draw.flags &&
+                   solid.surface == (16'383U | 9U << 16U) && solid.first_index == 70'000 &&
+                   solid.index_count == 12 && solid.vertex_offset == 5,
+               "a draw must reach the GPU with all its numbers") &&
+        expect(cutout == (solid.surface | R5GpuSurfaceCutout) &&
+                   relief == (cutout | R5GpuSurfaceRelief),
+            "a draw must say whether its surface has holes or a relief");
+}
+
 bool packs_r4_lighting_inputs()
 {
     // gbuf_pack_hemi_mtl keeps floor(((material + .5) / 4) / 1.3333 * 31).
@@ -1061,6 +1086,7 @@ int R5GameplaySceneTests(int, char**)
             builds_transient_hud_geometry_transactionally() &&
             clamps_draws_to_the_gpu_limit() &&
             lights_reach_the_unseen_part_of_an_lod() &&
+            packs_draws_for_the_gpu() &&
             packs_r4_lighting_inputs() &&
             eases_exposure_like_r4() &&
             preserves_canonical_lod_geometry_transactionally() &&

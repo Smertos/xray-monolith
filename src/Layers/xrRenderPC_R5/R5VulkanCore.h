@@ -393,6 +393,7 @@ public:
     bool validation_enabled() const noexcept;
     // The shaders can calculate with 16-bit floats.
     bool shader_float16() const noexcept { return shader_float16_; }
+    bool vertex_waves() const noexcept { return vertex_waves_; }
     // What the swapchain was created for.
     bool vsync() const noexcept { return vsync_; }
     // The surface was lost, and begin_frame() tries to make it again.
@@ -566,6 +567,7 @@ private:
         R5VulkanAllocation memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize capacity = 0;
+        VkDeviceAddress address = 0;
         // Of the indices that the frame brings.
         VkDeviceSize indices_offset = 0;
         std::uint64_t static_revision = 0;
@@ -726,6 +728,7 @@ private:
     bool ext_surface_maintenance1_enabled_ = false;
     bool memory_budget_enabled_ = false;
     bool shader_float16_ = false;
+    bool vertex_waves_ = false;
     bool calibrated_timestamps_enabled_ = false;
     R5InputPacer input_pacer_;
     // When the game read the input of the next frame.
@@ -805,6 +808,9 @@ private:
     std::array<GameplayUploadFrame, FramesInFlight> gameplay_uploads_ = {};
     std::array<SkinnedVertexBuffer, FramesInFlight> skinned_vertices_ = {};
     std::vector<R5GpuSkinBatch> skin_batches_;
+    // The draws and the grass of the scene as the shaders read them.
+    std::vector<R5GpuDrawRecord> gpu_draws_;
+    std::vector<R5GpuGrassBatch> gpu_grass_batches_;
     // By mesh and palette. A surface can have more than one draw.
     std::unordered_map<std::uint64_t, std::uint32_t> skinned_geometries_;
     GameplayStaticCache gameplay_static_cache_;

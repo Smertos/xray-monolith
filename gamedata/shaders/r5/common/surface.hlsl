@@ -53,6 +53,12 @@ uint r5_pack_emissive(float light)
     return light < 0.0 ? 3u : (light > 1.0 ? 2u : (light > 0.0 ? 1u : 0u));
 }
 
+float r5_pack_material(float materialCoordinate, float emissiveLight)
+{
+    return float(uint(materialCoordinate * R5_MATERIAL_STEPS + 0.5) |
+        r5_pack_emissive(emissiveLight) << 5u) / 255.0;
+}
+
 R5PackedSurface r5_pack_surface(R5SurfaceData surface)
 {
     R5PackedSurface packed;
@@ -62,8 +68,7 @@ R5PackedSurface r5_pack_surface(R5SurfaceData surface)
     packed.material.rg =
         (r5_encode_normal_octahedron(surface.receiverNormal) * 127.0 + 127.0) / 255.0;
     packed.material.b = surface.hemi;
-    packed.material.a = float(uint(surface.materialCoordinate * R5_MATERIAL_STEPS + 0.5) |
-        r5_pack_emissive(surface.emissiveLight) << 5u) / 255.0;
+    packed.material.a = r5_pack_material(surface.materialCoordinate, surface.emissiveLight);
     return packed;
 }
 

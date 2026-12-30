@@ -11,10 +11,6 @@ XRAY_R5_BINDING_sunViews StructuredBuffer<R5SunViewState> sunViews;
 #ifdef XRAY_R5_BINDING_localShadows
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 #endif
-XRAY_R5_BINDING_geometries StructuredBuffer<R5GeometryRecord> geometries;
-#ifdef XRAY_R5_BINDING_dynamicGeometries
-XRAY_R5_BINDING_dynamicGeometries StructuredBuffer<R5GeometryRecord> dynamicGeometries;
-#endif
 #ifdef XRAY_R5_BINDING_instances
 XRAY_R5_BINDING_instances StructuredBuffer<R5InstanceRecord> instances;
 #endif
@@ -24,9 +20,6 @@ XRAY_R5_BINDING_draws StructuredBuffer<R5DrawRecord> draws;
 #ifdef XRAY_R5_BINDING_grassBlades
 XRAY_R5_BINDING_grassBlades StructuredBuffer<R5GrassBlade> grassBlades;
 XRAY_R5_BINDING_grassBatches StructuredBuffer<R5GrassBatch> grassBatches;
-#endif
-#ifdef XRAY_R5_BINDING_dynamicVertexData
-XRAY_R5_BINDING_dynamicVertexData ByteAddressBuffer dynamicVertexData;
 #endif
 #ifdef XRAY_R5_BINDING_materials
 XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
@@ -40,24 +33,53 @@ XRAY_R5_BINDING_materialTextures Texture2D<float4> materialTextures[];
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 #endif
 
-struct R5RigidVertexOutput
+// What a pixel of the G-buffer knows of its surface.
+struct R5SurfaceInput
+{
+    float4 position;
+    float3 worldNormal;
+    float3 worldTangent;
+    float3 worldBinormal;
+    float2 uv0;
+    float2 lodUv1;
+    float3 lodParameters;
+    float hemi;
+    uint materialIndex;
+    uint familyIndex;
+    uint drawFlags;
+};
+
+// The same between the shaders. Every slot costs time for each triangle.
+struct R5SurfaceVertex
 {
     // Invariant, because near solids and near leaves are drawn twice, and the second pass
-    // compares its depth with that of the first.
-    // DXC ignores "precise" here.
+    // compares its depth with that of the first. DXC ignores "precise" here.
     [[vk::ext_decorate(18)]] float4 position : SV_Position;
-    float3 worldPosition : TEXCOORD0;
-    float3 worldNormal : TEXCOORD1;
-    float2 uv0 : TEXCOORD2;
-    nointerpolation uint materialIndex : TEXCOORD3;
-    float hemi : TEXCOORD4;
-    float2 lodUv1 : TEXCOORD5;
-    float3 lodParameters : TEXCOORD6;
-    nointerpolation uint familyIndex : TEXCOORD7;
-    nointerpolation uint drawFlags : TEXCOORD8;
-    float3 worldTangent : TEXCOORD9;
-    float3 worldBinormal : TEXCOORD10;
+    float4 normalAndHemi : TEXCOORD0;
+    // A far tree has no axes here, but its blend, opacity and sky light.
+    float4 tangentAndU : TEXCOORD1;
+    float4 binormalAndV : TEXCOORD2;
+    float2 uv1 : TEXCOORD3;
+    // Material and family, flags, and the base texture.
+    nointerpolation uint3 draw : TEXCOORD4;
 };
+
+R5SurfaceInput r5_unpack_surface(R5SurfaceVertex input)
+{
+    R5SurfaceInput output;
+    output.position = input.position;
+    output.worldNormal = input.normalAndHemi.xyz;
+    output.hemi = input.normalAndHemi.w;
+    output.worldTangent = input.tangentAndU.xyz;
+    output.worldBinormal = input.binormalAndV.xyz;
+    output.uv0 = float2(input.tangentAndU.w, input.binormalAndV.w);
+    output.lodUv1 = input.uv1;
+    output.lodParameters = input.tangentAndU.xyz;
+    output.materialIndex = input.draw.x & 0xffffu;
+    output.familyIndex = input.draw.x >> 16u;
+    output.drawFlags = input.draw.y;
+    return output;
+}
 
 float r5_tree_cyclic(float phase)
 {
@@ -83,329 +105,380 @@ float3 r5_grass_normal(float3 fromBase, float3 localPosition)
     return lerp(normalize(fromBase), localPosition, 0.25);
 }
 
+// Runs "body" with "first" in place of "index". The vertices of a thread come from one
+// draw, or from a few. Reading the records once for all of them moves an eighth of the
+// data, which was most of the work of these shaders on Intel Xe.
+#ifdef XRAY_R5_VERTEX_WAVES
+#define R5_ONCE_FOR_EACH(index, first, body) \
+    [loop] \
+    while (true) \
+    { \
+        uint first = WaveReadLaneFirst(index); \
+        [branch] \
+        if (first == index) \
+        { \
+            body \
+            break; \
+        } \
+    }
+// Changes nothing inside "body", where "value" is the same for all. But it keeps DXC from
+// moving the read of "value" behind the loop.
+#define R5_KEEP_IN_LOOP(value) WaveReadLaneFirst(value)
+#else
+#define R5_ONCE_FOR_EACH(index, first, body) { uint first = index; body }
+#define R5_KEEP_IN_LOOP(value) (value)
+#endif
+
 #ifdef XRAY_R5_BINDING_grassBlades
-R5RigidVertexOutput vs_grass(uint vertexIndex : SV_VertexID, uint bladeIndex : SV_InstanceID)
+struct R5GrassVertex
+{
+    float4 position : SV_Position;
+    float4 normalAndHemi : TEXCOORD0;
+    float2 uv : TEXCOORD1;
+    nointerpolation uint baseTexture : TEXCOORD2;
+    nointerpolation float packedMaterial : TEXCOORD3;
+};
+
+R5GrassVertex vs_grass(uint vertexIndex : SV_VertexID, uint bladeIndex : SV_InstanceID)
 {
     R5GrassBlade blade = grassBlades[bladeIndex];
-    R5GrassBatch batch = grassBatches[blade.hemiAndBatch >> 8];
-    R5GeometryRecord geometry = geometries[batch.geometryIndex];
-    float3 localPosition = r5_pull_physical_position(geometry, vertexIndex);
-
+    uint batchIndex = blade.hemiAndBatch >> 8u;
     int3 low = asint(blade.axes << 16) >> 16;
     int3 high = asint(blade.axes) >> 16;
     float3 axisX = float3(low.x, high.x, low.y) / 32767.0;
     float3 axisY = float3(high.y, low.z, high.z) / 32767.0;
-    float3 worldPosition = blade.position + blade.scale * (localPosition.x * axisX +
-        localPosition.y * axisY + localPosition.z * cross(axisX, axisY));
-    worldPosition = r5_grass_position(worldPosition, blade.position.y,
-        r5_pull_physical_vegetation_rigidity(geometry, vertexIndex), batch.wind, batch.wave);
-
-    R5RigidVertexOutput output = (R5RigidVertexOutput)0;
-    output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));
-    output.worldPosition = worldPosition;
-    output.worldNormal = r5_grass_normal(worldPosition - blade.position, localPosition);
-    output.uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
-    output.materialIndex = batch.materialIndex;
-    output.hemi = float(blade.hemiAndBatch & 255u) / 255.0;
-    output.lodParameters = float3(0.0, 1.0, 1.0);
-    output.familyIndex = XRAY_R5_FAMILY_DETAIL;
+    R5GrassVertex output;
+    R5_ONCE_FOR_EACH(batchIndex, first,
+        R5GrassBatch batch = grassBatches[first];
+        uint64_t vertex = r5_vertex_address(batch.vertexAddress, vertexIndex);
+        R5VertexPlace place = r5_vertex_place(vertex);
+        float3 local = place.position;
+        float3 worldPosition = blade.position + blade.scale * (local.x * axisX +
+            local.y * axisY + local.z * cross(axisX, axisY));
+        worldPosition = r5_grass_position(worldPosition, blade.position.y, place.rigidity,
+            batch.wind, batch.wave);
+        output.position = mul(frameData[0].viewProjection, float4(worldPosition, 1.0));
+        output.normalAndHemi = float4(r5_grass_normal(worldPosition - blade.position, local),
+            float(blade.hemiAndBatch & 255u) / 255.0);
+        output.uv = r5_vertex_surface(vertex).uv;
+        output.baseTexture = batch.baseTexture;
+        output.packedMaterial = r5_pack_material(batch.materialCoordinate, 0.0);
+    )
     return output;
 }
 #endif
 
-#ifdef XRAY_R5_BINDING_dynamicGeometries
-R5RigidVertexOutput r5_rigid_vertex(uint vertexIndex, R5DrawRecord draw)
+#ifdef XRAY_R5_BINDING_draws
+struct R5PlacedVertex
 {
-    bool dynamicGeometry =
-        (draw.flags & XRAY_R5_DRAW_DYNAMIC_GEOMETRY) != 0u;
-    bool vegetation = draw.familyIndex == XRAY_R5_FAMILY_TREE;
-    bool lod = draw.familyIndex == XRAY_R5_FAMILY_LOD;
-    bool detail = draw.familyIndex == XRAY_R5_FAMILY_DETAIL;
-    R5GeometryRecord geometry;
     float3 localPosition;
-    float3 localNormal;
-    uint2 localTangents;
-    float2 uv0;
-    float hemi;
-    float rigidity = 0.0;
-    float2 lodUv1 = 0.0;
-    float3 lodParameters = float3(0.0, 1.0, 1.0);
-    // Do not express these as conditional operators. DXC lowers them to
-    // OpSelect and eagerly evaluates both address spaces, which makes a static
-    // draw read the dynamic descriptor buffers (and vice versa).
-    [branch]
-    if (dynamicGeometry)
-    {
-        geometry = dynamicGeometries[draw.geometryIndex];
-        localPosition = r5_pull_position(
-            dynamicVertexData, geometry, vertexIndex);
-        localNormal = r5_pull_normal(
-            dynamicVertexData, geometry, vertexIndex);
-        localTangents = r5_pull_tangents(
-            dynamicVertexData, geometry, vertexIndex);
-        uv0 = r5_pull_uv0(dynamicVertexData, geometry, vertexIndex);
-        hemi = r5_pull_hemi(dynamicVertexData, geometry, vertexIndex);
-        if (vegetation || detail)
-            rigidity = r5_pull_vegetation_rigidity(
-                dynamicVertexData, geometry, vertexIndex);
-        lodUv1 = r5_pull_lod_uv1(
-            dynamicVertexData, geometry, vertexIndex);
-        if (lod)
-        {
-            lodParameters = r5_pull_lod_parameters(
-                dynamicVertexData, geometry, vertexIndex);
-        }
-    }
-    else
-    {
-        geometry = geometries[draw.geometryIndex];
-        localPosition = r5_pull_physical_position(geometry, vertexIndex);
-        localNormal = r5_pull_physical_normal(geometry, vertexIndex);
-        localTangents = r5_pull_physical_tangents(geometry, vertexIndex);
-        uv0 = r5_pull_physical_uv0(geometry, vertexIndex);
-        hemi = r5_pull_physical_hemi(geometry, vertexIndex);
-        if (vegetation || detail)
-            rigidity = r5_pull_physical_vegetation_rigidity(
-                geometry, vertexIndex);
-        lodUv1 = r5_pull_physical_lod_uv1(geometry, vertexIndex);
-        if (lod)
-        {
-            lodParameters = r5_pull_physical_lod_parameters(
-                geometry, vertexIndex);
-        }
-    }
-    float3 localTangent = r5_unpack_direction(localTangents.x);
-    float3 localBinormal = r5_unpack_direction(localTangents.y);
-    R5InstanceRecord instance = instances[draw.instanceIndex];
-    float3 worldPosition = r5_transform_position(instance, localPosition);
-    if (vegetation && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
-    {
-        float cyclic = r5_tree_cyclic(frameData[0].vegetationWave.w +
-            dot(worldPosition, frameData[0].vegetationWave.xyz));
-        float height = worldPosition.y - instance.worldRow1.w;
-        float2 displacement = frameData[0].windDirectionAndStrength.xz *
-            (height * cyclic * rigidity);
-        worldPosition.xz += displacement;
-        // R4 deffer_tree_bump.vs. Static trees keep the axes of the vertex.
-        localNormal = normalize(localPosition);
-        localBinormal = abs(localNormal.z) > 0.99 ?
-            float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
-        localTangent = normalize(cross(localNormal, localBinormal));
-        localBinormal = normalize(cross(localNormal, localTangent));
-    }
-    if (detail)
-    {
-        worldPosition = r5_grass_position(worldPosition, instance.worldRow1.w, rigidity,
-            instance.vegetationColorScale, instance.vegetationColorBias);
-    }
+    float3 worldPosition;
+    bool sways;
+};
 
-    R5RigidVertexOutput output;
-    output.position = r5_apply_draw_depth_range(
-        r5_draw_clip_position(frameData[0], draw.flags, worldPosition), draw.flags);
-    output.worldPosition = worldPosition;
-    if (detail)
+// Where the instance and the wind put a vertex.
+R5PlacedVertex r5_place_vertex(R5DrawRecord draw, R5InstanceRecord instance, uint64_t vertex)
+{
+    R5VertexPlace place = r5_vertex_place(vertex);
+    R5PlacedVertex placed;
+    placed.localPosition = place.position;
+    placed.worldPosition = r5_transform_position(instance, place.position);
+    uint family = r5_draw_family(draw);
+    placed.sways = family == XRAY_R5_FAMILY_TREE && (draw.flags & XRAY_R5_DRAW_TREE_STATIC) == 0u;
+    [branch]
+    if (placed.sways)
+        placed.worldPosition = r5_grass_position(placed.worldPosition, instance.worldRow1.w,
+            place.rigidity, frameData[0].windDirectionAndStrength, frameData[0].vegetationWave);
+    [branch]
+    if (family == XRAY_R5_FAMILY_DETAIL)
+        placed.worldPosition = r5_grass_position(placed.worldPosition, instance.worldRow1.w,
+            place.rigidity, instance.vegetationColorScale, instance.vegetationColorBias);
+    return placed;
+}
+
+float4 r5_camera_position(R5DrawRecord draw, R5PlacedVertex placed)
+{
+    return r5_apply_draw_depth_range(r5_draw_clip_position(
+        frameData[0], draw.flags, placed.worldPosition), draw.flags);
+}
+
+R5SurfaceVertex r5_surface_vertex(uint vertexIndex, R5DrawRecord draw)
+{
+    R5InstanceRecord instance = instances[r5_draw_instance(draw)];
+    uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+    R5PlacedVertex placed = r5_place_vertex(draw, instance, vertex);
+    R5VertexSurface source = r5_vertex_surface(vertex);
+    uint family = r5_draw_family(draw);
+    float hemi = r5_upper_byte(source.normal);
+    float3 normal;
+    float3 tangent;
+    float3 binormal;
+    float2 uv1 = 0.0;
+    [branch]
+    if (placed.sways)
     {
-        output.worldNormal = r5_grass_normal(worldPosition - float3(instance.worldRow0.w,
-            instance.worldRow1.w, instance.worldRow2.w), localPosition);
+        // R4 deffer_tree_bump.vs. Static trees keep the axes of the vertex. Only the
+        // directions count, because r5_transform_direction gives them their length.
+        normal = placed.localPosition;
+        binormal = normal.z * normal.z > 0.99 * 0.99 * dot(normal, normal) ?
+            float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+        tangent = cross(normal, binormal);
+        binormal = cross(normal, tangent);
     }
     else
-        output.worldNormal = r5_transform_direction(instance, localNormal);
-    output.worldTangent = r5_transform_direction(instance, localTangent);
-    output.worldBinormal = r5_transform_direction(instance, localBinormal);
-    output.uv0 = uv0;
-    output.materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex;
-    output.hemi = hemi;
-    output.lodUv1 = lodUv1;
-    output.lodParameters = float3(0.0, 1.0, 1.0);
-    output.familyIndex = draw.familyIndex;
-    output.drawFlags = draw.flags;
-    if (lod)
     {
-        output.lodParameters = lodParameters;
+        R5VertexExtra extra = r5_vertex_extra(vertex);
+        normal = r5_unpack_direction(source.normal);
+        tangent = r5_unpack_direction(source.tangent);
+        binormal = r5_unpack_direction(extra.binormal);
+        uv1 = extra.uv;
+        [branch]
+        if (family == XRAY_R5_FAMILY_LOD)
+            tangent = float3(r5_upper_byte(source.tangent), r5_upper_byte(extra.binormal), extra.hemi);
     }
-    if (vegetation)
-    {
-        output.hemi = output.hemi * instance.vegetationColorScale.w +
-            instance.vegetationColorBias.w;
-    }
-    if (detail)
-        output.hemi = instance.vegetationColorScale.w;
+    normal = r5_transform_direction(instance, normal);
+    if (family != XRAY_R5_FAMILY_LOD)
+        tangent = r5_transform_direction(instance, tangent);
+    if (family == XRAY_R5_FAMILY_TREE)
+        hemi = hemi * instance.vegetationColorScale.w + instance.vegetationColorBias.w;
+    [branch]
     if ((draw.flags & XRAY_R5_DRAW_OBJECT_LIGHT) != 0u)
-        output.hemi = r5_object_hemi(instance, output.worldNormal);
+        hemi = r5_object_hemi(instance, normal);
+
+    R5SurfaceVertex output;
+    output.position = r5_camera_position(draw, placed);
+    output.normalAndHemi = float4(normal, hemi);
+    output.tangentAndU = float4(tangent, source.uv.x);
+    output.binormalAndV = float4(r5_transform_direction(instance, binormal), source.uv.y);
+    output.uv1 = uv1;
+    output.draw = uint3(r5_draw_material(draw) | family << 16u, draw.flags, r5_draw_texture(draw));
     return output;
 }
 
-R5RigidVertexOutput vs_rigid(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+R5SurfaceVertex vs_rigid(uint vertexIndex : SV_VertexID, uint drawIndex : SV_InstanceID)
 {
-    return r5_rigid_vertex(vertexIndex, draws[visibleDrawIndex]);
+    R5SurfaceVertex output;
+    R5_ONCE_FOR_EACH(drawIndex, first, output = r5_surface_vertex(vertexIndex, draws[first]);)
+    return output;
 }
 
-struct R5DepthVertexOutput
+struct R5DepthVertex
 {
-    // Must be the position of vs_rigid in every bit; see R5RigidVertexOutput.
+    // Must be the position of vs_rigid in every bit; see R5SurfaceVertex.
     [[vk::ext_decorate(18)]] float4 position : SV_Position;
 };
 
 // The same draw for a pass without a pixel shader.
-R5DepthVertexOutput vs_solid_depth(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+R5DepthVertex vs_solid_depth(uint vertexIndex : SV_VertexID, uint drawIndex : SV_InstanceID)
 {
-    R5DepthVertexOutput output;
-    output.position = vs_rigid(vertexIndex, visibleDrawIndex).position;
+    R5DepthVertex output;
+    R5_ONCE_FOR_EACH(drawIndex, first,
+        R5DrawRecord draw = draws[first];
+        output.position = r5_camera_position(draw, r5_place_vertex(draw,
+            instances[r5_draw_instance(draw)], r5_vertex_address(draw.vertexAddress, vertexIndex)));
+    )
     return output;
 }
 
-#ifdef XRAY_R5_BINDING_materials
-typedef R5RigidVertexOutput R5CasterVertexOutput;
+#ifdef XRAY_R5_BINDING_materialTextures
+// Only what decides whether a pixel exists.
+struct R5CasterVertex
+{
+    float4 position : SV_Position;
+    // The second one is for the second picture of a far tree.
+    float4 uv : TEXCOORD0;
+    nointerpolation uint baseTexture : TEXCOORD1;
+    // Blend and opacity of a far tree. Everything else has an opacity below 0.
+    nointerpolation float2 farTree : TEXCOORD2;
+};
 #else
-// Opaque casters have no pixel shader. A driver removes only outputs that it can
-// compare with the inputs of one, and what they need is most of the work.
-struct R5CasterVertexOutput
+// Opaque casters have no pixel shader. A driver removes only outputs that it can compare
+// with the inputs of one.
+struct R5CasterVertex
 {
     float4 position : SV_Position;
 };
 #endif
 
-R5CasterVertexOutput r5_caster_vertex(R5RigidVertexOutput surface, float4 position)
+R5CasterVertex r5_caster(R5DrawRecord draw, uint64_t vertex, float4 position)
 {
-    R5CasterVertexOutput output;
-#ifdef XRAY_R5_BINDING_materials
-    output = surface;
-#endif
+    R5CasterVertex output;
     output.position = position;
+#ifdef XRAY_R5_BINDING_materialTextures
+    R5VertexSurface source = r5_vertex_surface(vertex);
+    output.uv = float4(source.uv, 0.0, 0.0);
+    output.baseTexture = r5_draw_texture(draw);
+    output.farTree = float2(0.0, -1.0);
+    [branch]
+    if (r5_draw_family(draw) == XRAY_R5_FAMILY_LOD)
+    {
+        R5VertexExtra extra = r5_vertex_extra(vertex);
+        output.uv.zw = extra.uv;
+        output.farTree = float2(r5_upper_byte(source.tangent), r5_upper_byte(extra.binormal));
+    }
+#endif
     return output;
 }
-#endif
 
-#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_materialTextures)
-R5RigidVertexOutput r5_occlusion_vertex(uint vertexIndex,
-    uint visibleDrawIndex, float4x4 viewProjection)
-{
-    // The maps stay for many frames, so the trees in them do not sway.
-    R5DrawRecord draw = draws[visibleDrawIndex];
-    draw.flags |= XRAY_R5_DRAW_TREE_STATIC;
-    R5RigidVertexOutput output = r5_rigid_vertex(vertexIndex, draw);
-    output.position = mul(viewProjection, float4(output.worldPosition, 1.0));
-    return output;
-}
-
-// Seen along the falling drops.
-R5RigidVertexOutput vs_rain_occlusion(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
-{
-    return r5_occlusion_vertex(vertexIndex, visibleDrawIndex,
-        frameData[0].rainViewProjection);
-}
-
-// Seen from straight above.
-R5RigidVertexOutput vs_wet_occlusion(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
-{
-    return r5_occlusion_vertex(vertexIndex, visibleDrawIndex,
-        frameData[0].wetViewProjection);
-}
-
-// Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
-void ps_cutout_depth(R5RigidVertexOutput input)
-{
-    R5MaterialRecord material = materials[input.materialIndex];
-    float alpha = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
-        materialSamplers[0], input.uv0).a;
-    clip(alpha - material.alphaReference);
-}
-#endif
-
-#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_sunShadowData)
+#ifdef XRAY_R5_BINDING_sunShadowData
 struct R5SunShadowVertexOutput
 {
-    R5CasterVertexOutput surface;
+    R5CasterVertex surface;
     // Drops the triangles beside what the frame reads; leaves there would cost the most.
     // Clipping would also cut the others, but that changes their depths a little.
     float4 sides : SV_CullDistance0;
 };
 
 R5SunShadowVertexOutput r5_sun_shadow_vertex(uint vertexIndex,
-    uint visibleDrawIndex, uint cascade, float4x4 viewProjection)
+    uint drawIndex, uint cascade, float4x4 viewProjection)
 {
-    R5RigidVertexOutput surface = vs_rigid(vertexIndex, visibleDrawIndex);
-    float4 clip = mul(viewProjection, float4(surface.worldPosition, 1.0));
-    float4 bounds = r5_sun_view(sunViews, cascade).bounds;
     R5SunShadowVertexOutput output;
-    output.sides = float4(clip.xy - bounds.xy, bounds.zw - clip.xy);
-    output.surface = r5_caster_vertex(surface, clip);
+    // The culling draws nothing into a map that the frame does not need.
+    int4 edges = sunViews[cascade].edges;
+    float4 bounds = float4(edges.xy, -edges.zw) / XRAY_R5_SUN_VIEW_SCALE;
+    R5_ONCE_FOR_EACH(drawIndex, first,
+        R5DrawRecord draw = draws[first];
+        uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+        float3 position = r5_place_vertex(
+            draw, instances[r5_draw_instance(draw)], vertex).worldPosition;
+        float4 clip = mul(viewProjection, float4(position, 1.0));
+        output.sides = float4(clip.xy - bounds.xy, bounds.zw - clip.xy);
+        output.surface = r5_caster(draw, vertex, clip);
+    )
     return output;
 }
 
 R5SunShadowVertexOutput vs_sun_shadow0(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+    uint drawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 0u,
-        sunShadowData[0].viewProjection0);
+    return r5_sun_shadow_vertex(vertexIndex, drawIndex, 0u, sunShadowData[0].viewProjection0);
 }
 
 R5SunShadowVertexOutput vs_sun_shadow1(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+    uint drawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 1u,
-        sunShadowData[0].viewProjection1);
+    return r5_sun_shadow_vertex(vertexIndex, drawIndex, 1u, sunShadowData[0].viewProjection1);
 }
 
 R5SunShadowVertexOutput vs_sun_shadow2(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+    uint drawIndex : SV_InstanceID)
 {
-    return r5_sun_shadow_vertex(vertexIndex, visibleDrawIndex, 2u,
-        sunShadowData[0].viewProjection2);
-}
-
-#endif
-
-#if defined(XRAY_R5_BINDING_materials) && (defined(XRAY_R5_BINDING_sunShadowData) || \
-    defined(XRAY_R5_BINDING_localShadows))
-void ps_shadow_caster(R5RigidVertexOutput input)
-{
-    R5MaterialRecord material = materials[input.materialIndex];
-    uint textureIndex = material.baseTexture;
-    // shadow_direct_base_aref.ps of R4 does not use anisotropy either.
-    SamplerState linearSampler = materialSamplers[XRAY_R5_SAMPLER_LINEAR];
-    float alpha = materialTextures[NonUniformResourceIndex(textureIndex)].Sample(
-        linearSampler, input.uv0).a;
-    if (input.familyIndex == XRAY_R5_FAMILY_LOD)
-    {
-        float alpha1 = materialTextures[NonUniformResourceIndex(textureIndex)].Sample(
-            linearSampler, input.lodUv1).a;
-        alpha = lerp(alpha, alpha1, input.lodParameters.x) *
-            input.lodParameters.y;
-    }
-    clip(alpha - material.alphaReference);
+    return r5_sun_shadow_vertex(vertexIndex, drawIndex, 2u, sunShadowData[0].viewProjection2);
 }
 #endif
 
-#if defined(XRAY_R5_BINDING_dynamicGeometries) && defined(XRAY_R5_BINDING_localShadows)
+#ifdef XRAY_R5_BINDING_localShadows
 struct R5LocalShadowVertexOutput
 {
-    R5CasterVertexOutput surface;
+    R5CasterVertex surface;
     // All tiles share one viewport, so each draw stops at the sides of its own.
     float4 tileSides : SV_ClipDistance0;
 };
 
+struct R5TileProjection
+{
+    float4x4 viewProjection;
+    float4 atlasTransform;
+};
+
+R5TileProjection r5_tile_projection(uint index)
+{
+    R5TileProjection projection;
+    [unroll]
+    for (uint row = 0u; row != 4u; ++row)
+        projection.viewProjection[row] = R5_KEEP_IN_LOOP(localShadows[index].viewProjection[row]);
+    projection.atlasTransform = R5_KEEP_IN_LOOP(localShadows[index].atlasTransform);
+    return projection;
+}
+
 R5LocalShadowVertexOutput vs_local_shadow(uint vertexIndex : SV_VertexID,
-    uint visibleDrawIndex : SV_InstanceID)
+    uint drawIndex : SV_InstanceID)
 {
     R5LocalShadowVertexOutput output;
-    R5RigidVertexOutput surface = vs_rigid(vertexIndex, visibleDrawIndex);
-    R5LocalShadowRecord shadow = localShadows[
-        draws[visibleDrawIndex].flags >> XRAY_R5_DRAW_SHADOW_SHIFT];
-    float4 clip = mul(shadow.viewProjection,
-        float4(surface.worldPosition, 1.0));
-    output.tileSides = float4(clip.w - clip.x, clip.w + clip.x,
-        clip.w - clip.y, clip.w + clip.y);
-    clip.xy = clip.xy * shadow.atlasTransform.xy +
-        clip.w * shadow.atlasTransform.zw;
-    output.surface = r5_caster_vertex(surface, clip);
+    R5_ONCE_FOR_EACH(drawIndex, first,
+        R5DrawRecord draw = draws[first];
+        R5TileProjection shadow = r5_tile_projection(draw.flags >> XRAY_R5_DRAW_SHADOW_SHIFT);
+        uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+        float3 position = r5_place_vertex(
+            draw, instances[r5_draw_instance(draw)], vertex).worldPosition;
+        float4 clip = mul(shadow.viewProjection, float4(position, 1.0));
+        output.tileSides = float4(clip.w - clip.x, clip.w + clip.x,
+            clip.w - clip.y, clip.w + clip.y);
+        clip.xy = clip.xy * shadow.atlasTransform.xy + clip.w * shadow.atlasTransform.zw;
+        output.surface = r5_caster(draw, vertex, clip);
+    )
     return output;
 }
+#endif
+
+#ifdef XRAY_R5_BINDING_materialTextures
+R5CasterVertex r5_occlusion_vertex(uint vertexIndex, uint drawIndex, float4x4 viewProjection)
+{
+    R5CasterVertex output;
+    R5_ONCE_FOR_EACH(drawIndex, first,
+        // The maps stay for many frames, so the trees in them do not sway.
+        R5DrawRecord draw = draws[first];
+        draw.flags |= XRAY_R5_DRAW_TREE_STATIC;
+        uint64_t vertex = r5_vertex_address(draw.vertexAddress, vertexIndex);
+        float3 position = r5_place_vertex(
+            draw, instances[r5_draw_instance(draw)], vertex).worldPosition;
+        output = r5_caster(draw, vertex, mul(viewProjection, float4(position, 1.0)));
+    )
+    return output;
+}
+
+// Seen along the falling drops.
+R5CasterVertex vs_rain_occlusion(uint vertexIndex : SV_VertexID, uint drawIndex : SV_InstanceID)
+{
+    return r5_occlusion_vertex(vertexIndex, drawIndex, frameData[0].rainViewProjection);
+}
+
+// Seen from straight above.
+R5CasterVertex vs_wet_occlusion(uint vertexIndex : SV_VertexID, uint drawIndex : SV_InstanceID)
+{
+    return r5_occlusion_vertex(vertexIndex, drawIndex, frameData[0].wetViewProjection);
+}
+#endif
+#endif
+
+// def_aref of R4, and lod.ps for the pictures of far trees.
+static const float R5_CUTOUT_ALPHA = 200.0 / 255.0;
+static const float R5_FAR_TREE_ALPHA = 96.0 / 255.0;
+
+#ifdef XRAY_R5_BINDING_materialTextures
+// Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
+void ps_cutout_depth(R5SurfaceVertex input)
+{
+    clip(materialTextures[NonUniformResourceIndex(input.draw.z)].Sample(materialSamplers[0],
+        float2(input.tangentAndU.w, input.binormalAndV.w)).a - R5_CUTOUT_ALPHA);
+}
+
+#ifdef XRAY_R5_BINDING_draws
+// What stops the rain.
+void ps_occlusion(R5CasterVertex input)
+{
+    float alpha = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
+        materialSamplers[0], input.uv.xy).a;
+    clip(alpha - (input.farTree.y >= 0.0 ? R5_FAR_TREE_ALPHA : R5_CUTOUT_ALPHA));
+}
+
+void ps_shadow_caster(R5CasterVertex input)
+{
+    // shadow_direct_base_aref.ps of R4 does not use anisotropy either.
+    float alpha = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
+        materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv.xy).a;
+    float reference = R5_CUTOUT_ALPHA;
+    [branch]
+    if (input.farTree.y >= 0.0)
+    {
+        float alpha1 = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
+            materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv.zw).a;
+        alpha = lerp(alpha, alpha1, input.farTree.x) * input.farTree.y;
+        reference = R5_FAR_TREE_ALPHA;
+    }
+    clip(alpha - reference);
+}
+#endif
 #endif
 
 #ifdef XRAY_R5_COLOR_OUTPUT_albedo
@@ -416,6 +489,7 @@ struct R5GBufferOutput
     XRAY_R5_COLOR_OUTPUT_material float4 material : SV_Target2;
 };
 
+#ifdef XRAY_R5_BINDING_materials
 // "half" has 16 bits on a device that can calculate with them, and 32 on the others.
 // With 32 bits this shader needs too many registers for 16 pixels per thread on Intel
 // Xe and gets 8; see "Pixels per thread on Intel" in docs/profiling.md. Coordinates,
@@ -467,17 +541,19 @@ half3 r5_bump_normal(uint normalTexture, uint errorTexture,
 
 // R4 sload.h UpdateTC with steep parallax: follows the view into the relief
 // whose height is in the alpha of the error texture.
-float2 r5_parallax_uv(R5MaterialRecord material, R5RigidVertexOutput input,
+float2 r5_parallax_uv(R5MaterialRecord material, R5SurfaceInput input,
     float2 uvDx, float2 uvDy)
 {
     const float fadeStart = 8.0;
     const float fadeStop = 12.0;
-    float viewDepth = mul(frameData[0].viewProjection,
-        float4(input.worldPosition, 1.0)).w;
+    float3 worldPosition = r5_world_position(frameData[0],
+        input.drawFlags & XRAY_R5_DRAW_DOMAIN_MASK, input.position.xy *
+        frameData[0].resolutionAndInvResolution.zw * 2.0 - 1.0, input.position.z);
+    float viewDepth = mul(frameData[0].viewProjection, float4(worldPosition, 1.0)).w;
     if (viewDepth >= fadeStop)
         return input.uv0;
 
-    float3 toCamera = frameData[0].cameraPosition.xyz - input.worldPosition;
+    float3 toCamera = frameData[0].cameraPosition.xyz - worldPosition;
     float3 eye = normalize(float3(dot(input.worldTangent, toCamera),
         dot(input.worldBinormal, toCamera), dot(input.worldNormal, toCamera)));
     uint heightIndex = material.normalErrorTexture;
@@ -519,15 +595,16 @@ static const uint R5_CUTOUT = 1u;
 static const uint R5_NEAR_LEAF = 2u;
 
 // Callers pass a literal, which removes branches.
-R5GBufferOutput r5_surface(R5RigidVertexOutput input, uint kind)
+R5GBufferOutput r5_surface(R5SurfaceInput input, uint kind)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = material.baseTexture;
     bool near = (input.drawFlags & XRAY_R5_DRAW_NEAR) != 0u;
     float2 uvDx = ddx(input.uv0);
     float2 uvDy = ddy(input.uv0);
+    // The culling calls nothing with a relief a near leaf.
     [branch]
-    if (near && material.parallaxHeight != 0.0 &&
+    if (kind != R5_NEAR_LEAF && near && material.parallaxHeight != 0.0 &&
         material.normalErrorTexture != XRAY_R5_INVALID_INDEX)
         input.uv0 = r5_parallax_uv(material, input, uvDx, uvDy);
     float4 base = materialTextures[NonUniformResourceIndex(textureIndex)].Sample(
@@ -582,8 +659,7 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, uint kind)
             bumped = true;
         }
     }
-    else if (kind == R5_SOLID || (input.familyIndex != XRAY_R5_FAMILY_LOD &&
-        input.familyIndex != XRAY_R5_FAMILY_DETAIL))
+    else if (kind == R5_SOLID || input.familyIndex != XRAY_R5_FAMILY_LOD)
     {
         // R4 uber_deffer picks one shader for each of these combinations.
         bool detailed = near && material.detailTexture != XRAY_R5_INVALID_INDEX;
@@ -641,7 +717,7 @@ R5GBufferOutput r5_surface(R5RigidVertexOutput input, uint kind)
 // Pixels of a thread that have the same surface run together. So a driver can load the
 // material once for all of them, and needs no loop at each texture read. On Intel Xe a
 // thread has only one triangle.
-R5GBufferOutput r5_shared_surface(R5RigidVertexOutput input, uint kind)
+R5GBufferOutput r5_shared_surface(R5SurfaceInput input, uint kind)
 {
     R5GBufferOutput output = (R5GBufferOutput)0;
     [loop]
@@ -662,18 +738,35 @@ R5GBufferOutput r5_shared_surface(R5RigidVertexOutput input, uint kind)
     return output;
 }
 
-R5GBufferOutput ps_solid(R5RigidVertexOutput input)
+R5GBufferOutput ps_solid(R5SurfaceVertex input)
 {
-    return r5_shared_surface(input, R5_SOLID);
+    return r5_shared_surface(r5_unpack_surface(input), R5_SOLID);
 }
 
-R5GBufferOutput ps_cutout(R5RigidVertexOutput input)
+R5GBufferOutput ps_cutout(R5SurfaceVertex input)
 {
-    return r5_shared_surface(input, R5_CUTOUT);
+    return r5_shared_surface(r5_unpack_surface(input), R5_CUTOUT);
 }
 
-R5GBufferOutput ps_near_leaf(R5RigidVertexOutput input)
+R5GBufferOutput ps_near_leaf(R5SurfaceVertex input)
 {
-    return r5_shared_surface(input, R5_NEAR_LEAF);
+    return r5_shared_surface(r5_unpack_surface(input), R5_NEAR_LEAF);
 }
+#endif
+
+#ifdef XRAY_R5_BINDING_grassBlades
+R5GBufferOutput ps_grass(R5GrassVertex input)
+{
+    float4 base = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
+        materialSamplers[0], input.uv);
+    clip(base.a - R5_CUTOUT_ALPHA);
+    R5GBufferOutput output;
+    // def_gloss of R4.
+    output.albedo = float4(base.rgb, 2.0 / 255.0);
+    output.normal = r5_encode_normal_octahedron(input.normalAndHemi.xyz);
+    output.material = float4((output.normal * 127.0 + 127.0) / 255.0,
+        input.normalAndHemi.w, input.packedMaterial);
+    return output;
+}
+#endif
 #endif
