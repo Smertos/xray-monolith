@@ -480,6 +480,12 @@ bool build_r5_render_graph_resource_plan(
                 R5RenderGraphBufferTransferDestination;
         }
     }
+    // A shader also counts from zero if no draw uses the number.
+    for (R5RenderGraphBufferResourcePlan& buffer : candidate.buffers)
+    {
+        if (buffer.lifetime == R5RenderGraphBufferLifetime::Transient && buffer.type == "storage_buffer<uint>")
+            buffer.usage |= R5RenderGraphBufferTransferDestination;
+    }
 
     // The nodes of a batch run at the same time, so they cannot share memory.
     const std::vector<R5RenderGraphNodeGroup> groups =
