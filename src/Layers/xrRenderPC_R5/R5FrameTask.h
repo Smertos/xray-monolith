@@ -43,9 +43,12 @@ public:
 private:
     enum class State : std::uint32_t { Idle, Ready, Running, Stop };
 
+    // Not memory_order_release: libstdc++ wakes nobody if it sees no waiter, and it can look
+    // before other threads see such a store. A thread that begins to wait at that moment
+    // still sees the old state, and sleeps for ever.
     void set(State state) noexcept
     {
-        state_.store(state, std::memory_order_release);
+        state_.store(state, std::memory_order_seq_cst);
         state_.notify_all();
     }
     bool claim() noexcept
@@ -65,7 +68,11 @@ private:
             const State state = state_.load(std::memory_order_acquire);
             if (state == State::Stop)
                 return;
-            if (state != State::Ready || !claim())
+            // If the main thread was faster, look again. The next work may be ready already,
+            // and waiting for a change of Ready would sleep through it.
+            if (state == State::Ready)
+                claim();
+            else
                 state_.wait(state, std::memory_order_acquire);
         }
     }

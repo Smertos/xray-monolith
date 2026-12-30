@@ -63,6 +63,32 @@ void the_work_can_run_beside_the_caller()
     require(worker != std::this_thread::get_id(), "the caller did the work of a free worker");
 }
 
+// The caller often does the work itself, before the worker is awake. The worker must
+// still take the next work, although the state is then the same as before.
+void a_late_worker_takes_the_next_work()
+{
+    using namespace std::chrono_literals;
+    R5FrameTask task("test task");
+    for (int round = 0; round != 2000; ++round)
+    {
+        for (int frame = 0; frame != round % 7; ++frame)
+        {
+            task.start([] {});
+            task.wait();
+        }
+        std::atomic<bool> began = false;
+        task.start([&] { began = true; });
+        const auto start = std::chrono::steady_clock::now();
+        while (!began)
+        {
+            require(std::chrono::steady_clock::now() - start < 10s,
+                "the worker sleeps although work is ready, in round " + std::to_string(round));
+            std::this_thread::yield();
+        }
+        task.wait();
+    }
+}
+
 void unfinished_work_ends_before_the_task()
 {
     int done = 0;
@@ -80,6 +106,7 @@ int R5FrameTaskTests(int, char**)
     using namespace r5_frame_task_tests;
     each_frame_is_done_once();
     the_work_can_run_beside_the_caller();
+    a_late_worker_takes_the_next_work();
     unfinished_work_ends_before_the_task();
     return EXIT_SUCCESS;
 }
