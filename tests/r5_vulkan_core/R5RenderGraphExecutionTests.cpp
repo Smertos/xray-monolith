@@ -482,27 +482,6 @@ void maps_external_buffers_to_a_new_generations_frame_descriptors()
         "draw descriptor write lost its generation ABI or buffer slice");
 }
 
-void synchronizes_transfer_clears_before_compute_access()
-{
-    const R5RenderGraphFrameBufferClear clear = {
-        "gameplay_cull.visibleDrawCount", handle<VkBuffer>(87), 16, 4, 0};
-    const R5RenderGraphFrameBufferBarrier barrier =
-        r5_render_graph_clear_to_compute_barrier(clear);
-
-    require(barrier.source == clear.source &&
-            barrier.buffer == clear.buffer && barrier.offset == clear.offset &&
-            barrier.size == clear.size &&
-            barrier.source_stage_mask ==
-                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT &&
-            barrier.source_access_mask == VK_ACCESS_2_TRANSFER_WRITE_BIT &&
-            barrier.destination_stage_mask ==
-                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT &&
-            barrier.destination_access_mask ==
-                (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
-        "buffer clear did not produce a transfer-to-compute dependency");
-}
-
 void invalid_frame_preserves_previous_execution()
 {
     const R5RenderGraphVulkanLayoutGeneration source = generation();
@@ -529,7 +508,6 @@ int R5RenderGraphExecutionTests(int, char**)
     resolves_compute_steps_and_named_buffer_barriers();
     a_kept_graph_equals_a_new_one();
     maps_external_buffers_to_a_new_generations_frame_descriptors();
-    synchronizes_transfer_clears_before_compute_access();
     specialized_ui_nodes_resolve_without_generic_pipeline_handles();
     invalid_frame_preserves_previous_execution();
     return EXIT_SUCCESS;

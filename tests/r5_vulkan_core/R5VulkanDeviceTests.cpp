@@ -296,7 +296,7 @@ struct TransientGarbage
                     (use.dstAccessMask & ~reuse.dstAccessMask) == 0;
             };
             if (reuse.srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT &&
-                (reuse.srcAccessMask & VK_ACCESS_2_MEMORY_WRITE_BIT) != 0 &&
+                (~reuse.srcAccessMask & R5RenderGraphWrites) == 0 &&
                 std::ranges::all_of(first_images, covers) &&
                 std::ranges::all_of(first_buffers, covers))
             {

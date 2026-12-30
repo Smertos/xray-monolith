@@ -214,6 +214,89 @@ MemoryGraphVfs graph_vfs()
     return vfs;
 }
 
+// Each of the last two nodes draws on one image and samples the other one, so only one of
+// them can be in the pass that drew its image first. Between both, compute work waits.
+bool moves_nodes_together_without_changing_the_result()
+{
+    const auto attachment = [](std::string name, std::string source) {
+        R5RenderGraphBinding binding;
+        binding.resource_class = "color_attachment";
+        return R5RenderGraphInput{std::move(name), std::move(source), "image2d<scene_color>",
+            "read_write", std::move(binding)};
+    };
+    const auto sampled = [](std::string source) {
+        R5RenderGraphBinding binding;
+        binding.resource_class = "sampled_image";
+        return R5RenderGraphInput{source, source, "image2d<scene_color>", "read", std::move(binding)};
+    };
+    const auto node = [](std::string id, std::vector<R5RenderGraphInput> inputs,
+                          std::string output = {}, std::string type = "image2d<scene_color>") {
+        R5RenderGraphNode result;
+        result.id = std::move(id);
+        result.inputs = std::move(inputs);
+        if (!output.empty())
+        {
+            R5RenderGraphBinding binding;
+            binding.resource_class = "color_attachment";
+            result.outputs.push_back({std::move(output), std::move(type), {}, {}, std::move(binding)});
+        }
+        return result;
+    };
+    R5RenderGraphNode count = node("count", {sampled("sky.color")});
+    count.kind = R5RenderGraphNodeKind::Compute;
+    count.outputs.push_back({"result", "storage_buffer<uint>", {}, {}, {}});
+    R5RenderGraphNode compose = node("compose", {sampled("sky.color"), sampled("land.color")},
+        "frame", std::string(R5PresentFrameType));
+    compose.inputs.push_back({"count", "count.result", "storage_buffer<uint>", "read", {}});
+    R5RenderGraphDescription description;
+    description.name = "groups";
+    description.nodes = {node("sky", {}, "color"), std::move(count), node("land", {}, "color"),
+        node("sky_glow", {attachment("color", "sky.color"), sampled("land.color")}),
+        node("land_glow", {attachment("color", "land.color"), sampled("sky.color")}),
+        std::move(compose)};
+    description.outputs = {{"frame", "compose.frame", std::string(R5PresentFrameType)}};
+    R5CompiledRenderGraph compiled;
+    std::string diagnostics;
+    if (!expect(compile_r5_render_graph(description, {}, compiled, diagnostics), "the graph must compile"))
+    {
+        std::cerr << diagnostics << '\n';
+        return false;
+    }
+    std::string order;
+    const std::vector<R5RenderGraphNodeGroup> groups = r5_render_graph_groups(description, compiled);
+    for (std::size_t index = 0; index != groups.size(); ++index)
+    {
+        if (index != 0)
+            order += groups[index].batch != groups[index - 1].batch ? " / " :
+                groups[index].pass != groups[index - 1].pass ? ", " : "+";
+        order += compiled.nodes[index].id;
+    }
+    // The compute node reads the sky before the glow, so that cannot join the first pass.
+    if (order != "sky, land / count / sky_glow / land_glow / compose")
+    {
+        std::cerr << order << '\n';
+        return expect(false, "nodes must keep their dependencies when they move together");
+    }
+    description.barriers = R5RenderGraphBarriers::Separate;
+    return expect(compile_r5_render_graph(description, {}, compiled, diagnostics) &&
+            r5_render_graph_groups(description, compiled).back().batch + 1 == compiled.nodes.size(),
+        "without batches, each node must be alone");
+}
+
+bool reads_how_nodes_wait_for_each_other()
+{
+    const auto parse = [](std::string_view barriers, R5RenderGraphDescription& description) {
+        R5RenderGraphSourceDocument root = root_document();
+        root.contents.insert(root.contents.find('{') + 1, "\"barriers\": \"" + std::string(barriers) + "\",");
+        std::string diagnostics;
+        return parse_r5_render_graph_root(root, description, diagnostics);
+    };
+    R5RenderGraphDescription description;
+    return expect(parse("flush", description) &&
+            description.barriers == R5RenderGraphBarriers::Flush && !parse("none", description),
+        "a graph must be able to choose its barriers, but only known ones");
+}
+
 bool parses_and_compiles_a_typed_modular_graph()
 {
     R5RenderGraphDescription description;
@@ -647,7 +730,9 @@ int R5RenderGraphTests(int, char**)
 {
     using namespace r5_render_graph_tests;
 
-    const bool ok = parses_and_compiles_a_typed_modular_graph() &&
+    const bool ok = reads_how_nodes_wait_for_each_other() &&
+                        moves_nodes_together_without_changing_the_result() &&
+                        parses_and_compiles_a_typed_modular_graph() &&
                     rejects_invalid_modular_documents_transactionally() &&
                     rejects_missing_and_mistyped_sources_transactionally() &&
                     rejects_cycles_and_invalid_frame_contracts() &&

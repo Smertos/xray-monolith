@@ -149,18 +149,13 @@ bool resolve_buffer_barriers(
     }
     return true;
 }
-} // namespace
 
-R5RenderGraphFrameBufferBarrier r5_render_graph_clear_to_compute_barrier(
-    const R5RenderGraphFrameBufferClear& clear) noexcept
+void write_depth(R5RenderGraphFrameDepthAttachment& attachment)
 {
-    return {clear.source, clear.buffer, clear.offset, clear.size,
-        VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-        VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+    attachment.layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    attachment.store_operation = VK_ATTACHMENT_STORE_OP_STORE;
 }
+} // namespace
 
 std::vector<R5RenderGraphVulkanDescriptorWrite>
 build_r5_render_graph_external_buffer_descriptor_writes(
@@ -189,7 +184,7 @@ build_r5_render_graph_external_buffer_descriptor_writes(
 bool R5RenderGraphFrameGraphicsNode::operator==(
     const R5RenderGraphFrameGraphicsNode& other) const
 {
-    return node_id == other.node_id && operation == other.operation &&
+    return node_id == other.node_id && pass == other.pass && operation == other.operation &&
         render_area.offset.x == other.render_area.offset.x &&
         render_area.offset.y == other.render_area.offset.y &&
         render_area.extent.width == other.render_area.extent.width &&
@@ -315,6 +310,7 @@ bool resolve_r5_render_graph_frame_execution(
 
         R5RenderGraphFrameGraphicsNode node;
         node.node_id = rendering->node_id;
+        node.pass = synchronization.pass;
         node.memory_reuse = synchronization.memory_reuse;
         node.operation = rendering->operation;
         node.vertex_count = rendering->vertex_count;
@@ -434,6 +430,18 @@ bool resolve_r5_render_graph_frame_execution(
         }
         candidate.steps.push_back({R5RenderGraphFrameStepKind::Graphics,
             candidate.nodes.size()});
+        // One pass has one layout, also where some of its nodes only test the depth.
+        if (node.depth_attachment && !candidate.nodes.empty() &&
+            candidate.nodes.back().pass == node.pass &&
+            candidate.nodes.back().depth_attachment->layout != node.depth_attachment->layout)
+        {
+            for (R5RenderGraphFrameGraphicsNode& member : candidate.nodes)
+            {
+                if (member.pass == node.pass)
+                    write_depth(*member.depth_attachment);
+            }
+            write_depth(*node.depth_attachment);
+        }
         candidate.nodes.push_back(std::move(node));
     }
     if (!resolve_barriers(generation, frame_index, external_images,

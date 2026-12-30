@@ -99,12 +99,11 @@ struct R5RenderGraphFrameBufferClear
     bool operator==(const R5RenderGraphFrameBufferClear&) const = default;
 };
 
-R5RenderGraphFrameBufferBarrier r5_render_graph_clear_to_compute_barrier(
-    const R5RenderGraphFrameBufferClear& clear) noexcept;
-
 struct R5RenderGraphFrameGraphicsNode
 {
     std::string node_id;
+    // Nodes in a row with the same number draw in one render pass.
+    std::uint32_t pass = 0;
     R5RenderGraphGraphicsOperation operation =
         R5RenderGraphGraphicsOperation::Fullscreen;
     VkRect2D render_area = {};

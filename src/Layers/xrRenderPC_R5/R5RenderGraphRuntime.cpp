@@ -111,8 +111,10 @@ bool R5RenderGraphRuntime::stage_reload(std::string_view root_path,
 
     auto candidate = std::make_unique<R5LoadedRenderGraph>();
     candidate->root_path = std::string(root_path);
-    if (!parse_r5_render_graph(root, node_documents, candidate->description, diagnostics) ||
-        !compile_r5_render_graph(candidate->description, builtins_, candidate->compiled,
+    if (!parse_r5_render_graph(root, node_documents, candidate->description, diagnostics))
+        return false;
+    candidate->description.barriers = std::min(candidate->description.barriers, barriers_);
+    if (!compile_r5_render_graph(candidate->description, builtins_, candidate->compiled,
                                  diagnostics))
     {
         return false;

@@ -10,6 +10,7 @@ extern float ps_r2_gloss_factor;
 extern float ps_r2_gloss_min;
 extern int ps_ssfx_gloss_method;
 extern int ps_r5_late_input;
+extern int ps_r5_barriers;
 extern int ps_r5_swaying_lamp_shadows;
 extern int ps_r5_render_scale;
 extern float ps_particle_update_coeff;
@@ -272,6 +273,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_gi_refl", &ps_r2_GI_refl, EPS_L, 0.99f);
     CMD4(CCC_Float, "r2_ls_squality", &ps_r2_ls_squality, .5f, 3.f);
     CMD4(CCC_Integer, "r5_late_input", &ps_r5_late_input, 0, 1);
+    CMD4(CCC_Integer, "r5_barriers", &ps_r5_barriers, 0, 2);
     CMD4(CCC_Integer, "r5_swaying_lamp_shadows", &ps_r5_swaying_lamp_shadows, 0, 2);
     CMD4(CCC_Integer, "r5_render_scale", &ps_r5_render_scale, 50, 100);
     CMD4(CCC_Float, "r2_slight_fade", &ps_r2_slight_fade, .2f, 1.f);
