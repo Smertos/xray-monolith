@@ -269,6 +269,12 @@ void r5_hemisphere_light(R5FrameData frame, float3 viewDirection, float3 normal,
     float hemi, float gloss, float materialCoordinate,
     out float3 diffuse, out float3 specular)
 {
+    diffuse = frame.environmentAmbient.rgb;
+    specular = 0.0;
+    // Under a roof the table is black. Most pixels of a room are.
+    [branch]
+    if (hemi <= 0.0)
+        return;
     float rain = frame.rainColorAndDensity.a;
     // The diffuse curve does not depend on the second cosine, which is that between the
     // reflected view and the view.
@@ -281,13 +287,10 @@ void r5_hemisphere_light(R5FrameData frame, float3 viewDirection, float3 normal,
     }
     float2 response = r5_material_response(materialCurves, materialSamplers[0],
         hemi, halfCosine, materialCoordinate);
-    // Under a roof the table is black.
-    diffuse = frame.environmentAmbient.rgb;
     [branch]
     if (response.x > 0.0)
         diffuse += r5_environment_light(frame, normal) * response.x;
 
-    specular = 0.0;
     [branch]
     if (rain <= 0.0)
         return;
