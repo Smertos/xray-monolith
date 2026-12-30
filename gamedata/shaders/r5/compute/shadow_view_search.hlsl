@@ -51,7 +51,7 @@ uint r5_lit_views(R5WaitingLight waiting, int3 pixel, float3 position)
         views &= r5_point_shadow_faces(toLight);
     if (views == 0u || !r5_shadow_view_matters(
             r5_decode_normal_octahedron(gbufferNormal.Load(pixel).xy),
-            r5_receiver_normal(r5_receiver_bits(gbufferMaterial.Load(pixel))), toLight))
+            r5_receiver_normal(r5_material_bits(gbufferMaterial.Load(pixel))), toLight))
         return 0u;
     return views;
 }

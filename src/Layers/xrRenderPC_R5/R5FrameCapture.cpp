@@ -13,13 +13,12 @@ namespace xray::render::r5
 bool r5_capture_wants_image(std::string_view source) noexcept
 {
     // The copies, blurs and overlays between these only cost memory and time.
-    static constexpr std::array<std::string_view, 11> wanted = {
+    static constexpr std::array<std::string_view, 10> wanted = {
         "gameplay_rigid.albedo", "gameplay_rigid.normal", "gameplay_rigid.material",
         "gameplay_near_solid_depth.depth", "gameplay_sun_shadow_opaque0.depth",
         "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
         "gameplay_local_shadow_clear.depth",
-        "gameplay_lighting.sceneColor", "gameplay_clouds.sceneColor",
-        "gameplay_pda.color"};
+        "gameplay_lighting.sceneColor", "gameplay_pda.color"};
     return std::ranges::contains(wanted, source);
 }
 

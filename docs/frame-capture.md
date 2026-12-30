@@ -25,8 +25,7 @@ written, the game ends when they are complete.
 | `gameplay_rigid_material.png` | G-buffer: the normal without the bump map in red and green, and the sky light in blue. `_alpha`: material and own light, see `r5/common/surface.hlsl` |
 | `gameplay_near_solid_depth_depth.png` | G-buffer: depth of the whole scene. Before shader ABI 68 it was called `gameplay_rigid_depth.png` |
 | `gameplay_sun_shadow*.png`, `gameplay_local_shadow_*.png` | Shadow maps of the sun and of lamps |
-| `gameplay_lighting_sceneColor.png` | The scene after the lights |
-| `gameplay_clouds_sceneColor.png` | The finished scene before the interface: with sky, clouds, water, rain, glass, particles and post effects |
+| `gameplay_lighting_sceneColor.png` | The finished scene before the interface: with sky, clouds, water, rain, glass, particles and post effects |
 | `gameplay_pda_color.png` | The interface alone |
 | `capture.json` | Everything else, see below |
 | `log.txt` | The last 400 lines of the log |
