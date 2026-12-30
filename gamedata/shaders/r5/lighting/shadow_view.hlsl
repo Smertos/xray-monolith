@@ -42,4 +42,15 @@ bool r5_in_spot(R5LightRecord light, R5LocalShadowRecord projection, float3 worl
         -dot(lightDirection, projection.axisAndTexel.xyz) >= r5_spot_cosine(light);
 }
 
+// Whether a position lies in the volume that R4 draws for a light.
+bool r5_in_light_volume(StructuredBuffer<R5LocalShadowRecord> localShadows,
+    R5LightRecord light, float3 position)
+{
+    float3 toLight = light.positionAndRange.xyz - position;
+    if (light.type == XRAY_R5_LIGHT_SPOT && light.projectionIndex != XRAY_R5_INVALID_INDEX)
+        return r5_in_spot(light, localShadows[light.projectionIndex], position,
+            normalize(toLight));
+    return dot(toLight, toLight) <= light.positionAndRange.w * light.positionAndRange.w;
+}
+
 #endif

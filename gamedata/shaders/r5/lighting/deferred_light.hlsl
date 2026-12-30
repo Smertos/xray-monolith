@@ -323,8 +323,15 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
     R5FrameData frame = frameData[0];
     float depth = sceneDepth.Load(int3(pixel, 0));
     float2 uv = input.position.xy * frame.resolutionAndInvResolution.zw;
-    float3 worldPosition = r5_world_position(frame,
-        r5_decode_draw_domain(albedo.a), uv * 2.0 - 1.0, depth);
+    float2 ndc = uv * 2.0 - 1.0;
+    uint domain = r5_decode_draw_domain(albedo.a);
+    float3 worldPosition = r5_lit_position(frame, domain, ndc, depth);
+    // R4 marks the pixels of a light with the stencil, by the depth in the depth buffer.
+    // The hands take the first 2% of it, which is right behind the near plane of the
+    // world. So a light reaches them only if its volume holds that point of the view
+    // ray.
+    bool isHud = domain != XRAY_R5_DRAW_DOMAIN_WORLD;
+    float3 volumePosition = r5_unproject(frame.inverseViewProjection, ndc, depth);
     // Pixels of the sky leave now, and neighbors need them for this.
     float3 worldDx = ddx(worldPosition);
     float3 worldDy = ddy(worldPosition);
@@ -362,8 +369,10 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
         [loop]
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
         {
-            light += r5_local_light(lights[lightIndex], worldPosition, normal,
-                receiverNormal, toViewer, materialCoordinate);
+            R5LightRecord source = lights[lightIndex];
+            if (!isHud || r5_in_light_volume(localShadows, source, volumePosition))
+                light += r5_local_light(source, worldPosition, normal,
+                    receiverNormal, toViewer, materialCoordinate);
         }
     }
     else
@@ -376,8 +385,10 @@ R5LightingOutput ps_deferred(R5FullscreenOutput input)
             [loop]
             while (remaining != 0u)
             {
-                light += r5_local_light(lights[word * 32u + firstbitlow(remaining)],
-                    worldPosition, normal, receiverNormal, toViewer, materialCoordinate);
+                R5LightRecord source = lights[word * 32u + firstbitlow(remaining)];
+                if (!isHud || r5_in_light_volume(localShadows, source, volumePosition))
+                    light += r5_local_light(source, worldPosition, normal,
+                        receiverNormal, toViewer, materialCoordinate);
                 remaining &= remaining - 1u;
             }
         }

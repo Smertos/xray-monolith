@@ -3561,7 +3561,7 @@ void HandsKeepTheirDepthFarFromTheOrigin()
     using Vector3 = std::array<double, 3>;
     constexpr Vector3 Camera = {-199.3, -18.7, -157.4};
     constexpr double NearPlane = .005, FarPlane = 300, Scale = 3, Distance = .4, Gap = .0003;
-    Vector3 right, up, forward;
+    Vector3 right = {1, 0, 0}, up = {0, 1, 0}, forward = {0, 0, 1};
     device.frame_setup = [&](R5GpuFrameData& frame) {
         look_along_z(frame);
         frame.camera_position = {static_cast<float>(Camera[0]), static_cast<float>(Camera[1]),
@@ -3573,18 +3573,28 @@ void HandsKeepTheirDepthFarFromTheOrigin()
         device.scene.lights = {lamp};
         frame.renderer_settings0[0] = 1;
         // Rows of a matrix for row vectors, as the engine stores them.
-        float projection[16] = {};
-        constexpr double Depth = FarPlane / (FarPlane - NearPlane);
-        for (std::size_t axis = 0; axis != 3; ++axis)
-        {
-            projection[axis * 4] = static_cast<float>(right[axis] * Scale * 9 / 16);
-            projection[axis * 4 + 1] = static_cast<float>(up[axis] * Scale);
-            projection[axis * 4 + 2] = static_cast<float>(forward[axis] * Depth);
-            projection[axis * 4 + 3] = static_cast<float>(forward[axis]);
-        }
-        projection[14] = static_cast<float>(-Depth * NearPlane);
-        store_r5_gameplay_matrix(projection, frame.hud_view_projection);
-        store_r5_gameplay_inverse_matrix(projection, frame.inverse_hud_view_projection);
+        const auto look = [&](double near_plane, const Vector3& eye, auto& matrix, auto& inverse) {
+            const double depth = FarPlane / (FarPlane - near_plane);
+            std::array<double, 16> exact = {};
+            exact[14] = -depth * near_plane;
+            for (std::size_t axis = 0; axis != 3; ++axis)
+            {
+                const std::array<double, 4> row = {right[axis] * Scale * 9 / 16, up[axis] * Scale,
+                    forward[axis] * depth, forward[axis]};
+                for (std::size_t column = 0; column != 4; ++column)
+                {
+                    exact[axis * 4 + column] = row[column];
+                    exact[12 + column] -= eye[axis] * row[column];
+                }
+            }
+            float projection[16];
+            std::ranges::transform(
+                exact, projection, [](double value) { return static_cast<float>(value); });
+            store_r5_gameplay_matrix(projection, matrix);
+            Require(store_r5_gameplay_inverse_matrix(projection, inverse), "no inverse matrix");
+        };
+        look(NearPlane, {}, frame.hud_view_projection, frame.inverse_hud_view_projection);
+        look(.2, Camera, frame.view_projection, frame.inverse_view_projection);
     };
     const std::vector<std::uint32_t> materials = device.create_color_materials(
         {{60, 80, 100, 255}, {40, 220, 90, 255}});
@@ -4795,6 +4805,144 @@ void DepthOfFieldMatchesR4()
     distances = {};
     Require(device.capture(draws).pixels == dry.pixels, "depth of field does not switch off");
     Require(!device.core.fatal_failed(), "depth of field was fatal");
+}
+
+// R4 lights the hands where the projection of the world would show their depth, and
+// only if the volume of the light holds what the depth buffer says about them.
+void LightsReachTheHandsLikeR4()
+{
+    constexpr float FarPlane = 100, WorldNear = .2f, HandNear = .005f, Hand = .45f, Wall = 6;
+    // Of half the view.
+    constexpr std::array<float, 2> WorldTangent = {1.6f, .9f}, HandTangent = {.5f, .28f};
+    // On the ray of a pixel, at a distance along the view.
+    const auto place = [&](const Pixel& pixel, float depth) {
+        const r4::Color clip = pixel.position(0);
+        return r4::Color{clip[0] * WorldTangent[0] * depth, clip[1] * WorldTangent[1] * depth, depth};
+    };
+    // What the first 2% of the depth range mean in the projection of the world.
+    const float stored = .02f * FarPlane / (FarPlane - HandNear) * (1 - HandNear / Hand);
+    const float volume_depth = WorldNear * FarPlane / (FarPlane - stored * (FarPlane - WorldNear));
+
+    ColorDevice device;
+    r4::Scene scene = DaylightScene();
+    scene.normal = TowardCamera;
+    scene.sun_color = {};
+    scene.hemi = 1.f;
+    const auto material = device.core.create_sampled_opaque_material(
+        device.create_solid(scene.albedo));
+    constexpr std::array<float, 4> Beam = {.8f, .7f, .6f, .5f};
+    const std::uint32_t beam = device.core.create_sampled_opaque_material(
+        device.create_solid({Beam[0], Beam[1], Beam[2]}, false, Beam[3])).slot;
+
+    const auto check = [&](const std::string& name, FrameLight light, const r4::Color& position,
+                           const Pixel& pixel, bool reaches_hand, bool tilted = false) {
+        std::ranges::copy(position, light.position);
+        std::ranges::copy(r4::Color{1.f, .9f, .7f}, light.color);
+        const bool spot = light.type == FrameLightType::Spot;
+        const auto expected = [&](const r4::Color& where, bool lit, bool side) {
+            r4::Scene result = scene;
+            if (side)
+                result.normal = r4::normalize({38 / 127.5f - 1, 128 / 127.5f - 1, 38 / 127.5f - 1});
+            if (lit)
+            {
+                result.lights.push_back({position, light.range, {1.f, .9f, .7f},
+                    spot ? Beam : std::array{1.f, 1.f, 1.f, 1.f}});
+            }
+            return r4::surface(result, where);
+        };
+        const auto holds = [&](const r4::Color& where) {
+            const r4::Color ray = {
+                where[0] - position[0], where[1] - position[1], where[2] - position[2]};
+            const float distance = std::sqrt(r4::dot(ray, ray));
+            return spot ? ray[2] >= distance * std::cos(light.cone / 2) && ray[2] <= light.range :
+                distance <= light.range;
+        };
+        const r4::Color lit = place(pixel, Hand);
+        Require((holds(place(pixel, volume_depth)) && holds(lit)) == reaches_hand,
+            name + ": the scene does not test what it says");
+        // The second time the lights go through the tiles.
+        for (const int others : {0, 20})
+        {
+            device.set_environment(scene);
+            for (const bool hand : {false, true})
+            {
+                const auto& tangent = hand ? HandTangent : WorldTangent;
+                const float near_plane = hand ? HandNear : WorldNear;
+                const float depth = FarPlane / (FarPlane - near_plane);
+                const float projection[16] = {1 / tangent[0], 0, 0, 0, 0, 1 / tangent[1], 0, 0,
+                    0, 0, depth, 1, 0, 0, -depth * near_plane, 0};
+                store_r5_gameplay_matrix(projection, hand ?
+                    device.frame.hud_view_projection : device.frame.view_projection);
+                Require(store_r5_gameplay_inverse_matrix(projection, hand ?
+                        device.frame.inverse_hud_view_projection :
+                        device.frame.inverse_view_projection),
+                    "no inverse matrix");
+            }
+            device.local_shadows.clear();
+            device.shadow_maps = 0;
+            device.draws.clear();
+            device.triangles.clear();
+            // The hands cover the upper half of the view.
+            device.add_draw(material, Wall, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+                0, {{{-40, -40}, {80, -40}, {-40, 80}}});
+            device.add_draw(material, Hand, tilted ? 0xff268026u : PackedTowardCamera,
+                R5GameplayShaderFamily::Hud, 1,
+                {{{-9, 0}, {9, 0}, {0, -9}}});
+            for (int index = 0; index != others; ++index)
+            {
+                FrameLight dark;
+                dark.type = FrameLightType::Point;
+                dark.position[2] = -50;
+                dark.range = 1;
+                AddShadowedLight(device, dark, {}, 0);
+                device.lights.back().projection_index = R5GameplayInvalidIndex;
+            }
+            if (spot)
+                AddSpot(device, light, 0, beam);
+            else if (light.shadow)
+                AddShadowedLight(device, light, r4_point_shadow_faces(light), 0);
+            else
+            {
+                AddShadowedLight(device, light, {}, 0);
+                device.lights.back().projection_index = R5GameplayInvalidIndex;
+            }
+            const std::string many = others != 0 ? " among many" : "";
+            device.expect("hand, " + name + many, pixel, expected(lit, reaches_hand, tilted));
+            const Pixel below = {pixel.x, 130};
+            const r4::Color wall = place(below, Wall);
+            device.expect("wall, " + name + many, below, expected(wall, holds(wall), false));
+        }
+    };
+
+    FrameLight lamp;
+    lamp.type = FrameLightType::Point;
+    lamp.shadow = false;
+    lamp.direction[1] = 0;
+    lamp.direction[2] = 1;
+    // Where Device.hud_to_world puts a light that the hand holds.
+    const r4::Color flashlight = {-.5f, -.2f, .4f};
+    const Pixel beside_flashlight = {60, 60};
+    lamp.range = .3f;
+    check("small light of a flashlight", lamp, flashlight, beside_flashlight, false);
+    lamp.range = 1.5f;
+    check("large light of a flashlight", lamp, flashlight, beside_flashlight, true);
+    // The left side of the hand, which looks away from the lamp in front of it.
+    check("side of the hand behind a flashlight", lamp, {-.5f, -.2f, .5f}, {24, 60}, true, true);
+    lamp.range = 8;
+    check("muzzle flash", lamp, {.1f, -.05f, .3f}, {190, 60}, true);
+    lamp.shadow = true;
+    check("fire", lamp, {1.2f, .3f, -1.f}, {120, 60}, true);
+    // Seen from this lamp, the hand is in another shadow map than where it is drawn.
+    lamp.range = 3;
+    check("lamp in front of the hand", lamp, {0.f, 0.f, -.1f}, {6, 80}, true);
+
+    lamp.type = FrameLightType::Spot;
+    lamp.range = 9;
+    lamp.cone = 1;
+    check("head torch", lamp, {0.f, .05f, -.4f}, {165, 80}, true);
+    check("edge of the head torch", lamp, {.3f, 0.f, -.1f}, {220, 86}, false);
+    check("beam of a flashlight", lamp, flashlight, {70, 60}, false);
+    Require(!device.core.fatal_failed(), "light on the hands was fatal");
 }
 
 // The search for the lights of a tile must not lose any of them.
@@ -8350,6 +8498,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("SpotLightsMatchR4AndDoNotLeak", SpotLightsMatchR4AndDoNotLeak);
     Run("ShadowsWorkBesideSmaaAndLitObjects", ShadowsWorkBesideSmaaAndLitObjects);
     Run("PointLightsCastShadowsToAllSides", PointLightsCastShadowsToAllSides);
+    Run("LightsReachTheHandsLikeR4", LightsReachTheHandsLikeR4);
     Run("LightTilesKeepTheImage", LightTilesKeepTheImage);
     Run("ShadowMapsKeepTheirContents", ShadowMapsKeepTheirContents);
     Run("HiddenLampsDrawNoMaps", HiddenLampsDrawNoMaps);
