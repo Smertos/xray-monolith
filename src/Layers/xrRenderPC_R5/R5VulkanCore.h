@@ -282,8 +282,6 @@ public:
         const R5GameplayEnvironmentImages& environment) noexcept;
     // Counts the submitted frames whose graph drew a published gameplay scene.
     std::uint64_t gameplay_frames_drawn() const noexcept { return gameplay_frames_drawn_; }
-    // Counts the graphs that were created. The shadow and rain maps of a new one are empty.
-    std::uint64_t render_graphs_created() const noexcept { return render_graphs_created_; }
     bool record_indexed_draw(const IndexedDraw& draw) noexcept;
     TextureHandle create_sampled_image(const TextureImageDescription& image) noexcept;
     TextureHandle reserve_sampled_image(const SampledImageInfo& anticipated) noexcept;
@@ -375,6 +373,9 @@ public:
     // there is none for the present swapchain; then it must be staged again.
     bool switch_to_kept_render_graph() noexcept;
     void forget_kept_render_graph() noexcept;
+    // Empties what the graph keeps between frames: the exposure, the rain, and the maps of
+    // lamps and rain. The renderer must also draw these maps again. Waits for the GPU.
+    void clear_persistent_resources() noexcept;
     bool stage_render_graph_pipeline_reload(
         const R5RenderGraphRenderingPlan& rendering,
         std::string& diagnostics) noexcept;
@@ -854,7 +855,6 @@ private:
     bool frame_aborted_ = false;
     bool gameplay_published_ = false;
     std::uint64_t gameplay_frames_drawn_ = 0;
-    std::uint64_t render_graphs_created_ = 0;
     bool recreate_after_present_ = false;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::size_t saved_pipeline_cache_size_ = 0;

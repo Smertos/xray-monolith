@@ -104,6 +104,8 @@ public:
     void rmNormal() override;
     u32 memory_usage() override;
     u32 active_phase() override;
+    // Draws the shadow maps of lamps and the maps of the rain again.
+    void forget_drawn_maps() noexcept;
     // Remembers which objects the next frame draws, for a capture.
     void capture_draws();
     std::vector<xray::render::r5::R5CapturedDraws> take_captured_draws(

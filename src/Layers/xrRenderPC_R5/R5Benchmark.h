@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+class R5RenderInterface;
+
 namespace xray::render::r5
 {
 class R5ShaderCache;
@@ -30,7 +32,7 @@ public:
     ~R5Benchmark();
 
     // Between two frames. in_game means that the last one showed the game.
-    void frame_ended(VulkanCore& core, R5ShaderCache& cache, bool in_game);
+    void frame_ended(VulkanCore& core, R5RenderInterface& renderer, R5ShaderCache& cache, bool in_game);
     // What the core has to use, or nothing for the graph of the game.
     const R5LoadedRenderGraph* graph() const noexcept;
     // What the screen shows, except on the pictures that are compared.
@@ -71,10 +73,10 @@ private:
     void start(VulkanCore& core, R5ShaderCache& cache);
     void load_graph(std::size_t index, VulkanCore& core, R5ShaderCache& cache);
     void begin_view(VulkanCore& core);
-    void settle(VulkanCore& core);
-    void next_turn(VulkanCore& core);
-    bool begin_turn(VulkanCore& core, std::size_t variant);
-    void measure(VulkanCore& core);
+    void settle(VulkanCore& core, R5RenderInterface& renderer);
+    void next_turn(VulkanCore& core, R5RenderInterface& renderer);
+    bool begin_turn(VulkanCore& core, R5RenderInterface& renderer, std::size_t variant);
+    void measure(VulkanCore& core, R5RenderInterface& renderer);
     void add_sample(const VulkanCore& core, double frame_ms);
     void take_picture(VulkanCore& core);
     void freeze(bool frozen);

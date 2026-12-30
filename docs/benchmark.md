@@ -82,7 +82,9 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
   frame, because the time of a node starts when the one before it has ended. So a node can
   gain what its neighbor loses.
 - `PICTURE DIFFERS` counts the pixels in which red, green or blue differ by more than 2 of
-  255. Compare it with that of `control`.
+  255. `control` can differ a little as well: the drops of rain overlap in another order each
+  time, and icons of the interface blink. Then the summary only says whether the variant
+  differs more.
 - If the clocks of two variants differ by more than 2 %, the summary says so.
 
 `bench/results/<time>/` contains:
@@ -106,9 +108,10 @@ submits the same draws in every frame. Then the variants take turns, in every ot
 round backwards, until the time of the view is over, but for at least three rounds. So a run with many
 variants takes longer; the script says how long at the start.
 
-Each turn creates the graph again, also for the baseline, so all of them start equal. In
-the first 20 frames, a thirtieth of a second passes for the renderer, so that the rain and
-the exposure settle. The next 12 frames are measured. They do not wait for the display.
+Each turn creates the graph again and empties what it keeps between frames, also for the
+baseline, so all of them start equal. In the first 20 frames, a thirtieth of a second
+passes for the renderer, so that the rain and the exposure settle. The next 12 frames are
+measured. They do not wait for the display.
 
 Some costs of a moving game are missing: new shadow maps of moving things, new textures,
 and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for the rest.

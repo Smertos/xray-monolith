@@ -188,16 +188,22 @@ def summary(result):
             total = measured["total"]
             if "difference_ms" not in total:
                 continue
+            noise = f"±{total['noise_ms']:.2f}" if measured["rounds"] > 1 else "(one round)"
             word = ("only noise, it equals the baseline" if name == CONTROL else "no clear difference"
                     if not certain(total) else "faster" if total["difference_ms"] < 0 else "SLOWER")
             line = (f"  {name:<24} {total['gpu_ms']:8.2f} ms  {total['difference_ms']:+7.2f} "
-                    f"±{total['noise_ms']:.2f}  {word}")
+                    f"{noise}  {word}")
             if name != CONTROL:
                 sums.setdefault(name, []).append((baseline["total"]["gpu_ms"], total["difference_ms"]))
             if baseline["gpu_mhz"] and abs(measured["gpu_mhz"] / baseline["gpu_mhz"] - 1) > 0.02:
                 line += f"; clock {measured['gpu_mhz']} MHz, so do not trust it"
             picture = measured.get("picture")
-            if picture and picture["changed"]:
+            # Rain overlaps in another order each time, and icons of the interface blink.
+            usual = variants.get(CONTROL, {}).get("picture", {"changed": 0, "mean": 0})
+            if picture and picture["changed"] and name != CONTROL and all(
+                    picture[key] <= 1.2 * usual[key] for key in ("changed", "mean")):
+                line += "; picture differs no more than that of control"
+            elif picture and picture["changed"]:
                 line += (f"; PICTURE DIFFERS in {picture['changed']:.2%} of the pixels, "
                          f"by up to {picture['largest']}, mean {picture['mean']:.3f}")
             elif picture:

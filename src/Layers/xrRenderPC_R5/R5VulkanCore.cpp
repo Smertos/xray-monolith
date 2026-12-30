@@ -8166,7 +8166,6 @@ bool VulkanCore::publish_render_graph_layout_at_frame_boundary(
     {
         if (render_graph_layouts_->publish_at_frame_boundary(keep_active))
         {
-            ++render_graphs_created_;
             // A crash later in the session must not lose the compiled pipelines.
             start_pipeline_cache_save();
             return true;
@@ -8196,6 +8195,13 @@ void VulkanCore::forget_kept_render_graph() noexcept
 {
     if (render_graph_layouts_)
         render_graph_layouts_->forget_kept();
+}
+
+void VulkanCore::clear_persistent_resources() noexcept
+{
+    if (render_graph_layouts_ &&
+        check(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(persistent resources)"))
+        render_graph_layouts_->clear_persistent();
 }
 
 bool VulkanCore::stage_render_graph_pipeline_reload(
