@@ -33,11 +33,14 @@ struct R5GeometryUse
 {
     bool camera = true;
     bool shadows = true;
+    // Whether the shadows are also those of the sun and what stops the rain, or of lamps only.
+    bool sun = true;
 
     constexpr void limit(const R5GeometryUse& other) noexcept
     {
         camera = camera && other.camera;
         shadows = shadows && other.shadows;
+        sun = sun && other.sun;
     }
     bool operator==(const R5GeometryUse&) const = default;
 };

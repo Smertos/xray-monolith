@@ -226,14 +226,21 @@ private:
     bool collect_geometry(R5RenderVisual& visual, const xray::render::r5::Matrix4x4& model,
         xray::render::r5::RenderDomain domain) noexcept;
     void report_omitted_visual(const R5RenderVisual& visual) noexcept;
+    // The two parts of a lamp's shadow map; see R5ShadowViewState. "Kept" does not depend on
+    // the place of the camera, because the map stays while the camera moves.
+    enum class LevelParts : std::uint8_t
+    {
+        All,
+        Moving,
+        Kept
+    };
     // What a walk through the level looks for. Without a frustum, everything is inside.
     struct LevelView
     {
         const CFrustum* frustum = nullptr;
         u32 mask = 0;
         bool occlusion = false;
-        // Leaves out what never moves.
-        bool only_moving = false;
+        LevelParts parts = LevelParts::All;
     };
     bool add_level_nodes(R5RenderVisual& visual, u32 depth);
     void prepare_level_walks();
@@ -251,9 +258,9 @@ private:
     void plan_rain_maps();
     bool sun_in_view() noexcept;
     void collect_rain_blockers();
-    void collect_level_geometry(const CFrustum& frustum, bool only_moving = false);
+    void collect_level_geometry(const CFrustum& frustum, LevelParts parts = LevelParts::All);
     // Queues the level geometry of one light view, and notes its objects.
-    void collect_casters(const CFrustum& frustum, bool only_moving = false);
+    void collect_casters(const CFrustum& frustum, LevelParts parts = LevelParts::All);
     void collect_sun_casters();
     // Starts the frame for the light that reaches moving objects.
     void begin_object_lights(const xr_vector<ISpatial*>& visible);
