@@ -55,10 +55,12 @@ float2 r5_sun_view_reach(uint cascade)
     float inverseExtent = shadow.inverseExtents[cascade];
     // The offset fits 1.5 texels on both axes.
     float texel = shadow.normalOffsets[cascade] / 2.1213203 * inverseExtent;
-    float reach = shadow.settings.z > 1u ? 5.0 / float(max(shadow.settings.w, 1u)) *
-        R5_SUN_MAPS_OF_R4[cascade] * inverseExtent : 0.0;
-    float offset = shadow.normalOffsets[cascade] * max((reach / texel + 1.0) / 1.5, 1.0);
-    return float2(offset * inverseExtent + reach + 3.0 * texel, offset);
+    float radius = shadow.settings.z > 1u ? float(r5_soft_sun_radius(
+        5.0 / float(max(shadow.settings.w, 1u)) * R5_SUN_MAPS_OF_R4[cascade] *
+        inverseExtent / texel)) : 0.5;
+    // The soft filter moves a receiver a third farther than the other one.
+    float offset = shadow.normalOffsets[cascade] * (shadow.settings.z > 1u ? 2.0 / 1.5 : 1.0);
+    return float2(offset * inverseExtent + (radius + 3.0) * texel, offset);
 }
 
 [numthreads(64, 1, 1)]

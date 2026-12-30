@@ -34,51 +34,63 @@ XRAY_R5_BINDING_waterFlow Texture2D<float4> waterFlow;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 
 // R4 shadow_pcss: the farther the thing that casts the shadow, the softer its edge.
-// "reach" is the largest radius in the map, five texels of R4.
+// "radius" is the largest one, in whole texels. The search reads every texel that the
+// filter can reach, so an edge begins and ends where the filter does. The nine single
+// texels of R4 miss small things, which leaves squares in the edge.
+// "coordinate" clears the surface itself for a radius of one texel. "slope" is how much
+// nearer to the sun the surface can be for each texel more.
 float r5_soft_sun_shadow(Texture2D<float> shadowMap, float2 size, float3 coordinate,
-    float3 clearance, float reach, uint samples)
+    float slope, int radius, uint samples)
 {
-    int2 center = int2(coordinate.xy * size);
-    int2 spacing = max(int2(reach * size + 0.5), 1);
-    float blockers = 0.0;
+    SamplerState pointClamp = materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP];
+    float weights = 0.0;
     float blockerDepth = 0.0;
+    // Few values live here at once: the shader just fits into the registers for 16 pixels
+    // per thread on Intel Xe; see docs/profiling.md.
     [loop]
-    for (int y = -1; y <= 1; ++y)
+    for (int y = -radius; y <= radius; y += 2)
     {
-        [unroll]
-        for (int x = -1; x <= 1; ++x)
+        [loop]
+        for (int x = -radius; x <= radius; x += 2)
         {
-            float depth = shadowMap.Load(int3(
-                clamp(center + int2(x, y) * spacing, 0, int2(size) - 1), 0));
-            if (depth < coordinate.z - 0.0001)
-            {
-                blockers += 1.0;
-                blockerDepth += depth;
-            }
+            float2 place = coordinate.xy * size - 0.5;
+            float4 depths = shadowMap.GatherRed(pointClamp,
+                (floor(place) + float2(x, y) + 1.0) / size);
+            // 0 for a texel that does not shade the surface.
+            depths *= 1.0 - step(coordinate.z - slope * float(radius - 1), depths);
+            // The end of the search counts nothing, so no texel comes in with a jump.
+            float2 wide = float(radius) + 1.0 - abs(float2(x, x + 1) - frac(place.x));
+            float high = float(radius) + 1.0 - abs(float(y) - frac(place.y));
+            weights += high * dot(sign(depths.wz), wide);
+            blockerDepth += high * dot(depths.wz, wide);
+            high = float(radius) + 1.0 - abs(float(y + 1) - frac(place.y));
+            weights += high * dot(sign(depths.xy), wide);
+            blockerDepth += high * dot(depths.xy, wide);
         }
     }
-    if (blockers == 0.0 || blockers == 9.0)
-        return blockers == 0.0 ? 1.0 : 0.0;
+    float all = float((radius + 1) * (radius + 1));
+    all *= all;
+    if (weights < 0.001 || weights > all - 0.001)
+        return weights < 0.001 ? 1.0 : 0.0;
 
-    blockerDepth /= blockers;
+    blockerDepth /= weights;
     float softness = saturate((coordinate.z - blockerDepth) * 150.0 / blockerDepth);
-    float2 radius = max(1.0 / size, reach * softness * softness);
-    // The clearance fits a radius of 1.5 texels.
-    coordinate += clearance * max((radius.x * size.x + 1.0) / 1.5 - 1.0, 0.0);
+    float reach = max(float(radius) * softness * softness, 1.0);
+    coordinate.z -= slope * (reach - 1.0);
     float visibility = 0.0;
     [loop]
     for (uint index = 0u; index < samples; ++index)
     {
-        visibility += r5_shadow_gather(shadowMap,
-            materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], size,
-            coordinate.xy + R5_POISSON_DISK[index] * radius, coordinate.z);
+        visibility += r5_shadow_gather(shadowMap, pointClamp, size,
+            coordinate.xy + R5_POISSON_DISK[index] * reach / size, coordinate.z);
     }
     return visibility / float(samples);
 }
 
 // "offset" keeps a surface from shading itself.
+// "steepness" is one over the square of the cosine between the normal and the sun.
 float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjection,
-    float3 worldPosition, float3 offset, float depthBias, float reach)
+    float3 worldPosition, float3 offset, float steepness, float depthBias, float reach)
 {
     float4 clip = mul(viewProjection, float4(worldPosition + offset, 1.0));
     float3 coordinate = clip.xyz / clip.w;
@@ -95,14 +107,15 @@ float r5_sample_sun_shadow_map(Texture2D<float> shadowMap, float4x4 viewProjecti
     [branch]
     if (filterMode > 1u)
     {
-        float3 clearance = mul(viewProjection, float4(offset, 0.0)).xyz;
-        clearance.xy *= 0.5;
-        return r5_soft_sun_shadow(shadowMap, size, float3(uv, receiverDepth), clearance,
-            reach, min(filterMode, 32u));
+        // The offset fits texels up to 1.5 away, and this filter reaches 2. Beyond that only
+        // the depth changes. A longer offset would move the shadow aside.
+        float3 clearance = mul(viewProjection, float4(offset, 0.0)).xyz / 1.5;
+        return r5_soft_sun_shadow(shadowMap, size,
+            float3(uv, receiverDepth) + clearance * float3(0.25, 0.25, 0.5),
+            max(-clearance.z, 0.0) * steepness, r5_soft_sun_radius(reach * size.x),
+            min(filterMode, 32u));
     }
-    if (filterMode == 1u)
-        return r5_shadow_four_texels(shadowMap, uv * size, 0, last, receiverDepth);
-    return r5_shadow_nine_texels(shadowMap, uv * size, 0, last, receiverDepth);
+    return r5_shadow_four_texels(shadowMap, uv * size, 0, last, receiverDepth);
 }
 
 float r5_sun_shadow(float3 worldPosition, float3 normal)
@@ -118,6 +131,7 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
 
     float sunCosine = dot(normal, -normalize(frame.sunDirection.xyz));
     float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));
+    float steepness = 1.0 / max(sunCosine * sunCosine, 0.0025);
     // Five texels in the maps of R4.
     float3 reach = 5.0 / float(max(shadow.settings.w, 1u)) *
         R5_SUN_MAPS_OF_R4 * shadow.inverseExtents.xyz;
@@ -131,7 +145,8 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
     {
         visibility = share * r5_sample_sun_shadow_map(sunShadow0,
             shadow.viewProjection0, worldPosition,
-            slopeOffset * shadow.normalOffsets.x, shadow.depthBias.x, reach.x);
+            slopeOffset * shadow.normalOffsets.x, steepness,
+            shadow.depthBias.x, reach.x);
         rest = 1.0 - share;
     }
     share = rest * r5_sun_map_share(shadow, 1u,
@@ -141,7 +156,8 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
     {
         visibility += share * r5_sample_sun_shadow_map(sunShadow1,
             shadow.viewProjection1, worldPosition,
-            slopeOffset * shadow.normalOffsets.y, shadow.depthBias.y, reach.y);
+            slopeOffset * shadow.normalOffsets.y, steepness,
+            shadow.depthBias.y, reach.y);
         rest -= share;
     }
     [branch]
@@ -149,7 +165,8 @@ float r5_sun_shadow(float3 worldPosition, float3 normal)
     {
         visibility += rest * r5_sample_sun_shadow_map(sunShadow2,
             shadow.viewProjection2, worldPosition,
-            slopeOffset * shadow.normalOffsets.z, shadow.depthBias.z, reach.z);
+            slopeOffset * shadow.normalOffsets.z, steepness,
+            shadow.depthBias.z, reach.z);
     }
     return visibility;
 }

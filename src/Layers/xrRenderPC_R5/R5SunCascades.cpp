@@ -105,7 +105,7 @@ R5SunQualitySettings r5_sun_quality(R5SunQuality quality, std::uint32_t map_size
     switch (quality)
     {
     case R5SunQuality::Low: return {{quarter, quarter, quarter}, 1u};
-    case R5SunQuality::Medium: return {{quarter * 2u, quarter * 2u, quarter * 2u}, 0u};
+    case R5SunQuality::Medium: return {{quarter * 2u, quarter * 2u, quarter * 2u}, 8u};
     case R5SunQuality::High: return {{quarter * 2u, quarter * 2u, map_size}, 12u};
     case R5SunQuality::Ultra: return {{quarter * 3u, quarter * 3u, map_size}, 20u};
     default: return {{map_size, map_size, map_size}, 32u};
