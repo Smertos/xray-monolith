@@ -330,6 +330,69 @@ bool can_discard(std::span<const std::byte> spirv)
     return false;
 }
 
+// Texture reads that take a texture or a sampler from a table at an index that is no
+// constant, and do not have the decoration for one that differs between the pixels of a
+// thread. Without it, a GPU may read all of them from the texture of one pixel.
+std::size_t reads_without_nonuniform(std::span<const std::byte> spirv)
+{
+    std::vector<std::uint32_t> words(spirv.size() / sizeof(std::uint32_t));
+    std::memcpy(words.data(), spirv.data(), words.size() * sizeof(std::uint32_t));
+    std::set<std::uint32_t> resource_pointer_types;
+    std::set<std::uint32_t> constants;
+    std::set<std::uint32_t> nonuniform;
+    // Pointers to such an element of a table, and what was loaded from them.
+    std::set<std::uint32_t> elements;
+    std::size_t missing = 0;
+    for (std::size_t index = 5; index < words.size() && words[index] >> 16U != 0;
+         index += words[index] >> 16U)
+    {
+        constexpr std::uint32_t OpTypePointer = 32;
+        constexpr std::uint32_t OpConstant = 43;
+        constexpr std::uint32_t OpLoad = 61;
+        constexpr std::uint32_t OpAccessChain = 65;
+        constexpr std::uint32_t OpDecorate = 71;
+        constexpr std::uint32_t OpSampledImage = 86;
+        constexpr std::uint32_t OpImageFetch = 95;
+        constexpr std::uint32_t OpImageQuerySizeLod = 103;
+        constexpr std::uint32_t StorageClassUniformConstant = 0;
+        constexpr std::uint32_t DecorationNonUniform = 5300;
+        const std::span<const std::uint32_t> instruction = std::span(words).subspan(
+            index, std::min<std::size_t>(words[index] >> 16U, words.size() - index));
+        switch (instruction[0] & 0xffffU)
+        {
+        case OpDecorate:
+            if (instruction[2] == DecorationNonUniform)
+                nonuniform.insert(instruction[1]);
+            break;
+        case OpTypePointer:
+            if (instruction[2] == StorageClassUniformConstant)
+                resource_pointer_types.insert(instruction[1]);
+            break;
+        case OpConstant:
+            constants.insert(instruction[2]);
+            break;
+        case OpAccessChain:
+            if (resource_pointer_types.contains(instruction[1]) &&
+                !constants.contains(instruction[4]))
+                elements.insert(instruction[2]);
+            break;
+        case OpLoad:
+            if (elements.contains(instruction[3]))
+                elements.insert(instruction[2]);
+            break;
+        case OpSampledImage:
+            missing += (elements.contains(instruction[3]) || elements.contains(instruction[4])) &&
+                !nonuniform.contains(instruction[2]);
+            break;
+        case OpImageFetch:
+        case OpImageQuerySizeLod:
+            missing += elements.contains(instruction[3]) && !nonuniform.contains(instruction[3]);
+            break;
+        }
+    }
+    return missing;
+}
+
 bool has_dont_flatten_selection(std::span<const std::byte> spirv)
 {
     if (spirv.size() % sizeof(std::uint32_t) != 0)
@@ -743,6 +806,22 @@ bool compiles_json_driven_gameplay_abi_matrix()
         {
             return false;
         }
+    }
+    std::size_t unmarked_reads = 0;
+    for (const R5RenderGraphShaderArtifact& artifact : artifacts)
+    {
+        for (const R5RenderGraphShaderStageArtifact& stage : artifact.stages)
+        {
+            const std::size_t missing = reads_without_nonuniform(stage.spirv);
+            unmarked_reads += missing;
+            if (missing != 0)
+                std::cerr << artifact.node_id << ' ' << stage.entry_point << ": " << missing << '\n';
+        }
+    }
+    if (!expect(unmarked_reads == 0,
+            "NonUniformResourceIndex works only directly inside the brackets of the table"))
+    {
+        return false;
     }
     // A driver keeps every output of a pipeline without a pixel shader, and the work for it.
     std::size_t depth_only_count = 0U;
