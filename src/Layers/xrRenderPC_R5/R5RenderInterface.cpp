@@ -89,6 +89,7 @@ extern float wallmark_range_skeleton;
 float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 int ps_ssfx_gloss_method = 0;
+int ps_r5_swaying_lamp_shadows = 0;
 float ps_ssfx_gloss_factor = 0.5f;
 Fvector3 ps_ssfx_gloss_minmax = {0.0f, 0.92f, 0.0f};
 float ps_r2_sun_lumscale = 1.0f;
@@ -5701,7 +5702,9 @@ void R5RenderInterface::prepare_local_lights()
     };
     const Fvector4& wind = m_impl->tree_wind;
     m_impl->shadow_map_cache.begin_frame(m_impl->device.gameplay_frames_drawn(),
-        xray::render::r5::r5_sway_turn(std::hypot(wind.x, wind.z), Device.fTimeDelta));
+        xray::render::r5::r5_sway_turn(
+            static_cast<xray::render::r5::R5SwayingShadows>(ps_r5_swaying_lamp_shadows),
+            std::hypot(wind.x, wind.z), Device.fTimeDelta));
     for (Impl::LocalLight& local : local_lights)
     {
         FrameLight light = local.light;

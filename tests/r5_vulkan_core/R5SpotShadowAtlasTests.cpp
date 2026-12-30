@@ -221,8 +221,11 @@ int R5SpotShadowAtlasTests(int, char**)
     // In a storm, every map with trees gets its turn in 0.16 seconds, and no frame draws
     // many of them. What else is a reason still counts at once.
     using Motion = R5ShadowMapCache::Motion;
-    assert(std::abs(.16f / r5_sway_turn(.06f, .16f) - .164f) < .002f);
-    assert(r5_sway_turn(0.f, .1f) == 0.f && r5_sway_turn(.08f, .5f) == 1.f);
+    using enum R5SwayingShadows;
+    assert(std::abs(.05f / r5_sway_turn(WhenTheyMoved, .06f, .05f) - .164f) < .002f);
+    assert(r5_sway_turn(WhenTheyMoved, 0.f, .1f) == 0.f);
+    // Never more often than the setting before it.
+    assert(r5_sway_turn(WhenTheyMoved, .08f, .5f) == r5_sway_turn(EverySecondFrame, .08f, .5f));
     for (const float turn : {.31f, .1f, .013f})
     {
         cache.clear();
@@ -247,11 +250,17 @@ int R5SpotShadowAtlasTests(int, char**)
         for (const int count : drawn_maps)
             assert(count >= 49 && count <= 51);
     }
-    // Every frame is slower than the trees.
-    for (int frame = 0; frame != 3; ++frame)
+    // The first setting draws the map in each frame, and the second one in every other.
+    for (const auto rate : {EveryFrame, EverySecondFrame})
     {
-        cache.begin_frame(++drawn, 1.f);
-        assert(cache.redraw({500, 0, 0, 0, 512}, view, Motion::Trees));
+        cache.clear();
+        int drawings = 0;
+        for (int frame = 0; frame != 40; ++frame)
+        {
+            cache.begin_frame(++drawn, r5_sway_turn(rate, .03f, .01f));
+            drawings += cache.redraw({500, 0, 0, 0, 512}, view, Motion::Trees) != nullptr;
+        }
+        assert(rate == EveryFrame ? drawings == 40 : drawings == 20 || drawings == 21);
     }
     for (int frame = 0; frame != 3; ++frame)
     {

@@ -1279,6 +1279,21 @@
 	<string id="ui_mm_modded_exes_optimizations_r__optimize_torch_desc">
 		<text>Дальние объекты будут реже обновляться</text>
 	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows">
+		<text>Тени качающихся деревьев от ламп и костров (r5_swaying_lamp_shadows)</text>
+	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows_desc">
+		<text>Как часто обновляются тени деревьев от ламп и костров, пока деревья качаются. Более редкое обновление снижает нагрузку на видеокарту у ламп и костров среди растительности, но эти тени движутся заметными рывками. Тени персонажей и предметов, а также все тени от солнца остаются плавными</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_full">
+		<text>Каждый кадр (плавно)</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_half">
+		<text>Через кадр</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_low">
+		<text>Несколько раз в секунду (быстрее всего)</text>
+	</string>
 	<string id="ui_mm_modded_exes_optimizations_r2_shadow_omnipart_vischeck">
 		<text>Проверка видимости для omni света (r2_shadow_omnipart_vischeck)</text>
 	</string>

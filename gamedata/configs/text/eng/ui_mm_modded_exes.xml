@@ -1282,6 +1282,21 @@
 	<string id="ui_mm_modded_exes_optimizations_r__optimize_torch_desc">
 		<text>Distant stalkers will have reduced frequency of updates</text>
 	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows">
+		<text>Lamp and fire shadows of swaying trees (r5_swaying_lamp_shadows)</text>
+	</string>
+	<string id="ui_mm_modded_exes_optimizations_r5_swaying_lamp_shadows_desc">
+		<text>How often the shadows of trees from lamps and fires are drawn while the trees sway. Less often saves GPU time near lamps and fires in vegetation, but these shadows then move in visible steps. Shadows of characters and objects, and all shadows from the sun, stay smooth</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_full">
+		<text>Every frame (smooth)</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_half">
+		<text>Every second frame</text>
+	</string>
+	<string id="ui_mm_lst_swaying_lamp_shadows_low">
+		<text>A few times a second (fastest)</text>
+	</string>
 	<string id="ui_mm_modded_exes_optimizations_r2_shadow_omnipart_vischeck">
 		<text>Visibility check for omnilights (r2_shadow_omnipart_vischeck)</text>
 	</string>
