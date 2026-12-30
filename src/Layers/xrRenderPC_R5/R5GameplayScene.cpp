@@ -469,6 +469,7 @@ bool reserve_r5_gameplay_scene_snapshot(std::size_t input_count,
         return false;
     }
     candidate.instances.reserve(input_count);
+    candidate.boxes.reserve(input_count);
     candidate.draws.reserve(input_count);
     candidate.indirect_draws.reserve(input_count);
     candidate.dynamic_geometries.reserve(input_count);
@@ -540,6 +541,7 @@ bool append_r5_gameplay_draws(
         instance.skin_palette_offset = input.skin_palette_offset;
         instance.flags = input.flags;
         candidate.instances.push_back(instance);
+        candidate.boxes.push_back(input.box);
 
         std::uint32_t geometry_index = input.geometry_index;
         std::uint32_t draw_flags = input.flags;
@@ -677,6 +679,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
     snapshot.lights.clear();
     snapshot.local_shadows.clear();
     snapshot.instances.clear();
+    snapshot.boxes.clear();
     snapshot.draws.clear();
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
@@ -700,6 +703,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
             continue;
         }
         snapshot.instances.resize(snapshot.draws.size());
+        snapshot.boxes.resize(snapshot.draws.size());
         snapshot.dynamic_vertices.resize(vertex_count);
         snapshot.dynamic_indices.resize(index_count);
         if (snapshot.omitted_draws++ == 0)
@@ -804,6 +808,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.lights.clear();
     snapshot.local_shadows.clear();
     snapshot.instances.clear();
+    snapshot.boxes.clear();
     snapshot.draws.clear();
     snapshot.grass_blades.clear();
     snapshot.grass_batches.clear();

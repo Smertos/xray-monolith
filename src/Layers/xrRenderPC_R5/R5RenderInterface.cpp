@@ -660,6 +660,16 @@ float r4_diffuse_to_specular(const float (&color)[4]) noexcept
                ps_ssfx_gloss_factor;
 }
 
+xray::render::r5::R5GpuDrawBox draw_box(const Fbox& box) noexcept
+{
+    Fvector center, extent;
+    box.get_CD(center, extent);
+    // Nobody filled in this box. Its draw then counts as visible.
+    if (extent.square_magnitude() == 0.f)
+        return {};
+    return {{center.x, center.y, center.z, 0.f}, {extent.x, extent.y, extent.z, 0.f}};
+}
+
 xray::render::r5::GeometryBounds ogf_bounds(const ogf_header& header) noexcept
 {
     return {{header.bs.c.x, header.bs.c.y, header.bs.c.z},
@@ -1335,6 +1345,7 @@ struct R5RenderInterface::Impl
         GeometrySlice slice;
         Fvector sphere_center = {};
         float sphere_radius = 0.f;
+        Fbox box = {};
         bool static_tree = false;
     };
 
@@ -7244,6 +7255,7 @@ void R5RenderInterface::Render()
             }
             input.bounding_sphere = {tree.sphere_center.x, tree.sphere_center.y,
                 tree.sphere_center.z, tree.sphere_radius};
+            input.box = draw_box(tree.box);
         }
         else
             geometry = submission.mesh;
@@ -7257,6 +7269,15 @@ void R5RenderInterface::Render()
             const float scale =
                 std::max({world.i.magnitude(), world.j.magnitude(), world.k.magnitude()});
             input.bounding_sphere = {center.x, center.y, center.z, bounds.sphere_radius * scale};
+            // Bones can move a model out of its box.
+            if (!draw.skin_palette)
+            {
+                Fbox box;
+                box.set(bounds.box_min[0], bounds.box_min[1], bounds.box_min[2],
+                    bounds.box_max[0], bounds.box_max[1], bounds.box_max[2]);
+                box.xform(world);
+                input.box = draw_box(box);
+            }
         }
         if (!valid_handle_value(geometry))
             continue;
@@ -9679,6 +9700,7 @@ bool R5RenderInterface::collect_geometry(
         // only to the packed vertex positions consumed by the shader.
         tree.sphere_center = visual.visibility_data().sphere.P;
         tree.sphere_radius = visual.visibility_data().sphere.R;
+        tree.box = visual.visibility_data().box;
         draw.is_level = m_impl->static_collection_active &&
             (tree.static_tree || (m_impl->tree_wind.x == 0.f && m_impl->tree_wind.z == 0.f));
         draw.material = visual.tree_material_;

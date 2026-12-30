@@ -8,6 +8,7 @@
     }
   },
   "inputs": {
+    "boxes": {"source": "builtin.scene.boxes", "type": "storage_buffer<R5DrawBox>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "frameData": {
       "source": "builtin.frame.data",
       "type": "storage_buffer<R5FrameData>",
@@ -33,6 +34,8 @@
     }
   },
   "outputs": {
+    "drawnFirst": {"type": "storage_buffer<float>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "shown": {"type": "storage_buffer<float>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
     "indirectDraws": {
       "type": "draw_stream<opaque>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}

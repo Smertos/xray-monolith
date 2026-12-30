@@ -4962,6 +4962,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            meshes_.size() * sizeof(R5GpuGeometryRecord));
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
            gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord));
+    append(frame_segments, frame_capacity, "builtin.scene.boxes", gameplay_scene_.boxes.data(),
+           gameplay_scene_.boxes.size() * sizeof(R5GpuDrawBox));
     // Filled below, when the place of all vertices is known.
     gpu_draws_.resize(gameplay_scene_.draws.size());
     append(frame_segments, frame_capacity, "builtin.scene.draws", gpu_draws_.data(),
