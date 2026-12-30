@@ -69,6 +69,9 @@ R5RainOutput ps_rain(R5RainVertex input)
     float2 uv = input.uvFlip > 0.5 ? 1.0 - input.uv : input.uv;
     float4 texel = rainTexture.Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], uv);
     float alpha = saturate(texel.a * input.alpha);
+    // Four fifths of the texture are empty, and the blending would still read and write there.
+    if (alpha == 0.0)
+        discard;
     R5RainOutput output;
     output.sceneColor = float4(frame.rainColorAndDensity.rgb * texel.rgb, alpha);
     return output;

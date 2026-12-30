@@ -1106,7 +1106,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
                       (indirect_count->usage &
                           R5RenderGraphBufferTransferDestination) != 0,
                   "the cull output must expose one clearable indirect count") &&
-           expect(resources.buffer_descriptors.size() == 146U,
+           expect(resources.buffer_descriptors.size() == 148U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
            expect(rendering.compute_nodes.size() == 29U &&
                       rain_compute != rendering.compute_nodes.end() &&
@@ -1179,9 +1179,6 @@ bool compiles_json_driven_gameplay_abi_matrix()
                           node_order("gameplay_sun_shafts") &&
                       node_order("gameplay_sun_shafts") <
                           node_order("gameplay_dof_blur_x") &&
-                      // The exposure and the bloom follow the sun shafts as well.
-                      node_order("gameplay_sun_shafts") <
-                          node_order("gameplay_luminance") &&
                       node_order("gameplay_dof") <
                           node_order("gameplay_distortion_scene") &&
                       node_order("gameplay_distortion_scene") <

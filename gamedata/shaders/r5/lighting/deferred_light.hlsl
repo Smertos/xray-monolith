@@ -266,25 +266,37 @@ void r5_hemisphere_light(R5FrameData frame, float3 viewDirection, float3 normal,
     float hemi, float gloss, float materialCoordinate,
     out float3 diffuse, out float3 specular)
 {
-    float3 reflected = reflect(viewDirection, normal);
+    float rain = frame.rainColorAndDensity.a;
+    // The diffuse curve does not depend on the second cosine, which is that between the
+    // reflected view and the view.
+    float halfCosine = 0.5;
+    [branch]
+    if (rain > 0.0)
+    {
+        float facing = dot(viewDirection, normal);
+        halfCosine = 1.0 - facing * facing;
+    }
     float2 response = r5_material_response(materialCurves, materialSamplers[0],
-        hemi, 0.5 + 0.5 * dot(reflected, viewDirection), materialCoordinate);
+        hemi, halfCosine, materialCoordinate);
     // Under a roof the table is black.
     diffuse = frame.environmentAmbient.rgb;
     [branch]
     if (response.x > 0.0)
         diffuse += r5_environment_light(frame, normal) * response.x;
 
-    float rain = frame.rainColorAndDensity.a;
+    specular = 0.0;
+    [branch]
+    if (rain <= 0.0)
+        return;
     float strength = response.y * (gloss + rain * 0.25) * (1.0 - response.x) *
         15.0 * (rain * 2.0);
     // It scales the color of the surface, and the cubes hold at most 1.
     float3 brightest = frame.environmentHemi.rgb * frame.environmentHemi.rgb;
-    specular = 0.0;
     [branch]
     if (strength * max(max(brightest.r, brightest.g), brightest.b) <= 0.001)
         return;
 
+    float3 reflected = reflect(viewDirection, normal);
     reflected /= max(max(abs(reflected.x), abs(reflected.y)), abs(reflected.z));
     if (reflected.y < 0.999)
         reflected.y = reflected.y * 2.0 - 1.0;
