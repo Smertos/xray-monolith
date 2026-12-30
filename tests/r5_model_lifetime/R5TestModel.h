@@ -5,6 +5,7 @@
 #include "SkeletonMotions.h"
 #include "bone.h"
 
+#include <string>
 #include <vector>
 
 namespace r5_test_model
@@ -46,8 +47,17 @@ void write_surface(CMemoryWriter& model, u32 index, u32 format,
     model.close_chunk();
 }
 
-// A weapon-like model: a root bone with one child and no surfaces.
-inline void write_model(CMemoryWriter& model, u8 type = MT_SKELETON_RIGID)
+struct TestBone
+{
+    std::string name;
+    std::string parent;
+    Fvector rotation = {0.f, 0.f, 0.f};
+    Fvector translation = {0.f, 0.f, 0.f};
+};
+
+// A model without surfaces. The default is like a weapon: a root bone with one child.
+inline void write_model(CMemoryWriter& model, u8 type = MT_SKELETON_RIGID,
+    const std::vector<TestBone>& bones = {{"root", ""}, {"barrel", "root"}})
 {
     const ogf_header header = model_header(type);
     model.open_chunk(OGF_HEADER);
@@ -56,20 +66,20 @@ inline void write_model(CMemoryWriter& model, u8 type = MT_SKELETON_RIGID)
 
     Fobb box = {};
     model.open_chunk(OGF_S_BONE_NAMES);
-    model.w_u32(2);
-    model.w_stringZ("root");
-    model.w_stringZ("");
-    model.w(&box, sizeof(box));
-    model.w_stringZ("barrel");
-    model.w_stringZ("root");
-    model.w(&box, sizeof(box));
+    model.w_u32(static_cast<u32>(bones.size()));
+    for (const TestBone& bone : bones)
+    {
+        model.w_stringZ(bone.name.c_str());
+        model.w_stringZ(bone.parent.c_str());
+        model.w(&box, sizeof(box));
+    }
     model.close_chunk();
 
     const SBoneShape shape;
     const SJointLimit limits[3] = {};
     const Fvector zero = {0.f, 0.f, 0.f};
     model.open_chunk(OGF_S_IKDATA);
-    for (int bone = 0; bone != 2; ++bone)
+    for (const TestBone& bone : bones)
     {
         model.w_u32(1);
         model.w_stringZ("default_object");
@@ -82,8 +92,8 @@ inline void write_model(CMemoryWriter& model, u8 type = MT_SKELETON_RIGID)
         model.w_float(0.f); // break force
         model.w_float(0.f); // break torque
         model.w_float(0.f); // friction
-        model.w_fvector3(zero); // rotation
-        model.w_fvector3(zero); // translation
+        model.w_fvector3(bone.rotation);
+        model.w_fvector3(bone.translation);
         model.w_float(1.f); // mass
         model.w_fvector3(zero); // center of mass
     }

@@ -27,6 +27,7 @@ xray_add_test_group(xray_engine_tests
         xray.loading_frames ../loading_frames/LoadingFrameTests.cpp
         xray.space_restrictions ../space_restrictions/SpaceRestrictionTests.cpp
         xray.r5_model_lifetime ../r5_model_lifetime/R5ModelLifetimeTests.cpp
+        xray.r5_skeleton ../r5_skeleton/R5SkeletonTests.cpp
         xray.r5_level_loading ../r5_level_loading/R5LevelLoadingTests.cpp
 )
 
@@ -37,6 +38,8 @@ set_source_files_properties(../r5_level_loading/R5LevelLoadingTests.cpp PROPERTI
     SKIP_UNITY_BUILD_INCLUSION ON
     COMPILE_DEFINITIONS XRAY_R5_V1
 )
+# Its header and one of the physics define the same function.
+set_source_files_properties(../r5_skeleton/R5SkeletonTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 xray_apply_target_defaults(xray_engine_test_objects)
 target_compile_definitions(xray_engine_test_objects PRIVATE

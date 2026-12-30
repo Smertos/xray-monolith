@@ -980,10 +980,8 @@ bool R5SkeletalVisual::load_motions(LPCSTR name, IReader& reader)
 void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& instance,
     const Fmatrix& parent, u8 channel_mask)
 {
-    const bool moves = std::ranges::any_of(bone_blends_[bone.GetSelfID()],
-        [&](const CBlend* blend)
-        { return LL_GetMotion(blend->motionID, bone.GetSelfID()) != nullptr; });
-    if (!moves)
+    SKeyTable keys;
+    if (!collect_keys(bone.GetSelfID(), channel_mask, keys))
     {
         if (LL_GetBoneVisible(bone.GetSelfID()))
         {
@@ -997,8 +995,6 @@ void R5SkeletalVisual::build_bone_matrix(const CBoneData& bone, CBoneInstance& i
         }
         return;
     }
-    SKeyTable keys;
-    LL_BuldBoneMatrixDequatize(&bone, channel_mask, keys);
     LL_BoneMatrixBuild(bone.GetSelfID(), instance, &parent, keys);
 }
 
@@ -1477,35 +1473,45 @@ CMotion* R5SkeletalVisual::LL_GetMotion(MotionID id, u16 bone_id)
 void R5SkeletalVisual::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 channel_mask,
     SKeyTable& keys)
 {
-    CKey base_keys[MAX_CHANNELS][MAX_BLENDED];
-    for (CBlend* blend : bone_blends_[bone->GetSelfID()])
+    collect_keys(bone->GetSelfID(), channel_mask, keys);
+}
+
+// False if no animation moves the bone, in any channel.
+bool R5SkeletalVisual::collect_keys(u16 bone, u8 channel_mask, SKeyTable& keys)
+{
+    bool moves = false;
+    for (CBlend* blend : bone_blends_[bone])
     {
+        // Only a valid motion becomes a blend, but this bone may have none.
+        MotionVec* motions = motions_[blend->motionID.slot].bone_motions[bone];
+        if (!motions || blend->motionID.idx >= motions->size())
+            continue;
+        moves = true;
         if (blend->channel >= MAX_CHANNELS || !(channel_mask & (1 << blend->channel)))
             continue;
         int& count = keys.chanel_blend_conts[blend->channel];
         if (count >= MAX_BLENDED)
             continue;
-        CMotion* motion = LL_GetMotion(blend->motionID, bone->GetSelfID());
-        if (!motion)
-            continue;
-        keys.blends[blend->channel][count] = blend;
-        Dequantize(keys.keys[blend->channel][count], *blend, *motion);
-        QR2Quat(motion->_keysR[0], base_keys[blend->channel][count].Q);
-        if (motion->test_flag(flTKeyPresent))
+        const CMotion& motion = (*motions)[blend->motionID.idx];
+        CKey& key = keys.keys[blend->channel][count];
+        Dequantize(key, *blend, motion);
+        // R4 channels 0 and 1 are interpolated against the current pose. Only
+        // channels 2 and 3 are additive and therefore subtract their bind key.
+        if (blend->channel >= 2)
         {
-            if (motion->test_flag(flTKey16IsBit))
-                QT16_2T(motion->_keysT16[0], *motion, base_keys[blend->channel][count].T);
+            CKey base;
+            QR2Quat(motion._keysR[0], base.Q);
+            if (!motion.test_flag(flTKeyPresent))
+                base.T = motion._initT;
+            else if (motion.test_flag(flTKey16IsBit))
+                QT16_2T(motion._keysT16[0], motion, base.T);
             else
-                QT8_2T(motion->_keysT8[0], *motion, base_keys[blend->channel][count].T);
+                QT8_2T(motion._keysT8[0], motion, base.T);
+            keys_substruct(&key, &base, 1);
         }
-        else
-            base_keys[blend->channel][count].T = motion->_initT;
-        ++count;
+        keys.blends[blend->channel][count++] = blend;
     }
-    // R4 channels 0 and 1 are interpolated against the current pose. Only
-    // channels 2 and 3 are additive and therefore subtract their bind key.
-    for (u16 channel = 2; channel < MAX_CHANNELS; ++channel)
-        keys_substruct(keys.keys[channel], base_keys[channel], keys.chanel_blend_conts[channel]);
+    return moves;
 }
 
 void R5SkeletalVisual::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& instance,

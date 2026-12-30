@@ -257,6 +257,7 @@ class R5SkeletalVisual : public R5RenderVisual, public IKinematics
     bool load_motions(LPCSTR name, IReader& reader);
     void build_bone_matrix(const CBoneData& bone, CBoneInstance& instance, const Fmatrix& parent,
         u8 channel_mask);
+    bool collect_keys(u16 bone, u8 channel_mask, SKeyTable& keys);
     void calculate_bone_chain(const CBoneData& bone, CBoneInstance& instance, u8 channel_mask,
         bool ignore_callbacks);
     void attach_blend(CBoneData& bone, CBlend* blend);
