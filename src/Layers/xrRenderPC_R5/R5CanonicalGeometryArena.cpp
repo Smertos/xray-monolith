@@ -769,6 +769,7 @@ bool R5CanonicalGeometryArena::record_pending(VkCommandBuffer command,
                 .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
                 .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 .dstStageMask = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
+                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 .dstAccessMask = VK_ACCESS_2_INDEX_READ_BIT |
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
