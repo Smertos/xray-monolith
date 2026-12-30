@@ -96,7 +96,7 @@ ICF int iFloor(float x)
 		exponent -= (31 - 127) + 32;
 		exponent >>= 31;
 		a >>= 31;
-		r -= (imask & a);
+		r = int(u32(r) - u32(imask & a));
 		r &= exponent;
 		r ^= a;
 	}
@@ -117,7 +117,7 @@ ICF int iCeil(float x)
 		exponent -= (31 - 127) + 32;
 		exponent >>= 31;
 		a = ~(int(u32(a) - 1) >> 31); /* change sign */
-		r -= (imask & a);
+		r = int(u32(r) - u32(imask & a));
 		r &= exponent;
 		r ^= a;
 		r = int(0U - u32(r)); /* change sign */

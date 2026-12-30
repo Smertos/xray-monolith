@@ -327,8 +327,8 @@ void CDetailManager::UpdateVisibleM()
 				//				if ( ( _i + 1 ) < dwCC );
 				//					_mm_prefetch( (char *) *MS.slots[ _i + 1 ]  , _MM_HINT_T1 );
 
-				// if slot empty - continue
-				if (S.empty)
+				// A pending slot has no blades yet, and the bounds of its old place.
+				if (S.empty || S.type == stPending)
 				{
 					continue;
 				}
@@ -377,7 +377,7 @@ void CDetailManager::UpdateVisibleM()
 						float R = objects[sp.id]->bv_sphere.R;
 						float Rq_drcp = R * R * dist_sq_rcp; // reordered expression for 'ssa' calc
 
-						SlotItem **siIT = &(*sp.items.begin()), **siEND = &(*sp.items.end());
+						SlotItem **siIT = sp.items.data(), **siEND = siIT + sp.items.size();
 						for (; siIT != siEND; siIT++)
 						{
 							SlotItem& Item = *(*siIT);

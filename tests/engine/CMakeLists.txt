@@ -32,6 +32,11 @@ xray_add_test_group(xray_engine_tests
 
 # Its headers define macros such as Log.
 set_source_files_properties(../collision_tree/CollisionTreeTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+# It looks into the grass of R5, whose class differs from that of the other renderers.
+set_source_files_properties(../r5_level_loading/R5LevelLoadingTests.cpp PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION ON
+    COMPILE_DEFINITIONS XRAY_R5_V1
+)
 
 xray_apply_target_defaults(xray_engine_test_objects)
 target_compile_definitions(xray_engine_test_objects PRIVATE
