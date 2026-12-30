@@ -480,8 +480,10 @@ R5LightingOutput ps_deferred(R5LightingVertexOutput input)
         float addedGloss;
         r5_apply_wetness(frame, wetDepth, waterSplashes, waterFlow,
             materialSamplers[XRAY_R5_SAMPLER_LINEAR],
-            materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP], worldPosition, ddx(worldPosition),
-            ddy(worldPosition), gbufferAlbedo, pixel, normal, darkening, addedGloss);
+            materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP],
+            r5_compare::materialSamplers[XRAY_R5_SAMPLER_SHADOW], worldPosition,
+            ddx(worldPosition), ddy(worldPosition), gbufferAlbedo, pixel, normal, darkening,
+            addedGloss);
         wetness = r5_pack_halves(float2(darkening, addedGloss));
     }
     uint material = r5_material_bits(gbufferMaterial.Load(int3(pixel, 0)));
