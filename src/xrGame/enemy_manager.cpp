@@ -228,6 +228,9 @@ void CEnemyManager::remove_links(CObject* object)
 	if (m_last_enemy == object)
 		m_last_enemy = 0;
 
+	if (m_smart_cover_enemy == object)
+		m_smart_cover_enemy = 0;
+
 	if (m_selected == object)
 		m_selected = 0;
 }

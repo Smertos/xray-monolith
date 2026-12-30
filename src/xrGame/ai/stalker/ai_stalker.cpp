@@ -1377,6 +1377,21 @@ void CAI_Stalker::net_Relcase(CObject* O)
 {
 	inherited::net_Relcase(O);
 
+	// These are kept between updates, and the scripts get the best weapon back.
+	if (const CInventoryItem* item = smart_cast<CInventoryItem*>(O))
+	{
+		if (m_best_item_to_kill == item)
+			m_best_item_to_kill = 0;
+		if (m_best_ammo == item)
+			m_best_ammo = 0;
+		if (m_best_found_item_to_kill == item)
+			m_best_found_item_to_kill = 0;
+		if (m_best_found_ammo == item)
+			m_best_found_ammo = 0;
+	}
+	if (m_throw_ignore_object == O)
+		m_throw_ignore_object = 0;
+
 	sight().remove_links(O);
 	movement().remove_links(O);
 
