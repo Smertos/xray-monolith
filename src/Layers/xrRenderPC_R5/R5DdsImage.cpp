@@ -87,6 +87,54 @@ bool map_dxgi(std::uint32_t dxgi, TextureFormat& format) noexcept
     default: return false;
     }
 }
+
+void expand_dds_pixels(std::vector<std::byte>& file)
+{
+    constexpr std::size_t header_size = 128;
+    if (file.size() < header_size || read_u32(file.data()) != DdsMagic)
+        return;
+    const std::uint32_t flags = read_u32(file.data() + 80);
+    const std::uint32_t bits = read_u32(file.data() + 88);
+    const bool gray = (flags & DdpfLuminance) != 0;
+    const std::size_t pixel_size = bits / 8;
+    if ((flags & DdpfFourCc) != 0 || (!gray && (flags & DdpfRgb) == 0) ||
+        (bits != 8 && bits != 16 && bits != 24 &&
+            (bits != 32 || (flags & DdpfAlphaPixels) != 0)))
+    {
+        return;
+    }
+    // Blue, green, red, alpha.
+    std::array<std::uint32_t, 4> masks;
+    for (std::size_t channel = 0; channel != 3; ++channel)
+        masks[channel] = read_u32(file.data() + (gray ? 92 : 100 - channel * 4));
+    masks[3] = (flags & DdpfAlphaPixels) != 0 ? read_u32(file.data() + 104) : 0;
+
+    std::vector<std::byte> expanded(file.begin(), file.begin() + header_size);
+    constexpr std::array<std::uint32_t, 7> format = {DdpfRgb | DdpfAlphaPixels, 0, 32,
+        0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000};
+    std::memcpy(expanded.data() + 80, format.data(), sizeof(format));
+    expanded.reserve(header_size + (file.size() - header_size) / pixel_size * 4);
+    for (std::size_t offset = header_size; file.size() - offset >= pixel_size; offset += pixel_size)
+    {
+        std::uint32_t pixel = 0;
+        std::memcpy(&pixel, file.data() + offset, pixel_size);
+        for (std::size_t channel = 0; channel != masks.size(); ++channel)
+        {
+            const std::uint32_t mask = masks[channel];
+            const int shift = std::countr_zero(mask);
+            if (mask == 0)
+            {
+                // A format without alpha is opaque.
+                expanded.push_back(static_cast<std::byte>(channel == 3 ? 255 : 0));
+                continue;
+            }
+            const std::uint32_t largest = mask >> shift;
+            const std::uint32_t value = (pixel & mask) >> shift;
+            expanded.push_back(static_cast<std::byte>((value * 255 + largest / 2) / largest));
+        }
+    }
+    file = std::move(expanded);
+}
 } // namespace
 
 TextureImageDescription DdsParseResult::image_description() const noexcept
@@ -117,54 +165,6 @@ std::vector<std::byte> make_bgra_dds(const std::vector<std::byte>& pixels, std::
     std::memcpy(file.data(), header.data(), sizeof(header));
     std::memcpy(file.data() + sizeof(header), pixels.data(), pixels.size());
     return file;
-}
-
-void expand_dds_pixels(std::vector<std::byte>& file)
-{
-    constexpr std::size_t header_size = 128;
-    if (file.size() < header_size || read_u32(file.data()) != DdsMagic)
-        return;
-    const std::uint32_t flags = read_u32(file.data() + 80);
-    const std::uint32_t bits = read_u32(file.data() + 88);
-    const bool gray = (flags & DdpfLuminance) != 0;
-    const std::size_t pixel_size = bits / 8;
-    if ((flags & DdpfFourCc) != 0 || (!gray && (flags & DdpfRgb) == 0) ||
-        (bits != 8 && bits != 16 && bits != 24) ||
-        (file.size() - header_size) % pixel_size != 0)
-    {
-        return;
-    }
-    // Blue, green, red, alpha.
-    std::array<std::uint32_t, 4> masks;
-    for (std::size_t channel = 0; channel != 3; ++channel)
-        masks[channel] = read_u32(file.data() + (gray ? 92 : 100 - channel * 4));
-    masks[3] = (flags & DdpfAlphaPixels) != 0 ? read_u32(file.data() + 104) : 0;
-
-    std::vector<std::byte> expanded(file.begin(), file.begin() + header_size);
-    constexpr std::array<std::uint32_t, 7> format = {DdpfRgb | DdpfAlphaPixels, 0, 32,
-        0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000};
-    std::memcpy(expanded.data() + 80, format.data(), sizeof(format));
-    expanded.reserve(header_size + (file.size() - header_size) / pixel_size * 4);
-    for (std::size_t offset = header_size; offset != file.size(); offset += pixel_size)
-    {
-        std::uint32_t pixel = 0;
-        std::memcpy(&pixel, file.data() + offset, pixel_size);
-        for (std::size_t channel = 0; channel != masks.size(); ++channel)
-        {
-            const std::uint32_t mask = masks[channel];
-            const int shift = std::countr_zero(mask);
-            if (mask == 0)
-            {
-                // A format without alpha is opaque.
-                expanded.push_back(static_cast<std::byte>(channel == 3 ? 255 : 0));
-                continue;
-            }
-            const std::uint32_t largest = mask >> shift;
-            const std::uint32_t value = (pixel & mask) >> shift;
-            expanded.push_back(static_cast<std::byte>((value * 255 + largest / 2) / largest));
-        }
-    }
-    file = std::move(expanded);
 }
 
 DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
@@ -346,7 +346,8 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
         // Some legacy X-Ray DDS assets declare only the first eight mips but
         // retain the complete block-compressed tail in the payload. Accept it
         // only when the bytes exactly describe the full mathematically valid
-        // mip chain; arbitrary trailing data remains an error.
+        // mip chain. D3DX ignores other data behind the pixels, which many
+        // particle textures have.
         if (cursor != size && mip_levels < maximum_mips && !volume)
         {
             std::size_t full_cursor = payload_offset;
@@ -357,11 +358,9 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
                 cursor = full_cursor;
             }
             else
-                return failure(DdsFailure::TrailingLayoutMismatch, cursor);
+                build_layout(mip_levels, cursor);
         }
         result.failure = DdsFailure::None;
-        if (cursor != size)
-            return failure(DdsFailure::TrailingLayoutMismatch, cursor);
         result.info = { format, width, height, mip_levels, array_layers, cube, texture_format_srgb(format) };
         result.payload = bytes + payload_offset;
         result.payload_size = cursor - payload_offset;
@@ -375,6 +374,19 @@ DdsParseResult parse_dds(const void* input, std::size_t size) noexcept
     {
         return failure(DdsFailure::OutOfMemory, payload_offset);
     }
+}
+
+DdsParseResult parse_dds_file(std::vector<std::byte>& file) noexcept
+{
+    try
+    {
+        expand_dds_pixels(file);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return failure(DdsFailure::OutOfMemory, 0);
+    }
+    return parse_dds(file.data(), file.size());
 }
 
 const char* dds_failure_string(DdsFailure reason) noexcept
@@ -392,7 +404,6 @@ const char* dds_failure_string(DdsFailure reason) noexcept
     case DdsFailure::InvalidArraySize: return "invalid array size";
     case DdsFailure::SizeOverflow: return "size overflow";
     case DdsFailure::TruncatedPayload: return "truncated payload";
-    case DdsFailure::TrailingLayoutMismatch: return "trailing layout mismatch";
     case DdsFailure::OutOfMemory: return "out of memory";
     }
     return "unknown";

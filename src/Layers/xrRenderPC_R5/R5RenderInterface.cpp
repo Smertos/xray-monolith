@@ -1429,9 +1429,7 @@ struct R5RenderInterface::Impl
             if (read_world_texture_bytes(job.path.c_str(), bytes))
             {
                 result.read_success = true;
-                xray::render::r5::expand_dds_pixels(bytes);
-                const auto parsed = xray::render::r5::parse_dds(
-                    bytes.data(), bytes.size());
+                const auto parsed = xray::render::r5::parse_dds_file(bytes);
                 if (parsed && parsed.info.cube == job.cube &&
                     parsed.info.array_layers == job.layers)
                 {

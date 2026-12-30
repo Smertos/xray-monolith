@@ -470,6 +470,19 @@ void save_occluder(const std::string& path)
     save(path, occluders);
 }
 
+// One pixel of 24 bits, and what a picture editor left behind it. The pages of the
+// encyclopedia have such pixels, and many particle textures such an end.
+void save_old_texture(const std::string& path)
+{
+    CMemoryWriter dds;
+    dds.w("DDS ", 4);
+    const u32 header[31] = {124, 0x100f, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        32, 0x40, 0, 24, 0x00ff0000, 0x0000ff00, 0x000000ff, 0, 0x1000};
+    dds.w(header, sizeof(header));
+    dds.w("\x10\x20\x30" "CExtCEnd", 11);
+    save(path, dds);
+}
+
 void save_game(const std::string& root)
 {
     save_basic_game(root);
@@ -479,6 +492,7 @@ void save_game(const std::string& root)
     save(data + "shaders/r3/stub_notransform_t.vs", "float4 main() : SV_Position { return 0; }\n");
     save(data + "shaders/r3/stub_default.ps", "float4 main() : SV_Target { return 0; }\n");
     save_small_levels(data);
+    save_old_texture(data + "textures/ui/page.dds");
     std::filesystem::copy(data + "levels/small_0", data + "levels/hidden");
     save_occluder(data + "levels/hidden/level.hom");
     const std::string level = data + "levels/damaged/";
@@ -535,6 +549,15 @@ void a_level_releases_the_textures_of_the_last_one(Renderer& renderer)
         require(reports("released: ") == 1, name + " released textures with its unload");
     }
     renderer.render.set_texture_retention(std::chrono::seconds(30));
+}
+
+void the_interface_shows_old_textures()
+{
+    warnings.clear();
+    IUIShader* shader = RenderFactory->CreateUIShader();
+    shader->create("hud\\default", "ui\\page");
+    require(shader->inited() && warnings.empty(), "a picture of the interface was refused");
+    RenderFactory->DestroyUIShader(shader);
 }
 
 // The renderer makes the mesh of a model in the first frame that shows it, and frees
@@ -979,6 +1002,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
         animated_models_get_their_mesh_when_they_are_seen(renderer);
         occluders_hide_what_is_behind_them(renderer);
         a_capture_is_a_complete_folder(renderer);
+        the_interface_shows_old_textures();
     }
     print_warnings = true;
     for (int argument = 2; stock && argument != argument_count; ++argument)

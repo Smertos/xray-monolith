@@ -21,7 +21,6 @@ enum class DdsFailure : std::uint8_t
     InvalidArraySize,
     SizeOverflow,
     TruncatedPayload,
-    TrailingLayoutMismatch,
     OutOfMemory,
 };
 
@@ -38,12 +37,13 @@ struct DdsParseResult
     TextureImageDescription image_description() const noexcept;
 };
 
-// Turns uncompressed pixels of 8, 16, or 24 bits into 32-bit BGRA, as D3DX does.
-// Vulkan devices need not sample most of these layouts. Other files stay as
-// they are.
-void expand_dds_pixels(std::vector<std::byte>& file);
-
+// Accepts only the pixels that the renderer samples as they are.
 DdsParseResult parse_dds(const void* bytes, std::size_t size) noexcept;
+// For the files of the game: accepts what R4 does. Turns uncompressed pixels of 8,
+// 16, or 24 bits, or of 32 bits without alpha, into 32-bit BGRA, as D3DX does,
+// because Vulkan devices need not sample most of these layouts. The result points
+// into the file.
+DdsParseResult parse_dds_file(std::vector<std::byte>& file) noexcept;
 // A file of 32-bit pixels: blue, green, red, alpha.
 std::vector<std::byte> make_bgra_dds(const std::vector<std::byte>& pixels, std::uint32_t width, std::uint32_t height);
 

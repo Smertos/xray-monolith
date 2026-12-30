@@ -813,9 +813,13 @@ void LegacyDdsMipTailCompletesDeclaredPartialChain()
         "R4 samples color textures as stored, without sRGB decoding");
 
     bytes.push_back(std::byte{});
-    Require(parse_dds(bytes.data(), bytes.size()).failure ==
-            DdsFailure::TrailingLayoutMismatch,
-        "arbitrary DDS trailing data was accepted as a valid mip tail");
+    const DdsParseResult longer = parse_dds(bytes.data(), bytes.size());
+    Require(longer && longer.info.mip_levels == 8u && longer.subresources.size() == 8u &&
+            longer.payload_size < parsed.payload_size,
+        "other data behind the pixels was refused or became a mip tail");
+    bytes.resize(longer.payload_size + 127u);
+    Require(parse_dds(bytes.data(), bytes.size()).failure == DdsFailure::TruncatedPayload,
+        "a file with missing pixels was accepted");
 }
 
 // The drops on wet surfaces: water_sbumpvolume.dds has 16 slices.
@@ -888,11 +892,12 @@ void SavePictureIsAveragedAndReadBack()
     Require(make_save_picture_file({}).empty(), "a file was made without a picture");
 }
 
-// The lookup tables of SMAA and the color maps of the screen effects use these.
+// The lookup tables of SMAA, the color maps of the screen effects and the pictures
+// of the encyclopedia use these.
 void OldDdsPixelsBecome32Bit()
 {
     const auto file = [](std::uint32_t flags, std::array<std::uint32_t, 4> bits_and_masks,
-                          std::initializer_list<int> pixels) {
+                          std::initializer_list<int> pixels, std::uint32_t alpha = 0) {
         std::vector<std::byte> bytes(128);
         const auto write = [&](std::size_t offset, std::uint32_t value)
         { std::memcpy(bytes.data() + offset, &value, sizeof(value)); };
@@ -904,13 +909,13 @@ void OldDdsPixelsBecome32Bit()
         write(80, flags);
         for (std::size_t index = 0; index != bits_and_masks.size(); ++index)
             write(88 + index * 4, bits_and_masks[index]);
+        write(104, alpha);
         for (const int pixel : pixels)
             bytes.push_back(static_cast<std::byte>(pixel));
         return bytes;
     };
     const auto expands_to = [](std::vector<std::byte> bytes, std::array<int, 8> expected) {
-        expand_dds_pixels(bytes);
-        const DdsParseResult parsed = parse_dds(bytes.data(), bytes.size());
+        const DdsParseResult parsed = parse_dds_file(bytes);
         return parsed && parsed.info.format == TextureFormat::Bgra8Unorm &&
             parsed.info.width == 2 && parsed.payload_size == expected.size() &&
             std::ranges::equal(std::span(parsed.payload, parsed.payload_size), expected, {},
@@ -925,10 +930,19 @@ void OldDdsPixelsBecome32Bit()
     Require(expands_to(file(0x40u, {16, 0xf800, 0x07e0, 0x001f}, {0x00, 0xf8, 0x1f, 0x04}),
                 {0, 0, 255, 255, 255, 130, 0, 255}),
         "16-bit RGB was not expanded");
+    Require(expands_to(file(0x40u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 0, 4, 5, 6, 0}),
+                {1, 2, 3, 255, 4, 5, 6, 255}),
+        "32-bit RGB without alpha is not opaque");
+    Require(expands_to(file(0x20001u, {16, 0xff, 0, 0}, {7, 1, 8, 2}, 0xff00),
+                {7, 7, 7, 1, 8, 8, 8, 2}),
+        "8-bit gray with alpha was not expanded");
+    Require(expands_to(file(0x40u, {24, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 9, 9}),
+                {1, 2, 3, 255, 4, 5, 6, 255}),
+        "data behind the pixels was not ignored");
     std::vector<std::byte> other =
-        file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8});
+        file(0x41u, {32, 0xff0000, 0xff00, 0xff}, {1, 2, 3, 4, 5, 6, 7, 8}, 0xff000000);
     const std::vector<std::byte> before = other;
-    expand_dds_pixels(other);
+    Require(static_cast<bool>(parse_dds_file(other)), "a 32-bit file was refused");
     Require(other == before, "a 32-bit file changed");
 }
 } // namespace r5_vulkan_core_tests
