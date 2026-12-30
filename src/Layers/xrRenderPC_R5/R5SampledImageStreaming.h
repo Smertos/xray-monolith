@@ -22,6 +22,8 @@ struct R5PreparedSampledImage
     bool cube = false;
     // Its alpha cuts out a shape, such as grass or a fence.
     bool cutout = false;
+    // See r5_largest_alpha.
+    std::uint8_t largest_alpha = 255;
     std::vector<std::byte> data;
     std::vector<TextureSubresource> subresources;
 
@@ -71,6 +73,10 @@ std::uint32_t r5_mips_over_limit(const R5PreparedSampledImage& image,
 
 // What the system can still give without swapping, or 0 when that is not known.
 std::uint64_t r5_available_system_memory() noexcept;
+
+// No texel of any mip has more alpha than this. The result can be too high, but
+// never too low. Formats that no cut-out surface has count as opaque.
+std::uint8_t r5_largest_alpha(TextureFormat format, std::span<const std::byte> data) noexcept;
 
 // Removes the largest mips, but always keeps the last one.
 void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count);

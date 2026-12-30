@@ -4871,13 +4871,9 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             material.flags = static_cast<std::uint32_t>(source.recipe);
             if (!lod && valid_handle_value(source.lightmap))
                 material.flags |= R5GpuMaterialLightmapped;
-            const bool alpha_test = lod ||
-                source.recipe == R4MaterialRecipe::AlphaTest ||
-                source.recipe == R4MaterialRecipe::TreeWindBlend ||
-                source.recipe == R4MaterialRecipe::TreeStaticBlend;
-            material.alpha_mode = alpha_test ? 1U : 0U;
-            // R4 lod.ps clips at 96/255, and everything else at def_aref.
-            material.alpha_reference = lod ? 96.f / 255.f : alpha_test ? 200.f / 255.f : 0.f;
+            const std::uint8_t alpha_reference = r5_alpha_reference(source.recipe);
+            material.alpha_mode = alpha_reference != 0 ? 1U : 0U;
+            material.alpha_reference = static_cast<float>(alpha_reference) / 255.f;
             material.detail_scale = source.surface_textures.detail_scale;
             // R4 sload.h.
             material.parallax_height =
@@ -5211,7 +5207,8 @@ bool VulkanCore::enqueue_sampled_image(TextureHandle handle,
         texture.info = {
             .format = image.format, .width = image.width, .height = image.height,
             .mip_levels = image.mip_levels, .array_layers = image.array_layers,
-            .cube = image.cube, .srgb = texture_format_srgb(image.format)};
+            .cube = image.cube, .srgb = texture_format_srgb(image.format),
+            .largest_alpha = image.largest_alpha};
         pending_texture_uploads_.push_back({ticket, std::move(image)});
         sampled_image_streaming_wake_.notify_one();
         return true;

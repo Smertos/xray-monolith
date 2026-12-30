@@ -162,6 +162,38 @@ void dropping_mips_keeps_the_smaller_ones()
         "an image without smaller mips changed");
 }
 
+template <std::size_t Size>
+std::uint8_t largest_alpha(TextureFormat format, const std::array<unsigned, Size>& bytes)
+{
+    std::array<std::byte, Size> data;
+    std::ranges::transform(bytes, data.begin(), [](unsigned value) { return static_cast<std::byte>(value); });
+    return r5_largest_alpha(format, data);
+}
+
+void an_empty_cutout_is_found_in_each_format()
+{
+    using enum TextureFormat;
+    // Two mips in which all indices are 3, like the empty branches of the stock trees.
+    require(largest_alpha<16>(Bc1Unorm, {0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255}) == 0,
+        "an empty BC1 image is not empty");
+    require(largest_alpha<16>(Bc1Unorm, {0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 127, 255}) == 255,
+        "a texel of the last BC1 mip was missed");
+    require(largest_alpha<8>(Bc1Unorm, {1, 0, 0, 0, 255, 255, 255, 255}) == 255,
+        "BC1 with four colors has no transparent index");
+
+    require(largest_alpha<16>(Bc2Unorm, {0, 0, 0, 0xb0, 0x0a}) == 187, "wrong alpha of BC2");
+
+    require(largest_alpha<16>(Bc3Unorm, {150, 3, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}) == 150,
+        "BC3 with eight steps has more than its larger end");
+    require(largest_alpha<16>(Bc3Unorm, {3, 150}) == 150, "BC3 with six steps has more than its larger end");
+    // Index 7 in the last texel.
+    require(largest_alpha<16>(Bc3Unorm, {3, 150, 0, 0, 0, 0, 0, 0xe0}) == 255,
+        "the opaque index of BC3 was missed");
+
+    require(largest_alpha<8>(Rgba8Unorm, {255, 255, 255, 7, 255, 255, 255, 9}) == 9, "wrong alpha of RGBA");
+    require(largest_alpha<8>(Bc4Unorm, {}) == 255, "a format without alpha is opaque");
+}
+
 void images_shrink_to_fit_the_memory_limit()
 {
     // About 22 MB, 5.6 MB, 1.4 MB, 0.3 MB.
@@ -228,6 +260,7 @@ int R5SampledImageStreamingTests(int, char**)
 
     texture_lod_skips_the_mips_that_r4_skips();
     dropping_mips_keeps_the_smaller_ones();
+    an_empty_cutout_is_found_in_each_format();
     images_shrink_to_fit_the_memory_limit();
     the_limit_leaves_memory_to_the_system();
     a_reload_keeps_its_ticket();

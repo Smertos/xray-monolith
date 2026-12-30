@@ -59,6 +59,64 @@ std::uint32_t r5_mips_over_limit(const R5PreparedSampledImage& image,
     return count;
 }
 
+std::uint8_t r5_largest_alpha(TextureFormat format, std::span<const std::byte> data) noexcept
+{
+    const auto byte = [data](std::size_t offset) { return std::to_integer<std::uint32_t>(data[offset]); };
+    // The largest result over all pieces of the image. Most images end at the first one.
+    const auto largest = [&](std::size_t size, auto&& alpha_at) {
+        std::uint32_t result = 0;
+        for (std::size_t offset = 0; offset + size <= data.size() && result != 255; offset += size)
+            result = std::max(result, alpha_at(offset));
+        return static_cast<std::uint8_t>(result);
+    };
+    switch (format)
+    {
+    case TextureFormat::Rgba8Unorm:
+    case TextureFormat::Rgba8Srgb:
+    case TextureFormat::Bgra8Unorm:
+    case TextureFormat::Bgra8Srgb:
+        return largest(4, [&](std::size_t pixel) { return byte(pixel + 3); });
+    case TextureFormat::Bc1Unorm:
+    case TextureFormat::Bc1Srgb:
+        // Index 3 is transparent if the first color is not the larger one.
+        return largest(8, [&](std::size_t block) -> std::uint32_t {
+            const std::uint32_t first = byte(block) | (byte(block + 1) << 8U);
+            const std::uint32_t second = byte(block + 2) | (byte(block + 3) << 8U);
+            const std::uint32_t indices =
+                byte(block + 4) & byte(block + 5) & byte(block + 6) & byte(block + 7);
+            return first <= second && indices == 0xffU ? 0U : 255U;
+        });
+    case TextureFormat::Bc2Unorm:
+    case TextureFormat::Bc2Srgb:
+        return largest(16, [&](std::size_t block) {
+            std::uint32_t alpha = 0;
+            for (std::size_t index = block; index != block + 8; ++index)
+                alpha = std::max({alpha, byte(index) & 15U, byte(index) >> 4U});
+            return alpha * 17U;
+        });
+    case TextureFormat::Bc3Unorm:
+    case TextureFormat::Bc3Srgb:
+        return largest(16, [&](std::size_t block) {
+            const std::uint32_t first = byte(block);
+            const std::uint32_t second = byte(block + 1);
+            if (first > second)
+                return first;
+            // Here index 7 is opaque, and the others lie between the two or are 0.
+            std::uint64_t indices = 0;
+            for (std::size_t index = 0; index != 6; ++index)
+                indices |= std::uint64_t{byte(block + 2 + index)} << (8U * index);
+            for (std::uint32_t texel = 0; texel != 16; ++texel)
+            {
+                if (((indices >> (3U * texel)) & 7U) == 7U)
+                    return 255U;
+            }
+            return second;
+        });
+    default:
+        return 255;
+    }
+}
+
 void r5_drop_mips(R5PreparedSampledImage& image, std::uint32_t count)
 {
     count = std::min(count, image.mip_levels > 0 ? image.mip_levels - 1 : 0);
