@@ -99,7 +99,6 @@ void CSheduler::internal_Register(ISheduled* O, BOOL RT)
 		TNext.dwTimeForExecute = Device.dwTimeGlobal;
 		TNext.dwTimeOfLastExecute = Device.dwTimeGlobal;
 		TNext.Object = O;
-		TNext.scheduled_name = O->shedule_Name();
 		O->shedule.b_RT = TRUE;
 
 		ItemsRT.push_back(TNext);
@@ -111,7 +110,6 @@ void CSheduler::internal_Register(ISheduled* O, BOOL RT)
 		TNext.dwTimeForExecute = Device.dwTimeGlobal;
 		TNext.dwTimeOfLastExecute = Device.dwTimeGlobal;
 		TNext.Object = O;
-		TNext.scheduled_name = O->shedule_Name();
 		O->shedule.b_RT = FALSE;
 
 		// Insert into priority Queue
@@ -144,7 +142,7 @@ bool CSheduler::internal_Unregister(ISheduled* O, BOOL RT, bool warn_on_not_foun
 			if (Items[i].Object == O)
 			{
 #ifdef DEBUG_SCHEDULER
-                Msg("SCHEDULER: internal unregister [%s][%x][%s]", *Items[i].scheduled_name, O, "false");
+                Msg("SCHEDULER: internal unregister [%x][%s]", O, "false");
 #endif // DEBUG_SCHEDULER
 				Items[i].Object = NULL;
 				return (true);
@@ -325,7 +323,7 @@ void CSheduler::ProcessStep()
 		// Update
 		Item T = Top();
 #ifdef DEBUG_SCHEDULER
-        Msg("SCHEDULER: process step [%s][%x][false]", *T.scheduled_name, T.Object);
+        Msg("SCHEDULER: process step [%x][false]", T.Object);
 #endif // DEBUG_SCHEDULER
 		u32 Elapsed = dwTime - T.dwTimeOfLastExecute;
 		bool condition;
@@ -335,7 +333,7 @@ void CSheduler::ProcessStep()
 		{
 			// Erase element
 #ifdef DEBUG_SCHEDULER
-            Msg("SCHEDULER: process unregister [%s][%x][%s]", *T.scheduled_name, T.Object, "false");
+            Msg("SCHEDULER: process unregister [%x][%s]", T.Object, "false");
 #endif // DEBUG_SCHEDULER
 			// if (T.Object)
 			// Msg ("0x%08x UNREGISTERS because shedule_Needed() returned false",T.Object);
@@ -370,7 +368,7 @@ void CSheduler::ProcessStep()
 		if (!m_current_step_obj)
 		{
 #ifdef DEBUG_SCHEDULER
-            Msg("SCHEDULER: process unregister (self unregistering) [%s][%x][%s]", *T.scheduled_name, T.Object, "false");
+            Msg("SCHEDULER: process unregister (self unregistering) [%x][%s]", T.Object, "false");
 #endif // DEBUG_SCHEDULER
 			continue;
 		}
@@ -391,7 +389,6 @@ void CSheduler::ProcessStep()
 		TNext.dwTimeForExecute = dwTime + dwUpdate;
 		TNext.dwTimeOfLastExecute = dwTime;
 		TNext.Object = T.Object;
-		TNext.scheduled_name = T.Object->shedule_Name();
 		ItemsProcessed.push_back(TNext);
 
 

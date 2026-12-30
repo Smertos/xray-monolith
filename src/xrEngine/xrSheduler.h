@@ -10,9 +10,7 @@ private:
 	{
 		u32 dwTimeForExecute;
 		u32 dwTimeOfLastExecute;
-		shared_str scheduled_name;
 		ISheduled* Object;
-		u32 dwPadding; // for align-issues
 
 		IC bool operator <(const Item& I) const
 		{
