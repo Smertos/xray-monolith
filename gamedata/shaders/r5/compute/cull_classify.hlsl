@@ -20,7 +20,8 @@ XRAY_R5_BINDING_materials StructuredBuffer<R5MaterialRecord> materials;
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
 XRAY_R5_BINDING_nearLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> nearLeafIndirectDraws;
 XRAY_R5_BINDING_nearLeafDrawCount RWStructuredBuffer<uint> nearLeafDrawCount;
-XRAY_R5_BINDING_farLeafIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> farLeafIndirectDraws;
+XRAY_R5_BINDING_farLeafDraws RWStructuredBuffer<R5DrawRecord> farLeafDraws;
+XRAY_R5_BINDING_farLeafDepths RWStructuredBuffer<float> farLeafDepths;
 XRAY_R5_BINDING_farLeafDrawCount RWStructuredBuffer<uint> farLeafDrawCount;
 #endif
 #ifdef XRAY_R5_BINDING_opaqueDraws
@@ -227,7 +228,7 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 #else
     uint streamIndex;
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
-    // The camera has three streams, which all refer to the draws of the scene.
+    // The camera has three streams. cs_order_leaves makes the commands of the far leaves.
     R5IndexedIndirectDraw command = r5_indexed_command(draw, drawIndex);
     R5MaterialRecord material = materials[draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex];
@@ -244,7 +245,11 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
     else
     {
         InterlockedAdd(farLeafDrawCount[0], 1u, streamIndex);
-        farLeafIndirectDraws[streamIndex] = command;
+        farLeafDraws[streamIndex] = draw;
+        // Of the nearest point to the camera.
+        farLeafDepths[streamIndex] = sphere.w < 0.0 ? 0.0 :
+            mul(viewProjection, float4(sphere.xyz, 1.0)).w -
+                sphere.w * length(viewProjection[3].xyz);
     }
 #else
     InterlockedAdd(visibleDrawCount[0], 1u, streamIndex);

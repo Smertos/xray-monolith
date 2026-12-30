@@ -1,5 +1,6 @@
-// Orders the leaves in a shadow map of the sun, the nearest to the sun first. They hide
-// many of the others then, whose pixels would cost the most. The picture is the same.
+// Orders leaves for a shadow map of the sun, the nearest to the sun first, and the far
+// leaves of the camera, the nearest to the camera first. They hide many of the others
+// then, whose pixels would cost the most. The picture is the same.
 #include "common/abi_types.hlsl"
 
 XRAY_R5_BINDING_alphaDraws StructuredBuffer<R5DrawRecord> alphaDraws;
@@ -8,7 +9,8 @@ XRAY_R5_BINDING_alphaDrawCount StructuredBuffer<uint> alphaDrawCount;
 XRAY_R5_BINDING_indirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> indirectDraws;
 
 // Each draw counts those before it, so the work grows with the square of their number.
-// The busiest places have about 300. More than this keep the order of the culling.
+// The busiest shadow maps have about 300, and a view over a forest about 900. More than
+// this keep the order of the culling.
 static const uint R5_ORDERED_LEAVES = 1024u;
 
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
