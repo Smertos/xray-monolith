@@ -405,6 +405,43 @@ public:
 	}
 };
 
+// All hits, until one of them ends the search
+class _MM_ALIGN16 ray_stopper : public ray_collider<true, true, false, false>
+{
+public:
+	COLLIDER::stop_callback* stops;
+	void* user_data;
+
+	bool _hit(DWORD prim)
+	{
+		const int count = dest->r_count();
+		_prim(prim);
+		return dest->r_count() != count && stops(user_data, prim);
+	}
+
+	bool _stab(const AABBNoLeafNode* node)
+	{
+		float d;
+		if (!_box_sse((Fvector&)node->mAABB.mCenter, (Fvector&)node->mAABB.mExtents, d) || d > rRange)
+			return false;
+		return (node->HasLeaf() ? _hit(node->GetPrimitive()) : _stab(node->GetPos())) ||
+			(node->HasLeaf2() ? _hit(node->GetPrimitive2()) : _stab(node->GetNeg()));
+	}
+};
+
+bool COLLIDER::ray_query_until(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range,
+                               stop_callback* stops, void* user_data)
+{
+	m_def->syncronize();
+	r_clear();
+
+	ray_stopper RC;
+	RC._init(this, m_def->verts, m_def->tris, r_start, r_dir, r_range);
+	RC.stops = stops;
+	RC.user_data = user_data;
+	return RC._stab(((const AABBNoLeafTree*)m_def->tree->GetTree())->GetNodes());
+}
+
 void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
 {
 	m_def->syncronize();

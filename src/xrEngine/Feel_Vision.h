@@ -41,7 +41,6 @@ namespace Feel
 			Fvector cp_LAST; // last point found to be visible
 			CObject* O;
 			float fuzzy; // note range: (-1[no]..1[yes])
-			float Cache_vis;
 			u16 bone_id;
 		};
 

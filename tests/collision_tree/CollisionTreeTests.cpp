@@ -190,6 +190,7 @@ void rays_hit_what_is_there()
     CDB::COLLIDER collider;
     collider.ray_options(0);
     std::size_t hits = 0;
+    int blocked_rays = 0, free_rays = 0;
     for (int ray = 0; ray != 200; ++ray)
     {
         const Fvector start = Fvector().set(between(engine, 0.f, 200.f), 60.f, between(engine, 0.f, 200.f));
@@ -212,8 +213,27 @@ void rays_hit_what_is_there()
         require(found == expected, "ray " + std::to_string(ray) + " reports " + std::to_string(found.size()) +
                 " triangles and hits " + std::to_string(expected.size()));
         hits += found.size();
+
+        // The sight of the AI stops at the first opaque triangle.
+        collider.ray_options(CDB::OPT_CULL);
+        collider.ray_query(&model, start, direction, 200.f);
+        const auto ids = [&collider] {
+            std::vector<int> result;
+            for (int index = 0; index != collider.r_count(); ++index)
+                result.push_back(collider.r_begin()[index].id);
+            return result;
+        };
+        const auto opaque = [](void*, int triangle) { return triangle % 3 == 0; };
+        const std::vector<int> all = ids();
+        const auto first = std::ranges::find_if(all, [&](int triangle) { return opaque(nullptr, triangle); });
+        const bool blocked = collider.ray_query_until(&model, start, direction, 200.f, opaque, nullptr);
+        require(blocked == (first != all.end()), "ray " + std::to_string(ray) + " is blocked by nothing or by too little");
+        require(ids() == std::vector<int>(all.begin(), blocked ? first + 1 : first), "a stopped ray has other hits");
+        (blocked ? blocked_rays : free_rays)++;
+        collider.ray_options(0);
     }
     require(hits > 200, "the rays hit nothing");
+    require(blocked_rays > 20 && free_rays > 20, "the rays do not test both cases");
 }
 
 void check_level(const char* name)

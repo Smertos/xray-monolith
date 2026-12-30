@@ -149,6 +149,12 @@ namespace CDB
 		ICF void ray_options(u32 f) { ray_mode = f; }
 		void ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range = 10000.f);
 
+		// Collects the front faces on the ray, and ends when stops(user_data, triangle) is true.
+		// Then that triangle is the last result, and the function returns true.
+		typedef bool stop_callback(void* user_data, int triangle);
+		bool ray_query_until(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range,
+		                     stop_callback* stops, void* user_data);
+
 		ICF void box_options(u32 f) { box_mode = f; }
 		void box_query(const MODEL* m_def, const Fvector& b_center, const Fvector& b_dim);
 

@@ -49,7 +49,7 @@ private:
 	BOOL _RayQuery(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data,
 	               collide::test_callback* tb, CObject* ignore_object);
 	BOOL _RayQuery2(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data,
-	                collide::test_callback* tb, CObject* ignore_object);
+	                collide::test_callback* tb, CObject* ignore_object, CDB::COLLIDER::stop_callback* blocks);
 	BOOL _RayQuery3(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data,
 	                collide::test_callback* tb, CObject* ignore_object);
 public:
@@ -73,6 +73,10 @@ public:
 	// General collision query
 	BOOL RayQuery(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data,
 	              collide::test_callback* tb, CObject* ignore_object);
+	// The same, but a triangle of the level with blocks(user_data, triangle) makes all other hits
+	// irrelevant: then cb gets only this one. Finds front faces, as with OPT_CULL.
+	BOOL RayQueryUntil(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data,
+	                   collide::test_callback* tb, CObject* ignore_object, CDB::COLLIDER::stop_callback* blocks);
 	BOOL RayQuery(collide::rq_results& dest, ICollisionForm* target, const collide::ray_defs& rq);
 
 	bool BoxQuery(Fvector const& box_center,

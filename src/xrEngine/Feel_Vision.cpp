@@ -49,6 +49,11 @@ namespace Feel
 		return (fp->vis > fp->vis_threshold);
 	}
 
+	static bool feel_vision_blocks(void* params, int triangle)
+	{
+		return fis_zero(static_cast<SFeelParam*>(params)->parent->feel_vision_mtl_transp(NULL, triangle));
+	}
+
 #ifdef SPATIAL_CHANGE
 	IC BOOL feel_vision_test_callback(const collide::ray_defs &rd, CObject *object, LPVOID user_data)
 	{
@@ -66,7 +71,6 @@ namespace Feel
 		feel_visible.push_back(feel_visible_Item());
 		feel_visible_Item& I = feel_visible.back();
 		I.O = O;
-		I.Cache_vis = 1.f;
 		I.Cache.verts[0].set(0, 0, 0);
 		I.Cache.verts[1].set(0, 0, 0);
 		I.Cache.verts[2].set(0, 0, 0);
@@ -218,81 +222,63 @@ namespace Feel
 				                     collide::rq_target(
 					                     collide::rqtStatic | /**/collide::rqtObject | /**/collide::rqtObstacle));
 				SFeelParam feel_params(this, &*I, vis_threshold);
-				// check cache
-				if (I->Cache.result && I->Cache.similar(P, D, f))
+				// Often the triangle that blocked the last ray also blocks this one.
+				float _u, _v, _range;
+				if (CDB::TestRayTri(P, D, I->Cache.verts, _u, _v, _range, false) && (_range > 0 && _range < f))
 				{
-					// similar with previous query
-					feel_params.vis = I->Cache_vis;
-					// Log("cache 0");
+					feel_params.vis = 0.f;
 				}
 				else
 				{
-					float _u, _v, _range;
-					if (CDB::TestRayTri(P, D, I->Cache.verts, _u, _v, _range, false) && (_range > 0 && _range < f))
-					{
-						feel_params.vis = 0.f;
-						// Log("cache 1");
-					}
-					else
-					{
-						// cache outdated. real query.
-						VERIFY(!fis_zero(RD.dir.magnitude()));
-
+					VERIFY(!fis_zero(RD.dir.magnitude()));
 #ifdef SPATIAL_CHANGE
-					    if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, feel_vision_test_callback, const_cast<CObject*>(m_owner)))
+					collide::test_callback* const test = feel_vision_test_callback;
 #else
-					    if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, NULL, const_cast<CObject*>(m_owner)))
+					collide::test_callback* const test = NULL;
 #endif
-						{
-							I->Cache_vis = feel_params.vis;
-							I->Cache.set(P, D, f, TRUE);
-						}
-						else
-						{
-							// feel_params.vis = 0.f;
-							// I->Cache_vis = feel_params.vis ;
-							I->Cache.set(P, D, f, FALSE);
-						}
-						// Log("query");
-					}
+					g_pGameLevel->ObjectSpace.RayQueryUntil(RQR, RD, feel_vision_callback, &feel_params, test,
+					                                        const_cast<CObject*>(m_owner), feel_vision_blocks);
 				}
-				// Log("Vis",feel_params.vis);
-				r_spatial.clear_not_free();
-				g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
-
-				RD.flags = CDB::OPT_ONLYFIRST;
-
-				bool collision_found = false;
-				xr_vector<ISpatial*>::const_iterator i = r_spatial.begin();
-				xr_vector<ISpatial*>::const_iterator e = r_spatial.end();
-				for (; i != e; ++i)
+				// Another object in between can only hide what is still visible.
+				if (feel_params.vis >= feel_params.vis_threshold)
 				{
-					if (*i == m_owner)
-						continue;
+					r_spatial.clear_not_free();
+					g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
 
-					if (*i == I->O)
-						continue;
+					RD.flags = CDB::OPT_ONLYFIRST;
 
-					CObject const* object = (*i)->dcast_CObject();
+					bool collision_found = false;
+					xr_vector<ISpatial*>::const_iterator i = r_spatial.begin();
+					xr_vector<ISpatial*>::const_iterator e = r_spatial.end();
+					for (; i != e; ++i)
+					{
+						if (*i == m_owner)
+							continue;
+
+						if (*i == I->O)
+							continue;
+
+						CObject const* object = (*i)->dcast_CObject();
 
 #ifdef SPATIAL_CHANGE
-					if (object && object->spatial.type & STYPE_FEELVISIONIGNORE)
-					{
-						/* See through objects that have the flag. */
-						continue;
-					}
+						if (object && object->spatial.type & STYPE_FEELVISIONIGNORE)
+						{
+							/* See through objects that have the flag. */
+							continue;
+						}
 #endif
 
-					RQR.r_clear();
-					if (object && object->collidable.model && !object->collidable.model->_RayQuery(RD, RQR))
-						continue;
+						RQR.r_clear();
+						if (object && object->collidable.model && !object->collidable.model->_RayQuery(RD, RQR))
+							continue;
 
-					collision_found = true;
-					break;
+						collision_found = true;
+						break;
+					}
+
+					if (collision_found)
+						feel_params.vis = 0.f;
 				}
-
-				if (collision_found)
-					feel_params.vis = 0.f;
 
 				if (feel_params.vis < feel_params.vis_threshold)
 				{
