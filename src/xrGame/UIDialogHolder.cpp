@@ -306,6 +306,7 @@ bool CDialogHolder::IR_UIOnKeyboardPress(int dik)
 	//mouse click
 	if (dik == MOUSE_1 || dik == MOUSE_2 || dik == MOUSE_3)
 	{
+		GetUICursor().FollowSystemPointer();
 		Fvector2 cp = GetUICursor().GetCursorPosition();
 		EUIMessages action = (dik == MOUSE_1)
 			                     ? WINDOW_LBUTTON_DOWN
@@ -346,6 +347,7 @@ bool CDialogHolder::IR_UIOnKeyboardRelease(int dik)
 	//mouse click
 	if (dik == MOUSE_1 || dik == MOUSE_2 || dik == MOUSE_3)
 	{
+		GetUICursor().FollowSystemPointer();
 		Fvector2 cp = GetUICursor().GetCursorPosition();
 		EUIMessages action = (dik == MOUSE_1)
 			                     ? WINDOW_LBUTTON_UP

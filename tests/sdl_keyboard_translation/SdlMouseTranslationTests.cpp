@@ -210,6 +210,45 @@ void focus_loss_suspends_relative_mode_until_explicit_reactivation_without_losin
     if (!equals(policy.effective(), { false, false, true }))
         fail("explicit input deactivation did not suspend mouse policy");
 }
+
+void only_the_game_shows_a_pointer_while_it_has_the_focus()
+{
+    using xray::platform::CursorMode;
+    constexpr SdlEffectiveCursorPolicy menu = { false, true, false };
+    constexpr SdlEffectiveCursorPolicy play = { true, true, false };
+    constexpr SdlEffectiveCursorPolicy elsewhere = { false, false, true };
+
+    // As the engine starts: nobody has asked to hide the pointer of the system.
+    SdlCursorPolicy policy;
+    policy.initialize_focus(false);
+    policy.request_mode(CursorMode::ConfinedToWindow);
+    if (!equals(policy.effective(), elsewhere))
+        fail("a window without the focus took the pointer");
+    policy.focus_gained();
+    policy.set_input_active(true);
+    if (!equals(policy.effective(), menu))
+        fail("the first menu shows two pointers");
+
+    for (CursorMode const mode : { CursorMode::Relative, CursorMode::ConfinedToWindow, CursorMode::Relative })
+    {
+        SdlEffectiveCursorPolicy const& expected = mode == CursorMode::Relative ? play : menu;
+        policy.request_mode(mode);
+        if (!equals(policy.effective(), expected))
+            fail("a change between play and menu shows a wrong pointer");
+        policy.focus_lost();
+        if (!equals(policy.effective(), elsewhere))
+            fail("the system has no free pointer after a switch to another window");
+        policy.request_visibility(true);
+        policy.focus_gained();
+        policy.set_input_active(true);
+        if (!equals(policy.effective(), expected))
+            fail("a switch back does not restore the pointer of the game");
+    }
+
+    policy.request_mode(CursorMode::Normal);
+    if (!equals(policy.effective(), elsewhere))
+        fail("the end of the game does not give the pointer back");
+}
 } // namespace
 
 int main()
@@ -221,5 +260,6 @@ int main()
     wheel_converter_preserves_fractional_vertical_sign_and_ignores_horizontal_only();
     cursor_policy_applies_exact_normal_confined_and_relative_modes_without_capture_state();
     focus_loss_suspends_relative_mode_until_explicit_reactivation_without_losing_request();
+    only_the_game_shows_a_pointer_while_it_has_the_focus();
     return EXIT_SUCCESS;
 }

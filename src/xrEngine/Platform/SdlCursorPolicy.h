@@ -36,10 +36,12 @@ public:
     {
         bool const enabled = m_focused && m_input_active;
         bool const relative = enabled && m_requested_mode == CursorMode::Relative;
+        bool const grabbed = enabled && m_requested_mode != CursorMode::Normal;
         return {
             relative,
-            enabled && m_requested_mode != CursorMode::Normal,
-            enabled ? m_requested_visible && !relative : true,
+            grabbed,
+            // The menus of the game draw a pointer of their own.
+            !enabled || (m_requested_visible && !grabbed),
         };
     }
 
