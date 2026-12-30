@@ -4,6 +4,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -67,10 +70,55 @@ struct R5RenderGraphNodeSynchronizationPlan
     bool operator==(const R5RenderGraphNodeSynchronizationPlan&) const = default;
 };
 
+// How a node, a render pass, or nodes that read one after another use a resource.
+struct R5RenderGraphUse
+{
+    std::string source;
+    bool reads = false;
+    bool writes = false;
+    VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
+    VkAccessFlags2 access_mask = VK_ACCESS_2_NONE;
+    // Buffers have none.
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    R5RenderGraphNodeGroup first = {};
+    R5RenderGraphNodeGroup last = {};
+
+    void add(const R5RenderGraphUse& other)
+    {
+        reads = reads || other.reads;
+        writes = writes || other.writes;
+        stage_mask |= other.stage_mask;
+        access_mask |= other.access_mask;
+        last = other.last;
+    }
+};
+
+struct R5RenderGraphNodeUses
+{
+    std::string node_id;
+    R5RenderGraphNodeGroup group;
+    std::vector<R5RenderGraphUse> images;
+    std::vector<R5RenderGraphUse> buffers;
+};
+
+struct R5RenderGraphUses
+{
+    // In the order of the compiled graph.
+    std::vector<R5RenderGraphNodeUses> nodes;
+    // Only the images and buffers.
+    R5RenderGraphResourcePlan resources;
+    // What the frame before, or the owner of the same memory, may have done.
+    VkAccessFlags2 earlier_writes = R5RenderGraphWrites;
+};
+
 struct R5RenderGraphSynchronizationPlan
 {
     std::vector<R5RenderGraphNodeSynchronizationPlan> nodes;
     std::vector<R5RenderGraphImageBarrierPlan> final_image_barriers;
+    // Each plan for the same graph needs another one, because its results are kept.
+    std::uint64_t version = 0;
+    // For r5_synchronize_active_nodes. Only the plan for all nodes has it.
+    std::shared_ptr<const R5RenderGraphUses> uses;
 
     bool operator==(const R5RenderGraphSynchronizationPlan&) const = default;
 };
@@ -88,4 +136,10 @@ bool build_r5_render_graph_synchronization_plan(
     const R5CompiledRenderGraph& compiled,
     const R5RenderGraphResourcePlan& resources,
     R5RenderGraphSynchronizationPlan& plan, std::string& diagnostics);
+
+// The plan for a frame without the nodes that are zero in `active`. These have no barriers
+// either. What they would have written holds garbage, so nobody may depend on it.
+bool r5_synchronize_active_nodes(const R5RenderGraphUses& uses,
+    std::span<const std::uint8_t> active, R5RenderGraphSynchronizationPlan& plan,
+    std::string& diagnostics);
 } // namespace xray::render::r5

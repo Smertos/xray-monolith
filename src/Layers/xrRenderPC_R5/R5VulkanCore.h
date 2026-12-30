@@ -634,6 +634,10 @@ private:
     bool create_material_lut();
     bool create_neutral_light_texture();
     bool create_neutral_environment_texture();
+    // False for a pass that would change nothing in this frame.
+    bool pass_runs(const R5RenderGraphVulkanLayoutGeneration& graph, std::string_view node) const;
+    // False if the commands of an indirect draw come from a pass that does not run.
+    bool has_commands(const R5RenderGraphVulkanLayoutGeneration& graph, std::string_view node) const;
     bool record_render_graph(VkCommandBuffer command);
     bool record_aborted_frame(VkCommandBuffer command);
     void omit_unusable_gameplay_resources();
@@ -811,6 +815,14 @@ private:
     // The draws and the grass of the scene as the shaders read them.
     std::vector<R5GpuDrawRecord> gpu_draws_;
     std::vector<R5GpuGrassBatch> gpu_grass_batches_;
+    // The barriers for the passes that run. They change rarely.
+    struct ActivePasses
+    {
+        std::uint64_t graph = 0;
+        std::uint64_t version = 0;
+        std::vector<std::uint8_t> active;
+        R5RenderGraphSynchronizationPlan plan;
+    } active_passes_;
     // By mesh and palette. A surface can have more than one draw.
     std::unordered_map<std::uint64_t, std::uint32_t> skinned_geometries_;
     GameplayStaticCache gameplay_static_cache_;

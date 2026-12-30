@@ -175,6 +175,7 @@ public:
     // Null after an error.
     const R5RenderGraphFrameExecution* resolve(
         const R5RenderGraphVulkanLayoutGeneration& generation,
+        const R5RenderGraphSynchronizationPlan& synchronization_plan,
         std::uint32_t frame_index,
         std::span<const R5RenderGraphExternalImage> external_images,
         std::span<const R5RenderGraphExternalBuffer> external_buffers,
@@ -192,6 +193,7 @@ private:
     bool valid_ = false;
     std::uint64_t generation_ = 0;
     std::uint64_t pipeline_reloads_ = 0;
+    std::uint64_t plan_version_ = 0;
     std::uint32_t frame_index_ = 0;
     std::vector<R5RenderGraphExternalImage> images_;
     R5RenderGraphFrameExecution execution_;
@@ -204,8 +206,10 @@ build_r5_render_graph_external_buffer_descriptor_writes(
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalBuffer> external_buffers);
 
+// The plan is that of the generation, or one for fewer nodes.
 bool resolve_r5_render_graph_frame_execution(
     const R5RenderGraphVulkanLayoutGeneration& generation,
+    const R5RenderGraphSynchronizationPlan& synchronization_plan,
     std::uint32_t frame_index,
     std::span<const R5RenderGraphExternalImage> external_images,
     std::span<const R5RenderGraphExternalBuffer> external_buffers,

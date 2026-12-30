@@ -119,7 +119,7 @@ void specialized_ui_nodes_resolve_without_generic_pipeline_handles()
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(
-                source, 1, external_images, {}, execution, diagnostics),
+                source, source.synchronization_plan, 1, external_images, {}, execution, diagnostics),
         diagnostics);
     require(execution.nodes.size() == 2 &&
             execution.nodes[0].operation ==
@@ -144,7 +144,7 @@ void resolves_a_complete_frame_in_graph_order()
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(
-                source, 1, external_images, {}, execution, diagnostics),
+                source, source.synchronization_plan, 1, external_images, {}, execution, diagnostics),
         diagnostics);
     require(execution.nodes.size() == 1 &&
             execution.nodes[0].node_id == "frame",
@@ -202,7 +202,7 @@ void resolves_compressed_external_sampled_images()
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
     require(resolve_r5_render_graph_frame_execution(
-                source, 1, external_images, {}, execution, diagnostics),
+                source, source.synchronization_plan, 1, external_images, {}, execution, diagnostics),
         diagnostics);
     require(execution.nodes[0].image_barriers[0].image ==
                 external_images[2].image,
@@ -292,12 +292,12 @@ void a_kept_graph_equals_a_new_one()
     std::string diagnostics;
     const auto check = [&](const char* change, std::uint32_t frame = 1) {
         R5RenderGraphFrameExecution fresh;
-        require(resolve_r5_render_graph_frame_execution(source, frame, images, buffers, fresh,
-                    diagnostics), diagnostics);
+        require(resolve_r5_render_graph_frame_execution(source, source.synchronization_plan, frame,
+                    images, buffers, fresh, diagnostics), diagnostics);
         for (int time = 0; time != 2; ++time)
         {
             const R5RenderGraphFrameExecution* const kept =
-                cache.resolve(source, frame, images, buffers, diagnostics);
+                cache.resolve(source, source.synchronization_plan, frame, images, buffers, diagnostics);
             require(kept && *kept == fresh, std::string("a kept graph is old after a change of ") + change);
         }
     };
@@ -316,14 +316,18 @@ void a_kept_graph_equals_a_new_one()
     source.vulkan_rendering_plan.nodes[0].render_area.extent = {640, 360};
     ++source.generation;
     check("the graph");
+    source.synchronization_plan.final_image_barriers.clear();
+    ++source.synchronization_plan.version;
+    check("the passes that run");
     check("the frame slot", 0);
 
     // It really keeps the graph: a change without a new number is not seen.
     source.vulkan_rendering_plan.nodes[0].render_area.extent = {320, 180};
-    require(cache.resolve(source, 0, images, buffers, diagnostics)->nodes[0].render_area.extent.width == 640,
+    require(cache.resolve(source, source.synchronization_plan, 0, images, buffers, diagnostics)
+                ->nodes[0].render_area.extent.width == 640,
         "the graph is resolved again");
     buffers[0].buffer = VK_NULL_HANDLE;
-    require(!cache.resolve(source, 0, images, buffers, diagnostics) && !diagnostics.empty(),
+    require(!cache.resolve(source, source.synchronization_plan, 0, images, buffers, diagnostics) && !diagnostics.empty(),
         "a missing buffer is accepted");
 }
 
@@ -407,7 +411,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
         "builtin.frame.data", handle<VkBuffer>(90), 0, 256}};
     R5RenderGraphFrameExecution execution;
     std::string diagnostics;
-    require(resolve_r5_render_graph_frame_execution(source, 1, images,
+    require(resolve_r5_render_graph_frame_execution(source, source.synchronization_plan, 1, images,
                 buffers, execution, diagnostics), diagnostics);
     require(execution.compute_nodes.size() == 1 &&
             execution.steps.size() == 2 &&
@@ -435,7 +439,7 @@ void resolves_compute_steps_and_named_buffer_barriers()
     // The commands of a draw without an index buffer are smaller.
     source.vulkan_rendering_plan.nodes[0].operation =
         R5RenderGraphGraphicsOperation::DrawIndirect;
-    require(!resolve_r5_render_graph_frame_execution(source, 1, images,
+    require(!resolve_r5_render_graph_frame_execution(source, source.synchronization_plan, 1, images,
                 buffers, execution, diagnostics) &&
             diagnostics.find("command stride") != std::string::npos,
         "a stream of indexed draws was accepted for draws without indices");
@@ -489,7 +493,7 @@ void invalid_frame_preserves_previous_execution()
     execution.nodes.push_back({.node_id = "retained"});
     const R5RenderGraphFrameExecution retained = execution;
     std::string diagnostics;
-    require(!resolve_r5_render_graph_frame_execution(source, 2,
+    require(!resolve_r5_render_graph_frame_execution(source, source.synchronization_plan, 2,
                 std::array{R5RenderGraphExternalImage{"frame.frame",
                     handle<VkImage>(60), handle<VkImageView>(61),
                     VK_FORMAT_B8G8R8A8_SRGB}},

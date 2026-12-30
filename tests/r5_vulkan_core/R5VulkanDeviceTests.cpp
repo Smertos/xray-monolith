@@ -1016,8 +1016,12 @@ struct Device
             R5GameplayInvalidIndex, 0};
         if (frame_setup)
             frame_setup(scene.frame);
+        if (sun_maps)
+            scene.sun_shadow.settings[0] = 7;
         return core.publish_gameplay_scene(scene, images);
     }
+
+    bool sun_maps = false;
 
     // Runs frames until the upload worker has seen the injected fault.
     void wait_for_upload_fault(TextureHandle texture, VkResult result)
@@ -1197,21 +1201,21 @@ void EveryFrameStartsItsTransientsWithGarbage()
     const unsigned buffers = TransientGarbage::filled_buffers;
     device.render(draws);
     device.render(draws);
-    // The counts of the gameplay graph: all its transient images, and all its
-    // transient buffers without the counters.
+    // At most all transient images of the gameplay graph, and all transient buffers without
+    // the counters. Passes that are off in this scene do not use theirs.
     const auto& plan = device.core.active_render_graph_layout()->resource_plan;
     const auto expected_images = std::ranges::count(plan.images,
         R5RenderGraphImageLifetime::Transient, &R5RenderGraphImageResourcePlan::lifetime);
     const auto expected_buffers = std::ranges::count_if(plan.buffers, [](const auto& buffer) {
         return buffer.lifetime == R5RenderGraphBufferLifetime::Transient &&
             (buffer.usage & R5RenderGraphBufferTransferDestination) == 0; });
-    Require(TransientGarbage::filled_images - images == 2 * expected_images &&
-            TransientGarbage::filled_buffers - buffers == 2 * expected_buffers,
-        "a transient resource did not start each frame with garbage: " +
-            std::to_string(TransientGarbage::filled_images - images) + " of " +
-            std::to_string(2 * expected_images) + " images and " +
-            std::to_string(TransientGarbage::filled_buffers - buffers) + " of " +
-            std::to_string(2 * expected_buffers) + " buffers");
+    const auto check = [](const std::string& kind, unsigned filled, std::ptrdiff_t all) {
+        Require(filled % 2 == 0 && filled != 0 && filled <= 2 * all,
+            "some transient " + kind + " did not start each frame with garbage: " +
+                std::to_string(filled) + " of " + std::to_string(2 * all) + " in two frames");
+    };
+    check("images", TransientGarbage::filled_images - images, expected_images);
+    check("buffers", TransientGarbage::filled_buffers - buffers, expected_buffers);
     Require(TransientGarbage::unguarded == 0,
         "a transient did not wait for writes through other resources in its memory");
 }
@@ -1219,6 +1223,7 @@ void EveryFrameStartsItsTransientsWithGarbage()
 void CaptureHasTheImagesOfTheFrame()
 {
     Device device;
+    device.sun_maps = true;
     const std::array draws = {Device::draw(device.create_mesh().slot,
         device.create_color_materials({{200, 40, 40, 255}}).front())};
     const auto check = [&](const std::string& name) {
@@ -1232,7 +1237,7 @@ void CaptureHasTheImagesOfTheFrame()
         for (const char* source : {"gameplay_rigid.albedo", "gameplay_rigid.normal",
                  "gameplay_rigid.material", "gameplay_near_solid_depth.depth", "gameplay_sun_shadow_opaque0.depth",
                  "gameplay_sun_shadow_opaque1.depth", "gameplay_sun_shadow_opaque2.depth",
-                 "gameplay_local_shadow_clear.depth", "gameplay_lighting.sceneColor",
+                 "gameplay_lighting.sceneColor",
                  "gameplay_clouds.sceneColor", "final"})
         {
             const auto image = std::ranges::find(images, source, &CapturedImage::source);
@@ -1262,9 +1267,12 @@ void CaptureHasTheImagesOfTheFrame()
     check("first size");
     // The capture lists these times.
     const auto& nodes = device.core.frame_statistics().nodes;
-    const auto skinning = std::ranges::find(nodes, std::string_view("gameplay_skinning"), &FrameStatisticsNode::name);
-    Require(skinning != nodes.end() && skinning->active && skinning->gpu.available,
-        "the node that moves animated vertices has no GPU time");
+    const auto active = [&](std::string_view name) {
+        const auto node = std::ranges::find(nodes, name, &FrameStatisticsNode::name);
+        return node != nodes.end() && node->active && node->gpu.available;
+    };
+    Require(active("gameplay_cull") && !active("gameplay_skinning"),
+        "only passes that run must have a GPU time, and nothing here is animated");
     device.window = ResizedWindow;
     RequireStatus(device.core.begin_frame(device.window), Status::SwapchainRecreated, "no new swapchain");
     device.publish_graph();

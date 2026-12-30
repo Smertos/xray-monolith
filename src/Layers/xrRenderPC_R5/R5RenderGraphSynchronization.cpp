@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <string_view>
 
@@ -9,28 +10,7 @@ namespace xray::render::r5
 {
 namespace
 {
-// How a node, a render pass, or nodes that read one after another use a resource.
-struct Use
-{
-    std::string source;
-    bool reads = false;
-    bool writes = false;
-    VkPipelineStageFlags2 stage_mask = VK_PIPELINE_STAGE_2_NONE;
-    VkAccessFlags2 access_mask = VK_ACCESS_2_NONE;
-    // Buffers have none.
-    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    R5RenderGraphNodeGroup first = {};
-    R5RenderGraphNodeGroup last = {};
-
-    void add(const Use& other)
-    {
-        reads = reads || other.reads;
-        writes = writes || other.writes;
-        stage_mask |= other.stage_mask;
-        access_mask |= other.access_mask;
-        last = other.last;
-    }
-};
+using Use = R5RenderGraphUse;
 
 const R5RenderGraphImageResourcePlan* find_image(
     const R5RenderGraphResourcePlan& resources, std::string_view source)
@@ -309,14 +289,8 @@ bool append_output_use(const R5RenderGraphNode& node,
     return add_use(uses, std::move(use), node, diagnostics);
 }
 
-struct NodeUses
-{
-    std::vector<Use> images;
-    std::vector<Use> buffers;
-};
-
 bool collect_uses(const R5RenderGraphNode& node, const R5RenderGraphResourcePlan& resources,
-    NodeUses& uses, std::string& diagnostics)
+    R5RenderGraphNodeUses& uses, std::string& diagnostics)
 {
     for (const R5RenderGraphInput& input : node.inputs)
     {
@@ -375,61 +349,53 @@ std::vector<Use> join_uses(std::vector<Use> uses)
         return !before.writes && !use.writes && before.layout == use.layout; });
     return uses;
 }
-} // namespace
-
-bool build_r5_render_graph_synchronization_plan(
-    const R5RenderGraphDescription& description,
-    const R5CompiledRenderGraph& compiled,
-    const R5RenderGraphResourcePlan& resources,
-    R5RenderGraphSynchronizationPlan& plan, std::string& diagnostics)
+bool plan_synchronization(const R5RenderGraphUses& analysis,
+    std::span<const std::uint8_t> active, R5RenderGraphSynchronizationPlan& plan,
+    std::string& diagnostics)
 {
-    diagnostics.clear();
+    const bool all_run = std::ranges::all_of(active, [](std::uint8_t runs) { return runs != 0; });
     R5RenderGraphSynchronizationPlan candidate;
-    const std::vector<R5RenderGraphNodeGroup> groups =
-        r5_render_graph_groups(description, compiled);
-    const VkAccessFlags2 earlier_writes = compiled.barriers == R5RenderGraphBarriers::Flush ?
-        VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT : R5RenderGraphWrites;
     std::map<std::string, std::vector<Use>> image_uses;
     std::map<std::string, std::vector<Use>> buffer_uses;
     // All barriers of a batch are at its first node.
     std::vector<std::size_t> first_nodes;
-    for (std::size_t index = 0; index != compiled.nodes.size(); ++index)
+    std::optional<std::uint32_t> last_batch;
+    for (std::size_t index = 0; index != analysis.nodes.size(); ++index)
     {
-        if (compiled.nodes[index].description_index >= description.nodes.size())
-        {
-            diagnostics = "Compiled render-graph node index is invalid";
-            return false;
-        }
-        const R5RenderGraphNode& node =
-            description.nodes[compiled.nodes[index].description_index];
-        if (groups[index].batch == first_nodes.size())
-            first_nodes.push_back(index);
-        candidate.nodes.push_back({.node_id = node.id, .pass = groups[index].pass});
-        NodeUses uses;
-        if (!collect_uses(node, resources, uses, diagnostics))
-            return false;
-        const auto keep = [&](std::vector<Use>& found, std::map<std::string, std::vector<Use>>& all) {
-            for (Use& use : found)
+        if (!active[index])
+            continue;
+        const R5RenderGraphNodeUses& node = analysis.nodes[index];
+        if (last_batch != node.group.batch)
+            first_nodes.push_back(candidate.nodes.size());
+        last_batch = node.group.batch;
+        const R5RenderGraphNodeGroup group = {
+            static_cast<std::uint32_t>(first_nodes.size() - 1), node.group.pass};
+        candidate.nodes.push_back({.node_id = node.node_id, .pass = group.pass});
+        const auto keep = [&](const std::vector<Use>& found, std::map<std::string, std::vector<Use>>& all) {
+            for (Use use : found)
             {
-                use.first = use.last = groups[index];
+                use.first = use.last = group;
                 all[use.source].push_back(std::move(use));
             }
         };
-        keep(uses.images, image_uses);
-        keep(uses.buffers, buffer_uses);
+        keep(node.images, image_uses);
+        keep(node.buffers, buffer_uses);
     }
 
+    // If the node that writes it does not run, nothing depends on the contents.
     const auto not_produced = [&](const std::string& source, const Use& use) {
+        if (!use.reads || !all_run)
+            return false;
         diagnostics = "Graph node '" + candidate.nodes[first_nodes[use.first.batch]].node_id +
             "', or one beside it, reads '" + source + "' before it is produced";
-        return false;
+        return true;
     };
     // The frame before, or another resource in this one, used the same memory. Its contents
     // are gone.
     const auto reuse_memory = [&](const Use& use) {
         R5RenderGraphMemoryReusePlan& reuse =
             candidate.nodes[first_nodes[use.first.batch]].memory_reuse;
-        reuse.source_access_mask = earlier_writes;
+        reuse.source_access_mask = analysis.earlier_writes;
         reuse.destination_stage_mask |= use.stage_mask;
         reuse.destination_access_mask |= use.access_mask;
     };
@@ -446,7 +412,7 @@ bool build_r5_render_graph_synchronization_plan(
 
     for (auto& [source, all_uses] : image_uses)
     {
-        const R5RenderGraphImageResourcePlan& image = *find_image(resources, source);
+        const R5RenderGraphImageResourcePlan& image = *find_image(analysis.resources, source);
         const std::vector<Use> uses = join_uses(std::move(all_uses));
         const bool persistent = image.lifetime == R5RenderGraphImageLifetime::Persistent;
         const bool present = image.format == R5RenderGraphImageFormat::ExternalPresent;
@@ -458,11 +424,11 @@ bool build_r5_render_graph_synchronization_plan(
         };
         const Use& first = uses.front();
         Use before{.source = source, .stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .access_mask = earlier_writes};
+            .access_mask = analysis.earlier_writes};
         if (image.lifetime == R5RenderGraphImageLifetime::Transient)
         {
-            if (first.reads)
-                return not_produced(source, first);
+            if (not_produced(source, first))
+                return false;
             reuse_memory(first);
         }
         else if (persistent)
@@ -479,8 +445,8 @@ bool build_r5_render_graph_synchronization_plan(
         }
         else
         {
-            if (first.reads)
-                return not_produced(source, first);
+            if (not_produced(source, first))
+                return false;
             before.stage_mask = VK_PIPELINE_STAGE_2_NONE;
             before.access_mask = VK_ACCESS_2_NONE;
         }
@@ -518,7 +484,7 @@ bool build_r5_render_graph_synchronization_plan(
 
     for (auto& [source, all_uses] : buffer_uses)
     {
-        const R5RenderGraphBufferResourcePlan& buffer = *find_buffer(resources, source);
+        const R5RenderGraphBufferResourcePlan& buffer = *find_buffer(analysis.resources, source);
         const std::vector<Use> uses = join_uses(std::move(all_uses));
         const auto barrier = [&source](const Use& before, const Use& use) {
             return R5RenderGraphBufferBarrierPlan{source, before.stage_mask, before.access_mask,
@@ -530,7 +496,7 @@ bool build_r5_render_graph_synchronization_plan(
         if (buffer.lifetime != R5RenderGraphBufferLifetime::External)
         {
             Use before{.source = source, .stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                .access_mask = earlier_writes};
+                .access_mask = analysis.earlier_writes};
             std::size_t batch = 0;
             if ((buffer.usage & R5RenderGraphBufferTransferDestination) != 0)
             {
@@ -539,8 +505,8 @@ bool build_r5_render_graph_synchronization_plan(
             }
             else if (buffer.lifetime == R5RenderGraphBufferLifetime::Transient)
             {
-                if (first.reads)
-                    return not_produced(source, first);
+                if (not_produced(source, first))
+                    return false;
                 reuse_memory(first);
                 batch = first.first.batch;
             }
@@ -556,5 +522,52 @@ bool build_r5_render_graph_synchronization_plan(
     }
     plan = std::move(candidate);
     return true;
+}
+} // namespace
+
+bool build_r5_render_graph_synchronization_plan(
+    const R5RenderGraphDescription& description,
+    const R5CompiledRenderGraph& compiled,
+    const R5RenderGraphResourcePlan& resources,
+    R5RenderGraphSynchronizationPlan& plan, std::string& diagnostics)
+{
+    diagnostics.clear();
+    auto analysis = std::make_shared<R5RenderGraphUses>();
+    if (compiled.barriers == R5RenderGraphBarriers::Flush)
+        analysis->earlier_writes = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    analysis->resources.images = resources.images;
+    analysis->resources.buffers = resources.buffers;
+    const std::vector<R5RenderGraphNodeGroup> groups =
+        r5_render_graph_groups(description, compiled);
+    for (std::size_t index = 0; index != compiled.nodes.size(); ++index)
+    {
+        if (compiled.nodes[index].description_index >= description.nodes.size())
+        {
+            diagnostics = "Compiled render-graph node index is invalid";
+            return false;
+        }
+        const R5RenderGraphNode& node =
+            description.nodes[compiled.nodes[index].description_index];
+        R5RenderGraphNodeUses& uses = analysis->nodes.emplace_back();
+        uses.node_id = node.id;
+        uses.group = groups[index];
+        if (!collect_uses(node, resources, uses, diagnostics))
+            return false;
+    }
+    R5RenderGraphSynchronizationPlan candidate;
+    if (!plan_synchronization(*analysis, std::vector<std::uint8_t>(analysis->nodes.size(), 1),
+            candidate, diagnostics))
+        return false;
+    candidate.uses = std::move(analysis);
+    plan = std::move(candidate);
+    return true;
+}
+
+bool r5_synchronize_active_nodes(const R5RenderGraphUses& uses,
+    std::span<const std::uint8_t> active, R5RenderGraphSynchronizationPlan& plan,
+    std::string& diagnostics)
+{
+    diagnostics.clear();
+    return plan_synchronization(uses, active, plan, diagnostics);
 }
 } // namespace xray::render::r5
