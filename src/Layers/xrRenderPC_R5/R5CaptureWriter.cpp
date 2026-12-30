@@ -195,6 +195,11 @@ void write_history(CaptureJson& json, const profiler::GpuClockFiles* gpu_clock_f
                 if (frame.phase_ms[phase] > 0)
                     json.number(profiler::phase_name(static_cast<profiler::Phase>(phase)), frame.phase_ms[phase]);
             }
+            if (frame.slowest_script_ms > 0)
+            {
+                json.text("slowest_script", frame.slowest_script.data());
+                json.number("slowest_script_ms", frame.slowest_script_ms);
+            }
             json.end_object();
         }
         json.end_array();

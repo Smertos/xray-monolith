@@ -1,5 +1,7 @@
 #include "FrameHistory.h"
 
+#include <cstdio>
+
 namespace xray::profiler
 {
 const char* phase_name(Phase phase) noexcept
@@ -29,6 +31,12 @@ void FrameHistory::begin_frame(Clock::time_point now) noexcept
     current_ = {.number = current_.number + 1};
     begin_ = now;
     started_ = true;
+}
+
+void FrameHistory::set_slowest_script(float milliseconds, const char* name) noexcept
+{
+    current_.slowest_script_ms = milliseconds;
+    std::snprintf(current_.slowest_script.data(), current_.slowest_script.size(), "%s", name ? name : "");
 }
 
 void FrameHistory::set_gpu_time(
