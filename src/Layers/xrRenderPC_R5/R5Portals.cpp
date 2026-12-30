@@ -79,6 +79,34 @@ struct PortalWalk
         return complete;
     }
 };
+
+// Whether any way through the portals leads from a sector to another one.
+std::vector<bool> connected_sectors(u32 start,
+    std::span<const std::unique_ptr<R5LevelSector>> sectors, std::span<const R5LevelPortal> portals)
+{
+    std::vector<bool> connected(sectors.size());
+    std::vector<u32> waiting = {start};
+    connected[start] = true;
+    while (!waiting.empty())
+    {
+        const u32 from = waiting.back();
+        waiting.pop_back();
+        for (const u16 index : sectors[from]->portals)
+        {
+            const R5LevelPortal& portal = portals[index];
+            if (portal.vertices.size() < 3)
+                continue;
+            for (const u32 next : {portal.sector_front, portal.sector_back})
+            {
+                if (next >= sectors.size() || !sectors[next] || connected[next])
+                    continue;
+                connected[next] = true;
+                waiting.push_back(next);
+            }
+        }
+    }
+    return connected;
+}
 } // namespace
 
 bool r5_visible_sectors(const R5PortalCamera& camera,
@@ -90,6 +118,17 @@ bool r5_visible_sectors(const R5PortalCamera& camera,
     if (camera.sector >= sectors.size() || !sectors[camera.sector])
         return false;
     PortalWalk walk{camera, sectors, portals, portals_at_camera, occlusion, result, {}};
-    return walk.enter(camera.sector, camera.frustum);
+    if (!walk.enter(camera.sector, camera.frustum))
+        return false;
+    // Some levels have sectors without a way to them, such as a carpet on a wall of
+    // l01_escape. Nothing tells when they are hidden. A camera above one of them, such as
+    // a barrel, counts as inside it, and must see the rest of the level.
+    const std::vector<bool> connected = connected_sectors(camera.sector, sectors, portals);
+    for (u32 sector = 0; sector != sectors.size(); ++sector)
+    {
+        if (!connected[sector] && sectors[sector])
+            result.push_back({sector, camera.frustum});
+    }
+    return true;
 }
 } // namespace xray::render::r5

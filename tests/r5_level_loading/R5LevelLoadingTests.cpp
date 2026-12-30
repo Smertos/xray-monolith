@@ -847,10 +847,29 @@ void portals_show_the_right_sectors()
         require(house.look(outside, ahead, 0) == Views{1, 0, 0, 0}, "an occluder does not close a portal");
     }
     {
+        // No portal leads to the last two sectors, which know only each other.
+        Rooms lonely({{{-3.f, 3.f, 0.f, 3.f}}, {}, {{-3.f, 3.f, 0.f, 3.f}}});
+        const Fvector outside = Fvector().set(0.f, 1.5f, 2.f);
+        for (const Fvector& direction : {ahead, back})
+        {
+            const Views views = lonely.look(outside, direction, 0);
+            require(views[2] == 1 && views[3] == 1, "a sector without a way to it is not drawn");
+            // The whole picture, because nothing tells which part shows it.
+            for (const auto& view : lonely.visible)
+                require(view.sector < 2 || view.frustum.p_count == lonely.frustum.p_count,
+                    "a sector without a way to it is not in the whole picture");
+        }
+        require(lonely.look(outside, back, 0)[1] == 0, "a room behind the camera is drawn");
+        // From there, the others are the lonely ones.
+        const Views views = lonely.look(Fvector().set(0.f, 1.5f, 22.f), ahead, 2);
+        require(views == Views{1, 1, 1, 1}, "the two parts of a level do not see each other");
+    }
+    {
         // The second door leads out again, where the whole picture is searched already.
         Rooms passage({{{-3.f, 3.f, 0.f, 3.f}}, {{-3.f, 3.f, 0.f, 3.f}}});
         passage.portals[1].sector_back = 0;
-        require(passage.look(Fvector().set(0.f, 1.5f, 2.f), ahead, 0) == Views{1, 1, 0},
+        passage.sectors.pop_back();
+        require(passage.look(Fvector().set(0.f, 1.5f, 2.f), ahead, 0) == Views{1, 1},
             "the sector of the camera has a second view");
     }
     {

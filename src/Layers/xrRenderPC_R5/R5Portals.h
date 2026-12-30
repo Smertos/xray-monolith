@@ -48,8 +48,9 @@ struct R5PortalCamera
 // Finds the sectors that a camera sees through the portals, as CPortalTraverser of R4.
 // R4 also leaves out small and flat portals, and hides them behind fog. R5 has no such
 // fog, so it looks through them. A portal at the camera shows both of its sides, because
-// the sector of the camera can change a little before or behind it. Returns false if
-// there are too many views.
+// the sector of the camera can change a little before or behind it. A sector without a way
+// to it is always visible, although R4 never draws it. Returns false if there are too
+// many views.
 bool r5_visible_sectors(const R5PortalCamera& camera,
     std::span<const std::unique_ptr<R5LevelSector>> sectors,
     std::span<const R5LevelPortal> portals, std::span<const u16> portals_at_camera,
