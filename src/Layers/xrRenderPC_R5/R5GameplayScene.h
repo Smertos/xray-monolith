@@ -57,6 +57,36 @@ inline constexpr std::uint32_t R5GameplaySamplerPointClamp = 2U;
 inline constexpr std::uint32_t R5GameplaySamplerLinear = 3U;
 // Compares with a shadow map and filters the results of the four nearest texels.
 inline constexpr std::uint32_t R5GameplaySamplerShadow = 4U;
+// One for each kind of map, from here on; see r5_map_filter.
+inline constexpr std::uint32_t R5GameplaySamplerMaps = 5U;
+inline constexpr std::size_t R5GameplayMapKinds = 5;
+
+// How a kind of map is filtered. The setting r5_map_filters has a digit for each kind.
+struct R5MapFilter
+{
+    // At most this many probes; 0 for as many as r__tf_aniso allows.
+    float anisotropy = 0.f;
+    // Without r__tf_mipbias.
+    bool neutral_bias = false;
+    // Reads one mip level instead of a mix of two.
+    bool nearest_mip = false;
+    bool operator==(const R5MapFilter&) const = default;
+};
+using R5MapFilters = std::array<R5MapFilter, R5GameplayMapKinds>;
+
+// The last digit is the first kind.
+constexpr R5MapFilters r5_map_filters(int setting) noexcept
+{
+    constexpr std::array<R5MapFilter, 8> choices = {{{}, {4.f}, {2.f}, {1.f},
+        {4.f, true}, {1.f, true}, {4.f, true, true}, {1.f, true, true}}};
+    R5MapFilters result;
+    for (R5MapFilter& filter : result)
+    {
+        filter = choices[static_cast<std::size_t>(setting % 10) % choices.size()];
+        setting /= 10;
+    }
+    return result;
+}
 
 // The draws of an ordered stream keep their place in the scene. GPU culling,
 // which compacts draws in any order, sees only draws without a stream. The

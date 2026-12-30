@@ -91,6 +91,23 @@ nothing but trees moves.
 drawn from near to far, so that pixels behind nearer blades are not shaded. At 0 its slots come
 in the order of their grid. The picture is the same.
 
+## Filter of the maps
+
+`r5_map_filters` exists only in R5, for comparing. It has a digit for each kind of map, from right
+to left: details (their color, and that of the terrain layers), bump maps, fine bump maps (the
+errors `bump#`, and the bump maps of details and terrain layers), terrain masks, and cutouts
+(leaves, grass, fences). The base color of solid things always keeps the filter of the settings.
+
+| Digit | Probes, at most | `r__tf_mipbias` | Mip levels |
+|---|---|---|---|
+| 0 | as `r__tf_aniso` | yes | mixes two |
+| 1, 2, 3 | 4, 2, 1 | yes | mixes two |
+| 4, 5 | 4, 1 | no | mixes two |
+| 6, 7 | 4, 1 | no | takes the nearest one |
+
+The default is 0. With `r__tf_aniso 8`, `1111` shows no difference that one sees at 1920x1080. With 1 or
+2 probes for the fine bump maps, roads and bare soil get softer.
+
 ## Resolution of the scene
 
 `r5_render_scale` exists only in R5. It is on the page Modded Exes, Optimizations, and

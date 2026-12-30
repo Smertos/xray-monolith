@@ -449,7 +449,8 @@ static const float R5_FAR_TREE_ALPHA = 96.0 / 255.0;
 // Only decides which pixels exist. ps_near_leaf must do the same for such a draw.
 void ps_cutout_depth(R5SurfaceVertex input)
 {
-    clip(materialTextures[NonUniformResourceIndex(input.draw.z)].Sample(materialSamplers[0],
+    clip(materialTextures[NonUniformResourceIndex(input.draw.z)].Sample(
+        materialSamplers[XRAY_R5_SAMPLER_CUTOUT],
         float2(input.tangentAndU.w, input.binormalAndV.w)).a - R5_CUTOUT_ALPHA);
 }
 
@@ -499,7 +500,7 @@ void r5_sample_terrain(R5Material material, uint materialIndex, float2 baseUv,
     out half detailGloss)
 {
     half4 weights = half4(materialTextures[NonUniformResourceIndex(material.normalTexture)]
-        .Sample(materialSamplers[0], baseUv));
+        .Sample(materialSamplers[XRAY_R5_SAMPLER_TERRAIN_MASK], baseUv));
     weights /= max(dot(weights, 1.0), 0.0001);
 
     uint4 layers = materials[materialIndex].terrain;
@@ -512,10 +513,15 @@ void r5_sample_terrain(R5Material material, uint materialIndex, float2 baseUv,
     [unroll]
     for (uint layer = 0u; layer != 4u; ++layer)
     {
+        // Most places have one or two layers. All pixels of the thread decide together,
+        // because Sample needs its neighbors.
+        [branch]
+        if (!WaveActiveAnyTrue(weights[layer] != 0.0))
+            continue;
         detailColor += half3(materialTextures[NonUniformResourceIndex(detailIndices[layer])]
-            .Sample(materialSamplers[0], detailUv).rgb) * weights[layer];
+            .Sample(materialSamplers[XRAY_R5_SAMPLER_DETAIL], detailUv).rgb) * weights[layer];
         half4 packedNormal = half4(materialTextures[NonUniformResourceIndex(normalIndices[layer])]
-            .Sample(materialSamplers[0], detailUv).wzyx);
+            .Sample(materialSamplers[XRAY_R5_SAMPLER_FINE_BUMP], detailUv).wzyx);
         detailNormal += (packedNormal.xyz - 0.5) * weights[layer];
         detailGloss += packedNormal.w * weights[layer];
     }
@@ -524,14 +530,14 @@ void r5_sample_terrain(R5Material material, uint materialIndex, float2 baseUv,
 
 // R4 sload.h: a bump map, its compression error, and optional details.
 half3 r5_bump_normal(uint normalTexture, uint errorTexture,
-    float2 uv, out half packedGloss)
+    uint bumpSampler, float2 uv, out half packedGloss)
 {
     float4 bump = materialTextures[NonUniformResourceIndex(normalTexture)].Sample(
-        materialSamplers[0], uv);
+        materialSamplers[bumpSampler], uv);
     float3 error = 0.5;
     if (errorTexture != XRAY_R5_NO_TEXTURE)
         error = materialTextures[NonUniformResourceIndex(errorTexture)].Sample(
-            materialSamplers[0], uv).xyz;
+            materialSamplers[XRAY_R5_SAMPLER_FINE_BUMP], uv).xyz;
     packedGloss = half(bump.x);
     return half3(bump.wzy + error - 1.0);
 }
@@ -605,7 +611,7 @@ R5GBufferOutput r5_surface(R5SurfaceInput input, uint kind)
         material.normalErrorTexture != XRAY_R5_NO_TEXTURE)
         input.uv0 = r5_parallax_uv(material, input, uvDx, uvDy);
     float4 base = materialTextures[NonUniformResourceIndex(textureIndex)].Sample(
-        materialSamplers[0], input.uv0);
+        materialSamplers[kind == R5_SOLID ? 0u : XRAY_R5_SAMPLER_CUTOUT], input.uv0);
     // Without a length of one, because the encoding divides by the length.
     float3 worldNormal = input.worldNormal;
     half hemi = half(saturate(input.hemi));
@@ -666,7 +672,7 @@ R5GBufferOutput r5_surface(R5SurfaceInput input, uint kind)
         if (detailed)
         {
             detail = half4(materialTextures[NonUniformResourceIndex(material.detailTexture)]
-                .Sample(materialSamplers[0], detailUv));
+                .Sample(materialSamplers[XRAY_R5_SAMPLER_DETAIL], detailUv));
             albedo *= 2.0 * detail.rgb;
         }
         bumped = material.normalTexture != XRAY_R5_NO_TEXTURE;
@@ -674,12 +680,12 @@ R5GBufferOutput r5_surface(R5SurfaceInput input, uint kind)
         {
             half packedGloss;
             bump = r5_bump_normal(material.normalTexture,
-                material.normalErrorTexture, input.uv0, packedGloss);
+                material.normalErrorTexture, XRAY_R5_SAMPLER_BUMP, input.uv0, packedGloss);
             gloss = packedGloss * packedGloss;
             if (detailed && material.detailNormalTexture != XRAY_R5_NO_TEXTURE)
             {
                 bump += r5_bump_normal(material.detailNormalTexture,
-                    material.detailNormalErrorTexture, detailUv,
+                    material.detailNormalErrorTexture, XRAY_R5_SAMPLER_FINE_BUMP, detailUv,
                     packedGloss);
                 gloss *= 2.0 * packedGloss;
             }
@@ -754,7 +760,7 @@ R5GBufferOutput ps_near_leaf(R5SurfaceVertex input)
 R5GBufferOutput ps_grass(R5GrassVertex input)
 {
     float4 base = materialTextures[NonUniformResourceIndex(input.baseTexture)].Sample(
-        materialSamplers[0], input.uv);
+        materialSamplers[XRAY_R5_SAMPLER_CUTOUT], input.uv);
     clip(base.a - R5_CUTOUT_ALPHA);
     R5GBufferOutput output;
     // def_gloss of R4.

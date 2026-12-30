@@ -316,7 +316,9 @@ public:
     bool sampled_images_loading() const noexcept;
     // r__tf_aniso and r__tf_mipbias. Returns whether something changed; the render
     // graph must then be staged again, between two frames.
-    bool set_texture_filter(float anisotropy, float mip_bias) noexcept;
+    // "scale_bias" is the part of the bias that makes up for a smaller scene.
+    bool set_texture_filter(float anisotropy, float mip_bias, float scale_bias = 0.f,
+        const R5MapFilters& maps = {}) noexcept;
     // Sizes of the sun shadow maps, in the same way. The graph file has the sizes for
     // the default quality.
     bool set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept;
@@ -754,10 +756,12 @@ private:
     // The current ones of texture_samplers_, with and without anisotropy.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
     VkSampler linear_sampler_ = VK_NULL_HANDLE;
+    std::array<VkSampler, R5GameplayMapKinds> map_samplers_ = {};
     struct TextureSampler
     {
         float anisotropy = 1.f;
         float mip_bias = 0.f;
+        VkSamplerMipmapMode mip_mode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         VkSampler sampler = VK_NULL_HANDLE;
     };
     // Frames in flight and descriptors may still use an old one, and there are few
