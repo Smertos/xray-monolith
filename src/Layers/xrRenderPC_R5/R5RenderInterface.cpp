@@ -23,6 +23,7 @@
 #include "R5RenderDeviceRender.h"
 #include "R5RenderTarget.h"
 #include "R5StaticVisits.h"
+#include "R5ShorterIndices.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
 #include "R5FrameTask.h"
@@ -100,6 +101,7 @@ int ps_ssfx_gloss_method = 0;
 int ps_r5_swaying_lamp_shadows = 0;
 int ps_r5_grass_near_first = 1;
 int ps_r5_late_input = 1;
+int ps_r5_short_trunks = 1;
 int ps_r5_pass_times = 1;
 int ps_r5_render_scale = 100;
 float ps_ssfx_gloss_factor = 0.5f;
@@ -1302,6 +1304,17 @@ struct R5RenderInterface::Impl
         u32 vertex_buffer = 0;
         u32 index_buffer = 0;
         MeshHandle mesh;
+        u32 vertex_count = 0;
+    };
+
+    // A tree trunk, or a car of the same kind. Many visuals share each of them.
+    struct Trunk
+    {
+        MeshHandle tree_mesh;
+        GeometrySlice slice;
+        // One for each of R5ShorterIndexErrors, in short_mesh.
+        MeshHandle short_mesh;
+        std::array<GeometrySlice, xray::render::r5::R5ShorterIndexErrors.size()> lists;
     };
 
     struct LevelMeshCacheEntry
@@ -2329,6 +2342,15 @@ struct R5RenderInterface::Impl
     // Only while a level loads.
     std::set<std::pair<u32, u32>> level_triangle_copies;
     std::vector<LevelTreeMesh> level_tree_meshes;
+    // By the tree mesh, the first vertex and the first index.
+    std::map<std::tuple<std::uint32_t, u32, u32>, std::uint32_t> trunk_numbers;
+    std::vector<Trunk> trunks;
+    // Only while the level loads.
+    std::vector<xray::render::r5::R5ShorterIndexSource> trunk_sources;
+    std::unique_ptr<xray::render::r5::R5ShorterIndexBuilder> trunk_builder;
+    std::vector<MeshHandle> short_trunk_meshes;
+    // How many metres a pixel covers at a distance of one metre.
+    float pixel_width = 0.f;
     std::vector<LevelMeshCacheEntry> level_mesh_cache;
     MeshHandle level_sampled_mesh;
     MeshHandle level_deferred_static_lmh_mesh;
@@ -3749,6 +3771,11 @@ void R5RenderInterface::level_Load(IReader* level)
         // Every level visual now owns a slice of an uploaded cached mesh. The
         // raw level.geom buffers are only an upload source and otherwise keep
         // a second full CPU copy alive for the entire level.
+        if (!m_impl->trunk_sources.empty())
+        {
+            m_impl->trunk_builder = std::make_unique<xray::render::r5::R5ShorterIndexBuilder>(
+                std::exchange(m_impl->trunk_sources, {}));
+        }
         std::vector<Impl::LevelVertexBuffer>().swap(m_impl->level_vertex_buffers);
         std::vector<Impl::LevelIndexBuffer>().swap(m_impl->level_index_buffers);
         m_impl->texture_retention.level_loaded(
@@ -3784,8 +3811,99 @@ void R5RenderInterface::load_hemi_lights()
     Msg("* R5 level load: lamps for moving objects=%zu", m_impl->level_hemi_lights.size());
 }
 
+// Starts with the copies that the thread needs, because the buffers of the level go away.
+u32 R5RenderInterface::add_trunk(u32 vertex_buffer, u32 index_buffer, MeshHandle tree_mesh,
+    const GeometrySlice& slice)
+{
+    // Fewer triangles than this are not worth a list.
+    constexpr u32 fewest_indices = 96;
+    const Impl::LevelVertexBuffer& vertices = m_impl->level_vertex_buffers[vertex_buffer];
+    if (slice.index_count < fewest_indices)
+        return R5RenderVisual::NoTrunk;
+    const auto [entry, added] = m_impl->trunk_numbers.try_emplace(
+        {tree_mesh.slot, slice.first_vertex, slice.first_index},
+        static_cast<std::uint32_t>(m_impl->trunks.size()));
+    if (!added)
+        return entry->second;
+
+    xray::render::r5::R5ShorterIndexSource source;
+    source.positions.resize(slice.vertex_count);
+    source.texcoords.resize(slice.vertex_count);
+    for (u32 vertex = 0; vertex != slice.vertex_count; ++vertex)
+    {
+        VertexTree data;
+        std::memcpy(&data, vertices.bytes.data() +
+            std::size_t{slice.first_vertex + vertex} * vertices.stride, sizeof(data));
+        std::copy_n(data.position, 3, source.positions[vertex].begin());
+        for (std::size_t axis = 0; axis != 2; ++axis)
+            source.texcoords[vertex][axis] = static_cast<float>(data.texcoord[axis]) / 2048.f;
+    }
+    const auto first = m_impl->level_index_buffers[index_buffer].indices.begin() + slice.first_index;
+    source.indices.assign(first, first + slice.index_count);
+    m_impl->trunk_sources.push_back(std::move(source));
+    m_impl->trunks.push_back({tree_mesh, slice, {}, {}});
+    return entry->second;
+}
+
+// Between two frames, when the thread has finished.
+void R5RenderInterface::publish_short_trunks()
+{
+    if (!m_impl->trunk_builder || !m_impl->trunk_builder->finished())
+        return;
+    const std::unique_ptr<xray::render::r5::R5ShorterIndexBuilder> builder =
+        std::move(m_impl->trunk_builder);
+    std::size_t used = 0;
+    std::size_t index_total = 0;
+    // All trunks of a tree mesh share one mesh of lists.
+    for (const Impl::LevelTreeMesh& tree : m_impl->level_tree_meshes)
+    {
+        std::vector<std::uint16_t> indices;
+        std::vector<std::size_t> members;
+        for (std::size_t number = 0; number != m_impl->trunks.size(); ++number)
+        {
+            Impl::Trunk& trunk = m_impl->trunks[number];
+            const auto& lists = builder->lists()[number];
+            if (trunk.tree_mesh.slot != tree.mesh.slot || !lists)
+                continue;
+            members.push_back(number);
+            for (std::size_t list = 0; list != trunk.lists.size(); ++list)
+            {
+                const std::vector<std::uint16_t>& source = (*lists)[list];
+                trunk.lists[list] = {trunk.slice.first_vertex, trunk.slice.vertex_count,
+                    static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(source.size())};
+                indices.insert(indices.end(), source.begin(), source.end());
+            }
+        }
+        if (indices.empty())
+            continue;
+        StaticMeshData data;
+        data.vertex_layout = vertex_tree_layout();
+        data.vertex_count = tree.vertex_count;
+        data.vertex_owner = tree.mesh;
+        data.index_format = xray::render::r5::IndexFormat::Uint16;
+        data.index_bytes = {reinterpret_cast<const std::byte*>(indices.data()),
+            indices.size() * sizeof(std::uint16_t)};
+        data.index_count = indices.size();
+        // They count from the first vertex of their trunk.
+        data.has_foreign_indices = true;
+        const MeshHandle mesh = create_static_mesh(data);
+        if (!valid_handle_value(mesh))
+            continue;
+        m_impl->short_trunk_meshes.push_back(mesh);
+        for (const std::size_t number : members)
+            m_impl->trunks[number].short_mesh = mesh;
+        used += members.size();
+        index_total += indices.size();
+    }
+    Msg("* R5 far trunks: %zu of %zu have shorter index lists, %zu KB", used,
+        m_impl->trunks.size(), index_total * sizeof(std::uint16_t) / 1024);
+}
+
 void R5RenderInterface::level_Unload()
 {
+    // Its thread must not outlive the level.
+    m_impl->trunk_builder.reset();
+    m_impl->trunk_sources.clear();
     m_impl->texture_retention.level_unloaded();
     m_impl->device.forget_save_picture();
     // The main menu does not need the images of the game.
@@ -3826,6 +3944,15 @@ void R5RenderInterface::level_Unload()
         const bool destroyed = destroy_visual(owned);
         R_ASSERT2(destroyed, "R5 level visual destruction failed");
     }
+    // They use the vertices of the tree meshes, so they go first.
+    for (MeshHandle mesh : m_impl->short_trunk_meshes)
+    {
+        const bool destroyed = destroy_static_mesh(mesh);
+        R_ASSERT2(destroyed, "R5 mesh of the shorter trunks was not destroyed");
+    }
+    m_impl->short_trunk_meshes.clear();
+    m_impl->trunks.clear();
+    m_impl->trunk_numbers.clear();
     for (Impl::LevelTreeMesh& tree : m_impl->level_tree_meshes)
     {
         if (!valid_handle_value(tree.mesh))
@@ -5326,7 +5453,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                     return refuse("the upload of its geometry failed");
                 try
                 {
-                    m_impl->level_tree_meshes.push_back({vertex_buffer, index_buffer, tree_mesh});
+                    m_impl->level_tree_meshes.push_back(
+                        {vertex_buffer, index_buffer, tree_mesh, source.vertex_count});
                 }
                 catch (...)
                 {
@@ -5406,6 +5534,11 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
                 R5RenderVisual* rollback = visual;
                 destroy_visual(rollback);
                 return refuse("its triangles are invalid");
+            }
+            if (m_impl->materials[material->registry_index()].alpha_reference == 0)
+            {
+                visual->trunk_ = add_trunk(vertex_buffer, index_buffer, tree_mesh,
+                    visual->tree_lods_.empty() ? slice : visual->tree_lods_.front());
             }
             return visual;
         }
@@ -6257,6 +6390,8 @@ void R5RenderInterface::Calculate()
     r_ssaDISCARD = _sqr(ps_r__ssaDISCARD) / visibility_screen;
     // r_dtex_range of R4. The console cannot change its 75.
     m_impl->near_range = 75.f * visibility_screen / (1024.f * 768.f);
+    m_impl->pixel_width = 2.f * std::tan(deg2rad(visibility_fov) * .5f) /
+        static_cast<float>(std::max<u32>(Device.dwHeight, 1u));
     m_impl->tree_lod_start = _sqr(ps_r__GLOD_ssa_start / 3.f) / visibility_screen;
     m_impl->tree_lod_end = _sqr(ps_r__GLOD_ssa_end / 3.f) / visibility_screen;
     prepare_local_lights();
@@ -8226,6 +8361,7 @@ bool R5RenderInterface::drain_released_resources() noexcept
         return false;
     // Before the frame, because short memory releases unused textures.
     m_impl->publish_prepared_dds();
+    publish_short_trunks();
     const auto now = xray::render::r5::R5TextureRetention::Clock::now();
     if (now >= m_impl->next_texture_reload)
     {
@@ -9689,9 +9825,36 @@ bool R5RenderInterface::collect_geometry(
             slice = visual.tree_lods_[xray::render::r5::r4_slide_window_index(
                 lod, visual.tree_lods_.size())];
         }
+        MeshHandle mesh = visual.tree_mesh_;
+        if (ps_r5_short_trunks != 0 && visual.trunk_ != R5RenderVisual::NoTrunk &&
+            valid_handle_value(m_impl->trunks[visual.trunk_].short_mesh))
+        {
+            // The same for the camera and all shadow maps, or their depths would not fit.
+            const Impl::Trunk& trunk = m_impl->trunks[visual.trunk_];
+            const Fsphere& sphere = visual.visibility_data().sphere;
+            const Fmatrix& transform = visual.tree_transform_;
+            const float scale = std::max({transform.i.magnitude(), transform.j.magnitude(),
+                transform.k.magnitude(), EPS_S});
+            const float distance = Device.vCameraPosition.distance_to(sphere.P) - sphere.R;
+            // Half a pixel.
+            visual.trunk_list_ = xray::render::r5::r5_choose_shorter_indices(visual.trunk_list_,
+                std::max(distance, 0.f) * m_impl->pixel_width * .5f / scale);
+            if (visual.trunk_list_ != 0)
+            {
+                const GeometrySlice& list = trunk.lists[visual.trunk_list_ - 1U];
+                // Only specks below a pixel.
+                if (list.index_count == 0)
+                    return true;
+                if (list.index_count < slice.index_count)
+                {
+                    slice = list;
+                    mesh = trunk.short_mesh;
+                }
+            }
+        }
         Impl::WorldDraw draw;
         WorldSubmission& submission = draw.submission;
-        submission.mesh = visual.tree_mesh_;
+        submission.mesh = mesh;
         submission.first_index = slice.first_index;
         submission.index_count = slice.index_count;
         submission.vertex_offset = static_cast<std::int32_t>(slice.first_vertex);

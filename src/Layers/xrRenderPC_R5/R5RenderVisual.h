@@ -184,6 +184,10 @@ private:
     xray::render::r5::MeshHandle tree_mesh_;
     xray::render::r5::GeometrySlice tree_slice_;
     std::vector<xray::render::r5::GeometrySlice> tree_lods_;
+    // Which trunk of Impl::trunks this is, and the list that it used last.
+    static constexpr std::uint32_t NoTrunk = 0xffffffffU;
+    std::uint32_t trunk_ = NoTrunk;
+    std::uint8_t trunk_list_ = 0;
     std::shared_ptr<const xray::render::r5::SampledOpaqueMaterialRecord> tree_material_;
     Fmatrix tree_transform_ = {};
     float tree_color_scale_[5] = {};

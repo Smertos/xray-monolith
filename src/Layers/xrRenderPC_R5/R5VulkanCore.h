@@ -458,6 +458,13 @@ private:
         std::shared_ptr<const std::vector<std::byte>> index_storage;
         std::span<const std::byte> index_bytes;
         R5CanonicalGeometryArenaAddresses canonical_addresses;
+        // Another mesh has the vertices.
+        bool borrows_vertices = false;
+        // What the arena must free with this mesh.
+        R5CanonicalGeometryArenaAddresses own_addresses() const noexcept
+        {
+            return {borrows_vertices ? 0 : canonical_addresses.vertices, canonical_addresses.first_index};
+        }
         std::uint32_t generation = 1;
         // Bones that a skinned mesh needs, and 0 for all others.
         std::uint32_t bone_count = 0;

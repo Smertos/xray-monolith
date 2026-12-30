@@ -441,6 +441,32 @@ std::uint32_t R5CanonicalGeometryArena::chunk_of(VkDeviceAddress address) const 
     return static_cast<std::uint32_t>(chunk - device_chunks_.begin());
 }
 
+bool R5CanonicalGeometryArena::stage_indices(std::span<const std::uint16_t> indices,
+    std::uint32_t& first_index, std::string& diagnostics) noexcept
+{
+    if (!allocator_ || device_ == VK_NULL_HANDLE || indices.empty() || indices.size() >= R5NoIndices)
+    {
+        set_failure(diagnostics, "stage indices before initialization");
+        return false;
+    }
+    try
+    {
+        const auto first = reserve_indices(static_cast<std::uint32_t>(indices.size()), diagnostics);
+        if (!first)
+            return false;
+        first_index = *first;
+        if (stage_range(std::as_bytes(indices), IndexBuffer,
+                VkDeviceSize{*first} * sizeof(std::uint16_t), diagnostics))
+            return true;
+        release_indices(*first);
+    }
+    catch (...)
+    {
+        set_failure(diagnostics, "stage indices");
+    }
+    return false;
+}
+
 void R5CanonicalGeometryArena::cancel_pending(
     const R5CanonicalGeometryArenaAddresses& addresses) noexcept
 {
@@ -591,15 +617,8 @@ bool R5CanonicalGeometryArena::stage(std::span<const std::byte> vertices,
         {
             if (shares && index_ranges_.retain(shared_indices))
                 first_index = shared_indices;
-            else if (!shares)
-                first_index = reserve_indices(
-                    static_cast<std::uint32_t>(indices.size()), diagnostics);
-        }
-        if (first_index && !shares && !stage_range(std::as_bytes(indices), IndexBuffer,
-                VkDeviceSize{*first_index} * sizeof(std::uint16_t), diagnostics))
-        {
-            release_indices(*first_index);
-            first_index.reset();
+            else if (std::uint32_t own = 0; !shares && stage_indices(indices, own, diagnostics))
+                first_index = own;
         }
         if (!first_index)
         {

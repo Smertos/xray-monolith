@@ -3915,7 +3915,7 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
     MeshResource resource;
     // No frame has seen the addresses yet, so they need no retirement.
     const auto cleanup = [&]() noexcept
-    { canonical_geometry_arena_.release(resource.canonical_addresses); };
+    { canonical_geometry_arena_.release(resource.own_addresses()); };
 
     try
     {
@@ -3963,7 +3963,26 @@ MeshHandle VulkanCore::create_static_mesh(const StaticMeshData& mesh) noexcept
                 mesh.index_bytes.data, mesh.index_bytes.data + mesh.index_bytes.size);
             resource.index_bytes = *resource.index_storage;
         }
-        if (!mesh.validation_only)
+        if (valid_handle_value(mesh.vertex_owner))
+        {
+            const MeshResource* owner = mesh.vertex_owner.owner == resource_owner_ &&
+                    mesh.vertex_owner.slot < meshes_.size() ? &meshes_[mesh.vertex_owner.slot] : nullptr;
+            std::string arena_diagnostics = "The mesh with the vertices does not fit";
+            if (!owner || !owner->occupied || owner->generation != mesh.vertex_owner.generation ||
+                owner->canonical_addresses.vertices == 0 || owner->vertex_count != resource.vertex_count ||
+                owner->vertex_stride != resource.vertex_stride || resource.index_format != IndexFormat::Uint16 ||
+                !canonical_geometry_arena_.stage_indices(
+                    {reinterpret_cast<const std::uint16_t*>(resource.index_bytes.data()), resource.index_count},
+                    resource.canonical_addresses.first_index, arena_diagnostics))
+            {
+                emit(DiagnosticSeverity::Error, "create_static_mesh", VK_ERROR_INITIALIZATION_FAILED,
+                    "%s", arena_diagnostics.c_str());
+                return {};
+            }
+            resource.canonical_addresses.vertices = owner->canonical_addresses.vertices;
+            resource.borrows_vertices = true;
+        }
+        else if (!mesh.validation_only)
         {
             std::vector<std::byte> canonical_vertices;
             canonical_vertices.resize(
@@ -4105,8 +4124,8 @@ MeshHandle VulkanCore::create_skinned_mesh(std::span<const R5GpuSkinnedVertex> v
     {
         diagnostics = "Unexpected exception while creating a skinned mesh";
     }
-    canonical_geometry_arena_.cancel_pending(resource.canonical_addresses);
-    canonical_geometry_arena_.release(resource.canonical_addresses);
+    canonical_geometry_arena_.cancel_pending(resource.own_addresses());
+    canonical_geometry_arena_.release(resource.own_addresses());
     emit(DiagnosticSeverity::Error, "create_skinned_mesh", VK_ERROR_INITIALIZATION_FAILED, "%s",
         diagnostics.c_str());
     return {};
@@ -4130,7 +4149,7 @@ bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
     try
     {
         std::lock_guard streaming_lock(sampled_image_streaming_mutex_);
-        retired_geometry_.push_back({mesh.canonical_addresses, last_graphics_timeline_value_});
+        retired_geometry_.push_back({mesh.own_addresses(), last_graphics_timeline_value_});
     }
     catch (...)
     {
@@ -4138,7 +4157,7 @@ bool VulkanCore::destroy_mesh(MeshHandle handle) noexcept
             "Could not reserve deferred mesh retirement state");
         return false;
     }
-    R5CanonicalGeometryArenaAddresses unused = mesh.canonical_addresses;
+    R5CanonicalGeometryArenaAddresses unused = mesh.own_addresses();
     if (mesh.index_storage.use_count() > 1 &&
         std::ranges::any_of(meshes_, [&mesh](const MeshResource& other) {
             return &other != &mesh && other.index_storage == mesh.index_storage &&

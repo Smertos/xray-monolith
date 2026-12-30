@@ -91,6 +91,15 @@ nothing but trees moves.
 drawn from near to far, so that pixels behind nearer blades are not shaded. At 0 its slots come
 in the order of their grid. The picture is the same.
 
+## Trunks of far trees
+
+`r5_short_trunks` exists only in R5, for comparing times. A tree trunk has thousands of
+triangles, even when it is a few pixels wide. While a level starts, a thread makes five shorter
+lists of the triangles of each trunk. In the first, a vertex that is left out is at most 2 cm
+from the remaining surface, in the last 20 cm. At 1, the default, a trunk uses the shortest list
+whose error is below half a pixel, in the shadow maps as well. Loose twigs with a radius below
+half a pixel are not drawn. At 0 all trunks have all their triangles.
+
 ## Resolution of the scene
 
 `r5_render_scale` exists only in R5. It is on the page Modded Exes, Optimizations, and
