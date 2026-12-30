@@ -22,7 +22,7 @@
     "reflectionWeapon": {"source": "builtin.environment.reflectionWeapon", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "reflectionWindow": {"source": "builtin.environment.reflectionWindow", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "reflectionCone": {"source": "builtin.environment.reflectionCone", "type": "texture_cube<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "pdaImage": {"source": "gameplay_pda.color", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
+    "pdaImage": {"source": "gameplay_pda.color", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneDepth": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "access": "read", "binding": {"class": "depth_attachment", "load": "load", "store": "store"}},
     "depthTexture": {"source": "gameplay_near_solid_depth.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "access": "read_write", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "load", "store": "store"}}

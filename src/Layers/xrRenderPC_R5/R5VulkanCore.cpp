@@ -3283,7 +3283,8 @@ Status VulkanCore::create_swapchain(const FrameWindowState& state, bool recreati
         blend.pAttachments = &blend_attachment;
         pipeline_info.layout = shader_program_provider_ ?
             ui_pipeline_layout_ : pipeline_layout_;
-        const VkFormat ui_color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        // image2d<display_color>. R4 draws the interface into 8 bits as well.
+        const VkFormat ui_color_format = VK_FORMAT_R8G8B8A8_UNORM;
         const VkPipelineRenderingCreateInfo ui_rendering = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
             .colorAttachmentCount = 1,

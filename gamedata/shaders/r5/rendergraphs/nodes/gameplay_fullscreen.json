@@ -17,7 +17,7 @@
     "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}},
     "sceneColor": {"source": "gameplay_lighting.sceneColor", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "scaledScene": {"source": "gameplay_scaled_scene.color", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "uiColor": {"source": "gameplay_pda.color", "type": "image2d<scene_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
+    "uiColor": {"source": "gameplay_pda.color", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}}
   },
   "pushConstants": {
     "type": "R5OutputCorrection",
