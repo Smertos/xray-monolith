@@ -46,12 +46,15 @@ using namespace r5_test_game;
 
 std::vector<std::string> warnings;
 std::vector<std::string> texture_reports;
+std::vector<std::string> graph_reports;
 bool print_warnings = false;
 
 void on_log(LPCSTR line)
 {
     if (line && std::string_view(line).starts_with("* R5 texture"))
         texture_reports.push_back(line);
+    if (line && std::string_view(line).starts_with("* R5 graph shader stages"))
+        graph_reports.push_back(line);
     if (!line || line[0] != '!')
         return;
     warnings.push_back(line);
@@ -112,6 +115,10 @@ struct Renderer
         u32 height = 0;
         float half_width = 0.f;
         float half_height = 0.f;
+        // The game can end while a thread compiles its shaders.
+        device.Create(nullptr, width, height, half_width, half_height, false);
+        device.DestroyHW();
+        graph_reports.clear();
         device.Create(nullptr, width, height, half_width, half_height, false);
         ::Render = &render;
         render.create();
@@ -826,6 +833,43 @@ std::string read_text(const std::filesystem::path& path)
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+// The first number in a report.
+std::size_t compiled_shaders(const std::string& report)
+{
+    return std::strtoull(report.c_str() + report.find(':') + 1, nullptr, 10);
+}
+
+void the_shaders_of_the_game_are_ready_before_its_graph(Renderer& renderer)
+{
+    const auto draw = [&](bool gameplay) {
+        warnings.clear();
+        renderer.device.request_gameplay_graph(gameplay);
+        renderer.device.Begin();
+        renderer.device.End();
+    };
+    require(graph_reports.size() == 1, "the graph of the menu was not reported");
+    const std::size_t menu = compiled_shaders(graph_reports[0]);
+    draw(true);
+    require(graph_reports.size() == 3 && graph_reports[1].find("before the switch") != std::string::npos,
+        "the graph of the game was not published in the first frame");
+    require(compiled_shaders(graph_reports[1]) > 50, "the thread did not compile: " + graph_reports[1]);
+    require(compiled_shaders(graph_reports[2]) == menu, "the switch had to compile: " + graph_reports[2]);
+
+    // The switch still sees a changed shader, and names the one that is wrong.
+    draw(false);
+    const std::string path = "gamedata/shaders/r5/post/smaa.hlsl";
+    const std::string shader = read_text(path);
+    save(path, shader + "\nthis is wrong\n");
+    draw(true);
+    require(warnings.size() == 1 && warnings[0].find("graph switch rejected") != std::string::npos &&
+            warnings[0].find("smaa.hlsl") != std::string::npos,
+        "a wrong shader was not reported");
+    save(path, shader);
+    draw(true);
+    require(warnings.empty(), "the repaired shader was refused");
+    draw(false);
+}
+
 // Without a level only the final picture exists. xray.r5_vulkan_device checks the
 // images of the game.
 void a_capture_is_a_complete_folder(Renderer& renderer)
@@ -1083,6 +1127,7 @@ int R5LevelLoadingTests(int argument_count, char** arguments)
     Renderer renderer;
     if (!stock)
     {
+        the_shaders_of_the_game_are_ready_before_its_graph(renderer);
         damaged_parts_do_not_cost_the_level(renderer);
         equal_visuals_share_their_geometry(renderer);
         a_level_releases_the_textures_of_the_last_one(renderer);
