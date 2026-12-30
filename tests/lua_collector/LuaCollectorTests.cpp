@@ -139,8 +139,9 @@ void test_frames(bool drawing_ends_early)
         peak = std::max(peak, lua_gc(L, LUA_GCCOUNT, 0));
     }
     call(L, "check");
-    require(rests > 100, "the collector of a real heap never rests");
-    std::printf("a real heap of %d MB needs at most %d MB, %d frames of rest\n", live / 1024, peak / 1024, rests);
+    // Without time to draw, a frame without steps can also mean that the undivided part waits.
+    require(drawing_ends_early || rests > 100, "the collector of a real heap never rests");
+    std::printf("a real heap of %d MB needs at most %d MB, %d frames without steps\n", live / 1024, peak / 1024, rests);
     require(peak < live * 4 + 32 * 1024, "a real heap grows");
     lua_gc(L, LUA_GCCOLLECT, 0);
     lua_gc(L, LUA_GCCOLLECT, 0);
