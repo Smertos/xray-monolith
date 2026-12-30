@@ -492,6 +492,29 @@ struct R5ShadowViewState
 static const uint XRAY_R5_SHADOW_REDRAW = 1u;
 static const uint XRAY_R5_SHADOW_REDRAW_LEVEL = 2u;
 
+// A light with shadow maps that are out of date and wait for a pixel that needs them.
+struct R5WaitingLight
+{
+    // Where its light ends.
+    float4 sphere;
+    uint light;
+    // In localShadows. A spot light has one view, the others six.
+    uint firstView;
+    uint spot;
+    // A bit for each view that waits.
+    uint views;
+};
+static const uint XRAY_R5_MAX_SHADOWED_LIGHTS = 64u;
+
+struct R5ShadowSearch
+{
+    R5WaitingLight lights[XRAY_R5_MAX_SHADOWED_LIGHTS];
+    uint count;
+    uint3 pad0;
+    // A bit for each view that a pixel needs.
+    uint found[XRAY_R5_MAX_SHADOWED_LIGHTS];
+};
+
 bool r5_draws_shadow_view(R5ShadowViewState state)
 {
     return state.outdated != 0u && state.needed != 0u;

@@ -29,13 +29,4 @@ float r5_sun_map_share(R5SunShadowData shadow, uint map, float2 place, float vie
         toEnd / max(shadow.transitionWidths[map], 0.0001)));
 }
 
-// How far a ray from the camera stays within a part of the map. The camera is in it.
-float r5_sun_map_exit(float4x4 viewProjection, float3 camera, float3 ray, float part)
-{
-    float2 start = mul(viewProjection, float4(camera, 1.0)).xy;
-    float2 direction = mul(viewProjection, float4(ray, 0.0)).xy;
-    float2 ways = (part - start * sign(direction)) / max(abs(direction), 0.000001);
-    return min(ways.x, ways.y);
-}
-
 #endif

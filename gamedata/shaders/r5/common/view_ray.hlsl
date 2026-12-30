@@ -45,4 +45,29 @@ float r5_view_depth(float4 rows, float depth)
     return 1.0 / (last.x * (1.0 - r5_drawn_depth(depth)) + last.y);
 }
 
+// The rays of the world for many pixels at once: a ray is forward + ndc.x * right +
+// ndc.y * up.
+struct R5ViewRays
+{
+    float3 forward;
+    float3 right;
+    float3 up;
+};
+
+R5ViewRays r5_view_rays(R5FrameData frame)
+{
+    R5ViewRays rays;
+    rays.forward = r5_view_ray(frame, frame.inverseViewProjection, 0.0);
+    rays.right = r5_view_ray(frame, frame.inverseViewProjection, float2(1.0, 0.0)) - rays.forward;
+    rays.up = r5_view_ray(frame, frame.inverseViewProjection, float2(0.0, 1.0)) - rays.forward;
+    return rays;
+}
+
+// The view depth for a depth of the world. The hands need r5_view_depth.
+float r5_world_view_depth(R5FrameData frame, float depth)
+{
+    return 1.0 / (frame.inverseViewProjection[3].z * (1.0 - depth) +
+        frame.inverseViewProjection[3].w);
+}
+
 #endif
