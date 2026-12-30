@@ -38,6 +38,7 @@ struct R5CapturedShadowMap
     std::string view; // "spot", or the side of a point light.
     std::uint32_t size = 0;
     std::string drawn; // Why it was out of date, or nothing.
+    bool with_level = false; // Or only what can move.
     std::uint32_t state = 0; // Its place in R5CapturedShadowViews.
     std::string moving; // The first thing in the view that moves.
     float moved = -1.f; // How far that moved, in metres, or below 0.

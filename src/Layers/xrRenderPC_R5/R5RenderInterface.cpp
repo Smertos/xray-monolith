@@ -7424,19 +7424,22 @@ void R5RenderInterface::Render()
                     const char* const redraw = !view.tile ? nullptr :
                         m_impl->shadow_map_cache.redraw(*view.tile, view.projection, motion);
                     const std::uint32_t state = m_impl->shadow_map_cache.state_index(view.identity);
+                    const std::uint32_t redraw_bits = !redraw ? 0U :
+                        m_impl->shadow_map_cache.level_outdated(view.identity) ?
+                        xray::render::r5::R5ShadowRedrawAll : xray::render::r5::R5ShadowRedraw;
                     if (capture_shadow_maps && view.tile)
                     {
                         describe_shadow_map(local.light,
                             static_cast<std::size_t>(&view - views.data()), view.projection,
                             view.tile->size, redraw,
-                            mover);
+                            redraw_bits == xray::render::r5::R5ShadowRedrawAll, mover);
                         m_impl->captured_shadow_maps.back().state = state;
                     }
                     m_impl->shadow_maps += view.tile ? 1U : 0U;
                     m_impl->shadow_maps_outdated += redraw ? 1U : 0U;
                     gameplay_scene.local_shadows.push_back(
                         xray::render::r5::r5_local_shadow_record(view.projection,
-                            view.tile ? &*view.tile : nullptr, redraw != nullptr, state));
+                            view.tile ? &*view.tile : nullptr, redraw_bits, state));
                 }
                 gameplay_scene.lights.push_back(record);
             }
@@ -7709,7 +7712,7 @@ void R5RenderInterface::capture_draws()
 // Mirrors cs_cull_local, which chooses the draws of each map on the GPU.
 void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& light,
     std::size_t view, const xray::render::r5::R5SpotProjection& projection, std::uint32_t size,
-    const char* drawn, const xray::render::r5::R5MovingCaster* moving)
+    const char* drawn, bool with_level, const xray::render::r5::R5MovingCaster* moving)
 {
     using namespace xray::render::r5;
     static constexpr std::array<const char*, 6> sides = {
@@ -7722,6 +7725,7 @@ void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& 
     if (!drawn)
         return;
     map.drawn = drawn;
+    map.with_level = with_level;
     if (moving)
         map.moved = moving->distance;
     if (moving && moving->draw < m_impl->world_queue.size())
@@ -7741,6 +7745,7 @@ void R5RenderInterface::describe_shadow_map(const xray::render::r5::FrameLight& 
         if ((draw.flags & (R5GameplayDrawDomainMask | R5GameplayDrawCameraOnly)) != 0 ||
             family == R5GameplayShaderFamily::Hud || family == R5GameplayShaderFamily::Detail ||
             family == R5GameplayShaderFamily::Particle || r5_draw_stream(draw.flags) != R5OrderedStream::None ||
+            (!with_level && r5_never_moves(draw)) ||
             !r5_sphere_visible(projection, scene.instances[draw.instance_index].bounding_sphere))
         {
             continue;

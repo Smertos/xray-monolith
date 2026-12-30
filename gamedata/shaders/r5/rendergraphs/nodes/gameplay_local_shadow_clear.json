@@ -2,10 +2,12 @@
   "id": "gameplay_local_shadow_clear",
   "kind": "graphics",
   "program": {
-    "vertex": {"source": "r5/geometry/clear_shadow_tiles.hlsl", "entry": "vs_clear_tiles"}
+    "vertex": {"source": "r5/geometry/clear_shadow_tiles.hlsl", "entry": "vs_clear_tiles"},
+    "fragment": {"source": "r5/geometry/clear_shadow_tiles.hlsl", "entry": "ps_copy_level"}
   },
   "work": {"source": "builtin.draw.procedural", "type": "draw<procedural>", "operation": "draw_procedural", "vertexCount": 2304},
   "inputs": {
+    "levelDepth": {"source": "gameplay_level_shadow_clear.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
     "shadowViews": {"source": "gameplay_shadow_views.shadowViews", "type": "storage_buffer<R5ShadowViewState>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}},
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["vertex"]}}

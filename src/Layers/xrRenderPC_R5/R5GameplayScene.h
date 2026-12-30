@@ -355,6 +355,11 @@ struct R5GpuLightRecord
     std::uint32_t padding = 0;
 };
 
+// Each shadow map of a lamp has a second image, which keeps the shadows of what never moves
+// in the level. The first value copies it and draws all else on top.
+inline constexpr std::uint32_t R5ShadowRedraw = 1U;
+inline constexpr std::uint32_t R5ShadowRedrawAll = 3U;
+
 // A view of a local light. The lights with a shadow map come first.
 struct R5GpuLocalShadowRecord
 {
@@ -366,7 +371,7 @@ struct R5GpuLocalShadowRecord
     // Axis of the light, and the texel size at a distance of one metre, which
     // is 0 without a shadow map.
     std::array<float, 4> axis_and_texel = {};
-    // Whether this frame draws the map again.
+    // What this frame draws again: 0, R5ShadowRedraw, or R5ShadowRedrawAll.
     std::uint32_t redraw = 0;
     // Along the axis. Nothing behind it casts a shadow.
     float far_distance = 0.f;
@@ -497,6 +502,15 @@ struct R5GpuDrawRecord
     std::uint32_t family_index = 0;
     std::uint32_t flags = 0;
 };
+
+// Mirrors cull_classify.hlsl. Swaying trees belong to the level as well, and distant ones
+// turn with the camera.
+constexpr bool r5_never_moves(const R5GpuDrawRecord& draw) noexcept
+{
+    return (draw.flags & (R5GameplayDrawLevel | R5GameplayDrawDynamicGeometry)) == R5GameplayDrawLevel &&
+        (draw.family_index != static_cast<std::uint32_t>(R5GameplayShaderFamily::Tree) ||
+            (draw.flags & R5GameplayDrawTreeStatic) != 0);
+}
 
 struct R5GpuIndirectDraw
 {

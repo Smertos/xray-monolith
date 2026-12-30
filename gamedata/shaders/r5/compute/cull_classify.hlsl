@@ -42,6 +42,12 @@ XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 #ifdef XRAY_R5_BINDING_localShadows
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
+XRAY_R5_BINDING_levelOpaqueDraws RWStructuredBuffer<R5DrawRecord> levelOpaqueDraws;
+XRAY_R5_BINDING_levelOpaqueIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> levelOpaqueIndirectDraws;
+XRAY_R5_BINDING_levelOpaqueDrawCount RWStructuredBuffer<uint> levelOpaqueDrawCount;
+XRAY_R5_BINDING_levelAlphaDraws RWStructuredBuffer<R5DrawRecord> levelAlphaDraws;
+XRAY_R5_BINDING_levelAlphaIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> levelAlphaIndirectDraws;
+XRAY_R5_BINDING_levelAlphaDrawCount RWStructuredBuffer<uint> levelAlphaDrawCount;
 #endif
 
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
@@ -279,6 +285,35 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 }
 
 #ifdef XRAY_R5_BINDING_localShadows
+// Swaying trees belong to the level as well, and distant ones turn with the camera.
+bool r5_never_moves(R5DrawRecord draw)
+{
+    return (draw.flags & (XRAY_R5_DRAW_LEVEL | XRAY_R5_DRAW_DYNAMIC_GEOMETRY)) == XRAY_R5_DRAW_LEVEL &&
+        (draw.familyIndex != XRAY_R5_FAMILY_TREE || (draw.flags & XRAY_R5_DRAW_TREE_STATIC) != 0u);
+}
+
+// Like r5_emit_caster, for the image that keeps the shadows of the level.
+void r5_emit_level_caster(R5DrawRecord draw, uint materialIndex)
+{
+    uint streamIndex;
+    if (materials[materialIndex].alphaMode != 0u)
+    {
+        InterlockedAdd(levelAlphaDrawCount[0], 1u, streamIndex);
+        if (streamIndex >= XRAY_R5_MAX_DRAWS)
+            return;
+        levelAlphaDraws[streamIndex] = draw;
+        levelAlphaIndirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
+    }
+    else
+    {
+        InterlockedAdd(levelOpaqueDrawCount[0], 1u, streamIndex);
+        if (streamIndex >= XRAY_R5_MAX_DRAWS)
+            return;
+        levelOpaqueDraws[streamIndex] = draw;
+        levelOpaqueIndirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
+    }
+}
+
 // Emits a draw once for each local shadow map that it can cast into.
 [numthreads(64, 1, 1)]
 void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
@@ -293,6 +328,7 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
     uint flags = draw.flags;
+    bool level = r5_never_moves(draw);
     uint shadowCount = frameData[0].rendererSettings1.w;
     [loop]
     for (uint shadow = 0u; shadow < shadowCount; ++shadow)
@@ -300,7 +336,8 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
         R5LocalShadowRecord view = localShadows[shadow];
         if (view.axisAndTexel.w <= 0.0)
             continue;
-        if (!r5_draws_shadow_view(shadowViews[view.stateIndex]))
+        R5ShadowViewState state = shadowViews[view.stateIndex];
+        if (level ? !r5_draws_level_shadow(state) : !r5_draws_shadow_view(state))
             continue;
         float4 sphere = instance.boundingSphere;
         // The depth of a perspective view says little about the far plane.
@@ -310,7 +347,10 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
             !r5_sphere_visible(view.viewProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
-        r5_emit_caster(draw, materialIndex, 0.0);
+        if (level)
+            r5_emit_level_caster(draw, materialIndex);
+        else
+            r5_emit_caster(draw, materialIndex, 0.0);
     }
 }
 #endif
