@@ -455,6 +455,7 @@ void R5ShadowMapCache::begin_frame(std::uint64_t drawn_frames, float sway_turn) 
         current_.clear();
     drawn_frames_ = drawn_frames;
     last_sway_phase_ = sway_phase_;
+    sway_turn_ = sway_turn;
     sway_phase_ += sway_turn;
     previous_.swap(current_);
     current_.clear();
@@ -526,11 +527,11 @@ void R5ShadowMapCache::clear() noexcept
 
 R5GpuLocalShadowRecord r5_local_shadow_record(
     const R5SpotProjection& projection, const SpotShadowTile* tile,
-    bool redraw, std::uint32_t state_index) noexcept
+    std::uint32_t redraw, std::uint32_t state_index) noexcept
 {
     R5GpuLocalShadowRecord record;
     record.state_index = state_index;
-    record.redraw = tile && redraw ? 1U : 0U;
+    record.redraw = tile ? redraw : 0U;
     record.view_projection = projection.view_projection;
     record.far_distance = projection.far_distance;
     std::copy_n(projection.axis.begin(), 3, record.axis_and_texel.begin());

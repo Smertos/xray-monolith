@@ -65,7 +65,7 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
         return R5GameplayMaxLights / 8U;
     if (type == "storage_buffer<R5ShadowViewState>")
         return 8;
-    if (type == "storage_buffer<R5SunViewState>")
+    if (type == "storage_buffer<R5SunViewState>" || type == "storage_buffer<R5ShadowPart>")
         return 32;
     if (type.starts_with("draw_stream<"))
         return 16;
@@ -93,7 +93,7 @@ std::uint32_t graph_buffer_element_capacity(std::string_view type)
         return 65'536U;
     if (type == "storage_buffer<R5LightTile>")
         return 128U * 72U;
-    if (type == "storage_buffer<R5ShadowViewState>")
+    if (type == "storage_buffer<R5ShadowViewState>" || type == "storage_buffer<R5ShadowPart>")
         return R5ShadowViewStates;
     if (type == "storage_buffer<R5SunViewState>")
         return 3U;

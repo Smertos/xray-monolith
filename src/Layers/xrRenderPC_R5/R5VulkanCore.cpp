@@ -4960,6 +4960,8 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
            &gameplay_scene_.sun_shadow, sizeof(gameplay_scene_.sun_shadow), false);
     append(frame_segments, frame_capacity, "builtin.scene.instances", gameplay_scene_.instances.data(),
            gameplay_scene_.instances.size() * sizeof(R5GpuInstanceRecord), false);
+    append(frame_segments, frame_capacity, "builtin.scene.boxes", gameplay_scene_.boxes.data(),
+           gameplay_scene_.boxes.size() * sizeof(R5GpuDrawBox), false);
     append(frame_segments, frame_capacity, "builtin.scene.draws", gameplay_scene_.draws.data(), gameplay_scene_.draws.size() * sizeof(R5GpuDrawRecord), false);
     append(frame_segments, frame_capacity, "builtin.scene.grassBlades",
            gameplay_scene_.grass_blades.data(),

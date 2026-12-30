@@ -126,6 +126,12 @@ public:
     // The range for the shadow maps of a light. Campfires change their range at
     // random in each frame, which must not change the projection.
     float stable_range(std::uint64_t light_identity, float range);
+    // Whether this motion lets the map be drawn again in each frame. Then it is enough to
+    // draw the part that the picture reads.
+    bool redraws_each_frame(Motion motion) const noexcept
+    {
+        return motion == Motion::Objects || (motion == Motion::Trees && sway_turn_ >= 1.f);
+    }
     // Returns why the map must be drawn again, or null if it can stay.
     const char* redraw(const SpotShadowTile& tile, const R5SpotProjection& projection,
         Motion motion);
@@ -151,12 +157,17 @@ private:
     std::uint64_t drawn_frames_ = 0;
     // Grows by one while each map with trees gets its turn.
     double sway_phase_ = 0.;
+    float sway_turn_ = 1.f;
     double last_sway_phase_ = 0.;
     std::bitset<R5ShadowViewStates> used_states_;
 };
 
+// Bits of R5GpuLocalShadowRecord::redraw.
+inline constexpr std::uint32_t R5ShadowDraw = 1;
+inline constexpr std::uint32_t R5ShadowDrawInPart = 2;
+
 // The GPU view of a spot light. A light without a shadow map has no tile.
 R5GpuLocalShadowRecord r5_local_shadow_record(
     const R5SpotProjection& projection, const SpotShadowTile* tile,
-    bool redraw, std::uint32_t state_index) noexcept;
+    std::uint32_t redraw, std::uint32_t state_index) noexcept;
 } // namespace xray::render::r5

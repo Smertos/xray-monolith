@@ -313,6 +313,13 @@ struct R5InstanceRecord
     uint pad0;
 };
 
+// Around what an instance draws, without the wind. A negative extent is unknown.
+struct R5DrawBox
+{
+    float4 center;
+    float4 extent;
+};
+
 // A piece of grass. The scene holds tens of thousands of them.
 struct R5GrassBlade
 {
@@ -454,6 +461,23 @@ struct R5ShadowViewState
 {
     uint outdated;
     uint needed;
+};
+
+// Bits of R5LocalShadowRecord.redraw and R5ShadowViewState.outdated.
+static const uint XRAY_R5_SHADOW_DRAW = 1u;
+// Only what the picture reads. Such a map cannot stay for the next frame.
+static const uint XRAY_R5_SHADOW_IN_PART = 2u;
+
+// What the picture reads of a shadow map of a lamp; see shadow_parts.hlsl. Integers,
+// because all threads lower them at once.
+static const float XRAY_R5_SHADOW_PART_SCALE = 65536.0;
+struct R5ShadowPart
+{
+    // The sides of the rectangle, from -1 to 1: left, bottom, minus right, minus top.
+    int4 edges;
+    // Minus the distance of the farthest pixel along the axis, in units of 1/1024 metre.
+    int farthest;
+    int3 pad0;
 };
 
 bool r5_draws_shadow_view(R5ShadowViewState state)

@@ -1,0 +1,16 @@
+{
+  "id": "gameplay_shadow_parts",
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/compute/shadow_parts.hlsl", "entry": "cs_shadow_parts"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch", "elementCount": 36864},
+  "inputs": {
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "lights": {"source": "builtin.scene.lights", "type": "storage_buffer<R5LightRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "shadowViews": {"source": "gameplay_shadow_views.shadowViews", "type": "storage_buffer<R5ShadowViewState>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "shadowParts": {"source": "gameplay_shadow_views.shadowParts", "type": "storage_buffer<R5ShadowPart>", "access": "read_write", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["compute"]}},
+    "sceneDepth": {"source": "gameplay_rigid.depth", "type": "image2d<depth>", "binding": {"class": "sampled_image", "visibility": ["compute"]}}
+  },
+  "outputs": {}
+}

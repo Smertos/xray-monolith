@@ -10,9 +10,14 @@
 XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_lights StructuredBuffer<R5LightRecord> lights;
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
+#ifdef XRAY_R5_SHADOW_PARTS
+XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
+XRAY_R5_BINDING_shadowParts RWStructuredBuffer<R5ShadowPart> shadowParts;
+#else
 XRAY_R5_BINDING_shadowViews RWStructuredBuffer<R5ShadowViewState> shadowViews;
 XRAY_R5_BINDING_gbufferNormal Texture2D<float2> gbufferNormal;
 XRAY_R5_BINDING_gbufferMaterial Texture2D<float4> gbufferMaterial;
+#endif
 XRAY_R5_BINDING_sceneDepth Texture2D<float> sceneDepth;
 #ifdef XRAY_R5_BINDING_materialSamplers
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
@@ -22,7 +27,7 @@ XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
 static const uint R5_SHADOWED_LIGHTS = 64u;
 static const uint R5_SPOT = 1u << 31u;
 
-// Of each light with a shadow map, which come first: the views that wait, where its light
+// Of each light with a shadow map, which come first: the views to look for, where its light
 // ends, and its first view, with a bit for a spot. A thread for each light reads them once
 // for the whole group, because reading a light for each pixel took 10 ms on Intel Xe.
 groupshared uint groupViews[R5_SHADOWED_LIGHTS];
@@ -50,7 +55,11 @@ void r5_load_group_light(uint index)
                 if (shadow.axisAndTexel.w <= 0.0)
                     continue;
                 R5ShadowViewState state = shadowViews[shadow.stateIndex];
+#ifdef XRAY_R5_SHADOW_PARTS
+                if ((state.outdated & XRAY_R5_SHADOW_IN_PART) != 0u && state.needed != 0u)
+#else
                 if (state.outdated != 0u && state.needed == 0u)
+#endif
                     waiting |= 1u << view;
             }
         }
@@ -69,6 +78,7 @@ uint r5_group_light_end()
     return end;
 }
 
+#ifndef XRAY_R5_SHADOW_PARTS
 // The position that the lamps light, or false for the sky.
 bool r5_lit_pixel(int3 pixel, out float3 position)
 {
@@ -112,6 +122,7 @@ void r5_mark_views(uint lightIndex, uint waiting, int3 pixel, float3 position)
         shadowViews[localShadows[view].stateIndex].needed = 1u;
     }
 }
+#endif
 
 #ifndef XRAY_R5_BINDING_materialSamplers
 [numthreads(64, 1, 1)]
@@ -182,22 +193,15 @@ uint r5_next_light(inout uint2 set)
     return index;
 }
 
-[numthreads(64, 1, 1)]
-void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
-    uint member : SV_GroupIndex)
+// The lights that can reach a cell, and the box around what it shows. False if there is none.
+bool r5_box_of_cell(R5Cell cell, uint lightEnd, out uint2 near, out float3 low, out float3 high)
 {
-    r5_load_group_light(member);
-    GroupMemoryBarrierWithGroupSync();
-    uint lightEnd = r5_group_light_end();
-    R5Cell cell = r5_cell(dispatchThread.x);
-    // The last cells can lie beyond the picture.
-    if (lightEnd == 0u || any(cell.first >= cell.last))
-        return;
     // Nothing is read for a cell whose line of sight misses all the lights.
     R5TilePlanes planes = r5_tile_planes(frameData[0], float2(cell.first), float2(cell.last));
-    uint2 near = 0u;
-    uint lightIndex;
-    for (lightIndex = 0u; lightIndex < lightEnd; ++lightIndex)
+    near = 0u;
+    low = 1e9;
+    high = -1e9;
+    for (uint lightIndex = 0u; lightIndex < lightEnd; ++lightIndex)
     {
         float4 center = float4(groupSpheres[lightIndex].xyz, 1.0);
         float4 outside = float4(dot(planes.sides[0], center), dot(planes.sides[1], center),
@@ -207,15 +211,13 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
             near |= r5_light_bit(lightIndex);
     }
     if (all(near == 0u))
-        return;
+        return false;
     float2 range = r5_cell_depths(cell).xy;
     if (range.y <= 0.0)
-        return;
+        return false;
 
     float2 texel = frameData[0].resolutionAndInvResolution.zw;
     float4 edges = float4(cell.first, cell.last) * texel.xyxy * 2.0 - 1.0;
-    float3 low = 1e9;
-    float3 high = -1e9;
     [unroll]
     for (uint corner = 0u; corner < 8u; ++corner)
     {
@@ -230,6 +232,27 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
     float3 margin = 0.02 + 0.002 * max(abs(low - camera), abs(high - camera));
     low -= margin;
     high += margin;
+    return true;
+}
+
+#ifndef XRAY_R5_SHADOW_PARTS
+[numthreads(64, 1, 1)]
+void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
+    uint member : SV_GroupIndex)
+{
+    r5_load_group_light(member);
+    GroupMemoryBarrierWithGroupSync();
+    uint lightEnd = r5_group_light_end();
+    R5Cell cell = r5_cell(dispatchThread.x);
+    // The last cells can lie beyond the picture.
+    if (lightEnd == 0u || any(cell.first >= cell.last))
+        return;
+    uint2 near;
+    float3 low;
+    float3 high;
+    if (!r5_box_of_cell(cell, lightEnd, near, low, high))
+        return;
+    uint lightIndex;
 
     uint2 reached = 0u;
     uint2 rest = near;
@@ -263,4 +286,104 @@ void cs_shadow_views_find(uint3 dispatchThread : SV_DispatchThreadID,
         }
     }
 }
+#else
+// What a group finds, for each state of a view in the order of R5ShadowPart. One thread
+// brings it to the buffer, because all threads of the GPU lower the same numbers there.
+static const uint R5_SHADOW_STATES = 128u;
+static const int R5_NO_PART = 0x7fffffff;
+groupshared int groupParts[R5_SHADOW_STATES][5];
+
+// Extends the part of a view by what a box can show there.
+void r5_add_to_part(R5LocalShadowRecord view, float3 low, float3 high)
+{
+    float2 first = 1.0;
+    float2 last = -1.0;
+    float farthest = 0.0;
+    bool behind = false;
+    [loop]
+    for (uint corner = 0u; corner < 8u; ++corner)
+    {
+        float3 position = float3((corner & 1u) != 0u ? high.x : low.x,
+            (corner & 2u) != 0u ? high.y : low.y, (corner & 4u) != 0u ? high.z : low.z);
+        float4 clip = mul(view.viewProjection, float4(position, 1.0));
+        behind = behind || clip.w < 0.01;
+        float2 place = clip.xy / max(clip.w, 0.01);
+        first = min(first, place);
+        last = max(last, place);
+        farthest = max(farthest, clip.w);
+    }
+    if (behind)
+    {
+        first = -1.0;
+        last = 1.0;
+    }
+    if (any(first >= 1.0) || any(last <= -1.0))
+        return;
+    int4 edges = int4(floor(clamp(float4(first, -last), -1.0, 1.0) * XRAY_R5_SHADOW_PART_SCALE));
+    InterlockedMin(groupParts[view.stateIndex][0], edges.x);
+    InterlockedMin(groupParts[view.stateIndex][1], edges.y);
+    InterlockedMin(groupParts[view.stateIndex][2], edges.z);
+    InterlockedMin(groupParts[view.stateIndex][3], edges.w);
+    InterlockedMin(groupParts[view.stateIndex][4], int(floor(-farthest * 1024.0)));
+}
+
+void r5_find_parts(uint thread)
+{
+    uint lightEnd = r5_group_light_end();
+    R5Cell cell = r5_cell(thread);
+    // The last cells can lie beyond the picture.
+    if (lightEnd == 0u || any(cell.first >= cell.last))
+        return;
+    uint2 rest;
+    float3 low;
+    float3 high;
+    if (!r5_box_of_cell(cell, lightEnd, rest, low, high))
+        return;
+    [loop]
+    while (any(rest != 0u))
+    {
+        uint lightIndex = r5_next_light(rest);
+        float4 sphere = groupSpheres[lightIndex];
+        uint views = r5_views_at_box(lightIndex, groupViews[lightIndex], low - sphere.xyz,
+            high - sphere.xyz, sphere.w);
+        [loop]
+        while (views != 0u)
+        {
+            uint view = (groupFirstViews[lightIndex] & ~R5_SPOT) + firstbitlow(views);
+            views &= views - 1u;
+            r5_add_to_part(localShadows[view], low, high);
+        }
+    }
+}
+
+[numthreads(64, 1, 1)]
+void cs_shadow_parts(uint3 dispatchThread : SV_DispatchThreadID, uint member : SV_GroupIndex)
+{
+    uint state;
+    uint side;
+    for (state = member; state < R5_SHADOW_STATES; state += 64u)
+    {
+        for (side = 0u; side < 5u; ++side)
+            groupParts[state][side] = R5_NO_PART;
+    }
+    r5_load_group_light(member);
+    GroupMemoryBarrierWithGroupSync();
+    r5_find_parts(dispatchThread.x);
+    GroupMemoryBarrierWithGroupSync();
+    for (state = member; state < R5_SHADOW_STATES; state += 64u)
+    {
+        if (groupParts[state][0] == R5_NO_PART)
+            continue;
+        // The numbers only fall, so an old one costs at most an operation too many.
+        R5ShadowPart part = shadowParts[state];
+        for (side = 0u; side < 4u; ++side)
+        {
+            if (groupParts[state][side] < part.edges[side])
+                InterlockedMin(shadowParts[state].edges[side], groupParts[state][side]);
+        }
+        if (groupParts[state][4] < part.farthest)
+            InterlockedMin(shadowParts[state].farthest, groupParts[state][4]);
+    }
+}
+#endif
 #endif

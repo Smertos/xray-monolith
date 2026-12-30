@@ -875,6 +875,7 @@ const R5LoadedRenderGraph& LoadGraph(
             {"builtin.scene.dynamicGeometries", "storage_buffer<R5GeometryRecord>"},
             {"builtin.scene.dynamicVertexData", "byte_address_buffer"},
             {"builtin.scene.geometries", "storage_buffer<R5GeometryRecord>"},
+            {"builtin.scene.boxes", "storage_buffer<R5DrawBox>"},
             {"builtin.scene.instances", "storage_buffer<R5InstanceRecord>"},
             {"builtin.scene.grassBlades", "storage_buffer<R5GrassBlade>"},
             {"builtin.scene.grassBatches", "storage_buffer<R5GrassBatch>"},

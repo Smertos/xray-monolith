@@ -39,6 +39,8 @@ XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 #ifdef XRAY_R5_BINDING_localShadows
 XRAY_R5_BINDING_localShadows StructuredBuffer<R5LocalShadowRecord> localShadows;
 XRAY_R5_BINDING_shadowViews StructuredBuffer<R5ShadowViewState> shadowViews;
+XRAY_R5_BINDING_shadowParts StructuredBuffer<R5ShadowPart> shadowParts;
+XRAY_R5_BINDING_boxes StructuredBuffer<R5DrawBox> boxes;
 #endif
 
 XRAY_R5_PUSH_CONSTANT struct R5CullConstants
@@ -256,6 +258,44 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 
 #ifdef XRAY_R5_BINDING_localShadows
 // Emits a draw once for each local shadow map that it can cast into.
+// Of a view, the part that a caster must touch: left, bottom, right and top of the
+// rectangle, from -1 to 1, and the distance of the farthest pixel along the axis.
+void r5_wanted_part(R5LocalShadowRecord view, out float4 sides, out float farthest)
+{
+    sides = float4(-1.0, -1.0, 1.0, 1.0);
+    farthest = view.farDistance;
+    R5ShadowPart part = shadowParts[view.stateIndex];
+    if ((shadowViews[view.stateIndex].outdated & XRAY_R5_SHADOW_IN_PART) == 0u ||
+        part.farthest == 0x7fffffff)
+        return;
+    // The lights read the map up to six texels beside the place of a pixel: the filter
+    // reaches two and the offset against self-shadowing three; see r5_local_shadow.
+    float margin = 12.0 / float(view.tileTexels.z - view.tileTexels.x + 1u);
+    float4 edges = float4(part.edges) / XRAY_R5_SHADOW_PART_SCALE - margin;
+    sides = clamp(float4(edges.xy, -edges.zw), -1.0, 1.0);
+    float reach = float(-part.farthest) / 1024.0;
+    farthest = min(farthest, reach * (1.0 + 6.0 * view.axisAndTexel.w) + 0.01);
+}
+
+// Whether a box or, with an extent of 0, a sphere touches the part.
+bool r5_touches_part(float4x4 viewProjection, float3 center, float3 extent, float radius,
+    float4 sides, float farthest)
+{
+    float4 planes[5] = {viewProjection[0] - sides.x * viewProjection[3],
+        viewProjection[1] - sides.y * viewProjection[3],
+        sides.z * viewProjection[3] - viewProjection[0],
+        sides.w * viewProjection[3] - viewProjection[1],
+        float4(0.0, 0.0, 0.0, farthest) - viewProjection[3]};
+    [unroll]
+    for (uint plane = 0u; plane < 5u; ++plane)
+    {
+        if (dot(planes[plane], float4(center, 1.0)) + dot(abs(planes[plane].xyz), extent) +
+            radius * length(planes[plane].xyz) < 0.0)
+            return false;
+    }
+    return true;
+}
+
 [numthreads(64, 1, 1)]
 void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
 {
@@ -269,6 +309,15 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
     uint materialIndex = draw.materialIndex == XRAY_R5_INVALID_INDEX ?
         instance.materialIndex : draw.materialIndex;
     uint flags = draw.flags;
+    R5DrawBox box = boxes[draw.instanceIndex];
+    // The bounds of trees belong to their rest position; see r5_rigid_vertex.
+    float sway = 0.0;
+    if (draw.familyIndex == XRAY_R5_FAMILY_TREE && (flags & XRAY_R5_DRAW_TREE_STATIC) == 0u)
+    {
+        sway = length(frameData[0].windDirectionAndStrength.xz) *
+            (abs(instance.boundingSphere.y - instance.worldRow1.w) +
+                max(instance.boundingSphere.w, 0.0));
+    }
     uint shadowCount = frameData[0].rendererSettings1.w;
     [loop]
     for (uint shadow = 0u; shadow < shadowCount; ++shadow)
@@ -279,11 +328,17 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
         if (!r5_draws_shadow_view(shadowViews[view.stateIndex]))
             continue;
         float4 sphere = instance.boundingSphere;
+        if (!r5_sphere_visible(view.viewProjection, sphere))
+            continue;
         // The depth of a perspective view says little about the far plane.
-        float axialDistance =
-            mul(view.viewProjection, float4(sphere.xyz, 1.0)).w;
-        if (axialDistance - sphere.w > view.farDistance ||
-            !r5_sphere_visible(view.viewProjection, sphere))
+        float4 sides;
+        float farthest;
+        r5_wanted_part(view, sides, farthest);
+        if (sphere.w >= 0.0 && !r5_touches_part(view.viewProjection, sphere.xyz, 0.0,
+                sphere.w + sway, sides, farthest))
+            continue;
+        if (box.extent.x >= 0.0 && !r5_touches_part(view.viewProjection, box.center.xyz,
+                box.extent.xyz + sway + 0.01, 0.0, sides, farthest))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
         r5_emit_caster(draw, materialIndex, 0.0);

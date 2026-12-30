@@ -8,6 +8,7 @@
     "localShadows": {"source": "builtin.scene.localShadows", "type": "storage_buffer<R5LocalShadowRecord>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   },
   "outputs": {
-    "shadowViews": {"type": "storage_buffer<R5ShadowViewState>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
+    "shadowViews": {"type": "storage_buffer<R5ShadowViewState>", "lifetime": "persistent", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "shadowParts": {"type": "storage_buffer<R5ShadowPart>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}}
   }
 }
