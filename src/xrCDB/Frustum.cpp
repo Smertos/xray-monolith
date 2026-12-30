@@ -3,42 +3,13 @@
 
 #include "Frustum.h"
 
-//////////////////////////////////////////////////////////////////////
-void CFrustum::fplane::cache()
-{
-	if (positive(n.x))
-	{
-		if (positive(n.y))
-		{
-			if (positive(n.z)) aabb_overlap_id = 0;
-			else aabb_overlap_id = 1;
-		}
-		else
-		{
-			if (positive(n.z)) aabb_overlap_id = 2;
-			else aabb_overlap_id = 3;
-		}
-	}
-	else
-	{
-		if (positive(n.y))
-		{
-			if (positive(n.z)) aabb_overlap_id = 4;
-			else aabb_overlap_id = 5;
-		}
-		else
-		{
-			if (positive(n.z)) aabb_overlap_id = 6;
-			else aabb_overlap_id = 7;
-		}
-	}
-}
+#include <xmmintrin.h>
 
+//////////////////////////////////////////////////////////////////////
 void CFrustum::_add(Fplane& P)
 {
 	VERIFY(p_count<FRUSTUM_MAXPLANES);
 	planes[p_count].set(P);
-	planes[p_count].cache();
 	p_count ++;
 }
 
@@ -46,119 +17,131 @@ void CFrustum::_add(Fvector& P1, Fvector& P2, Fvector& P3)
 {
 	VERIFY(p_count<FRUSTUM_MAXPLANES);
 	planes[p_count].build_precise(P1, P2, P3);
-	planes[p_count].cache();
 	p_count ++;
 }
 
-#define			mx			0
-#define			my			1
-#define			mz			2
-#define			Mx			3
-#define			My			4
-#define			Mz			5
-
-u32 frustum_aabb_remap [8][6] =
+//////////////////////////////////////////////////////////////////////
+namespace
 {
-	{Mx,My,Mz,mx,my,mz},
-	{Mx,My,mz,mx,my,Mz},
-	{Mx,my,Mz,mx,My,mz},
-	{Mx,my,mz,mx,My,Mz},
-	{mx,My,Mz,Mx,my,mz},
-	{mx,My,mz,Mx,my,Mz},
-	{mx,my,Mz,Mx,My,mz},
-	{mx,my,mz,Mx,My,Mz}
+// Four planes at once: their x, y, z and d in one register each. The array has room
+// for all planes, so a group may contain unused ones, whose bits nobody looks at.
+struct FourPlanes
+{
+	__m128 x, y, z, d;
+
+	explicit FourPlanes(const Fplane* planes)
+	{
+		x = _mm_loadu_ps(&planes[0].n.x);
+		y = _mm_loadu_ps(&planes[1].n.x);
+		z = _mm_loadu_ps(&planes[2].n.x);
+		d = _mm_loadu_ps(&planes[3].n.x);
+		_MM_TRANSPOSE4_PS(x, y, z, d);
+	}
+
+	// Adds in the order of Fplane::classify, so that the result is the same.
+	__m128 classify(__m128 px, __m128 py, __m128 pz) const
+	{
+		const __m128 xy = _mm_add_ps(_mm_mul_ps(x, px), _mm_mul_ps(y, py));
+		return _mm_add_ps(_mm_add_ps(xy, _mm_mul_ps(z, pz)), d);
+	}
 };
 
-//////////////////////////////////////////////////////////////////////
+static_assert(FRUSTUM_MAXPLANES % 4 == 0 && sizeof(Fplane) == 16);
+
+u32 bits(__m128 mask) { return u32(_mm_movemask_ps(mask)); }
+
+// The planes that a sphere is outside of, and those that do not touch it.
+struct SphereTest
+{
+	u32 outside;
+	u32 apart;
+
+	SphereTest(const FourPlanes& planes, const Fvector& c, __m128 r)
+	{
+		const __m128 distance = planes.classify(_mm_set1_ps(c.x), _mm_set1_ps(c.y), _mm_set1_ps(c.z));
+		outside = bits(_mm_cmpgt_ps(distance, r));
+		apart = bits(_mm_cmpge_ps(_mm_andnot_ps(_mm_set1_ps(-0.f), distance), r));
+	}
+};
+
+// The planes that a box is outside of, and those that it is completely inside of.
+struct BoxTest
+{
+	u32 outside;
+	u32 inside;
+
+	BoxTest(const FourPlanes& planes, const float* mM)
+	{
+		// The corners nearest to the inside and to the outside of each plane.
+		__m128 near_corner[3], far_corner[3];
+		const __m128 normal[3] = {planes.x, planes.y, planes.z};
+		for (int axis = 0; axis != 3; ++axis)
+		{
+			const __m128 low = _mm_set1_ps(mM[axis]);
+			const __m128 high = _mm_set1_ps(mM[axis + 3]);
+			const __m128 positive = _mm_cmpge_ps(normal[axis], _mm_setzero_ps());
+			const __m128 difference = _mm_xor_ps(low, high);
+			near_corner[axis] = _mm_xor_ps(high, _mm_and_ps(positive, difference));
+			far_corner[axis] = _mm_xor_ps(low, _mm_and_ps(positive, difference));
+		}
+		const __m128 zero = _mm_setzero_ps();
+		outside = bits(_mm_cmpgt_ps(planes.classify(near_corner[0], near_corner[1], near_corner[2]), zero));
+		inside = bits(_mm_cmple_ps(planes.classify(far_corner[0], far_corner[1], far_corner[2]), zero));
+	}
+};
+} // namespace
+
 EFC_Visible CFrustum::testSphere(Fvector& c, float r, u32& test_mask) const
 {
-	u32 bit = 1;
-	for (int i = 0; i < p_count; i++, bit <<= 1)
+	const u32 used = getMask();
+	const __m128 radius = _mm_set1_ps(r);
+	for (int first = 0; test_mask & used & ~0u << first; first += 4)
 	{
-		if (test_mask & bit)
+		const SphereTest sphere(FourPlanes(planes + first), c, radius);
+		if (sphere.outside << first & used & test_mask)
 		{
-			float cls = planes[i].classify(c);
-			if (cls > r)
-			{
-				test_mask = 0;
-				return fcvNone;
-			} // none  - return
-			if (_abs(cls) >= r) test_mask &= ~bit; // fully - no need to test this plane
+			test_mask = 0;
+			return fcvNone;
 		}
+		test_mask &= ~(sphere.apart << first & used); // fully - no need to test these planes
 	}
 	return test_mask ? fcvPartial : fcvFully;
 }
 
 BOOL CFrustum::testSphere_dirty(Fvector& c, float r) const
 {
-	switch (p_count)
+	const u32 used = getMask();
+	const __m128 radius = _mm_set1_ps(r);
+	for (int first = 0; first < p_count; first += 4)
 	{
-	case 12: if (planes[11].classify(c) > r) return FALSE;
-	case 11: if (planes[10].classify(c) > r) return FALSE;
-	case 10: if (planes[9].classify(c) > r) return FALSE;
-	case 9: if (planes[8].classify(c) > r) return FALSE;
-	case 8: if (planes[7].classify(c) > r) return FALSE;
-	case 7: if (planes[6].classify(c) > r) return FALSE;
-	case 6: if (planes[5].classify(c) > r) return FALSE;
-	case 5: if (planes[4].classify(c) > r) return FALSE;
-	case 4: if (planes[3].classify(c) > r) return FALSE;
-	case 3: if (planes[2].classify(c) > r) return FALSE;
-	case 2: if (planes[1].classify(c) > r) return FALSE;
-	case 1: if (planes[0].classify(c) > r) return FALSE;
-	case 0: break;
-	default: NODEFAULT;
+		if (SphereTest(FourPlanes(planes + first), c, radius).outside << first & used)
+			return FALSE;
 	}
 	return TRUE;
 }
 
 EFC_Visible CFrustum::testAABB(const float* mM, u32& test_mask) const
 {
-	// go for trivial rejection or acceptance using "faster overlap test"
-	u32 bit = 1;
-
-	for (int i = 0; i < p_count; i++, bit <<= 1)
+	const u32 used = getMask();
+	for (int first = 0; test_mask & used & ~0u << first; first += 4)
 	{
-		if (test_mask & bit)
+		const BoxTest box(FourPlanes(planes + first), mM);
+		if (box.outside << first & used & test_mask)
 		{
-			EFC_Visible r = AABB_OverlapPlane(planes[i], mM);
-			if (fcvFully == r) test_mask &= ~bit; // fully - no need to test this plane
-			else if (fcvNone == r)
-			{
-				test_mask = 0;
-				return fcvNone;
-			} // none - return
+			test_mask = 0;
+			return fcvNone;
 		}
+		test_mask &= ~(box.inside << first & used); // fully - no need to test these planes
 	}
 	return test_mask ? fcvPartial : fcvFully;
 }
 
 EFC_Visible CFrustum::testSAABB(Fvector& c, float r, const float* mM, u32& test_mask) const
 {
-	u32 bit = 1;
-	for (int i = 0; i < p_count; i++, bit <<= 1)
-	{
-		if (test_mask & bit)
-		{
-			float cls = planes[i].classify(c);
-			if (cls > r)
-			{
-				test_mask = 0;
-				return fcvNone;
-			} // none  - return
-			if (_abs(cls) >= r) test_mask &= ~bit; // fully - no need to test this plane
-			else
-			{
-				EFC_Visible r = AABB_OverlapPlane(planes[i], mM);
-				if (fcvFully == r) test_mask &= ~bit; // fully - no need to test this plane
-				else if (fcvNone == r)
-				{
-					test_mask = 0;
-					return fcvNone;
-				} // none - return
-			}
-		}
-	}
-	return test_mask ? fcvPartial : fcvFully;
+	// The sphere decides most cases, and is cheaper.
+	if (testSphere(c, r, test_mask) == fcvNone)
+		return fcvNone;
+	return testAABB(mM, test_mask);
 }
 
 BOOL CFrustum::testPolyInside_dirty(Fvector* p, int count) const
@@ -166,7 +149,7 @@ BOOL CFrustum::testPolyInside_dirty(Fvector* p, int count) const
 	Fvector* e = p + count;
 	for (int i = 0; i < p_count; i++)
 	{
-		const fplane& P = planes[i];
+		const Fplane& P = planes[i];
 		for (Fvector* I = p; I != e; I++)
 			if (P.classify(*I) > 0) return false;
 	}
@@ -197,7 +180,6 @@ void CFrustum::CreateFromPlanes(Fplane* p, int count)
 		planes[i].n.y *= denom;
 		planes[i].n.z *= denom;
 		planes[i].d *= denom;
-		planes[i].cache();
 	}
 
 	p_count = count;
@@ -293,7 +275,7 @@ void CFrustum::CreateOccluder(Fvector* p, int count, Fvector& vBase, CFrustum& c
 	for (int i = 0; i < clip.p_count; i++)
 	{
 		// classify all points relative to plane #i
-		fplane& P = clip.planes[i];
+		Fplane& P = clip.planes[i];
 		for (int j = 0; j < count; j++) cls[j] = _abs(P.classify(p[j]));
 
 		// test edges to see which lies directly on plane
@@ -333,7 +315,7 @@ sPoly* CFrustum::ClipPoly(sPoly& S, sPoly& D) const
 	for (int i = 0; i < p_count; i++)
 	{
 		// cache plane and swap lists
-		const fplane& P = planes[i];
+		const Fplane& P = planes[i];
 		std::swap(src, dest);
 		dest->clear();
 
@@ -479,6 +461,5 @@ void CFrustum::CreateFromMatrix(Fmatrix& M, u32 mask)
 		planes[i].n.y *= denom;
 		planes[i].n.z *= denom;
 		planes[i].d *= denom;
-		planes[i].cache();
 	}
 }
