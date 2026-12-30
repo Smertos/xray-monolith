@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,18 @@ enum class Phase : std::uint8_t
 inline constexpr std::size_t PhaseCount = static_cast<std::size_t>(Phase::Count);
 const char* phase_name(Phase phase) noexcept;
 
+// See GpuClock.h.
+struct GpuClock
+{
+    // Zero while the GPU sleeps.
+    std::uint16_t mhz = 0;
+    // What the driver asked for. The chip can give less.
+    std::uint16_t requested_mhz = 0;
+    // What held the clock back; one bit each, see GpuClockFiles::limit_names.
+    std::uint16_t limits = 0;
+    bool known = false;
+};
+
 struct FrameTimes
 {
     std::uint32_t number = 0;
@@ -53,6 +66,8 @@ struct FrameTimes
     // From the start of the first render-graph node to the end of the last one.
     // Negative without a measurement.
     float gpu_ms = -1;
+    // The newest sample at the end of the frame, up to 0.2 seconds old.
+    GpuClock gpu_clock;
     // The loading screen hid it.
     bool loading = false;
     std::array<float, PhaseCount> phase_ms = {};
@@ -62,7 +77,7 @@ class FrameHistory final
 {
 public:
     using Clock = std::chrono::steady_clock;
-    // Ten seconds at 400 frames per second, or a minute at 60. Uses 480 KB.
+    // Ten seconds at 400 frames per second, or a minute at 60. Uses 512 KB.
     static constexpr std::size_t Capacity = 4096;
 
     FrameHistory();
@@ -79,6 +94,9 @@ public:
     // The GPU ends a frame later than the CPU.
     std::uint32_t current_number() const noexcept { return current_.number; }
     void set_gpu_time(std::uint32_t number, double milliseconds) noexcept;
+    // These two are for any thread.
+    void set_gpu_clock(GpuClock clock) noexcept { gpu_clock_.store(clock, std::memory_order_relaxed); }
+    GpuClock gpu_clock() const noexcept { return gpu_clock_.load(std::memory_order_relaxed); }
 
     // Oldest first, without the current one.
     std::vector<FrameTimes> frames() const;
@@ -87,6 +105,7 @@ private:
     std::vector<FrameTimes> frames_;
     std::size_t count_ = 0; // Of all time.
     FrameTimes current_;
+    std::atomic<GpuClock> gpu_clock_ = GpuClock{};
     Clock::time_point begin_ = {};
     bool started_ = false;
 };

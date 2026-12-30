@@ -1,13 +1,19 @@
 #include "R5FrameCapture.h"
 #include "../../src/xrProfiler/FrameHistory.h"
+#include "../../src/xrProfiler/GpuClock.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace r5_frame_capture_tests
@@ -140,6 +146,10 @@ void JsonIsValid()
         json.begin_object();
         json.integer("row", row);
         json.numbers("values", std::array{1.f, 2.5f});
+        json.begin_array("names");
+        json.text({}, "a");
+        json.text({}, "b");
+        json.end_array();
         json.end_object();
     }
     json.end_array();
@@ -154,8 +164,8 @@ void JsonIsValid()
   "yes": true,
   "empty": [],
   "rows": [
-    {"row": 0, "values": [1, 2.5]},
-    {"row": 1, "values": [1, 2.5]}
+    {"row": 0, "values": [1, 2.5], "names": ["a", "b"]},
+    {"row": 1, "values": [1, 2.5], "names": ["a", "b"]}
   ],
   "none": null
 })";
@@ -203,6 +213,78 @@ void HistoryKeepsTheLastFrames()
     }
 }
 
+// The files of two cards of the i915 driver, in a folder that stands for /sys.
+void GpuClockComesFromTheRightCard()
+{
+    // A colon cannot be in a name on Windows, and the driver exists only on Linux.
+#if defined(__linux__)
+    namespace fs = std::filesystem;
+    const fs::path sys = fs::temp_directory_path() / ("xray-gpu-clock-" + std::to_string(std::random_device{}()));
+    const auto write = [&](const char* card, const char* file, const char* value) {
+        const fs::path folder = sys / "dev/char" / card / "gt/gt0";
+        fs::create_directories(folder);
+        std::ofstream(folder / file) << value << '\n';
+    };
+    for (const char* card : {"226:0", "226:1"})
+    {
+        const bool used = std::string(card) == "226:1";
+        write(card, "rps_act_freq_mhz", used ? "400" : "99");
+        write(card, "rps_cur_freq_mhz", used ? "1250" : "98");
+        write(card, "rps_max_freq_mhz", used ? "1250" : "97");
+        write(card, "rps_RP0_freq_mhz", used ? "1250" : "97");
+        for (const char* reason : {"status", "pl1", "thermal", "vr_tdc"})
+            write(card, (std::string("throttle_reason_") + reason).c_str(), "0");
+    }
+    // A driver without these files, and one without the reasons.
+    fs::create_directories(sys / "dev/char/226:2/gt/gt0");
+    write("226:3", "rps_act_freq_mhz", "700");
+    write("226:3", "rps_RP0_freq_mhz", "900");
+
+    using Names = std::vector<std::string>;
+    const profiler::GpuClockFiles files(sys, 226, 1);
+    profiler::GpuClock clock = files.read();
+    Require(files.available() && files.maximum_mhz() == 1250 && clock.known && clock.mhz == 400 &&
+            clock.requested_mhz == 1250 && files.limit_names(clock).empty(),
+        "wrong clock of the second card");
+    write("226:1", "throttle_reason_status", "1");
+    write("226:1", "throttle_reason_pl1", "1");
+    write("226:1", "throttle_reason_vr_tdc", "1");
+    write("226:1", "rps_act_freq_mhz", "0");
+    clock = files.read();
+    Require(clock.known && clock.mhz == 0 && files.limit_names(clock) == Names{"pl1", "vr_tdc"},
+        "wrong reasons for a low clock");
+    write("226:1", "throttle_reason_status", "0");
+    write("226:1", "rps_max_freq_mhz", "800");
+    Require(files.limit_names(files.read()) == Names{"maximum_lowered"}, "a lower maximum is not told");
+
+    const profiler::GpuClockFiles without_reasons(sys, 226, 3);
+    clock = without_reasons.read();
+    Require(clock.known && clock.mhz == 700 && without_reasons.limit_names(clock).empty(),
+        "a driver without reasons must still tell the clock");
+    for (const int minor : {2, 9})
+    {
+        const profiler::GpuClockFiles missing(sys, 226, minor);
+        Require(!missing.available() && !missing.read().known, "a clock without files");
+    }
+
+    // The sampler fills the history, and stops at once.
+    profiler::FrameHistory& history = profiler::frame_history();
+    const auto start = std::chrono::steady_clock::now();
+    {
+        const profiler::GpuClockSampler sampler(files);
+        while (!history.gpu_clock().known && std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
+            std::this_thread::yield();
+        history.begin_frame();
+        history.begin_frame();
+        history.begin_frame();
+    }
+    const std::vector<profiler::FrameTimes> frames = history.frames();
+    Require(!frames.empty() && frames.back().gpu_clock.known && !history.gpu_clock().known,
+        "the frames have no clock, or it stays without a sampler");
+    fs::remove_all(sys);
+#endif
+}
+
 void FolderNamesAreSafe()
 {
     Require(capture_text(nullptr).empty() && capture_text("a") == "a", "unknown text is not empty");
@@ -224,6 +306,7 @@ int R5FrameCaptureTests(int, char**)
     NamesOfThePlayerAreHidden();
     JsonIsValid();
     HistoryKeepsTheLastFrames();
+    GpuClockComesFromTheRightCard();
     FolderNamesAreSafe();
     return EXIT_SUCCESS;
 }

@@ -6,6 +6,7 @@
 #include "R5SurfaceContract.h"
 #include "R5FrameCapture.h"
 #include "../../xrProfiler/FrameHistory.h"
+#include "../../xrProfiler/GpuClock.h"
 #include "../../xrProfiler/Profiler.h"
 
 #include <volk.h>
@@ -1032,6 +1033,7 @@ bool VulkanCore::select_physical_device()
         std::uint32_t present_family = 0;
         bool memory_budget = false;
         bool calibrated_timestamps = false;
+        bool drm_numbers = false;
     };
 
     std::vector<VkPhysicalDevice> devices;
@@ -1118,6 +1120,7 @@ bool VulkanCore::select_physical_device()
             has_name(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, extensions);
         candidate.calibrated_timestamps =
             has_name(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, extensions);
+        candidate.drm_numbers = has_name(VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_khr_extension = khr_surface_maintenance1_enabled_ &&
             has_name(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME, extensions);
         candidate.facts.swapchain_maintenance1_ext_extension = ext_surface_maintenance1_enabled_ &&
@@ -1242,6 +1245,8 @@ bool VulkanCore::select_physical_device()
         detail::choose_swapchain_maintenance1_flavor(candidates[selected].facts);
     memory_budget_enabled_ = candidates[selected].memory_budget;
     calibrated_timestamps_enabled_ = candidates[selected].calibrated_timestamps;
+    if (candidates[selected].drm_numbers)
+        sample_gpu_clock();
     const detail::CapabilityFacts& selected_facts = candidates[selected].facts;
     emit(DiagnosticSeverity::Info, "XRAY_R5_V1", VK_SUCCESS,
         "Selected GPU %s, Vulkan %u.%u, graphics queue %u, present queue %u; required features supported: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64",
@@ -2250,6 +2255,30 @@ R5VulkanHeapBudget VulkanCore::video_memory() const noexcept
         sum.budget += heap.budget;
     }
     return sum;
+}
+
+void VulkanCore::sample_gpu_clock() noexcept
+try
+{
+    VkPhysicalDeviceDrmPropertiesEXT drm = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drm};
+    vkGetPhysicalDeviceProperties2(physical_device_, &properties);
+    if (!drm.hasPrimary)
+        return;
+    profiler::GpuClockFiles files("/sys", drm.primaryMajor, drm.primaryMinor);
+    if (files.available())
+        gpu_clock_sampler_ = std::make_unique<profiler::GpuClockSampler>(std::move(files));
+}
+catch (...)
+{
+    // Only captures and rs_stats use it.
+}
+
+const profiler::GpuClockFiles* VulkanCore::gpu_clock_files() const noexcept
+{
+    return gpu_clock_sampler_ ? &gpu_clock_sampler_->files() : nullptr;
 }
 
 std::string VulkanCore::driver_description() const

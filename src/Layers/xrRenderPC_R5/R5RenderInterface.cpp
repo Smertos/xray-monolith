@@ -52,6 +52,7 @@
 #include "../xrRender/ETextureParams.h"
 #include "../xrRender/xrRender_console.h"
 #include "../../xrProfiler/FrameHistory.h"
+#include "../../xrProfiler/GpuClock.h"
 #include "../../xrProfiler/Profiler.h"
 
 #include <algorithm>
@@ -7875,6 +7876,14 @@ bool R5RenderInterface::FrameStatistics(CGameFont* font)
     else
     {
         font->OutNext("R5 SUN GPU: n/a");
+    }
+    if (const auto* const files = m_impl->device.gpu_clock_files())
+    {
+        const auto clock = xray::profiler::frame_history().gpu_clock();
+        std::string limits;
+        for (const std::string& limit : files->limit_names(clock))
+            limits += (limits.empty() ? ", limited by " : " ") + limit;
+        font->OutNext("R5 GPU CLOCK: %u of %u MHz%s", clock.mhz, files->maximum_mhz(), limits.c_str());
     }
     font->OutNext("R5 LOCAL SHADOW MAPS: %u, out of date: %u",
         static_cast<u32>(m_impl->shadow_maps),

@@ -33,6 +33,12 @@
 #include <unordered_map>
 #include <vector>
 
+namespace xray::profiler
+{
+class GpuClockFiles;
+class GpuClockSampler;
+}
+
 namespace xray::render::r5
 {
 struct R5RenderGraphLayoutPlan;
@@ -329,6 +335,8 @@ public:
     bool take_capture(std::vector<CapturedImage>& images) noexcept;
     const VkPhysicalDeviceProperties& device_properties() const noexcept { return physical_device_properties_; }
     std::string driver_description() const;
+    // Null if the driver does not tell the clock of the GPU.
+    const profiler::GpuClockFiles* gpu_clock_files() const noexcept;
     // What this process uses, and what the driver allows it.
     R5VulkanHeapBudget video_memory() const noexcept;
 
@@ -603,6 +611,7 @@ private:
     bool create_instance();
     bool select_physical_device();
     bool create_device();
+    void sample_gpu_clock() noexcept;
     bool create_descriptor_resources();
     bool create_material_lut();
     bool create_neutral_light_texture();
@@ -699,6 +708,7 @@ private:
     bool memory_budget_enabled_ = false;
     bool shader_float16_ = false;
     bool calibrated_timestamps_enabled_ = false;
+    std::unique_ptr<profiler::GpuClockSampler> gpu_clock_sampler_;
     VkCommandPool command_pool_ = VK_NULL_HANDLE;
     VkCommandPool sampled_image_command_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout sampled_image_layout_ = VK_NULL_HANDLE;
