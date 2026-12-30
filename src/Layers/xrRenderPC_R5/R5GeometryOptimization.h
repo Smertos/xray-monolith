@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 
 namespace xray::render::r5
 {
@@ -12,6 +13,8 @@ struct R5GeometryOptimization
     int static_level = 2;
     int dynamic_level = 2;
     bool shadows = true;
+
+    bool operator==(const R5GeometryOptimization&) const = default;
 };
 
 struct R5OptimizedGeometry
@@ -39,9 +42,21 @@ struct R5GeometryUse
     bool operator==(const R5GeometryUse&) const = default;
 };
 
+// How far away geometry is still needed.
+struct R5GeometryReach
+{
+    float camera = std::numeric_limits<float>::infinity();
+    float shadows = std::numeric_limits<float>::infinity();
+
+    constexpr R5GeometryUse at(float distance) const noexcept
+    {
+        return {!(distance > camera), !(distance > shadows)};
+    }
+};
+
 // R4 IsValuableToRender: small geometry disappears first. The higher the level,
 // the earlier.
-constexpr bool r5_is_valuable(const R5GeometryOptimization& settings,
+constexpr float r5_geometry_reach(const R5GeometryOptimization& settings,
     const R5OptimizedGeometry& geometry, bool for_shadows) noexcept
 {
     struct Tier
@@ -63,23 +78,34 @@ constexpr bool r5_is_valuable(const R5GeometryOptimization& settings,
         {{{1.4f, 30}, {4, 80}, {4000, 150}}},
         {{{2, 30}, {8, 50}, {4000, 110}}},
     }};
-    const auto valuable = [&geometry](const auto& tiers) {
-        return std::none_of(tiers.begin(), tiers.end(), [&geometry](const Tier& tier) {
-            return geometry.volume < tier.volume && geometry.distance > tier.distance;
-        });
+    constexpr float everywhere = std::numeric_limits<float>::infinity();
+    const auto reach = [&geometry](const auto& tiers) {
+        float nearest = everywhere;
+        for (const Tier& tier : tiers)
+        {
+            if (geometry.volume < tier.volume)
+                nearest = std::min(nearest, tier.distance);
+        }
+        return nearest;
     };
     const int level = geometry.is_static ? settings.static_level : settings.dynamic_level;
     if (level < 1)
-        return true;
+        return everywhere;
     if (for_shadows && settings.shadows)
     {
         // The end of the last sun shadow cascade.
-        return !(geometry.volume < 50000 && geometry.distance > 160) && valuable(Static[2]);
+        return std::min(geometry.volume < 50000 ? 160.f : everywhere, reach(Static[2]));
     }
     const auto row = static_cast<std::size_t>(std::min(level, 4) - 1);
     if (geometry.is_static)
-        return geometry.keeps_its_distance || valuable(Static[row]);
-    return valuable(Dynamic[row]);
+        return geometry.keeps_its_distance ? everywhere : reach(Static[row]);
+    return reach(Dynamic[row]);
+}
+
+constexpr bool r5_is_valuable(const R5GeometryOptimization& settings,
+    const R5OptimizedGeometry& geometry, bool for_shadows) noexcept
+{
+    return !(geometry.distance > r5_geometry_reach(settings, geometry, for_shadows));
 }
 
 // Shadows have distances of their own, and these must not depend on whether the

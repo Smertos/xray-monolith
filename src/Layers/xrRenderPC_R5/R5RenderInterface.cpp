@@ -506,25 +506,42 @@ Fmatrix restore_matrix(const Matrix4x4& matrix) noexcept
     return result;
 }
 
+xray::render::r5::R5GeometryOptimization geometry_optimization() noexcept
+{
+    return {opt_static, opt_dynamic, psDeviceFlags2.test(rsOptShadowGeom) != 0};
+}
+
+// The distances of the optimization belong to R4's field of view of 67 degrees.
+float geometry_distance_scale() noexcept
+{
+    const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
+    return fov / 67.f;
+}
+
+xray::render::r5::R5GeometryReach level_reach(
+    const xray::render::r5::R5GeometryOptimization& settings, const Fsphere& sphere, u32 type) noexcept
+{
+    const xray::render::r5::R5OptimizedGeometry geometry = {.volume = sphere.volume(), .is_static = true,
+        .keeps_its_distance = type == MT_LOD || type == MT_TREE_PM || type == MT_TREE_ST};
+    return {r5_geometry_reach(settings, geometry, false), r5_geometry_reach(settings, geometry, true)};
+}
+
+// The visuals of the level are in the place where they belong.
+constexpr Matrix4x4 level_transform = {{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f,
+    0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f}};
+
 xray::render::r5::R5GeometryUse geometry_use(
-    R5RenderVisual& visual, const Matrix4x4& model, bool is_static) noexcept
+    R5RenderVisual& visual, const Matrix4x4& model) noexcept
 {
     xray::render::r5::R5GeometryUse use;
     if (!visual.flags.is(IRenderVisualFlags::eIgnoreOptimization))
     {
         const vis_data& visibility = visual.getVisData();
         Fvector center = visibility.sphere.P;
-        if (!is_static)
-            restore_matrix(model).transform_tiny(center, visibility.sphere.P);
-        const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
-        const u32 type = visual.visual_type();
-        use = xray::render::r5::r5_geometry_use(
-            {opt_static, opt_dynamic, psDeviceFlags2.test(rsOptShadowGeom) != 0},
+        restore_matrix(model).transform_tiny(center, visibility.sphere.P);
+        use = xray::render::r5::r5_geometry_use(geometry_optimization(),
             {.volume = visibility.sphere.volume(),
-                .distance = Device.vCameraPosition.distance_to(center) * (fov / 67.f),
-                .is_static = is_static,
-                .keeps_its_distance =
-                    type == MT_LOD || type == MT_TREE_PM || type == MT_TREE_ST});
+                .distance = Device.vCameraPosition.distance_to(center) * geometry_distance_scale()});
     }
     if (visual.flags.is(IRenderVisualFlags::eNoShadow))
         use.shadows = false;
@@ -2200,8 +2217,21 @@ struct R5RenderInterface::Impl
     // Until then, the sun reaches the view as r5_sun_reaches_view has found.
     float sun_in_view_until = 0.f;
     bool static_collection_active = false;
-    const CFrustum* static_frustum = nullptr;
-    u32 static_frustum_mask = 0;
+    // The visuals of all sectors in the order of a walk: each one is followed by what it
+    // contains. The walks of a frame read these thousands of bounds one after another
+    // instead of visiting the visuals, which are large and all over the memory.
+    struct LevelNode
+    {
+        Fsphere sphere;
+        Fbox box;
+        xray::render::r5::R5GeometryReach reach;
+        std::uint32_t end = 0; // Behind the last node inside this one.
+        u32 type = 0;
+        R5RenderVisual* visual = nullptr;
+    };
+    std::vector<LevelNode> level_nodes;
+    xray::render::r5::R5GeometryOptimization level_optimization;
+    float level_distance_scale = 1.f;
     xray::render::r5::R5StaticVisits static_visits;
     std::vector<std::pair<std::string, R5RenderVisual*>> model_prototypes;
     xray::render::r5::R5ModelPool<R5RenderVisual> model_pool;
@@ -2268,7 +2298,6 @@ struct R5RenderInterface::Impl
     std::optional<u32> reported_sector;
     xray::render::r5::R5Occlusion occlusion;
     // While the camera collects the level.
-    bool static_occlusion = false;
     xr_vector<ISpatial*> spatial_results_scratch;
     xr_vector<ISpatial*> caster_spatials_scratch;
     std::vector<CFrustum> caster_frusta_scratch;
@@ -3478,6 +3507,13 @@ void R5RenderInterface::level_Load(IReader* level)
     else
     {
         load_occluders();
+        m_impl->level_optimization = geometry_optimization();
+        for (const auto& sector : m_impl->level_sectors)
+        {
+            sector->first_node = m_impl->level_nodes.size();
+            if (sector->root && !add_level_nodes(*sector->root, 0))
+                sector->root = nullptr;
+        }
         std::size_t static_light_count = 0;
         IReader* lights = level->open_chunk(fsL_LIGHT_DYNAMIC);
         if (lights)
@@ -3603,7 +3639,7 @@ void R5RenderInterface::level_Unload()
     m_impl->shadow_map_cache.clear();
     m_impl->light_textures.clear();
     m_impl->static_collection_active = false;
-    m_impl->static_frustum = nullptr;
+    m_impl->level_nodes.clear();
     m_impl->static_visits.clear();
     m_impl->wet_map.clear();
     m_impl->drop_map.clear();
@@ -5931,11 +5967,6 @@ void R5RenderInterface::Calculate()
     }
     m_impl->queued_camera_projection.build_projection(deg2rad(83.f), aspect, R_VIEWPORT_NEAR,
         far_plane);
-    Matrix4x4 identity = {};
-    identity.elements[0] = 1.f;
-    identity.elements[5] = 1.f;
-    identity.elements[10] = 1.f;
-    identity.elements[15] = 1.f;
     Fmatrix full_transform;
     full_transform.mul(m_impl->projection, m_impl->view);
     CFrustum world_frustum;
@@ -6076,7 +6107,7 @@ void R5RenderInterface::Calculate()
     setup_ms += finish_phase();
     PROF_NEXT(calculate_part, "R5 static submission");
 
-    m_impl->static_occlusion = true;
+    prepare_level_walks();
     for (const xray::render::r5::R5VisibleSector& visible : m_impl->visible_sectors)
     {
         const R5LevelSector& sector = *m_impl->level_sectors[visible.sector];
@@ -6086,13 +6117,10 @@ void R5RenderInterface::Calculate()
             continue;
         }
         m_impl->static_collection_active = true;
-        m_impl->static_frustum = &visible.frustum;
-        m_impl->static_frustum_mask = visible.frustum.getMask();
-        collect_visual_or_omit(sector.root, identity, RenderDomain::World, 0);
+        collect_level_nodes(sector.first_node, m_impl->level_nodes[sector.first_node].end,
+            {&visible.frustum, visible.frustum.getMask(), true});
     }
-    m_impl->static_occlusion = false;
     m_impl->static_collection_active = false;
-    m_impl->static_frustum = nullptr;
     static_submission_count = m_impl->world_queue.size();
     m_impl->world_queue_static_count = static_submission_count;
     static_ms = finish_phase();
@@ -6163,7 +6191,7 @@ void R5RenderInterface::Calculate()
     // Last, so that a full queue loses shadows before it loses something visible.
     m_impl->world_queue_caster_first = m_impl->world_queue.size();
     if (!m_impl->world_collection_failed && m_impl->device.recording_active())
-        caster_object_count = collect_unseen_casters(identity);
+        caster_object_count = collect_unseen_casters();
     casters_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 seal queue");
 
@@ -6433,13 +6461,13 @@ void R5RenderInterface::render_objects(const xr_vector<ISpatial*>& objects, bool
     }
 }
 
-std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
+std::size_t R5RenderInterface::collect_unseen_casters()
 {
     m_impl->light_view_spatials.clear();
     const Impl::WorldQueue::UseScope only_shadows(m_impl->world_queue, {.camera = false});
-    collect_sun_casters(identity);
+    collect_sun_casters();
     plan_rain_maps();
-    collect_rain_blockers(identity);
+    collect_rain_blockers();
     // Geometry outside the camera view still blocks lights that shine into it.
     // The GPU discards these draws for the camera.
     auto& caster_frusta = m_impl->caster_frusta_scratch;
@@ -6467,10 +6495,9 @@ std::size_t R5RenderInterface::collect_unseen_casters(const Matrix4x4& identity)
         }
         CFrustum& frustum = caster_frusta.emplace_back();
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-        collect_casters(frustum, identity);
+        collect_casters(frustum);
     }
     m_impl->static_collection_active = false;
-    m_impl->static_frustum = nullptr;
 
     const auto& seen = m_impl->spatial_results_scratch;
     auto& casters = m_impl->light_view_spatials;
@@ -6498,7 +6525,7 @@ static CFrustum caster_frustum(const xray::render::r5::R5SunCasterVolume& volume
     return frustum;
 }
 
-void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
+void R5RenderInterface::collect_sun_casters()
 {
     m_impl->sun_has_casters = false;
     xray::render::r5::R5SunCasterVolume volume;
@@ -6510,7 +6537,7 @@ void R5RenderInterface::collect_sun_casters(const Matrix4x4& identity)
         return;
     }
     m_impl->sun_has_casters = true;
-    collect_casters(caster_frustum(volume), identity);
+    collect_casters(caster_frustum(volume));
 }
 
 // Decides which parts of the rain maps this frame draws. Most frames draw nothing.
@@ -6570,7 +6597,7 @@ void R5RenderInterface::plan_rain_maps()
 }
 
 // What stops the rain. R4 render_rain collects no objects either.
-void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
+void R5RenderInterface::collect_rain_blockers()
 {
     const Impl::RainFrame& rain = m_impl->rain;
     if (rain.draws_drop_map)
@@ -6580,7 +6607,7 @@ void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
             transform.m[element % 4][element / 4] = rain.view_projection[element];
         CFrustum frustum;
         frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-        collect_level_geometry(frustum, identity);
+        collect_level_geometry(frustum);
     }
     if (rain.wet_cell)
     {
@@ -6598,29 +6625,25 @@ void R5RenderInterface::collect_rain_blockers(const Matrix4x4& identity)
         sides[3].d = -(z + extent);
         CFrustum column;
         column.CreateFromPlanes(sides.data(), static_cast<int>(sides.size()));
-        collect_level_geometry(column, identity);
+        collect_level_geometry(column);
     }
 }
 
-void R5RenderInterface::collect_level_geometry(
-    const CFrustum& frustum, const Matrix4x4& identity)
+void R5RenderInterface::collect_level_geometry(const CFrustum& frustum)
 {
     m_impl->static_collection_active = true;
     for (const auto& sector : m_impl->level_sectors)
     {
         if (!sector || !sector->root)
             continue;
-        m_impl->static_frustum = &frustum;
-        m_impl->static_frustum_mask = frustum.getMask();
-        collect_visual_or_omit(sector->root, identity, RenderDomain::World, 0);
+        collect_level_nodes(sector->first_node, m_impl->level_nodes[sector->first_node].end,
+            {&frustum, frustum.getMask(), false});
     }
-    m_impl->static_frustum = nullptr;
 }
 
-void R5RenderInterface::collect_casters(
-    const CFrustum& frustum, const Matrix4x4& identity)
+void R5RenderInterface::collect_casters(const CFrustum& frustum)
 {
-    collect_level_geometry(frustum, identity);
+    collect_level_geometry(frustum);
     if (!g_SpatialSpace)
         return;
     auto& casters = m_impl->caster_spatials_scratch;
@@ -8913,7 +8936,6 @@ bool R5RenderInterface::reset_world_queue() noexcept
     m_impl->world_queue_caster_first = world_queue_capacity;
     m_impl->sun_has_casters = false;
     m_impl->static_collection_active = false;
-    m_impl->static_frustum = nullptr;
     m_impl->static_visits.next_frame();
     m_impl->world_queue_phase = WorldQueuePhase::Collecting;
     return true;
@@ -8924,13 +8946,19 @@ void R5RenderInterface::collect_visual_or_omit(R5RenderVisual* visual, const Mat
 {
     if (visual && collect_visual_tree(*visual, model, domain, depth))
         return;
+    if (visual)
+        report_omitted_visual(*visual);
+    else
+        m_impl->report_omission_once("missing child visual");
+}
+
+void R5RenderInterface::report_omitted_visual(const R5RenderVisual& visual) noexcept
+{
     if (m_impl->world_queue.full())
         m_impl->report_omission_once("the world queue is full");
-    else if (!visual)
-        m_impl->report_omission_once("missing child visual");
     else
-        m_impl->report_omission_once("visual was not admitted", visual->shader_identity_.c_str(),
-            visual->texture_identity_.c_str());
+        m_impl->report_omission_once("visual was not admitted", visual.shader_identity_.c_str(),
+            visual.texture_identity_.c_str());
 }
 
 void R5RenderInterface::collect_particles(const xray::render::r5::ParticleEffect& effect) noexcept
@@ -9149,185 +9177,109 @@ bool R5RenderInterface::collect_visual_tree(R5RenderVisual& visual, const Matrix
     if (domain != RenderDomain::World)
         return collect_visual_parts(visual, model, domain, depth);
 
-    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue,
-        geometry_use(visual, model, m_impl->static_collection_active));
+    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue, geometry_use(visual, model));
     const xray::render::r5::R5GeometryUse& use = m_impl->world_queue.use();
     return (!use.camera && !use.shadows) || collect_visual_parts(visual, model, domain, depth);
+}
+
+bool R5RenderInterface::add_level_nodes(R5RenderVisual& visual, u32 depth)
+{
+    if (depth > 64 || !visual.belongs_to(*this, m_impl->owner_token))
+        return false;
+    const std::size_t index = m_impl->level_nodes.size();
+    const vis_data& visibility = visual.getVisData();
+    m_impl->level_nodes.push_back({.sphere = visibility.sphere, .box = visibility.box,
+        .reach = level_reach(m_impl->level_optimization, visibility.sphere, visual.visual_type()),
+        .type = visual.visual_type(), .visual = &visual});
+    if (visual.visual_type() == MT_HIERRARHY || visual.visual_type() == MT_LOD)
+    {
+        for (R5RenderVisual* child : visual.children_)
+        {
+            if (!child || !add_level_nodes(*child, depth + 1))
+                m_impl->report_omission_once("level visual with a wrong part");
+        }
+    }
+    m_impl->level_nodes[index].end = static_cast<std::uint32_t>(m_impl->level_nodes.size());
+    return true;
+}
+
+// The settings and the field of view can change between two frames.
+void R5RenderInterface::prepare_level_walks()
+{
+    m_impl->level_distance_scale = geometry_distance_scale();
+    const xray::render::r5::R5GeometryOptimization settings = geometry_optimization();
+    if (settings == m_impl->level_optimization)
+        return;
+    m_impl->level_optimization = settings;
+    for (Impl::LevelNode& node : m_impl->level_nodes)
+        node.reach = level_reach(settings, node.sphere, node.type);
+}
+
+void R5RenderInterface::collect_level_nodes(
+    std::size_t first, std::size_t end, const LevelView& view) noexcept
+{
+    for (std::size_t index = first; index != end; index = m_impl->level_nodes[index].end)
+    {
+        if (!collect_level_node(index, view))
+            report_omitted_visual(*m_impl->level_nodes[index].visual);
+    }
+}
+
+bool R5RenderInterface::collect_level_node(std::size_t index, const LevelView& view) noexcept
+{
+    const Impl::LevelNode& node = m_impl->level_nodes[index];
+    LevelView inside = view;
+    if (view.frustum)
+    {
+        Fvector center = node.sphere.P;
+        const EFC_Visible visible = view.frustum->testSAABB(
+            center, node.sphere.R, node.box.data(), inside.mask);
+        if (visible == fcvNone)
+            return true;
+        if (visible == fcvFully)
+            inside.frustum = nullptr;
+    }
+    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue, node.reach.at(
+        Device.vCameraPosition.distance_to(node.sphere.P) * m_impl->level_distance_scale));
+    if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
+        return true;
+    if (view.occlusion && !m_impl->occlusion.box_visible(
+            {node.box.min.x, node.box.min.y, node.box.min.z},
+            {node.box.max.x, node.box.max.y, node.box.max.z}))
+        return true;
+    if (node.type == MT_HIERRARHY)
+    {
+        collect_level_nodes(index + 1, node.end, inside);
+        return true;
+    }
+    // A script can change the shader of a visual, and with it this flag.
+    const Impl::WorldQueue::UseScope live_use(m_impl->world_queue,
+        {.shadows = !node.visual->flags.is(IRenderVisualFlags::eNoShadow)});
+    if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
+        return true;
+    if (node.type == MT_LOD)
+    {
+        return collect_lod(*node.visual,
+            [&] { collect_level_nodes(index + 1, node.end, inside); });
+    }
+    return collect_visual_parts(*node.visual, level_transform, RenderDomain::World, 0);
 }
 
 bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matrix4x4& model,
     RenderDomain domain, u32 depth) noexcept
 {
-    EFC_Visible frustum_visibility = fcvFully;
-    u32 child_frustum_mask = m_impl->static_frustum_mask;
-    if (domain == RenderDomain::World && m_impl->static_collection_active && m_impl->static_frustum)
+    const auto walk_children = [&]
     {
-        vis_data& visibility = visual.getVisData();
-        frustum_visibility = m_impl->static_frustum->testSAABB(
-            visibility.sphere.P, visibility.sphere.R, visibility.box.data(), child_frustum_mask);
-        if (frustum_visibility == fcvNone)
-            return true;
-    }
-    if (domain == RenderDomain::World && m_impl->static_occlusion)
-    {
-        const Fbox& box = visual.getVisData().box;
-        if (!m_impl->occlusion.box_visible(
-                {box.min.x, box.min.y, box.min.z}, {box.max.x, box.max.y, box.max.z}))
-            return true;
-    }
-    if (visual.visual_type() == MT_HIERRARHY)
-    {
-        const CFrustum* parent_frustum = m_impl->static_frustum;
-        const u32 parent_frustum_mask = m_impl->static_frustum_mask;
-        if (frustum_visibility == fcvFully)
-            m_impl->static_frustum = nullptr;
-        else
-            m_impl->static_frustum_mask = child_frustum_mask;
         for (R5RenderVisual* child : visual.children_)
             collect_visual_or_omit(child, model, domain, depth + 1);
-        m_impl->static_frustum = parent_frustum;
-        m_impl->static_frustum_mask = parent_frustum_mask;
+    };
+    if (visual.visual_type() == MT_HIERRARHY)
+    {
+        walk_children();
         return true;
     }
     if (visual.visual_type() == MT_LOD)
-    {
-        if (domain != RenderDomain::World)
-            return false;
-        const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
-        const float screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
-                             static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
-                             _sqr(90.f / fov) * (EPS_S + ps_r__LOD);
-        const float ssa_discard = _sqr(ps_r__ssaDISCARD) / screen;
-        const float ssa_lod_a = _sqr(ps_r2_ssaLOD_A / 3.f) / screen;
-        const float ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / screen;
-        const vis_data& visibility = visual.visibility_data();
-        const float distance_squared =
-            Device.vCameraPosition.distance_to_sqr(visibility.sphere.P) + EPS;
-        const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
-        if (!std::isfinite(ssa))
-            return false;
-        const std::size_t lod_material_index = visual.lod_material_ ?
-            visual.lod_material_->registry_index() : m_impl->materials.size();
-        const bool lod_forward_only = !visual.lod_material_ ||
-            (lod_material_index < m_impl->materials.size() &&
-                (m_impl->materials[lod_material_index].forward_only ||
-                    m_impl->materials[lod_material_index].ordered_flags != 0));
-        const bool shows_billboard =
-            !lod_forward_only && ssa < ssa_lod_a && ssa >= ssa_discard;
-        const auto add_billboard = [&]
-        {
-            const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
-            const int alpha_value = iFloor((1.f - (ssa - ssa_lod_b) / ssa_range) * 255.f);
-            const u32 opacity = static_cast<u32>(std::clamp(alpha_value, 0, 255));
-
-            Fvector direction;
-            direction.sub(visibility.sphere.P, Device.vCameraPosition);
-            if (direction.square_magnitude() <= EPS_S)
-                return false;
-            direction.normalize();
-            Fvector shift;
-            shift.mul(direction, -0.5f * visibility.sphere.R);
-
-            std::array<std::pair<float, u32>, 8> selector;
-            for (u32 index = 0; index < selector.size(); ++index)
-            {
-                selector[index] = {
-                    direction.dotproduct(visual.lod_facets_[index].normal),
-                    index,
-                };
-            }
-            std::sort(selector.begin(), selector.end(),
-                [](const auto& left, const auto& right)
-                { return left.first < right.first; });
-            const float best = selector[7].first;
-            const float next = selector[6].first;
-            const float third = selector[5].first;
-            const float denominator = best - third;
-            const float facet_alpha = std::abs(denominator) > EPS_S
-                                          ? 0.5f + 0.5f * (1.f - (next - third) / denominator)
-                                          : 1.f;
-            const u32 facet_factor =
-                static_cast<u32>(std::clamp(iFloor(facet_alpha * 255.5f), 0, 255));
-            const R5LodFacet& facet0 = visual.lod_facets_[selector[6].second];
-            const R5LodFacet& facet1 = visual.lod_facets_[selector[7].second];
-            static constexpr std::array<u32, 4> vertex_order = {3, 0, 2, 1};
-
-            Impl::LodWorldSubmission submission;
-            submission.material = visual.lod_material_;
-            submission.sphere_center = visibility.sphere.P;
-            submission.sphere_radius = visibility.sphere.R;
-            submission.use = m_impl->world_queue.use();
-            const float facet_blend = static_cast<float>(facet_factor) / 255.f;
-            for (std::size_t index = 0; index < submission.vertices.size(); ++index)
-            {
-                const u32 source_index = vertex_order[index];
-                VertexLod& destination = submission.vertices[index];
-                Fvector position0;
-                Fvector position1;
-                position0.add(facet0.vertices[source_index].position, shift);
-                position1.add(facet1.vertices[source_index].position, shift);
-                std::memcpy(destination.position0, &position0, sizeof(position0));
-                std::memcpy(destination.position1, &position1, sizeof(position1));
-                std::memcpy(destination.normal0, &facet0.normal, sizeof(facet0.normal));
-                std::memcpy(destination.normal1, &facet1.normal, sizeof(facet1.normal));
-                destination.sun_alpha_factor =
-                    color_rgba(facet0.vertices[source_index].sun, facet1.vertices[source_index].sun,
-                        opacity, facet_factor);
-                std::memcpy(destination.texcoord0, &facet0.vertices[source_index].texcoord,
-                    sizeof(destination.texcoord0));
-                std::memcpy(destination.texcoord1, &facet1.vertices[source_index].texcoord,
-                    sizeof(destination.texcoord1));
-                destination.rgb_hemi0 = facet0.vertices[source_index].rgb_hemi;
-                destination.rgb_hemi1 = facet1.vertices[source_index].rgb_hemi;
-
-                xray::render::r5::R5CanonicalVertex& canonical =
-                    submission.canonical_vertices[index];
-                for (std::size_t component = 0; component != 3; ++component)
-                {
-                    canonical.position[component] =
-                        position0[component] +
-                        (position1[component] - position0[component]) * facet_blend;
-                }
-                canonical.uv0 = {facet0.vertices[source_index].texcoord.x,
-                    facet0.vertices[source_index].texcoord.y};
-                canonical.lod_uv1 = {facet1.vertices[source_index].texcoord.x,
-                    facet1.vertices[source_index].texcoord.y};
-                canonical.tangent_lod_factor = facet_factor << 24U;
-                canonical.binormal_lod_opacity = opacity << 24U;
-                const float hemi0 = static_cast<float>(
-                    (facet0.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
-                const float hemi1 = static_cast<float>(
-                    (facet1.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
-                canonical.lod_hemi =
-                    (hemi0 + (hemi1 - hemi0) * facet_blend) * 3.1f;
-            }
-            try
-            {
-                m_impl->world_queue_lods.push_back(std::move(submission));
-            }
-            catch (...)
-            {
-                return false;
-            }
-            return true;
-        };
-        const auto walk_children = [&]
-        {
-            const CFrustum* parent_frustum = m_impl->static_frustum;
-            const u32 parent_frustum_mask = m_impl->static_frustum_mask;
-            if (frustum_visibility == fcvFully)
-                m_impl->static_frustum = nullptr;
-            else
-                m_impl->static_frustum_mask = child_frustum_mask;
-            for (R5RenderVisual* child : visual.children_)
-                collect_visual_or_omit(child, model, domain, depth + 1);
-            m_impl->static_frustum = parent_frustum;
-            m_impl->static_frustum_mask = parent_frustum_mask;
-        };
-        return m_impl->static_visits.visit_lod(
-            m_impl->static_collection_active ? &visual : nullptr,
-            shows_billboard, ssa > ssa_lod_b, add_billboard, walk_children);
-    }
+        return domain == RenderDomain::World && collect_lod(visual, walk_children);
     if (is_skeletal_visual_type(visual.visual_type()))
         return collect_skeletal_visual(visual, model, domain);
     if (visual.visual_type() == MT_PARTICLE_EFFECT)
@@ -9340,6 +9292,139 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
         }
         return true;
     }
+    return collect_geometry(visual, model, domain);
+}
+
+template <typename WalkChildren>
+bool R5RenderInterface::collect_lod(R5RenderVisual& visual, const WalkChildren& walk_children) noexcept
+{
+    const float fov = std::isfinite(Device.fFOV) && Device.fFOV > EPS_S ? Device.fFOV : 67.f;
+    const float screen = static_cast<float>(std::max<u32>(Device.dwWidth, 1u)) *
+                         static_cast<float>(std::max<u32>(Device.dwHeight, 1u)) *
+                         _sqr(90.f / fov) * (EPS_S + ps_r__LOD);
+    const float ssa_discard = _sqr(ps_r__ssaDISCARD) / screen;
+    const float ssa_lod_a = _sqr(ps_r2_ssaLOD_A / 3.f) / screen;
+    const float ssa_lod_b = _sqr(ps_r2_ssaLOD_B / 3.f) / screen;
+    const vis_data& visibility = visual.visibility_data();
+    const float distance_squared =
+        Device.vCameraPosition.distance_to_sqr(visibility.sphere.P) + EPS;
+    const float ssa = visibility.sphere.R / distance_squared * visual.lod_factor_;
+    if (!std::isfinite(ssa))
+        return false;
+    const std::size_t lod_material_index = visual.lod_material_ ?
+        visual.lod_material_->registry_index() : m_impl->materials.size();
+    const bool lod_forward_only = !visual.lod_material_ ||
+        (lod_material_index < m_impl->materials.size() &&
+            (m_impl->materials[lod_material_index].forward_only ||
+                m_impl->materials[lod_material_index].ordered_flags != 0));
+    const bool shows_billboard =
+        !lod_forward_only && ssa < ssa_lod_a && ssa >= ssa_discard;
+    const auto add_billboard = [&]
+    {
+        const float ssa_range = std::max(ssa_lod_a - ssa_lod_b, EPS_S);
+        const int alpha_value = iFloor((1.f - (ssa - ssa_lod_b) / ssa_range) * 255.f);
+        const u32 opacity = static_cast<u32>(std::clamp(alpha_value, 0, 255));
+
+        Fvector direction;
+        direction.sub(visibility.sphere.P, Device.vCameraPosition);
+        if (direction.square_magnitude() <= EPS_S)
+            return false;
+        direction.normalize();
+        Fvector shift;
+        shift.mul(direction, -0.5f * visibility.sphere.R);
+
+        std::array<std::pair<float, u32>, 8> selector;
+        for (u32 index = 0; index < selector.size(); ++index)
+        {
+            selector[index] = {
+                direction.dotproduct(visual.lod_facets_[index].normal),
+                index,
+            };
+        }
+        std::sort(selector.begin(), selector.end(),
+            [](const auto& left, const auto& right)
+            { return left.first < right.first; });
+        const float best = selector[7].first;
+        const float next = selector[6].first;
+        const float third = selector[5].first;
+        const float denominator = best - third;
+        const float facet_alpha = std::abs(denominator) > EPS_S
+                                      ? 0.5f + 0.5f * (1.f - (next - third) / denominator)
+                                      : 1.f;
+        const u32 facet_factor =
+            static_cast<u32>(std::clamp(iFloor(facet_alpha * 255.5f), 0, 255));
+        const R5LodFacet& facet0 = visual.lod_facets_[selector[6].second];
+        const R5LodFacet& facet1 = visual.lod_facets_[selector[7].second];
+        static constexpr std::array<u32, 4> vertex_order = {3, 0, 2, 1};
+
+        Impl::LodWorldSubmission submission;
+        submission.material = visual.lod_material_;
+        submission.sphere_center = visibility.sphere.P;
+        submission.sphere_radius = visibility.sphere.R;
+        submission.use = m_impl->world_queue.use();
+        const float facet_blend = static_cast<float>(facet_factor) / 255.f;
+        for (std::size_t index = 0; index < submission.vertices.size(); ++index)
+        {
+            const u32 source_index = vertex_order[index];
+            VertexLod& destination = submission.vertices[index];
+            Fvector position0;
+            Fvector position1;
+            position0.add(facet0.vertices[source_index].position, shift);
+            position1.add(facet1.vertices[source_index].position, shift);
+            std::memcpy(destination.position0, &position0, sizeof(position0));
+            std::memcpy(destination.position1, &position1, sizeof(position1));
+            std::memcpy(destination.normal0, &facet0.normal, sizeof(facet0.normal));
+            std::memcpy(destination.normal1, &facet1.normal, sizeof(facet1.normal));
+            destination.sun_alpha_factor =
+                color_rgba(facet0.vertices[source_index].sun, facet1.vertices[source_index].sun,
+                    opacity, facet_factor);
+            std::memcpy(destination.texcoord0, &facet0.vertices[source_index].texcoord,
+                sizeof(destination.texcoord0));
+            std::memcpy(destination.texcoord1, &facet1.vertices[source_index].texcoord,
+                sizeof(destination.texcoord1));
+            destination.rgb_hemi0 = facet0.vertices[source_index].rgb_hemi;
+            destination.rgb_hemi1 = facet1.vertices[source_index].rgb_hemi;
+
+            xray::render::r5::R5CanonicalVertex& canonical =
+                submission.canonical_vertices[index];
+            for (std::size_t component = 0; component != 3; ++component)
+            {
+                canonical.position[component] =
+                    position0[component] +
+                    (position1[component] - position0[component]) * facet_blend;
+            }
+            canonical.uv0 = {facet0.vertices[source_index].texcoord.x,
+                facet0.vertices[source_index].texcoord.y};
+            canonical.lod_uv1 = {facet1.vertices[source_index].texcoord.x,
+                facet1.vertices[source_index].texcoord.y};
+            canonical.tangent_lod_factor = facet_factor << 24U;
+            canonical.binormal_lod_opacity = opacity << 24U;
+            const float hemi0 = static_cast<float>(
+                (facet0.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
+            const float hemi1 = static_cast<float>(
+                (facet1.vertices[source_index].rgb_hemi >> 24u) & 0xffu) / 255.f;
+            canonical.lod_hemi =
+                (hemi0 + (hemi1 - hemi0) * facet_blend) * 3.1f;
+        }
+        try
+        {
+            m_impl->world_queue_lods.push_back(std::move(submission));
+        }
+        catch (...)
+        {
+            return false;
+        }
+        return true;
+    };
+    return m_impl->static_visits.visit_lod(
+        m_impl->static_collection_active ? &visual : nullptr,
+        shows_billboard, ssa > ssa_lod_b, add_billboard, walk_children);
+}
+
+// A visual without parts.
+bool R5RenderInterface::collect_geometry(
+    R5RenderVisual& visual, const Matrix4x4& model, RenderDomain domain) noexcept
+{
     if (visual.visual_type() != MT_NORMAL && visual.visual_type() != MT_PROGRESSIVE &&
         visual.visual_type() != MT_TREE_ST && visual.visual_type() != MT_TREE_PM)
     {
