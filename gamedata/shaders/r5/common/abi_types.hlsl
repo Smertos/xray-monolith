@@ -13,6 +13,9 @@ static const uint XRAY_R5_DRAW_TREE_STATIC = 8u;
 // The camera, or the shadow maps, skip the draw.
 static const uint XRAY_R5_DRAW_SHADOW_ONLY = 1u << 4u;
 static const uint XRAY_R5_DRAW_CAMERA_ONLY = 1u << 5u;
+// The second half of the triangles is the first one turned around. Only for draws in
+// the G-buffer; for the others, forward_blend.hlsl uses this bit.
+static const uint XRAY_R5_DRAW_COPIES = 1u << 6u;
 // R4 draws detail textures only up to a distance.
 static const uint XRAY_R5_DRAW_NEAR = 1u << 16u;
 // The instance holds the light that reaches an object.

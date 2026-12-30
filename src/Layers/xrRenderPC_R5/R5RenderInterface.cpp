@@ -27,6 +27,7 @@
 #include "R5SpotShadowAtlas.h"
 #include "R5FrameTask.h"
 #include "R5TextureRetention.h"
+#include "R5TriangleCopies.h"
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
 #include "R5WallmarkProjector.h"
@@ -73,8 +74,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <stdexcept>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -1284,6 +1287,19 @@ struct R5RenderInterface::Impl
         u32 shared_first_index = 0;
     };
 
+    // The part of the level geometry that a visual uses.
+    struct LevelTriangles
+    {
+        u32 index_buffer = 0;
+        u32 first_index = 0;
+        u32 index_count = 0;
+        u32 vertex_buffer = 0;
+        u32 first_vertex = 0;
+        u32 vertex_count = 0;
+        bool cutout = false;
+        auto operator<=>(const LevelTriangles&) const = default;
+    };
+
     struct LevelSlideWindowItem
     {
         std::vector<FSlideWindow> windows;
@@ -1673,6 +1689,112 @@ struct R5RenderInterface::Impl
         visuals[index] = std::move(visual);
         ++live_visual_count;
         return true;
+    }
+
+    // Appends the part of the level geometry that a visual uses, if it uses any.
+    void append_level_triangles(IReader& visual, std::vector<LevelTriangles>& result) const
+    {
+        ogf_header header = {};
+        if (visual.find_chunk(OGF_HEADER) != sizeof(header))
+            return;
+        visual.r(&header, sizeof(header));
+        if (visual.find_chunk(OGF_GCONTAINER) < 6 * sizeof(u32))
+            return;
+        LevelTriangles part;
+        part.vertex_buffer = visual.r_u32();
+        part.first_vertex = visual.r_u32();
+        part.vertex_count = visual.r_u32();
+        part.index_buffer = visual.r_u32();
+        part.first_index = visual.r_u32();
+        part.index_count = visual.r_u32();
+        if (part.vertex_buffer >= level_vertex_buffers.size() ||
+            part.index_buffer >= level_index_buffers.size())
+            return;
+        const std::size_t vertices = level_vertex_buffers[part.vertex_buffer].vertex_count;
+        const std::size_t indices = level_index_buffers[part.index_buffer].indices.size();
+        if (part.first_vertex > vertices || part.vertex_count > vertices - part.first_vertex ||
+            part.first_index > indices || part.index_count > indices - part.first_index)
+            return;
+        // The detail levels of the other types share triangles, so these have no halves.
+        if (header.shader_id < level_materials.size() &&
+            (header.type == MT_NORMAL || header.type == MT_TREE_ST))
+        {
+            const auto recipe = r4_material_recipes.find(*level_materials[header.shader_id].first);
+            part.cutout = recipe != r4_material_recipes.end() &&
+                xray::render::r5::r5_alpha_reference(recipe->second.recipe) != 0;
+        }
+        result.push_back(part);
+    }
+
+    // Lets shadow maps draw one copy of each leaf. Triangles that visuals share only in
+    // part keep their order. Must run before the upload of the indices.
+    void order_triangle_copies(IReader& level)
+    {
+        PROF_EVENT("R5 order triangle copies");
+        IReader* visuals = level.open_chunk(fsL_VISUALS);
+        if (!visuals)
+            return;
+        std::vector<LevelTriangles> draws;
+        for (u32 index = 0; IReader* visual = visuals->open_chunk(index); ++index)
+        {
+            append_level_triangles(*visual, draws);
+            visual->close();
+        }
+        visuals->close();
+        std::ranges::sort(draws);
+        const auto repeated = std::ranges::unique(draws);
+        draws.erase(repeated.begin(), repeated.end());
+
+        // The draw that reaches farthest of those before the current one.
+        std::size_t farthest = 0;
+        const auto end_of = [](const LevelTriangles& draw) { return draw.first_index + draw.index_count; };
+        for (std::size_t index = 1; index < draws.size(); ++index)
+        {
+            if (draws[index].index_buffer == draws[farthest].index_buffer)
+            {
+                if (draws[index].first_index < end_of(draws[farthest]))
+                    draws[index].cutout = draws[farthest].cutout = false;
+                if (end_of(draws[index]) <= end_of(draws[farthest]))
+                    continue;
+            }
+            farthest = index;
+        }
+
+        std::vector<std::uint32_t> places;
+        for (const LevelTriangles& draw : draws)
+        {
+            if (!draw.cutout)
+                continue;
+            number_vertex_places(draw, places);
+            const std::span<std::uint16_t> indices = std::span(
+                level_index_buffers[draw.index_buffer].indices).subspan(draw.first_index, draw.index_count);
+            if (xray::render::r5::r5_split_triangle_copies(indices, places))
+                level_triangle_copies.emplace(draw.index_buffer, draw.first_index);
+        }
+        Msg("* R5 level load: %zu cut-out meshes have copies of all triangles", level_triangle_copies.size());
+    }
+
+    // Vertices get the same number if a shadow map cannot tell them apart.
+    void number_vertex_places(const LevelTriangles& draw, std::vector<std::uint32_t>& places) const
+    {
+        const LevelVertexBuffer& source = level_vertex_buffers[draw.vertex_buffer];
+        const u32 texcoord_size = declaration_type_size(source.texcoord_type);
+        const auto key = [&](u32 vertex) {
+            const char* bytes = reinterpret_cast<const char*>(source.bytes.data()) +
+                static_cast<std::size_t>(draw.first_vertex + vertex) * source.stride;
+            // Trees have their stiffness behind the coordinates, and the level has the
+            // last bits of the coordinates behind the tangent and the binormal.
+            const bool fraction = source.stride > 23 && source.texcoord_type != D3DDECLTYPE_SHORT4;
+            return std::tuple(std::string_view(bytes + source.position_offset, 3 * sizeof(float)),
+                std::string_view(bytes + source.texcoord_offset, texcoord_size),
+                fraction ? bytes[19] : '\0', fraction ? bytes[23] : '\0');
+        };
+        std::vector<u32> order(draw.vertex_count);
+        std::iota(order.begin(), order.end(), 0u);
+        std::ranges::sort(order, {}, key);
+        places.assign(draw.vertex_count, 0);
+        for (std::size_t index = 1; index < order.size(); ++index)
+            places[order[index]] = places[order[index - 1]] + (key(order[index]) != key(order[index - 1]) ? 1 : 0);
     }
 
     MaterialEntry* material_entry(const SampledOpaqueMaterialRecord* record) noexcept
@@ -2216,6 +2338,9 @@ struct R5RenderInterface::Impl
     std::vector<LevelVertexBuffer> level_vertex_buffers;
     std::vector<LevelIndexBuffer> level_index_buffers;
     std::vector<LevelSlideWindowItem> level_slide_windows;
+    // The index buffer and the first index of what order_triangle_copies ordered.
+    // Only while a level loads.
+    std::set<std::pair<u32, u32>> level_triangle_copies;
     std::vector<LevelTreeMesh> level_tree_meshes;
     std::vector<LevelMeshCacheEntry> level_mesh_cache;
     MeshHandle level_sampled_mesh;
@@ -3204,6 +3329,7 @@ void R5RenderInterface::level_Load(IReader* level)
     std::vector<std::uint16_t> shared_indices;
     try
     {
+        m_impl->order_triangle_copies(*level);
         std::size_t vertex_total = 0;
         std::size_t deferred_vertex_total = 0;
         std::size_t index_total = 0;
@@ -3702,6 +3828,7 @@ void R5RenderInterface::level_Unload()
     }
     m_impl->level_tree_meshes.clear();
     m_impl->level_slide_windows.clear();
+    m_impl->level_triangle_copies.clear();
     m_impl->level_mesh_cache.clear();
     if (valid_handle_value(m_impl->level_sampled_mesh))
     {
@@ -5130,6 +5257,8 @@ R5RenderVisual* R5RenderInterface::load_visual(LPCSTR name, IReader& reader,
         {
             return refuse("its geometry is outside the buffer");
         }
+        slice.has_copies = level_visual &&
+            m_impl->level_triangle_copies.contains({index_buffer, slice.first_index});
         if (tree_visual)
         {
             const auto recipe_entry = m_impl->r4_material_recipes.find(shader_identity.c_str());
@@ -7129,6 +7258,8 @@ void R5RenderInterface::Render()
         }
         if (!valid_handle_value(geometry))
             continue;
+        const bool has_copies = submission.flags == WorldSubmissionFlags::Tree ?
+            draw.tree.slice.has_copies : draw.geometry && draw.geometry->slice().has_copies;
         input.geometry_index = geometry.slot;
         if (input.index_count == 0)
             continue;
@@ -7189,6 +7320,8 @@ void R5RenderInterface::Render()
         }
         if (ordered_flags == 0)
         {
+            if (has_copies)
+                input.flags |= xray::render::r5::R5GameplayDrawCopies;
             gameplay_inputs.push_back(input);
             if (submission.domain == RenderDomain::World &&
                 !draw.is_level && casts_shadow)
