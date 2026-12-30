@@ -5884,13 +5884,15 @@ void R5RenderInterface::TakeScreenshot(LPCSTR, Fvector2, DxEncoding)
 {
     unsupported("TakeScreenshot");
 }
-BOOL R5RenderInterface::occ_visible(vis_data&)
+// For the camera of this frame. The grass asks on a thread of its own.
+BOOL R5RenderInterface::occ_visible(vis_data& visibility)
 {
-    return TRUE;
+    return occ_visible(visibility.box);
 }
-BOOL R5RenderInterface::occ_visible(Fbox&)
+BOOL R5RenderInterface::occ_visible(Fbox& box)
 {
-    return TRUE;
+    return m_impl->occlusion.box_visible(
+        {box.min.x, box.min.y, box.min.z}, {box.max.x, box.max.y, box.max.z});
 }
 BOOL R5RenderInterface::occ_visible(sPoly&)
 {
