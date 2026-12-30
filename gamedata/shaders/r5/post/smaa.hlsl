@@ -388,9 +388,12 @@ void cs_weights(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     uint quad = (thread & 7u) * 2u + (thread >> 3u) * 32u;
     float2 corner = (first + float2(quad & 15u, quad >> 4u) + 1.0) * r5_smaa_texel();
     SamplerState pointClamp = materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP];
-    // The sampler repeats the last pixels beyond the frame, where the writes do nothing.
-    uint4 left = uint4(edges.GatherRed(pointClamp, corner) + 0.5);
-    uint4 top = uint4(edges.GatherGreen(pointClamp, corner) + 0.5);
+    // Beyond the frame the sampler repeats the last pixels. They need no search.
+    uint2 rest = uint2(frameData[0].resolutionAndInvResolution.xy) - group.xy * 16u;
+    uint4 inside = uint4(and((quad & 15u) + uint4(0u, 1u, 1u, 0u) < rest.x,
+        (quad >> 4u) + uint4(1u, 1u, 0u, 0u) < rest.y));
+    uint4 left = uint4(edges.GatherRed(pointClamp, corner) + 0.5) & inside;
+    uint4 top = uint4(edges.GatherGreen(pointClamp, corner) + 0.5) & inside;
     uint4 onlyLeft = left & ~top;
     uint topPlace = r5_smaa_place(0u, dot(top, 1u));
     uint leftPlace = r5_smaa_place(1u, dot(onlyLeft, 1u));

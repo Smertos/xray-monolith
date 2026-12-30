@@ -178,11 +178,14 @@ float r5_sun_shadow(float3 worldPosition, float3 normal, float3 toSun)
 {
     R5SunShadowData shadow = sunShadowData[0];
     float viewDistance = distance(worldPosition, frameData[0].cameraPosition.xyz);
-    if ((shadow.settings.x & 7u) == 0u || viewDistance > shadow.splitDistances.z)
+    if ((shadow.settings.x & 7u) == 0u)
         return 1.0;
-    // The whole picture shows a closed room, and the maps are empty.
+    // The whole picture shows a closed room, and the maps are empty. This also holds for
+    // what lies beyond the maps.
     if (sunViews[0].seesSky == 0u)
         return 0.0;
+    if (viewDistance > shadow.splitDistances.z)
+        return 1.0;
 
     float sunCosine = dot(normal, toSun);
     float3 slopeOffset = normal * sqrt(saturate(1.0 - sunCosine * sunCosine));

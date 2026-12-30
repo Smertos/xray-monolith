@@ -53,14 +53,16 @@ void cs_luminance(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
         0.5 * frame.resolutionAndInvResolution.zw;
     const float tap = 0.5 / LuminanceImageSize;
     SamplerState clampSampler = materialSamplers[XRAY_R5_SAMPLER_CLAMP];
-    float3 sum =
-        brightColor.SampleLevel(clampSampler, uv, 0.0).rgb +
-        brightColor.SampleLevel(clampSampler, uv + float2(tap, 0.0), 0.0).rgb +
-        brightColor.SampleLevel(clampSampler, uv + float2(0.0, tap), 0.0).rgb +
-        brightColor.SampleLevel(clampSampler, uv + float2(tap, tap), 0.0).rgb;
+    float3 shafts = 0.0;
     [branch]
     if (frame.sunShafts.x > 0.0)
-        sum += 4.0 * r5_bright_shafts(frame, uv + 0.5 * tap);
+        shafts = r5_bright_shafts(frame, uv + 0.5 * tap);
+    // The 8 bits of the image clamp the light together with the shafts.
+    float3 sum =
+        saturate(brightColor.SampleLevel(clampSampler, uv, 0.0).rgb + shafts) +
+        saturate(brightColor.SampleLevel(clampSampler, uv + float2(tap, 0.0), 0.0).rgb + shafts) +
+        saturate(brightColor.SampleLevel(clampSampler, uv + float2(0.0, tap), 0.0).rgb + shafts) +
+        saturate(brightColor.SampleLevel(clampSampler, uv + float2(tap, tap), 0.0).rgb + shafts);
     // R4 divides four samples by two, and its 8-bit target clamps and rounds.
     float3 bright = floor(saturate(sum * 0.5) * 255.0 + 0.5) / 255.0;
     if (frame.rendererSettings1.y != 0u)

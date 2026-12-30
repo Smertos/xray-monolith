@@ -171,7 +171,7 @@ void r5_apply_wetness(R5FrameData frame, Texture2D<float> wetDepth,
         saturate(normal.y * 10.0 + 5.5);
     [branch]
     if (wetness > 0.0)
-        {
+    {
         wetness *= r5_wet_shelter(
             frame, wetDepth, pointClamp, compare, worldPosition, normal);
     }

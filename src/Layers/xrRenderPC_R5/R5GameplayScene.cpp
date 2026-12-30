@@ -857,10 +857,16 @@ std::array<float, 4> r5_water_source(const R5GameplaySceneSnapshot& scene) noexc
         return area.screen();
     // vs_water moves the surface up and down.
     constexpr float Wave = 1.f / 60.f;
-    for (const R5WaterBox& box : scene.water_boxes)
+    for (const R5GpuDrawBox& box : scene.water_boxes)
     {
-        area.add_box(0, {box.low[0], box.low[1] - Wave, box.low[2]},
-            {box.high[0], box.high[1] + Wave, box.high[2]});
+        const auto& [center, extent] = box;
+        // Nobody knows where this water is.
+        if (extent[0] < 0.f)
+            return area.screen();
+        const float height = extent[1] + Wave;
+        area.add_box(0,
+            {center[0] - extent[0], center[1] - height, center[2] - extent[2]},
+            {center[0] + extent[0], center[1] + height, center[2] + extent[2]});
     }
     const std::array<float, 4> pixels = area.pixels();
     // See r5_water_background.
