@@ -604,7 +604,7 @@ bool orders_in_place_writers_after_earlier_readers()
         // Sorts after the writer, so only the replaced contents order the two.
         node("z_reader", "scene.color", "read", "copy"),
         node("first_writer", "scene.color", "read_write", ""),
-        node("second_writer", "scene.color", "read_write", ""),
+        node("second_writer", "scene.color", "write", ""),
         node("compose", "scene.color", "read", ""),
     };
     R5RenderGraphNode& compose = description.nodes.back();

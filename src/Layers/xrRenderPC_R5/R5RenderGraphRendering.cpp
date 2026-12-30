@@ -416,9 +416,12 @@ bool build_r5_render_graph_rendering_plan(
                 return false;
             }
             std::uint32_t element_count = 0U;
-            const bool skin_batches =
-                node.work && node.work->operation == "dispatch_skin_batches";
-            if (skin_batches)
+            auto work = R5RenderGraphComputeWork::Elements;
+            if (node.work && node.work->operation == "dispatch_skin_batches")
+                work = R5RenderGraphComputeWork::SkinBatches;
+            else if (node.work && node.work->operation == "dispatch_frame_tiles")
+                work = R5RenderGraphComputeWork::FrameTiles;
+            if (work != R5RenderGraphComputeWork::Elements)
             {
                 if (node.work->source != "builtin.dispatch.compute" ||
                     node.work->type != "dispatch<compute>" ||
@@ -487,7 +490,7 @@ bool build_r5_render_graph_rendering_plan(
                 {R5ShaderStage::Compute,
                     artifact->stages[0].source_identity,
                     artifact->stages[0].entry_point,
-                    artifact->stages[0].spirv}, element_count, view_index, skin_batches});
+                    artifact->stages[0].spirv}, element_count, view_index, work});
             continue;
         }
         if (node.kind != R5RenderGraphNodeKind::Graphics)
@@ -660,7 +663,7 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
     candidate.compute_nodes.reserve(plan.compute_nodes.size());
     for (const R5RenderGraphComputeNodePlan& node : plan.compute_nodes)
         candidate.compute_nodes.push_back(
-            {node.node_id, node.stage, node.element_count, node.view_index, node.skin_batches});
+            {node.node_id, node.stage, node.element_count, node.view_index, node.work});
     candidate.nodes.reserve(plan.nodes.size());
     for (const R5RenderGraphGraphicsNodePlan& node : plan.nodes)
     {

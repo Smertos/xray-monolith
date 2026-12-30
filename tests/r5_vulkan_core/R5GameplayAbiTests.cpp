@@ -843,7 +843,7 @@ bool compiles_json_driven_gameplay_abi_matrix()
     {
         return false;
     }
-    if (!expect(stage_count == 103U,
+    if (!expect(stage_count == 102U,
                 "the JSON matrix must compile twenty-eight compute and forty-three graphics programs"))
     {
         return false;
@@ -1108,14 +1108,14 @@ bool compiles_json_driven_gameplay_abi_matrix()
                   "the cull output must expose one clearable indirect count") &&
            expect(resources.buffer_descriptors.size() == 146U,
                   "all producer and consumer storage-buffer descriptors must be planned") &&
-           expect(rendering.compute_nodes.size() == 28U &&
+           expect(rendering.compute_nodes.size() == 29U &&
                       rain_compute != rendering.compute_nodes.end() &&
                       rain_compute->element_count == 2500U &&
                       rain_prepare != rendering.compute_nodes.end() &&
                       rain_prepare->element_count == 1U &&
                       rain_streak_cull != rendering.compute_nodes.end() &&
                       rain_streak_cull->element_count == 2500U &&
-                      rendering.nodes.size() == 43U &&
+                      rendering.nodes.size() == 42U &&
                       rigid_node != rendering.nodes.end() &&
                       rigid_node->operation ==
                           R5RenderGraphGraphicsOperation::DrawIndexedIndirect &&
@@ -1517,8 +1517,8 @@ bool stages_the_runtime_gameplay_graph_end_to_end()
                       pending->resource_plan && pending->layout_plan &&
                       pending->synchronization_plan &&
                       pending->rendering_plan &&
-                      pending->rendering_plan->compute_nodes.size() == 28U &&
-                      pending->rendering_plan->nodes.size() == 43U,
+                      pending->rendering_plan->compute_nodes.size() == 29U &&
+                      pending->rendering_plan->nodes.size() == 42U,
         "the runtime gameplay candidate must retain sky, clouds, and rain passes");
 }
 } // namespace r5_gameplay_abi_tests

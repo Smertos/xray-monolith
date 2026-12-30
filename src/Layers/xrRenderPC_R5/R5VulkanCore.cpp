@@ -7284,12 +7284,24 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 record_barriers({}, clear_barriers);
             }
             record_barriers(node.image_barriers, node.buffer_barriers, node.memory_reuse);
-            const std::uint32_t element_count = rain_map_stays(node.node_id) ? 0U : node.skin_batches ?
-                static_cast<std::uint32_t>(skin_batches_.size()) : node.element_count != 0U ?
-                node.element_count :
-                r5_stream_draws(gameplay_scene_.draws,
-                    R5OrderedStream::None).end;
-            if (element_count == 0U)
+            const std::uint32_t element_count = node.element_count != 0U ? node.element_count :
+                r5_stream_draws(gameplay_scene_.draws, R5OrderedStream::None).end;
+            const bool draws = node.work == R5RenderGraphComputeWork::Elements &&
+                node.element_count == 0U;
+            std::array<std::uint32_t, 2> groups = {(element_count + 63U) / 64U, 1U};
+            if (node.work == R5RenderGraphComputeWork::SkinBatches)
+                groups[0] = static_cast<std::uint32_t>(skin_batches_.size());
+            else if (node.work == R5RenderGraphComputeWork::FrameTiles)
+            {
+                for (std::size_t axis = 0; axis != 2; ++axis)
+                {
+                    groups[axis] = (static_cast<std::uint32_t>(
+                        gameplay_scene_.frame.resolution_and_inverse[axis]) +
+                        R5RenderGraphTilePixels - 1U) / R5RenderGraphTilePixels;
+                }
+            }
+            if (rain_map_stays(node.node_id) || groups[0] == 0U || groups[1] == 0U ||
+                r5_pass_is_off(node.node_id, gameplay_scene_.frame))
             {
                 finish_profile_node();
                 continue;
@@ -7300,7 +7312,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                 node.pipeline_layout, 0,
                 static_cast<std::uint32_t>(node.descriptor_sets.size()),
                 node.descriptor_sets.data(), 0, nullptr);
-            if (node.element_count == 0U && !node.skin_batches)
+            if (draws)
             {
                 const std::array<std::uint32_t, 2> constants = {
                     element_count, node.view_index};
@@ -7308,8 +7320,7 @@ bool VulkanCore::record_render_graph(VkCommandBuffer command)
                     VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                     constants.data());
             }
-            vkCmdDispatch(command,
-                node.skin_batches ? element_count : (element_count + 63U) / 64U, 1, 1);
+            vkCmdDispatch(command, groups[0], groups[1], 1);
             finish_profile_node();
             continue;
         }

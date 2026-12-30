@@ -32,8 +32,9 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 #ifdef XRAY_R5_BINDING_sceneColor
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
 #endif
-#ifdef XRAY_R5_BINDING_edges
+#ifdef XRAY_R5_BINDING_areaTexture
 XRAY_R5_BINDING_edges Texture2D<float4> edges;
+XRAY_R5_BINDING_weights [[vk::image_format("rgba8")]] RWTexture2D<float4> weights;
 XRAY_R5_BINDING_areaTexture Texture2D<float4> areaTexture;
 XRAY_R5_BINDING_searchTexture Texture2D<float4> searchTexture;
 XRAY_R5_BINDING_materialSamplers SamplerState materialSamplers[16];
@@ -85,6 +86,8 @@ float r5_smaa_delta(float3 color, int2 pixel)
 struct R5SmaaEdgeOutput
 {
     XRAY_R5_COLOR_OUTPUT_edges float4 edges : SV_Target0;
+    // The pass clears this image, and cs_weights writes the pixels with an edge.
+    XRAY_R5_COLOR_OUTPUT_weights float4 weights : SV_Target1;
 };
 
 // SMAAColorEdgeDetectionPS: the left and the top edge of each pixel.
@@ -114,11 +117,12 @@ R5SmaaEdgeOutput ps_edges(R5FullscreenOutput input)
 
     R5SmaaEdgeOutput output;
     output.edges = float4(found, 0.0, 0.0);
+    output.weights = 0.0;
     return output;
 }
 #endif
 
-#ifdef XRAY_R5_COLOR_OUTPUT_weights
+#ifdef XRAY_R5_BINDING_areaTexture
 float2 r5_smaa_texel()
 {
     return frameData[0].resolutionAndInvResolution.zw;
@@ -270,95 +274,178 @@ float2 r5_smaa_line_area(float2 reach, float2 crossing)
     return r5_smaa_area(16.0 * round(4.0 * crossing) + sqrt(reach));
 }
 
-struct R5SmaaWeightOutput
+// The rounding of SMAADetectHorizontalCornerPattern and the vertical one: a line ends at the
+// nearer corner.
+float2 r5_smaa_rounding(float2 reach)
 {
-    XRAY_R5_COLOR_OUTPUT_weights float4 weights : SV_Target0;
-};
+    float2 near = step(reach.xy, reach.yx);
+    return 0.75 * near / (near.x + near.y);
+}
 
-// SMAABlendingWeightCalculationPS.
-R5SmaaWeightOutput ps_weights(R5FullscreenOutput input)
+// The weights of an edge at the top. "found" tells whether a diagonal covers it, and with it
+// the left edge.
+float2 r5_smaa_top_weights(float2 pixel, float2 e, bool detailed, out bool found)
 {
-    float2 pixel = input.position.xy;
     float2 texel = r5_smaa_texel();
     float2 uv = pixel * texel;
-    float2 e = edges.Load(int3(int2(pixel), 0)).rg;
-    if (dot(e, 1.0) == 0.0)
-        discard;
+    float2 result = 0.0;
+    [branch]
+    if (detailed)
+        result = r5_smaa_diagonal_weights(uv, e);
+    found = result.x != -result.y;
+    [branch]
+    if (found)
+        return result;
+    float left = r5_smaa_search(
+        uv + float2(-0.25, -0.125) * texel, float2(-1.0, 0.0), true);
+    float right = r5_smaa_search(
+        uv + float2(1.25, -0.125) * texel, float2(1.0, 0.0), true);
+    float2 reach = abs(round(
+        float2(left, right) * frameData[0].resolutionAndInvResolution.x - pixel.x));
+    float y = uv.y - 0.25 * texel.y;
+    float2 crossing = float2(r5_smaa_edges(float2(left, y)).x,
+        r5_smaa_edges(float2(right, y), float2(1.0, 0.0)).x);
+    result = r5_smaa_line_area(reach, crossing);
+    [branch]
+    if (detailed)
+    {
+        // Keeps corners sharp.
+        float2 rounding = r5_smaa_rounding(reach);
+        float2 start = float2(left, uv.y);
+        float2 stop = float2(right, uv.y);
+        result *= saturate(1.0 - float2(
+            rounding.x * r5_smaa_edges(start, float2(0.0, 1.0)).x +
+            rounding.y * r5_smaa_edges(stop, float2(1.0, 1.0)).x,
+            rounding.x * r5_smaa_edges(start, float2(0.0, -2.0)).x +
+            rounding.y * r5_smaa_edges(stop, float2(1.0, -2.0)).x));
+    }
+    return result;
+}
+
+// The weights of an edge at the left.
+float2 r5_smaa_left_weights(float2 pixel, bool detailed)
+{
+    float2 texel = r5_smaa_texel();
+    float2 uv = pixel * texel;
+    float top = r5_smaa_search(
+        uv + float2(-0.125, -0.25) * texel, float2(0.0, -1.0), false);
+    float bottom = r5_smaa_search(
+        uv + float2(-0.125, 1.25) * texel, float2(0.0, 1.0), false);
+    float2 reach = abs(round(
+        float2(top, bottom) * frameData[0].resolutionAndInvResolution.y - pixel.y));
+    float x = uv.x - 0.25 * texel.x;
+    float2 crossing = float2(r5_smaa_edges(float2(x, top)).y,
+        r5_smaa_edges(float2(x, bottom), float2(0.0, 1.0)).y);
+    float2 result = r5_smaa_line_area(reach, crossing);
+    [branch]
+    if (detailed)
+    {
+        float2 rounding = r5_smaa_rounding(reach);
+        float2 start = float2(uv.x, top);
+        float2 stop = float2(uv.x, bottom);
+        result *= saturate(1.0 - float2(
+            rounding.x * r5_smaa_edges(start, float2(1.0, 0.0)).y +
+            rounding.y * r5_smaa_edges(stop, float2(1.0, 1.0)).y,
+            rounding.x * r5_smaa_edges(start, float2(-2.0, 0.0)).y +
+            rounding.y * r5_smaa_edges(stop, float2(-2.0, 1.0)).y));
+    }
+    return result;
+}
+
+// A group of 16x16 pixels lists its edges first, because only a fifth of the pixels has one,
+// and rarely in both directions. Without lists, most lanes of a GPU thread would wait for
+// the search of another. An entry holds the place of its pixel in the group.
+static const uint R5_SMAA_THREADS = 64u;
+groupshared uint listCounts[2];
+groupshared uint topList[256];
+groupshared uint leftList[256];
+groupshared float2 topWeights[256];
+// In topList, the pixel has a left edge as well. In leftList, topWeights holds its share.
+static const uint R5_SMAA_BOTH = 256u;
+
+// Where the entries of each lane begin in a list.
+uint r5_smaa_place(uint list, uint count)
+{
+    uint all = WaveActiveSum(count);
+    uint first = 0u;
+    [branch]
+    if (all != 0u && WaveIsFirstLane())
+        InterlockedAdd(listCounts[list], all, first);
+    return WaveReadLaneFirst(first) + WavePrefixSum(count);
+}
+
+// SMAABlendingWeightCalculationPS.
+[numthreads(64, 1, 1)]
+void cs_weights(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
+{
+    float2 first = float2(group.xy * 16u);
+    if (thread < 2u)
+        listCounts[thread] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+
+    // Each thread looks at four pixels: the bottom left one, then against the clock.
+    const uint4 inQuad = uint4(16u, 17u, 1u, 0u);
+    uint quad = (thread & 7u) * 2u + (thread >> 3u) * 32u;
+    float2 corner = (first + float2(quad & 15u, quad >> 4u) + 1.0) * r5_smaa_texel();
+    SamplerState pointClamp = materialSamplers[XRAY_R5_SAMPLER_POINT_CLAMP];
+    // The sampler repeats the last pixels beyond the frame, where the writes do nothing.
+    uint4 left = uint4(edges.GatherRed(pointClamp, corner) + 0.5);
+    uint4 top = uint4(edges.GatherGreen(pointClamp, corner) + 0.5);
+    uint4 onlyLeft = left & ~top;
+    uint topPlace = r5_smaa_place(0u, dot(top, 1u));
+    uint leftPlace = r5_smaa_place(1u, dot(onlyLeft, 1u));
+    uint index;
+    [unroll]
+    for (index = 0u; index < 4u; ++index)
+    {
+        if (top[index] != 0u)
+            topList[topPlace] = quad + inQuad[index] + left[index] * R5_SMAA_BOTH;
+        topPlace += top[index];
+        if (onlyLeft[index] != 0u)
+            leftList[leftPlace] = quad + inQuad[index];
+        leftPlace += onlyLeft[index];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
     bool detailed = r5_smaa_preset(
         frameData[0].rendererSettings1.x).diagonalSteps > 0.0;
-
-    float4 weights = 0.0;
-    [branch]
-    if (e.y > 0.0)
+    uint count = listCounts[0];
+    // The counter of the other list moves on in this loop, and nobody reads that list yet.
+    [loop]
+    for (index = thread; WaveActiveAnyTrue(index < count); index += R5_SMAA_THREADS)
     {
-        // An edge at the top.
-        if (detailed)
-            weights.xy = r5_smaa_diagonal_weights(uv, e);
+        bool alsoLeft = false;
+        uint entry = 0u;
         [branch]
-        if (weights.x == -weights.y)
+        if (index < count)
         {
-            float left = r5_smaa_search(
-                uv + float2(-0.25, -0.125) * texel, float2(-1.0, 0.0), true);
-            float right = r5_smaa_search(
-                uv + float2(1.25, -0.125) * texel, float2(1.0, 0.0), true);
-            float2 reach = abs(round(
-                float2(left, right) / texel.x - pixel.x));
-            float y = uv.y - 0.25 * texel.y;
-            float2 crossing = float2(r5_smaa_edges(float2(left, y)).x,
-                r5_smaa_edges(float2(right, y), float2(1.0, 0.0)).x);
-            weights.xy = r5_smaa_line_area(reach, crossing);
-            if (detailed)
-            {
-                // SMAADetectHorizontalCornerPattern keeps corners sharp.
-                float2 near = step(reach.xy, reach.yx);
-                float2 rounding = 0.75 * near / (near.x + near.y);
-                float2 start = float2(left, uv.y);
-                float2 stop = float2(right, uv.y);
-                float2 factor = 1.0 - float2(
-                    rounding.x * r5_smaa_edges(start, float2(0.0, 1.0)).x +
-                    rounding.y * r5_smaa_edges(stop, float2(1.0, 1.0)).x,
-                    rounding.x * r5_smaa_edges(start, float2(0.0, -2.0)).x +
-                    rounding.y * r5_smaa_edges(stop, float2(1.0, -2.0)).x);
-                weights.xy *= saturate(factor);
-            }
+            entry = topList[index];
+            float2 pixel = first + float2(entry & 15u, (entry >> 4u) & 15u);
+            bool found;
+            float2 result = r5_smaa_top_weights(
+                pixel + 0.5, float2(entry / R5_SMAA_BOTH, 1.0), detailed, found);
+            alsoLeft = entry >= R5_SMAA_BOTH && !found;
+            if (alsoLeft)
+                topWeights[entry & 255u] = result;
+            else
+                weights[uint2(pixel)] = float4(result, 0.0, 0.0);
         }
-        else
-        {
-            // The diagonal covers the left edge as well.
-            e.x = 0.0;
-        }
+        uint place = r5_smaa_place(1u, uint(alsoLeft));
+        if (alsoLeft)
+            leftList[place] = entry;
     }
-    [branch]
-    if (e.x > 0.0)
-    {
-        // An edge at the left.
-        float top = r5_smaa_search(
-            uv + float2(-0.125, -0.25) * texel, float2(0.0, -1.0), false);
-        float bottom = r5_smaa_search(
-            uv + float2(-0.125, 1.25) * texel, float2(0.0, 1.0), false);
-        float2 reach = abs(round(
-            float2(top, bottom) / texel.y - pixel.y));
-        float x = uv.x - 0.25 * texel.x;
-        float2 crossing = float2(r5_smaa_edges(float2(x, top)).y,
-            r5_smaa_edges(float2(x, bottom), float2(0.0, 1.0)).y);
-        weights.zw = r5_smaa_line_area(reach, crossing);
-        if (detailed)
-        {
-            float2 near = step(reach.xy, reach.yx);
-            float2 rounding = 0.75 * near / (near.x + near.y);
-            float2 start = float2(uv.x, top);
-            float2 stop = float2(uv.x, bottom);
-            float2 factor = 1.0 - float2(
-                rounding.x * r5_smaa_edges(start, float2(1.0, 0.0)).y +
-                rounding.y * r5_smaa_edges(stop, float2(1.0, 1.0)).y,
-                rounding.x * r5_smaa_edges(start, float2(-2.0, 0.0)).y +
-                rounding.y * r5_smaa_edges(stop, float2(-2.0, 1.0)).y);
-            weights.zw *= saturate(factor);
-        }
-    }
+    GroupMemoryBarrierWithGroupSync();
 
-    R5SmaaWeightOutput output;
-    output.weights = weights;
-    return output;
+    count = listCounts[1];
+    [loop]
+    for (index = thread; index < count; index += R5_SMAA_THREADS)
+    {
+        uint entry = leftList[index];
+        float2 pixel = first + float2(entry & 15u, (entry >> 4u) & 15u);
+        float2 above = 0.0;
+        if (entry >= R5_SMAA_BOTH)
+            above = topWeights[entry & 255u];
+        weights[uint2(pixel)] = float4(above, r5_smaa_left_weights(pixel + 0.5, detailed));
+    }
 }
 #endif

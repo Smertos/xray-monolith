@@ -1,19 +1,15 @@
 {
   "id": "gameplay_smaa_weights",
-  "kind": "graphics",
-  "program": {
-    "vertex": {"source": "r5/post/smaa.hlsl", "entry": "vs_smaa"},
-    "fragment": {"source": "r5/post/smaa.hlsl", "entry": "ps_weights"}
-  },
+  "kind": "compute",
+  "program": {"compute": {"source": "r5/post/smaa.hlsl", "entry": "cs_weights"}},
+  "work": {"source": "builtin.dispatch.compute", "type": "dispatch<compute>", "operation": "dispatch_frame_tiles"},
   "inputs": {
-    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["vertex", "fragment"]}},
-    "edges": {"source": "gameplay_smaa_edges.edges", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "areaTexture": {"source": "builtin.environment.smaaArea", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "searchTexture": {"source": "builtin.environment.smaaSearch", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["fragment"]}},
-    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["fragment"]}}
+    "frameData": {"source": "builtin.frame.data", "type": "storage_buffer<R5FrameData>", "binding": {"class": "storage_buffer", "visibility": ["compute"]}},
+    "edges": {"source": "gameplay_smaa_edges.edges", "type": "image2d<display_color>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "areaTexture": {"source": "builtin.environment.smaaArea", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "searchTexture": {"source": "builtin.environment.smaaSearch", "type": "texture2d<environment>", "binding": {"class": "sampled_image", "visibility": ["compute"]}},
+    "materialSamplers": {"source": "builtin.scene.materialSamplers", "type": "sampler_array<16>", "binding": {"class": "sampler_array", "count": 16, "visibility": ["compute"]}},
+    "weights": {"source": "gameplay_smaa_edges.weights", "type": "image2d<display_color>", "access": "write", "binding": {"class": "storage_image", "visibility": ["compute"]}}
   },
-  "outputs": {
-    "weights": {"type": "image2d<display_color>", "extent": "frame", "binding": {"class": "color_attachment", "visibility": ["fragment"], "location": 0, "load": "clear", "store": "store"}}
-  },
-  "pipeline": {"topology": "triangle_list", "cull": "none", "depthTest": "disabled", "depthWrite": false, "blend": false}
+  "outputs": {}
 }
