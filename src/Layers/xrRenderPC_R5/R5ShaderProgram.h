@@ -38,6 +38,9 @@ struct R5ShaderProgramKey
     std::string target_profile;
     std::vector<R5ShaderDefine> defines;
     std::string recipe_identity;
+    // "half" has 16 bits, which needs the device feature shaderFloat16. Otherwise it is
+    // another name of float.
+    bool half_floats = false;
 };
 
 std::string_view r5_shader_stage_name(R5ShaderStage stage) noexcept;

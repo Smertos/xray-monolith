@@ -105,6 +105,33 @@ Limits:
 - Small functions that run very often have no zone, for example path search.
 - Linux keeps 15 characters of a thread name. The main thread is called `AnomalyR5`.
 
+## Pixels per thread on Intel
+
+A thread of Intel Iris Xe has 128 registers for 16 pixels. If a pixel shader needs more,
+Mesa makes one for 8 pixels without a message, and every pixel costs more. `ps_surface`,
+which draws the opaque world, fits only with 16-bit floats, and uses 117 registers. A few
+more values that it keeps across the terrain layers can bring the 8 pixels back. Check it
+after a change to `rigid_surface.hlsl`:
+
+```sh
+# The compiler of Mesa with a stub instead of the GPU. Needed once, takes 10 minutes.
+curl -L https://archive.mesa3d.org/mesa-26.3.3.tar.xz | tar xJ && cd mesa-26.3.3
+meson setup build -Dprefix="$HOME/mesa-stub" -Dbuildtype=release -Dtools=drm-shim,intel \
+    -Dvulkan-drivers=intel -Dgallium-drivers= -Dplatforms= -Dopengl=false -Dglx=disabled \
+    -Degl=disabled -Dgbm=disabled -Dgles1=disabled -Dgles2=disabled -Dintel-rt=disabled
+ninja -C build install
+
+# Compiles all pixel shaders of the game for Iris Xe, on any computer and without a GPU.
+# Fails if ps_surface gets 8 pixels. Needs the Vulkan validation layer.
+tools/r5_shader_width.py ~/mesa-stub \
+    _build/cmake/linux-r5-vulkan/tests/r5_vulkan_core/xray_r5_core_tests
+```
+
+The tests in CI do not run this, because it needs that build of Mesa.
+
+A device without `shaderFloat16` gets the same shaders with 32-bit floats. The log then
+says `No shaderFloat16`.
+
 ## Cost
 
 Without a connection, a zone is one read of a flag. The client has one thread, which

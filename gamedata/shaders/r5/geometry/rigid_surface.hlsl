@@ -375,13 +375,17 @@ struct R5GBufferOutput
     XRAY_R5_COLOR_OUTPUT_material float4 material : SV_Target2;
 };
 
+// "half" has 16 bits on a device that can calculate with them, and 32 on the others.
+// With 32 bits this shader needs too many registers for 16 pixels per thread on Intel
+// Xe and gets 8; see "Pixels per thread on Intel" in docs/profiling.md. Coordinates,
+// the relief, the alpha cut, and the sum of a bump and its error stay at 32 bits.
 void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
-    uint samplerIndex, out float3 detailColor, out float3 detailNormal,
-    out float detailGloss)
+    uint samplerIndex, out half3 detailColor, out half3 detailNormal,
+    out half detailGloss)
 {
     uint maskIndex = NonUniformResourceIndex(material.terrainMaskTexture);
-    float4 weights = materialTextures[maskIndex].Sample(
-        materialSamplers[samplerIndex], baseUv);
+    half4 weights = half4(materialTextures[maskIndex].Sample(
+        materialSamplers[samplerIndex], baseUv));
     weights /= max(dot(weights, 1.0), 0.0001);
 
     uint4 detailIndices = uint4(material.terrainDetailTexture0,
@@ -399,10 +403,10 @@ void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
     {
         uint detailIndex = NonUniformResourceIndex(detailIndices[layer]);
         uint normalIndex = NonUniformResourceIndex(normalIndices[layer]);
-        detailColor += materialTextures[detailIndex].Sample(
-            materialSamplers[samplerIndex], detailUv).rgb * weights[layer];
-        float4 packedNormal = materialTextures[normalIndex].Sample(
-            materialSamplers[samplerIndex], detailUv).wzyx;
+        detailColor += half3(materialTextures[detailIndex].Sample(
+            materialSamplers[samplerIndex], detailUv).rgb) * weights[layer];
+        half4 packedNormal = half4(materialTextures[normalIndex].Sample(
+            materialSamplers[samplerIndex], detailUv).wzyx);
         detailNormal += (packedNormal.xyz - 0.5) * weights[layer];
         detailGloss += packedNormal.w * weights[layer];
     }
@@ -410,8 +414,8 @@ void r5_sample_terrain(R5MaterialRecord material, float2 baseUv,
 }
 
 // R4 sload.h: a bump map, its compression error, and optional details.
-float3 r5_bump_normal(uint normalTexture, uint errorTexture,
-    uint samplerIndex, float2 uv, out float packedGloss)
+half3 r5_bump_normal(uint normalTexture, uint errorTexture,
+    uint samplerIndex, float2 uv, out half packedGloss)
 {
     float4 bump = materialTextures[NonUniformResourceIndex(normalTexture)].Sample(
         materialSamplers[samplerIndex], uv);
@@ -419,8 +423,8 @@ float3 r5_bump_normal(uint normalTexture, uint errorTexture,
     if (errorTexture != XRAY_R5_INVALID_INDEX)
         error = materialTextures[NonUniformResourceIndex(errorTexture)].Sample(
             materialSamplers[samplerIndex], uv).xyz;
-    packedGloss = bump.x;
-    return bump.wzy + error - 1.0;
+    packedGloss = half(bump.x);
+    return half3(bump.wzy + error - 1.0);
 }
 
 // R4 sload.h UpdateTC with steep parallax: follows the view into the relief
@@ -480,14 +484,14 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         input.uv0 = r5_parallax_uv(material, samplerIndex, input, uvDx, uvDy);
     float4 base = materialTextures[textureIndex].Sample(
         materialSamplers[samplerIndex], input.uv0);
-    float3 worldNormal = normalize(input.worldNormal);
-    float hemi = saturate(input.hemi * material.hemiFactor);
+    half3 worldNormal = half3(normalize(input.worldNormal));
+    half hemi = half(saturate(input.hemi * material.hemiFactor));
     if ((material.flags & (1u << 8u)) != 0u)
     {
         uint lightmapIndex = NonUniformResourceIndex(material.lightmapTexture);
         float4 lightmap = materialTextures[lightmapIndex].SampleLevel(
             materialSamplers[XRAY_R5_SAMPLER_CLAMP], input.lodUv1, 0.0);
-        hemi = saturate(lightmap.a * material.hemiFactor);
+        hemi = half(saturate(lightmap.a * material.hemiFactor));
     }
     if (input.familyIndex == XRAY_R5_FAMILY_LOD)
     {
@@ -504,29 +508,30 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
                 materialSamplers[samplerIndex], input.lodUv1);
             float4 packedNormal = lerp(
                 packedNormal0, packedNormal1, input.lodParameters.x);
-            worldNormal = normalize(packedNormal.xyz * 2.0 - 1.0);
-            hemi = saturate(packedNormal.w * input.lodParameters.z);
+            worldNormal = half3(normalize(packedNormal.xyz * 2.0 - 1.0));
+            hemi = half(saturate(packedNormal.w * input.lodParameters.z));
         }
     }
     clip(base.a - material.alphaReference);
 
-    float3 receiverNormal = worldNormal;
-    float gloss = material.glossFactor;
+    half3 albedo = half3(base.rgb);
+    half3 receiverNormal = worldNormal;
+    half gloss = half(material.glossFactor);
     float2 detailUv = input.uv0 * material.detailScale;
     // x, y, z along the tangent, the binormal and the normal.
-    float3 bump = float3(0.0, 0.0, 1.0);
+    half3 bump = half3(0.0, 0.0, 1.0);
     bool bumped = false;
     if ((material.flags & 0xffu) == 2u)
     {
         // R4 deffer_impl_flat keeps the terrain hemisphere in the base alpha.
-        hemi = base.a;
+        hemi = half(base.a);
         gloss = 0.001;
         if (near)
         {
-            float3 detailColor;
+            half3 detailColor;
             r5_sample_terrain(material, input.uv0, samplerIndex,
                 detailColor, bump, gloss);
-            base.rgb *= 2.0 * detailColor;
+            albedo *= 2.0 * detailColor;
             bumped = true;
         }
     }
@@ -535,17 +540,17 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
     {
         // R4 uber_deffer picks one shader for each of these combinations.
         bool detailed = near && material.detailTexture != XRAY_R5_INVALID_INDEX;
-        float4 detail = 0.5;
+        half4 detail = 0.5;
         if (detailed)
         {
-            detail = materialTextures[NonUniformResourceIndex(material.detailTexture)]
-                .Sample(materialSamplers[samplerIndex], detailUv);
-            base.rgb *= 2.0 * detail.rgb;
+            detail = half4(materialTextures[NonUniformResourceIndex(material.detailTexture)]
+                .Sample(materialSamplers[samplerIndex], detailUv));
+            albedo *= 2.0 * detail.rgb;
         }
         bumped = material.normalTexture != XRAY_R5_INVALID_INDEX;
         if (bumped)
         {
-            float packedGloss;
+            half packedGloss;
             bump = r5_bump_normal(material.normalTexture,
                 material.normalErrorTexture, samplerIndex, input.uv0, packedGloss);
             gloss = packedGloss * packedGloss;
@@ -561,11 +566,15 @@ R5GBufferOutput ps_surface(R5RigidVertexOutput input)
         }
     }
     if (bumped)
-        worldNormal = normalize(input.worldTangent * bump.x +
-            input.worldBinormal * bump.y + input.worldNormal * bump.z);
+    {
+        // The square of a short bump is too small for 16 bits.
+        float3 bent = half3(input.worldTangent) * bump.x +
+            half3(input.worldBinormal) * bump.y + half3(input.worldNormal) * bump.z;
+        worldNormal = half3(normalize(bent));
+    }
 
     R5SurfaceData surface;
-    surface.albedo = base.rgb;
+    surface.albedo = albedo;
     surface.worldNormal = worldNormal;
     surface.receiverNormal = receiverNormal;
     // R4 keeps the gloss in 8 bits. Details can double it.

@@ -1361,6 +1361,9 @@ bool VulkanCore::create_device()
     enabled_vulkan12.drawIndirectCount = VK_TRUE;
     enabled_vulkan12.timelineSemaphore = VK_TRUE;
     enabled_vulkan12.bufferDeviceAddress = VK_TRUE;
+    // Optional. Without it the shaders use 32 bits.
+    shader_float16_ = supported_vulkan12.shaderFloat16 == VK_TRUE;
+    enabled_vulkan12.shaderFloat16 = supported_vulkan12.shaderFloat16;
     VkPhysicalDeviceVulkan13Features enabled_vulkan13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &maintenance_features,
@@ -1392,7 +1395,8 @@ bool VulkanCore::create_device()
         return false;
     volkLoadDevice(device_);
     emit(DiagnosticSeverity::Info, "XRAY_R5_FEATURES", VK_SUCCESS,
-        "Enabled Vulkan features: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64");
+        "Enabled Vulkan features: descriptorIndexing, drawIndirectCount, timelineSemaphore, bufferDeviceAddress, shaderInt64%s",
+        shader_float16_ ? ", shaderFloat16" : ". No shaderFloat16: the shaders use 32-bit floats");
     if (!check(memory_allocator_.initialize(instance_, physical_device_, device_,
             VK_API_VERSION_1_3, memory_budget_enabled_), "vmaCreateAllocator"))
         return false;

@@ -47,6 +47,8 @@ public:
     R5RenderGraphShaderCompiler& operator=(const R5RenderGraphShaderCompiler&) = delete;
 
     bool available() const noexcept;
+    // Whether "half" has 16 bits in the shaders that compile from now on.
+    void use_half_floats(bool enabled) noexcept;
     // Counts since construction.
     const R5RenderGraphShaderStatistics& statistics() const noexcept;
     bool compile(const R5RenderGraphNode& node, const R5RenderGraphShaderContract& contract,

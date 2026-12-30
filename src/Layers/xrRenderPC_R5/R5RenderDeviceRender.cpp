@@ -974,6 +974,7 @@ void R5RenderDeviceRender::Create(HWND, u32& width, u32& height, float& half_wid
     if (xray::render::r5::is_fatal(status))
         return;
 
+    m_impl->graph_shader_compiler.use_half_floats(m_impl->core->shader_float16());
     m_impl->load_bootstrap_render_graph();
     m_impl->publish_ui_renderer();
     m_impl->update_dimensions(width, height, half_width, half_height);

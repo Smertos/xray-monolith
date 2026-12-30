@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -767,13 +768,17 @@ bool ReadShaderFileWithoutLightTiles(
 constexpr const char* GameplayGraph = "r5/rendergraphs/gameplay.json";
 
 // Compiles each graph once and shares it between the tests.
-const R5LoadedRenderGraph& LoadGraph(const char* path, bool light_tiles = true)
+const R5LoadedRenderGraph& LoadGraph(
+    const char* path, bool light_tiles = true, bool half_floats = true)
 {
     static std::filesystem::path root = XRAY_R5_TEST_GAME_SHADERS;
     static R5RenderGraphShaderCompiler shipped(ReadShaderFile, &root);
     static R5RenderGraphShaderCompiler without_tiles(ReadShaderFileWithoutLightTiles, &root);
-    static std::map<std::pair<std::string, bool>, R5RenderGraphRuntime> runtimes;
-    R5RenderGraphRuntime& runtime = runtimes.try_emplace({path, light_tiles}, ReadShaderFile, &root,
+    static std::map<std::tuple<std::string, bool, bool>, R5RenderGraphRuntime> runtimes;
+    R5RenderGraphShaderCompiler& compiler = light_tiles ? shipped : without_tiles;
+    compiler.use_half_floats(half_floats);
+    R5RenderGraphRuntime& runtime = runtimes.try_emplace(
+        {path, light_tiles, half_floats}, ReadShaderFile, &root,
         std::vector<R5RenderGraphBuiltin>{{"builtin.draw_stream.ui", "draw_stream<ui>"},
             {"builtin.draw_stream.captured_ui", "draw_stream<ui>"},
             {"builtin.draw_stream.wallmarks", "draw_stream<ordered>"},
@@ -835,7 +840,7 @@ const R5LoadedRenderGraph& LoadGraph(const char* path, bool light_tiles = true)
             {"builtin.scene.skinBatches", "storage_buffer<R5SkinBatch>"},
             {"builtin.scene.skinnedVertices", "storage_buffer<R5CanonicalVertex>"},
             {"builtin.scene.skins", "storage_buffer<R5SkinMatrix>"}},
-        light_tiles ? &shipped : &without_tiles).first->second;
+        &compiler).first->second;
     if (!runtime.active())
     {
         std::string diagnostics;
@@ -884,9 +889,11 @@ struct Device
         Require(!core.validation_failed(), "Vulkan validation reported an error");
     }
 
-    void publish_graph(bool light_tiles = true)
+    // The shaders use 16-bit floats like the game, if the device has them.
+    void publish_graph(bool light_tiles = true, bool half_floats = true)
     {
-        const R5LoadedRenderGraph& graph = LoadGraph(graph_path, light_tiles);
+        const R5LoadedRenderGraph& graph =
+            LoadGraph(graph_path, light_tiles, half_floats && core.shader_float16());
         std::string diagnostics;
         Require(core.stage_render_graph_layout(*graph.layout_plan, *graph.resource_plan,
                     *graph.synchronization_plan, *graph.rendering_plan, diagnostics) &&
@@ -4103,6 +4110,149 @@ void TerrainBumpMatchesR4AtEveryDistance()
     check("terrain bump far away", 1.f, false);
     check("terrain bump at the feet", .003f, false);
     check("mirrored terrain bump at the feet", .003f, true);
+}
+
+// Textures with smooth gradients, lit by a lamp at night, by a storm, and by the sun. Each
+// kind of material draws the same picture with 16-bit and with 32-bit floats.
+void HalfFloatsKeepTheImage()
+{
+    ColorDevice device;
+    if (!device.core.shader_float16())
+    {
+        Log.write("the device has no 16-bit floats");
+        return;
+    }
+    std::uint32_t state = 11;
+    const auto random = [&] {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / float{1 << 24};
+    };
+    constexpr std::uint32_t Size = 32;
+    const auto noise = [&](const std::array<float, 4>& low, const std::array<float, 4>& high) {
+        const TextureHandle texture = device.core.reserve_sampled_image(
+            {.format = TextureFormat::Rgba8Unorm, .width = Size, .height = Size,
+                .mip_levels = 1, .array_layers = 1});
+        R5PreparedSampledImage image;
+        image.width = image.height = Size;
+        image.mip_levels = image.array_layers = 1;
+        for (std::uint32_t texel = 0; texel != Size * Size; ++texel)
+        {
+            for (std::size_t channel = 0; channel != 4; ++channel)
+                image.data.push_back(Unorm(std::lerp(low[channel], high[channel], random())));
+        }
+        image.subresources.push_back(
+            {.width = Size, .height = Size, .data_size = image.data.size()});
+        Require(device.core.enqueue_sampled_image(texture, std::move(image)),
+            "texture upload was not queued");
+        return texture;
+    };
+    const auto bump = [&] { return noise({.1f, .7f, .2f, .2f}, {.9f, 1.f, .8f, .8f}); };
+    const auto error = [&] { return noise({.4f, .4f, .4f, 0.f}, {.6f, .6f, .6f, 1.f}); };
+    const auto color = [&] { return noise({.02f, .02f, .02f, .8f}, {.7f, .6f, .5f, 1.f}); };
+    const auto detail = [&] { return noise({.2f, .2f, .2f, .2f}, {.8f, .8f, .8f, .8f}); };
+
+    struct Surface
+    {
+        const char* name;
+        SampledOpaqueMaterialHandle material;
+        R5GameplayShaderFamily family;
+    };
+    std::vector<Surface> surfaces;
+    const auto add = [&](const char* name, R4MaterialRecipe recipe,
+                         R5GameplayShaderFamily family, const R4MaterialTextures& textures) {
+        surfaces.push_back({name, device.core.create_sampled_opaque_material(
+            color(), {}, recipe, textures), family});
+    };
+    const auto slot = [](R4MaterialTextures& textures, R4SurfaceTexture kind) -> TextureHandle&
+    { return textures.handles[static_cast<std::size_t>(kind)]; };
+    R4MaterialTextures bumped;
+    bumped.detail_scale = 3.f;
+    add("flat", R4MaterialRecipe::Opaque, R5GameplayShaderFamily::RigidOpaque, bumped);
+    slot(bumped, R4SurfaceTexture::Bump) = bump();
+    slot(bumped, R4SurfaceTexture::BumpError) = error();
+    add("bump", R4MaterialRecipe::Opaque, R5GameplayShaderFamily::RigidOpaque, bumped);
+    slot(bumped, R4SurfaceTexture::Detail) = detail();
+    slot(bumped, R4SurfaceTexture::DetailBump) = bump();
+    slot(bumped, R4SurfaceTexture::DetailBumpError) = error();
+    add("details", R4MaterialRecipe::Opaque, R5GameplayShaderFamily::RigidOpaque, bumped);
+    bumped.steep_parallax = true;
+    add("relief", R4MaterialRecipe::Opaque, R5GameplayShaderFamily::RigidOpaque, bumped);
+    R4MaterialTextures layers;
+    layers.detail_scale = 5.f;
+    layers.handles[0] = noise({}, {1.f, 1.f, 1.f, 1.f});
+    for (std::size_t layer = 0; layer != 4; ++layer)
+    {
+        layers.handles[1 + layer] = detail();
+        layers.handles[5 + layer] = bump();
+    }
+    add("terrain", R4MaterialRecipe::Terrain, R5GameplayShaderFamily::Terrain, layers);
+
+    r4::Scene storm = DaylightScene();
+    storm.sun_color = {};
+    storm.ambient = {.03f, .03f, .035f};
+    storm.hemi_color = {.14f, .15f, .17f};
+    r4::Scene night = storm;
+    night.ambient = {.002f, .002f, .003f};
+    night.hemi_color = {.008f, .008f, .01f};
+    night.lights = {{{.3f, -.6f, .1f}, 3.f, {.5f, .4f, .25f}}};
+    const std::array<std::pair<const char*, r4::Scene>, 3> scenes = {
+        {{"night", night}, {"storm", storm}, {"day", DaylightScene()}}};
+
+    std::array<std::vector<Image>, 2> images;
+    for (const bool half_floats : {false, true})
+    {
+        device.publish_graph(true, half_floats);
+        for (const auto& [light, scene] : scenes)
+        {
+            device.set_environment(scene);
+            for (const Surface& surface : surfaces)
+            {
+                device.draws.clear();
+                device.triangles.clear();
+                device.add_draw(surface.material, scene.depth, ColorDevice::normal_hemi(.4f),
+                    surface.family, R5GameplayDrawNear);
+                for (R5CanonicalVertex& vertex : device.triangles.back())
+                    vertex.uv0 = {vertex.position[0] * .31f, vertex.position[1] * .17f};
+                // The textures arrive during the first frames.
+                for (int frame = 0; frame != 10; ++frame)
+                    device.render_colors();
+                images[half_floats].push_back(device.render_colors());
+            }
+        }
+    }
+    std::size_t index = 0;
+    for (const auto& [light, scene] : scenes)
+    {
+        for (const Surface& surface : surfaces)
+        {
+            const Image& full = images[0][index];
+            const Image& half = images[1][index++];
+            std::array<std::size_t, 4> steps = {};
+            float brightest = 0.f;
+            for (std::size_t pixel = 0; pixel != full.pixels.size(); ++pixel)
+            {
+                float step = 0.f;
+                for (std::size_t channel = 0; channel != 3; ++channel)
+                {
+                    step = std::max(step, std::abs(
+                        full.pixels[pixel][channel] - half.pixels[pixel][channel]) * 255.f);
+                    brightest = std::max(brightest, full.pixels[pixel][channel]);
+                }
+                ++steps[std::min<std::size_t>(std::lround(step), 3)];
+            }
+            const std::string name = std::string(surface.name) + " at " + light;
+            Log.write(name + ": brightest " + std::to_string(std::lround(brightest * 255.f)) +
+                ", differ by 1: " + std::to_string(steps[1]) + ", 2: " +
+                std::to_string(steps[2]) + ", more: " + std::to_string(steps[3]) + " pixels");
+            // Bands show where it is dark. In bright light, two steps stay invisible.
+            Require(brightest * 255.f > 20.f, name + " is too dark to be tested");
+            const bool dark = &scene != &scenes.back().second;
+            Require(steps[3] == 0 && (!dark || steps[2] == 0),
+                name + ": the image with 16-bit floats differs");
+            Require(steps[1] < full.pixels.size() / (dark ? 20 : 4),
+                name + ": too many pixels change with 16-bit floats");
+        }
+    }
 }
 
 R5SunCascadeInput SunView(const r4::Scene& scene)
@@ -8621,6 +8771,7 @@ void GameplayShadersCompileOnlyOnceForAnAbiVersion()
     {
         files.next_abi = pass == 2;
         R5RenderGraphShaderCompiler compiler(Files::read, &files, &cache);
+        compiler.use_half_floats(true);
         std::size_t index = 0;
         for (const R5CompiledRenderGraphNode& compiled : graph.compiled.nodes)
         {
@@ -8719,6 +8870,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("BumpAndDetailTexturesMatchR4", BumpAndDetailTexturesMatchR4);
     Run("SteepParallaxMatchesR4", SteepParallaxMatchesR4);
     Run("TerrainBumpMatchesR4AtEveryDistance", TerrainBumpMatchesR4AtEveryDistance);
+    Run("HalfFloatsKeepTheImage", HalfFloatsKeepTheImage);
     Run("SunShaftsMatchR4", SunShaftsMatchR4);
     Run("DepthOfFieldMatchesR4", DepthOfFieldMatchesR4);
     Run("TerrainBumpDoesNotShadowItself", TerrainBumpDoesNotShadowItself);

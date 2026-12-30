@@ -82,8 +82,11 @@ xray::shader::CompileRequest make_r5_shader_compile_request(
     request.source_name += r5_shader_stage_suffix(program.stage);
     request.source = std::move(source);
 
-    const std::string_view target_profile = program.target_profile.empty() ?
-        r5_shader_stage_profile(program.stage) : program.target_profile;
+    std::string target_profile = program.target_profile.empty() ?
+        std::string(r5_shader_stage_profile(program.stage)) : program.target_profile;
+    // DXC has 16-bit types from HLSL 2018 and shader model 6.2 on.
+    if (program.half_floats)
+        target_profile.replace(target_profile.size() - 3, 3, "6_2");
     request.arguments = {
         L"-E",
         widen(program.entry_point),
@@ -93,8 +96,10 @@ xray::shader::CompileRequest make_r5_shader_compile_request(
         L"-fspv-target-env=vulkan1.3",
         L"-Zpr",
         L"-HV",
-        L"2016",
+        program.half_floats ? L"2018" : L"2016",
     };
+    if (program.half_floats)
+        request.arguments.emplace_back(L"-enable-16bit-types");
     for (const R5ShaderDefine& define : program.defines)
     {
         std::string argument = define.name;
