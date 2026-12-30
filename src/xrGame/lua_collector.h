@@ -46,11 +46,10 @@ public:
 
 	std::chrono::microseconds begin_frame(int size)
 	{
-		if (!m_live)
-			m_live = size;
 		if (!m_collecting)
 		{
-			if (size < m_live + allowance())
+			// After loading a level nobody knows how much is alive, so a cycle begins at once.
+			if (m_live && size < m_live + allowance())
 				return {};
 			m_collecting = true;
 			m_start = size;
@@ -71,7 +70,7 @@ public:
 private:
 	static constexpr std::chrono::microseconds FrameTime{4000};
 
-	int allowance() const { return std::max(m_live / 20, 2 * 1024); }
+	int allowance() const { return std::max((m_live ? m_live : m_start) / 20, 2 * 1024); }
 
 	int m_live = 0;
 	int m_start = 0;

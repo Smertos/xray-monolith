@@ -311,6 +311,25 @@ void test_cycle_ended_by_others()
     lua_close(L);
 }
 
+// Loading a level leaves much garbage, and it must not count as alive.
+void test_level_load()
+{
+    lua_State* L = open_garbage();
+    const int live = lua_gc(L, LUA_GCCOUNT, 0);
+    lua_gc(L, LUA_GCSTOP, 0);
+    for (int frame = 0; frame != 200; ++frame)
+        call(L, "frame");
+    require(lua_gc(L, LUA_GCCOUNT, 0) > live * 5, "loading left no garbage");
+    CLuaCollector collector;
+    const std::atomic_bool drawing = true;
+    int frames = 0;
+    while (collector.collect(L, drawing, 1875))
+        ++frames;
+    require(frames > 0, "the collector rests after loading a level");
+    require(lua_gc(L, LUA_GCCOUNT, 0) < live * 2, "garbage of the loading counts as alive");
+    lua_close(L);
+}
+
 // What the scripts owe the collector must not become one long step.
 void test_one_step_is_one_step()
 {
@@ -362,6 +381,7 @@ int LuaCollectorTests(int, char**)
     test_finalizer_with_a_local_variable();
     test_finalizer_with_another_object();
     test_cycle_ended_by_others();
+    test_level_load();
     test_one_step_is_one_step();
     test_main_thread_waits();
     std::puts("PASS");
