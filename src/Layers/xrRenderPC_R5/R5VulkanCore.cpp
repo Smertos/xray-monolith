@@ -4855,17 +4855,17 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
             const SampledOpaqueMaterialResource& source = sampled_opaque_materials_[material_index];
             const TextureResource& texture = textures_[source.texture.slot];
             R5GpuMaterialRecord& material = candidate.materials[material_index];
-            material.texture_and_sampler[0] = texture_binding ? texture.gameplay_descriptor_index : 0;
+            const auto index = [texture_binding](const TextureResource& used) {
+                return static_cast<std::uint16_t>(
+                    texture_binding ? used.gameplay_descriptor_index : 0);
+            };
+            material = {};
+            material.base_texture = index(texture);
             const bool lod = source.recipe == R4MaterialRecipe::Lod;
-            material.texture_and_sampler[1] =
-                lod && texture_binding && valid_handle_value(source.lightmap) ?
-                    textures_[source.lightmap.slot].gameplay_descriptor_index :
-                    R5GameplayInvalidIndex;
-            material.texture_and_sampler[4] =
-                texture_binding && valid_handle_value(source.lightmap) ?
-                    textures_[source.lightmap.slot].gameplay_descriptor_index :
-                    material.texture_and_sampler[0];
-            material.texture_and_sampler[7] = 0;
+            const bool lightmapped = valid_handle_value(source.lightmap);
+            const std::uint16_t second =
+                lightmapped ? index(textures_[source.lightmap.slot]) : material.base_texture;
+            material.lightmap_texture = second;
             if (source.recipe != R4MaterialRecipe::Terrain)
             {
                 // Until a texture arrives, its slot shows a neutral color that is
@@ -4874,48 +4874,37 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
                     const TextureHandle handle = source.surface_textures
                         .handles[static_cast<std::size_t>(kind)];
                     return texture_binding && sampled_image_ready(handle) ?
-                        textures_[handle.slot].gameplay_descriptor_index :
-                        R5GameplayInvalidIndex;
+                        index(textures_[handle.slot]) : R5GpuNoTexture;
                 };
-                if (!lod)
-                    material.texture_and_sampler[1] = surface_texture(R4SurfaceTexture::Bump);
-                material.texture_and_sampler[2] = surface_texture(R4SurfaceTexture::Detail);
-                material.texture_and_sampler[3] = surface_texture(R4SurfaceTexture::DetailBump);
-                material.texture_and_sampler[5] = surface_texture(R4SurfaceTexture::BumpError);
-                material.texture_and_sampler[6] =
+                material.normal_texture = !lod ? surface_texture(R4SurfaceTexture::Bump) :
+                    texture_binding && lightmapped ? second : R5GpuNoTexture;
+                material.detail_texture = surface_texture(R4SurfaceTexture::Detail);
+                material.detail_normal_texture = surface_texture(R4SurfaceTexture::DetailBump);
+                material.normal_error_texture = surface_texture(R4SurfaceTexture::BumpError);
+                material.detail_normal_error_texture =
                     surface_texture(R4SurfaceTexture::DetailBumpError);
                 material.light_texture = surface_texture(R4SurfaceTexture::Light);
             }
             else
             {
-                for (std::size_t texture_index = 0;
-                     texture_index != source.surface_textures.handles.size();
-                     ++texture_index)
+                // The mask, four colors, and four normals.
+                const auto& handles = source.surface_textures.handles;
+                material.normal_texture = index(textures_[handles[0].slot]);
+                for (std::size_t layer = 0; layer != material.terrain_layers.size(); ++layer)
                 {
-                    const TextureHandle terrain_handle =
-                        source.surface_textures.handles[texture_index];
-                    material.terrain_textures[texture_index] =
-                        texture_binding ?
-                            textures_[terrain_handle.slot].gameplay_descriptor_index :
-                            0;
+                    material.terrain_layers[layer] = {index(textures_[handles[1 + layer].slot]),
+                        index(textures_[handles[5 + layer].slot])};
                 }
             }
-            material.flags = static_cast<std::uint32_t>(source.recipe);
-            if (!lod && valid_handle_value(source.lightmap))
-                material.flags |= R5GpuMaterialLightmapped;
-            const std::uint8_t alpha_reference = r5_alpha_reference(source.recipe);
-            material.alpha_mode = alpha_reference != 0 ? 1U : 0U;
-            material.alpha_reference = static_cast<float>(alpha_reference) / 255.f;
-            material.detail_scale = source.surface_textures.detail_scale;
-            // R4 sload.h.
-            material.parallax_height =
-                source.surface_textures.steep_parallax ? .013f * 1.2f : 0.f;
-            // def_gloss of R4. Terrain and bump maps replace it with their own.
-            material.gloss_factor = 2.f / 255.f;
             // R4 lod.ps leaves the material at coordinate 0.
-            material.material_coordinate =
+            const float coordinate =
                 lod ? 0.f : r4_material_coordinate(source.lighting.thm_material);
-            material.emissive_light = source.lighting.emissive_light;
+            material.flags = static_cast<std::uint32_t>(source.recipe) |
+                (!lod && lightmapped ? R5GpuMaterialLightmapped : 0U) |
+                (source.surface_textures.steep_parallax ? R5GpuMaterialRelief : 0U) |
+                (r5_alpha_reference(source.recipe) != 0 ? R5GpuMaterialCutout : 0U) |
+                r5_packed_material(coordinate, source.lighting.emissive_light) << 24U;
+            material.detail_scale = source.surface_textures.detail_scale;
         }
         candidate.descriptor_generation = descriptor_generation;
         if (++candidate.revision == 0)
@@ -4990,7 +4979,7 @@ bool VulkanCore::upload_gameplay_scene(std::string& diagnostics)
         {
             const R5GpuMaterialRecord& material = materials[batch.material_index];
             gpu_grass_batches_.push_back({geometries[batch.geometry_index].vertex_address,
-                material.texture_and_sampler[0], material.material_coordinate, batch.wind,
+                material.base_texture, static_cast<float>(material.flags >> 24U) / 255.f, batch.wind,
                 batch.wave});
         }
     }

@@ -334,8 +334,8 @@ struct R5GrassBatch
 {
     uint64_t vertexAddress;
     uint baseTexture;
-    // As in R5MaterialRecord.
-    float materialCoordinate;
+    // As in R5Material.
+    float packedMaterial;
     // R4 dir2D and wave.
     float4 wind;
     float4 wave;
@@ -366,45 +366,58 @@ uint r5_draw_material(R5DrawRecord draw) { return draw.instanceAndMaterial >> 16
 uint r5_draw_texture(R5DrawRecord draw) { return draw.surface & 0xffffu; }
 uint r5_draw_family(R5DrawRecord draw) { return (draw.surface >> 16u) & 15u; }
 
+// Two textures in each number, 16 bits each. Whole vectors, because Intel Xe reads four
+// numbers in one step, but fewer with a message for each. Terrain lies between the others,
+// because Mesa would join them to eight numbers, and then handles them for each pixel.
+// See r5_material.
 struct R5MaterialRecord
 {
+    uint4 textures;
+    // The color and the normal of each layer.
+    uint4 terrain;
+    // Flags: R4MaterialRecipe in 8 bits, then XRAY_R5_MATERIAL_*. The upper 8 bits are the
+    // alpha of the material image of the G-buffer. Then the scale of the details.
+    uint4 rest;
+};
+static const uint XRAY_R5_MATERIAL_LIGHTMAPPED = 1u << 8u;
+static const uint XRAY_R5_MATERIAL_RELIEF = 1u << 9u;
+static const uint XRAY_R5_NO_TEXTURE = 0xffffu;
+
+struct R5Material
+{
     uint baseTexture;
-    // XRAY_R5_INVALID_INDEX without a texture, like the next two and the error
-    // textures. An error texture holds what compression took from a normal.
+    // XRAY_R5_NO_TEXTURE without a texture, like the next two and the error textures. An
+    // error texture holds what compression took from a normal. Terrain has its mask here.
     uint normalTexture;
     uint detailTexture;
     uint detailNormalTexture;
     uint lightmapTexture;
     uint normalErrorTexture;
     uint detailNormalErrorTexture;
-    uint samplerIndex;
-    uint terrainMaskTexture;
-    uint terrainDetailTexture0;
-    uint terrainDetailTexture1;
-    uint terrainDetailTexture2;
-    uint terrainDetailTexture3;
-    uint terrainNormalTexture0;
-    uint terrainNormalTexture1;
-    uint terrainNormalTexture2;
-    uint terrainNormalTexture3;
-    // Depth coordinate of R4's s_material volume, after G-buffer packing.
-    float materialCoordinate;
-    // The baked light of a lightmapped forward surface, or
-    // XRAY_R5_INVALID_INDEX.
+    // The baked light of a lightmapped forward surface.
     uint lightTexture;
-    uint pad0;
     uint flags;
-    uint alphaMode;
-    float alphaReference;
     float detailScale;
-    // Depth of the steep parallax relief in UV, 0 is off.
-    float parallaxHeight;
-    float glossFactor;
-    float hemiFactor;
-    // Light that R4 selflight models write over the accumulator. Zero is not
-    // emissive; negative selects the PDA display factor in environmentAmbient.w.
-    float emissiveLight;
+    // Alpha of the material image of the G-buffer.
+    float packedMaterial;
 };
+
+R5Material r5_material(R5MaterialRecord record)
+{
+    R5Material material;
+    material.baseTexture = record.textures.x & 0xffffu;
+    material.normalTexture = record.textures.x >> 16u;
+    material.normalErrorTexture = record.textures.y & 0xffffu;
+    material.lightmapTexture = record.textures.y >> 16u;
+    material.detailTexture = record.textures.z & 0xffffu;
+    material.detailNormalTexture = record.textures.z >> 16u;
+    material.detailNormalErrorTexture = record.textures.w & 0xffffu;
+    material.lightTexture = record.textures.w >> 16u;
+    material.flags = record.rest.x;
+    material.detailScale = asfloat(record.rest.y);
+    material.packedMaterial = float(record.rest.x >> 24u) / 255.0;
+    return material;
+}
 
 struct R5SkinMatrix
 {

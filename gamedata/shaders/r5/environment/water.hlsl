@@ -126,7 +126,7 @@ struct R5WaterOutput
 R5WaterOutput ps_water(R5WaterVertexOutput input)
 {
     R5FrameData frame = frameData[0];
-    R5MaterialRecord material = materials[input.materialIndex];
+    R5Material material = r5_material(materials[input.materialIndex]);
     float4 base = materialTextures[NonUniformResourceIndex(material.baseTexture)]
         .Sample(materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.baseUv);
     float3 normal = r5_water_normal(input);

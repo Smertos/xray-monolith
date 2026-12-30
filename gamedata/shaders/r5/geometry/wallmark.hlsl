@@ -71,7 +71,7 @@ struct R5WallmarkOutput
 
 R5WallmarkOutput ps_wallmark(R5WallmarkVertexOutput input)
 {
-    R5MaterialRecord material = materials[input.materialIndex];
+    R5Material material = r5_material(materials[input.materialIndex]);
     float4 source = materialTextures[NonUniformResourceIndex(material.baseTexture)].Sample(
         materialSamplers[NonUniformResourceIndex(input.samplerIndex)], input.uv);
     // R4 stub_default_ma fades a mark to the color that Multiply2x ignores.

@@ -373,7 +373,7 @@ float4 r5_local_light(uint lightIndex, float3 worldPosition, float3 normal,
         float3 clip = float3(r5_shadow_clip(view, 0u, worldPosition),
             r5_shadow_clip(view, 1u, worldPosition), r5_shadow_clip(view, 3u, worldPosition));
         result *= materialTextures[NonUniformResourceIndex(
-            materials[projected].baseTexture)].SampleLevel(
+            r5_material(materials[projected]).baseTexture)].SampleLevel(
                 materialSamplers[XRAY_R5_SAMPLER_CLAMP],
                 clip.xy / clip.z * float2(0.5, -0.5) + 0.5, 0.0);
     }

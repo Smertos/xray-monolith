@@ -175,11 +175,11 @@ float3 r5_reflected_color(R5TransparentVertexOutput input)
 
 // lmape.ps.
 float3 r5_lightmapped_light(R5FrameData frame, R5TransparentVertexOutput input,
-    R5MaterialRecord material)
+    R5Material material)
 {
     SamplerState linearSampler = materialSamplers[XRAY_R5_SAMPLER_CLAMP];
     float4 baked = 0.0;
-    if (material.lightTexture != XRAY_R5_INVALID_INDEX)
+    if (material.lightTexture != XRAY_R5_NO_TEXTURE)
     {
         baked = materialTextures[NonUniformResourceIndex(
             material.lightTexture)].SampleLevel(linearSampler, input.lightmapUv, 0.0);
@@ -245,7 +245,7 @@ float4 r5_shade_pda_screen(R5FrameData frame, float2 uv)
 }
 
 float4 r5_shade_surface(R5FrameData frame, R5TransparentVertexOutput input,
-    R5MaterialRecord material)
+    R5Material material)
 {
     uint kind = r5_transparent_kind(input.drawFlags);
     if (kind == R5_TRANSPARENT_SIGHT_DOT)
@@ -290,7 +290,7 @@ R5TransparentOutput ps_transparent(R5TransparentVertexOutput input,
     bool frontFace : SV_IsFrontFace)
 {
     R5FrameData frame = frameData[0];
-    R5MaterialRecord material = materials[input.materialIndex];
+    R5Material material = r5_material(materials[input.materialIndex]);
     float4 source;
     uint kind = r5_transparent_kind(input.drawFlags);
     if (kind == R5_TRANSPARENT_PARTICLE)
@@ -331,7 +331,7 @@ R5DistortionOutput ps_distortion(R5TransparentVertexOutput input,
     if (!frontFace && !particle)
         discard;
     float4 source = materialTextures[NonUniformResourceIndex(
-        materials[input.materialIndex].baseTexture)].Sample(
+        r5_material(materials[input.materialIndex]).baseTexture)].Sample(
             materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv);
     source.a *= dot(input.color.rgb, 0.33) * input.fog * input.fog;
 
@@ -354,7 +354,7 @@ struct R5FlareOutput
 R5FlareOutput ps_flare(R5TransparentVertexOutput input)
 {
     float4 source = materialTextures[NonUniformResourceIndex(
-        materials[input.materialIndex].baseTexture)].Sample(
+        r5_material(materials[input.materialIndex]).baseTexture)].Sample(
             materialSamplers[XRAY_R5_SAMPLER_LINEAR], input.uv) * input.color;
     R5BlendOutput blended = r5_blend_output(input.drawFlags, source);
     R5FlareOutput output;
