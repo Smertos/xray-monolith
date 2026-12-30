@@ -108,8 +108,8 @@
       "type": "storage_buffer<R5DrawRecord>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     },
-    "alphaIndirectDraws": {
-      "type": "draw_stream<sun_alpha>",
+    "alphaDepths": {
+      "type": "storage_buffer<float>",
       "binding": {"class": "storage_buffer", "visibility": ["compute"]}
     },
     "alphaDrawCount": {

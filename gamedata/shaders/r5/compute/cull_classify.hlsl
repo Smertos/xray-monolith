@@ -28,7 +28,11 @@ XRAY_R5_BINDING_opaqueDraws RWStructuredBuffer<R5DrawRecord> opaqueDraws;
 XRAY_R5_BINDING_opaqueIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> opaqueIndirectDraws;
 XRAY_R5_BINDING_opaqueDrawCount RWStructuredBuffer<uint> opaqueDrawCount;
 XRAY_R5_BINDING_alphaDraws RWStructuredBuffer<R5DrawRecord> alphaDraws;
+#ifdef XRAY_R5_BINDING_alphaDepths
+XRAY_R5_BINDING_alphaDepths RWStructuredBuffer<float> alphaDepths;
+#else
 XRAY_R5_BINDING_alphaIndirectDraws RWStructuredBuffer<R5IndexedIndirectDraw> alphaIndirectDraws;
+#endif
 XRAY_R5_BINDING_alphaDrawCount RWStructuredBuffer<uint> alphaDrawCount;
 #endif
 
@@ -72,20 +76,9 @@ bool r5_sphere_visible(float4x4 viewProjection, float4 sphere)
                 clipCenter.www + homogeneousExtent));
 }
 
-// firstInstance carries the index of a draw record to SV_InstanceID.
-R5IndexedIndirectDraw r5_indexed_command(R5DrawRecord draw, uint recordIndex)
-{
-    R5IndexedIndirectDraw command;
-    command.indexCount = draw.indexCount;
-    command.instanceCount = 1u;
-    command.firstIndex = draw.firstIndex;
-    command.vertexOffset = draw.vertexOffset;
-    command.firstInstance = recordIndex;
-    return command;
-}
-
 #ifdef XRAY_R5_BINDING_opaqueDraws
-void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
+// "depth" is that of the nearest point to the sun.
+void r5_emit_caster(R5DrawRecord draw, uint materialIndex, float depth)
 {
     // The draw family describes geometry, not coverage. Only the material knows
     // whether the opaque stream, which has no fragment stage, may draw it.
@@ -96,7 +89,12 @@ void r5_emit_caster(R5DrawRecord draw, uint materialIndex)
         if (streamIndex >= XRAY_R5_MAX_DRAWS)
             return;
         alphaDraws[streamIndex] = draw;
+#ifdef XRAY_R5_BINDING_alphaDepths
+        // cs_order_leaves makes the commands of the sun.
+        alphaDepths[streamIndex] = depth;
+#else
         alphaIndirectDraws[streamIndex] = r5_indexed_command(draw, streamIndex);
+#endif
     }
     else
     {
@@ -223,7 +221,9 @@ void cs_cull(uint3 dispatchThread : SV_DispatchThreadID)
 
 #ifdef XRAY_R5_BINDING_opaqueDraws
     r5_emit_caster(draw, draw.materialIndex == XRAY_R5_INVALID_INDEX ?
-        instance.materialIndex : draw.materialIndex);
+        instance.materialIndex : draw.materialIndex, sphere.w < 0.0 ? 0.0 :
+        mul(viewProjection, float4(sphere.xyz, 1.0)).z -
+            sphere.w * length(viewProjection[2].xyz));
 #else
     uint streamIndex;
 #ifdef XRAY_R5_BINDING_nearLeafIndirectDraws
@@ -286,7 +286,7 @@ void cs_cull_local(uint3 dispatchThread : SV_DispatchThreadID)
             !r5_sphere_visible(view.viewProjection, sphere))
             continue;
         draw.flags = flags | (shadow << XRAY_R5_DRAW_SHADOW_SHIFT);
-        r5_emit_caster(draw, materialIndex);
+        r5_emit_caster(draw, materialIndex, 0.0);
     }
 }
 #endif

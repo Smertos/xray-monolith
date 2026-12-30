@@ -46,7 +46,7 @@ std::uint32_t graph_buffer_element_size(std::string_view type)
 {
     if (type == "storage_buffer<R5DrawRecord>")
         return 32;
-    if (type == "storage_buffer<uint>")
+    if (type == "storage_buffer<uint>" || type == "storage_buffer<float>")
         return 4;
     if (type == "storage_buffer<R5RainDropRecord>")
         return sizeof(R5GpuRainDropRecord);

@@ -757,6 +757,8 @@ enum class Shaders
     WithoutClosedRooms,
     // The whole maps of the sun are drawn, with all casters.
     WithoutSunBounds,
+    // The leaves in the maps of the sun keep the order of the culling.
+    WithoutLeafOrder,
     // The same files, with 32 bits for each value.
     WithoutHalfFloats,
 };
@@ -771,6 +773,8 @@ bool ReadChangedShaderFile(void* context, std::string_view path, std::vector<std
             "lighting/light_tiles.hlsl", "lightCount > 16u", "lightCount > 999"} :
         Variant == Shaders::WithoutNearLeaves ? std::array<std::string_view, 3>{
             "compute/cull_classify.hlsl", "NearLeafDistance = 40.0", "NearLeafDistance = -9e9"} :
+        Variant == Shaders::WithoutLeafOrder ? std::array<std::string_view, 3>{
+            "compute/order_leaves.hlsl", "R5_ORDERED_LEAVES = 1024u", "R5_ORDERED_LEAVES = 0000u"} :
         Variant == Shaders::WithoutSunBounds ? std::array<std::string_view, 3>{
             // Twice the edge of a map, of which cs_sun_views_begin takes the half.
             "compute/sun_views.hlsl", "R5_NO_EDGE = 0x7fffffff", "R5_NO_EDGE = -0x2000000"} :
@@ -803,11 +807,14 @@ const R5LoadedRenderGraph& LoadGraph(
         ReadChangedShaderFile<Shaders::WithoutClosedRooms>, &root);
     static R5RenderGraphShaderCompiler without_sun_bounds(
         ReadChangedShaderFile<Shaders::WithoutSunBounds>, &root);
+    static R5RenderGraphShaderCompiler without_leaf_order(
+        ReadChangedShaderFile<Shaders::WithoutLeafOrder>, &root);
     static std::map<std::tuple<std::string, Shaders, bool>, R5RenderGraphRuntime> runtimes;
     R5RenderGraphShaderCompiler& compiler = shaders == Shaders::WithoutLightTiles ? without_tiles :
         shaders == Shaders::WithoutNearLeaves ? without_near_leaves :
         shaders == Shaders::WithoutClosedRooms ? without_closed_rooms :
-        shaders == Shaders::WithoutSunBounds ? without_sun_bounds : shipped;
+        shaders == Shaders::WithoutSunBounds ? without_sun_bounds :
+        shaders == Shaders::WithoutLeafOrder ? without_leaf_order : shipped;
     compiler.use_half_floats(half_floats);
     R5RenderGraphRuntime& runtime = runtimes.try_emplace(
         {path, shaders, half_floats}, ReadShaderFile, &root,
@@ -6043,6 +6050,75 @@ void LightTilesKeepTheImage()
     }
 }
 
+// The order of the leaves must neither lose one nor draw another twice, also when there are
+// too many to order.
+void OrderedLeavesCastTheSameShadows()
+{
+    ColorDevice device;
+    device.publish_graph();
+    const std::array<TextureHandle, 2> textures = {
+        device.create_solid({.5f, .5f, .5f}), device.create_solid({.1f, .5f, .3f})};
+    const auto ground = device.core.create_sampled_opaque_material(textures[0]);
+    const auto leaf = device.core.create_sampled_opaque_material(
+        textures[1], {}, R4MaterialRecipe::AlphaTest);
+    std::mt19937 random(3);
+    const auto between = [&random](float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random);
+    };
+    std::array<std::vector<std::byte>, 3> bare;
+    for (const int leaves : {0, 1, 70, 700, 1500})
+    {
+        r4::Scene scene = DaylightScene();
+        scene.sun_direction = {.3f, -.6f, .74f};
+        device.set_environment(scene);
+        look_along_z(device.frame, 1.17f, .66f);
+        device.sun_shadow = SunShadow(scene);
+        device.draws.clear();
+        device.triangles.clear();
+        device.add_draw(ground, 30.f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque);
+        for (auto& corner : device.triangles.back())
+        {
+            corner.position[0] *= 30.f;
+            corner.position[1] *= 30.f;
+        }
+        for (int index = 0; index != leaves; ++index)
+        {
+            device.add_draw(leaf, 1.f, PackedTowardCamera, R5GameplayShaderFamily::RigidOpaque,
+                R5GameplayDrawShadowOnly);
+            const std::array<float, 3> center = {between(-12.f, 12.f), between(-7.f, 7.f), between(1.f, 28.f)};
+            for (auto& corner : device.triangles.back())
+            {
+                for (std::size_t axis = 0; axis != 3; ++axis)
+                    corner.position[axis] = center[axis] + between(-.5f, .5f);
+            }
+            // Some have no bounds.
+            device.draws.back().bounding_sphere = {center[0], center[1], center[2],
+                index % 9 == 0 ? -1.f : .87f};
+        }
+        for (int frame = 0; !std::ranges::all_of(textures, [&](TextureHandle texture) {
+                 return device.core.sampled_image_ready(texture); }); ++frame)
+        {
+            Require(frame != 500, "the textures did not arrive");
+            device.render_image();
+        }
+        device.publish_graph();
+        const std::vector<CapturedImage> ordered = CaptureFrame(device);
+        device.publish_graph(Shaders::WithoutLeafOrder);
+        const std::vector<CapturedImage> usual = CaptureFrame(device);
+        bool changed = false;
+        for (std::size_t index = 0; index != 3; ++index)
+        {
+            const std::string map = "gameplay_sun_shadow_opaque" + std::to_string(index) + ".depth";
+            if (leaves == 0)
+                bare[index] = ImageOf(ordered, map).bytes;
+            changed |= ImageOf(ordered, map).bytes != bare[index];
+            Require(ImageOf(ordered, map).bytes == ImageOf(usual, map).bytes,
+                std::to_string(leaves) + " leaves change " + map + " with their order");
+        }
+        Require(leaves < 70 || changed, "the leaves cast no shadow");
+    }
+}
+
 // accum_volumetric_sun.ps and combine_volumetric.ps.
 void SunShaftsMatchR4()
 {
@@ -9531,6 +9607,7 @@ int R5VulkanDeviceTests(int argument_count, char** arguments)
     Run("ShadowViewsMatchTheirPixels", ShadowViewsMatchTheirPixels);
     Run("NearLeavesLookTheSameInTwoPasses", NearLeavesLookTheSameInTwoPasses);
     Run("SunMapsHoldWhatTheFrameReads", SunMapsHoldWhatTheFrameReads);
+    Run("OrderedLeavesCastTheSameShadows", OrderedLeavesCastTheSameShadows);
     Run("ShadowMapsOfLostFramesAreDrawnLater", ShadowMapsOfLostFramesAreDrawnLater);
     Run("TransparentSurfacesMatchR4", TransparentSurfacesMatchR4);
     Run("DistortionMovesTheImageLikeR4", DistortionMovesTheImageLikeR4);
