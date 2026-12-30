@@ -23,9 +23,15 @@ void cs_exposure(uint3 thread : SV_DispatchThreadID)
         state[0] = exposure;
         return;
     }
+    // Unrolled, so that a driver can join 16 reads. This one thread waits for each of
+    // them, and the GPU has nothing else to do yet.
     float luminance = 0.0;
-    for (uint index = 0u; index != 1024u; ++index)
-        luminance += tiles[index].luminance;
+    for (uint first = 0u; first != 1024u; first += 16u)
+    {
+        [unroll]
+        for (uint index = 0u; index != 16u; ++index)
+            luminance += tiles[first + index].luminance;
+    }
     if (tiles[0].luminance >= 0.0)
     {
         luminance /= 1024.0;
