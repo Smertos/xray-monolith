@@ -25,6 +25,7 @@
 #include "R5StaticVisits.h"
 #include "R5SkeletalVisual.h"
 #include "R5SpotShadowAtlas.h"
+#include "R5FrameTask.h"
 #include "R5TextureRetention.h"
 #include "R5UIShader.h"
 #include "R5VulkanCore.h"
@@ -2101,6 +2102,7 @@ struct R5RenderInterface::Impl
     std::size_t dds_ready_bytes = 0;
     std::size_t dds_working = 0;
     bool dds_stop = false;
+    xray::render::r5::R5FrameTask grass_task{"R5 grass"};
     // By texture slot.
     std::vector<DdsSource> dds_sources;
     Fmatrix model;
@@ -2130,6 +2132,12 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5GpuGrassBlade> grass_blades;
     std::vector<xray::render::r5::R5GpuGrassBatch> grass_batches;
     std::vector<GrassShadow> grass_shadows;
+    // What the thread of the grass gets from the main thread, and tells it.
+    std::vector<bool> grass_models;
+    float grass_wind = 0.f;
+    bool grass_casts_shadows = false;
+    bool grass_failed = false;
+    bool grass_full = false;
     std::vector<ParticleSubmission> particle_submissions;
     std::array<std::unique_ptr<R5RenderVisual>, world_queue_capacity> visuals = {};
     std::array<std::size_t, world_queue_capacity> free_visual_slots = {};
@@ -2808,19 +2816,51 @@ bool R5RenderInterface::ready_to_show() const
         (!m_impl->rain.wet || m_impl->wet_map.valid_places() == whole_map);
 }
 
-bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
+// The game stands still while the renderer collects a frame, and nothing else there
+// needs the grass. So another thread collects it, beside the level and its objects.
+void R5RenderInterface::begin_grass()
 {
-    CDetailManager* details = m_impl->details.get();
-    if (!details || m_impl->detail_resources.size() != details->objects.size() ||
-        !details->r5_UpdateVisible())
+    m_impl->grass_failed = false;
+    m_impl->grass_full = false;
+    const CDetailManager* details = m_impl->details.get();
+    if (!details || m_impl->detail_resources.size() != details->objects.size())
+        return;
+    m_impl->grass_wind = g_pGamePersistent ?
+        g_pGamePersistent->Environment().wind_strength_factor : .3f;
+    // R4 draws the grass again for the sun.
+    m_impl->grass_casts_shadows = psDeviceFlags2.test(rsGrassShadow) &&
+        sun_shines(m_impl->frame_environment);
+    // The main thread changes the list of textures.
+    m_impl->grass_models.clear();
+    for (const Impl::DetailResource& resource : m_impl->detail_resources)
     {
-        return true;
+        m_impl->grass_models.push_back(valid_handle_value(resource.mesh) && resource.material &&
+            !m_impl->device.sampled_image_loading(resource.material->texture()));
     }
+    m_impl->grass_task.start([this] { collect_grass(); });
+}
 
-    const CEnvironment* environment =
-        g_pGamePersistent ? &g_pGamePersistent->Environment() : nullptr;
+bool R5RenderInterface::finish_grass(std::size_t maximum_shadows) noexcept
+{
+    m_impl->grass_task.wait();
+    if (m_impl->grass_full)
+        m_impl->report_omission_once("grass beyond the limit of the frame");
+    if (m_impl->grass_shadows.size() > maximum_shadows)
+        m_impl->grass_shadows.erase(m_impl->grass_shadows.begin() +
+            static_cast<std::ptrdiff_t>(maximum_shadows), m_impl->grass_shadows.end());
+    return !m_impl->grass_failed;
+}
+
+// On the thread of the grass.
+void R5RenderInterface::collect_grass() noexcept
+{
+    PROF_EVENT("R5 grass");
+    CDetailManager* details = m_impl->details.get();
+    if (!details->r5_UpdateVisible())
+        return;
+
     details->swing_current.lerp(details->swing_desc[0], details->swing_desc[1],
-        environment ? environment->wind_strength_factor : .3f);
+        m_impl->grass_wind);
     float delta = Device.fTimeGlobal - details->m_global_time_old;
     if (delta < 0.f || delta > 1.f)
         delta = .03f;
@@ -2842,9 +2882,7 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
     waves[1].div(PI_MUL_2);
     waves[2].div(PI_MUL_2);
 
-    // R4 draws the grass again for the sun, and shrinks it from this distance on.
-    const bool casts_shadows = psDeviceFlags2.test(rsGrassShadow) &&
-        sun_shines(m_impl->frame_environment);
+    // The shadows of the grass shrink from this distance on.
     const float shadow_fade = dm_fade * dm_fade * ps_ssfx_grass_shadows.y;
     try
     {
@@ -2855,12 +2893,8 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
             {
                 const Impl::DetailResource& resource =
                     m_impl->detail_resources[object_index];
-                if (visible[object_index].empty() || !valid_handle_value(resource.mesh) ||
-                    !resource.material ||
-                    m_impl->device.sampled_image_loading(resource.material->texture()))
-                {
+                if (visible[object_index].empty() || !m_impl->grass_models[object_index])
                     continue;
-                }
                 const std::uint32_t batch =
                     static_cast<std::uint32_t>(m_impl->grass_batches.size());
                 const std::size_t first = m_impl->grass_blades.size();
@@ -2876,7 +2910,7 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
                             continue;
                         if (m_impl->grass_blades.size() == xray::render::r5::R5MaxGrassBlades)
                         {
-                            m_impl->report_omission_once("grass beyond the limit of the frame");
+                            m_impl->grass_full = true;
                             break;
                         }
                         const Fmatrix& place = item->mRotY;
@@ -2884,12 +2918,13 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
                             {place.c.x, place.c.y, place.c.z}, item->scale_calculated,
                             {place.i.x, place.i.y, place.i.z},
                             {place.j.x, place.j.y, place.j.z}, item->c_hemi, batch));
-                        if (!casts_shadows)
+                        if (!m_impl->grass_casts_shadows)
                             continue;
                         const float scale = item->scale_calculated *
                             (item->distance > shadow_fade ?
                                 1.f - (item->distance - shadow_fade) * .005f : 1.f);
-                        if (scale <= EPS_S || m_impl->grass_shadows.size() == maximum_shadows)
+                        if (scale <= EPS_S ||
+                            m_impl->grass_shadows.size() == xray::render::r5::R5GameplayMaxDraws)
                             continue;
                         Fmatrix shape;
                         Fmatrix world;
@@ -2917,9 +2952,8 @@ bool R5RenderInterface::collect_grass(std::size_t maximum_shadows) noexcept
         m_impl->grass_blades.clear();
         m_impl->grass_batches.clear();
         m_impl->grass_shadows.clear();
-        return false;
+        m_impl->grass_failed = true;
     }
-    return true;
 }
 
 void R5RenderInterface::level_Load(IReader* level)
@@ -6106,6 +6140,8 @@ void R5RenderInterface::Calculate()
         Device.fTimeGlobal * ps_r__Tree_w_speed);
     m_impl->tree_wave.div(PI_MUL_2);
 
+    begin_grass();
+
     setup_ms += finish_phase();
     PROF_NEXT(calculate_part, "R5 static submission");
 
@@ -6142,15 +6178,12 @@ void R5RenderInterface::Calculate()
     dynamic_ms = finish_phase();
     PROF_NEXT(calculate_part, "R5 details");
 
-    if (!m_impl->world_collection_failed)
-    {
-        const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
-        const std::size_t detail_capacity = occupied < xray::render::r5::R5GameplayMaxDraws ?
-            xray::render::r5::R5GameplayMaxDraws - occupied : 0;
-        if (!collect_grass(detail_capacity))
-            fail_world_collection();
-        detail_submission_count = m_impl->grass_blades.size();
-    }
+    // Also after a failure, because that discards the grass.
+    const std::size_t occupied = m_impl->world_queue.size() + m_impl->world_queue_lods.size();
+    if (!finish_grass(occupied < xray::render::r5::R5GameplayMaxDraws ?
+            xray::render::r5::R5GameplayMaxDraws - occupied : 0))
+        fail_world_collection();
+    detail_submission_count = m_impl->grass_blades.size();
     details_ms = finish_phase();
     m_impl->own_draws("weapon and hands");
     PROF_NEXT(calculate_part, "R5 HUD and displays");
