@@ -3,7 +3,7 @@
 The benchmark compares variants of the R5 shaders, of the render graph, or of settings
 on the computer of the player. It loads a saved game, freezes it in fixed views, and
 measures the GPU time of each render-graph node for each variant. It also checks that
-the picture stays the same. A run takes about 3 minutes.
+the picture stays the same. A run takes about 4 minutes.
 
 ## Run it
 
@@ -27,7 +27,9 @@ It needs Python 3.9, a Linux build of R5, and the saved game `test_cordon` or an
 in the same level (`--save NAME`).
 
 Without names, it measures the variants that `bench/variants/default.txt` lists, or all if
-there is no such file. Seven variants in five views take about 5 minutes.
+there is no such file. Seven variants in five views take about 6 minutes. The
+first minute only warms up the chip, so that its clock is as low as it stays
+(`--heat SECONDS`).
 
 For an effect of a few tenths of a millisecond, measure only that variant, in one or two
 views. Then the time is enough for many rounds, and `±` gets smaller:
@@ -96,6 +98,15 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
   difference shows how good the measurement is.
 - The time of a frame goes from the begin of the first node to the end of the last one. The
   difference is the median over the rounds, each compared with the baseline of the same round.
+- The speed of the chip is taken out of the differences. A warm laptop changes its clock all
+  the time, by up to 15 %, which slows down all nodes. A variant changes only some. So the
+  script finds the nodes that did not change, and what they gain or lose together is the
+  speed of the chip in that turn. The time of the baseline in the first line is not corrected.
+- `it contains the changing speed of the chip` means that this was not possible, because the
+  variant changes more than 40 % of the frame, or because `r5_pass_times 0` hides the nodes.
+  Then `±` is often 2 ms.
+- A variant that makes all nodes faster by the same few percent looks like a faster chip, so
+  the script does not see it.
 - A variant is faster or slower only if the difference is larger than `±`, which is the range
   of 95 % certainty, and at least the difference of `control`. With about 60 nodes, one or two
   can still seem to change by chance.
@@ -108,7 +119,6 @@ village: 34.81 ms GPU in 5 rounds, 1150 of 1300 MHz, held back by pl1
   differs more.
 - `FAILED VIEW` means that the camera or the weather was not that of `bench/views.json`. The
   summary leaves out the times of that view.
-- If the clocks of two variants differ by more than 2 %, the summary says so.
 
 `bench/results/<time>/` contains:
 
@@ -126,11 +136,13 @@ not publish them.
 ## How it measures
 
 For each view, the script writes a Lua file that sets the time, holds the weather, puts the
-player at the place, and logs where the camera is.
+player at the place, and logs where the camera is. The camera first looks from far away for a
+moment. Otherwise the game would unpack the grass around the new place for up to 40 seconds.
+Then the script holds the camera at the exact place, because the player falls and slides.
 The game runs for four seconds, then it stops: no time passes, nothing moves, and the CPU
 submits the same draws in every frame. Then the variants take turns, in every other
-round backwards, until the time of the view is over, but for at least three rounds. So a run with many
-variants takes longer; the script says how long at the start.
+round backwards, until the time of the view is over, but for at least three rounds. So a run
+with many variants takes longer; the script says how long at the start.
 
 Each turn creates the graph again and empties what it keeps between frames, also for the
 baseline, so all of them start equal. In the first 20 frames, a thirtieth of a second
@@ -141,7 +153,9 @@ Each node has two time stamps. On an Intel GPU, the driver lets the GPU run empt
 stamp after a compute pass. So a compute pass never overlaps with its neighbors, and its
 time contains one such wait. That is about the same for each variant, so a difference inside
 one compute shader is right. The times mislead if a variant has another number of compute
-passes, or if it gains because passes overlap.
+passes, or if it gains because passes overlap. For that, add `--set 'r5_pass_times 0'`: then
+the GPU notes only the time of the whole frame. As a variant of its own, `r5_pass_times 0`
+tells how much the stamps cost, but only to about 2 ms.
 
 Some costs of a moving game are missing: new shadow maps of moving things, new textures,
 and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for the rest.
@@ -152,8 +166,8 @@ and all of the CPU. Compare variants with it, and use [Tracy](profiling.md) for 
 `time_of_day` from the `capture.json` of a [captured frame](frame-capture.md). All views need
 the same level. Keep those with the same time next to each other, because the game must
 live through the hours between them. A view with `"only_by_name": true` runs only with
-`--views`, such as `ground`, which shows much terrain, `road`, which looks far, and `hill_back`, which is `hill` with the
-back turned to it.
+`--views`, such as `ground`, which shows much terrain, `road`, which looks far, and
+`hill_back`, which is `hill` with the back turned to it.
 
 ## Test the benchmark itself
 
@@ -161,5 +175,5 @@ Software Vulkan shows whether a variant compiles and draws the same, but its tim
 nothing. Use a small window and few frames:
 
 ```sh
-bench/bench.py --views cellar --warm 3 --frames 2 --seconds 10
+bench/bench.py --views cellar --heat 0 --warm 3 --frames 2 --seconds 10
 ```
