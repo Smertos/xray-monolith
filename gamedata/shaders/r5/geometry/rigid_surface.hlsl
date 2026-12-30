@@ -338,13 +338,12 @@ void ps_shadow_caster(R5RigidVertexOutput input)
 {
     R5MaterialRecord material = materials[input.materialIndex];
     uint textureIndex = NonUniformResourceIndex(material.baseTexture);
-    uint samplerIndex = NonUniformResourceIndex(material.samplerIndex);
-    float alpha = materialTextures[textureIndex].Sample(
-        materialSamplers[samplerIndex], input.uv0).a;
+    // shadow_direct_base_aref.ps of R4 does not use anisotropy either.
+    SamplerState linearSampler = materialSamplers[XRAY_R5_SAMPLER_LINEAR];
+    float alpha = materialTextures[textureIndex].Sample(linearSampler, input.uv0).a;
     if (input.familyIndex == XRAY_R5_FAMILY_LOD)
     {
-        float alpha1 = materialTextures[textureIndex].Sample(
-            materialSamplers[samplerIndex], input.lodUv1).a;
+        float alpha1 = materialTextures[textureIndex].Sample(linearSampler, input.lodUv1).a;
         alpha = lerp(alpha, alpha1, input.lodParameters.x) *
             input.lodParameters.y;
     }

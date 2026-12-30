@@ -706,8 +706,9 @@ private:
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
     std::array<std::uint32_t, 3> sun_shadow_sizes_ = {};
-    // The current one of texture_samplers_.
+    // The current ones of texture_samplers_, with and without anisotropy.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;
+    VkSampler linear_sampler_ = VK_NULL_HANDLE;
     struct TextureSampler
     {
         float anisotropy = 1.f;
