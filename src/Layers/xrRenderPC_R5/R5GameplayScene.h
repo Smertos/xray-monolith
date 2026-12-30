@@ -609,6 +609,13 @@ struct R5GameplayDrawInput
     std::span<const std::uint32_t> dynamic_indices;
 };
 
+// Where a water surface of the level lies.
+struct R5WaterBox
+{
+    std::array<float, 3> low;
+    std::array<float, 3> high;
+};
+
 struct R5GameplaySceneSnapshot
 {
     R5GpuFrameData frame;
@@ -625,6 +632,10 @@ struct R5GameplaySceneSnapshot
     std::vector<R5GpuGeometryRecord> dynamic_geometries;
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint16_t> dynamic_indices;
+    // Of all draws in the water stream. Without them, water can cover the screen.
+    std::vector<R5WaterBox> water_boxes;
+    // See r5_water_source. All zero if no water is on the screen.
+    std::array<float, 4> water_source = {};
     // The bones of all animated models of the frame.
     std::vector<R5GpuSkinMatrix> skins;
     // Dense fallback commands. The cull node overwrites/compacts these before
@@ -853,6 +864,9 @@ std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) no
 
 // The scene that the distorted pixels can show. They move by up to 1/40 of the screen.
 std::array<float, 4> r5_distortion_source(const R5GpuFrameData& frame) noexcept;
+
+// The part of the scene that the water can show, in pixels as above.
+std::array<float, 4> r5_water_source(const R5GameplaySceneSnapshot& scene) noexcept;
 
 // Leaves only the camera and environment, for a frame without a world scene.
 void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept;

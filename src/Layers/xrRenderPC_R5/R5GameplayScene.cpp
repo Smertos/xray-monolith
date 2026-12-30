@@ -684,6 +684,7 @@ bool rebuild_r5_gameplay_scene_snapshot(
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();
+    snapshot.water_boxes.clear();
     snapshot.skins.clear();
     snapshot.indirect_draws.clear();
     snapshot.omitted_draws = 0;
@@ -712,20 +713,23 @@ bool rebuild_r5_gameplay_scene_snapshot(
     return true;
 }
 
-std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) noexcept
+namespace
 {
-    const R5GpuFrameData& frame = scene.frame;
-    const float width = frame.resolution_and_inverse[0], height = frame.resolution_and_inverse[1];
-    const std::array<float, 4> screen = {0.f, 0.f, width, height};
-    if (frame.visor[0] > 0.f)
-        return screen;
-    constexpr float Far = std::numeric_limits<float>::max();
-    std::array<float, 4> area = {Far, Far, -Far, -Far};
-    bool known = true;
-    const auto add = [&](std::uint32_t flags, const std::array<float, 3>& place) {
-        const std::uint32_t domain = flags & R5GameplayDrawDomainMask;
-        const auto& view = domain == 0 ? frame.view_projection :
-            domain == 1 ? frame.hud_view_projection : frame.camera_hud_view_projection;
+// The rectangle of pixels that holds the points of a frame.
+class ScreenArea
+{
+public:
+    explicit ScreenArea(const R5GpuFrameData& frame) noexcept : frame_(frame) {}
+
+    std::array<float, 4> screen() const noexcept
+    {
+        return {0.f, 0.f, frame_.resolution_and_inverse[0], frame_.resolution_and_inverse[1]};
+    }
+
+    void add(std::uint32_t domain, const std::array<float, 3>& place) noexcept
+    {
+        const auto& view = domain == 0 ? frame_.view_projection :
+            domain == 1 ? frame_.hud_view_projection : frame_.camera_hud_view_projection;
         std::array<float, 4> clip;
         for (std::size_t row = 0; row != 4; ++row)
         {
@@ -734,25 +738,85 @@ std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) no
             {
                 // See r5_draw_origin.
                 clip[row] += view[row * 4 + axis] *
-                    (place[axis] - (domain == 0 ? 0.f : frame.camera_position[axis]));
+                    (place[axis] - (domain == 0 ? 0.f : frame_.camera_position[axis]));
             }
         }
         // An edge that crosses the plane of the camera has no bounds on the screen.
         if (!(clip[3] > .001f))
         {
-            known = false;
+            known_ = false;
             return;
         }
-        const float x = (clip[0] / clip[3] * .5f + .5f) * width;
-        const float y = (clip[1] / clip[3] * .5f + .5f) * height;
-        area = {std::min(area[0], x), std::min(area[1], y), std::max(area[2], x),
-            std::max(area[3], y)};
-    };
+        for (std::size_t axis = 0; axis != 2; ++axis)
+        {
+            const float pixel =
+                (clip[axis] / clip[3] * .5f + .5f) * frame_.resolution_and_inverse[axis];
+            pixels_[axis] = std::min(pixels_[axis], pixel);
+            pixels_[axis + 2] = std::max(pixels_[axis + 2], pixel);
+        }
+    }
+
+    void add_box(std::uint32_t domain, const std::array<float, 3>& low,
+        const std::array<float, 3>& high) noexcept
+    {
+        for (int corner = 0; corner != 8; ++corner)
+        {
+            add(domain, {(corner & 1) != 0 ? high[0] : low[0],
+                (corner & 2) != 0 ? high[1] : low[1], (corner & 4) != 0 ? high[2] : low[2]});
+        }
+    }
+
+    // All zero if nothing is on the screen.
+    std::array<float, 4> pixels() const noexcept
+    {
+        if (!known_)
+            return screen();
+        std::array<float, 4> area;
+        for (std::size_t axis = 0; axis != 2; ++axis)
+        {
+            // One pixel more, because the device rounds as well.
+            const float size = frame_.resolution_and_inverse[axis];
+            area[axis] = std::clamp(std::floor(pixels_[axis]) - 1.f, 0.f, size);
+            area[axis + 2] = std::clamp(std::ceil(pixels_[axis + 2]) + 1.f, 0.f, size);
+        }
+        if (!(area[0] < area[2]) || !(area[1] < area[3]))
+            return {};
+        return area;
+    }
+
+private:
+    static constexpr float Far = std::numeric_limits<float>::max();
+    const R5GpuFrameData& frame_;
+    std::array<float, 4> pixels_ = {Far, Far, -Far, -Far};
+    bool known_ = true;
+};
+
+// The area and all pixels that lie up to "share" of the screen away.
+std::array<float, 4> wider(
+    std::array<float, 4> area, const R5GpuFrameData& frame, float share) noexcept
+{
+    for (std::size_t axis = 0; axis != 2; ++axis)
+    {
+        const float size = frame.resolution_and_inverse[axis];
+        const float reach = std::ceil(size * share) + 1.f;
+        area[axis] = std::max(area[axis] - reach, 0.f);
+        area[axis + 2] = std::min(area[axis + 2] + reach, size);
+    }
+    return area;
+}
+} // namespace
+
+std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) noexcept
+{
+    ScreenArea area(scene.frame);
+    if (scene.frame.visor[0] > 0.f)
+        return area.screen();
     const R5DrawRange range = r5_stream_draws(scene.draws, R5OrderedStream::Distortion);
     for (std::uint32_t index = range.first; index != range.end; ++index)
     {
         const R5SceneDraw& draw = scene.draws[index];
         const R5GpuInstanceRecord& instance = scene.instances[draw.instance_index];
+        const std::uint32_t domain = draw.flags & R5GameplayDrawDomainMask;
         if ((draw.flags & R5GameplayDrawDynamicGeometry) != 0)
         {
             const R5GpuGeometryRecord& geometry = scene.dynamic_geometries[draw.geometry_index];
@@ -763,44 +827,44 @@ std::array<float, 4> r5_distortion_area(const R5GameplaySceneSnapshot& scene) no
                 const auto along = [&local](const std::array<float, 4>& row) {
                     return row[0] * local[0] + row[1] * local[1] + row[2] * local[2] + row[3];
                 };
-                add(draw.flags, {along(instance.world_row0), along(instance.world_row1),
+                area.add(domain, {along(instance.world_row0), along(instance.world_row1),
                     along(instance.world_row2)});
             }
             continue;
         }
         const std::array<float, 4>& sphere = instance.bounding_sphere;
         if (sphere[3] < 0.f)
-            return screen;
-        for (int corner = 0; corner != 8; ++corner)
-        {
-            add(draw.flags, {sphere[0] + ((corner & 1) != 0 ? sphere[3] : -sphere[3]),
-                sphere[1] + ((corner & 2) != 0 ? sphere[3] : -sphere[3]),
-                sphere[2] + ((corner & 4) != 0 ? sphere[3] : -sphere[3])});
-        }
+            return area.screen();
+        area.add_box(domain,
+            {sphere[0] - sphere[3], sphere[1] - sphere[3], sphere[2] - sphere[3]},
+            {sphere[0] + sphere[3], sphere[1] + sphere[3], sphere[2] + sphere[3]});
     }
-    if (!known)
-        return screen;
-    // One pixel more, because the device rounds as well.
-    area = {std::clamp(std::floor(area[0]) - 1.f, 0.f, width),
-        std::clamp(std::floor(area[1]) - 1.f, 0.f, height),
-        std::clamp(std::ceil(area[2]) + 1.f, 0.f, width),
-        std::clamp(std::ceil(area[3]) + 1.f, 0.f, height)};
-    if (!(area[0] < area[2]) || !(area[1] < area[3]))
-        return {};
-    return area;
+    return area.pixels();
 }
 
 std::array<float, 4> r5_distortion_source(const R5GpuFrameData& frame) noexcept
 {
-    std::array<float, 4> area = frame.distortion_area;
-    for (std::size_t axis = 0; axis != 2; ++axis)
+    return wider(frame.distortion_area, frame, .05f * 128.f / 255.f);
+}
+
+std::array<float, 4> r5_water_source(const R5GameplaySceneSnapshot& scene) noexcept
+{
+    const R5DrawRange range = r5_stream_draws(scene.draws, R5OrderedStream::Water);
+    if (range.first == range.end)
+        return {};
+    ScreenArea area(scene.frame);
+    if (scene.water_boxes.empty())
+        return area.screen();
+    // vs_water moves the surface up and down.
+    constexpr float Wave = 1.f / 60.f;
+    for (const R5WaterBox& box : scene.water_boxes)
     {
-        const float size = frame.resolution_and_inverse[axis];
-        const float reach = std::ceil(size * .05f * 128.f / 255.f) + 1.f;
-        area[axis] = std::max(area[axis] - reach, 0.f);
-        area[axis + 2] = std::min(area[axis + 2] + reach, size);
+        area.add_box(0, {box.low[0], box.low[1] - Wave, box.low[2]},
+            {box.high[0], box.high[1] + Wave, box.high[2]});
     }
-    return area;
+    const std::array<float, 4> pixels = area.pixels();
+    // See r5_water_background.
+    return pixels[2] > 0.f ? wider(pixels, scene.frame, .5f * .5f * .5f * .05f) : pixels;
 }
 
 void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
@@ -815,6 +879,7 @@ void clear_r5_gameplay_scene_content(R5GameplaySceneSnapshot& snapshot) noexcept
     snapshot.dynamic_geometries.clear();
     snapshot.dynamic_vertices.clear();
     snapshot.dynamic_indices.clear();
+    snapshot.water_boxes.clear();
     snapshot.skins.clear();
     snapshot.indirect_draws.clear();
     snapshot.omitted_draws = 0;
