@@ -818,14 +818,18 @@ bool finds_the_distorted_part_of_the_screen()
         "water without a box can cover the screen");
     // At x / z = 0 to 1/4 and y / z = 0, a wave more, and 1/160 of the screen and a pixel
     // to the sides.
-    scene.water_boxes = {{{10, 0, 4}, {11, 0, 8}}};
+    scene.water_boxes = {{{10.5f, 0, 6, 0}, {.5f, 0, 2, 0}}};
     const bool water = expect(r5_water_source(scene) == Area{491, 242, 634, 258},
         "the copy of the scene must hold what the water can show");
-    scene.water_boxes = {{{90, 0, 4}, {91, 0, 8}}};
+    scene.water_boxes = {{{90.5f, 0, 6, 0}, {.5f, 0, 2, 0}}};
     const bool no_water = expect(r5_water_source(scene) == Area{},
         "water beside the screen must copy nothing");
+    scene.water_boxes.push_back({});
+    const bool unknown_water = expect(r5_water_source(scene) == Screen,
+        "water with an unknown box can cover the screen");
     scene.frame.visor[0] = 1;
     return found && unknown && mesh && source && all_water && water && no_water &&
+        unknown_water &&
         expect(r5_distortion_area(scene) == Screen, "the glass of a mask covers the screen");
 }
 

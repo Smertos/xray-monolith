@@ -2281,7 +2281,7 @@ struct R5RenderInterface::Impl
     std::vector<xray::render::r5::R5GameplayDrawInput> gameplay_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> level_decal_inputs_scratch;
     std::vector<xray::render::r5::R5GameplayDrawInput> water_inputs_scratch;
-    std::vector<xray::render::r5::R5WaterBox> water_boxes_scratch;
+    std::vector<xray::render::r5::R5GpuDrawBox> water_boxes_scratch;
     std::vector<OrderedDraw> transparent_draws_scratch;
     std::vector<OrderedDraw> distortion_draws_scratch;
     // The draws refer to these until the scene is built.
@@ -7398,10 +7398,7 @@ void R5RenderInterface::Render()
             m_impl->device.sampled_image_ready(material->texture()))
         {
             water_inputs.push_back(input);
-            // The mesh lies in the space of the level.
-            const auto& bounds = draw.geometry->bounds();
-            m_impl->water_boxes_scratch.push_back({std::to_array(bounds.box_min),
-                std::to_array(bounds.box_max)});
+            m_impl->water_boxes_scratch.push_back(input.box);
         }
     }
     for (const Impl::GrassShadow& source :

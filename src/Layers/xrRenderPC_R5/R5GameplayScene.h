@@ -610,13 +610,6 @@ struct R5GameplayDrawInput
     std::span<const std::uint32_t> dynamic_indices;
 };
 
-// Where a water surface of the level lies.
-struct R5WaterBox
-{
-    std::array<float, 3> low;
-    std::array<float, 3> high;
-};
-
 struct R5GameplaySceneSnapshot
 {
     R5GpuFrameData frame;
@@ -634,7 +627,7 @@ struct R5GameplaySceneSnapshot
     std::vector<R5CanonicalVertex> dynamic_vertices;
     std::vector<std::uint16_t> dynamic_indices;
     // Of all draws in the water stream. Without them, water can cover the screen.
-    std::vector<R5WaterBox> water_boxes;
+    std::vector<R5GpuDrawBox> water_boxes;
     // See r5_water_source. All zero if no water is on the screen.
     std::array<float, 4> water_source = {};
     // The bones of all animated models of the frame.

@@ -82,7 +82,8 @@ struct R5RenderGraphVulkanDescriptorLimits
 struct R5RenderGraphBindlessCapacities
 {
     std::uint32_t samplers = 2'048;
-    std::uint32_t sampled_images = 65'536;
+    // The last index of 16 bits is R5GpuNoTexture.
+    std::uint32_t sampled_images = 65'535;
     std::uint32_t storage_images = 4'096;
     std::uint32_t uniform_buffers = 4'096;
     std::uint32_t storage_buffers = 65'536;

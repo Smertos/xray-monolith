@@ -5831,6 +5831,12 @@ void SunMapsHoldWhatTheFrameReads()
         Require(ImageOf(no_casters, "gameplay_lighting.sceneColor").bytes ==
                 ImageOf(images, "gameplay_lighting.sceneColor").bytes,
             "the sun shines in a room without its casters");
+        // Nor beyond the maps.
+        const float end = std::exchange(device.sun_shadow.split_distances[2], 10.f);
+        Require(ImageOf(CaptureFrame(device), "gameplay_lighting.sceneColor").bytes ==
+                ImageOf(images, "gameplay_lighting.sceneColor").bytes,
+            "the sun shines on a far wall without its casters");
+        device.sun_shadow.split_distances[2] = end;
         for (int frame = 0; frame != 3; ++frame)
             CaptureFrame(device);
         Require(device.core.sun_wanted() == (hemi > .01f), "the engine does not hear whether the sun is wanted");
