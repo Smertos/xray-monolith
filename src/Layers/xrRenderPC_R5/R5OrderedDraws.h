@@ -2,9 +2,11 @@
 
 #include "R5GameplayScene.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace xray::render::r5
@@ -241,6 +243,15 @@ constexpr std::uint32_t r5_distortion_flags(
 constexpr R5TransparentKind r5_transparent_kind(std::uint32_t draw_flags) noexcept
 {
     return static_cast<R5TransparentKind>((draw_flags >> R5GameplayDrawKindShift) & 15U);
+}
+
+// Nothing else reads the image of gameplay_pda. The interface clears it before its own use.
+inline bool r5_shows_pda(std::span<const R5SceneDraw> draws) noexcept
+{
+    const R5DrawRange range = r5_stream_draws(draws, R5OrderedStream::Transparent);
+    return std::ranges::any_of(draws.subspan(range.first, range.end - range.first),
+        [](const R5SceneDraw& draw) {
+            return r5_transparent_kind(draw.flags) == R5TransparentKind::PdaScreen; });
 }
 
 constexpr R5Reflection r5_reflection(std::uint32_t draw_flags) noexcept
