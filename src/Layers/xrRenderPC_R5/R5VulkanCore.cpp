@@ -6159,14 +6159,13 @@ bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias) noexcept
     anisotropy = detail::select_base_sampler_anisotropy(base_sampler_anisotropy_enabled_,
         physical_device_properties_.limits.maxSamplerAnisotropy, anisotropy);
     mip_bias = std::clamp(mip_bias, -limit, limit);
-    const auto known = std::ranges::find_if(texture_samplers_, [&](const TextureSampler& entry) {
-        return entry.anisotropy == anisotropy && entry.mip_bias == mip_bias;
-    });
-    TextureSampler entry = {anisotropy, mip_bias};
-    if (known != texture_samplers_.end())
-        entry = *known;
-    else
-    {
+    const auto find = [&](float ratio) -> VkSampler {
+        const auto known = std::ranges::find_if(texture_samplers_, [&](const TextureSampler& entry) {
+            return entry.anisotropy == ratio && entry.mip_bias == mip_bias;
+        });
+        if (known != texture_samplers_.end())
+            return known->sampler;
+        TextureSampler entry = {ratio, mip_bias};
         const VkSamplerCreateInfo info = {
             .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
             .magFilter = VK_FILTER_LINEAR,
@@ -6176,18 +6175,23 @@ bool VulkanCore::set_texture_filter(float anisotropy, float mip_bias) noexcept
             .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
             .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
             .mipLodBias = mip_bias,
-            .anisotropyEnable = base_sampler_anisotropy_enabled_ ? VK_TRUE : VK_FALSE,
-            .maxAnisotropy = anisotropy,
+            .anisotropyEnable = ratio > 1.f ? VK_TRUE : VK_FALSE,
+            .maxAnisotropy = ratio,
             .maxLod = VK_LOD_CLAMP_NONE,
         };
         if (!check(vkCreateSampler(device_, &info, nullptr, &entry.sampler),
                 "vkCreateSampler(wrap)"))
-            return false;
+            return VK_NULL_HANDLE;
         texture_samplers_.push_back(entry);
-    }
-    const bool changed = wrap_sampler_ != entry.sampler;
-    wrap_sampler_ = entry.sampler;
-    return changed;
+        return entry.sampler;
+    };
+    const VkSampler wrap = find(anisotropy);
+    const VkSampler linear = find(1.f);
+    if (wrap == VK_NULL_HANDLE || linear == VK_NULL_HANDLE)
+        return false;
+    // The bias changes both.
+    linear_sampler_ = linear;
+    return std::exchange(wrap_sampler_, wrap) != wrap;
 }
 
 bool VulkanCore::set_sun_shadow_sizes(const std::array<std::uint32_t, 3>& sizes) noexcept
@@ -7986,8 +7990,8 @@ bool VulkanCore::stage_render_graph_layout(
                         write.kind = R5SpirvDescriptorKind::Sampler;
                         write.image.sampler =
                             index == R5GameplaySamplerClamp ? clamp_sampler_ :
-                            index == R5GameplaySamplerPointClamp ?
-                            point_clamp_sampler_ : wrap_sampler_;
+                            index == R5GameplaySamplerPointClamp ? point_clamp_sampler_ :
+                            index == R5GameplaySamplerLinear ? linear_sampler_ : wrap_sampler_;
                         writes.push_back(write);
                     }
                 }
@@ -8367,7 +8371,7 @@ void VulkanCore::shutdown() noexcept
         for (const TextureSampler& entry : texture_samplers_)
             vkDestroySampler(device_, entry.sampler, nullptr);
         texture_samplers_.clear();
-        wrap_sampler_ = VK_NULL_HANDLE;
+        wrap_sampler_ = linear_sampler_ = VK_NULL_HANDLE;
         if (material_lut_view_ != VK_NULL_HANDLE)
             vkDestroyImageView(device_, material_lut_view_, nullptr);
         material_lut_view_ = VK_NULL_HANDLE;

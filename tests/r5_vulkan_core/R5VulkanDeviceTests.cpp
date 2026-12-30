@@ -6651,6 +6651,47 @@ void CutoutsUseTheThresholdOfR4()
         device.expect("shadow with alpha " + std::to_string(alpha), pixel,
             r4::surface(shaded, position));
     }
+
+    // R4 filters it without anisotropy: a leaf that is only solid in its largest mip,
+    // squeezed in one direction, lets the sun through.
+    R5PreparedSampledImage image;
+    image.width = image.height = 64;
+    image.mip_levels = 7;
+    image.array_layers = 1;
+    for (std::uint32_t mip = 0; mip != image.mip_levels; ++mip)
+    {
+        const std::uint32_t size = image.width >> mip;
+        image.subresources.push_back({.mip_level = mip, .width = size, .height = size,
+            .data_offset = image.data.size(), .data_size = std::size_t{4} * size * size});
+        image.data.resize(image.data.size() + std::size_t{4} * size * size,
+            std::byte(mip == 0 ? 255 : 0));
+    }
+    const TextureHandle texture = device.core.reserve_sampled_image({
+        .format = TextureFormat::Rgba8Unorm, .width = image.width, .height = image.height,
+        .mip_levels = image.mip_levels, .array_layers = 1});
+    Require(device.core.enqueue_sampled_image(texture, std::move(image)),
+        "the leaf was not queued");
+    const auto squeezed = device.core.create_sampled_opaque_material(
+        texture, {}, R4MaterialRecipe::AlphaTest);
+    for (int frame = 0; !device.core.sampled_image_ready(texture); ++frame)
+    {
+        Require(frame != 500, "the leaf did not arrive");
+        device.render_image();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    for (const float repeat : {0.f, 1.f})
+    {
+        draw_ground();
+        device.add_draw(squeezed, .3f, PackedTowardCamera, RigidOpaque);
+        device.triangles.back()[0] = {.position = {-.45f, -1.f, .3f}, .uv0 = {0.f, 0.f}};
+        device.triangles.back()[1] = {.position = {-.05f, -1.f, .3f}, .uv0 = {repeat, 0.f}};
+        device.triangles.back()[2] = {.position = {-.25f, 3.f, .3f}, .uv0 = {repeat / 2, 0.f}};
+        r4::Scene shaded = ground;
+        if (repeat == 0.f)
+            shaded.sun_color = {};
+        device.expect("shadow of a leaf with " + std::to_string(repeat) + " repeats", pixel,
+            r4::surface(shaded, position));
+    }
 }
 
 void GrassMatchesR4()
