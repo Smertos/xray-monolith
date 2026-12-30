@@ -33,7 +33,7 @@ XRAY_R5_BINDING_frameData StructuredBuffer<R5FrameData> frameData;
 XRAY_R5_BINDING_sceneColor Texture2D<float4> sceneColor;
 #endif
 #ifdef XRAY_R5_BINDING_areaTexture
-XRAY_R5_BINDING_edges Texture2D<float4> edges;
+XRAY_R5_BINDING_edges Texture2D<float2> edges;
 XRAY_R5_BINDING_weights [[vk::image_format("rgba8")]] RWTexture2D<float4> weights;
 XRAY_R5_BINDING_areaTexture Texture2D<float4> areaTexture;
 XRAY_R5_BINDING_searchTexture Texture2D<float4> searchTexture;
@@ -85,7 +85,7 @@ float r5_smaa_delta(float3 color, int2 pixel)
 
 struct R5SmaaEdgeOutput
 {
-    XRAY_R5_COLOR_OUTPUT_edges float4 edges : SV_Target0;
+    XRAY_R5_COLOR_OUTPUT_edges float2 edges : SV_Target0;
     // The pass clears this image, and cs_weights writes the pixels with an edge.
     XRAY_R5_COLOR_OUTPUT_weights float4 weights : SV_Target1;
 };
@@ -116,7 +116,7 @@ R5SmaaEdgeOutput ps_edges(R5FullscreenOutput input)
     found *= step(max(strongest.x, strongest.y), 2.0 * delta);
 
     R5SmaaEdgeOutput output;
-    output.edges = float4(found, 0.0, 0.0);
+    output.edges = found;
     output.weights = 0.0;
     return output;
 }
@@ -132,7 +132,7 @@ float2 r5_smaa_texel()
 float2 r5_smaa_edges(float2 uv)
 {
     return edges.SampleLevel(
-        materialSamplers[XRAY_R5_SAMPLER_CLAMP], uv, 0.0).rg;
+        materialSamplers[XRAY_R5_SAMPLER_CLAMP], uv, 0.0);
 }
 
 float2 r5_smaa_edges(float2 uv, float2 offset)

@@ -208,6 +208,7 @@ bool build_r5_render_graph_resource_plan(
             image.type = output.type;
             if (output.type == "image2d<scene_color>" ||
                 output.type == "image2d<display_color>" ||
+                output.type == "image2d<smaa_edges>" ||
                 output.type == "image2d<gbuffer_albedo>" ||
                 output.type == "image2d<gbuffer_normal>" ||
                 output.type == "image2d<gbuffer_material>" ||
@@ -231,6 +232,8 @@ bool build_r5_render_graph_resource_plan(
                 // display_color clamps every blend, as R4's rt_Generic_0 does.
                 image.format = output.type == "image2d<scene_color>" ?
                     R5RenderGraphImageFormat::Rgba16Float :
+                    output.type == "image2d<smaa_edges>" ?
+                    R5RenderGraphImageFormat::Rg8Unorm :
                     output.type == "image2d<gbuffer_normal>" ?
                     R5RenderGraphImageFormat::Rg16Float :
                     output.type == "image2d<depth>" ?

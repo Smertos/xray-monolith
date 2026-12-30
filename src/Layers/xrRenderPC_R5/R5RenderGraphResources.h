@@ -21,6 +21,7 @@ struct R5RenderGraphExtent2D
 
 enum class R5RenderGraphImageFormat : std::uint8_t
 {
+    Rg8Unorm,
     Rgba8Unorm,
     Rg16Float,
     Rgba16Float,

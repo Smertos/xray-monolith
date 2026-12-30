@@ -708,6 +708,8 @@ bool resolve_r5_render_graph_vulkan_rendering_plan(
             VkFormat format = VK_FORMAT_UNDEFINED;
             if (attachment.format == R5RenderGraphImageFormat::Rgba8Unorm)
                 format = VK_FORMAT_R8G8B8A8_UNORM;
+            else if (attachment.format == R5RenderGraphImageFormat::Rg8Unorm)
+                format = VK_FORMAT_R8G8_UNORM;
             else if (attachment.format == R5RenderGraphImageFormat::Rg16Float)
                 format = VK_FORMAT_R16G16_SFLOAT;
             else if (attachment.format == R5RenderGraphImageFormat::Rgba16Float)
