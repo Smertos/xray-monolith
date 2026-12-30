@@ -706,6 +706,7 @@ private:
     VkDescriptorPool descriptor_pool_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler point_clamp_sampler_ = VK_NULL_HANDLE;
+    VkSampler shadow_sampler_ = VK_NULL_HANDLE;
     std::array<std::uint32_t, 3> sun_shadow_sizes_ = {};
     // The current ones of texture_samplers_, with and without anisotropy.
     VkSampler wrap_sampler_ = VK_NULL_HANDLE;

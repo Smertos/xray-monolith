@@ -52,6 +52,8 @@ inline constexpr std::uint32_t R5GameplaySamplerClamp = 1U;
 inline constexpr std::uint32_t R5GameplaySamplerPointClamp = 2U;
 // Repeats its texture without anisotropy, like smp_linear of R4.
 inline constexpr std::uint32_t R5GameplaySamplerLinear = 3U;
+// Compares with a shadow map and filters the results of the four nearest texels.
+inline constexpr std::uint32_t R5GameplaySamplerShadow = 4U;
 
 // The draws of an ordered stream keep their place in the scene. GPU culling,
 // which compacts draws in any order, sees only draws without a stream. The

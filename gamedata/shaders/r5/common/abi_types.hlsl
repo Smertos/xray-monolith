@@ -32,6 +32,8 @@ static const uint XRAY_R5_SAMPLER_CLAMP = 1u;
 static const uint XRAY_R5_SAMPLER_POINT_CLAMP = 2u;
 // Repeats without anisotropy, like smp_linear of R4.
 static const uint XRAY_R5_SAMPLER_LINEAR = 3u;
+// Compares with a shadow map. Only for a SamplerComparisonState.
+static const uint XRAY_R5_SAMPLER_SHADOW = 4u;
 // HUD domains render into the first 2% of the depth range so that they never
 // intersect the world. Reconstruction must undo this before unprojecting.
 static const float XRAY_R5_HUD_DEPTH_SCALE = 0.02;
