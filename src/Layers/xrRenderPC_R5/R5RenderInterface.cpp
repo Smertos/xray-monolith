@@ -737,26 +737,6 @@ bool canonical_world_name(LPCSTR identity, std::string& result, bool strip_exten
     }
 }
 
-bool r4_emissive_recipe(std::string_view shader, R4EmissiveRecipe& recipe) noexcept
-{
-    if (shader == "models\\selflight")
-    {
-        recipe = R4EmissiveRecipe::Constant;
-        return true;
-    }
-    if (shader == "models\\selflight_det")
-    {
-        recipe = R4EmissiveRecipe::Pda;
-        return true;
-    }
-    if (shader == "models\\selflightl")
-    {
-        recipe = R4EmissiveRecipe::Luma;
-        return true;
-    }
-    return false;
-}
-
 // Output of R4's accum_emissive, accum_emissivel and accum_emissive_det.
 float r4_emissive_light(R4EmissiveRecipe recipe) noexcept
 {
@@ -1236,6 +1216,8 @@ struct R5RenderInterface::Impl
         // Flags for an ordered stream, or 0 for the G-buffer.
         std::uint32_t ordered_flags = 0;
         bool forward_only = false;
+        // See r4_emissive_recipe.
+        bool casts_shadow = true;
         // Its alpha cuts out a shape.
         bool cutout = false;
         std::size_t texture_index = world_queue_capacity;
@@ -4041,11 +4023,11 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         recipe = recipe_data->recipe;
     }
     R4SurfaceLighting lighting;
-    R4EmissiveRecipe emissive_recipe;
-    if (r4_emissive_recipe(canonical_shader, emissive_recipe))
+    const auto emissive_recipe = xray::render::r5::r4_emissive_recipe(canonical_shader);
+    if (emissive_recipe)
     {
         recipe = R4MaterialRecipe::Emissive;
-        lighting.emissive_light = r4_emissive_light(emissive_recipe);
+        lighting.emissive_light = r4_emissive_light(*emissive_recipe);
     }
     if (lod)
         recipe = R4MaterialRecipe::Lod;
@@ -4428,6 +4410,7 @@ std::shared_ptr<const SampledOpaqueMaterialRecord> R5RenderInterface::acquire_wo
         material_entry->shader_identity = canonical_shader;
         material_entry->ordered_flags = ordered_flags;
         material_entry->cutout = cutout;
+        material_entry->casts_shadow = !emissive_recipe;
         material_entry->forward_only =
             (ordered_flags == 0 &&
                 r4_forward_only_placeholder(canonical_shader, canonical_texture)) ||
@@ -9398,21 +9381,27 @@ bool R5RenderInterface::collect_visual_parts(R5RenderVisual& visual, const Matri
         draw.material = visual.tree_material_;
         return m_impl->world_queue.push(std::move(draw));
     }
+    bool casts_shadow = true;
     if (visual.geometry() && visual.geometry()->material())
     {
         const std::size_t material_index =
             visual.geometry()->material()->registry_index();
-        if (material_index < m_impl->materials.size() &&
-            m_impl->materials[material_index].forward_only)
+        if (material_index < m_impl->materials.size())
         {
-            return true;
+            if (m_impl->materials[material_index].forward_only)
+                return true;
+            casts_shadow = m_impl->materials[material_index].casts_shadow;
         }
     }
+    const Impl::WorldQueue::UseScope own_use(m_impl->world_queue, {.shadows = casts_shadow});
+    if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
+        return true;
     if (!collect_world_submission(visual, model))
         return false;
     Impl::WorldDraw& draw = m_impl->world_queue.back();
     draw.submission.domain = domain;
-    draw.is_level = m_impl->static_collection_active;
+    // The rain maps take all of the level.
+    draw.is_level = m_impl->static_collection_active && casts_shadow;
     if (domain == RenderDomain::World && valid_handle_value(visual.deferred_static_lmh_mesh_) &&
         visual.geometry() && visual.geometry()->material())
     {
@@ -9468,6 +9457,10 @@ bool R5RenderInterface::collect_skeletal_visual(R5RenderVisual& visual, const Ma
             }
             const Impl::MaterialEntry& entry = m_impl->materials[material->registry_index()];
             if (entry.forward_only)
+                continue;
+            const Impl::WorldQueue::UseScope own_use(
+                m_impl->world_queue, {.shadows = entry.casts_shadow});
+            if (!m_impl->world_queue.use().camera && !m_impl->world_queue.use().shadows)
                 continue;
             try
             {
