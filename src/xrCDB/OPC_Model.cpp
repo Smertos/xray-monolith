@@ -150,6 +150,7 @@ OPCODECREATE::OPCODECREATE()
 	CollisionHull	= false;
 #endif // __MESHMERIZER_H__
 	KeepOriginal = false;
+	Helpers = 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -206,6 +207,17 @@ bool OPCODE_Model::Build(const OPCODECREATE& create)
 	if (NbDegenerate) Log("OPCODE WARNING: found %d degenerate faces in model! Collision might report wrong results!\n",
 		NbDegenerate);
 	// We continue nonetheless.... 
+
+	// The kind of tree that the game uses needs no generic tree.
+	if (create.NoLeaf && !create.Quantized && !create.KeepOriginal &&
+		create.Rules == (SPLIT_COMPLETE | SPLIT_SPLATTERPOINTS | SPLIT_GEOMCENTER))
+	{
+		mNoLeaf = true;
+		mQuantized = false;
+		AABBNoLeafTree* NoLeafTree = CNEW(AABBNoLeafTree)();
+		mTree = NoLeafTree;
+		return NoLeafTree->Build(Tris, create.NbTris, create.Verts, create.Helpers);
+	}
 
 	// 2) Build a generic AABB Tree.
 	mSource = CNEW(AABBTree)();

@@ -154,6 +154,10 @@ IMPLEMENT_COLLISION_TREE(AABBCollisionTree, AABBCollisionNode)
 class OPCODE_API AABBNoLeafTree : public AABBOptimizedTree
 {
 IMPLEMENT_COLLISION_TREE(AABBNoLeafTree, AABBNoLeafNode)
+
+public:
+	//! Builds the tree of SPLIT_COMPLETE | SPLIT_SPLATTERPOINTS without a generic tree. Helpers are other threads.
+	bool Build(const IndexedTriangle* triangles, udword nb_triangles, const Point* vertices, udword helpers);
 };
 
 class OPCODE_API AABBQuantizedTree : public AABBOptimizedTree

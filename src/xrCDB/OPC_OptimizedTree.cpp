@@ -64,6 +64,14 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <vector>
+#include <xmmintrin.h>
+
 using namespace Opcode;
 
 //! Compilation flag:
@@ -303,6 +311,211 @@ bool AABBNoLeafTree::Build(AABBTree* tree)
 	Log("AABB quantized tree: %d nodes, %d bytes - Alignment: %d\n", mNbNodes, GetUsedBytes(), Alignment(udword(mNodes)));
 #endif
 
+	return true;
+}
+
+namespace
+{
+	// Builds the same tree as AABBTree and _BuildNoLeafTree together. A node with n triangles
+	// has n-1 nodes from itself to the end of its part, first those of the positive child. So
+	// the place of each node is known before the tree is built, and threads can share the work.
+	class NoLeafTreeBuilder
+	{
+	public:
+		// The corners are in the record, because the tree sorts the triangles again and again.
+		struct Triangle
+		{
+			Point Corners[3];
+			udword Index;
+
+			float Center(udword axis) const
+			{
+				return (((const float*)Corners[0])[axis] + ((const float*)Corners[1])[axis]
+					+ ((const float*)Corners[2])[axis]) * INV3;
+			}
+		};
+
+		NoLeafTreeBuilder(AABBNoLeafNode* nodes, Triangle* triangles, udword nb_triangles) :
+			mNodes(nodes), mTriangles(triangles), mNbTriangles(nb_triangles)
+		{
+		}
+
+		void Run(udword helpers)
+		{
+			// Parts that wait do not overlap, so there are never more.
+			mWaiting.reserve(mNbTriangles / SharedPart + 1);
+			mWaiting.push_back({0, 0, mNbTriangles});
+			mOpen = 1;
+			mShare = helpers != 0;
+
+			std::vector<std::thread> Threads;
+			Threads.reserve(helpers);
+			// The rounding of numbers must be the same on all threads.
+			const unsigned int Mode = _mm_getcsr();
+			try
+			{
+				while (Threads.size() != helpers)
+				{
+					Threads.emplace_back([this, Mode]
+					{
+						thread_name("Collision tree");
+						_initialize_cpu_thread();
+						_mm_setcsr(Mode);
+						Work();
+					});
+				}
+			}
+			catch (const std::system_error&)
+			{
+				// Those that started, and this thread, do the work.
+			}
+			Work();
+			for (std::thread& Thread : Threads) Thread.join();
+		}
+
+	private:
+		// Smaller parts are not worth the lock.
+		static constexpr udword SharedPart = 4096;
+
+		struct Part
+		{
+			udword Node;
+			udword First;
+			udword Count;
+		};
+
+		void Work()
+		{
+			std::unique_lock Lock(mMutex);
+			for (;;)
+			{
+				mWake.wait(Lock, [this] { return !mWaiting.empty() || mOpen == 0; });
+				if (mWaiting.empty()) return;
+				// A large part that starts late would keep the others waiting.
+				std::swap(*std::ranges::max_element(mWaiting, {}, &Part::Count), mWaiting.back());
+				const Part Next = mWaiting.back();
+				mWaiting.pop_back();
+				Lock.unlock();
+				BuildPart(Next);
+				Lock.lock();
+				if (--mOpen == 0) mWake.notify_all();
+			}
+		}
+
+		void BuildPart(Part part)
+		{
+			// Keeps the larger child, so the depth of the calls stays small.
+			for (;;)
+			{
+				const udword NbPos = Split(part);
+				const Part Pos = {part.Node + 1, part.First, NbPos};
+				const Part Neg = {part.Node + NbPos, part.First + NbPos, part.Count - NbPos};
+				AABBNoLeafNode& Node = mNodes[part.Node];
+				Node.mData = Child(Pos);
+				Node.mData2 = Child(Neg);
+
+				const bool PosIsLarger = Pos.Count > Neg.Count;
+				const Part Smaller = PosIsLarger ? Neg : Pos;
+				if (mShare && Smaller.Count >= SharedPart)
+				{
+					{
+						std::lock_guard Lock(mMutex);
+						mWaiting.push_back(Smaller);
+						++mOpen;
+					}
+					mWake.notify_one();
+				}
+				else if (Smaller.Count > 1) BuildPart(Smaller);
+
+				part = PosIsLarger ? Pos : Neg;
+				if (part.Count == 1) return;
+			}
+		}
+
+		uintptr_t Child(const Part& part) const
+		{
+			if (part.Count == 1) return (mTriangles[part.First].Index << 1) | 1;
+			return (uintptr_t)&mNodes[part.Node];
+		}
+
+		// Writes the box of the node, and moves the triangles of the positive child to the front.
+		// The order of all calculations is as in AABBTreeNode::Subdivide.
+		udword Split(const Part& part)
+		{
+			Triangle* const Triangles = mTriangles + part.First;
+
+			Point Min(flt_max, flt_max, flt_max);
+			Point Max(flt_min, flt_min, flt_min);
+			Point Means(0.0f, 0.0f, 0.0f);
+			for (udword i = 0; i < part.Count; i++)
+			{
+				const Triangle& Current = Triangles[i];
+				Min.Min(Current.Corners[0]).Min(Current.Corners[1]).Min(Current.Corners[2]);
+				Max.Max(Current.Corners[0]).Max(Current.Corners[1]).Max(Current.Corners[2]);
+				Means.x += Current.Center(0);
+				Means.y += Current.Center(1);
+				Means.z += Current.Center(2);
+			}
+			Means /= float(part.Count);
+
+			AABB Box;
+			Box.SetMinMax(Min, Max);
+			Box.GetCenter(mNodes[part.Node].mAABB.mCenter);
+			Box.GetExtents(mNodes[part.Node].mAABB.mExtents);
+
+			Point Vars(0.0f, 0.0f, 0.0f);
+			for (udword i = 0; i < part.Count; i++)
+			{
+				const float Cx = Triangles[i].Center(0);
+				const float Cy = Triangles[i].Center(1);
+				const float Cz = Triangles[i].Center(2);
+				Vars.x += (Cx - Means.x) * (Cx - Means.x);
+				Vars.y += (Cy - Means.y) * (Cy - Means.y);
+				Vars.z += (Cz - Means.z) * (Cz - Means.z);
+			}
+			Vars /= float(part.Count - 1);
+			const udword Axis = Vars.LargestAxis();
+
+			const float SplitValue = Box.GetCenter(Axis);
+			udword NbPos = 0;
+			for (udword i = 0; i < part.Count; i++)
+			{
+				if (Triangles[i].Center(Axis) > SplitValue) std::swap(Triangles[i], Triangles[NbPos++]);
+			}
+			// All centers are on one side.
+			if (NbPos == 0 || NbPos == part.Count) NbPos = part.Count >> 1;
+			return NbPos;
+		}
+
+		AABBNoLeafNode* const mNodes;
+		Triangle* const mTriangles;
+		const udword mNbTriangles;
+		bool mShare = false;
+
+		std::mutex mMutex;
+		std::condition_variable mWake;
+		std::vector<Part> mWaiting;
+		// Parts that wait or that a thread builds.
+		udword mOpen = 0;
+	};
+} // namespace
+
+bool AABBNoLeafTree::Build(const IndexedTriangle* triangles, udword nb_triangles, const Point* vertices, udword helpers)
+{
+	if (nb_triangles < 2) return false;
+
+	mNbNodes = nb_triangles - 1;
+	mNodes = CALLOC(AABBNoLeafNode, mNbNodes);
+	CHECKALLOC(mNodes);
+	NoLeafTreeBuilder::Triangle* Triangles = CALLOC(NoLeafTreeBuilder::Triangle, nb_triangles);
+	CHECKALLOC(Triangles);
+	for (udword i = 0; i < nb_triangles; i++)
+	{
+		for (udword j = 0; j < 3; j++) Triangles[i].Corners[j] = vertices[triangles[i].mVRef[j]];
+		Triangles[i].Index = i;
+	}
+	NoLeafTreeBuilder(mNodes, Triangles, nb_triangles).Run(helpers);
+	CFREE(Triangles);
 	return true;
 }
 
